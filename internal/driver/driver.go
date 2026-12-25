@@ -46,6 +46,7 @@ type BuildOptions struct {
 	Shared     bool
 	EmitC      bool
 	EmitAsm    bool
+	PortableC  bool
 	OptLevel   string
 }
 
@@ -145,7 +146,9 @@ func BuildFile(path string, opts BuildOptions) (*Result, error) {
 		return nil, fmt.Errorf("check failed for %s", path)
 	}
 
-	cSrc, err := codegen.EmitC23(res.Program)
+	cSrc, err := codegen.EmitC(res.Program, codegen.EmitOptions{
+		PortableC: opts.PortableC,
+	})
 	if err != nil {
 		return res, err
 	}

@@ -3276,6 +3276,39 @@ func (c *checker) checkOsCall(member string, args []ast.CallArg, sp span.Span) E
 		code := c.checkExprVal(args[0].Value, IntType(32, true), true)
 		code = c.unifyAssign(IntType(32, true), code, args[0].Span)
 		return &OsOpExpr{Op: OsExit, Args: []Expr{code}, ArgModes: []ParamMode{ModeRead}, Diverges: true, Type: VoidType(), Span: sp}
+	case "is_dir":
+		if len(args) != 1 {
+			c.errorf("E0201", sp, "`os.is_dir(path)` expects 1 argument")
+			return &ErrorExpr{Type: ErrorType(), Span: sp}
+		}
+		p, pm := requireStrLike(args[0], 0)
+		return &OsOpExpr{Op: OsIsDir, Args: []Expr{p}, ArgModes: []ParamMode{pm}, Type: BoolType(), Span: sp}
+	case "list_dir":
+		if len(args) != 1 {
+			c.errorf("E0201", sp, "`os.list_dir(path)` expects 1 argument")
+			return &ErrorExpr{Type: ErrorType(), Span: sp}
+		}
+		p, pm := requireStrLike(args[0], 0)
+		return &OsOpExpr{Op: OsListDir, Args: []Expr{p}, ArgModes: []ParamMode{pm}, Type: OptionType(ListType(StringType())), Span: sp}
+	case "remove_file":
+		if len(args) != 1 {
+			c.errorf("E0201", sp, "`os.remove_file(path)` expects 1 argument")
+			return &ErrorExpr{Type: ErrorType(), Span: sp}
+		}
+		p, pm := requireStrLike(args[0], 0)
+		return &OsOpExpr{Op: OsRemoveFile, Args: []Expr{p}, ArgModes: []ParamMode{pm}, Type: BoolType(), Span: sp}
+	case "mkdir_all":
+		if len(args) != 1 {
+			c.errorf("E0201", sp, "`os.mkdir_all(path)` expects 1 argument")
+			return &ErrorExpr{Type: ErrorType(), Span: sp}
+		}
+		p, pm := requireStrLike(args[0], 0)
+		return &OsOpExpr{Op: OsMkdirAll, Args: []Expr{p}, ArgModes: []ParamMode{pm}, Type: BoolType(), Span: sp}
+	case "pid":
+		if len(args) != 0 {
+			c.errorf("E0201", sp, "`os.pid` takes no arguments")
+		}
+		return &OsOpExpr{Op: OsPid, Type: IntType(64, false), Span: sp}
 	}
 	return nil
 }
@@ -3870,6 +3903,12 @@ func (c *checker) checkStringMethod(recv Expr, method string, args []ast.CallArg
 			c.errorf("E0201", args[0].Span, fmt.Sprintf("`.eq_str` expects `Str`, got `%s`", ot.String()))
 		}
 		return &StringOpExpr{Op: StrEqStr, Receiver: recv, Args: []Expr{o}, ArgModes: []ParamMode{ModeRead}, Type: BoolType(), Span: sp}
+	case "clear":
+		requireMutString()
+		if len(args) != 0 {
+			c.errorf("E0201", sp, "`.clear` takes no arguments")
+		}
+		return &StringOpExpr{Op: StrClear, Receiver: recv, Type: VoidType(), Span: sp}
 	}
 	return nil
 }
@@ -4114,6 +4153,9 @@ func (c *checker) checkField(e *ast.FieldExpr) Expr {
 		}
 		if id.Name == "os" && e.Field == "argc" {
 			return &OsOpExpr{Op: OsArgc, Type: UsizeType(), Span: e.Span}
+		}
+		if id.Name == "os" && e.Field == "pid" {
+			return &OsOpExpr{Op: OsPid, Type: IntType(64, false), Span: e.Span}
 		}
 	}
 

@@ -103,7 +103,7 @@ func (e *emitter) emitTaglessSwitch(me *hir.SwitchExpr, dstVar string, isReturn 
 		if isReturn || me.Diverges {
 			e.linef("} else {")
 			e.indent++
-			e.linef("__builtin_unreachable();")
+			e.linef("SLC_UNREACHABLE();")
 			e.indent--
 		}
 		e.linef("}")
@@ -163,7 +163,7 @@ func (e *emitter) emitOptionSwitch(me *hir.SwitchExpr, scType *hir.Type, scIsOwn
 		if isReturn || me.Diverges {
 			e.linef("} else {")
 			e.indent++
-			e.linef("__builtin_unreachable();")
+			e.linef("SLC_UNREACHABLE();")
 			e.indent--
 		}
 		e.linef("}")
@@ -257,7 +257,7 @@ func (e *emitter) emitTaggedEnumSwitch(me *hir.SwitchExpr, scType *hir.Type, scI
 	}
 	if !hasDefault {
 		if isReturn || me.Diverges {
-			e.linef("default: __builtin_unreachable();")
+			e.linef("default: SLC_UNREACHABLE();")
 		} else {
 			e.linef("default: break;")
 		}
@@ -374,7 +374,7 @@ func (e *emitter) emitDenseTableSwitch(me *hir.SwitchExpr, scVar, dstVar string,
 		e.indent--
 		e.linef("}")
 	} else if isReturn || me.Diverges {
-		e.linef("default: __builtin_unreachable();")
+		e.linef("default: SLC_UNREACHABLE();")
 	} else {
 		e.linef("default: break;")
 	}
@@ -429,7 +429,7 @@ func (e *emitter) emitDecisionTreeSwitch(me *hir.SwitchExpr, node *pat.TreeNode,
 			e.indent--
 			e.linef("}")
 		} else if isReturn || me.Diverges {
-			e.linef("__builtin_unreachable();")
+			e.linef("SLC_UNREACHABLE();")
 		}
 		return
 	}
@@ -466,7 +466,7 @@ func (e *emitter) emitDecisionTreeSwitch(me *hir.SwitchExpr, node *pat.TreeNode,
 		} else if isReturn || me.Diverges {
 			e.linef("} else {")
 			e.indent++
-			e.linef("__builtin_unreachable();")
+			e.linef("SLC_UNREACHABLE();")
 			e.indent--
 		}
 		e.linef("}")
@@ -504,7 +504,7 @@ func (e *emitter) emitDecisionTreeSwitch(me *hir.SwitchExpr, node *pat.TreeNode,
 		e.indent--
 		e.linef("}")
 	} else if isReturn || me.Diverges {
-		e.linef("default: __builtin_unreachable();")
+		e.linef("default: SLC_UNREACHABLE();")
 	} else {
 		e.linef("default: break;")
 	}
@@ -594,7 +594,7 @@ func (e *emitter) emitFallbackSwitch(me *hir.SwitchExpr, scVar, dstVar string, i
 			if isReturn || me.Diverges {
 				e.linef("} else {")
 				e.indent++
-				e.linef("__builtin_unreachable();")
+				e.linef("SLC_UNREACHABLE();")
 				e.indent--
 			}
 			e.linef("}")
@@ -642,7 +642,7 @@ func (e *emitter) emitFallbackSwitch(me *hir.SwitchExpr, scVar, dstVar string, i
 	}
 	if !hasDefault {
 		if isReturn || me.Diverges {
-			e.linef("default: __builtin_unreachable();")
+			e.linef("default: SLC_UNREACHABLE();")
 		} else {
 			e.linef("default: break;")
 		}

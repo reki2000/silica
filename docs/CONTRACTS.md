@@ -274,7 +274,7 @@ All v0.2 syntax, error codes, and package contracts remain 100% intact. v0.3 add
   - `Map[K, V].new`, `set(k, v)`, `get(k)` (`?V`), `has(k)` (`bool`), `remove(k)` (`?V`), `len` (`usize`), `clear`.
 - **`String`** (Move, owned UTF-8 with internal NUL terminator) & **`Str`** (Copy, immutable string literal view):
   - `String.new`, `String.from(lit)`, `"lit".to_string`, `String.from_slice(s, lo, hi)`, `s.clone`
-  - `push_byte(b u8)`, `push_str(lit)`, `push_string(other)`, `push_u64(n)`, `push_i64(n)`, `push_hex(n)`
+  - `push_byte(b u8)`, `push_str(lit)`, `push_string(other)`, `push_u64(n)`, `push_i64(n)`, `push_hex(n)`, `clear`
   - `len` (`usize`), `is_empty` (`bool`), `byte_at(i usize)` (`u8`), `as_bytes` (`[]u8`), `cstr` (`*const u8`), `eq(other)`, `eq_str(lit)`
   - `==` and `!=` supported directly between `String` and `Str` (any combination).
 - **Recursive deterministic `drop`**:
@@ -291,3 +291,12 @@ All v0.2 syntax, error codes, and package contracts remain 100% intact. v0.3 add
 - `os.exec(cmd)` (`i32`), `os.exec_args(args List[String])` (`i32` via POSIX `fork`/`execvp`/`waitpid`)
 - `os.print(s)`, `os.println(s)`, `os.eprint(s)`, `os.eprintln(s)` — accept `String` or `Str`
 - `os.exit(code i32)`
+- `os.is_dir(path)` (`bool`)
+- `os.list_dir(path)` (`?List[String]`, lexicographically sorted entry names excluding `.` and `..`)
+- `os.remove_file(path)` (`bool`)
+- `os.mkdir_all(path)` (`bool`)
+- `os.pid` / `os.pid()` (`u64`)
+
+### 6.6 Portable Bootstrap C Output (`--portable-c`)
+- `slc build --portable-c` (typically combined with `--emit-c`) emits portable C suitable for compiling with both `clang` and `gcc` to bootstrap `bootstrap/slc_boot.c`.
+- In `--portable-c` mode, Clang-only `__attribute__((preserve_none))` and `__attribute__((musttail))` are omitted (`become` lowers to a plain `return`), vector typedefs guard `ext_vector_type` vs GCC `vector_size` with a portable splat helper, and compiler-specific attributes/builtins/bswap/carry operations are wrapped in portable macros/fallbacks.

@@ -1405,6 +1405,9 @@ func (fc *fnChecker) checkStringOpWithRecv(e *hir.StringOpExpr, skipRecvCheck, t
 		name = "String.eq"
 	case hir.StrEqStr:
 		name = "String.eq_str"
+	case hir.StrClear:
+		name = "String.clear"
+		recvMode = hir.ModeMut
 	}
 	fc.checkParticipantCall(name, e.Receiver, recvMode, e.Args, readOnlyModes(len(e.Args)), skipRecvCheck, trackRecv, false, "")
 }

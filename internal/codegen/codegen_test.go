@@ -649,6 +649,94 @@ pub fn main() {
 	}
 }
 
+func TestSelfHostingOsAndStringClear(t *testing.T) {
+	src := `package selftest
+
+pub fn main() {
+    let pid = os.pid
+    assert_true(pid > 0)
+    assert_eq(pid, os.pid())
+
+    var base = String.from("/tmp/slc_os_test_")
+    base.push_u64(pid)
+    var nested = base.clone
+    nested.push_str("/sub/dir")
+
+    assert_true(os.mkdir_all(nested))
+    assert_true(os.is_dir(base))
+    assert_true(os.is_dir(nested))
+
+    var fa = nested.clone
+    fa.push_str("/a.txt")
+    var fb = nested.clone
+    fb.push_str("/b.txt")
+    var fc = nested.clone
+    fc.push_str("/c.txt")
+
+    assert_true(os.write_file(fc, "c"))
+    assert_true(os.write_file(fa, "a"))
+    assert_true(os.write_file(fb, "b"))
+    assert_true(!os.is_dir(fa))
+
+    if let entries = os.list_dir(nested) {
+        assert_eq(entries.len.u64, 3)
+        assert_true(entries[0] == "a.txt")
+        assert_true(entries[1] == "b.txt")
+        assert_true(entries[2] == "c.txt")
+    } else {
+        assert_true(false)
+    }
+
+    assert_true(os.remove_file(fa))
+    assert_true(os.remove_file(fb))
+    assert_true(os.remove_file(fc))
+    assert_true(os.remove_file(nested))
+    var sub = base.clone
+    sub.push_str("/sub")
+    assert_true(os.remove_file(sub))
+    assert_true(os.remove_file(base))
+    assert_true(!os.is_dir(base))
+
+    var s = String.from("hello")
+    assert_eq(s.len.u64, 5)
+    s.clear
+    assert_eq(s.len.u64, 0)
+    assert_true(s.is_empty)
+    assert_true(s == "")
+    s.push_str("ok")
+    assert_true(s == "ok")
+    os.println(s)
+}
+`
+	prog := parseAndCheckSource(t, "os_selftest.slc", src)
+	cSrc, err := EmitC(prog, EmitOptions{})
+	if err != nil {
+		t.Fatalf("EmitC failed: %v", err)
+	}
+	for _, tc := range []struct {
+		name  string
+		flags []string
+	}{
+		{"default", []string{"-Werror"}},
+		{"asan_ubsan", []string{"-Werror", "-fsanitize=address,undefined"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			bin := filepath.Join(t.TempDir(), "os_selftest")
+			if err := CompileC23(cSrc, BuildOptions{
+				OutputPath: bin,
+				OptLevel:   "-O2",
+				ExtraFlags: tc.flags,
+			}); err != nil {
+				t.Fatalf("CompileC23 (%s) failed: %v", tc.name, err)
+			}
+			out := runBinary(t, bin)
+			if out != "ok" {
+				t.Fatalf("output = %q, want %q", out, "ok")
+			}
+		})
+	}
+}
+
 func TestDecisionTreeCodegenAndRun(t *testing.T) {
 	u16 := hir.IntType(16, false)
 	u8 := hir.IntType(8, false)

@@ -939,7 +939,7 @@ func (e *emitter) emitVecOp(x *hir.VecOpExpr) string {
 	vn := "slc_vec_" + typeMangle(vt.Elem) + fmt.Sprintf("_%d", vt.Len)
 	switch x.Op {
 	case hir.VecSplat:
-		return fmt.Sprintf("((%s)(%s)(%s))", vn, e.cType(vt.Elem), e.emitExpr(x.Args[0]))
+		return fmt.Sprintf("%s_splat((%s)(%s))", vn, e.cType(vt.Elem), e.emitExpr(x.Args[0]))
 	case hir.VecLoad:
 		arg := x.Args[0]
 		if arg.ExprType() != nil && arg.ExprType().Kind == hir.TypeSlice {
@@ -1104,6 +1104,8 @@ func (e *emitter) emitStringOp(x *hir.StringOpExpr) string {
 		a := e.emitAsStr(x.Receiver, &temps)
 		b := e.emitAsStr(x.Args[0], &temps)
 		return e.wrapTempExpr(x.Type, temps, fmt.Sprintf("slc_str_eq(%s, %s)", a, b))
+	case hir.StrClear:
+		return fmt.Sprintf("slc_string_clear(%s)", e.emitMutAddr(x.Receiver))
 	default:
 		return "0"
 	}
@@ -1262,6 +1264,20 @@ func (e *emitter) emitOsOp(x *hir.OsOpExpr) string {
 		return e.wrapTempExpr(x.Type, temps, fmt.Sprintf("slc_os_eprintln(%s)", s))
 	case hir.OsExit:
 		return fmt.Sprintf("slc_os_exit((int32_t)(%s))", e.emitExpr(x.Args[0]))
+	case hir.OsIsDir:
+		p := e.emitAsStr(x.Args[0], &temps)
+		return e.wrapTempExpr(x.Type, temps, fmt.Sprintf("slc_os_is_dir(%s)", p))
+	case hir.OsListDir:
+		p := e.emitAsStr(x.Args[0], &temps)
+		return e.wrapTempExpr(x.Type, temps, fmt.Sprintf("slc_os_list_dir(%s)", p))
+	case hir.OsRemoveFile:
+		p := e.emitAsStr(x.Args[0], &temps)
+		return e.wrapTempExpr(x.Type, temps, fmt.Sprintf("slc_os_remove_file(%s)", p))
+	case hir.OsMkdirAll:
+		p := e.emitAsStr(x.Args[0], &temps)
+		return e.wrapTempExpr(x.Type, temps, fmt.Sprintf("slc_os_mkdir_all(%s)", p))
+	case hir.OsPid:
+		return "slc_os_pid()"
 	default:
 		return "0"
 	}

@@ -45,7 +45,7 @@ func printUsage() {
 
 Usage:
   slc check <file.slc | dir>
-  slc build <file.slc | dir> [-o out] [--shared] [--emit-c] [--emit-asm] [-O0|-O2]
+  slc build <file.slc | dir> [-o out] [--shared] [--emit-c] [--emit-asm] [--portable-c] [-O0|-O2]
   slc run <file.slc | dir> [-O0|-O2] [-- args...]
   slc bindgen --flutter <file.slc | dir> -o <outdir>
 
@@ -64,6 +64,7 @@ type parsedFlags struct {
 	shared     bool
 	emitC      bool
 	emitAsm    bool
+	portableC  bool
 	flutter    bool
 	optLevel   string
 	help       bool
@@ -72,9 +73,10 @@ type parsedFlags struct {
 type flagSpec struct {
 	allowOutput  bool
 	allowShared  bool
-	allowEmitC   bool
-	allowEmitAsm bool
-	allowFlutter bool
+	allowEmitC     bool
+	allowEmitAsm   bool
+	allowPortableC bool
+	allowFlutter   bool
 	allowOpt     bool
 }
 
@@ -132,6 +134,11 @@ func parseArgs(sub string, args []string, spec flagSpec) (parsedFlags, error) {
 					return pf, fmt.Errorf("%s: unknown flag %s", sub, arg)
 				}
 				pf.emitAsm = true
+			case "--portable-c", "-portable-c":
+				if !spec.allowPortableC {
+					return pf, fmt.Errorf("%s: unknown flag %s", sub, arg)
+				}
+				pf.portableC = true
 			case "--flutter", "-flutter":
 				if !spec.allowFlutter {
 					return pf, fmt.Errorf("%s: unknown flag %s", sub, arg)
@@ -183,18 +190,19 @@ func cmdCheck(args []string) int {
 
 func cmdBuild(args []string) int {
 	pf, err := parseArgs("build", args, flagSpec{
-		allowOutput:  true,
-		allowShared:  true,
-		allowEmitC:   true,
-		allowEmitAsm: true,
-		allowOpt:     true,
+		allowOutput:    true,
+		allowShared:    true,
+		allowEmitC:     true,
+		allowEmitAsm:   true,
+		allowPortableC: true,
+		allowOpt:       true,
 	})
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
 		return 1
 	}
 	if pf.help {
-		fmt.Fprintln(os.Stderr, "Usage: slc build <file.slc | dir> [-o out] [--shared] [--emit-c] [--emit-asm] [-O0|-O2]")
+		fmt.Fprintln(os.Stderr, "Usage: slc build <file.slc | dir> [-o out] [--shared] [--emit-c] [--emit-asm] [--portable-c] [-O0|-O2]")
 		return 0
 	}
 
@@ -203,6 +211,7 @@ func cmdBuild(args []string) int {
 		Shared:     pf.shared,
 		EmitC:      pf.emitC,
 		EmitAsm:    pf.emitAsm,
+		PortableC:  pf.portableC,
 		OptLevel:   pf.optLevel,
 	})
 	if err != nil {

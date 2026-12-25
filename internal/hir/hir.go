@@ -981,6 +981,7 @@ const (
 	StrCStr
 	StrEq
 	StrEqStr
+	StrClear
 )
 
 // StringOpExpr represents a built-in `String` or `Str` associated function or method.
@@ -1066,6 +1067,11 @@ const (
 	OsEprint
 	OsEprintln
 	OsExit
+	OsIsDir
+	OsListDir
+	OsRemoveFile
+	OsMkdirAll
+	OsPid
 )
 
 // OsOpExpr represents safe `os.*` built-in operations.

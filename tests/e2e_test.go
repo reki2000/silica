@@ -256,3 +256,65 @@ func TestRunMiniLangCompiler(t *testing.T) {
 		}
 	})
 }
+
+func TestPortableCWithClangAndGCC(t *testing.T) {
+	slcBin := buildSlc(t)
+	cwd, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("failed to get cwd: %v", err)
+	}
+	root := filepath.Join(cwd, "..")
+
+	cases := []struct {
+		name   string
+		target string
+		want   []string
+	}{
+		{"Sm83", filepath.Join(root, "examples", "sm83", "sm83.slc"), []string{"0x10"}},
+		{"ThreadedInterp", filepath.Join(root, "examples", "interp", "threaded.slc"), []string{"25"}},
+		{"MiniPSP", filepath.Join(root, "examples", "mini_psp"), []string{"MINI_PSP_OK"}},
+		{"MiniLang", filepath.Join(root, "examples", "mini_lang"), []string{"25", "MINI_LANG_OK"}},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			tmpDir := t.TempDir()
+			cPath := filepath.Join(tmpDir, tc.name+".c")
+			emitCmd := exec.Command(slcBin, "build", "--emit-c", "--portable-c", tc.target, "-o", cPath)
+			if out, err := emitCmd.CombinedOutput(); err != nil {
+				t.Fatalf("emit portable C failed: %v\nOutput:\n%s", err, string(out))
+			}
+			cBytes, err := os.ReadFile(cPath)
+			if err != nil {
+				t.Fatalf("read portable C failed: %v", err)
+			}
+			cStr := string(cBytes)
+			if strings.Contains(cStr, "preserve_none") || strings.Contains(cStr, "musttail") {
+				t.Fatalf("portable C must not contain preserve_none or musttail")
+			}
+
+			clangBin := filepath.Join(tmpDir, tc.name+"_clang")
+			clangCmd := exec.Command("/usr/bin/clang", "-std=c23", "-O2", "-Wall", "-Wextra", "-Werror", "-Wno-unused-parameter", cPath, "-lm", "-o", clangBin)
+			if out, err := clangCmd.CombinedOutput(); err != nil {
+				t.Fatalf("clang build of portable C failed: %v\nOutput:\n%s", err, string(out))
+			}
+
+			gccBin := filepath.Join(tmpDir, tc.name+"_gcc")
+			gccCmd := exec.Command("/usr/bin/gcc", "-std=gnu11", "-O2", "-Wall", "-Wextra", "-Wno-unused-parameter", cPath, "-lm", "-o", gccBin)
+			if out, err := gccCmd.CombinedOutput(); err != nil {
+				t.Fatalf("gcc build of portable C failed: %v\nOutput:\n%s", err, string(out))
+			}
+
+			runOut, err := exec.Command(gccBin).CombinedOutput()
+			if err != nil {
+				t.Fatalf("gcc binary failed: %v\nOutput:\n%s", err, string(runOut))
+			}
+			outStr := string(runOut)
+			for _, w := range tc.want {
+				if !strings.Contains(outStr, w) {
+					t.Errorf("gcc binary output missing %q; got:\n%s", w, outStr)
+				}
+			}
+		})
+	}
+}
