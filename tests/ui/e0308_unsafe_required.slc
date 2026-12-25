@@ -1,0 +1,10 @@
+// expect-error: E0308
+package test
+
+struct Box {
+    x u8
+}
+
+pub fn read_ptr(p *const Box) u8 = p->x
+
+pub fn main() {}

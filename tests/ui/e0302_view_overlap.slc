@@ -1,0 +1,25 @@
+// expect-error: E0302
+package test
+
+struct Ppu {
+    mode u8
+}
+
+struct GameBoy {
+    ppu Ppu
+    ram [4]u8
+}
+
+view CpuBus of GameBoy {
+    mut ppu
+    mut ram
+}
+
+impl Ppu {
+    fn tick(mut self, mut bus CpuBus) {}
+}
+
+pub fn main() {
+    var gb = GameBoy { ppu: Ppu { mode: 0 }, ram: [0, 0, 0, 0] }
+    gb.ppu.tick(mut gb)
+}

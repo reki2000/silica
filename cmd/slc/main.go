@@ -1,0 +1,294 @@
+// Command slc is the Silica v0.1 compiler CLI.
+package main
+
+import (
+	"fmt"
+	"os"
+	"strings"
+
+	"silica/internal/driver"
+	"silica/internal/span"
+)
+
+func main() {
+	os.Exit(runCLI(os.Args[1:]))
+}
+
+func runCLI(args []string) int {
+	if len(args) == 0 {
+		printUsage()
+		return 1
+	}
+
+	sub := args[0]
+	switch sub {
+	case "-h", "--help", "help":
+		printUsage()
+		return 0
+	case "check":
+		return cmdCheck(args[1:])
+	case "build":
+		return cmdBuild(args[1:])
+	case "run":
+		return cmdRun(args[1:])
+	case "bindgen":
+		return cmdBindgen(args[1:])
+	default:
+		fmt.Fprintf(os.Stderr, "error: unknown subcommand %q\n\n", sub)
+		printUsage()
+		return 1
+	}
+}
+
+func printUsage() {
+	fmt.Fprint(os.Stderr, `Silica v0.1 compiler (slc)
+
+Usage:
+  slc check <file.slc>
+  slc build <file.slc> [-o out] [--shared] [--emit-c] [--emit-asm] [-O0|-O2]
+  slc run <file.slc> [-O0|-O2]
+  slc bindgen --flutter <file.slc> -o <outdir>
+
+Subcommands:
+  check      Parse, type-check, and borrow-check a Silica source file
+  build      Compile a Silica source file to binary, shared library, C23, or assembly
+  run        Compile and execute a Silica program
+  bindgen    Generate C header, Dart FFI bindings, and Flutter Native Assets hook
+  help       Show this help message
+`)
+}
+
+type parsedFlags struct {
+	file       string
+	outputPath string
+	shared     bool
+	emitC      bool
+	emitAsm    bool
+	flutter    bool
+	optLevel   string
+	help       bool
+}
+
+type flagSpec struct {
+	allowOutput  bool
+	allowShared  bool
+	allowEmitC   bool
+	allowEmitAsm bool
+	allowFlutter bool
+	allowOpt     bool
+}
+
+func parseArgs(sub string, args []string, spec flagSpec) (parsedFlags, error) {
+	var pf parsedFlags
+	var positionals []string
+	literalOnly := false
+
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		if literalOnly {
+			positionals = append(positionals, arg)
+			continue
+		}
+		if arg == "--" {
+			literalOnly = true
+			continue
+		}
+		if arg == "-h" || arg == "--help" {
+			pf.help = true
+			return pf, nil
+		}
+
+		if strings.HasPrefix(arg, "-") && arg != "-" {
+			if spec.allowOutput && (arg == "-o" || arg == "--output") {
+				if i+1 >= len(args) {
+					return pf, fmt.Errorf("%s: flag %s requires a value", sub, arg)
+				}
+				i++
+				pf.outputPath = args[i]
+				continue
+			}
+			if spec.allowOutput && (strings.HasPrefix(arg, "-o=") || strings.HasPrefix(arg, "--output=")) {
+				val := arg[strings.IndexByte(arg, '=')+1:]
+				if val == "" {
+					return pf, fmt.Errorf("%s: flag %s requires a non-empty value", sub, arg)
+				}
+				pf.outputPath = val
+				continue
+			}
+
+			switch arg {
+			case "--shared", "-shared":
+				if !spec.allowShared {
+					return pf, fmt.Errorf("%s: unknown flag %s", sub, arg)
+				}
+				pf.shared = true
+			case "--emit-c", "-emit-c":
+				if !spec.allowEmitC {
+					return pf, fmt.Errorf("%s: unknown flag %s", sub, arg)
+				}
+				pf.emitC = true
+			case "--emit-asm", "-emit-asm":
+				if !spec.allowEmitAsm {
+					return pf, fmt.Errorf("%s: unknown flag %s", sub, arg)
+				}
+				pf.emitAsm = true
+			case "--flutter", "-flutter":
+				if !spec.allowFlutter {
+					return pf, fmt.Errorf("%s: unknown flag %s", sub, arg)
+				}
+				pf.flutter = true
+			case "-O0", "-O1", "-O2", "-O3", "-Os", "-Oz":
+				if !spec.allowOpt {
+					return pf, fmt.Errorf("%s: unknown flag %s", sub, arg)
+				}
+				pf.optLevel = arg
+			default:
+				return pf, fmt.Errorf("%s: unknown flag %s", sub, arg)
+			}
+			continue
+		}
+
+		positionals = append(positionals, arg)
+	}
+
+	if len(positionals) == 0 {
+		return pf, fmt.Errorf("%s: missing input <file.slc>", sub)
+	}
+	if len(positionals) > 1 {
+		return pf, fmt.Errorf("%s: unexpected extra argument %q", sub, positionals[1])
+	}
+	pf.file = positionals[0]
+	return pf, nil
+}
+
+func cmdCheck(args []string) int {
+	pf, err := parseArgs("check", args, flagSpec{})
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "error: %v\n", err)
+		return 1
+	}
+	if pf.help {
+		fmt.Fprintln(os.Stderr, "Usage: slc check <file.slc>")
+		return 0
+	}
+
+	res, err := driver.CheckFile(pf.file)
+	if err != nil {
+		reportError(res, err)
+		return 1
+	}
+	reportWarnings(res)
+	return 0
+}
+
+func cmdBuild(args []string) int {
+	pf, err := parseArgs("build", args, flagSpec{
+		allowOutput:  true,
+		allowShared:  true,
+		allowEmitC:   true,
+		allowEmitAsm: true,
+		allowOpt:     true,
+	})
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "error: %v\n", err)
+		return 1
+	}
+	if pf.help {
+		fmt.Fprintln(os.Stderr, "Usage: slc build <file.slc> [-o out] [--shared] [--emit-c] [--emit-asm] [-O0|-O2]")
+		return 0
+	}
+
+	res, err := driver.BuildFile(pf.file, driver.BuildOptions{
+		OutputPath: pf.outputPath,
+		Shared:     pf.shared,
+		EmitC:      pf.emitC,
+		EmitAsm:    pf.emitAsm,
+		OptLevel:   pf.optLevel,
+	})
+	if err != nil {
+		reportError(res, err)
+		return 1
+	}
+	reportWarnings(res)
+	return 0
+}
+
+func cmdRun(args []string) int {
+	pf, err := parseArgs("run", args, flagSpec{
+		allowOpt: true,
+	})
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "error: %v\n", err)
+		return 1
+	}
+	if pf.help {
+		fmt.Fprintln(os.Stderr, "Usage: slc run <file.slc> [-O0|-O2]")
+		return 0
+	}
+
+	res, code, err := driver.RunFile(pf.file, pf.optLevel, os.Stdout, os.Stderr)
+	if err != nil {
+		reportError(res, err)
+		return 1
+	}
+	reportWarnings(res)
+	return code
+}
+
+func cmdBindgen(args []string) int {
+	pf, err := parseArgs("bindgen", args, flagSpec{
+		allowOutput:  true,
+		allowFlutter: true,
+	})
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "error: %v\n", err)
+		return 1
+	}
+	if pf.help {
+		fmt.Fprintln(os.Stderr, "Usage: slc bindgen --flutter <file.slc> -o <outdir>")
+		return 0
+	}
+	if !pf.flutter {
+		fmt.Fprintln(os.Stderr, "error: bindgen: missing required --flutter flag")
+		return 1
+	}
+	if pf.outputPath == "" {
+		fmt.Fprintln(os.Stderr, "error: bindgen: missing required -o <outdir> flag")
+		return 1
+	}
+
+	res, err := driver.BindgenFlutter(pf.file, pf.outputPath)
+	if err != nil {
+		reportError(res, err)
+		return 1
+	}
+	reportWarnings(res)
+	return 0
+}
+
+func reportWarnings(res *driver.Result) {
+	if res == nil || res.Diags == nil || len(res.Diags.Items) == 0 {
+		return
+	}
+	rendered := span.RenderAll(res.SourceMap, res.Diags)
+	fmt.Fprint(os.Stderr, rendered)
+	if !strings.HasSuffix(rendered, "\n") {
+		fmt.Fprintln(os.Stderr)
+	}
+}
+
+func reportError(res *driver.Result, err error) {
+	if res != nil && res.Diags != nil && len(res.Diags.Items) > 0 {
+		rendered := span.RenderAll(res.SourceMap, res.Diags)
+		fmt.Fprint(os.Stderr, rendered)
+		if !strings.HasSuffix(rendered, "\n") {
+			fmt.Fprintln(os.Stderr)
+		}
+		if res.Diags.HasErrors() {
+			return
+		}
+	}
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "error: %v\n", err)
+	}
+}

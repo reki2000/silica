@@ -1,0 +1,13 @@
+// expect-error: E0306
+package test
+
+@interp
+fn target(p *const u64) u64 = unsafe { *p }
+
+@interp
+pub fn foo(p *const u64) u64 {
+    var local u64 = 42
+    become target(&local)
+}
+
+pub fn main() {}

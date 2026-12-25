@@ -1,0 +1,195 @@
+package driver
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func repoPath(rel string) string {
+	return filepath.Join("..", "..", rel)
+}
+
+func TestCheckFileSM83(t *testing.T) {
+	res, err := CheckFile(repoPath("examples/sm83/sm83.slc"))
+	if err != nil {
+		t.Fatalf("CheckFile(sm83.slc) failed: %v", err)
+	}
+	if res == nil || res.Program == nil {
+		t.Fatalf("expected non-nil Result and Program")
+	}
+	if res.Diags.HasErrors() {
+		t.Fatalf("expected 0 errors, got %d:\n%s", res.Diags.ErrorCount(), res.RenderDiagnostics())
+	}
+	if res.Program.Package != "sm83" {
+		t.Errorf("Program.Package = %q, want %q", res.Program.Package, "sm83")
+	}
+}
+
+func TestCheckFileViewOverlap(t *testing.T) {
+	res, err := CheckFile(repoPath("tests/ui/e0302_view_overlap.slc"))
+	if err == nil {
+		t.Fatalf("expected CheckFile to fail with E0302")
+	}
+	if res == nil || res.Diags == nil || !res.Diags.HasErrors() {
+		t.Fatalf("expected diagnostics on Result")
+	}
+	found := false
+	for _, d := range res.Diags.Items {
+		if d.Code == "E0302" {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("expected E0302 diagnostic, got:\n%s", res.RenderDiagnostics())
+	}
+	if !strings.Contains(err.Error(), "E0302") {
+		t.Errorf("expected error string to contain E0302, got: %v", err)
+	}
+}
+
+func TestCheckFileMissingAndParseError(t *testing.T) {
+	if _, err := CheckFile(filepath.Join(t.TempDir(), "missing.slc")); err == nil {
+		t.Fatalf("expected error for missing file")
+	}
+
+	badPath := filepath.Join(t.TempDir(), "bad.slc")
+	if err := os.WriteFile(badPath, []byte("not_a_package\n"), 0o644); err != nil {
+		t.Fatalf("write bad.slc: %v", err)
+	}
+	res, err := CheckFile(badPath)
+	if err == nil {
+		t.Fatalf("expected parse error")
+	}
+	if res == nil || !res.Diags.HasErrors() || res.Diags.Items[0].Code != "E0101" {
+		t.Fatalf("expected E0101 diagnostic, got: %+v", res)
+	}
+}
+
+func TestRunFileThreaded(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	res, code, err := RunFile(repoPath("examples/interp/threaded.slc"), "-O2", &stdout, &stderr)
+	if err != nil {
+		t.Fatalf("RunFile(threaded.slc) failed: %v\nstderr:\n%s", err, stderr.String())
+	}
+	if res == nil || res.Diags.HasErrors() {
+		t.Fatalf("expected no diagnostics")
+	}
+	if code != 0 {
+		t.Fatalf("exit code = %d, want 0 (stderr: %s)", code, stderr.String())
+	}
+	if got := strings.TrimSpace(stdout.String()); got != "25" {
+		t.Fatalf("stdout = %q, want %q", got, "25")
+	}
+}
+
+func TestRunFileNonZeroExit(t *testing.T) {
+	srcPath := filepath.Join(t.TempDir(), "fail_assert.slc")
+	src := `package failtest
+
+pub fn main() {
+    assert_eq(1, 2);
+}
+`
+	if err := os.WriteFile(srcPath, []byte(src), 0o644); err != nil {
+		t.Fatalf("write %s: %v", srcPath, err)
+	}
+
+	var stdout, stderr bytes.Buffer
+	res, code, err := RunFile(srcPath, "-O0", &stdout, &stderr)
+	if err != nil {
+		t.Fatalf("unexpected RunFile error: %v", err)
+	}
+	if res == nil || res.Diags.HasErrors() {
+		t.Fatalf("expected no compile diagnostics")
+	}
+	if code != 1 {
+		t.Fatalf("exit code = %d, want 1", code)
+	}
+}
+
+func TestBuildFileModesAndDefaults(t *testing.T) {
+	tmp := t.TempDir()
+	srcPath := filepath.Join(tmp, "hello.slc")
+	src := `package hello
+
+@export("C")
+pub fn add_u32(a: u32, b: u32) -> u32 {
+    return a +% b;
+}
+
+pub fn main() {
+    print_u64(42);
+}
+`
+	if err := os.WriteFile(srcPath, []byte(src), 0o644); err != nil {
+		t.Fatalf("write %s: %v", srcPath, err)
+	}
+
+	t.Chdir(tmp)
+
+	// Default EmitC -> hello.c
+	if _, err := BuildFile(srcPath, BuildOptions{EmitC: true}); err != nil {
+		t.Fatalf("BuildFile EmitC failed: %v", err)
+	}
+	cData, err := os.ReadFile(filepath.Join(tmp, "hello.c"))
+	if err != nil || !strings.Contains(string(cData), "add_u32") {
+		t.Fatalf("expected generated hello.c containing add_u32 (err=%v)", err)
+	}
+
+	// Default Shared -> hello.so
+	if _, err := BuildFile(srcPath, BuildOptions{Shared: true, OptLevel: "-O2"}); err != nil {
+		t.Fatalf("BuildFile Shared failed: %v", err)
+	}
+	if info, err := os.Stat(filepath.Join(tmp, "hello.so")); err != nil || info.Size() == 0 {
+		t.Fatalf("expected non-empty hello.so (err=%v)", err)
+	}
+
+	// Default EmitAsm -> hello.s
+	if _, err := BuildFile(srcPath, BuildOptions{EmitAsm: true, OptLevel: "-O2"}); err != nil {
+		t.Fatalf("BuildFile EmitAsm failed: %v", err)
+	}
+	if info, err := os.Stat(filepath.Join(tmp, "hello.s")); err != nil || info.Size() == 0 {
+		t.Fatalf("expected non-empty hello.s (err=%v)", err)
+	}
+
+	// Default Executable -> hello
+	if _, err := BuildFile(srcPath, BuildOptions{OptLevel: "-O0"}); err != nil {
+		t.Fatalf("BuildFile executable failed: %v", err)
+	}
+	if info, err := os.Stat(filepath.Join(tmp, "hello")); err != nil || info.Size() == 0 {
+		t.Fatalf("expected non-empty hello binary (err=%v)", err)
+	}
+}
+
+func TestBindgenFlutter(t *testing.T) {
+	outDir := t.TempDir()
+	res, err := BindgenFlutter(repoPath("examples/sm83/sm83.slc"), outDir)
+	if err != nil {
+		t.Fatalf("BindgenFlutter(sm83.slc) failed: %v", err)
+	}
+	if res == nil || res.Diags.HasErrors() {
+		t.Fatalf("expected no diagnostics")
+	}
+
+	expectedFiles := []string{
+		filepath.Join(outDir, "sm83.h"),
+		filepath.Join(outDir, "sm83_bindings.dart"),
+		filepath.Join(outDir, "hook", "build.dart"),
+	}
+	for _, p := range expectedFiles {
+		data, err := os.ReadFile(p)
+		if err != nil {
+			t.Fatalf("expected generated file %s: %v", p, err)
+		}
+		if len(data) == 0 {
+			t.Errorf("expected non-empty file %s", p)
+		}
+		if !strings.Contains(string(data), "gb_step") && !strings.Contains(string(data), "sm83") {
+			t.Errorf("unexpected content in %s", p)
+		}
+	}
+}

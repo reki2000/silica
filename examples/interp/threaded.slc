@@ -1,0 +1,41 @@
+package threaded
+
+@interp
+fn op_nop(code *const u8, pc usize, acc u64) u64 {
+    become op_dispatch(code, pc + 1, acc)
+}
+
+@interp
+fn op_add(code *const u8, pc usize, acc u64) u64 {
+    let val = unsafe { code[pc + 1].u64 }
+    become op_dispatch(code, pc + 2, acc + val)
+}
+
+@interp
+fn op_mul2(code *const u8, pc usize, acc u64) u64 {
+    become op_dispatch(code, pc + 1, acc * 2)
+}
+
+@interp
+fn op_dispatch(code *const u8, pc usize, acc u64) u64 {
+    let op = unsafe { code[pc] }
+    switch op {
+    case 0:
+        become op_nop(code, pc, acc)
+    case 1:
+        become op_add(code, pc, acc)
+    case 2:
+        become op_mul2(code, pc, acc)
+    default:
+        acc
+    }
+}
+
+pub fn main() {
+    let bytecode [6]u8 = [1, 10, 2, 1, 5, 3]
+    let res = unsafe {
+        op_dispatch(&bytecode[0], 0, 0)
+    }
+    res.assert_eq(25)
+    res.print_u64
+}

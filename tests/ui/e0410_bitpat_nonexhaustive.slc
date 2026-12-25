@@ -1,0 +1,10 @@
+// expect-error: E0410
+package test
+
+pub fn foo(x u8) u32 =
+    switch x {
+    case 0x00: 1
+    case 0x76: 2
+    }
+
+pub fn main() {}

@@ -1,0 +1,275 @@
+package sm83
+
+bitstruct Flags : u8 {
+    z u1
+    n u1
+    h u1
+    c u1
+    _ u4 = 0
+}
+
+bitstruct RegPair : u16 {
+    hi u8
+    lo u8
+}
+
+struct Sm83 {
+    a u8
+    f Flags
+    bc RegPair
+    de RegPair
+    hl RegPair
+    sp u16
+    pc u16
+    halted bool
+}
+
+struct Ppu {
+    vram [256]u8
+    mode u8
+}
+
+struct GameBoy {
+    cpu Sm83
+    ppu Ppu
+    ram [65536]u8
+}
+
+view CpuBus of GameBoy {
+    mut ppu
+    mut ram
+}
+
+interface Bus {
+    fn read8(self, addr u16) u8
+    fn write8(mut self, addr u16, val u8)
+}
+
+impl Bus for CpuBus {
+    fn read8(self, addr u16) u8 =
+        if addr >= 0x8000 && addr <= 0x80FF {
+            self.ppu.vram[(addr - 0x8000).u8]
+        } else {
+            self.ram[addr]
+        }
+
+    fn write8(mut self, addr u16, val u8) {
+        if addr >= 0x8000 && addr <= 0x80FF {
+            self.ppu.vram[(addr - 0x8000).u8] = val
+        } else {
+            self.ram[addr] = val
+        }
+    }
+}
+
+impl Sm83 {
+    fn get_reg8(self, id u3, bus Bus) u8 =
+        switch id {
+        case 0: self.bc.hi
+        case 1: self.bc.lo
+        case 2: self.de.hi
+        case 3: self.de.lo
+        case 4: self.hl.hi
+        case 5: self.hl.lo
+        case 6: bus.read8(self.hl.raw)
+        case 7: self.a
+        }
+
+    fn set_reg8(mut self, id u3, val u8, mut bus Bus) {
+        switch id {
+        case 0: self.bc.hi = val
+        case 1: self.bc.lo = val
+        case 2: self.de.hi = val
+        case 3: self.de.lo = val
+        case 4: self.hl.hi = val
+        case 5: self.hl.lo = val
+        case 6: bus.write8(self.hl.raw, val)
+        case 7: self.a = val
+        }
+    }
+
+    fn step_one(mut self, mut bus Bus) u32 =
+        let op = bus.read8(self.pc)
+        let _ = self.pc += 1
+        switch op {
+        case 0x00: 4
+        case 0x76:
+            self.halted = true
+            4
+        case 0xC3:
+            let lo_b = bus.read8(self.pc)
+            self.pc += 1
+            let hi_b = bus.read8(self.pc)
+            self.pc += 1
+            self.pc = bits.concat(hi_b, lo_b)
+            16
+        case bits(00, dst u3, 110):
+            let imm = bus.read8(self.pc)
+            self.pc += 1
+            self.set_reg8(dst, imm, mut bus)
+            8
+        case bits(01, dst u3, src u3):
+            let v = self.get_reg8(src, bus)
+            self.set_reg8(dst, v, mut bus)
+            if dst == 6 || src == 6 { 8 } else { 4 }
+        case bits(10_000, src u3):
+            let v = self.get_reg8(src, bus)
+            let r = self.a.alu_add(v, 0)
+            self.a = r.val
+            self.f ..z = r.z ..n = 0 ..h = r.h ..c = r.c
+            if src == 6 { 8 } else { 4 }
+        case bits(10_001, src u3):
+            let v = self.get_reg8(src, bus)
+            let r = self.a.alu_add(v, self.f.c)
+            self.a = r.val
+            self.f ..z = r.z ..n = 0 ..h = r.h ..c = r.c
+            if src == 6 { 8 } else { 4 }
+        case bits(10_010, src u3):
+            let v = self.get_reg8(src, bus)
+            let r = self.a.alu_sub(v, 0)
+            self.a = r.val
+            self.f ..z = r.z ..n = 1 ..h = r.h ..c = r.c
+            if src == 6 { 8 } else { 4 }
+        case bits(00, dst u3, 100):
+            let v = self.get_reg8(dst, bus)
+            let r = v.alu_add(1, 0)
+            let old_c = self.f.c
+            self.set_reg8(dst, r.val, mut bus)
+            self.f ..z = r.z ..n = 0 ..h = r.h ..c = old_c
+            if dst == 6 { 12 } else { 4 }
+        case bits(00_1, cond u2, 000):
+            let rel = bus.read8(self.pc)
+            self.pc += 1
+            let take = switch cond {
+            case 0: self.f.z == 0
+            case 1: self.f.z == 1
+            case 2: self.f.c == 0
+            case 3: self.f.c == 1
+            }
+            if take {
+                self.pc = (self.pc.i16 + rel.i8.i16).u16
+                12
+            } else {
+                8
+            }
+        default: 4
+        }
+}
+
+pub fn run_instruction(mut gb GameBoy) u32 = gb.cpu.step_one(mut gb)
+
+pub fn mask_indices_simd(indices [16]u8, mut out_masked [16]u8) {
+    let idx_v = u8x16.load(indices)
+    let mask_v = u8x16.splat(3)
+    let masked = idx_v & mask_v
+    masked.store(mut out_masked)
+}
+
+extern "C" {
+    fn calloc(n usize, size usize) *mut u8
+    fn free(p *mut u8)
+}
+
+@export(flutter)
+pub fn gb_create() *mut GameBoy = unsafe { bitcast(*mut GameBoy, calloc(1, 73728)) }
+
+@export(flutter)
+pub fn gb_destroy(gb *mut GameBoy) {
+    unsafe { free(bitcast(*mut u8, gb)) }
+}
+
+@export(flutter)
+pub fn gb_load_rom(gb *mut GameBoy, data *const u8, len usize) {
+    unsafe {
+        var i usize = 0
+        while i < len && i < 65536 {
+            gb->ram[i] = data[i]
+            i += 1
+        }
+    }
+}
+
+@export(flutter)
+pub fn gb_step(gb *mut GameBoy) u32 = unsafe { run_instruction(mut *gb) }
+
+@export(flutter)
+pub fn gb_get_a(gb *const GameBoy) u8 = unsafe { gb->cpu.a }
+
+@export(flutter)
+pub fn gb_get_pc(gb *const GameBoy) u16 = unsafe { gb->cpu.pc }
+
+@export(flutter)
+pub fn gb_get_flags(gb *const GameBoy) u8 = unsafe { gb->cpu.f.raw }
+
+@export(flutter)
+pub fn gb_colorize_row(indices *const u8, palette *const u32, out_rgba *mut u32) {
+    var raw_idx [16]u8 = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    var masked [16]u8 = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    unsafe {
+        var i usize = 0
+        while i < 16 {
+            raw_idx[i] = indices[i]
+            i += 1
+        }
+    }
+    mask_indices_simd(raw_idx, mut masked)
+    unsafe {
+        var j usize = 0
+        while j < 16 {
+            let color_idx = masked[j].usize
+            out_rgba[j] = palette[color_idx]
+            j += 1
+        }
+    }
+}
+
+pub fn main() {
+    let gb = gb_create
+    let rom [6]u8 = [
+        0x3E, 0x0F,
+        0x06, 0x01,
+        0x80,
+        0x76,
+    ]
+    unsafe {
+        gb_load_rom(gb, &rom[0], 6)
+        gb->ram
+            ..[10] = 0x55
+            ..[11] = 0xAA
+    }
+    assert_eq(unsafe { gb->ram[10].u64 }, 0x55)
+    assert_eq(unsafe { gb->ram[11].u64 }, 0xAA)
+
+    var steps u32 = 0
+    while steps < 5 {
+        let halted = unsafe { gb->cpu.halted }
+        if halted { break }
+        gb_step(gb)
+        steps += 1
+    }
+
+    let a = gb_get_a(gb)
+    let f = gb_get_flags(gb)
+    let pc = gb_get_pc(gb)
+
+    a.u64.assert_eq(0x10)
+    assert_eq((f & 0x20).u64, 0x20)
+    assert_eq((f & 0x80).u64, 0)
+    assert_eq((f & 0x10).u64, 0)
+    pc.u64.assert_eq(6)
+
+    let idx [16]u8 = [0, 1, 2, 3, 4, 5, 6, 7, 3, 2, 1, 0, 0, 1, 2, 3]
+    let pal [4]u32 = [0xFF000000, 0xFF555555, 0xFFAAAAAA, 0xFFFFFFFF]
+    var out [32]u32 = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    unsafe {
+        gb_colorize_row(&idx[0], &pal[0], &mut out[0])
+    }
+    out[0].u64.assert_eq(0xFF000000)
+    out[1].u64.assert_eq(0xFF555555)
+    out[2].u64.assert_eq(0xFFAAAAAA)
+    out[3].u64.assert_eq(0xFFFFFFFF)
+    out[5].u64.assert_eq(0xFF555555)
+
+    a.u64.print_hex
+    gb_destroy(gb)
+}

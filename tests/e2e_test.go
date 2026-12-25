@@ -1,0 +1,202 @@
+package tests
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func buildSlc(t *testing.T) string {
+	t.Helper()
+	tmpDir := t.TempDir()
+	slcBin := filepath.Join(tmpDir, "slc")
+	cwd, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("failed to get cwd: %v", err)
+	}
+	// cwd is silica/tests; build from module root
+	cmd := exec.Command("go", "build", "-o", slcBin, "./cmd/slc")
+	cmd.Dir = filepath.Join(cwd, "..")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("failed to build slc: %v\nOutput:\n%s", err, string(out))
+	}
+	return slcBin
+}
+
+func TestUIFixtures(t *testing.T) {
+	slcBin := buildSlc(t)
+	cwd, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("failed to get cwd: %v", err)
+	}
+	uiDir := filepath.Join(cwd, "..", "tests", "ui")
+	entries, err := os.ReadDir(uiDir)
+	if err != nil {
+		if os.IsNotExist(err) {
+			t.Skip("tests/ui directory does not exist yet")
+		}
+		t.Fatalf("failed to read ui dir: %v", err)
+	}
+
+	expectedCodes := map[string]bool{
+		"E0301": true, "E0302": true, "E0305": true, "E0306": true,
+		"E0308": true, "E0401": true, "E0409": true, "E0410": true,
+	}
+
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".slc") {
+			continue
+		}
+		filePath := filepath.Join(uiDir, entry.Name())
+		content, err := os.ReadFile(filePath)
+		if err != nil {
+			t.Fatalf("failed to read %s: %v", filePath, err)
+		}
+		lines := strings.Split(string(content), "\n")
+		if len(lines) == 0 {
+			continue
+		}
+		line1 := strings.TrimSpace(lines[0])
+		// expect-error: E0xxx
+		if !strings.HasPrefix(line1, "// expect-error:") {
+			continue
+		}
+		expCode := strings.TrimSpace(strings.TrimPrefix(line1, "// expect-error:"))
+		if !expectedCodes[expCode] {
+			t.Errorf("fixture %s has unknown expected error code %s", entry.Name(), expCode)
+			continue
+		}
+
+		subTName := strings.TrimSuffix(entry.Name(), ".slc")
+		t.Run(subTName, func(t *testing.T) {
+			cmd := exec.Command(slcBin, "check", filePath)
+			outBytes, err := cmd.CombinedOutput()
+			if err == nil {
+				t.Fatalf("expected check to fail for %s, but exited 0\nOutput:\n%s", entry.Name(), string(outBytes))
+			}
+			outStr := string(outBytes)
+			if !strings.Contains(outStr, expCode) {
+				t.Errorf("expected stderr/output to contain %s, got:\n%s", expCode, outStr)
+			}
+		})
+	}
+}
+
+func TestRunExamples(t *testing.T) {
+	slcBin := buildSlc(t)
+	cwd, _ := os.Getwd()
+	root := filepath.Join(cwd, "..")
+
+	t.Run("Sm83", func(t *testing.T) {
+		sm83Path := filepath.Join(root, "examples", "sm83", "sm83.slc")
+		cmd := exec.Command(slcBin, "run", sm83Path)
+		outBytes, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("failed to run sm83.slc: %v\nOutput:\n%s", err, string(outBytes))
+		}
+		outStr := string(outBytes)
+		if !strings.Contains(outStr, "0x10") {
+			t.Errorf("expected stdout to contain '0x10', got:\n%s", outStr)
+		}
+	})
+
+	t.Run("ThreadedInterp", func(t *testing.T) {
+		interpPath := filepath.Join(root, "examples", "interp", "threaded.slc")
+		cmd := exec.Command(slcBin, "run", interpPath)
+		outBytes, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("failed to run threaded.slc: %v\nOutput:\n%s", err, string(outBytes))
+		}
+		outStr := string(outBytes)
+		if !strings.Contains(outStr, "25") {
+			t.Errorf("expected stdout to contain '25', got:\n%s", outStr)
+		}
+	})
+}
+
+func TestMusttailAsm(t *testing.T) {
+	slcBin := buildSlc(t)
+	cwd, _ := os.Getwd()
+	root := filepath.Join(cwd, "..")
+	interpPath := filepath.Join(root, "examples", "interp", "threaded.slc")
+
+	tmpDir := t.TempDir()
+	outS := filepath.Join(tmpDir, "threaded.s")
+
+	cmd := exec.Command(slcBin, "build", "--emit-asm", "-O2", interpPath, "-o", outS)
+	if outBytes, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("failed to emit asm: %v\nOutput:\n%s", err, string(outBytes))
+	}
+
+	sContentBytes, err := os.ReadFile(outS)
+	if err != nil {
+		t.Fatalf("failed to read emitted assembly file %s: %v", outS, err)
+	}
+	sContent := string(sContentBytes)
+	if !strings.Contains(sContent, "TAILCALL") && !strings.Contains(sContent, "jmp") && !strings.Contains(sContent, "tail") {
+		t.Errorf("expected assembly to contain tailcall/jmp/tail, got:\n%s", sContent)
+	}
+}
+
+func TestDartFFIIntegration(t *testing.T) {
+	slcBin := buildSlc(t)
+	cwd, _ := os.Getwd()
+	root := filepath.Join(cwd, "..")
+	sm83Path := filepath.Join(root, "examples", "sm83", "sm83.slc")
+
+	tmpDir := t.TempDir()
+	libSo := filepath.Join(tmpDir, "libsm83.so")
+
+	// 1. Build shared library
+	cmdBuild := exec.Command(slcBin, "build", "--shared", "-O2", sm83Path, "-o", libSo)
+	if out, err := cmdBuild.CombinedOutput(); err != nil {
+		t.Fatalf("failed to build shared library: %v\nOutput:\n%s", err, string(out))
+	}
+
+	// 2. Bindgen flutter
+	dartHostDir := filepath.Join(tmpDir, "dart_host")
+	if err := os.MkdirAll(dartHostDir, 0755); err != nil {
+		t.Fatalf("failed to create dart_host dir: %v", err)
+	}
+
+	cmdBindgen := exec.Command(slcBin, "bindgen", "--flutter", sm83Path, "-o", dartHostDir)
+	if out, err := cmdBindgen.CombinedOutput(); err != nil {
+		t.Fatalf("failed to run bindgen: %v\nOutput:\n%s", err, string(out))
+	}
+
+	// 3. Verify generated files exist
+	for _, name := range []string{"sm83.h", "sm83_bindings.dart", "hook"} {
+		p := filepath.Join(dartHostDir, name)
+		if _, err := os.Stat(p); err != nil {
+			t.Errorf("expected generated path %s to exist: %v", p, err)
+		}
+	}
+	hookBuildDart := filepath.Join(dartHostDir, "hook", "build.dart")
+	if _, err := os.Stat(hookBuildDart); err != nil {
+		t.Errorf("expected hook/build.dart to exist: %v", err)
+	}
+
+	// 4. Copy main.dart from examples/sm83/dart_host/main.dart into tmpDir/dart_host/main.dart
+	srcMainDart := filepath.Join(root, "examples", "sm83", "dart_host", "main.dart")
+	dstMainDart := filepath.Join(dartHostDir, "main.dart")
+	mainBytes, err := os.ReadFile(srcMainDart)
+	if err != nil {
+		t.Fatalf("failed to read source main.dart: %v", err)
+	}
+	if err := os.WriteFile(dstMainDart, mainBytes, 0644); err != nil {
+		t.Fatalf("failed to write main.dart to tmp dir: %v", err)
+	}
+
+	// 5. Run dart run <tmp>/dart_host/main.dart <tmp>/libsm83.so
+	cmdDart := exec.Command("dart", "run", dstMainDart, libSo)
+	outBytes, err := cmdDart.CombinedOutput()
+	if err != nil {
+		t.Fatalf("dart run failed: %v\nOutput:\n%s", err, string(outBytes))
+	}
+	outStr := string(outBytes)
+	if !strings.Contains(outStr, "DART_FFI_OK") {
+		t.Errorf("expected Dart stdout to contain 'DART_FFI_OK', got:\n%s", outStr)
+	}
+}

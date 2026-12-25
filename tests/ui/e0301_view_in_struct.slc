@@ -1,0 +1,8 @@
+// expect-error: E0301
+package test
+
+struct Foo {
+    data []u8
+}
+
+pub fn main() {}
