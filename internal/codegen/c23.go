@@ -2374,6 +2374,9 @@ func (e *emitter) emitForClauseStmt(s *hir.ForClauseStmt) {
 
 func (e *emitter) emitLetStmt(s *hir.LetStmt) {
 	cn := cIdent(s.Name)
+	if s.Name == "_" {
+		cn = e.nextTemp("discard")
+	}
 	t := s.Type
 	if t == nil && s.Init != nil {
 		t = s.Init.ExprType()
@@ -2469,7 +2472,7 @@ func (e *emitter) emitLetStmt(s *hir.LetStmt) {
 
 func (e *emitter) emitInitVal(dstType *hir.Type, ex hir.Expr) string {
 	if dstType != nil && e.prog.NeedsDrop(dstType) && dstType.Kind != hir.TypeArray && e.isOwnedLocalLValue(ex) {
-		return fmt.Sprintf("%s(%s)", e.takeFuncName(dstType), e.emitAddr(ex))
+		return fmt.Sprintf("%s(%s)", e.takeFuncName(dstType), e.emitMutAddr(unwrapMove(ex)))
 	}
 	return e.normCastExpr(dstType, e.emitExpr(ex), ex.ExprType())
 }

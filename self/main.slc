@@ -171,6 +171,52 @@ fn run_self_test() {
     assert_true(bdiags.has_errors)
 
     os.println("SLC1_WAVE2_SELF_TEST_OK")
+
+    // 8. Wave 3 Checker self-test: positive multi-feature + E0201 + E0410
+    var csm = new_source_map
+    let csrc = String.from("package chktest\nconst MAX_N u32 = 4\nenum Val { Num(u64), Empty }\nstruct Box { items List[u32]\n map Map[String, u64]\n count u32 }\nimpl Box {\n    fn total(self) u64 { self.count.u64 }\n}\nfn helper(x u32) u32 = x + 1\npub fn main() {\n    var b = Box{items: List[u32].new, map: Map[String, u64].new, count: MAX_N}\n    b.items.push(7)\n    b.map.set(String.from(\"k\"), 99)\n    let _t = (b.total, b.items[0].helper)\n    let _v = b.map.get(\"k\") ?? 0\n    if let top = b.items.pop { assert_eq(top.u64, 7) }\n    let e = Val.Num(42)\n    let _n = switch e {\n    case Val.Num(n): n\n    case Val.Empty: 0\n    }\n    for i in 0..<MAX_N { let _k = i }\n}\n")
+    let cfid = csm.add_file(move String.from("chktest.slc"), move csrc.clone)
+    var ctoks = List[Token].new
+    var cdiags = new_diag_bag
+    var cast = new_ast
+    tokenize_file(cfid, csrc, mut ctoks, mut cdiags)
+    let _caf = parse_file(csm, cfid, ctoks, mut cast, mut cdiags)
+    let cprog = check_files(csm, cast, mut cdiags)
+    if cdiags.has_errors {
+        os.eprint(cdiags.render_all(csm))
+        os.exit(1)
+    }
+    assert_eq(cprog.structs.len.u64, 1)
+    assert_eq(cprog.enums.len.u64, 1)
+    assert_true(cprog.funcs.len >= 3)
+
+    // Negative E0201: type mismatch
+    var esm = new_source_map
+    let esrc = String.from("package badtype\nfn f() {\n    let x u32 = true\n}\n")
+    let efid = esm.add_file(move String.from("badtype.slc"), move esrc.clone)
+    var etoks = List[Token].new
+    var ediags = new_diag_bag
+    var east = new_ast
+    tokenize_file(efid, esrc, mut etoks, mut ediags)
+    let _eaf = parse_file(esm, efid, etoks, mut east, mut ediags)
+    let _eprog = check_files(esm, east, mut ediags)
+    assert_true(ediags.has_errors)
+    assert_true(ediags.items[0].code == "E0201")
+
+    // Negative E0410: non-exhaustive enum switch
+    var nsm = new_source_map
+    let nsrc = String.from("package nonex\nenum Color { Red, Blue }\nfn g(c Color) u32 {\n    switch c {\n    case Color.Red: 1\n    }\n}\n")
+    let nfid = nsm.add_file(move String.from("nonex.slc"), move nsrc.clone)
+    var ntoks = List[Token].new
+    var ndiags = new_diag_bag
+    var nast = new_ast
+    tokenize_file(nfid, nsrc, mut ntoks, mut ndiags)
+    let _naf = parse_file(nsm, nfid, ntoks, mut nast, mut ndiags)
+    let _nprog = check_files(nsm, nast, mut ndiags)
+    assert_true(ndiags.has_errors)
+    assert_true(ndiags.items[0].code == "E0410")
+
+    os.println("SLC1_WAVE3_SELF_TEST_OK")
 }
 
 fn lex_target(target String) {
@@ -284,9 +330,72 @@ fn parse_target(target String) {
     os.println(msg)
 }
 
+fn check_target(target String) {
+    var sm = new_source_map
+    var diags = new_diag_bag
+    var ast = new_ast
+
+    if os.is_dir(target) {
+        if let entries = os.list_dir(target) {
+            for i in 0..<entries.len {
+                if ends_with_slc(entries[i]) {
+                    let full = join_path(target, entries[i])
+                    if let content = os.read_file(full) {
+                        let fid = sm.add_file(move full, move content.clone)
+                        var toks = List[Token].new
+                        tokenize_file(fid, content, mut toks, mut diags)
+                        let _af = parse_file(sm, fid, toks, mut ast, mut diags)
+                    } else {
+                        os.eprint("error: failed to read ")
+                        os.eprintln(full)
+                        os.exit(1)
+                    }
+                }
+            }
+        } else {
+            os.eprint("error: failed to list directory ")
+            os.eprintln(target)
+            os.exit(1)
+        }
+    } else {
+        if let content = os.read_file(target) {
+            let fid = sm.add_file(move target.clone, move content.clone)
+            var toks = List[Token].new
+            tokenize_file(fid, content, mut toks, mut diags)
+            let _af = parse_file(sm, fid, toks, mut ast, mut diags)
+        } else {
+            os.eprint("error: failed to read ")
+            os.eprintln(target)
+            os.exit(1)
+        }
+    }
+
+    if diags.has_errors {
+        os.eprint(diags.render_all(sm))
+        os.exit(1)
+    }
+
+    let prog = check_files(sm, ast, mut diags)
+    if diags.has_errors {
+        os.eprint(diags.render_all(sm))
+        os.exit(1)
+    }
+
+    var msg = String.from("checked ")
+    msg.push_u64(ast.files.len.u64)
+    msg.push_str(" file(s), ")
+    msg.push_u64(prog.structs.len.u64)
+    msg.push_str(" struct(s), ")
+    msg.push_u64(prog.enums.len.u64)
+    msg.push_str(" enum(s), ")
+    msg.push_u64(prog.funcs.len.u64)
+    msg.push_str(" fn(s)")
+    os.println(msg)
+}
+
 pub fn main() {
     if os.argc < 2 {
-        os.eprintln("usage: slc1 --self-test | slc1 lex <file.slc | dir> | slc1 parse <file.slc | dir>")
+        os.eprintln("usage: slc1 --self-test | slc1 lex <file.slc | dir> | slc1 parse <file.slc | dir> | slc1 check <file.slc | dir>")
         os.exit(1)
     }
     let cmd = os.argv(1)
@@ -308,6 +417,14 @@ pub fn main() {
             os.exit(1)
         }
         parse_target(os.argv(2))
+        return
+    }
+    if cmd == "check" {
+        if os.argc < 3 {
+            os.eprintln("usage: slc1 check <file.slc | dir>")
+            os.exit(1)
+        }
+        check_target(os.argv(2))
         return
     }
     os.eprint("error: unknown subcommand ")

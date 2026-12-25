@@ -77,4 +77,35 @@ All compiler modules live in `self/` and share `package slc`:
   - `struct Ast` holding `files`, `decls`, `stmts`, `exprs`, `types`, `params`, `fields`, `variants`, `bit_fields`, `view_fields`, `attrs`, `arms`, `case_items`, `bit_segs`, `cascade_steps`, `call_args`, `struct_inits`, `u32_pool`, `strs`
   - `pub fn new_ast() Ast` and `add_*` / `push_u32` / `intern_str` methods
 - `self/main.slc`:
-  - `pub fn main()` supporting `--self-test` and `lex <file.slc | dir>`
+  - `pub fn main()` supporting `--self-test`, `lex <file.slc | dir>`, and `check <file.slc | dir>`
+
+## 6. Wave 3 Public API (`types.slc` & `checker.slc`)
+
+Wave 3 lowers `Ast` into an interned `TypeArena` and deterministic declaration/side-tables in `CheckedProg` so Wave 4 (`codegen.slc`) can emit C directly without re-inferring types or re-resolving names.
+
+- `self/types.slc`:
+  - Pre-registered `TypeId` constants (`u32`): `TY_ERROR=0`, `TY_VOID=1`, `TY_BOOL=2`, `TY_U8=3`, `TY_U16=4`, `TY_U32=5`, `TY_U64=6`, `TY_I8=7`, `TY_I16=8`, `TY_I32=9`, `TY_I64=10`, `TY_USIZE=11`, `TY_ISIZE=12`, `TY_F32=13`, `TY_F64=14`, `TY_STR=15`, `TY_STRING=16`, `TY_UNTYPED_INT=17`, `TY_UNTYPED_FLOAT=18`, `TY_UNTYPED_OPT=19`.
+  - `enum TyKind` and Copy `struct TypeInfo`.
+  - `struct TypeArena` with insertion-ordered `infos`, `mangles`, `elem_pool`, `drop_cache`, and lookup-only `intern Map[String, u32]` (canonical mangle -> `TypeId`, so type equality is `t1 == t2`).
+- `self/checker.slc`:
+  - Declaration tables (insertion-ordered; `Map`s are lookup-only and never iterated):
+    - `structs List[StructInfo]` + `struct_fields List[ResolvedField]` + `struct_map Map[String, u32]`
+    - `enums List[EnumInfo]` + `enum_variants List[ResolvedVariant]` + `enum_map Map[String, u32]`
+    - `bitstructs List[BitStructInfo]` + `bit_fields List[ResolvedBitField]` + `bitstruct_map Map[String, u32]`
+    - `consts List[ConstInfo]` + `const_map Map[String, u32]`
+    - `funcs List[FuncInfo]` + `func_params List[ResolvedParam]` + `fn_map Map[String, u32]` + `method_map Map[String, u32]`
+  - Side-tables indexed 1-to-1 with `Ast`:
+    - `expr_types List[u32]`: concrete resolved `TypeId` for every `Ast.exprs[i]` (untyped literals stamped via `coerce_expr`).
+    - `expr_res List[ExprRes]`: resolution kind (`ResKind`) + `target_id`, `aux_id`, `is_ufcs`.
+    - `stmt_types List[u32]`, `stmt_aux List[u32]` (`ForIn` iter kind `0=range_excl, 1=range_incl, 2=array, 3=slice, 4=list, 5=string`; `LetTuple` elem `TypeId` list start in `CheckedProg.u32_pool`).
+    - `case_res List[CaseRes]` (`enum_id`, `variant_id`, binding `TypeId` slice in `CheckedProg.u32_pool`).
+  - `ResKind` op codes:
+    - `OptionOp`: `0=is_some, 1=is_none, 2=unwrap` (`aux_id = opt_tid`)
+    - `ListOp`: `0=new, 1=with_cap, 2=push, 3=pop, 4=len, 5=is_empty, 6=clear, 7=as_slice` (`aux_id = list_tid`)
+    - `MapOp`: `0=new, 1=set, 2=get, 3=has, 4=remove, 5=len, 6=clear` (`aux_id = map_tid`)
+    - `StringOp`: `0=new, 1=from, 2=to_string, 3=from_slice, 4=clone, 5=push_byte, 6=push_str, 7=push_string, 8=push_u64, 9=push_i64, 10=push_hex, 11=len, 12=is_empty, 13=byte_at, 14=as_bytes, 15=cstr, 16=eq, 17=eq_str, 18=clear`
+    - `OsOp`: `0=argc, 1=argv, 2=read_file, 3=write_file, 4=exec, 5=exec_args, 6=print, 7=println, 8=eprint, 9=eprintln, 10=exit, 11=is_dir, 12=list_dir, 13=remove_file, 14=mkdir_all, 15=pid`
+    - `RuntimeOp`: `0=print_u64, 1=print_i64, 2=print_hex, 3=assert_eq, 4=assert_true`
+    - `MathOp`: `0=sqrt, 1=abs, 2=floor, 3=ceil, 4=trunc, 5=round, 6=is_nan, 7=is_inf, 8=clamp`
+    - `EndianMemOp`: `0=read_u16le, 1=read_u32le, 2=read_u16be, 3=read_u32be, 4=write_u16le, 5=write_u32le, 6=write_u16be, 7=write_u32be`
+  - `pub fn check_files(sm SourceMap, ast Ast, mut diags DiagBag) CheckedProg`

@@ -1,12 +1,28 @@
 package tests
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 )
+
+func countSLCs(t *testing.T, dir string) int {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatalf("failed to read dir %s: %v", dir, err)
+	}
+	n := 0
+	for _, e := range entries {
+		if !e.IsDir() && strings.HasSuffix(e.Name(), ".slc") {
+			n++
+		}
+	}
+	return n
+}
 
 func buildSlc(t *testing.T) string {
 	t.Helper()
@@ -345,11 +361,12 @@ func TestSelfHostWave1(t *testing.T) {
 		t.Fatalf("expected SLC1_WAVE1_SELF_TEST_OK, got:\n%s", string(out))
 	}
 
+	wantLex := fmt.Sprintf("lexed %d file(s)", countSLCs(t, selfDir))
 	cmdLexSelf := exec.Command(slc1Bin, "lex", selfDir)
 	if out, err := cmdLexSelf.CombinedOutput(); err != nil {
 		t.Fatalf("slc1 lex self failed: %v\nOutput:\n%s", err, string(out))
-	} else if !strings.Contains(string(out), "lexed 6 file(s)") {
-		t.Fatalf("expected 'lexed 6 file(s)', got:\n%s", string(out))
+	} else if !strings.Contains(string(out), wantLex) {
+		t.Fatalf("expected %q, got:\n%s", wantLex, string(out))
 	}
 
 	// 3. Emit --portable-c and verify GCC builds and runs it.
@@ -397,11 +414,12 @@ func TestSelfHostWave2(t *testing.T) {
 		t.Fatalf("expected SLC1_WAVE2_SELF_TEST_OK, got:\n%s", string(out))
 	}
 
+	wantParse := fmt.Sprintf("parsed %d file(s)", countSLCs(t, selfDir))
 	targets := []struct {
 		path string
 		want string
 	}{
-		{selfDir, "parsed 6 file(s)"},
+		{selfDir, wantParse},
 		{filepath.Join(root, "examples", "sm83", "sm83.slc"), "parsed 1 file(s)"},
 		{filepath.Join(root, "examples", "interp", "threaded.slc"), "parsed 1 file(s)"},
 		{filepath.Join(root, "examples", "mini_psp"), "parsed 2 file(s)"},
@@ -426,7 +444,63 @@ func TestSelfHostWave2(t *testing.T) {
 	}
 	if out, err := exec.Command(slc1Gcc, "parse", selfDir).CombinedOutput(); err != nil {
 		t.Fatalf("slc1_gcc parse self failed: %v\nOutput:\n%s", err, string(out))
-	} else if !strings.Contains(string(out), "parsed 6 file(s)") {
-		t.Fatalf("slc1_gcc parse self got %q", string(out))
+	} else if !strings.Contains(string(out), wantParse) {
+		t.Fatalf("slc1_gcc parse self got %q, want %q", string(out), wantParse)
+	}
+}
+
+func TestSelfHostWave3(t *testing.T) {
+	slcBin := buildSlc(t)
+	cwd, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("failed to get cwd: %v", err)
+	}
+	root := filepath.Join(cwd, "..")
+	selfDir := filepath.Join(root, "self")
+	tmpDir := t.TempDir()
+
+	slc1Bin := filepath.Join(tmpDir, "slc1")
+	if out, err := exec.Command(slcBin, "build", selfDir, "-o", slc1Bin).CombinedOutput(); err != nil {
+		t.Fatalf("slc build self failed: %v\nOutput:\n%s", err, string(out))
+	}
+
+	cmdTest := exec.Command(slc1Bin, "--self-test")
+	cmdTest.Dir = root
+	if out, err := cmdTest.CombinedOutput(); err != nil {
+		t.Fatalf("slc1 --self-test failed: %v\nOutput:\n%s", err, string(out))
+	} else if !strings.Contains(string(out), "SLC1_WAVE3_SELF_TEST_OK") {
+		t.Fatalf("expected SLC1_WAVE3_SELF_TEST_OK, got:\n%s", string(out))
+	}
+
+	wantCheck := fmt.Sprintf("checked %d file(s)", countSLCs(t, selfDir))
+	targets := []struct {
+		path string
+		want string
+	}{
+		{selfDir, wantCheck},
+		{filepath.Join(root, "examples", "mini_lang"), "checked 3 file(s)"},
+		{filepath.Join(root, "examples", "mini_psp"), "checked 2 file(s)"},
+	}
+	for _, tc := range targets {
+		cmd := exec.Command(slc1Bin, "check", tc.path)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("slc1 check %s failed: %v\nOutput:\n%s", tc.path, err, string(out))
+		} else if !strings.Contains(string(out), tc.want) {
+			t.Fatalf("slc1 check %s got %q, want substring %q", tc.path, string(out), tc.want)
+		}
+	}
+
+	bootC := filepath.Join(tmpDir, "slc1_boot.c")
+	if out, err := exec.Command(slcBin, "build", "--emit-c", "--portable-c", selfDir, "-o", bootC).CombinedOutput(); err != nil {
+		t.Fatalf("emit portable C failed: %v\nOutput:\n%s", err, string(out))
+	}
+	slc1Gcc := filepath.Join(tmpDir, "slc1_gcc")
+	if out, err := exec.Command("/usr/bin/gcc", "-std=gnu11", "-O2", "-Wall", "-Wextra", "-Wno-unused-parameter", "-Wno-unused-function", bootC, "-lm", "-o", slc1Gcc).CombinedOutput(); err != nil {
+		t.Fatalf("gcc build failed: %v\nOutput:\n%s", err, string(out))
+	}
+	if out, err := exec.Command(slc1Gcc, "check", selfDir).CombinedOutput(); err != nil {
+		t.Fatalf("slc1_gcc check self failed: %v\nOutput:\n%s", err, string(out))
+	} else if !strings.Contains(string(out), wantCheck) {
+		t.Fatalf("slc1_gcc check self got %q, want %q", string(out), wantCheck)
 	}
 }

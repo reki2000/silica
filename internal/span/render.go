@@ -81,9 +81,9 @@ func Render(sm *SourceMap, d Diagnostic) string {
 	for _, ref := range lineRefs {
 		lineText := sm.LineText(ref.file, ref.line)
 		lineNumStr := fmt.Sprintf("%d", ref.line)
-		padding := strings.Repeat(" ", 3-len(lineNumStr))
-		if len(lineNumStr) > 3 {
-			padding = ""
+		padding := ""
+		if len(lineNumStr) < 3 {
+			padding = strings.Repeat(" ", 3-len(lineNumStr))
 		}
 		fmt.Fprintf(&sb, "%s%s | %s\n", padding, lineNumStr, lineText)
 

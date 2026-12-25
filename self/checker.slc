@@ -1,0 +1,2470 @@
+package slc
+
+struct ResolvedField {
+    name_id u32
+    type_id u32
+}
+
+struct StructInfo {
+    name_id u32
+    decl_id u32
+    type_id u32
+    fields_start u32
+    fields_len u32
+}
+
+struct ResolvedVariant {
+    name_id u32
+    tag u32
+    value i64
+    payloads_start u32
+    payloads_len u32
+}
+
+struct EnumInfo {
+    name_id u32
+    decl_id u32
+    type_id u32
+    has_payloads bool
+    variants_start u32
+    variants_len u32
+}
+
+struct ResolvedBitField {
+    name_id u32
+    is_wild bool
+    type_id u32
+    width u8
+    msb u8
+    lsb u8
+    has_fixed bool
+    fixed_val u64
+}
+
+struct BitStructInfo {
+    name_id u32
+    decl_id u32
+    type_id u32
+    backing_type u32
+    width u8
+    fields_start u32
+    fields_len u32
+    fixed_mask u64
+    fixed_val u64
+}
+
+struct ConstInfo {
+    name_id u32
+    decl_id u32
+    type_id u32
+    val_expr u32
+}
+
+struct ResolvedParam {
+    name_id u32
+    type_id u32
+    mode ParamMode
+    is_self bool
+}
+
+struct FuncInfo {
+    name_id u32
+    mangled_id u32
+    decl_id u32
+    owner_type_id u32
+    is_method bool
+    is_pub bool
+    is_extern bool
+    params_start u32
+    params_len u32
+    ret_type u32
+    body_id u32
+}
+
+enum ResKind {
+    None
+    Local
+    Const
+    Func
+    Method
+    Field
+    BitField
+    EnumLit
+    EnumCtor
+    Convert
+    Bitcast
+    OptionSome
+    OptionOp
+    ListOp
+    MapOp
+    StringOp
+    OsOp
+    RuntimeOp
+    MathOp
+    EndianMemOp
+    BitTest
+    SliceLen
+}
+
+struct ExprRes {
+    kind ResKind
+    target_id u32
+    aux_id u32
+    is_ufcs bool
+}
+
+fn mk_expr_res(kind ResKind, target_id u32, aux_id u32, is_ufcs bool) ExprRes {
+    ExprRes{kind: kind, target_id: target_id, aux_id: aux_id, is_ufcs: is_ufcs}
+}
+
+struct CaseRes {
+    enum_id u32
+    variant_id u32
+    binds_start u32
+    binds_len u32
+}
+
+struct CheckedProg {
+    pkg_name String
+    types TypeArena
+
+    structs List[StructInfo]
+    struct_map Map[String, u32]
+    struct_fields List[ResolvedField]
+
+    enums List[EnumInfo]
+    enum_map Map[String, u32]
+    enum_variants List[ResolvedVariant]
+
+    bitstructs List[BitStructInfo]
+    bitstruct_map Map[String, u32]
+    bit_fields List[ResolvedBitField]
+
+    consts List[ConstInfo]
+    const_map Map[String, u32]
+
+    funcs List[FuncInfo]
+    fn_map Map[String, u32]
+    method_map Map[String, u32]
+    func_params List[ResolvedParam]
+
+    u32_pool List[u32]
+    strs List[String]
+
+    expr_types List[u32]
+    expr_res List[ExprRes]
+    stmt_types List[u32]
+    stmt_aux List[u32]
+    case_res List[CaseRes]
+}
+
+impl CheckedProg {
+    fn intern_str(mut self, move s String) u32 {
+        let id = self.strs.len.u32
+        self.strs.push(move s)
+        id
+    }
+
+    fn push_u32(mut self, v u32) u32 {
+        let id = self.u32_pool.len.u32
+        self.u32_pool.push(v)
+        id
+    }
+
+    fn needs_drop(mut self, tid u32) bool {
+        if tid == NO_ID || tid.usize >= self.types.infos.len {
+            return false
+        }
+        let cached = self.types.drop_cache[tid]
+        if cached == 1 {
+            return false
+        }
+        if cached == 2 {
+            return true
+        }
+        if cached == 3 {
+            return false
+        }
+        self.types.drop_cache[tid] = 3
+        let ti = self.types.infos[tid]
+        var res = false
+        switch ti.kind {
+        case TyKind.String, TyKind.List, TyKind.Map, TyKind.Own:
+            res = true
+        case TyKind.Option, TyKind.Array:
+            res = self.needs_drop(ti.elem)
+        case TyKind.Tuple:
+            for i in 0..<ti.elems_len {
+                let et = self.types.elem_pool[(ti.elems_start + i).usize]
+                if self.needs_drop(et) {
+                    res = true
+                    break
+                }
+            }
+        case TyKind.Struct:
+            if ti.decl_id != NO_ID && ti.decl_id.usize < self.structs.len {
+                let fs = self.structs[ti.decl_id].fields_start
+                let fl = self.structs[ti.decl_id].fields_len
+                for i in 0..<fl {
+                    let ft = self.struct_fields[(fs + i).usize].type_id
+                    if self.needs_drop(ft) {
+                        res = true
+                        break
+                    }
+                }
+            }
+        case TyKind.Enum:
+            if ti.decl_id != NO_ID && ti.decl_id.usize < self.enums.len {
+                if self.enums[ti.decl_id].has_payloads {
+                    let vs = self.enums[ti.decl_id].variants_start
+                    let vl = self.enums[ti.decl_id].variants_len
+                    for i in 0..<vl {
+                        let ps = self.enum_variants[(vs + i).usize].payloads_start
+                        let pl = self.enum_variants[(vs + i).usize].payloads_len
+                        for j in 0..<pl {
+                            let pt = self.u32_pool[(ps + j).usize]
+                            if self.needs_drop(pt) {
+                                res = true
+                                break
+                            }
+                        }
+                        if res {
+                            break
+                        }
+                    }
+                }
+            }
+        default:
+            res = false
+        }
+        if res {
+            self.types.drop_cache[tid] = 2
+        } else {
+            self.types.drop_cache[tid] = 1
+        }
+        res
+    }
+
+    fn is_copy(mut self, tid u32) bool = !self.needs_drop(tid)
+
+    fn find_struct_field(self, sid u32, name String) (u32, u32, bool) {
+        if sid == NO_ID || sid.usize >= self.structs.len {
+            return (0, TY_ERROR, false)
+        }
+        let fs = self.structs[sid].fields_start
+        let fl = self.structs[sid].fields_len
+        for i in 0..<fl {
+            let f = self.struct_fields[(fs + i).usize]
+            if self.strs[f.name_id] == name {
+                return (i, f.type_id, true)
+            }
+        }
+        (0, TY_ERROR, false)
+    }
+
+    fn find_bitstruct_field(self, bid u32, name String) (u32, u32, bool) {
+        if bid == NO_ID || bid.usize >= self.bitstructs.len {
+            return (0, TY_ERROR, false)
+        }
+        let fs = self.bitstructs[bid].fields_start
+        let fl = self.bitstructs[bid].fields_len
+        for i in 0..<fl {
+            let f = self.bit_fields[(fs + i).usize]
+            if !f.is_wild && self.strs[f.name_id] == name {
+                return (i, f.type_id, true)
+            }
+        }
+        (0, TY_ERROR, false)
+    }
+
+    fn find_enum_variant(self, eid u32, name String) (u32, bool) {
+        if eid == NO_ID || eid.usize >= self.enums.len {
+            return (NO_ID, false)
+        }
+        let vs = self.enums[eid].variants_start
+        let vl = self.enums[eid].variants_len
+        for i in 0..<vl {
+            let gidx = vs + i
+            let v = self.enum_variants[gidx]
+            if self.strs[v.name_id] == name {
+                return (gidx, true)
+            }
+        }
+        (NO_ID, false)
+    }
+}
+
+fn parse_int_lit_u64(raw String) u64 {
+    if raw.len == 0 {
+        return 0
+    }
+    var base u64 = 10
+    var i usize = 0
+    if raw.len >= 2 && raw.byte_at(0) == '0' {
+        let c1 = raw.byte_at(1)
+        if c1 == 'x' || c1 == 'X' {
+            base = 16
+            i = 2
+        } else if c1 == 'b' || c1 == 'B' {
+            base = 2
+            i = 2
+        } else if c1 == 'o' || c1 == 'O' {
+            base = 8
+            i = 2
+        }
+    }
+    var val u64 = 0
+    while i < raw.len {
+        let b = raw.byte_at(i)
+        if b == '_' {
+            i += 1
+        } else {
+            var d u64 = 0
+            switch {
+            case b >= '0' && b <= '9': d = (b - '0').u64
+            case b >= 'a' && b <= 'f': d = (b - 'a' + 10).u64
+            case b >= 'A' && b <= 'F': d = (b - 'A' + 10).u64
+            default: return val
+            }
+            val = val * base + d
+            i += 1
+        }
+    }
+    val
+}
+
+fn is_byte_container(types TypeArena, tid u32) bool {
+    if tid == NO_ID || tid.usize >= types.infos.len {
+        return false
+    }
+    let ti = types.infos[tid]
+    switch ti.kind {
+    case TyKind.Array, TyKind.Slice, TyKind.List: ti.elem == TY_U8
+    default: false
+    }
+}
+
+fn os_op_code(name String) (u32, bool) {
+    switch {
+    case name == "argc": (0, true)
+    case name == "argv": (1, true)
+    case name == "read_file": (2, true)
+    case name == "write_file": (3, true)
+    case name == "exec": (4, true)
+    case name == "exec_args": (5, true)
+    case name == "print": (6, true)
+    case name == "println": (7, true)
+    case name == "eprint": (8, true)
+    case name == "eprintln": (9, true)
+    case name == "exit": (10, true)
+    case name == "is_dir": (11, true)
+    case name == "list_dir": (12, true)
+    case name == "remove_file": (13, true)
+    case name == "mkdir_all": (14, true)
+    case name == "pid": (15, true)
+    default: (0, false)
+    }
+}
+
+fn runtime_op_code(name String) (u32, bool) {
+    switch {
+    case name == "print_u64": (0, true)
+    case name == "print_i64": (1, true)
+    case name == "print_hex": (2, true)
+    case name == "assert_eq": (3, true)
+    case name == "assert_true": (4, true)
+    default: (0, false)
+    }
+}
+
+fn math_op_code(name String) (u32, bool) {
+    switch {
+    case name == "sqrt": (0, true)
+    case name == "abs": (1, true)
+    case name == "floor": (2, true)
+    case name == "ceil": (3, true)
+    case name == "trunc": (4, true)
+    case name == "round": (5, true)
+    case name == "is_nan": (6, true)
+    case name == "is_inf": (7, true)
+    case name == "clamp": (8, true)
+    default: (0, false)
+    }
+}
+
+fn endian_mem_op_code(name String) (u32, u32, bool, bool) {
+    // Returns (op_code, val_tid, is_write, ok)
+    switch {
+    case name == "read_u16le": (0, TY_U16, false, true)
+    case name == "read_u32le": (1, TY_U32, false, true)
+    case name == "read_u16be": (2, TY_U16, false, true)
+    case name == "read_u32be": (3, TY_U32, false, true)
+    case name == "write_u16le": (4, TY_U16, true, true)
+    case name == "write_u32le": (5, TY_U32, true, true)
+    case name == "write_u16be": (6, TY_U16, true, true)
+    case name == "write_u32be": (7, TY_U32, true, true)
+    default: (0, TY_ERROR, false, false)
+    }
+}
+
+fn is_numeric_conv_name(name String) bool {
+    switch {
+    case name == "usize" || name == "isize" || name == "f32" || name == "f64": return true
+    default:
+    }
+    if name.len < 2 {
+        return false
+    }
+    let c0 = name.byte_at(0)
+    if c0 != 'u' && c0 != 'i' {
+        return false
+    }
+    var w u32 = 0
+    for i in 1..<name.len {
+        let b = name.byte_at(i)
+        if b < '0' || b > '9' {
+            return false
+        }
+        w = w * 10 + (b - '0').u32
+        if w > 64 {
+            return false
+        }
+    }
+    if c0 == 'u' {
+        w >= 1 && w <= 64
+    } else {
+        w >= 2 && w <= 64
+    }
+}
+
+struct ScopeVar {
+    name_id u32
+    type_id u32
+    is_mut bool
+    is_self bool
+}
+
+struct CheckerState {
+    prog CheckedProg
+    vars List[ScopeVar]
+    scope_marks List[u32]
+    cur_ret u32
+    in_loop u32
+    has_pkg bool
+    method_names List[String]
+}
+
+fn new_checked_prog(ast Ast) CheckedProg {
+    var expr_types = List[u32].with_cap(ast.exprs.len)
+    var expr_res = List[ExprRes].with_cap(ast.exprs.len)
+    for _i in 0..<ast.exprs.len {
+        expr_types.push(TY_ERROR)
+        expr_res.push(mk_expr_res(ResKind.None, NO_ID, NO_ID, false))
+    }
+    var stmt_types = List[u32].with_cap(ast.stmts.len)
+    var stmt_aux = List[u32].with_cap(ast.stmts.len)
+    for _i in 0..<ast.stmts.len {
+        stmt_types.push(TY_VOID)
+        stmt_aux.push(NO_ID)
+    }
+    var case_res = List[CaseRes].with_cap(ast.case_items.len)
+    for _i in 0..<ast.case_items.len {
+        case_res.push(CaseRes{enum_id: NO_ID, variant_id: NO_ID, binds_start: 0, binds_len: 0})
+    }
+    CheckedProg{
+        pkg_name: String.new,
+        types: new_type_arena,
+        structs: List[StructInfo].new,
+        struct_map: Map[String, u32].new,
+        struct_fields: List[ResolvedField].new,
+        enums: List[EnumInfo].new,
+        enum_map: Map[String, u32].new,
+        enum_variants: List[ResolvedVariant].new,
+        bitstructs: List[BitStructInfo].new,
+        bitstruct_map: Map[String, u32].new,
+        bit_fields: List[ResolvedBitField].new,
+        consts: List[ConstInfo].new,
+        const_map: Map[String, u32].new,
+        funcs: List[FuncInfo].new,
+        fn_map: Map[String, u32].new,
+        method_map: Map[String, u32].new,
+        func_params: List[ResolvedParam].new,
+        u32_pool: List[u32].new,
+        strs: List[String].new,
+        expr_types: move expr_types,
+        expr_res: move expr_res,
+        stmt_types: move stmt_types,
+        stmt_aux: move stmt_aux,
+        case_res: move case_res,
+    }
+}
+
+impl CheckerState {
+    fn err(self, mut diags DiagBag, sp Span, move msg String) {
+        diags.error("E0201", sp, move msg)
+    }
+
+    fn err_code(self, mut diags DiagBag, code Str, sp Span, move msg String) {
+        diags.error(code, sp, move msg)
+    }
+
+    fn push_scope(mut self) {
+        self.scope_marks.push(self.vars.len.u32)
+    }
+
+    fn pop_scope(mut self) {
+        if let mark = self.scope_marks.pop {
+            while self.vars.len > mark.usize {
+                let _ = self.vars.pop
+            }
+        }
+    }
+
+    fn define_var(mut self, move name String, tid u32, is_mut bool, is_self bool) {
+        let nid = self.prog.intern_str(move name)
+        self.vars.push(ScopeVar{name_id: nid, type_id: tid, is_mut: is_mut, is_self: is_self})
+    }
+
+    fn lookup_var(self, name String) (u32, bool, bool) {
+        // Returns (type_id, is_mut, found)
+        var i = self.vars.len
+        while i > 0 {
+            i -= 1
+            let v = self.vars[i]
+            if self.prog.strs[v.name_id] == name {
+                return (v.type_id, v.is_mut, true)
+            }
+        }
+        (TY_ERROR, false, false)
+    }
+
+    fn lookup_self(self) (u32, bool, bool) {
+        var i = self.vars.len
+        while i > 0 {
+            i -= 1
+            let v = self.vars[i]
+            if v.is_self {
+                return (v.type_id, v.is_mut, true)
+            }
+        }
+        (TY_ERROR, false, false)
+    }
+
+    fn resolve_type(mut self, ast Ast, tid u32, mut diags DiagBag) u32 {
+        if tid == NO_ID || tid.usize >= ast.types.len {
+            return TY_VOID
+        }
+        let tn = ast.types[tid]
+        switch tn.kind {
+        case TypeKind.Option:
+            let elem = self.resolve_type(ast, tn.elem_id, mut diags)
+            if elem == TY_ERROR {
+                return TY_ERROR
+            }
+            self.prog.types.make_option(elem)
+        case TypeKind.Slice:
+            let elem = self.resolve_type(ast, tn.elem_id, mut diags)
+            if elem == TY_ERROR {
+                return TY_ERROR
+            }
+            self.prog.types.make_slice(elem, tn.is_mut)
+        case TypeKind.Ptr:
+            let elem = self.resolve_type(ast, tn.elem_id, mut diags)
+            if elem == TY_ERROR {
+                return TY_ERROR
+            }
+            self.prog.types.make_ptr(elem, tn.is_mut)
+        case TypeKind.Array:
+            let elem = self.resolve_type(ast, tn.elem_id, mut diags)
+            if elem == TY_ERROR {
+                return TY_ERROR
+            }
+            var alen u64 = 0
+            if tn.name != NO_ID {
+                alen = parse_int_lit_u64(ast.strs[tn.name])
+            }
+            self.prog.types.make_array(elem, alen)
+        case TypeKind.Tuple:
+            var elems = List[u32].new
+            for i in 0..<tn.args_len {
+                let et = self.resolve_type(ast, ast.u32_pool[(tn.args_start + i).usize], mut diags)
+                elems.push(et)
+            }
+            self.prog.types.make_tuple(elems)
+        case TypeKind.Named:
+            if tn.name == NO_ID {
+                return TY_ERROR
+            }
+            let name = ast.strs[tn.name].clone
+            if name == "List" {
+                if tn.args_len != 1 {
+                    self.err(mut diags, tn.sp, move String.from("`List` expects 1 type argument"))
+                    return TY_ERROR
+                }
+                let et = self.resolve_type(ast, ast.u32_pool[tn.args_start], mut diags)
+                return self.prog.types.make_list(et)
+            }
+            if name == "Map" {
+                if tn.args_len != 2 {
+                    self.err(mut diags, tn.sp, move String.from("`Map` expects 2 type arguments"))
+                    return TY_ERROR
+                }
+                let kt = self.resolve_type(ast, ast.u32_pool[tn.args_start], mut diags)
+                let vt = self.resolve_type(ast, ast.u32_pool[(tn.args_start + 1).usize], mut diags)
+                return self.prog.types.make_map(kt, vt)
+            }
+            if name == "Own" {
+                if tn.args_len != 1 {
+                    self.err(mut diags, tn.sp, move String.from("`Own` expects 1 type argument"))
+                    return TY_ERROR
+                }
+                let et = self.resolve_type(ast, ast.u32_pool[tn.args_start], mut diags)
+                return self.prog.types.make_own(et)
+            }
+            let builtin = self.prog.types.resolve_builtin_name(name)
+            if builtin != NO_ID {
+                return builtin
+            }
+            if let sid = self.prog.struct_map.get(name) {
+                return self.prog.structs[sid].type_id
+            }
+            if let eid = self.prog.enum_map.get(name) {
+                return self.prog.enums[eid].type_id
+            }
+            if let bid = self.prog.bitstruct_map.get(name) {
+                return self.prog.bitstructs[bid].type_id
+            }
+            var msg = String.from("unknown type `")
+            msg.push_string(name)
+            msg.push_byte('`')
+            self.err(mut diags, tn.sp, move msg)
+            TY_ERROR
+        default:
+            TY_ERROR
+        }
+    }
+
+    fn collect_decls(mut self, ast Ast, mut diags DiagBag) {
+        // Check package names across files & Pass 1a: register struct/enum/bitstruct names.
+        for fi in 0..<ast.files.len {
+            let af = ast.files[fi]
+            if af.pkg_name != NO_ID {
+                let pname = ast.strs[af.pkg_name].clone
+                if !self.has_pkg {
+                    self.prog.pkg_name = move pname
+                    self.has_pkg = true
+                } else if self.prog.pkg_name != pname {
+                    var msg = String.from("package mismatch: expected `")
+                    msg.push_string(self.prog.pkg_name)
+                    msg.push_str("`, found `")
+                    msg.push_string(pname)
+                    msg.push_byte('`')
+                    self.err(mut diags, make_span(af.file_id, 0, 1), move msg)
+                }
+            }
+            for di in 0..<af.decls_len {
+                let did = ast.u32_pool[(af.decls_start + di).usize]
+                switch ast.decls[did].kind {
+                case DeclKind.Struct:
+                    if ast.decls[did].name != NO_ID {
+                        let nm = ast.strs[ast.decls[did].name].clone
+                        let sid = self.prog.structs.len.u32
+                        let tid = self.prog.types.make_struct(sid, nm.clone)
+                        let nid = self.prog.intern_str(move nm.clone)
+                        self.prog.structs.push(StructInfo{name_id: nid, decl_id: did, type_id: tid, fields_start: 0, fields_len: 0})
+                        self.prog.struct_map.set(move nm, sid)
+                    }
+                case DeclKind.Enum:
+                    if ast.decls[did].name != NO_ID {
+                        let nm = ast.strs[ast.decls[did].name].clone
+                        let eid = self.prog.enums.len.u32
+                        let tid = self.prog.types.make_enum(eid, nm.clone)
+                        let nid = self.prog.intern_str(move nm.clone)
+                        self.prog.enums.push(EnumInfo{name_id: nid, decl_id: did, type_id: tid, has_payloads: false, variants_start: 0, variants_len: 0})
+                        self.prog.enum_map.set(move nm, eid)
+                    }
+                case DeclKind.BitStruct:
+                    if ast.decls[did].name != NO_ID {
+                        let nm = ast.strs[ast.decls[did].name].clone
+                        let bid = self.prog.bitstructs.len.u32
+                        let tid = self.prog.types.make_bitstruct(bid, nm.clone)
+                        let nid = self.prog.intern_str(move nm.clone)
+                        self.prog.bitstructs.push(BitStructInfo{
+                            name_id: nid, decl_id: did, type_id: tid, backing_type: TY_U32,
+                            width: 32, fields_start: 0, fields_len: 0, fixed_mask: 0, fixed_val: 0,
+                        })
+                        self.prog.bitstruct_map.set(move nm, bid)
+                    }
+                default:
+                }
+            }
+        }
+
+        // Pass 1b: resolve struct fields, enum variants, bitstruct fields, const types, fn sigs, impl methods.
+        for si in 0..<self.prog.structs.len {
+            let did = self.prog.structs[si].decl_id
+            let items_start = ast.decls[did].items_start
+            let items_len = ast.decls[did].items_len
+            let fstart = self.prog.struct_fields.len.u32
+            for j in 0..<items_len {
+                let fid = ast.u32_pool[(items_start + j).usize]
+                let fn_node = ast.fields[fid]
+                let ftid = self.resolve_type(ast, fn_node.type_id, mut diags)
+                let fnid = self.prog.intern_str(move ast.strs[fn_node.name].clone)
+                self.prog.struct_fields.push(ResolvedField{name_id: fnid, type_id: ftid})
+            }
+            self.prog.structs[si].fields_start = fstart
+            self.prog.structs[si].fields_len = items_len
+        }
+
+        for ei in 0..<self.prog.enums.len {
+            let did = self.prog.enums[ei].decl_id
+            let items_start = ast.decls[did].items_start
+            let items_len = ast.decls[did].items_len
+            let vstart = self.prog.enum_variants.len.u32
+            var has_payloads = false
+            var next_val i64 = 0
+            for j in 0..<items_len {
+                let vid = ast.u32_pool[(items_start + j).usize]
+                let vn = ast.variants[vid]
+                if vn.payloads_len > 0 {
+                    has_payloads = true
+                }
+                var vval = next_val
+                if vn.has_value && vn.val_str_id != NO_ID {
+                    let u = parse_int_lit_u64(ast.strs[vn.val_str_id])
+                    if vn.has_neg {
+                        vval = 0 - u.i64
+                    } else {
+                        vval = u.i64
+                    }
+                }
+                next_val = vval + 1
+                let pstart = self.prog.u32_pool.len.u32
+                for k in 0..<vn.payloads_len {
+                    let pt = self.resolve_type(ast, ast.u32_pool[(vn.payloads_start + k).usize], mut diags)
+                    let _ = self.prog.push_u32(pt)
+                }
+                let vnid = self.prog.intern_str(move ast.strs[vn.name].clone)
+                self.prog.enum_variants.push(ResolvedVariant{
+                    name_id: vnid,
+                    tag: j,
+                    value: vval,
+                    payloads_start: pstart,
+                    payloads_len: vn.payloads_len,
+                })
+            }
+            self.prog.enums[ei].has_payloads = has_payloads
+            self.prog.enums[ei].variants_start = vstart
+            self.prog.enums[ei].variants_len = items_len
+        }
+
+        for bi in 0..<self.prog.bitstructs.len {
+            let did = self.prog.bitstructs[bi].decl_id
+            let b_type_id = ast.decls[did].type_id
+            let items_start = ast.decls[did].items_start
+            let items_len = ast.decls[did].items_len
+            let backing = self.resolve_type(ast, b_type_id, mut diags)
+            var width u8 = 32
+            if backing != NO_ID && backing.usize < self.prog.types.infos.len {
+                let bti = self.prog.types.infos[backing]
+                if bti.kind == TyKind.Int && bti.width > 0 {
+                    width = bti.width
+                }
+            }
+            let fstart = self.prog.bit_fields.len.u32
+            var cursor u32 = width.u32
+            var fixed_mask u64 = 0
+            var fixed_val u64 = 0
+            for j in 0..<items_len {
+                let bfid = ast.u32_pool[(items_start + j).usize]
+                let bfn = ast.bit_fields[bfid]
+                let ftid = self.resolve_type(ast, bfn.type_id, mut diags)
+                var fw u8 = 1
+                if ftid != NO_ID && ftid.usize < self.prog.types.infos.len {
+                    let fti = self.prog.types.infos[ftid]
+                    if fti.kind == TyKind.Int && fti.width > 0 {
+                        fw = fti.width
+                    }
+                }
+                var msb u8 = 0
+                var lsb u8 = 0
+                if bfn.msb_id != NO_ID {
+                    msb = parse_int_lit_u64(ast.strs[bfn.msb_id]).u8
+                    if bfn.has_range && bfn.lsb_id != NO_ID {
+                        lsb = parse_int_lit_u64(ast.strs[bfn.lsb_id]).u8
+                    } else {
+                        lsb = msb
+                    }
+                } else {
+                    if cursor >= fw.u32 {
+                        msb = (cursor - 1).u8
+                        lsb = (cursor - fw.u32).u8
+                        cursor -= fw.u32
+                    } else {
+                        self.err_code(mut diags, "E0205", bfn.sp, move String.from("bitstruct field overflows backing width"))
+                    }
+                }
+                var fxv u64 = 0
+                if bfn.has_fixed && bfn.fixed_id != NO_ID {
+                    fxv = parse_int_lit_u64(ast.strs[bfn.fixed_id])
+                    var fmask u64 = 0xFFFFFFFFFFFFFFFF
+                    if fw < 64 {
+                        fmask = (1.u64 << fw.u64) - 1
+                    }
+                    fixed_mask = fixed_mask | (fmask << lsb.u64)
+                    fixed_val = fixed_val | ((fxv & fmask) << lsb.u64)
+                }
+                let bnid = self.prog.intern_str(move ast.strs[bfn.name].clone)
+                self.prog.bit_fields.push(ResolvedBitField{
+                    name_id: bnid, is_wild: bfn.is_wild, type_id: ftid, width: fw,
+                    msb: msb, lsb: lsb, has_fixed: bfn.has_fixed, fixed_val: fxv,
+                })
+            }
+            self.prog.bitstructs[bi].backing_type = backing
+            self.prog.bitstructs[bi].width = width
+            self.prog.bitstructs[bi].fields_start = fstart
+            self.prog.bitstructs[bi].fields_len = items_len
+            self.prog.bitstructs[bi].fixed_mask = fixed_mask
+            self.prog.bitstructs[bi].fixed_val = fixed_val
+        }
+
+        // Consts, free fns, extern fns, impl methods
+        for fi in 0..<ast.files.len {
+            let af = ast.files[fi]
+            for di in 0..<af.decls_len {
+                let did = ast.u32_pool[(af.decls_start + di).usize]
+                let d_kind = ast.decls[did].kind
+                switch d_kind {
+                case DeclKind.Const:
+                    if ast.decls[did].name != NO_ID {
+                        let nm = ast.strs[ast.decls[did].name].clone
+                        let ctid = self.resolve_type(ast, ast.decls[did].type_id, mut diags)
+                        let cid = self.prog.consts.len.u32
+                        let nid = self.prog.intern_str(move nm.clone)
+                        self.prog.consts.push(ConstInfo{name_id: nid, decl_id: did, type_id: ctid, val_expr: ast.decls[did].body_id})
+                        self.prog.const_map.set(move nm, cid)
+                    }
+                case DeclKind.Fn:
+                    self.register_func(ast, did, NO_ID, String.new, false, false, mut diags)
+                case DeclKind.ExternBlock:
+                    let sstart = ast.decls[did].items_start
+                    let slen = ast.decls[did].items_len
+                    for j in 0..<slen {
+                        let sdid = ast.u32_pool[(sstart + j).usize]
+                        self.register_func(ast, sdid, NO_ID, String.new, false, true, mut diags)
+                    }
+                case DeclKind.Impl:
+                    if ast.decls[did].target_name != NO_ID {
+                        let tname = ast.strs[ast.decls[did].target_name].clone
+                        var owner_tid = NO_ID
+                        if let sid = self.prog.struct_map.get(tname) {
+                            owner_tid = self.prog.structs[sid].type_id
+                        } else if let eid = self.prog.enum_map.get(tname) {
+                            owner_tid = self.prog.enums[eid].type_id
+                        } else if let bid = self.prog.bitstruct_map.get(tname) {
+                            owner_tid = self.prog.bitstructs[bid].type_id
+                        } else {
+                            let bt = self.prog.types.resolve_builtin_name(tname)
+                            if bt != NO_ID {
+                                owner_tid = bt
+                            }
+                        }
+                        if owner_tid == NO_ID {
+                            var msg = String.from("unknown impl target type `")
+                            msg.push_string(tname)
+                            msg.push_byte('`')
+                            self.err(mut diags, ast.decls[did].sp, move msg)
+                        } else {
+                            let mstart = ast.decls[did].items_start
+                            let mlen = ast.decls[did].items_len
+                            for j in 0..<mlen {
+                                let mdid = ast.u32_pool[(mstart + j).usize]
+                                self.register_func(ast, mdid, owner_tid, tname.clone, true, false, mut diags)
+                            }
+                        }
+                    }
+                default:
+                }
+            }
+        }
+    }
+
+    fn register_func(mut self, ast Ast, did u32, owner_tid u32, owner_name String, is_method bool, is_extern bool, mut diags DiagBag) {
+        let d_name = ast.decls[did].name
+        if d_name == NO_ID {
+            return
+        }
+        let d_items_start = ast.decls[did].items_start
+        let d_items_len = ast.decls[did].items_len
+        let d_type_id = ast.decls[did].type_id
+        let d_is_pub = ast.decls[did].is_pub
+        let d_body_id = ast.decls[did].body_id
+        let nm = ast.strs[d_name].clone
+        let pstart = self.prog.func_params.len.u32
+        for i in 0..<d_items_len {
+            let pid = ast.u32_pool[(d_items_start + i).usize]
+            let pn = ast.params[pid]
+            var ptid = TY_ERROR
+            if pn.is_self && pn.type_id == NO_ID {
+                ptid = owner_tid
+            } else {
+                ptid = self.resolve_type(ast, pn.type_id, mut diags)
+            }
+            let pnid = self.prog.intern_str(move ast.strs[pn.name].clone)
+            self.prog.func_params.push(ResolvedParam{
+                name_id: pnid,
+                type_id: ptid,
+                mode: pn.mode,
+                is_self: pn.is_self,
+            })
+        }
+        var ret_tid = TY_VOID
+        if d_type_id != NO_ID {
+            ret_tid = self.resolve_type(ast, d_type_id, mut diags)
+        }
+        var mangled = nm.clone
+        if is_method {
+            mangled = owner_name.clone
+            mangled.push_str("__")
+            mangled.push_string(nm)
+        }
+        let fidx = self.prog.funcs.len.u32
+        let nid = self.prog.intern_str(move nm.clone)
+        let mid = self.prog.intern_str(move mangled)
+        self.prog.funcs.push(FuncInfo{
+            name_id: nid,
+            mangled_id: mid,
+            decl_id: did,
+            owner_type_id: owner_tid,
+            is_method: is_method,
+            is_pub: d_is_pub,
+            is_extern: is_extern,
+            params_start: pstart,
+            params_len: d_items_len,
+            ret_type: ret_tid,
+            body_id: d_body_id,
+        })
+        if is_method {
+            var key = owner_name.clone
+            key.push_byte('.')
+            key.push_string(nm)
+            self.prog.method_map.set(move key, fidx)
+        } else {
+            self.prog.fn_map.set(move nm, fidx)
+        }
+    }
+
+    fn coerce_expr(mut self, ast Ast, eid u32, target u32) {
+        if eid == NO_ID || eid.usize >= ast.exprs.len {
+            return
+        }
+        if target == TY_ERROR || self.prog.types.is_untyped(target) {
+            return
+        }
+        let cur = self.prog.expr_types[eid]
+        let tkind = self.prog.types.kind_of(target)
+        var changed = false
+        if cur == TY_UNTYPED_INT && tkind == TyKind.Int {
+            self.prog.expr_types[eid] = target
+            changed = true
+        } else if cur == TY_UNTYPED_FLOAT && tkind == TyKind.Float {
+            self.prog.expr_types[eid] = target
+            changed = true
+        } else if cur == TY_UNTYPED_OPT && tkind == TyKind.Option {
+            self.prog.expr_types[eid] = target
+            changed = true
+        }
+        if !changed {
+            return
+        }
+        let ex = ast.exprs[eid]
+        switch ex.kind {
+        case ExprKind.Unary:
+            if ex.u_op == UnaryOp.Neg || ex.u_op == UnaryOp.BitNot {
+                self.coerce_expr(ast, ex.lhs_id, target)
+            }
+        case ExprKind.Binary:
+            if ex.b_op == BinOp.Shl || ex.b_op == BinOp.Shr {
+                self.coerce_expr(ast, ex.lhs_id, target)
+            } else {
+                self.coerce_expr(ast, ex.lhs_id, target)
+                self.coerce_expr(ast, ex.rhs_id, target)
+            }
+        case ExprKind.Block:
+            self.coerce_expr(ast, ex.rhs_id, target)
+        case ExprKind.If:
+            self.coerce_expr(ast, ex.rhs_id, target)
+            self.coerce_expr(ast, ex.extra_id, target)
+        case ExprKind.IfLet:
+            self.coerce_expr(ast, ex.rhs_id, target)
+            self.coerce_expr(ast, ex.extra_id, target)
+        case ExprKind.Switch:
+            for i in 0..<ex.items_len {
+                let aid = ast.u32_pool[(ex.items_start + i).usize]
+                self.coerce_expr(ast, ast.arms[aid].body_id, target)
+            }
+        default:
+        }
+    }
+
+    fn materialize_untyped(mut self, ast Ast, eid u32) u32 {
+        if eid == NO_ID || eid.usize >= self.prog.expr_types.len {
+            return TY_ERROR
+        }
+        let tid = self.prog.expr_types[eid]
+        if tid == TY_UNTYPED_INT {
+            self.coerce_expr(ast, eid, TY_U64)
+            return TY_U64
+        }
+        if tid == TY_UNTYPED_FLOAT {
+            self.coerce_expr(ast, eid, TY_F64)
+            return TY_F64
+        }
+        tid
+    }
+
+    fn unify_assign(mut self, ast Ast, expected u32, eid u32, sp Span, mut diags DiagBag) bool {
+        if eid == NO_ID {
+            return true
+        }
+        let got = self.prog.expr_types[eid]
+        if expected == TY_ERROR || got == TY_ERROR {
+            return true
+        }
+        if expected == got {
+            return true
+        }
+        if self.prog.types.is_untyped(got) {
+            let ek = self.prog.types.kind_of(expected)
+            if (got == TY_UNTYPED_INT && ek == TyKind.Int) ||
+               (got == TY_UNTYPED_FLOAT && ek == TyKind.Float) ||
+               (got == TY_UNTYPED_OPT && ek == TyKind.Option) {
+                self.coerce_expr(ast, eid, expected)
+                return true
+            }
+        }
+        var msg = String.from("type mismatch: expected `")
+        msg.push_string(self.prog.types.mangle_of(expected))
+        msg.push_str("`, got `")
+        msg.push_string(self.prog.types.mangle_of(got))
+        msg.push_byte('`')
+        self.err(mut diags, sp, move msg)
+        false
+    }
+
+    fn unify_pair(mut self, ast Ast, lid u32, rid u32) (u32, bool) {
+        var lt = self.prog.expr_types[lid]
+        var rt = self.prog.expr_types[rid]
+        if lt == TY_ERROR || rt == TY_ERROR {
+            return (TY_ERROR, true)
+        }
+        if lt == rt {
+            return (lt, true)
+        }
+        if lt == TY_UNTYPED_INT && self.prog.types.kind_of(rt) == TyKind.Int {
+            self.coerce_expr(ast, lid, rt)
+            return (rt, true)
+        }
+        if rt == TY_UNTYPED_INT && self.prog.types.kind_of(lt) == TyKind.Int {
+            self.coerce_expr(ast, rid, lt)
+            return (lt, true)
+        }
+        if lt == TY_UNTYPED_FLOAT && self.prog.types.kind_of(rt) == TyKind.Float {
+            self.coerce_expr(ast, lid, rt)
+            return (rt, true)
+        }
+        if rt == TY_UNTYPED_FLOAT && self.prog.types.kind_of(lt) == TyKind.Float {
+            self.coerce_expr(ast, rid, lt)
+            return (lt, true)
+        }
+        if lt == TY_UNTYPED_OPT && self.prog.types.kind_of(rt) == TyKind.Option {
+            self.coerce_expr(ast, lid, rt)
+            return (rt, true)
+        }
+        if rt == TY_UNTYPED_OPT && self.prog.types.kind_of(lt) == TyKind.Option {
+            self.coerce_expr(ast, rid, lt)
+            return (lt, true)
+        }
+        (lt, false)
+    }
+
+    fn check_bodies(mut self, ast Ast, mut diags DiagBag) {
+        for ci in 0..<self.prog.consts.len {
+            let cinfo = self.prog.consts[ci]
+            if cinfo.val_expr != NO_ID {
+                let _ = self.check_expr(ast, cinfo.val_expr, cinfo.type_id, mut diags)
+                let _ = self.unify_assign(ast, cinfo.type_id, cinfo.val_expr, ast.exprs[cinfo.val_expr].sp, mut diags)
+            }
+        }
+        for fi in 0..<self.prog.funcs.len {
+            let fn_info = self.prog.funcs[fi]
+            if fn_info.body_id != NO_ID {
+                self.push_scope
+                self.cur_ret = fn_info.ret_type
+                for pi in 0..<fn_info.params_len {
+                    let p = self.prog.func_params[(fn_info.params_start + pi).usize]
+                    let is_mut = p.mode == ParamMode.Mut || p.mode == ParamMode.Move
+                    self.define_var(move self.prog.strs[p.name_id].clone, p.type_id, is_mut, p.is_self)
+                }
+                let bt = self.check_block(ast, fn_info.body_id, fn_info.ret_type, mut diags)
+                if fn_info.ret_type != TY_VOID && fn_info.ret_type != TY_ERROR {
+                    let blk = ast.exprs[fn_info.body_id]
+                    if blk.rhs_id != NO_ID {
+                        let _ = self.unify_assign(ast, fn_info.ret_type, blk.rhs_id, ast.exprs[blk.rhs_id].sp, mut diags)
+                    } else if bt != fn_info.ret_type && bt != TY_VOID && bt != TY_ERROR {
+                        var msg = String.from("return type mismatch: expected `")
+                        msg.push_string(self.prog.types.mangle_of(fn_info.ret_type))
+                        msg.push_str("`, got `")
+                        msg.push_string(self.prog.types.mangle_of(bt))
+                        msg.push_byte('`')
+                        self.err(mut diags, blk.sp, move msg)
+                    }
+                }
+                self.pop_scope
+            }
+        }
+    }
+
+    fn check_block(mut self, ast Ast, eid u32, expected u32, mut diags DiagBag) u32 {
+        if eid == NO_ID || eid.usize >= ast.exprs.len {
+            return TY_VOID
+        }
+        let blk = ast.exprs[eid]
+        self.push_scope
+        for i in 0..<blk.items_len {
+            let sid = ast.u32_pool[(blk.items_start + i).usize]
+            self.check_stmt(ast, sid, mut diags)
+        }
+        var res = TY_VOID
+        if blk.rhs_id != NO_ID {
+            res = self.check_expr(ast, blk.rhs_id, expected, mut diags)
+        }
+        self.pop_scope
+        self.prog.expr_types[eid] = res
+        res
+    }
+
+    fn check_stmt(mut self, ast Ast, sid u32, mut diags DiagBag) {
+        if sid == NO_ID || sid.usize >= ast.stmts.len {
+            return
+        }
+        let s = ast.stmts[sid]
+        switch s.kind {
+        case StmtKind.Let, StmtKind.Var:
+            var tid = TY_ERROR
+            if s.type_id != NO_ID {
+                tid = self.resolve_type(ast, s.type_id, mut diags)
+            }
+            if s.rhs_id != NO_ID {
+                let exp = if tid != TY_ERROR { tid } else { NO_ID }
+                var init_t = self.check_expr(ast, s.rhs_id, exp, mut diags)
+                if tid != TY_ERROR {
+                    let _ = self.unify_assign(ast, tid, s.rhs_id, ast.exprs[s.rhs_id].sp, mut diags)
+                } else {
+                    if self.prog.types.is_untyped(init_t) {
+                        init_t = self.materialize_untyped(ast, s.rhs_id)
+                    }
+                    tid = init_t
+                }
+            }
+            self.prog.stmt_types[sid] = tid
+            if s.name != NO_ID {
+                let vname = ast.strs[s.name].clone
+                if vname != "_" {
+                    self.define_var(move vname, tid, s.is_mut, false)
+                }
+            }
+        case StmtKind.LetTuple:
+            let it = self.check_expr(ast, s.rhs_id, NO_ID, mut diags)
+            let estart = self.prog.u32_pool.len.u32
+            if it != TY_ERROR && self.prog.types.kind_of(it) == TyKind.Tuple {
+                let ti = self.prog.types.infos[it]
+                if ti.elems_len != s.extra_id {
+                    self.err(mut diags, s.sp, move String.from("tuple destructuring arity mismatch"))
+                }
+                for i in 0..<s.extra_id {
+                    var et = TY_ERROR
+                    if i < ti.elems_len {
+                        et = self.prog.types.elem_pool[(ti.elems_start + i).usize]
+                    }
+                    let _ = self.prog.push_u32(et)
+                    let nm = ast.strs[ast.u32_pool[(s.lhs_id + i).usize]].clone
+                    if nm != "_" {
+                        self.define_var(move nm, et, s.is_mut, false)
+                    }
+                }
+            } else {
+                if it != TY_ERROR {
+                    self.err(mut diags, s.sp, move String.from("expected tuple type in destructuring binding"))
+                }
+                for i in 0..<s.extra_id {
+                    let _ = self.prog.push_u32(TY_ERROR)
+                    let nm = ast.strs[ast.u32_pool[(s.lhs_id + i).usize]].clone
+                    if nm != "_" {
+                        self.define_var(move nm, TY_ERROR, s.is_mut, false)
+                    }
+                }
+            }
+            self.prog.stmt_types[sid] = it
+            self.prog.stmt_aux[sid] = estart
+        case StmtKind.Return:
+            if s.rhs_id != NO_ID {
+                let expected_ret = self.cur_ret
+                let _ = self.check_expr(ast, s.rhs_id, expected_ret, mut diags)
+                if expected_ret != TY_VOID {
+                    let _ = self.unify_assign(ast, expected_ret, s.rhs_id, ast.exprs[s.rhs_id].sp, mut diags)
+                }
+            }
+        case StmtKind.Become:
+            if s.rhs_id != NO_ID {
+                let expected_ret = self.cur_ret
+                let _ = self.check_expr(ast, s.rhs_id, expected_ret, mut diags)
+            }
+        case StmtKind.Break, StmtKind.Continue:
+        case StmtKind.While:
+            let ct = self.check_expr(ast, s.lhs_id, TY_BOOL, mut diags)
+            if ct != TY_ERROR && ct != TY_BOOL {
+                self.err(mut diags, ast.exprs[s.lhs_id].sp, move String.from("`while` condition must be `bool`"))
+            }
+            self.in_loop += 1
+            let _ = self.check_block(ast, s.rhs_id, TY_VOID, mut diags)
+            self.in_loop -= 1
+        case StmtKind.ForIn:
+            var elem_tid = TY_ERROR
+            var iter_kind u32 = 0
+            let iter_ex = ast.exprs[s.lhs_id]
+            if iter_ex.kind == ExprKind.Range {
+                let lt = self.check_expr(ast, iter_ex.lhs_id, NO_ID, mut diags)
+                let rt = self.check_expr(ast, iter_ex.rhs_id, NO_ID, mut diags)
+                let up = self.unify_pair(ast, iter_ex.lhs_id, iter_ex.rhs_id)
+                var bt = up.0
+                if !up.1 {
+                    self.err(mut diags, iter_ex.sp, move String.from("mismatched types in range bounds"))
+                } else if bt == TY_UNTYPED_INT {
+                    self.coerce_expr(ast, iter_ex.lhs_id, TY_USIZE)
+                    self.coerce_expr(ast, iter_ex.rhs_id, TY_USIZE)
+                    bt = TY_USIZE
+                } else if lt == TY_UNTYPED_INT {
+                    self.coerce_expr(ast, iter_ex.lhs_id, rt)
+                    bt = rt
+                }
+                elem_tid = bt
+                self.prog.expr_types[s.lhs_id] = elem_tid
+                if iter_ex.inclusive {
+                    iter_kind = 1
+                } else {
+                    iter_kind = 0
+                }
+            } else {
+                let ct = self.check_expr(ast, s.lhs_id, NO_ID, mut diags)
+                if ct != TY_ERROR {
+                    let ti = self.prog.types.infos[ct]
+                    switch ti.kind {
+                    case TyKind.Array:
+                        elem_tid = ti.elem
+                        iter_kind = 2
+                    case TyKind.Slice:
+                        elem_tid = ti.elem
+                        iter_kind = 3
+                    case TyKind.List:
+                        elem_tid = ti.elem
+                        iter_kind = 4
+                    case TyKind.String, TyKind.Str:
+                        elem_tid = TY_U8
+                        iter_kind = 5
+                    default:
+                        self.err(mut diags, iter_ex.sp, move String.from("cannot iterate over this type"))
+                    }
+                }
+            }
+            self.prog.stmt_types[sid] = elem_tid
+            self.prog.stmt_aux[sid] = iter_kind
+            self.push_scope
+            if s.key_name != NO_ID {
+                let kn = ast.strs[s.key_name].clone
+                if kn != "_" {
+                    self.define_var(move kn, TY_USIZE, false, false)
+                }
+            }
+            if s.name != NO_ID {
+                let vn = ast.strs[s.name].clone
+                if vn != "_" {
+                    self.define_var(move vn, elem_tid, false, false)
+                }
+            }
+            self.in_loop += 1
+            let _ = self.check_block(ast, s.rhs_id, TY_VOID, mut diags)
+            self.in_loop -= 1
+            self.pop_scope
+        case StmtKind.ForClause:
+            self.push_scope
+            if s.lhs_id != NO_ID {
+                self.check_stmt(ast, s.lhs_id, mut diags)
+            }
+            if s.rhs_id != NO_ID {
+                let ct = self.check_expr(ast, s.rhs_id, TY_BOOL, mut diags)
+                if ct != TY_ERROR && ct != TY_BOOL {
+                    self.err(mut diags, ast.exprs[s.rhs_id].sp, move String.from("`for` condition must be `bool`"))
+                }
+            }
+            if s.extra_id != NO_ID {
+                self.check_stmt(ast, s.extra_id, mut diags)
+            }
+            self.in_loop += 1
+            let _ = self.check_block(ast, s.aux_start, TY_VOID, mut diags)
+            self.in_loop -= 1
+            self.pop_scope
+        case StmtKind.Assign:
+            let lt = self.check_expr(ast, s.lhs_id, NO_ID, mut diags)
+            let _ = self.check_expr(ast, s.rhs_id, lt, mut diags)
+            let _ = self.unify_assign(ast, lt, s.rhs_id, ast.exprs[s.rhs_id].sp, mut diags)
+            self.prog.stmt_types[sid] = lt
+        case StmtKind.Expr:
+            if s.rhs_id != NO_ID {
+                let et = self.check_expr(ast, s.rhs_id, TY_VOID, mut diags)
+                self.prog.stmt_types[sid] = et
+            }
+        }
+    }
+
+    fn check_expr(mut self, ast Ast, eid u32, expected u32, mut diags DiagBag) u32 {
+        if eid == NO_ID || eid.usize >= ast.exprs.len {
+            return TY_ERROR
+        }
+        let ex = ast.exprs[eid]
+        var res = TY_ERROR
+        switch ex.kind {
+        case ExprKind.IntLit, ExprKind.CharLit:
+            res = TY_UNTYPED_INT
+            if expected != NO_ID && self.prog.types.kind_of(expected) == TyKind.Int {
+                res = expected
+            }
+        case ExprKind.FloatLit:
+            res = TY_UNTYPED_FLOAT
+            if expected != NO_ID && self.prog.types.kind_of(expected) == TyKind.Float {
+                res = expected
+            }
+        case ExprKind.StringLit:
+            res = TY_STR
+        case ExprKind.BoolLit:
+            res = TY_BOOL
+        case ExprKind.NoneLit:
+            res = TY_UNTYPED_OPT
+            if expected != NO_ID && self.prog.types.kind_of(expected) == TyKind.Option {
+                res = expected
+            }
+        case ExprKind.SelfRef:
+            let sr = self.lookup_self
+            if sr.2 {
+                res = sr.0
+                var mflag u32 = 0
+                if sr.1 {
+                    mflag = 1
+                }
+                self.prog.expr_res[eid] = mk_expr_res(ResKind.Local, 1, mflag, false)
+            } else {
+                self.err(mut diags, ex.sp, move String.from("`self` is not in scope"))
+            }
+        case ExprKind.Ident:
+            res = self.check_ident(ast, eid, ex, mut diags)
+        case ExprKind.Unary:
+            res = self.check_unary(ast, eid, ex, expected, mut diags)
+        case ExprKind.Binary:
+            res = self.check_binary(ast, eid, ex, expected, mut diags)
+        case ExprKind.Coalesce:
+            let lt = self.check_expr(ast, ex.lhs_id, NO_ID, mut diags)
+            if lt != TY_ERROR && self.prog.types.kind_of(lt) == TyKind.Option {
+                let inner = self.prog.types.infos[lt].elem
+                let _ = self.check_expr(ast, ex.rhs_id, inner, mut diags)
+                let _ = self.unify_assign(ast, inner, ex.rhs_id, ast.exprs[ex.rhs_id].sp, mut diags)
+                res = inner
+            } else {
+                if lt != TY_ERROR {
+                    self.err(mut diags, ast.exprs[ex.lhs_id].sp, move String.from("`??` left-hand side must be an optional `?T`"))
+                }
+                res = self.check_expr(ast, ex.rhs_id, expected, mut diags)
+            }
+        case ExprKind.Range:
+            let lt = self.check_expr(ast, ex.lhs_id, NO_ID, mut diags)
+            let _ = self.check_expr(ast, ex.rhs_id, lt, mut diags)
+            let up = self.unify_pair(ast, ex.lhs_id, ex.rhs_id)
+            res = up.0
+        case ExprKind.Call:
+            res = self.check_call(ast, eid, ex, expected, mut diags)
+        case ExprKind.MethodCall:
+            res = self.check_method_call(ast, eid, ex, expected, mut diags)
+        case ExprKind.TypeAssoc:
+            res = self.check_type_assoc(ast, eid, ex, mut diags)
+        case ExprKind.Field:
+            res = self.check_field(ast, eid, ex, expected, mut diags)
+        case ExprKind.PtrField:
+            let pt = self.check_expr(ast, ex.lhs_id, NO_ID, mut diags)
+            if pt != TY_ERROR && self.prog.types.kind_of(pt) == TyKind.Ptr {
+                let elem = self.prog.types.infos[pt].elem
+                let fname = ast.strs[ex.text_id].clone
+                if self.prog.types.kind_of(elem) == TyKind.Struct {
+                    let sid = self.prog.types.infos[elem].decl_id
+                    let fr = self.prog.find_struct_field(sid, fname)
+                    if fr.2 {
+                        res = fr.1
+                        self.prog.expr_res[eid] = mk_expr_res(ResKind.Field, fr.0, sid, false)
+                    } else {
+                        self.err(mut diags, ex.sp, move String.from("unknown pointer struct field"))
+                    }
+                } else if self.prog.types.kind_of(elem) == TyKind.BitStruct {
+                    let bid = self.prog.types.infos[elem].decl_id
+                    if fname == "raw" {
+                        res = self.prog.bitstructs[bid].backing_type
+                        self.prog.expr_res[eid] = mk_expr_res(ResKind.BitField, NO_ID, bid, false)
+                    } else {
+                        let fr = self.prog.find_bitstruct_field(bid, fname)
+                        if fr.2 {
+                            res = fr.1
+                            self.prog.expr_res[eid] = mk_expr_res(ResKind.BitField, fr.0, bid, false)
+                        }
+                    }
+                }
+            }
+        case ExprKind.TupleIndex:
+            let tt = self.check_expr(ast, ex.lhs_id, NO_ID, mut diags)
+            if tt != TY_ERROR && self.prog.types.kind_of(tt) == TyKind.Tuple {
+                let ti = self.prog.types.infos[tt]
+                if ex.extra_id < ti.elems_len {
+                    res = self.prog.types.elem_pool[(ti.elems_start + ex.extra_id).usize]
+                } else {
+                    self.err(mut diags, ex.sp, move String.from("tuple index out of bounds"))
+                }
+            } else if tt != TY_ERROR {
+                self.err(mut diags, ex.sp, move String.from("tuple index on non-tuple value"))
+            }
+        case ExprKind.Index:
+            let tt = self.check_expr(ast, ex.lhs_id, NO_ID, mut diags)
+            let it = self.check_expr(ast, ex.rhs_id, TY_USIZE, mut diags)
+            if it != TY_ERROR && !self.prog.types.is_unsigned_int(it) {
+                self.err(mut diags, ast.exprs[ex.rhs_id].sp, move String.from("index must be an unsigned integer"))
+            }
+            if tt != TY_ERROR {
+                let ti = self.prog.types.infos[tt]
+                switch ti.kind {
+                case TyKind.Array, TyKind.Slice, TyKind.List, TyKind.Ptr:
+                    res = ti.elem
+                default:
+                    self.err(mut diags, ex.sp, move String.from("cannot index into this type"))
+                }
+            }
+        case ExprKind.SliceRange:
+            let tt = self.check_expr(ast, ex.lhs_id, NO_ID, mut diags)
+            if ex.extra_id != NO_ID {
+                let _ = self.check_expr(ast, ex.extra_id, TY_USIZE, mut diags)
+            }
+            if ex.rhs_id != NO_ID {
+                let _ = self.check_expr(ast, ex.rhs_id, TY_USIZE, mut diags)
+            }
+            if tt != TY_ERROR {
+                let ti = self.prog.types.infos[tt]
+                if ti.kind == TyKind.Array || ti.kind == TyKind.Slice {
+                    res = self.prog.types.make_slice(ti.elem, ti.is_mut)
+                }
+            }
+        case ExprKind.StructLit:
+            let sname = ast.strs[ex.text_id].clone
+            if let sid = self.prog.struct_map.get(sname) {
+                res = self.prog.structs[sid].type_id
+                for i in 0..<ex.items_len {
+                    let siid = ast.u32_pool[(ex.items_start + i).usize]
+                    let si = ast.struct_inits[siid]
+                    let fname = ast.strs[si.field_name].clone
+                    let fr = self.prog.find_struct_field(sid, fname)
+                    if !fr.2 {
+                        var msg = String.from("struct `")
+                        msg.push_string(sname)
+                        msg.push_str("` has no field `")
+                        msg.push_string(fname)
+                        msg.push_byte('`')
+                        self.err(mut diags, si.sp, move msg)
+                        let _ = self.check_expr(ast, si.expr_id, NO_ID, mut diags)
+                    } else {
+                        let _ = self.check_expr(ast, si.expr_id, fr.1, mut diags)
+                        let _ = self.unify_assign(ast, fr.1, si.expr_id, ast.exprs[si.expr_id].sp, mut diags)
+                    }
+                }
+            } else if let bid = self.prog.bitstruct_map.get(sname) {
+                res = self.prog.bitstructs[bid].type_id
+                for i in 0..<ex.items_len {
+                    let siid = ast.u32_pool[(ex.items_start + i).usize]
+                    let si = ast.struct_inits[siid]
+                    let _ = self.check_expr(ast, si.expr_id, NO_ID, mut diags)
+                }
+            } else {
+                var msg = String.from("unknown struct `")
+                msg.push_string(sname)
+                msg.push_byte('`')
+                self.err(mut diags, ex.sp, move msg)
+            }
+        case ExprKind.ArrayLit:
+            var elem_t = TY_ERROR
+            if expected != NO_ID && self.prog.types.kind_of(expected) == TyKind.Array {
+                elem_t = self.prog.types.infos[expected].elem
+            }
+            for i in 0..<ex.items_len {
+                let el_id = ast.u32_pool[(ex.items_start + i).usize]
+                let exp = if elem_t != TY_ERROR { elem_t } else { NO_ID }
+                let et = self.check_expr(ast, el_id, exp, mut diags)
+                if elem_t == TY_ERROR {
+                    elem_t = et
+                } else {
+                    let _ = self.unify_assign(ast, elem_t, el_id, ast.exprs[el_id].sp, mut diags)
+                }
+            }
+            if elem_t == TY_UNTYPED_INT {
+                elem_t = TY_U64
+                for i in 0..<ex.items_len {
+                    self.coerce_expr(ast, ast.u32_pool[(ex.items_start + i).usize], elem_t)
+                }
+            }
+            res = self.prog.types.make_array(elem_t, ex.items_len.u64)
+        case ExprKind.TupleLit:
+            var etids = List[u32].new
+            for i in 0..<ex.items_len {
+                let el_id = ast.u32_pool[(ex.items_start + i).usize]
+                var exp = NO_ID
+                if expected != NO_ID && self.prog.types.kind_of(expected) == TyKind.Tuple {
+                    let eti = self.prog.types.infos[expected]
+                    if i < eti.elems_len {
+                        exp = self.prog.types.elem_pool[(eti.elems_start + i).usize]
+                    }
+                }
+                var et = self.check_expr(ast, el_id, exp, mut diags)
+                if exp == NO_ID && self.prog.types.is_untyped(et) {
+                    et = self.materialize_untyped(ast, el_id)
+                }
+                etids.push(et)
+            }
+            res = self.prog.types.make_tuple(etids)
+        case ExprKind.Block:
+            res = self.check_block(ast, eid, expected, mut diags)
+        case ExprKind.If:
+            let ct = self.check_expr(ast, ex.lhs_id, TY_BOOL, mut diags)
+            if ct != TY_ERROR && ct != TY_BOOL {
+                self.err(mut diags, ast.exprs[ex.lhs_id].sp, move String.from("`if` condition must be `bool`"))
+            }
+            let tt = self.check_block(ast, ex.rhs_id, expected, mut diags)
+            if ex.extra_id != NO_ID {
+                let et = self.check_expr(ast, ex.extra_id, if expected != NO_ID && expected != TY_VOID { expected } else { tt }, mut diags)
+                if expected == TY_VOID {
+                    res = TY_VOID
+                } else if tt == TY_UNTYPED_INT && self.prog.types.kind_of(et) == TyKind.Int {
+                    self.coerce_expr(ast, ex.rhs_id, et)
+                    res = et
+                } else if et == TY_UNTYPED_INT && self.prog.types.kind_of(tt) == TyKind.Int {
+                    self.coerce_expr(ast, ex.extra_id, tt)
+                    res = tt
+                } else if tt == TY_UNTYPED_OPT && self.prog.types.kind_of(et) == TyKind.Option {
+                    self.coerce_expr(ast, ex.rhs_id, et)
+                    res = et
+                } else if et == TY_UNTYPED_OPT && self.prog.types.kind_of(tt) == TyKind.Option {
+                    self.coerce_expr(ast, ex.extra_id, tt)
+                    res = tt
+                } else {
+                    res = tt
+                }
+            } else {
+                res = TY_VOID
+            }
+        case ExprKind.IfLet:
+            let vt = self.check_expr(ast, ex.lhs_id, NO_ID, mut diags)
+            var inner = TY_ERROR
+            if vt != TY_ERROR && self.prog.types.kind_of(vt) == TyKind.Option {
+                inner = self.prog.types.infos[vt].elem
+            } else if vt != TY_ERROR {
+                self.err(mut diags, ast.exprs[ex.lhs_id].sp, move String.from("`if let` requires an optional `?T`"))
+            }
+            self.prog.expr_res[eid] = mk_expr_res(ResKind.OptionOp, 0, inner, false)
+            self.push_scope
+            if ex.text_id != NO_ID {
+                let bn = ast.strs[ex.text_id].clone
+                if bn != "_" {
+                    self.define_var(move bn, inner, false, false)
+                }
+            }
+            let tt = self.check_block(ast, ex.rhs_id, expected, mut diags)
+            self.pop_scope
+            if ex.extra_id != NO_ID {
+                let et = self.check_expr(ast, ex.extra_id, if expected != NO_ID && expected != TY_VOID { expected } else { tt }, mut diags)
+                if expected == TY_VOID {
+                    res = TY_VOID
+                } else {
+                    if tt == TY_UNTYPED_OPT && self.prog.types.kind_of(et) == TyKind.Option {
+                        res = et
+                    } else {
+                        res = tt
+                    }
+                }
+            } else {
+                res = TY_VOID
+            }
+        case ExprKind.Switch:
+            res = self.check_switch(ast, ex, expected, mut diags)
+        case ExprKind.Unsafe:
+            res = self.check_block(ast, ex.lhs_id, expected, mut diags)
+        case ExprKind.Cascade:
+            res = self.check_cascade(ast, ex, mut diags)
+        case ExprKind.Asm:
+            for i in 0..<ex.items_len {
+                let opid = ast.u32_pool[(ex.items_start + i).usize]
+                let _ = self.check_expr(ast, ast.asm_ops[opid].expr_id, NO_ID, mut diags)
+            }
+            res = TY_VOID
+        case ExprKind.Bitcast:
+            let dst = self.resolve_type(ast, ex.extra_id, mut diags)
+            if ex.lhs_id != NO_ID {
+                let _ = self.check_expr(ast, ex.lhs_id, NO_ID, mut diags)
+            }
+            self.prog.expr_res[eid] = mk_expr_res(ResKind.Bitcast, ex.lhs_id, dst, false)
+            res = dst
+        }
+        self.prog.expr_types[eid] = res
+        res
+    }
+
+    fn check_ident(mut self, ast Ast, eid u32, ex ExprNode, mut diags DiagBag) u32 {
+        let name = ast.strs[ex.text_id].clone
+        let lv = self.lookup_var(name)
+        if lv.2 {
+            var mflag u32 = 0
+            if lv.1 {
+                mflag = 1
+            }
+            self.prog.expr_res[eid] = mk_expr_res(ResKind.Local, 0, mflag, false)
+            return lv.0
+        }
+        if let cid = self.prog.const_map.get(name) {
+            self.prog.expr_res[eid] = mk_expr_res(ResKind.Const, cid, NO_ID, false)
+            return self.prog.consts[cid].type_id
+        }
+        if let fid = self.prog.fn_map.get(name) {
+            if self.prog.funcs[fid].params_len == 0 {
+                self.prog.expr_res[eid] = mk_expr_res(ResKind.Func, fid, NO_ID, false)
+                return self.prog.funcs[fid].ret_type
+            }
+            self.prog.expr_res[eid] = mk_expr_res(ResKind.Func, fid, NO_ID, false)
+            return self.prog.funcs[fid].ret_type
+        }
+        var msg = String.from("undefined identifier `")
+        msg.push_string(name)
+        msg.push_byte('`')
+        self.err(mut diags, ex.sp, move msg)
+        TY_ERROR
+    }
+
+    fn check_unary(mut self, ast Ast, eid u32, ex ExprNode, expected u32, mut diags DiagBag) u32 {
+        let exp = if ex.u_op == UnaryOp.Neg || ex.u_op == UnaryOp.BitNot { expected } else { NO_ID }
+        let ot = self.check_expr(ast, ex.lhs_id, exp, mut diags)
+        switch ex.u_op {
+        case UnaryOp.Neg, UnaryOp.BitNot: ot
+        case UnaryOp.Not: TY_BOOL
+        case UnaryOp.Deref:
+            if self.prog.types.kind_of(ot) == TyKind.Ptr {
+                self.prog.types.infos[ot].elem
+            } else {
+                TY_ERROR
+            }
+        case UnaryOp.Addr: self.prog.types.make_ptr(ot, false)
+        case UnaryOp.AddrMut: self.prog.types.make_ptr(ot, true)
+        case UnaryOp.Move: ot
+        }
+    }
+
+    fn check_binary(mut self, ast Ast, eid u32, ex ExprNode, expected u32, mut diags DiagBag) u32 {
+        if ex.b_op == BinOp.LogAnd || ex.b_op == BinOp.LogOr {
+            let _ = self.check_expr(ast, ex.lhs_id, TY_BOOL, mut diags)
+            let _ = self.check_expr(ast, ex.rhs_id, TY_BOOL, mut diags)
+            return TY_BOOL
+        }
+        if ex.b_op == BinOp.Shl || ex.b_op == BinOp.Shr {
+            let lt = self.check_expr(ast, ex.lhs_id, expected, mut diags)
+            let _ = self.check_expr(ast, ex.rhs_id, lt, mut diags)
+            if self.prog.expr_types[ex.rhs_id] == TY_UNTYPED_INT && self.prog.types.kind_of(lt) == TyKind.Int {
+                self.coerce_expr(ast, ex.rhs_id, lt)
+            }
+            return lt
+        }
+        let is_cmp = ex.b_op == BinOp.Eq || ex.b_op == BinOp.Ne || ex.b_op == BinOp.Lt ||
+                     ex.b_op == BinOp.Le || ex.b_op == BinOp.Gt || ex.b_op == BinOp.Ge
+        let exp = if !is_cmp && expected != NO_ID && self.prog.types.is_numeric(expected) { expected } else { NO_ID }
+        let lt = self.check_expr(ast, ex.lhs_id, exp, mut diags)
+        let rt = self.check_expr(ast, ex.rhs_id, if exp != NO_ID { exp } else { lt }, mut diags)
+        if (ex.b_op == BinOp.Eq || ex.b_op == BinOp.Ne) && self.prog.types.is_string_like(lt) && self.prog.types.is_string_like(rt) {
+            return TY_BOOL
+        }
+        let up = self.unify_pair(ast, ex.lhs_id, ex.rhs_id)
+        if !up.1 {
+            var msg = String.from("mismatched types in binary expression: `")
+            msg.push_string(self.prog.types.mangle_of(lt))
+            msg.push_str("` vs `")
+            msg.push_string(self.prog.types.mangle_of(rt))
+            msg.push_byte('`')
+            self.err(mut diags, ex.sp, move msg)
+        }
+        if is_cmp {
+            return TY_BOOL
+        }
+        up.0
+    }
+
+    fn check_runtime_call(mut self, ast Ast, eid u32, op_code u32, recv_id u32, args_start u32, args_len u32, sp Span, mut diags DiagBag) u32 {
+        let is_ufcs = recv_id != NO_ID
+        self.prog.expr_res[eid] = mk_expr_res(ResKind.RuntimeOp, op_code, NO_ID, is_ufcs)
+        if op_code == 3 {
+            // assert_eq(a, b)
+            var aid = recv_id
+            var bid = NO_ID
+            if is_ufcs && args_len >= 1 {
+                bid = ast.call_args[ast.u32_pool[args_start]].expr_id
+            } else if !is_ufcs && args_len >= 2 {
+                aid = ast.call_args[ast.u32_pool[args_start]].expr_id
+                bid = ast.call_args[ast.u32_pool[(args_start + 1).usize]].expr_id
+            }
+            if aid != NO_ID && !is_ufcs {
+                let _ = self.check_expr(ast, aid, TY_U64, mut diags)
+            }
+            if bid != NO_ID {
+                let _ = self.check_expr(ast, bid, if aid != NO_ID { self.prog.expr_types[aid] } else { TY_U64 }, mut diags)
+                if aid != NO_ID {
+                    let _ = self.unify_pair(ast, aid, bid)
+                }
+            }
+            return TY_VOID
+        }
+        if op_code == 4 {
+            // assert_true(cond)
+            if !is_ufcs && args_len >= 1 {
+                let cid = ast.call_args[ast.u32_pool[args_start]].expr_id
+                let _ = self.check_expr(ast, cid, TY_BOOL, mut diags)
+            }
+            return TY_VOID
+        }
+        // print_u64 / print_i64 / print_hex
+        if !is_ufcs && args_len >= 1 {
+            let aid = ast.call_args[ast.u32_pool[args_start]].expr_id
+            let exp = if op_code == 1 { TY_I64 } else { TY_U64 }
+            let _ = self.check_expr(ast, aid, exp, mut diags)
+        }
+        TY_VOID
+    }
+
+    fn check_call_args_against(mut self, ast Ast, fid u32, is_ufcs bool, args_start u32, args_len u32, sp Span, mut diags DiagBag) {
+        let fi = self.prog.funcs[fid]
+        var p_off u32 = 0
+        if fi.is_method || is_ufcs {
+            p_off = 1
+        }
+        var exp_len u32 = 0
+        if fi.params_len >= p_off {
+            exp_len = fi.params_len - p_off
+        }
+        if args_len != exp_len {
+            var msg = String.from("argument count mismatch in call to `")
+            msg.push_string(self.prog.strs[fi.name_id])
+            msg.push_byte('`')
+            self.err(mut diags, sp, move msg)
+            for i in 0..<args_len {
+                let ca = ast.call_args[ast.u32_pool[(args_start + i).usize]]
+                let _ = self.check_expr(ast, ca.expr_id, NO_ID, mut diags)
+            }
+            return
+        }
+        for i in 0..<args_len {
+            let ca = ast.call_args[ast.u32_pool[(args_start + i).usize]]
+            let p = self.prog.func_params[(fi.params_start + p_off + i).usize]
+            let _ = self.check_expr(ast, ca.expr_id, p.type_id, mut diags)
+            let _ = self.unify_assign(ast, p.type_id, ca.expr_id, ca.sp, mut diags)
+        }
+    }
+
+    fn check_call(mut self, ast Ast, eid u32, ex ExprNode, expected u32, mut diags DiagBag) u32 {
+        let callee = ast.exprs[ex.lhs_id]
+        if callee.kind == ExprKind.Ident {
+            let name = ast.strs[callee.text_id].clone
+            if name == "some" {
+                if ex.items_len != 1 {
+                    self.err(mut diags, ex.sp, move String.from("`some` expects 1 argument"))
+                    return TY_ERROR
+                }
+                let aid = ast.call_args[ast.u32_pool[ex.items_start]].expr_id
+                var exp_inner = NO_ID
+                if expected != NO_ID && self.prog.types.kind_of(expected) == TyKind.Option {
+                    exp_inner = self.prog.types.infos[expected].elem
+                }
+                var vt = self.check_expr(ast, aid, exp_inner, mut diags)
+                if exp_inner == NO_ID && self.prog.types.is_untyped(vt) {
+                    vt = self.materialize_untyped(ast, aid)
+                }
+                let opt_t = self.prog.types.make_option(vt)
+                self.prog.expr_res[eid] = mk_expr_res(ResKind.OptionSome, opt_t, NO_ID, false)
+                return opt_t
+            }
+            let rt = runtime_op_code(name)
+            if rt.1 {
+                return self.check_runtime_call(ast, eid, rt.0, NO_ID, ex.items_start, ex.items_len, ex.sp, mut diags)
+            }
+            if is_numeric_conv_name(name) && ex.items_len == 1 {
+                let dst = self.prog.types.resolve_builtin_name(name)
+                let aid = ast.call_args[ast.u32_pool[ex.items_start]].expr_id
+                let src_t = self.check_expr(ast, aid, NO_ID, mut diags)
+                self.prog.expr_res[eid] = mk_expr_res(ResKind.Convert, src_t, dst, false)
+                return dst
+            }
+            if let fid = self.prog.fn_map.get(name) {
+                self.prog.expr_res[eid] = mk_expr_res(ResKind.Func, fid, NO_ID, false)
+                self.check_call_args_against(ast, fid, false, ex.items_start, ex.items_len, ex.sp, mut diags)
+                return self.prog.funcs[fid].ret_type
+            }
+            var msg = String.from("undefined function `")
+            msg.push_string(name)
+            msg.push_byte('`')
+            self.err(mut diags, ex.sp, move msg)
+            for i in 0..<ex.items_len {
+                let _ = self.check_expr(ast, ast.call_args[ast.u32_pool[(ex.items_start + i).usize]].expr_id, NO_ID, mut diags)
+            }
+            return TY_ERROR
+        }
+        let _ = self.check_expr(ast, ex.lhs_id, NO_ID, mut diags)
+        TY_ERROR
+    }
+
+    fn check_os_call(mut self, ast Ast, eid u32, member String, args_start u32, args_len u32, sp Span, mut diags DiagBag) u32 {
+        let ocr = os_op_code(member)
+        if !ocr.1 {
+            var msg = String.from("unknown `os.` function `")
+            msg.push_string(member)
+            msg.push_byte('`')
+            self.err(mut diags, sp, move msg)
+            return TY_ERROR
+        }
+        let op = ocr.0
+        for i in 0..<args_len {
+            let aid = ast.call_args[ast.u32_pool[(args_start + i).usize]].expr_id
+            let exp = if op == 1 { TY_USIZE } else if op == 10 { TY_I32 } else { NO_ID }
+            let _ = self.check_expr(ast, aid, exp, mut diags)
+        }
+        self.prog.expr_res[eid] = mk_expr_res(ResKind.OsOp, op, NO_ID, false)
+        switch op {
+        case 0: TY_USIZE                                                             // argc
+        case 1: TY_STRING                                                            // argv
+        case 2: self.prog.types.make_option(TY_STRING)                               // read_file
+        case 3: TY_BOOL                                                              // write_file
+        case 4, 5: TY_I32                                                            // exec, exec_args
+        case 6, 7, 8, 9, 10: TY_VOID                                                 // print*, exit
+        case 11, 13, 14: TY_BOOL                                                     // is_dir, remove_file, mkdir_all
+        case 12: self.prog.types.make_option(self.prog.types.make_list(TY_STRING))   // list_dir
+        case 15: TY_U64                                                              // pid
+        default: TY_ERROR
+        }
+    }
+
+    fn check_builtin_method(mut self, ast Ast, eid u32, recv_id u32, rt u32, method String, args_start u32, args_len u32, sp Span, mut diags DiagBag) (u32, bool) {
+        let rti = self.prog.types.infos[rt]
+        // String / Str
+        if rti.kind == TyKind.String || rti.kind == TyKind.Str {
+            var sop u32 = NO_ID
+            var ret = TY_VOID
+            switch {
+            case method == "to_string": sop = 2; ret = TY_STRING
+            case method == "clone": sop = 4; ret = TY_STRING
+            case method == "push_byte": sop = 5; ret = TY_VOID
+            case method == "push_str": sop = 6; ret = TY_VOID
+            case method == "push_string": sop = 7; ret = TY_VOID
+            case method == "push_u64": sop = 8; ret = TY_VOID
+            case method == "push_i64": sop = 9; ret = TY_VOID
+            case method == "push_hex": sop = 10; ret = TY_VOID
+            case method == "len": sop = 11; ret = TY_USIZE
+            case method == "is_empty": sop = 12; ret = TY_BOOL
+            case method == "byte_at": sop = 13; ret = TY_U8
+            case method == "as_bytes": sop = 14; ret = self.prog.types.make_slice(TY_U8, false)
+            case method == "cstr": sop = 15; ret = self.prog.types.make_ptr(TY_U8, false)
+            case method == "eq": sop = 16; ret = TY_BOOL
+            case method == "eq_str": sop = 17; ret = TY_BOOL
+            case method == "clear": sop = 18; ret = TY_VOID
+            default:
+            }
+            if sop != NO_ID {
+                for i in 0..<args_len {
+                    let aid = ast.call_args[ast.u32_pool[(args_start + i).usize]].expr_id
+                    var exp = NO_ID
+                    if sop == 5 { exp = TY_U8 }
+                    else if sop == 8 || sop == 10 { exp = TY_U64 }
+                    else if sop == 9 { exp = TY_I64 }
+                    else if sop == 13 { exp = TY_USIZE }
+                    let _ = self.check_expr(ast, aid, exp, mut diags)
+                }
+                self.prog.expr_res[eid] = mk_expr_res(ResKind.StringOp, sop, rt, false)
+                return (ret, true)
+            }
+        }
+        // List[T]
+        if rti.kind == TyKind.List {
+            var lop u32 = NO_ID
+            var ret = TY_VOID
+            switch {
+            case method == "push": lop = 2; ret = TY_VOID
+            case method == "pop": lop = 3; ret = self.prog.types.make_option(rti.elem)
+            case method == "len": lop = 4; ret = TY_USIZE
+            case method == "is_empty": lop = 5; ret = TY_BOOL
+            case method == "clear": lop = 6; ret = TY_VOID
+            case method == "as_slice": lop = 7; ret = self.prog.types.make_slice(rti.elem, false)
+            default:
+            }
+            if lop != NO_ID {
+                for i in 0..<args_len {
+                    let aid = ast.call_args[ast.u32_pool[(args_start + i).usize]].expr_id
+                    let exp = if lop == 2 { rti.elem } else { NO_ID }
+                    let _ = self.check_expr(ast, aid, exp, mut diags)
+                    if lop == 2 {
+                        let _ = self.unify_assign(ast, rti.elem, aid, ast.exprs[aid].sp, mut diags)
+                    }
+                }
+                self.prog.expr_res[eid] = mk_expr_res(ResKind.ListOp, lop, rt, false)
+                return (ret, true)
+            }
+        }
+        // Map[K, V]
+        if rti.kind == TyKind.Map {
+            var mop u32 = NO_ID
+            var ret = TY_VOID
+            switch {
+            case method == "set": mop = 1; ret = TY_VOID
+            case method == "get": mop = 2; ret = self.prog.types.make_option(rti.val)
+            case method == "has": mop = 3; ret = TY_BOOL
+            case method == "remove": mop = 4; ret = self.prog.types.make_option(rti.val)
+            case method == "len": mop = 5; ret = TY_USIZE
+            case method == "clear": mop = 6; ret = TY_VOID
+            default:
+            }
+            if mop != NO_ID {
+                for i in 0..<args_len {
+                    let aid = ast.call_args[ast.u32_pool[(args_start + i).usize]].expr_id
+                    var exp = NO_ID
+                    if i == 0 && (mop == 1 || mop == 2 || mop == 3 || mop == 4) {
+                        if !self.prog.types.is_string_like(rti.key) {
+                            exp = rti.key
+                        }
+                    } else if i == 1 && mop == 1 {
+                        exp = rti.val
+                    }
+                    let _ = self.check_expr(ast, aid, exp, mut diags)
+                    if exp != NO_ID {
+                        let _ = self.unify_assign(ast, exp, aid, ast.exprs[aid].sp, mut diags)
+                    }
+                }
+                self.prog.expr_res[eid] = mk_expr_res(ResKind.MapOp, mop, rt, false)
+                return (ret, true)
+            }
+        }
+        // Option ?T
+        if rti.kind == TyKind.Option {
+            switch {
+            case method == "is_some":
+                self.prog.expr_res[eid] = mk_expr_res(ResKind.OptionOp, 0, rt, false)
+                return (TY_BOOL, true)
+            case method == "is_none":
+                self.prog.expr_res[eid] = mk_expr_res(ResKind.OptionOp, 1, rt, false)
+                return (TY_BOOL, true)
+            case method == "unwrap":
+                self.prog.expr_res[eid] = mk_expr_res(ResKind.OptionOp, 2, rt, false)
+                return (rti.elem, true)
+            default:
+            }
+        }
+        // Byte container endian read/write
+        if is_byte_container(self.prog.types, rt) {
+            let em = endian_mem_op_code(method)
+            if em.3 {
+                for i in 0..<args_len {
+                    let aid = ast.call_args[ast.u32_pool[(args_start + i).usize]].expr_id
+                    let exp = if i == 0 { TY_USIZE } else { em.1 }
+                    let _ = self.check_expr(ast, aid, exp, mut diags)
+                }
+                self.prog.expr_res[eid] = mk_expr_res(ResKind.EndianMemOp, em.0, rt, false)
+                if em.2 {
+                    return (TY_VOID, true)
+                }
+                return (em.1, true)
+            }
+        }
+        // Integer single-bit test `x.bit(n)`
+        if rti.kind == TyKind.Int && method == "bit" {
+            for i in 0..<args_len {
+                let aid = ast.call_args[ast.u32_pool[(args_start + i).usize]].expr_id
+                let _ = self.check_expr(ast, aid, TY_U32, mut diags)
+            }
+            self.prog.expr_res[eid] = mk_expr_res(ResKind.BitTest, 0, rt, false)
+            return (TY_BOOL, true)
+        }
+        // Float math helpers
+        if rti.kind == TyKind.Float {
+            let mo = math_op_code(method)
+            if mo.1 {
+                for i in 0..<args_len {
+                    let aid = ast.call_args[ast.u32_pool[(args_start + i).usize]].expr_id
+                    let _ = self.check_expr(ast, aid, rt, mut diags)
+                    let _ = self.unify_assign(ast, rt, aid, ast.exprs[aid].sp, mut diags)
+                }
+                self.prog.expr_res[eid] = mk_expr_res(ResKind.MathOp, mo.0, rt, true)
+                if mo.0 == 6 || mo.0 == 7 {
+                    return (TY_BOOL, true)
+                }
+                return (rt, true)
+            }
+        }
+        // Array / Slice `.len`
+        if (rti.kind == TyKind.Array || rti.kind == TyKind.Slice) && method == "len" && args_len == 0 {
+            self.prog.expr_res[eid] = mk_expr_res(ResKind.SliceLen, 0, rt, false)
+            return (TY_USIZE, true)
+        }
+        (TY_ERROR, false)
+    }
+
+    fn check_method_call(mut self, ast Ast, eid u32, ex ExprNode, expected u32, mut diags DiagBag) u32 {
+        let method = ast.strs[ex.text_id].clone
+        let recv_ex = ast.exprs[ex.lhs_id]
+        if recv_ex.kind == ExprKind.Ident {
+            let rname = ast.strs[recv_ex.text_id].clone
+            let lv = self.lookup_var(rname)
+            if !lv.2 {
+                if rname == "os" {
+                    return self.check_os_call(ast, eid, method, ex.items_start, ex.items_len, ex.sp, mut diags)
+                }
+                if rname == "math" {
+                    let mo = math_op_code(method)
+                    if mo.1 {
+                        var ft = TY_F64
+                        for i in 0..<ex.items_len {
+                            let aid = ast.call_args[ast.u32_pool[(ex.items_start + i).usize]].expr_id
+                            let t = self.check_expr(ast, aid, if i == 0 { expected } else { ft }, mut diags)
+                            if i == 0 {
+                                ft = t
+                            }
+                        }
+                        self.prog.expr_res[eid] = mk_expr_res(ResKind.MathOp, mo.0, ft, false)
+                        if mo.0 == 6 || mo.0 == 7 {
+                            return TY_BOOL
+                        }
+                        return ft
+                    }
+                }
+                if let enum_id = self.prog.enum_map.get(rname) {
+                    let vr = self.prog.find_enum_variant(enum_id, method)
+                    if vr.1 {
+                        let gidx = vr.0
+                        let rv = self.prog.enum_variants[gidx]
+                        if ex.items_len != rv.payloads_len {
+                            self.err(mut diags, ex.sp, move String.from("enum variant payload arity mismatch"))
+                        }
+                        for i in 0..<ex.items_len {
+                            let aid = ast.call_args[ast.u32_pool[(ex.items_start + i).usize]].expr_id
+                            var pt = NO_ID
+                            if i < rv.payloads_len {
+                                pt = self.prog.u32_pool[(rv.payloads_start + i).usize]
+                            }
+                            let _ = self.check_expr(ast, aid, pt, mut diags)
+                            if pt != NO_ID {
+                                let _ = self.unify_assign(ast, pt, aid, ast.exprs[aid].sp, mut diags)
+                            }
+                        }
+                        self.prog.expr_res[eid] = mk_expr_res(ResKind.EnumCtor, enum_id, gidx, false)
+                        return self.prog.enums[enum_id].type_id
+                    }
+                }
+            }
+        }
+
+        let rt = self.check_expr(ast, ex.lhs_id, NO_ID, mut diags)
+        if rt == TY_ERROR {
+            return TY_ERROR
+        }
+        // Inherent method lookup
+        var mkey = self.prog.types.mangle_of(rt)
+        mkey.push_byte('.')
+        mkey.push_string(method)
+        if let fid = self.prog.method_map.get(mkey) {
+            self.prog.expr_res[eid] = mk_expr_res(ResKind.Method, fid, NO_ID, false)
+            self.check_call_args_against(ast, fid, false, ex.items_start, ex.items_len, ex.sp, mut diags)
+            return self.prog.funcs[fid].ret_type
+        }
+        // Built-in methods
+        let bm = self.check_builtin_method(ast, eid, ex.lhs_id, rt, method.clone, ex.items_start, ex.items_len, ex.sp, mut diags)
+        if bm.1 {
+            return bm.0
+        }
+        // Runtime helper UFCS
+        let rh = runtime_op_code(method)
+        if rh.1 {
+            return self.check_runtime_call(ast, eid, rh.0, ex.lhs_id, ex.items_start, ex.items_len, ex.sp, mut diags)
+        }
+        // Free function UFCS
+        if let fid = self.prog.fn_map.get(method) {
+            self.prog.expr_res[eid] = mk_expr_res(ResKind.Func, fid, NO_ID, true)
+            self.check_call_args_against(ast, fid, true, ex.items_start, ex.items_len, ex.sp, mut diags)
+            return self.prog.funcs[fid].ret_type
+        }
+        var msg = String.from("type `")
+        msg.push_string(self.prog.types.mangle_of(rt))
+        msg.push_str("` has no method `")
+        msg.push_string(method)
+        msg.push_byte('`')
+        self.err(mut diags, ex.sp, move msg)
+        TY_ERROR
+    }
+
+    fn check_type_assoc(mut self, ast Ast, eid u32, ex ExprNode, mut diags DiagBag) u32 {
+        let tid = self.resolve_type(ast, ex.extra_id, mut diags)
+        if tid == TY_ERROR {
+            return TY_ERROR
+        }
+        let member = ast.strs[ex.text_id].clone
+        let ti = self.prog.types.infos[tid]
+        for i in 0..<ex.items_len {
+            let aid = ast.call_args[ast.u32_pool[(ex.items_start + i).usize]].expr_id
+            let _ = self.check_expr(ast, aid, NO_ID, mut diags)
+        }
+        switch ti.kind {
+        case TyKind.List:
+            if member == "new" {
+                self.prog.expr_res[eid] = mk_expr_res(ResKind.ListOp, 0, tid, false)
+                return tid
+            }
+            if member == "with_cap" {
+                self.prog.expr_res[eid] = mk_expr_res(ResKind.ListOp, 1, tid, false)
+                return tid
+            }
+        case TyKind.Map:
+            if member == "new" {
+                self.prog.expr_res[eid] = mk_expr_res(ResKind.MapOp, 0, tid, false)
+                return tid
+            }
+        case TyKind.String:
+            if member == "new" {
+                self.prog.expr_res[eid] = mk_expr_res(ResKind.StringOp, 0, tid, false)
+                return TY_STRING
+            }
+            if member == "from" {
+                self.prog.expr_res[eid] = mk_expr_res(ResKind.StringOp, 1, tid, false)
+                return TY_STRING
+            }
+            if member == "from_slice" {
+                self.prog.expr_res[eid] = mk_expr_res(ResKind.StringOp, 3, tid, false)
+                return TY_STRING
+            }
+        default:
+        }
+        var msg = String.from("type `")
+        msg.push_string(self.prog.types.mangle_of(tid))
+        msg.push_str("` has no associated function `")
+        msg.push_string(member)
+        msg.push_byte('`')
+        self.err(mut diags, ex.sp, move msg)
+        TY_ERROR
+    }
+
+    fn check_field(mut self, ast Ast, eid u32, ex ExprNode, expected u32, mut diags DiagBag) u32 {
+        let field = ast.strs[ex.text_id].clone
+        let target_ex = ast.exprs[ex.lhs_id]
+        if target_ex.kind == ExprKind.Ident {
+            let tname = ast.strs[target_ex.text_id].clone
+            let lv = self.lookup_var(tname)
+            if !lv.2 {
+                if tname == "os" && field == "argc" {
+                    self.prog.expr_res[eid] = mk_expr_res(ResKind.OsOp, 0, NO_ID, false)
+                    return TY_USIZE
+                }
+                if tname == "os" && field == "pid" {
+                    self.prog.expr_res[eid] = mk_expr_res(ResKind.OsOp, 15, NO_ID, false)
+                    return TY_U64
+                }
+                if let enum_id = self.prog.enum_map.get(tname) {
+                    let vr = self.prog.find_enum_variant(enum_id, field)
+                    if vr.1 {
+                        let gidx = vr.0
+                        if self.prog.enums[enum_id].has_payloads {
+                            self.prog.expr_res[eid] = mk_expr_res(ResKind.EnumCtor, enum_id, gidx, false)
+                        } else {
+                            self.prog.expr_res[eid] = mk_expr_res(ResKind.EnumLit, enum_id, gidx, false)
+                        }
+                        return self.prog.enums[enum_id].type_id
+                    }
+                    var msg = String.from("enum `")
+                    msg.push_string(tname)
+                    msg.push_str("` has no variant `")
+                    msg.push_string(field)
+                    msg.push_byte('`')
+                    self.err(mut diags, ex.sp, move msg)
+                    return TY_ERROR
+                }
+            }
+        }
+
+        let tt = self.check_expr(ast, ex.lhs_id, NO_ID, mut diags)
+        if tt == TY_ERROR {
+            return TY_ERROR
+        }
+        let tti = self.prog.types.infos[tt]
+        // 1. Direct struct field
+        if tti.kind == TyKind.Struct {
+            let fr = self.prog.find_struct_field(tti.decl_id, field)
+            if fr.2 {
+                self.prog.expr_res[eid] = mk_expr_res(ResKind.Field, fr.0, tti.decl_id, false)
+                return fr.1
+            }
+        }
+        // 1b. Direct bitstruct field / `.raw`
+        if tti.kind == TyKind.BitStruct {
+            if field == "raw" {
+                self.prog.expr_res[eid] = mk_expr_res(ResKind.BitField, NO_ID, tti.decl_id, false)
+                return self.prog.bitstructs[tti.decl_id].backing_type
+            }
+            let fr = self.prog.find_bitstruct_field(tti.decl_id, field)
+            if fr.2 {
+                self.prog.expr_res[eid] = mk_expr_res(ResKind.BitField, fr.0, tti.decl_id, false)
+                return fr.1
+            }
+        }
+        // 2. Postfix numeric type conversion
+        if is_numeric_conv_name(field) && self.prog.types.is_numeric(tt) {
+            let dst = self.prog.types.resolve_builtin_name(field)
+            if dst != NO_ID {
+                var src_t = tt
+                if self.prog.types.is_untyped(src_t) {
+                    src_t = self.materialize_untyped(ast, ex.lhs_id)
+                }
+                self.prog.expr_res[eid] = mk_expr_res(ResKind.Convert, src_t, dst, false)
+                return dst
+            }
+        }
+        // 3. 0-arg inherent method
+        var mkey = self.prog.types.mangle_of(tt)
+        mkey.push_byte('.')
+        mkey.push_string(field)
+        if let fid = self.prog.method_map.get(mkey) {
+            self.prog.expr_res[eid] = mk_expr_res(ResKind.Method, fid, NO_ID, false)
+            return self.prog.funcs[fid].ret_type
+        }
+        // 4. 0-arg built-in method
+        let bm = self.check_builtin_method(ast, eid, ex.lhs_id, tt, field.clone, 0, 0, ex.sp, mut diags)
+        if bm.1 {
+            return bm.0
+        }
+        // 5. 0-arg UFCS runtime helper / free function
+        let rh = runtime_op_code(field)
+        if rh.1 {
+            self.prog.expr_res[eid] = mk_expr_res(ResKind.RuntimeOp, rh.0, NO_ID, true)
+            return TY_VOID
+        }
+        if let fid = self.prog.fn_map.get(field) {
+            self.prog.expr_res[eid] = mk_expr_res(ResKind.Func, fid, NO_ID, true)
+            return self.prog.funcs[fid].ret_type
+        }
+        var msg = String.from("type `")
+        msg.push_string(self.prog.types.mangle_of(tt))
+        msg.push_str("` has no field or method `")
+        msg.push_string(field)
+        msg.push_byte('`')
+        self.err(mut diags, ex.sp, move msg)
+        TY_ERROR
+    }
+
+    fn check_switch(mut self, ast Ast, ex ExprNode, expected u32, mut diags DiagBag) u32 {
+        var res = TY_VOID
+        var set_res = false
+        if ex.tagless || ex.lhs_id == NO_ID {
+            var has_default = false
+            for i in 0..<ex.items_len {
+                let aid = ast.u32_pool[(ex.items_start + i).usize]
+                let arm = ast.arms[aid]
+                if arm.is_default {
+                    has_default = true
+                }
+                for j in 0..<arm.items_len {
+                    let cid = ast.u32_pool[(arm.items_start + j).usize]
+                    let ci = ast.case_items[cid]
+                    if ci.kind == CaseItemKind.Cond {
+                        let _ = self.check_expr(ast, ci.expr_id, TY_BOOL, mut diags)
+                    }
+                }
+                let bt = self.check_block(ast, arm.body_id, expected, mut diags)
+                if expected != TY_VOID {
+                    if !set_res {
+                        res = bt
+                        set_res = true
+                    } else if res == TY_UNTYPED_INT && self.prog.types.kind_of(bt) == TyKind.Int {
+                        res = bt
+                    } else if res == TY_UNTYPED_OPT && self.prog.types.kind_of(bt) == TyKind.Option {
+                        res = bt
+                    }
+                }
+            }
+            if expected != NO_ID && expected != TY_VOID && !has_default {
+                self.err_code(mut diags, "E0410", ex.sp, move String.from("non-exhaustive tagless `switch` in value position; add `default:`"))
+            }
+            return res
+        }
+
+        let st = self.check_expr(ast, ex.lhs_id, NO_ID, mut diags)
+        let sti = self.prog.types.infos[st]
+        var has_default = false
+        var covered_some = false
+        var covered_none = false
+        var covered_variants = List[bool].new
+        if sti.kind == TyKind.Enum && sti.decl_id != NO_ID {
+            for _v in 0..<self.prog.enums[sti.decl_id].variants_len {
+                covered_variants.push(false)
+            }
+        }
+
+        for i in 0..<ex.items_len {
+            let aid = ast.u32_pool[(ex.items_start + i).usize]
+            let arm = ast.arms[aid]
+            if arm.is_default {
+                has_default = true
+            }
+            self.push_scope
+            for j in 0..<arm.items_len {
+                let cid = ast.u32_pool[(arm.items_start + j).usize]
+                let ci = ast.case_items[cid]
+                switch ci.kind {
+                case CaseItemKind.Wildcard:
+                    has_default = true
+                case CaseItemKind.SomePat:
+                    covered_some = true
+                    var inner = TY_ERROR
+                    if sti.kind == TyKind.Option {
+                        inner = sti.elem
+                    }
+                    let bstart = self.prog.push_u32(inner)
+                    self.prog.case_res[cid] = CaseRes{enum_id: NO_ID, variant_id: NO_ID, binds_start: bstart, binds_len: 1}
+                    if ci.text_id != NO_ID {
+                        let bn = ast.strs[ci.text_id].clone
+                        if bn != "_" {
+                            self.define_var(move bn, inner, false, false)
+                        }
+                    }
+                case CaseItemKind.NonePat:
+                    covered_none = true
+                case CaseItemKind.EnumPat:
+                    if sti.kind == TyKind.Enum {
+                        let eid = sti.decl_id
+                        let vname = ast.strs[ci.aux_text_id].clone
+                        let vr = self.prog.find_enum_variant(eid, vname)
+                        if !vr.1 {
+                            var msg = String.from("unknown enum variant `")
+                            msg.push_string(vname)
+                            msg.push_byte('`')
+                            self.err(mut diags, ci.sp, move msg)
+                        } else {
+                            let gidx = vr.0
+                            let rv = self.prog.enum_variants[gidx]
+                            let local_idx = (gidx - self.prog.enums[eid].variants_start).usize
+                            if local_idx < covered_variants.len {
+                                covered_variants[local_idx] = true
+                            }
+                            let bstart = self.prog.u32_pool.len.u32
+                            if ci.segs_len != rv.payloads_len {
+                                self.err(mut diags, ci.sp, move String.from("enum pattern binding count mismatch"))
+                            }
+                            for k in 0..<ci.segs_len {
+                                var pt = TY_ERROR
+                                if k < rv.payloads_len {
+                                    pt = self.prog.u32_pool[(rv.payloads_start + k).usize]
+                                }
+                                let _ = self.prog.push_u32(pt)
+                                let bn = ast.strs[ast.u32_pool[(ci.segs_start + k).usize]].clone
+                                if bn != "_" {
+                                    self.define_var(move bn, pt, false, false)
+                                }
+                            }
+                            self.prog.case_res[cid] = CaseRes{enum_id: eid, variant_id: gidx, binds_start: bstart, binds_len: ci.segs_len}
+                        }
+                    }
+                case CaseItemKind.Int, CaseItemKind.IntRange:
+                case CaseItemKind.BitPat:
+                    for k in 0..<ci.segs_len {
+                        let bsid = ast.u32_pool[(ci.segs_start + k).usize]
+                        let bs = ast.bit_segs[bsid]
+                        if bs.kind == BitSegKind.Bind {
+                            let bt = self.resolve_type(ast, bs.type_id, mut diags)
+                            self.define_var(move ast.strs[bs.text_id].clone, bt, false, false)
+                        }
+                    }
+                case CaseItemKind.Cond:
+                }
+            }
+            let bt = self.check_block(ast, arm.body_id, expected, mut diags)
+            self.pop_scope
+            if expected != TY_VOID {
+                if !set_res {
+                    res = bt
+                    set_res = true
+                } else if res == TY_UNTYPED_INT && self.prog.types.kind_of(bt) == TyKind.Int {
+                    res = bt
+                } else if res == TY_UNTYPED_OPT && self.prog.types.kind_of(bt) == TyKind.Option {
+                    res = bt
+                }
+            }
+        }
+
+        if !has_default {
+            if sti.kind == TyKind.Option && !(covered_some && covered_none) {
+                self.err_code(mut diags, "E0410", ex.sp, move String.from("non-exhaustive `switch` on optional `?T`"))
+            } else if sti.kind == TyKind.Enum {
+                for vi in 0..<covered_variants.len {
+                    if !covered_variants[vi] {
+                        let vname = self.prog.strs[self.prog.enum_variants[(self.prog.enums[sti.decl_id].variants_start + vi.u32).usize].name_id].clone
+                        var msg = String.from("non-exhaustive `switch` on enum; missing variant `")
+                        msg.push_string(vname)
+                        msg.push_byte('`')
+                        self.err_code(mut diags, "E0410", ex.sp, move msg)
+                        break
+                    }
+                }
+            }
+        }
+        res
+    }
+
+    fn check_cascade(mut self, ast Ast, ex ExprNode, mut diags DiagBag) u32 {
+        let tt = self.check_expr(ast, ex.lhs_id, NO_ID, mut diags)
+        for i in 0..<ex.items_len {
+            let sid = ast.u32_pool[(ex.items_start + i).usize]
+            let st = ast.cascade_steps[sid]
+            switch st.kind {
+            case CascadeStepKind.FieldAssign:
+                let _ = self.check_expr(ast, st.rhs_id, NO_ID, mut diags)
+            case CascadeStepKind.IndexAssign:
+                let _ = self.check_expr(ast, st.index_id, TY_USIZE, mut diags)
+                let _ = self.check_expr(ast, st.rhs_id, NO_ID, mut diags)
+            case CascadeStepKind.MethodCall:
+                for j in 0..<st.args_len {
+                    let aid = ast.call_args[ast.u32_pool[(st.args_start + j).usize]].expr_id
+                    let _ = self.check_expr(ast, aid, NO_ID, mut diags)
+                }
+            }
+        }
+        tt
+    }
+}
+
+pub fn check_files(sm SourceMap, ast Ast, mut diags DiagBag) CheckedProg {
+    var cs = CheckerState{
+        prog: new_checked_prog(ast),
+        vars: List[ScopeVar].new,
+        scope_marks: List[u32].new,
+        cur_ret: TY_VOID,
+        in_loop: 0,
+        has_pkg: false,
+        method_names: List[String].new,
+    }
+    cs.collect_decls(ast, mut diags)
+    cs.check_bodies(ast, mut diags)
+    cs.prog
+}

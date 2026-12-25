@@ -93,16 +93,26 @@ func (e *emitter) isLValueExpr(ex hir.Expr) bool {
 }
 
 func (e *emitter) isOwnedLocalLValue(ex hir.Expr) bool {
-	id, ok := ex.(*hir.IdentExpr)
-	if !ok {
+	switch x := ex.(type) {
+	case *hir.MoveExpr:
+		return e.isOwnedLocalLValue(x.Value)
+	case *hir.FieldExpr:
+		if x.IsBitField || x.IsRaw || x.IsViewField {
+			return false
+		}
+		return e.isOwnedLocalLValue(x.Target)
+	case *hir.TupleIndexExpr:
+		return e.isOwnedLocalLValue(x.Target)
+	case *hir.IdentExpr:
+		name := x.Name
+		if x.IsSelf {
+			name = "self"
+		}
+		info := e.locals[name]
+		return info != nil && info.isOwned && !info.isPtrParam
+	default:
 		return false
 	}
-	name := id.Name
-	if id.IsSelf {
-		name = "self"
-	}
-	info := e.locals[name]
-	return info != nil && info.isOwned && !info.isPtrParam
 }
 
 func (e *emitter) isOwnedRValue(ex hir.Expr) bool {

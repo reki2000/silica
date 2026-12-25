@@ -1,0 +1,464 @@
+package slc
+
+const TY_ERROR u32 = 0
+const TY_VOID u32 = 1
+const TY_BOOL u32 = 2
+const TY_U8 u32 = 3
+const TY_U16 u32 = 4
+const TY_U32 u32 = 5
+const TY_U64 u32 = 6
+const TY_I8 u32 = 7
+const TY_I16 u32 = 8
+const TY_I32 u32 = 9
+const TY_I64 u32 = 10
+const TY_USIZE u32 = 11
+const TY_ISIZE u32 = 12
+const TY_F32 u32 = 13
+const TY_F64 u32 = 14
+const TY_STR u32 = 15
+const TY_STRING u32 = 16
+const TY_UNTYPED_INT u32 = 17
+const TY_UNTYPED_FLOAT u32 = 18
+const TY_UNTYPED_OPT u32 = 19
+
+enum TyKind {
+    Error
+    Void
+    Bool
+    Int
+    Float
+    Str
+    String
+    Struct
+    Enum
+    BitStruct
+    View
+    Interface
+    Option
+    List
+    Map
+    Tuple
+    Array
+    Slice
+    Ptr
+    Own
+    Endian
+    Vec
+    UntypedInt
+    UntypedFloat
+    UntypedOpt
+}
+
+struct TypeInfo {
+    kind TyKind
+    width u8
+    is_signed bool
+    is_usize bool
+    is_mut bool
+    is_big_endian bool
+    decl_id u32
+    elem u32
+    key u32
+    val u32
+    arr_len u64
+    elems_start u32
+    elems_len u32
+}
+
+fn mk_type_info(kind TyKind) TypeInfo {
+    TypeInfo{
+        kind: kind,
+        width: 0,
+        is_signed: false,
+        is_usize: false,
+        is_mut: false,
+        is_big_endian: false,
+        decl_id: NO_ID,
+        elem: NO_ID,
+        key: NO_ID,
+        val: NO_ID,
+        arr_len: 0,
+        elems_start: 0,
+        elems_len: 0,
+    }
+}
+
+struct TypeArena {
+    infos List[TypeInfo]
+    mangles List[String]
+    elem_pool List[u32]
+    intern Map[String, u32]
+    drop_cache List[u8] // 0=unknown, 1=false, 2=true, 3=visiting
+}
+
+impl TypeArena {
+    fn push_predef(mut self, info TypeInfo, mangle Str) u32 {
+        let id = self.infos.len.u32
+        self.infos.push(info)
+        self.mangles.push(move mangle.to_string)
+        self.drop_cache.push(0)
+        self.intern.set(mangle, id)
+        id
+    }
+
+    fn intern_type(mut self, info TypeInfo, move mangle String) u32 {
+        if let existing = self.intern.get(mangle) {
+            return existing
+        }
+        let id = self.infos.len.u32
+        self.infos.push(info)
+        self.mangles.push(move mangle.clone)
+        self.drop_cache.push(0)
+        self.intern.set(move mangle, id)
+        id
+    }
+
+    fn kind_of(self, tid u32) TyKind {
+        if tid == NO_ID || tid.usize >= self.infos.len {
+            return TyKind.Error
+        }
+        self.infos[tid].kind
+    }
+
+    fn mangle_of(self, tid u32) String {
+        if tid == NO_ID || tid.usize >= self.mangles.len {
+            return String.from("error")
+        }
+        self.mangles[tid].clone
+    }
+
+    fn make_int(mut self, width u8, signed bool) u32 {
+        switch {
+        case !signed && width == 8: return TY_U8
+        case !signed && width == 16: return TY_U16
+        case !signed && width == 32: return TY_U32
+        case !signed && width == 64: return TY_U64
+        case signed && width == 8: return TY_I8
+        case signed && width == 16: return TY_I16
+        case signed && width == 32: return TY_I32
+        case signed && width == 64: return TY_I64
+        default:
+        }
+        var m = String.new
+        if signed {
+            m.push_byte('i')
+        } else {
+            m.push_byte('u')
+        }
+        m.push_u64(width.u64)
+        var ti = mk_type_info(TyKind.Int)
+        ti.width = width
+        ti.is_signed = signed
+        self.intern_type(ti, move m)
+    }
+
+    fn make_endian(mut self, width u8, signed bool, big bool) u32 {
+        var m = String.new
+        if signed {
+            m.push_byte('i')
+        } else {
+            m.push_byte('u')
+        }
+        m.push_u64(width.u64)
+        if big {
+            m.push_str("be")
+        } else {
+            m.push_str("le")
+        }
+        var ti = mk_type_info(TyKind.Endian)
+        ti.width = width
+        ti.is_signed = signed
+        ti.is_big_endian = big
+        self.intern_type(ti, move m)
+    }
+
+    fn make_vec(mut self, elem u32, lanes u64, mangle Str) u32 {
+        var ti = mk_type_info(TyKind.Vec)
+        ti.elem = elem
+        ti.arr_len = lanes
+        self.intern_type(ti, move mangle.to_string)
+    }
+
+    fn make_option(mut self, elem u32) u32 {
+        var m = String.from("Opt_")
+        m.push_string(self.mangles[elem])
+        var ti = mk_type_info(TyKind.Option)
+        ti.elem = elem
+        self.intern_type(ti, move m)
+    }
+
+    fn make_list(mut self, elem u32) u32 {
+        var m = String.from("List_")
+        m.push_string(self.mangles[elem])
+        var ti = mk_type_info(TyKind.List)
+        ti.elem = elem
+        self.intern_type(ti, move m)
+    }
+
+    fn make_map(mut self, key u32, val u32) u32 {
+        var m = String.from("Map_")
+        m.push_string(self.mangles[key])
+        m.push_byte('_')
+        m.push_string(self.mangles[val])
+        var ti = mk_type_info(TyKind.Map)
+        ti.key = key
+        ti.val = val
+        self.intern_type(ti, move m)
+    }
+
+    fn make_tuple(mut self, elems List[u32]) u32 {
+        var m = String.from("Tup")
+        for i in 0..<elems.len {
+            m.push_byte('_')
+            m.push_string(self.mangles[elems[i]])
+        }
+        if let existing = self.intern.get(m) {
+            return existing
+        }
+        let start = self.elem_pool.len.u32
+        for i in 0..<elems.len {
+            self.elem_pool.push(elems[i])
+        }
+        var ti = mk_type_info(TyKind.Tuple)
+        ti.elems_start = start
+        ti.elems_len = elems.len.u32
+        self.intern_type(ti, move m)
+    }
+
+    fn make_array(mut self, elem u32, arr_len u64) u32 {
+        var m = String.from("Arr_")
+        m.push_u64(arr_len)
+        m.push_byte('_')
+        m.push_string(self.mangles[elem])
+        var ti = mk_type_info(TyKind.Array)
+        ti.elem = elem
+        ti.arr_len = arr_len
+        self.intern_type(ti, move m)
+    }
+
+    fn make_slice(mut self, elem u32, is_mut bool) u32 {
+        var m = String.from("Slice_")
+        if is_mut {
+            m = String.from("MutSlice_")
+        }
+        m.push_string(self.mangles[elem])
+        var ti = mk_type_info(TyKind.Slice)
+        ti.elem = elem
+        ti.is_mut = is_mut
+        self.intern_type(ti, move m)
+    }
+
+    fn make_ptr(mut self, elem u32, is_mut bool) u32 {
+        var m = String.from("Ptr_")
+        if is_mut {
+            m = String.from("MutPtr_")
+        }
+        m.push_string(self.mangles[elem])
+        var ti = mk_type_info(TyKind.Ptr)
+        ti.elem = elem
+        ti.is_mut = is_mut
+        self.intern_type(ti, move m)
+    }
+
+    fn make_own(mut self, elem u32) u32 {
+        var m = String.from("Own_")
+        m.push_string(self.mangles[elem])
+        var ti = mk_type_info(TyKind.Own)
+        ti.elem = elem
+        self.intern_type(ti, move m)
+    }
+
+    fn make_struct(mut self, sid u32, name String) u32 {
+        var ti = mk_type_info(TyKind.Struct)
+        ti.decl_id = sid
+        self.intern_type(ti, move name.clone)
+    }
+
+    fn make_enum(mut self, eid u32, name String) u32 {
+        var ti = mk_type_info(TyKind.Enum)
+        ti.decl_id = eid
+        self.intern_type(ti, move name.clone)
+    }
+
+    fn make_bitstruct(mut self, bid u32, name String) u32 {
+        var ti = mk_type_info(TyKind.BitStruct)
+        ti.decl_id = bid
+        self.intern_type(ti, move name.clone)
+    }
+
+    fn resolve_builtin_name(mut self, name String) u32 {
+        switch {
+        case name == "void": return TY_VOID
+        case name == "bool": return TY_BOOL
+        case name == "u8": return TY_U8
+        case name == "u16": return TY_U16
+        case name == "u32": return TY_U32
+        case name == "u64": return TY_U64
+        case name == "i8": return TY_I8
+        case name == "i16": return TY_I16
+        case name == "i32": return TY_I32
+        case name == "i64": return TY_I64
+        case name == "usize": return TY_USIZE
+        case name == "isize": return TY_ISIZE
+        case name == "f32": return TY_F32
+        case name == "f64": return TY_F64
+        case name == "Str": return TY_STR
+        case name == "String": return TY_STRING
+        case name == "u16le": return self.make_endian(16, false, false)
+        case name == "u16be": return self.make_endian(16, false, true)
+        case name == "u32le": return self.make_endian(32, false, false)
+        case name == "u32be": return self.make_endian(32, false, true)
+        case name == "u64le": return self.make_endian(64, false, false)
+        case name == "u64be": return self.make_endian(64, false, true)
+        case name == "u8x16": return self.make_vec(TY_U8, 16, "u8x16")
+        case name == "u16x8": return self.make_vec(TY_U16, 8, "u16x8")
+        case name == "u32x4": return self.make_vec(TY_U32, 4, "u32x4")
+        case name == "u64x2": return self.make_vec(TY_U64, 2, "u64x2")
+        case name == "i8x16": return self.make_vec(TY_I8, 16, "i8x16")
+        case name == "i16x8": return self.make_vec(TY_I16, 8, "i16x8")
+        case name == "i32x4": return self.make_vec(TY_I32, 4, "i32x4")
+        case name == "i64x2": return self.make_vec(TY_I64, 2, "i64x2")
+        case name == "f32x4": return self.make_vec(TY_F32, 4, "f32x4")
+        case name == "f64x2": return self.make_vec(TY_F64, 2, "f64x2")
+        default:
+        }
+        if name.len >= 2 {
+            let c0 = name.byte_at(0)
+            if c0 == 'u' || c0 == 'i' {
+                var w u32 = 0
+                var ok = true
+                for i in 1..<name.len {
+                    let b = name.byte_at(i)
+                    if b < '0' || b > '9' {
+                        ok = false
+                        break
+                    }
+                    w = w * 10 + (b - '0').u32
+                    if w > 64 {
+                        ok = false
+                        break
+                    }
+                }
+                if ok {
+                    if c0 == 'u' && w >= 1 && w <= 64 {
+                        return self.make_int(w.u8, false)
+                    }
+                    if c0 == 'i' && w >= 2 && w <= 64 {
+                        return self.make_int(w.u8, true)
+                    }
+                }
+            }
+        }
+        NO_ID
+    }
+
+    fn is_int(self, tid u32) bool {
+        let k = self.kind_of(tid)
+        k == TyKind.Int || k == TyKind.UntypedInt
+    }
+
+    fn is_unsigned_int(self, tid u32) bool {
+        if tid == NO_ID || tid.usize >= self.infos.len {
+            return false
+        }
+        let ti = self.infos[tid]
+        (ti.kind == TyKind.Int && !ti.is_signed) || ti.kind == TyKind.UntypedInt
+    }
+
+    fn is_signed_int(self, tid u32) bool {
+        if tid == NO_ID || tid.usize >= self.infos.len {
+            return false
+        }
+        let ti = self.infos[tid]
+        ti.kind == TyKind.Int && ti.is_signed
+    }
+
+    fn is_float(self, tid u32) bool {
+        let k = self.kind_of(tid)
+        k == TyKind.Float || k == TyKind.UntypedFloat
+    }
+
+    fn is_numeric(self, tid u32) bool = self.is_int(tid) || self.is_float(tid)
+
+    fn is_string_like(self, tid u32) bool {
+        let k = self.kind_of(tid)
+        k == TyKind.Str || k == TyKind.String
+    }
+
+    fn is_untyped(self, tid u32) bool {
+        let k = self.kind_of(tid)
+        k == TyKind.UntypedInt || k == TyKind.UntypedFloat || k == TyKind.UntypedOpt
+    }
+
+    fn is_concrete_numeric(self, tid u32) bool {
+        let k = self.kind_of(tid)
+        k == TyKind.Int || k == TyKind.Float
+    }
+}
+
+pub fn new_type_arena() TypeArena {
+    var ta = TypeArena{
+        infos: List[TypeInfo].new,
+        mangles: List[String].new,
+        elem_pool: List[u32].new,
+        intern: Map[String, u32].new,
+        drop_cache: List[u8].new,
+    }
+    let _0 = ta.push_predef(mk_type_info(TyKind.Error), "error")       // TY_ERROR = 0
+    let _1 = ta.push_predef(mk_type_info(TyKind.Void), "void")         // TY_VOID = 1
+    let _2 = ta.push_predef(mk_type_info(TyKind.Bool), "bool")         // TY_BOOL = 2
+
+    var u8t = mk_type_info(TyKind.Int)
+    u8t.width = 8
+    let _3 = ta.push_predef(u8t, "u8")                                 // TY_U8 = 3
+    var u16t = mk_type_info(TyKind.Int)
+    u16t.width = 16
+    let _4 = ta.push_predef(u16t, "u16")                               // TY_U16 = 4
+    var u32t = mk_type_info(TyKind.Int)
+    u32t.width = 32
+    let _5 = ta.push_predef(u32t, "u32")                               // TY_U32 = 5
+    var u64t = mk_type_info(TyKind.Int)
+    u64t.width = 64
+    let _6 = ta.push_predef(u64t, "u64")                               // TY_U64 = 6
+
+    var i8t = mk_type_info(TyKind.Int)
+    i8t.width = 8
+    i8t.is_signed = true
+    let _7 = ta.push_predef(i8t, "i8")                                 // TY_I8 = 7
+    var i16t = mk_type_info(TyKind.Int)
+    i16t.width = 16
+    i16t.is_signed = true
+    let _8 = ta.push_predef(i16t, "i16")                               // TY_I16 = 8
+    var i32t = mk_type_info(TyKind.Int)
+    i32t.width = 32
+    i32t.is_signed = true
+    let _9 = ta.push_predef(i32t, "i32")                               // TY_I32 = 9
+    var i64t = mk_type_info(TyKind.Int)
+    i64t.width = 64
+    i64t.is_signed = true
+    let _10 = ta.push_predef(i64t, "i64")                              // TY_I64 = 10
+
+    var ust = mk_type_info(TyKind.Int)
+    ust.width = 64
+    ust.is_usize = true
+    let _11 = ta.push_predef(ust, "usize")                             // TY_USIZE = 11
+    var ist = mk_type_info(TyKind.Int)
+    ist.width = 64
+    ist.is_signed = true
+    ist.is_usize = true
+    let _12 = ta.push_predef(ist, "isize")                             // TY_ISIZE = 12
+
+    var f32t = mk_type_info(TyKind.Float)
+    f32t.width = 32
+    let _13 = ta.push_predef(f32t, "f32")                              // TY_F32 = 13
+    var f64t = mk_type_info(TyKind.Float)
+    f64t.width = 64
+    let _14 = ta.push_predef(f64t, "f64")                              // TY_F64 = 14
+
+    let _15 = ta.push_predef(mk_type_info(TyKind.Str), "Str")          // TY_STR = 15
+    let _16 = ta.push_predef(mk_type_info(TyKind.String), "String")    // TY_STRING = 16
+    let _17 = ta.push_predef(mk_type_info(TyKind.UntypedInt), "untyped_int")     // TY_UNTYPED_INT = 17
+    let _18 = ta.push_predef(mk_type_info(TyKind.UntypedFloat), "untyped_float") // TY_UNTYPED_FLOAT = 18
+    let _19 = ta.push_predef(mk_type_info(TyKind.UntypedOpt), "untyped_opt")     // TY_UNTYPED_OPT = 19
+    ta
+}
