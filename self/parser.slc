@@ -1,0 +1,2839 @@
+package slc
+
+fn tok_eq_str(sm SourceMap, tok Token, s Str) bool {
+    if tok.file_id == NO_ID || tok.file_id.usize >= sm.files.len {
+        return false
+    }
+    let tlen = (tok.end - tok.start).usize
+    if tlen != s.len {
+        return false
+    }
+    let base = tok.start.usize
+    for i in 0..<tlen {
+        if sm.files[tok.file_id].src.byte_at(base + i) != s.byte_at(i) {
+            return false
+        }
+    }
+    true
+}
+
+fn tok_first_byte(sm SourceMap, tok Token) u8 {
+    if tok.file_id == NO_ID || tok.file_id.usize >= sm.files.len || tok.start >= tok.end {
+        return 0
+    }
+    sm.files[tok.file_id].src.byte_at(tok.start.usize)
+}
+
+fn is_keyword_kind(k TokKind) bool {
+    switch k {
+    case TokKind.Invalid, TokKind.EOF, TokKind.Ident, TokKind.IntLit, TokKind.FloatLit,
+         TokKind.StringLit, TokKind.CharLit, TokKind.LParen, TokKind.RParen,
+         TokKind.LBrace, TokKind.RBrace, TokKind.LBracket, TokKind.RBracket,
+         TokKind.Comma, TokKind.Colon, TokKind.Semicolon, TokKind.Dot,
+         TokKind.DotDot, TokKind.DotDotLT, TokKind.DotDotEq, TokKind.Arrow,
+         TokKind.At, TokKind.Underscore, TokKind.Question, TokKind.QuestionQuestion,
+         TokKind.Eq, TokKind.PlusEq, TokKind.MinusEq, TokKind.PipeEq,
+         TokKind.AmpEq, TokKind.CaretEq, TokKind.Plus, TokKind.Minus,
+         TokKind.Star, TokKind.Slash, TokKind.Percent, TokKind.Shl, TokKind.Shr,
+         TokKind.Amp, TokKind.Pipe, TokKind.Caret, TokKind.AndAnd, TokKind.OrOr,
+         TokKind.Bang, TokKind.Tilde, TokKind.EqEq, TokKind.BangEq,
+         TokKind.LT, TokKind.LE, TokKind.GT, TokKind.GE:
+        false
+    default:
+        true
+    }
+}
+
+fn is_top_decl_start(k TokKind) bool {
+    switch k {
+    case TokKind.At, TokKind.Pub, TokKind.Const, TokKind.Struct,
+         TokKind.Enum, TokKind.BitStruct, TokKind.View, TokKind.Interface,
+         TokKind.Impl, TokKind.Fn, TokKind.Unsafe, TokKind.Extern:
+        true
+    default:
+        false
+    }
+}
+
+fn parse_assign_op_kind(k TokKind) ?AssignOp {
+    switch k {
+    case TokKind.Eq: some(AssignOp.Eq)
+    case TokKind.PlusEq: some(AssignOp.PlusEq)
+    case TokKind.MinusEq: some(AssignOp.MinusEq)
+    case TokKind.PipeEq: some(AssignOp.PipeEq)
+    case TokKind.AmpEq: some(AssignOp.AmpEq)
+    case TokKind.CaretEq: some(AssignOp.CaretEq)
+    default: none
+    }
+}
+
+fn bin_op_info(k TokKind) (BinOp, u32, bool) {
+    switch k {
+    case TokKind.OrOr: (BinOp.LogOr, 1, true)
+    case TokKind.AndAnd: (BinOp.LogAnd, 2, true)
+    case TokKind.EqEq: (BinOp.Eq, 3, true)
+    case TokKind.BangEq: (BinOp.Ne, 3, true)
+    case TokKind.LT: (BinOp.Lt, 3, true)
+    case TokKind.LE: (BinOp.Le, 3, true)
+    case TokKind.GT: (BinOp.Gt, 3, true)
+    case TokKind.GE: (BinOp.Ge, 3, true)
+    case TokKind.Pipe: (BinOp.BitOr, 4, true)
+    case TokKind.Caret: (BinOp.BitXor, 5, true)
+    case TokKind.Amp: (BinOp.BitAnd, 6, true)
+    case TokKind.Shl: (BinOp.Shl, 7, true)
+    case TokKind.Shr: (BinOp.Shr, 7, true)
+    case TokKind.Plus: (BinOp.Add, 8, true)
+    case TokKind.Minus: (BinOp.Sub, 8, true)
+    case TokKind.Star: (BinOp.Mul, 9, true)
+    case TokKind.Slash: (BinOp.Div, 9, true)
+    case TokKind.Percent: (BinOp.Mod, 9, true)
+    default: (BinOp.Add, 0, false)
+    }
+}
+
+fn hex_val_u8(b u8) ?u8 {
+    switch {
+    case b >= '0' && b <= '9': some(b - '0')
+    case b >= 'a' && b <= 'f': some(b - 'a' + 10)
+    case b >= 'A' && b <= 'F': some(b - 'A' + 10)
+    default: none
+    }
+}
+
+fn unquote_string(raw String) String {
+    if raw.len < 2 || raw.byte_at(0) != '"' || raw.byte_at(raw.len - 1) != '"' {
+        return raw.clone
+    }
+    var out = String.new
+    var i usize = 1
+    let end = raw.len - 1
+    while i < end {
+        let c = raw.byte_at(i)
+        if c != '\\' || i + 1 >= end {
+            out.push_byte(c)
+            i += 1
+        } else {
+            i += 1
+            let e = raw.byte_at(i)
+            switch {
+            case e == 'n': out.push_byte('\n')
+            case e == 'r': out.push_byte('\r')
+            case e == 't': out.push_byte('\t')
+            case e == '\\': out.push_byte('\\')
+            case e == '"': out.push_byte('"')
+            case e == '\'': out.push_byte('\'')
+            case e == '0': out.push_byte(0)
+            case e == 'x' && i + 2 < end:
+                if let h1 = hex_val_u8(raw.byte_at(i + 1)) {
+                    if let h2 = hex_val_u8(raw.byte_at(i + 2)) {
+                        out.push_byte((h1 << 4) | h2)
+                        i += 2
+                    } else {
+                        out.push_str("\\x")
+                    }
+                } else {
+                    out.push_str("\\x")
+                }
+            default:
+                out.push_byte(e)
+            }
+            i += 1
+        }
+    }
+    out
+}
+
+fn is_dec_int_range(sm SourceMap, tok Token, start_off usize, end_off usize) bool {
+    if end_off <= start_off {
+        return false
+    }
+    let src = sm.files[tok.file_id].src
+    let base = tok.start.usize
+    for i in start_off..<end_off {
+        let b = src.byte_at(base + i)
+        if b < '0' || b > '9' {
+            return false
+        }
+    }
+    true
+}
+
+fn parse_builtin_int_type(s String) bool {
+    if s.len < 2 {
+        return false
+    }
+    let c0 = s.byte_at(0)
+    if c0 != 'u' && c0 != 'i' {
+        return false
+    }
+    var val u32 = 0
+    for i in 1..<s.len {
+        let b = s.byte_at(i)
+        if b < '0' || b > '9' {
+            return false
+        }
+        val = val * 10 + (b - '0').u32
+        if val > 64 {
+            return false
+        }
+    }
+    if c0 == 'u' {
+        val >= 1 && val <= 64
+    } else {
+        val >= 2 && val <= 64
+    }
+}
+
+fn is_builtin_type_name(s String) bool {
+    if parse_builtin_int_type(s) {
+        return true
+    }
+    switch {
+    case s == "void" || s == "bool" || s == "usize" || s == "isize" || s == "f32" || s == "f64": true
+    case s == "u16le" || s == "u16be" || s == "u32le" || s == "u32be" || s == "u64le" || s == "u64be": true
+    case s == "u8x16" || s == "u16x8" || s == "u32x4" || s == "u64x2": true
+    case s == "i8x16" || s == "i16x8" || s == "i32x4" || s == "i64x2": true
+    case s == "f32x4" || s == "f64x2": true
+    case s == "Own" || s == "List" || s == "Map" || s == "String" || s == "Str": true
+    default: false
+    }
+}
+
+fn is_bits_only_str(s String) bool {
+    if s.len == 0 {
+        return false
+    }
+    for i in 0..<s.len {
+        let b = s.byte_at(i)
+        if b != '0' && b != '1' && b != '_' {
+            return false
+        }
+    }
+    true
+}
+
+fn mk_empty_expr(kind ExprKind, sp Span) ExprNode {
+    ExprNode{
+        kind: kind,
+        text_id: NO_ID,
+        aux_text_id: NO_ID,
+        u_op: UnaryOp.Neg,
+        b_op: BinOp.Add,
+        bool_val: false,
+        has_parens: false,
+        lhs_id: NO_ID,
+        rhs_id: NO_ID,
+        extra_id: NO_ID,
+        items_start: 0,
+        items_len: 0,
+        tagless: false,
+        inclusive: false,
+        sp: sp,
+    }
+}
+
+fn mk_empty_stmt(kind StmtKind, sp Span) StmtNode {
+    StmtNode{
+        kind: kind,
+        is_mut: false,
+        name: NO_ID,
+        key_name: NO_ID,
+        type_id: NO_ID,
+        lhs_id: NO_ID,
+        rhs_id: NO_ID,
+        extra_id: NO_ID,
+        aux_start: NO_ID,
+        assign_op: AssignOp.Eq,
+        sp: sp,
+    }
+}
+
+fn mk_empty_decl(kind DeclKind, sp Span) DeclNode {
+    DeclNode{
+        kind: kind,
+        is_pub: false,
+        is_unsafe: false,
+        name: NO_ID,
+        target_name: NO_ID,
+        type_id: NO_ID,
+        attrs_start: 0,
+        attrs_len: 0,
+        tparams_start: 0,
+        tparams_len: 0,
+        targs_start: 0,
+        targs_len: 0,
+        items_start: 0,
+        items_len: 0,
+        body_id: NO_ID,
+        is_expr_body: false,
+        sp: sp,
+    }
+}
+
+fn mk_empty_type(kind TypeKind, sp Span) TypeNode {
+    TypeNode{
+        kind: kind,
+        is_mut: false,
+        name: NO_ID,
+        elem_id: NO_ID,
+        key_id: NO_ID,
+        args_start: 0,
+        args_len: 0,
+        sp: sp,
+    }
+}
+
+struct ParserState {
+    file_id u32
+    pos usize
+    len usize
+    last_err_pos usize
+    has_err_pos bool
+    paren_depth u32
+}
+
+impl ParserState {
+    fn cur(self, toks List[Token]) Token {
+        if self.pos < self.len {
+            return toks[self.pos]
+        }
+        toks[self.len - 1]
+    }
+
+    fn peek(self, toks List[Token], off usize) Token {
+        let idx = self.pos + off
+        if idx < self.len {
+            return toks[idx]
+        }
+        toks[self.len - 1]
+    }
+
+    fn prev(self, toks List[Token]) Token {
+        if self.pos > 0 && self.pos - 1 < self.len {
+            return toks[self.pos - 1]
+        }
+        self.cur(toks)
+    }
+
+    fn advance(mut self, toks List[Token]) Token {
+        let tok = self.cur(toks)
+        if self.pos + 1 < self.len {
+            self.pos += 1
+        }
+        tok
+    }
+
+    fn at(self, toks List[Token], k TokKind) bool = self.cur(toks).kind == k
+
+    fn match_tok(mut self, toks List[Token], k TokKind) bool {
+        if self.at(toks, k) {
+            self.advance(toks)
+            return true
+        }
+        false
+    }
+
+    fn span_from(self, toks List[Token], start Span) Span {
+        let end = self.prev(toks).end
+        if end < start.start {
+            return start
+        }
+        make_span(self.file_id, start.start, end)
+    }
+
+    fn err(mut self, toks List[Token], mut diags DiagBag, sp Span, move msg String) {
+        if self.has_err_pos && self.pos == self.last_err_pos {
+            return
+        }
+        self.has_err_pos = true
+        self.last_err_pos = self.pos
+        diags.error("E0101", sp, move msg)
+    }
+
+    fn err_cur(mut self, sm SourceMap, toks List[Token], mut diags DiagBag, msg Str) {
+        let tok = self.cur(toks)
+        var full = msg.to_string
+        full.push_str(", found ")
+        if tok.kind == TokKind.EOF {
+            full.push_str("end of file")
+        } else {
+            full.push_str(tok_kind_name(tok.kind))
+            if tok.kind == TokKind.Ident || tok.kind == TokKind.IntLit || tok.kind == TokKind.FloatLit ||
+               tok.kind == TokKind.StringLit || tok.kind == TokKind.CharLit {
+                full.push_str(" \"")
+                full.push_string(tok_text(sm, tok))
+                full.push_byte('"')
+            }
+        }
+        self.err(toks, mut diags, tok_span(tok), move full)
+    }
+
+    fn err_cur_plain(mut self, toks List[Token], mut diags DiagBag, msg Str) {
+        self.err(toks, mut diags, tok_span(self.cur(toks)), move msg.to_string)
+    }
+
+    fn expect(mut self, sm SourceMap, toks List[Token], mut diags DiagBag, k TokKind, what Str) (Token, bool) {
+        if self.at(toks, k) {
+            return (self.advance(toks), true)
+        }
+        var msg = String.from("expected ")
+        msg.push_str(what)
+        let tok = self.cur(toks)
+        msg.push_str(", found ")
+        if tok.kind == TokKind.EOF {
+            msg.push_str("end of file")
+        } else {
+            msg.push_str(tok_kind_name(tok.kind))
+        }
+        self.err(toks, mut diags, tok_span(tok), move msg)
+        (tok, false)
+    }
+
+    fn expect_member_name(mut self, sm SourceMap, toks List[Token], mut diags DiagBag, what Str) (Token, bool) {
+        let tok = self.cur(toks)
+        if tok.kind == TokKind.Ident || is_keyword_kind(tok.kind) {
+            return (self.advance(toks), true)
+        }
+        self.err_cur(sm, toks, mut diags, what)
+        (tok, false)
+    }
+
+    fn sync_top_level(mut self, toks List[Token]) {
+        if !self.at(toks, TokKind.EOF) {
+            self.advance(toks)
+        }
+        while !self.at(toks, TokKind.EOF) {
+            if is_top_decl_start(self.cur(toks).kind) {
+                return
+            }
+            self.advance(toks)
+        }
+    }
+
+    fn sync_member(mut self, toks List[Token], close_kind TokKind) {
+        let k = self.cur(toks).kind
+        if k != TokKind.Comma && k != TokKind.Semicolon && k != close_kind && k != TokKind.EOF {
+            self.advance(toks)
+        }
+        while !self.at(toks, TokKind.EOF) {
+            let ck = self.cur(toks).kind
+            if ck == TokKind.Comma || ck == TokKind.Semicolon || ck == close_kind || self.cur(toks).after_nl || is_top_decl_start(ck) {
+                return
+            }
+            self.advance(toks)
+        }
+    }
+
+    fn consume_member_sep(mut self, sm SourceMap, toks List[Token], mut diags DiagBag, close_kind TokKind) bool {
+        if self.match_tok(toks, TokKind.Comma) || self.match_tok(toks, TokKind.Semicolon) {
+            return true
+        }
+        if self.at(toks, close_kind) || self.at(toks, TokKind.EOF) {
+            return false
+        }
+        if self.cur(toks).after_nl {
+            return true
+        }
+        self.err_cur(sm, toks, mut diags, "expected `,`, `;`, or newline")
+        self.sync_member(toks, close_kind)
+        self.match_tok(toks, TokKind.Comma)
+        self.match_tok(toks, TokKind.Semicolon)
+        !self.at(toks, close_kind) && !self.at(toks, TokKind.EOF)
+    }
+
+    fn sync_delim(mut self, toks List[Token], comma TokKind, close_kind TokKind) {
+        while !self.at(toks, TokKind.EOF) {
+            let ck = self.cur(toks).kind
+            if ck == comma || ck == close_kind || is_top_decl_start(ck) {
+                return
+            }
+            self.advance(toks)
+        }
+    }
+
+    fn at_stmt_stop(self, toks List[Token], stop_mode u8) bool {
+        let k = self.cur(toks).kind
+        if k == TokKind.RBrace {
+            return true
+        }
+        if stop_mode == 1 {
+            return k == TokKind.Case || k == TokKind.Default
+        }
+        false
+    }
+
+    fn sync_stmt(mut self, toks List[Token], stop_mode u8) {
+        while !self.at(toks, TokKind.EOF) {
+            if self.match_tok(toks, TokKind.Semicolon) {
+                return
+            }
+            if self.cur(toks).after_nl || self.at_stmt_stop(toks, stop_mode) {
+                return
+            }
+            let ck = self.cur(toks).kind
+            if ck == TokKind.Let || ck == TokKind.Var || ck == TokKind.Return ||
+               ck == TokKind.Become || ck == TokKind.Break || ck == TokKind.Continue ||
+               ck == TokKind.While || ck == TokKind.For || is_top_decl_start(ck) {
+                return
+            }
+            self.advance(toks)
+        }
+    }
+
+    fn consume_stmt_term(mut self, sm SourceMap, toks List[Token], mut diags DiagBag, stop_mode u8) {
+        if self.match_tok(toks, TokKind.Semicolon) {
+            return
+        }
+        if self.cur(toks).after_nl || self.at(toks, TokKind.EOF) || self.at_stmt_stop(toks, stop_mode) {
+            return
+        }
+        self.err_cur(sm, toks, mut diags, "expected `;` or newline after statement")
+        self.sync_stmt(toks, stop_mode)
+    }
+
+    fn at_return_type_omitted(self, toks List[Token]) bool {
+        let cur = self.cur(toks)
+        cur.after_nl || cur.kind == TokKind.LBrace || cur.kind == TokKind.Eq ||
+            cur.kind == TokKind.Semicolon || cur.kind == TokKind.RBrace || cur.kind == TokKind.EOF
+    }
+
+    fn is_block_ending_expr(self, ast Ast, expr_id u32) bool {
+        if expr_id == NO_ID || expr_id.usize >= ast.exprs.len {
+            return false
+        }
+        switch ast.exprs[expr_id].kind {
+        case ExprKind.If, ExprKind.IfLet, ExprKind.Switch, ExprKind.Unsafe, ExprKind.Block: true
+        default: false
+        }
+    }
+
+    fn parse_file_impl(mut self, sm SourceMap, toks List[Token], mut ast Ast, mut diags DiagBag) u32 {
+        var pkg_name u32 = NO_ID
+        if self.match_tok(toks, TokKind.Package) {
+            let res = self.expect(sm, toks, mut diags, TokKind.Ident, "package name")
+            if res.1 {
+                pkg_name = ast.intern_str(move tok_text(sm, res.0))
+            }
+            self.match_tok(toks, TokKind.Semicolon)
+        } else {
+            self.err_cur_plain(toks, mut diags, "expected `package` declaration at start of file")
+        }
+
+        var imports = List[u32].new
+        while self.at(toks, TokKind.Import) {
+            imports.push(self.parse_import(sm, toks, mut ast, mut diags))
+        }
+
+        var decls = List[u32].new
+        while !self.at(toks, TokKind.EOF) {
+            let before = self.pos
+            let did = self.parse_top_decl(sm, toks, mut ast, mut diags)
+            if did != NO_ID {
+                decls.push(did)
+            }
+            if self.pos == before {
+                self.advance(toks)
+            }
+        }
+
+        let imp_sl = ast.commit_u32s(imports)
+        let decl_sl = ast.commit_u32s(decls)
+        ast.add_file(AstFile{
+            file_id: self.file_id,
+            pkg_name: pkg_name,
+            imports_start: imp_sl.0,
+            imports_len: imp_sl.1,
+            decls_start: decl_sl.0,
+            decls_len: decl_sl.1,
+        })
+    }
+
+    fn parse_import(mut self, sm SourceMap, toks List[Token], mut ast Ast, mut diags DiagBag) u32 {
+        self.advance(toks) // import
+        var path = String.new
+        let first = self.expect(sm, toks, mut diags, TokKind.Ident, "import path identifier")
+        if first.1 {
+            path.push_string(tok_text(sm, first.0))
+        }
+        while self.match_tok(toks, TokKind.Dot) {
+            let seg = self.expect(sm, toks, mut diags, TokKind.Ident, "import path identifier")
+            if !seg.1 {
+                break
+            }
+            path.push_byte('.')
+            path.push_string(tok_text(sm, seg.0))
+        }
+        self.match_tok(toks, TokKind.Semicolon)
+        ast.intern_str(move path)
+    }
+
+    fn parse_attrs(mut self, sm SourceMap, toks List[Token], mut ast Ast, mut diags DiagBag) (u32, u32) {
+        var ids = List[u32].new
+        while self.at(toks, TokKind.At) {
+            let start = tok_span(self.cur(toks))
+            self.advance(toks) // @
+            var name u32 = NO_ID
+            let nr = self.expect(sm, toks, mut diags, TokKind.Ident, "attribute name")
+            if nr.1 {
+                name = ast.intern_str(move tok_text(sm, nr.0))
+            }
+            var args = List[u32].new
+            if self.match_tok(toks, TokKind.LParen) {
+                self.paren_depth += 1
+                while !self.at(toks, TokKind.RParen) && !self.at(toks, TokKind.EOF) {
+                    args.push(self.parse_expr(sm, toks, mut ast, mut diags, true))
+                    if !self.match_tok(toks, TokKind.Comma) {
+                        break
+                    }
+                }
+                self.expect(sm, toks, mut diags, TokKind.RParen, "`)`")
+                self.paren_depth -= 1
+            }
+            let arg_sl = ast.commit_u32s(args)
+            ids.push(ast.add_attr(AttrNode{
+                name: name,
+                args_start: arg_sl.0,
+                args_len: arg_sl.1,
+                sp: self.span_from(toks, start),
+            }))
+        }
+        ast.commit_u32s(ids)
+    }
+
+    fn parse_top_decl(mut self, sm SourceMap, toks List[Token], mut ast Ast, mut diags DiagBag) u32 {
+        let start = tok_span(self.cur(toks))
+        let attr_sl = self.parse_attrs(sm, toks, mut ast, mut diags)
+        let is_pub = self.match_tok(toks, TokKind.Pub)
+
+        switch self.cur(toks).kind {
+        case TokKind.Const:
+            if attr_sl.1 > 0 {
+                self.err_cur_plain(toks, mut diags, "attributes are not allowed on `const` declarations")
+            }
+            self.parse_const_decl(sm, toks, mut ast, mut diags, start, is_pub)
+        case TokKind.Struct:
+            self.parse_struct_decl(sm, toks, mut ast, mut diags, start, attr_sl, is_pub)
+        case TokKind.Enum:
+            self.parse_enum_decl(sm, toks, mut ast, mut diags, start, attr_sl, is_pub)
+        case TokKind.BitStruct:
+            self.parse_bitstruct_decl(sm, toks, mut ast, mut diags, start, attr_sl, is_pub)
+        case TokKind.View:
+            self.parse_view_decl(sm, toks, mut ast, mut diags, start, attr_sl, is_pub)
+        case TokKind.Interface:
+            self.parse_interface_decl(sm, toks, mut ast, mut diags, start, attr_sl, is_pub)
+        case TokKind.Impl:
+            self.parse_impl_decl(sm, toks, mut ast, mut diags, start, attr_sl, is_pub)
+        case TokKind.Unsafe:
+            if self.peek(toks, 1).kind != TokKind.Fn {
+                self.err_cur_plain(toks, mut diags, "`unsafe` is only allowed before `fn` in top-level declarations")
+                self.sync_top_level(toks)
+                return NO_ID
+            }
+            self.parse_fn_decl(sm, toks, mut ast, mut diags, start, attr_sl, is_pub)
+        case TokKind.Fn:
+            self.parse_fn_decl(sm, toks, mut ast, mut diags, start, attr_sl, is_pub)
+        case TokKind.Extern:
+            self.parse_extern_block(sm, toks, mut ast, mut diags, start, attr_sl, is_pub)
+        default:
+            self.err_cur(sm, toks, mut diags, "expected top-level declaration")
+            self.sync_top_level(toks)
+            NO_ID
+        }
+    }
+
+    fn parse_const_decl(mut self, sm SourceMap, toks List[Token], mut ast Ast, mut diags DiagBag, start Span, is_pub bool) u32 {
+        self.advance(toks) // const
+        var name u32 = NO_ID
+        let nr = self.expect(sm, toks, mut diags, TokKind.Ident, "constant name")
+        if nr.1 {
+            name = ast.intern_str(move tok_text(sm, nr.0))
+        }
+        let tid = self.parse_type(sm, toks, mut ast, mut diags)
+        self.expect(sm, toks, mut diags, TokKind.Eq, "`=`")
+        let val = self.parse_expr(sm, toks, mut ast, mut diags, true)
+        if !self.match_tok(toks, TokKind.Semicolon) && !self.cur(toks).after_nl && !self.at(toks, TokKind.EOF) {
+            self.err_cur(sm, toks, mut diags, "expected `;` or newline after `const` declaration")
+            self.sync_top_level(toks)
+        }
+        var d = mk_empty_decl(DeclKind.Const, self.span_from(toks, start))
+        d.is_pub = is_pub
+        d.name = name
+        d.type_id = tid
+        d.body_id = val
+        ast.add_decl(d)
+    }
+
+    fn parse_type_params(mut self, sm SourceMap, toks List[Token], mut ast Ast, mut diags DiagBag) (u32, u32) {
+        self.expect(sm, toks, mut diags, TokKind.LBracket, "`[`")
+        var ids = List[u32].new
+        while !self.at(toks, TokKind.RBracket) && !self.at(toks, TokKind.EOF) {
+            let nr = self.expect(sm, toks, mut diags, TokKind.Ident, "type parameter name")
+            if !nr.1 {
+                self.sync_delim(toks, TokKind.Comma, TokKind.RBracket)
+                self.match_tok(toks, TokKind.Comma)
+            } else {
+                ids.push(ast.intern_str(move tok_text(sm, nr.0)))
+                if !self.match_tok(toks, TokKind.Comma) {
+                    break
+                }
+            }
+        }
+        self.expect(sm, toks, mut diags, TokKind.RBracket, "`]`")
+        ast.commit_u32s(ids)
+    }
+
+    fn parse_type_args(mut self, sm SourceMap, toks List[Token], mut ast Ast, mut diags DiagBag) (u32, u32) {
+        self.expect(sm, toks, mut diags, TokKind.LBracket, "`[`")
+        var ids = List[u32].new
+        while !self.at(toks, TokKind.RBracket) && !self.at(toks, TokKind.EOF) {
+            ids.push(self.parse_type(sm, toks, mut ast, mut diags))
+            if !self.match_tok(toks, TokKind.Comma) {
+                break
+            }
+        }
+        self.expect(sm, toks, mut diags, TokKind.RBracket, "`]`")
+        ast.commit_u32s(ids)
+    }
+
+    fn parse_struct_decl(mut self, sm SourceMap, toks List[Token], mut ast Ast, mut diags DiagBag, start Span, attr_sl (u32, u32), is_pub bool) u32 {
+        self.advance(toks) // struct
+        var name u32 = NO_ID
+        let nr = self.expect(sm, toks, mut diags, TokKind.Ident, "struct name")
+        if nr.1 {
+            name = ast.intern_str(move tok_text(sm, nr.0))
+        }
+        var tp_sl = (0.u32, 0.u32)
+        if self.at(toks, TokKind.LBracket) && !self.cur(toks).after_nl {
+            tp_sl = self.parse_type_params(sm, toks, mut ast, mut diags)
+        }
+        self.expect(sm, toks, mut diags, TokKind.LBrace, "`{`")
+        var fids = List[u32].new
+        while !self.at(toks, TokKind.RBrace) && !self.at(toks, TokKind.EOF) {
+            let fstart = tok_span(self.cur(toks))
+            let fr = self.expect(sm, toks, mut diags, TokKind.Ident, "field name")
+            if !fr.1 {
+                self.sync_member(toks, TokKind.RBrace)
+                self.match_tok(toks, TokKind.Comma)
+                self.match_tok(toks, TokKind.Semicolon)
+            } else {
+                let fname = ast.intern_str(move tok_text(sm, fr.0))
+                let ftid = self.parse_type(sm, toks, mut ast, mut diags)
+                fids.push(ast.add_field(FieldNode{name: fname, type_id: ftid, sp: self.span_from(toks, fstart)}))
+                if !self.consume_member_sep(sm, toks, mut diags, TokKind.RBrace) {
+                    break
+                }
+            }
+        }
+        self.expect(sm, toks, mut diags, TokKind.RBrace, "`}`")
+        let f_sl = ast.commit_u32s(fids)
+        var d = mk_empty_decl(DeclKind.Struct, self.span_from(toks, start))
+        d.is_pub = is_pub
+        d.name = name
+        d.attrs_start = attr_sl.0
+        d.attrs_len = attr_sl.1
+        d.tparams_start = tp_sl.0
+        d.tparams_len = tp_sl.1
+        d.items_start = f_sl.0
+        d.items_len = f_sl.1
+        ast.add_decl(d)
+    }
+
+    fn parse_enum_decl(mut self, sm SourceMap, toks List[Token], mut ast Ast, mut diags DiagBag, start Span, attr_sl (u32, u32), is_pub bool) u32 {
+        self.advance(toks) // enum
+        var name u32 = NO_ID
+        let nr = self.expect(sm, toks, mut diags, TokKind.Ident, "enum name")
+        if nr.1 {
+            name = ast.intern_str(move tok_text(sm, nr.0))
+        }
+        self.expect(sm, toks, mut diags, TokKind.LBrace, "`{`")
+        var vids = List[u32].new
+        while !self.at(toks, TokKind.RBrace) && !self.at(toks, TokKind.EOF) {
+            let vstart = tok_span(self.cur(toks))
+            let vr = self.expect(sm, toks, mut diags, TokKind.Ident, "enum variant name")
+            if !vr.1 {
+                self.sync_member(toks, TokKind.RBrace)
+                self.match_tok(toks, TokKind.Comma)
+                self.match_tok(toks, TokKind.Semicolon)
+            } else {
+                let vname = ast.intern_str(move tok_text(sm, vr.0))
+                var payloads = List[u32].new
+                var has_val = false
+                var has_neg = false
+                var val_str_id u32 = NO_ID
+                if self.at(toks, TokKind.LParen) && !self.cur(toks).after_nl {
+                    self.advance(toks)
+                    self.paren_depth += 1
+                    while !self.at(toks, TokKind.RParen) && !self.at(toks, TokKind.EOF) {
+                        payloads.push(self.parse_type(sm, toks, mut ast, mut diags))
+                        if !self.match_tok(toks, TokKind.Comma) {
+                            break
+                        }
+                    }
+                    self.expect(sm, toks, mut diags, TokKind.RParen, "`)`")
+                    self.paren_depth -= 1
+                } else if self.match_tok(toks, TokKind.Eq) {
+                    has_val = true
+                    has_neg = self.match_tok(toks, TokKind.Minus)
+                    let lr = self.expect(sm, toks, mut diags, TokKind.IntLit, "integer literal")
+                    if lr.1 {
+                        val_str_id = ast.intern_str(move tok_text(sm, lr.0))
+                    }
+                }
+                let p_sl = ast.commit_u32s(payloads)
+                vids.push(ast.add_variant(VariantNode{
+                    name: vname,
+                    has_value: has_val,
+                    has_neg: has_neg,
+                    val_str_id: val_str_id,
+                    payloads_start: p_sl.0,
+                    payloads_len: p_sl.1,
+                    sp: self.span_from(toks, vstart),
+                }))
+                if !self.consume_member_sep(sm, toks, mut diags, TokKind.RBrace) {
+                    break
+                }
+            }
+        }
+        self.expect(sm, toks, mut diags, TokKind.RBrace, "`}`")
+        let v_sl = ast.commit_u32s(vids)
+        var d = mk_empty_decl(DeclKind.Enum, self.span_from(toks, start))
+        d.is_pub = is_pub
+        d.name = name
+        d.attrs_start = attr_sl.0
+        d.attrs_len = attr_sl.1
+        d.items_start = v_sl.0
+        d.items_len = v_sl.1
+        ast.add_decl(d)
+    }
+
+    fn parse_bitstruct_decl(mut self, sm SourceMap, toks List[Token], mut ast Ast, mut diags DiagBag, start Span, attr_sl (u32, u32), is_pub bool) u32 {
+        self.advance(toks) // bitstruct
+        var name u32 = NO_ID
+        let nr = self.expect(sm, toks, mut diags, TokKind.Ident, "bitstruct name")
+        if nr.1 {
+            name = ast.intern_str(move tok_text(sm, nr.0))
+        }
+        self.expect(sm, toks, mut diags, TokKind.Colon, "`:`")
+        let underlying = self.parse_type(sm, toks, mut ast, mut diags)
+        self.expect(sm, toks, mut diags, TokKind.LBrace, "`{`")
+        var fids = List[u32].new
+        while !self.at(toks, TokKind.RBrace) && !self.at(toks, TokKind.EOF) {
+            let fstart = tok_span(self.cur(toks))
+            var ok_name = true
+            var is_wild = false
+            var fname u32 = NO_ID
+            if self.match_tok(toks, TokKind.Underscore) {
+                is_wild = true
+                fname = ast.intern_str(move String.from("_"))
+            } else if self.at(toks, TokKind.Ident) || self.at(toks, TokKind.Fn) {
+                fname = ast.intern_str(move tok_text(sm, self.advance(toks)))
+            } else {
+                self.err_cur(sm, toks, mut diags, "expected bitfield name or `_`")
+                self.sync_member(toks, TokKind.RBrace)
+                self.match_tok(toks, TokKind.Comma)
+                self.match_tok(toks, TokKind.Semicolon)
+                ok_name = false
+            }
+            if ok_name {
+                var ftid u32 = NO_ID
+                if self.at(toks, TokKind.Ident) {
+                    let ttok = self.advance(toks)
+                    var tn = mk_empty_type(TypeKind.Named, tok_span(ttok))
+                    tn.name = ast.intern_str(move tok_text(sm, ttok))
+                    ftid = ast.add_type(tn)
+                } else {
+                    ftid = self.parse_type(sm, toks, mut ast, mut diags)
+                }
+                var has_range = false
+                var msb_id u32 = NO_ID
+                var lsb_id u32 = NO_ID
+                if self.at(toks, TokKind.LBracket) && !self.cur(toks).after_nl {
+                    self.advance(toks)
+                    let mr = self.expect(sm, toks, mut diags, TokKind.IntLit, "bit index")
+                    if mr.1 {
+                        msb_id = ast.intern_str(move tok_text(sm, mr.0))
+                    }
+                    if self.match_tok(toks, TokKind.Colon) {
+                        has_range = true
+                        let lr = self.expect(sm, toks, mut diags, TokKind.IntLit, "LSB bit index")
+                        if lr.1 {
+                            lsb_id = ast.intern_str(move tok_text(sm, lr.0))
+                        }
+                    }
+                    self.expect(sm, toks, mut diags, TokKind.RBracket, "`]`")
+                }
+                var has_fixed = false
+                var fixed_id u32 = NO_ID
+                if self.match_tok(toks, TokKind.Eq) {
+                    has_fixed = true
+                    let fxr = self.expect(sm, toks, mut diags, TokKind.IntLit, "fixed bitfield value")
+                    if fxr.1 {
+                        fixed_id = ast.intern_str(move tok_text(sm, fxr.0))
+                    }
+                }
+                fids.push(ast.add_bit_field(BitFieldNode{
+                    name: fname,
+                    is_wild: is_wild,
+                    type_id: ftid,
+                    has_range: has_range,
+                    msb_id: msb_id,
+                    lsb_id: lsb_id,
+                    has_fixed: has_fixed,
+                    fixed_id: fixed_id,
+                    sp: self.span_from(toks, fstart),
+                }))
+                if !self.consume_member_sep(sm, toks, mut diags, TokKind.RBrace) {
+                    break
+                }
+            }
+        }
+        self.expect(sm, toks, mut diags, TokKind.RBrace, "`}`")
+        let f_sl = ast.commit_u32s(fids)
+        var d = mk_empty_decl(DeclKind.BitStruct, self.span_from(toks, start))
+        d.is_pub = is_pub
+        d.name = name
+        d.type_id = underlying
+        d.attrs_start = attr_sl.0
+        d.attrs_len = attr_sl.1
+        d.items_start = f_sl.0
+        d.items_len = f_sl.1
+        ast.add_decl(d)
+    }
+
+    fn parse_view_decl(mut self, sm SourceMap, toks List[Token], mut ast Ast, mut diags DiagBag, start Span, attr_sl (u32, u32), is_pub bool) u32 {
+        self.advance(toks) // view
+        var name u32 = NO_ID
+        let nr = self.expect(sm, toks, mut diags, TokKind.Ident, "view name")
+        if nr.1 {
+            name = ast.intern_str(move tok_text(sm, nr.0))
+        }
+        self.expect(sm, toks, mut diags, TokKind.Of, "`of`")
+        var target u32 = NO_ID
+        let tr = self.expect(sm, toks, mut diags, TokKind.Ident, "target struct name")
+        if tr.1 {
+            target = ast.intern_str(move tok_text(sm, tr.0))
+        }
+        self.expect(sm, toks, mut diags, TokKind.LBrace, "`{`")
+        var fids = List[u32].new
+        while !self.at(toks, TokKind.RBrace) && !self.at(toks, TokKind.EOF) {
+            let fstart = tok_span(self.cur(toks))
+            let is_mut = self.match_tok(toks, TokKind.Mut)
+            let fr = self.expect(sm, toks, mut diags, TokKind.Ident, "view field name")
+            if !fr.1 {
+                self.sync_member(toks, TokKind.RBrace)
+                self.match_tok(toks, TokKind.Comma)
+                self.match_tok(toks, TokKind.Semicolon)
+            } else {
+                let fname = ast.intern_str(move tok_text(sm, fr.0))
+                var sub_view u32 = NO_ID
+                if self.match_tok(toks, TokKind.As) {
+                    let sr = self.expect(sm, toks, mut diags, TokKind.Ident, "sub-view name")
+                    if sr.1 {
+                        sub_view = ast.intern_str(move tok_text(sm, sr.0))
+                    }
+                }
+                fids.push(ast.add_view_field(ViewFieldNode{
+                    is_mut: is_mut,
+                    name: fname,
+                    sub_view: sub_view,
+                    sp: self.span_from(toks, fstart),
+                }))
+                if !self.consume_member_sep(sm, toks, mut diags, TokKind.RBrace) {
+                    break
+                }
+            }
+        }
+        self.expect(sm, toks, mut diags, TokKind.RBrace, "`}`")
+        let f_sl = ast.commit_u32s(fids)
+        var d = mk_empty_decl(DeclKind.View, self.span_from(toks, start))
+        d.is_pub = is_pub
+        d.name = name
+        d.target_name = target
+        d.attrs_start = attr_sl.0
+        d.attrs_len = attr_sl.1
+        d.items_start = f_sl.0
+        d.items_len = f_sl.1
+        ast.add_decl(d)
+    }
+
+    fn parse_interface_decl(mut self, sm SourceMap, toks List[Token], mut ast Ast, mut diags DiagBag, start Span, attr_sl (u32, u32), is_pub bool) u32 {
+        self.advance(toks) // interface
+        var name u32 = NO_ID
+        let nr = self.expect(sm, toks, mut diags, TokKind.Ident, "interface name")
+        if nr.1 {
+            name = ast.intern_str(move tok_text(sm, nr.0))
+        }
+        self.expect(sm, toks, mut diags, TokKind.LBrace, "`{`")
+        var sigs = List[u32].new
+        while !self.at(toks, TokKind.RBrace) && !self.at(toks, TokKind.EOF) {
+            if !self.at(toks, TokKind.Fn) {
+                self.err_cur_plain(toks, mut diags, "expected `fn` signature inside interface")
+                self.sync_member(toks, TokKind.RBrace)
+                self.match_tok(toks, TokKind.Semicolon)
+            } else {
+                sigs.push(self.parse_fn_sig(sm, toks, mut ast, mut diags))
+                if !self.match_tok(toks, TokKind.Semicolon) && !self.cur(toks).after_nl && !self.at(toks, TokKind.RBrace) && !self.at(toks, TokKind.EOF) {
+                    self.err_cur_plain(toks, mut diags, "expected `;` or newline after `fn` signature")
+                    self.sync_member(toks, TokKind.RBrace)
+                    self.match_tok(toks, TokKind.Semicolon)
+                }
+            }
+        }
+        self.expect(sm, toks, mut diags, TokKind.RBrace, "`}`")
+        let s_sl = ast.commit_u32s(sigs)
+        var d = mk_empty_decl(DeclKind.Interface, self.span_from(toks, start))
+        d.is_pub = is_pub
+        d.name = name
+        d.attrs_start = attr_sl.0
+        d.attrs_len = attr_sl.1
+        d.items_start = s_sl.0
+        d.items_len = s_sl.1
+        ast.add_decl(d)
+    }
+
+    fn parse_impl_decl(mut self, sm SourceMap, toks List[Token], mut ast Ast, mut diags DiagBag, start Span, attr_sl (u32, u32), is_pub bool) u32 {
+        self.advance(toks) // impl
+        var tp_sl = (0.u32, 0.u32)
+        if self.at(toks, TokKind.LBracket) && !self.cur(toks).after_nl {
+            tp_sl = self.parse_type_params(sm, toks, mut ast, mut diags)
+        }
+        var iface_name u32 = NO_ID
+        var target_name u32 = NO_ID
+        var targ_sl = (0.u32, 0.u32)
+        let fr = self.expect(sm, toks, mut diags, TokKind.Ident, "type or interface name")
+        if fr.1 {
+            if self.match_tok(toks, TokKind.For) {
+                iface_name = ast.intern_str(move tok_text(sm, fr.0))
+                let tr = self.expect(sm, toks, mut diags, TokKind.Ident, "target type name")
+                if tr.1 {
+                    target_name = ast.intern_str(move tok_text(sm, tr.0))
+                }
+            } else {
+                target_name = ast.intern_str(move tok_text(sm, fr.0))
+            }
+            if self.at(toks, TokKind.LBracket) && !self.cur(toks).after_nl {
+                targ_sl = self.parse_type_args(sm, toks, mut ast, mut diags)
+            }
+        }
+        self.expect(sm, toks, mut diags, TokKind.LBrace, "`{`")
+        var methods = List[u32].new
+        while !self.at(toks, TokKind.RBrace) && !self.at(toks, TokKind.EOF) {
+            let mstart = tok_span(self.cur(toks))
+            let mattrs = self.parse_attrs(sm, toks, mut ast, mut diags)
+            let mpub = self.match_tok(toks, TokKind.Pub)
+            if !self.at(toks, TokKind.Fn) && !self.at(toks, TokKind.Unsafe) {
+                self.err_cur_plain(toks, mut diags, "expected `fn` declaration inside `impl` block")
+                self.sync_delim(toks, TokKind.RBrace, TokKind.RBrace)
+                break
+            }
+            if self.at(toks, TokKind.Unsafe) && self.peek(toks, 1).kind != TokKind.Fn {
+                self.err_cur_plain(toks, mut diags, "expected `fn` after `unsafe`")
+                self.sync_delim(toks, TokKind.RBrace, TokKind.RBrace)
+                break
+            }
+            methods.push(self.parse_fn_decl(sm, toks, mut ast, mut diags, mstart, mattrs, mpub))
+        }
+        self.expect(sm, toks, mut diags, TokKind.RBrace, "`}`")
+        let m_sl = ast.commit_u32s(methods)
+        var d = mk_empty_decl(DeclKind.Impl, self.span_from(toks, start))
+        d.is_pub = is_pub
+        d.name = iface_name
+        d.target_name = target_name
+        d.attrs_start = attr_sl.0
+        d.attrs_len = attr_sl.1
+        d.tparams_start = tp_sl.0
+        d.tparams_len = tp_sl.1
+        d.targs_start = targ_sl.0
+        d.targs_len = targ_sl.1
+        d.items_start = m_sl.0
+        d.items_len = m_sl.1
+        ast.add_decl(d)
+    }
+
+    fn parse_extern_block(mut self, sm SourceMap, toks List[Token], mut ast Ast, mut diags DiagBag, start Span, attr_sl (u32, u32), is_pub bool) u32 {
+        self.advance(toks) // extern
+        var abi u32 = NO_ID
+        let ar = self.expect(sm, toks, mut diags, TokKind.StringLit, "ABI string literal")
+        if ar.1 {
+            abi = ast.intern_str(move unquote_string(tok_text(sm, ar.0)))
+        }
+        self.expect(sm, toks, mut diags, TokKind.LBrace, "`{`")
+        var sigs = List[u32].new
+        while !self.at(toks, TokKind.RBrace) && !self.at(toks, TokKind.EOF) {
+            if !self.at(toks, TokKind.Fn) {
+                self.err_cur_plain(toks, mut diags, "expected `fn` signature inside `extern` block")
+                self.sync_member(toks, TokKind.RBrace)
+                self.match_tok(toks, TokKind.Semicolon)
+            } else {
+                sigs.push(self.parse_fn_sig(sm, toks, mut ast, mut diags))
+                if !self.match_tok(toks, TokKind.Semicolon) && !self.cur(toks).after_nl && !self.at(toks, TokKind.RBrace) && !self.at(toks, TokKind.EOF) {
+                    self.err_cur_plain(toks, mut diags, "expected `;` or newline after `fn` signature")
+                    self.sync_member(toks, TokKind.RBrace)
+                    self.match_tok(toks, TokKind.Semicolon)
+                }
+            }
+        }
+        self.expect(sm, toks, mut diags, TokKind.RBrace, "`}`")
+        let s_sl = ast.commit_u32s(sigs)
+        var d = mk_empty_decl(DeclKind.ExternBlock, self.span_from(toks, start))
+        d.is_pub = is_pub
+        d.target_name = abi
+        d.attrs_start = attr_sl.0
+        d.attrs_len = attr_sl.1
+        d.items_start = s_sl.0
+        d.items_len = s_sl.1
+        ast.add_decl(d)
+    }
+
+    fn parse_param_list(mut self, sm SourceMap, toks List[Token], mut ast Ast, mut diags DiagBag) (u32, u32) {
+        self.expect(sm, toks, mut diags, TokKind.LParen, "`(`")
+        self.paren_depth += 1
+        var pids = List[u32].new
+        while !self.at(toks, TokKind.RParen) && !self.at(toks, TokKind.EOF) {
+            let pstart = tok_span(self.cur(toks))
+            var mode = ParamMode.Read
+            var has_explicit = false
+            if self.match_tok(toks, TokKind.Mut) {
+                mode = ParamMode.Mut
+                has_explicit = true
+            } else if self.match_tok(toks, TokKind.Move) {
+                mode = ParamMode.Move
+                has_explicit = true
+            }
+            if self.match_tok(toks, TokKind.SelfKw) {
+                var tid u32 = NO_ID
+                if !self.at(toks, TokKind.Comma) && !self.at(toks, TokKind.RParen) {
+                    tid = self.parse_type(sm, toks, mut ast, mut diags)
+                }
+                let sname = ast.intern_str(move String.from("self"))
+                pids.push(ast.add_param(ParamNode{
+                    is_self: true,
+                    mode: mode,
+                    has_explicit_mode: has_explicit,
+                    name: sname,
+                    type_id: tid,
+                    sp: self.span_from(toks, pstart),
+                }))
+            } else {
+                let pr = self.expect(sm, toks, mut diags, TokKind.Ident, "parameter name")
+                if !pr.1 {
+                    self.sync_delim(toks, TokKind.Comma, TokKind.RParen)
+                    self.match_tok(toks, TokKind.Comma)
+                    continue
+                }
+                let pname = ast.intern_str(move tok_text(sm, pr.0))
+                let tid = self.parse_type(sm, toks, mut ast, mut diags)
+                pids.push(ast.add_param(ParamNode{
+                    is_self: false,
+                    mode: mode,
+                    has_explicit_mode: has_explicit,
+                    name: pname,
+                    type_id: tid,
+                    sp: self.span_from(toks, pstart),
+                }))
+            }
+            if !self.match_tok(toks, TokKind.Comma) {
+                break
+            }
+        }
+        self.expect(sm, toks, mut diags, TokKind.RParen, "`)`")
+        self.paren_depth -= 1
+        ast.commit_u32s(pids)
+    }
+
+    fn parse_fn_sig(mut self, sm SourceMap, toks List[Token], mut ast Ast, mut diags DiagBag) u32 {
+        let start = tok_span(self.cur(toks))
+        self.advance(toks) // fn
+        var name u32 = NO_ID
+        let nr = self.expect(sm, toks, mut diags, TokKind.Ident, "function name")
+        if nr.1 {
+            name = ast.intern_str(move tok_text(sm, nr.0))
+        }
+        let p_sl = self.parse_param_list(sm, toks, mut ast, mut diags)
+        var ret_id u32 = NO_ID
+        if !self.at_return_type_omitted(toks) {
+            ret_id = self.parse_type(sm, toks, mut ast, mut diags)
+        }
+        var d = mk_empty_decl(DeclKind.Fn, self.span_from(toks, start))
+        d.name = name
+        d.type_id = ret_id
+        d.items_start = p_sl.0
+        d.items_len = p_sl.1
+        ast.add_decl(d)
+    }
+
+    fn parse_fn_decl(mut self, sm SourceMap, toks List[Token], mut ast Ast, mut diags DiagBag, start Span, attr_sl (u32, u32), is_pub bool) u32 {
+        let is_unsafe = self.match_tok(toks, TokKind.Unsafe)
+        self.expect(sm, toks, mut diags, TokKind.Fn, "`fn`")
+        var name u32 = NO_ID
+        let nr = self.expect(sm, toks, mut diags, TokKind.Ident, "function name")
+        if nr.1 {
+            name = ast.intern_str(move tok_text(sm, nr.0))
+        }
+        var tp_sl = (0.u32, 0.u32)
+        if self.at(toks, TokKind.LBracket) && !self.cur(toks).after_nl {
+            tp_sl = self.parse_type_params(sm, toks, mut ast, mut diags)
+        }
+        let p_sl = self.parse_param_list(sm, toks, mut ast, mut diags)
+        var ret_id u32 = NO_ID
+        if !self.at_return_type_omitted(toks) {
+            ret_id = self.parse_type(sm, toks, mut ast, mut diags)
+        }
+        var body_id u32 = NO_ID
+        var is_expr_body = false
+        if self.at(toks, TokKind.LBrace) {
+            body_id = self.parse_block(sm, toks, mut ast, mut diags)
+        } else if self.match_tok(toks, TokKind.Eq) {
+            let ex = self.parse_expr(sm, toks, mut ast, mut diags, true)
+            self.match_tok(toks, TokKind.Semicolon)
+            var blk = mk_empty_expr(ExprKind.Block, ast.exprs[ex].sp)
+            blk.rhs_id = ex
+            body_id = ast.add_expr(blk)
+            is_expr_body = true
+        } else {
+            self.err_cur_plain(toks, mut diags, "expected function body `{ ... }` or `= expr`")
+        }
+        var d = mk_empty_decl(DeclKind.Fn, self.span_from(toks, start))
+        d.is_pub = is_pub
+        d.is_unsafe = is_unsafe
+        d.name = name
+        d.type_id = ret_id
+        d.attrs_start = attr_sl.0
+        d.attrs_len = attr_sl.1
+        d.tparams_start = tp_sl.0
+        d.tparams_len = tp_sl.1
+        d.items_start = p_sl.0
+        d.items_len = p_sl.1
+        d.body_id = body_id
+        d.is_expr_body = is_expr_body
+        ast.add_decl(d)
+    }
+
+    fn parse_type(mut self, sm SourceMap, toks List[Token], mut ast Ast, mut diags DiagBag) u32 {
+        let start = tok_span(self.cur(toks))
+        switch self.cur(toks).kind {
+        case TokKind.Question:
+            self.advance(toks)
+            let elem = self.parse_type(sm, toks, mut ast, mut diags)
+            var tn = mk_empty_type(TypeKind.Option, self.span_from(toks, start))
+            tn.elem_id = elem
+            ast.add_type(tn)
+        case TokKind.Mut:
+            self.advance(toks)
+            self.expect(sm, toks, mut diags, TokKind.LBracket, "`[`")
+            self.expect(sm, toks, mut diags, TokKind.RBracket, "`]`")
+            let elem = self.parse_type(sm, toks, mut ast, mut diags)
+            var tn = mk_empty_type(TypeKind.Slice, self.span_from(toks, start))
+            tn.is_mut = true
+            tn.elem_id = elem
+            ast.add_type(tn)
+        case TokKind.LBracket:
+            self.advance(toks)
+            if self.match_tok(toks, TokKind.RBracket) {
+                let elem = self.parse_type(sm, toks, mut ast, mut diags)
+                var tn = mk_empty_type(TypeKind.Slice, self.span_from(toks, start))
+                tn.is_mut = false
+                tn.elem_id = elem
+                return ast.add_type(tn)
+            }
+            var len_id u32 = NO_ID
+            let lr = self.expect(sm, toks, mut diags, TokKind.IntLit, "array length integer literal")
+            if lr.1 {
+                len_id = ast.intern_str(move tok_text(sm, lr.0))
+            }
+            self.expect(sm, toks, mut diags, TokKind.RBracket, "`]`")
+            let elem = self.parse_type(sm, toks, mut ast, mut diags)
+            var tn = mk_empty_type(TypeKind.Array, self.span_from(toks, start))
+            tn.name = len_id
+            tn.elem_id = elem
+            ast.add_type(tn)
+        case TokKind.Star:
+            self.advance(toks)
+            var is_mut = false
+            if self.match_tok(toks, TokKind.Const) {
+                is_mut = false
+            } else if self.match_tok(toks, TokKind.Mut) {
+                is_mut = true
+            } else {
+                self.err_cur_plain(toks, mut diags, "expected `const` or `mut` after `*` in pointer type")
+            }
+            let elem = self.parse_type(sm, toks, mut ast, mut diags)
+            var tn = mk_empty_type(TypeKind.Ptr, self.span_from(toks, start))
+            tn.is_mut = is_mut
+            tn.elem_id = elem
+            ast.add_type(tn)
+        case TokKind.LParen:
+            self.advance(toks)
+            var elems = List[u32].new
+            var has_comma = false
+            while !self.at(toks, TokKind.RParen) && !self.at(toks, TokKind.EOF) {
+                elems.push(self.parse_type(sm, toks, mut ast, mut diags))
+                if !self.match_tok(toks, TokKind.Comma) {
+                    break
+                }
+                has_comma = true
+            }
+            self.expect(sm, toks, mut diags, TokKind.RParen, "`)`")
+            if elems.len == 0 {
+                self.err_cur_plain(toks, mut diags, "empty tuple type is not supported; use `void`")
+            }
+            if elems.len == 1 && !has_comma {
+                return elems[0]
+            }
+            let e_sl = ast.commit_u32s(elems)
+            var tn = mk_empty_type(TypeKind.Tuple, self.span_from(toks, start))
+            tn.args_start = e_sl.0
+            tn.args_len = e_sl.1
+            ast.add_type(tn)
+        case TokKind.Ident:
+            let tok = self.advance(toks)
+            var targs = (0.u32, 0.u32)
+            if self.at(toks, TokKind.LBracket) && !self.cur(toks).after_nl {
+                targs = self.parse_type_args(sm, toks, mut ast, mut diags)
+            }
+            var tn = mk_empty_type(TypeKind.Named, self.span_from(toks, start))
+            tn.name = ast.intern_str(move tok_text(sm, tok))
+            tn.args_start = targs.0
+            tn.args_len = targs.1
+            ast.add_type(tn)
+        default:
+            self.err_cur(sm, toks, mut diags, "expected type")
+            var tn = mk_empty_type(TypeKind.Named, start)
+            tn.name = ast.intern_str(move String.from("<error>"))
+            ast.add_type(tn)
+        }
+    }
+
+    fn parse_block(mut self, sm SourceMap, toks List[Token], mut ast Ast, mut diags DiagBag) u32 {
+        let start = tok_span(self.cur(toks))
+        self.expect(sm, toks, mut diags, TokKind.LBrace, "`{`")
+        let saved_paren = self.paren_depth
+        self.paren_depth = 0
+        let res = self.parse_stmt_list(sm, toks, mut ast, mut diags, 0)
+        self.paren_depth = saved_paren
+        self.expect(sm, toks, mut diags, TokKind.RBrace, "`}`")
+        var blk = mk_empty_expr(ExprKind.Block, self.span_from(toks, start))
+        blk.items_start = res.0
+        blk.items_len = res.1
+        blk.rhs_id = res.2
+        ast.add_expr(blk)
+    }
+
+    fn parse_stmt_list(mut self, sm SourceMap, toks List[Token], mut ast Ast, mut diags DiagBag, stop_mode u8) (u32, u32, u32) {
+        var stmts = List[u32].new
+        var tail_id u32 = NO_ID
+
+        while !self.at_stmt_stop(toks, stop_mode) && !self.at(toks, TokKind.EOF) {
+            let before = self.pos
+            switch self.cur(toks).kind {
+            case TokKind.Let:
+                stmts.push(self.parse_let_stmt(sm, toks, mut ast, mut diags, false, true, stop_mode))
+            case TokKind.Var:
+                stmts.push(self.parse_let_stmt(sm, toks, mut ast, mut diags, true, true, stop_mode))
+            case TokKind.Return:
+                stmts.push(self.parse_return_stmt(sm, toks, mut ast, mut diags, stop_mode))
+            case TokKind.Become:
+                stmts.push(self.parse_become_stmt(sm, toks, mut ast, mut diags, stop_mode))
+            case TokKind.Break:
+                let bsp = tok_span(self.advance(toks))
+                self.consume_stmt_term(sm, toks, mut diags, stop_mode)
+                stmts.push(ast.add_stmt(mk_empty_stmt(StmtKind.Break, bsp)))
+            case TokKind.Continue:
+                let csp = tok_span(self.advance(toks))
+                self.consume_stmt_term(sm, toks, mut diags, stop_mode)
+                stmts.push(ast.add_stmt(mk_empty_stmt(StmtKind.Continue, csp)))
+            case TokKind.While:
+                stmts.push(self.parse_while_stmt(sm, toks, mut ast, mut diags))
+            case TokKind.For:
+                stmts.push(self.parse_for_stmt(sm, toks, mut ast, mut diags))
+            case TokKind.Semicolon:
+                self.advance(toks)
+            default:
+                let r = self.parse_assign_or_expr_stmt(sm, toks, mut ast, mut diags, stop_mode)
+                if r.1 != NO_ID {
+                    tail_id = r.1
+                    let sl = ast.commit_u32s(stmts)
+                    return (sl.0, sl.1, tail_id)
+                }
+                if r.0 != NO_ID {
+                    stmts.push(r.0)
+                }
+            }
+            if self.pos == before {
+                self.advance(toks)
+            }
+        }
+        let sl = ast.commit_u32s(stmts)
+        (sl.0, sl.1, tail_id)
+    }
+
+    fn parse_let_stmt(mut self, sm SourceMap, toks List[Token], mut ast Ast, mut diags DiagBag, is_mut bool, consume_term bool, stop_mode u8) u32 {
+        let start = tok_span(self.advance(toks)) // let or var
+        if self.at(toks, TokKind.LParen) {
+            self.advance(toks)
+            self.paren_depth += 1
+            var names = List[u32].new
+            while !self.at(toks, TokKind.RParen) && !self.at(toks, TokKind.EOF) {
+                if self.match_tok(toks, TokKind.Underscore) {
+                    names.push(ast.intern_str(move String.from("_")))
+                } else {
+                    let nr = self.expect(sm, toks, mut diags, TokKind.Ident, "tuple binding name")
+                    if !nr.1 {
+                        self.sync_delim(toks, TokKind.Comma, TokKind.RParen)
+                        self.match_tok(toks, TokKind.Comma)
+                        continue
+                    }
+                    names.push(ast.intern_str(move tok_text(sm, nr.0)))
+                }
+                if !self.match_tok(toks, TokKind.Comma) {
+                    break
+                }
+            }
+            self.expect(sm, toks, mut diags, TokKind.RParen, "`)`")
+            self.paren_depth -= 1
+            self.expect(sm, toks, mut diags, TokKind.Eq, "`=`")
+            let init = self.parse_expr(sm, toks, mut ast, mut diags, true)
+            if consume_term {
+                self.consume_stmt_term(sm, toks, mut diags, stop_mode)
+            }
+            let n_sl = ast.commit_u32s(names)
+            var s = mk_empty_stmt(StmtKind.LetTuple, self.span_from(toks, start))
+            s.is_mut = is_mut
+            s.lhs_id = n_sl.0
+            s.extra_id = n_sl.1
+            s.rhs_id = init
+            return ast.add_stmt(s)
+        }
+
+        var name u32 = NO_ID
+        if self.match_tok(toks, TokKind.Underscore) {
+            name = ast.intern_str(move String.from("_"))
+        } else {
+            let nr = self.expect(sm, toks, mut diags, TokKind.Ident, "variable name")
+            if nr.1 {
+                name = ast.intern_str(move tok_text(sm, nr.0))
+            }
+        }
+        var tid u32 = NO_ID
+        let cur = self.cur(toks)
+        if cur.kind != TokKind.Eq && cur.kind != TokKind.Semicolon && !cur.after_nl &&
+           cur.kind != TokKind.RBrace && cur.kind != TokKind.Case && cur.kind != TokKind.Default && cur.kind != TokKind.EOF {
+            tid = self.parse_type(sm, toks, mut ast, mut diags)
+        }
+        var init u32 = NO_ID
+        if is_mut {
+            if self.match_tok(toks, TokKind.Eq) {
+                init = self.parse_expr(sm, toks, mut ast, mut diags, true)
+            } else if tid == NO_ID {
+                self.err_cur_plain(toks, mut diags, "expected type or `=` in `var` declaration")
+            }
+        } else {
+            self.expect(sm, toks, mut diags, TokKind.Eq, "`=`")
+            init = self.parse_expr(sm, toks, mut ast, mut diags, true)
+        }
+        if consume_term {
+            self.consume_stmt_term(sm, toks, mut diags, stop_mode)
+        }
+        var kind = StmtKind.Let
+        if is_mut {
+            kind = StmtKind.Var
+        }
+        var s = mk_empty_stmt(kind, self.span_from(toks, start))
+        s.is_mut = is_mut
+        s.name = name
+        s.type_id = tid
+        s.rhs_id = init
+        ast.add_stmt(s)
+    }
+
+    fn parse_return_stmt(mut self, sm SourceMap, toks List[Token], mut ast Ast, mut diags DiagBag, stop_mode u8) u32 {
+        let start = tok_span(self.advance(toks)) // return
+        var val u32 = NO_ID
+        if !self.cur(toks).after_nl && !self.at(toks, TokKind.Semicolon) && !self.at(toks, TokKind.EOF) && !self.at_stmt_stop(toks, stop_mode) {
+            val = self.parse_expr(sm, toks, mut ast, mut diags, true)
+        }
+        self.consume_stmt_term(sm, toks, mut diags, stop_mode)
+        var s = mk_empty_stmt(StmtKind.Return, self.span_from(toks, start))
+        s.rhs_id = val
+        ast.add_stmt(s)
+    }
+
+    fn parse_become_stmt(mut self, sm SourceMap, toks List[Token], mut ast Ast, mut diags DiagBag, stop_mode u8) u32 {
+        let start = tok_span(self.advance(toks)) // become
+        let call = self.parse_expr(sm, toks, mut ast, mut diags, true)
+        let ck = ast.exprs[call].kind
+        if ck != ExprKind.Call && ck != ExprKind.MethodCall && ck != ExprKind.TypeAssoc && ck != ExprKind.Ident && ck != ExprKind.Field {
+            self.err(toks, mut diags, ast.exprs[call].sp, move String.from("expected call expression after `become`"))
+        }
+        self.consume_stmt_term(sm, toks, mut diags, stop_mode)
+        var s = mk_empty_stmt(StmtKind.Become, self.span_from(toks, start))
+        s.rhs_id = call
+        ast.add_stmt(s)
+    }
+
+    fn parse_while_stmt(mut self, sm SourceMap, toks List[Token], mut ast Ast, mut diags DiagBag) u32 {
+        let start = tok_span(self.advance(toks)) // while
+        let cond = self.parse_expr(sm, toks, mut ast, mut diags, false)
+        var body u32 = NO_ID
+        if self.at(toks, TokKind.LBrace) {
+            body = self.parse_block(sm, toks, mut ast, mut diags)
+        } else {
+            self.err_cur_plain(toks, mut diags, "expected `{` for `while` body")
+        }
+        var s = mk_empty_stmt(StmtKind.While, self.span_from(toks, start))
+        s.lhs_id = cond
+        s.rhs_id = body
+        ast.add_stmt(s)
+    }
+
+    fn parse_for_stmt(mut self, sm SourceMap, toks List[Token], mut ast Ast, mut diags DiagBag) u32 {
+        let start = tok_span(self.advance(toks)) // for
+        let t0 = self.cur(toks)
+        let t1 = self.peek(toks, 1)
+        if (t0.kind == TokKind.Ident || t0.kind == TokKind.Underscore) &&
+           t1.kind == TokKind.Ident && tok_eq_str(sm, t1, "in") {
+            let vtok = self.advance(toks)
+            self.advance(toks) // in
+            let iter = self.parse_expr(sm, toks, mut ast, mut diags, false)
+            var body u32 = NO_ID
+            if self.at(toks, TokKind.LBrace) {
+                body = self.parse_block(sm, toks, mut ast, mut diags)
+            } else {
+                self.err_cur_plain(toks, mut diags, "expected `{` for `for` body")
+            }
+            var s = mk_empty_stmt(StmtKind.ForIn, self.span_from(toks, start))
+            s.name = ast.intern_str(move tok_text(sm, vtok))
+            s.lhs_id = iter
+            s.rhs_id = body
+            return ast.add_stmt(s)
+        }
+
+        let t2 = self.peek(toks, 2)
+        let t3 = self.peek(toks, 3)
+        if (t0.kind == TokKind.Ident || t0.kind == TokKind.Underscore) &&
+           t1.kind == TokKind.Comma &&
+           (t2.kind == TokKind.Ident || t2.kind == TokKind.Underscore) &&
+           t3.kind == TokKind.Ident && tok_eq_str(sm, t3, "in") {
+            let ktok = self.advance(toks)
+            self.advance(toks) // ,
+            let vtok = self.advance(toks)
+            self.advance(toks) // in
+            let iter = self.parse_expr(sm, toks, mut ast, mut diags, false)
+            var body u32 = NO_ID
+            if self.at(toks, TokKind.LBrace) {
+                body = self.parse_block(sm, toks, mut ast, mut diags)
+            } else {
+                self.err_cur_plain(toks, mut diags, "expected `{` for `for` body")
+            }
+            var s = mk_empty_stmt(StmtKind.ForIn, self.span_from(toks, start))
+            s.key_name = ast.intern_str(move tok_text(sm, ktok))
+            s.name = ast.intern_str(move tok_text(sm, vtok))
+            s.lhs_id = iter
+            s.rhs_id = body
+            return ast.add_stmt(s)
+        }
+
+        // 3-clause `for init; cond; post { ... }`
+        var init_stmt u32 = NO_ID
+        if !self.at(toks, TokKind.Semicolon) {
+            if self.at(toks, TokKind.Var) {
+                init_stmt = self.parse_let_stmt(sm, toks, mut ast, mut diags, true, false, 0)
+            } else if self.at(toks, TokKind.Let) {
+                init_stmt = self.parse_let_stmt(sm, toks, mut ast, mut diags, false, false, 0)
+            } else {
+                init_stmt = self.parse_simple_assign_or_expr_stmt(sm, toks, mut ast, mut diags)
+            }
+        }
+        self.expect(sm, toks, mut diags, TokKind.Semicolon, "`;`")
+        var cond u32 = NO_ID
+        if !self.at(toks, TokKind.Semicolon) {
+            cond = self.parse_expr(sm, toks, mut ast, mut diags, false)
+        }
+        self.expect(sm, toks, mut diags, TokKind.Semicolon, "`;`")
+        var post u32 = NO_ID
+        if !self.at(toks, TokKind.LBrace) && !self.at(toks, TokKind.EOF) {
+            post = self.parse_simple_assign_or_expr_stmt(sm, toks, mut ast, mut diags)
+        }
+        var body u32 = NO_ID
+        if self.at(toks, TokKind.LBrace) {
+            body = self.parse_block(sm, toks, mut ast, mut diags)
+        } else {
+            self.err_cur_plain(toks, mut diags, "expected `{` for `for` body")
+        }
+        var s = mk_empty_stmt(StmtKind.ForClause, self.span_from(toks, start))
+        s.lhs_id = init_stmt
+        s.rhs_id = cond
+        s.extra_id = post
+        s.aux_start = body
+        ast.add_stmt(s)
+    }
+
+    fn parse_simple_assign_or_expr_stmt(mut self, sm SourceMap, toks List[Token], mut ast Ast, mut diags DiagBag) u32 {
+        let start = tok_span(self.cur(toks))
+        let lhs = self.parse_expr(sm, toks, mut ast, mut diags, false)
+        if let op = parse_assign_op_kind(self.cur(toks).kind) {
+            self.advance(toks)
+            let rhs = self.parse_expr(sm, toks, mut ast, mut diags, false)
+            var s = mk_empty_stmt(StmtKind.Assign, self.span_from(toks, start))
+            s.assign_op = op
+            s.lhs_id = lhs
+            s.rhs_id = rhs
+            return ast.add_stmt(s)
+        }
+        var s = mk_empty_stmt(StmtKind.Expr, self.span_from(toks, start))
+        s.rhs_id = lhs
+        ast.add_stmt(s)
+    }
+
+    fn parse_assign_or_expr_stmt(mut self, sm SourceMap, toks List[Token], mut ast Ast, mut diags DiagBag, stop_mode u8) (u32, u32) {
+        let start = tok_span(self.cur(toks))
+        let lhs = self.parse_expr(sm, toks, mut ast, mut diags, true)
+
+        if let op = parse_assign_op_kind(self.cur(toks).kind) {
+            self.advance(toks)
+            let rhs = self.parse_expr(sm, toks, mut ast, mut diags, true)
+            self.consume_stmt_term(sm, toks, mut diags, stop_mode)
+            var s = mk_empty_stmt(StmtKind.Assign, self.span_from(toks, start))
+            s.assign_op = op
+            s.lhs_id = lhs
+            s.rhs_id = rhs
+            return (ast.add_stmt(s), NO_ID)
+        }
+
+        if self.match_tok(toks, TokKind.Semicolon) {
+            var s = mk_empty_stmt(StmtKind.Expr, self.span_from(toks, start))
+            s.rhs_id = lhs
+            return (ast.add_stmt(s), NO_ID)
+        }
+
+        if self.at_stmt_stop(toks, stop_mode) {
+            return (NO_ID, lhs)
+        }
+
+        if self.cur(toks).after_nl || self.is_block_ending_expr(ast, lhs) || self.at(toks, TokKind.EOF) {
+            var s = mk_empty_stmt(StmtKind.Expr, ast.exprs[lhs].sp)
+            s.rhs_id = lhs
+            return (ast.add_stmt(s), NO_ID)
+        }
+
+        self.err_cur(sm, toks, mut diags, "expected `;`, newline, or `}` after expression")
+        self.sync_stmt(toks, stop_mode)
+        var s = mk_empty_stmt(StmtKind.Expr, self.span_from(toks, start))
+        s.rhs_id = lhs
+        (ast.add_stmt(s), NO_ID)
+    }
+
+    fn parse_expr(mut self, sm SourceMap, toks List[Token], mut ast Ast, mut diags DiagBag, allow_struct_lit bool) u32 {
+        self.parse_cascade(sm, toks, mut ast, mut diags, allow_struct_lit)
+    }
+
+    fn parse_cascade(mut self, sm SourceMap, toks List[Token], mut ast Ast, mut diags DiagBag, allow_struct_lit bool) u32 {
+        let target = self.parse_range(sm, toks, mut ast, mut diags, allow_struct_lit)
+        if !self.at(toks, TokKind.DotDot) {
+            return target
+        }
+
+        var steps = List[u32].new
+        while self.at(toks, TokKind.DotDot) {
+            let sstart = tok_span(self.advance(toks)) // ..
+            if self.match_tok(toks, TokKind.LBracket) {
+                self.paren_depth += 1
+                let idx = self.parse_expr(sm, toks, mut ast, mut diags, true)
+                self.expect(sm, toks, mut diags, TokKind.RBracket, "`]`")
+                self.paren_depth -= 1
+                var op = AssignOp.Eq
+                if let aop = parse_assign_op_kind(self.cur(toks).kind) {
+                    op = aop
+                    self.advance(toks)
+                } else {
+                    self.err_cur_plain(toks, mut diags, "expected assignment operator after cascade index")
+                }
+                let val = self.parse_coalesce(sm, toks, mut ast, mut diags, true)
+                steps.push(ast.add_cascade_step(CascadeStepNode{
+                    kind: CascadeStepKind.IndexAssign,
+                    name: NO_ID,
+                    assign_op: op,
+                    has_parens: false,
+                    index_id: idx,
+                    rhs_id: val,
+                    args_start: 0,
+                    args_len: 0,
+                    sp: self.span_from(toks, sstart),
+                }))
+            } else {
+                let mr = self.expect_member_name(sm, toks, mut diags, "expected cascade field or method name")
+                if !mr.1 {
+                    break
+                }
+                let mname = ast.intern_str(move tok_text(sm, mr.0))
+                if let aop = parse_assign_op_kind(self.cur(toks).kind) {
+                    self.advance(toks)
+                    let val = self.parse_coalesce(sm, toks, mut ast, mut diags, true)
+                    steps.push(ast.add_cascade_step(CascadeStepNode{
+                        kind: CascadeStepKind.FieldAssign,
+                        name: mname,
+                        assign_op: aop,
+                        has_parens: false,
+                        index_id: NO_ID,
+                        rhs_id: val,
+                        args_start: 0,
+                        args_len: 0,
+                        sp: self.span_from(toks, sstart),
+                    }))
+                } else if self.at(toks, TokKind.LParen) && !self.cur(toks).after_nl {
+                    let arg_sl = self.parse_call_args(sm, toks, mut ast, mut diags)
+                    steps.push(ast.add_cascade_step(CascadeStepNode{
+                        kind: CascadeStepKind.MethodCall,
+                        name: mname,
+                        assign_op: AssignOp.Eq,
+                        has_parens: true,
+                        index_id: NO_ID,
+                        rhs_id: NO_ID,
+                        args_start: arg_sl.0,
+                        args_len: arg_sl.1,
+                        sp: self.span_from(toks, sstart),
+                    }))
+                } else {
+                    steps.push(ast.add_cascade_step(CascadeStepNode{
+                        kind: CascadeStepKind.MethodCall,
+                        name: mname,
+                        assign_op: AssignOp.Eq,
+                        has_parens: false,
+                        index_id: NO_ID,
+                        rhs_id: NO_ID,
+                        args_start: 0,
+                        args_len: 0,
+                        sp: self.span_from(toks, sstart),
+                    }))
+                }
+            }
+        }
+        let st_sl = ast.commit_u32s(steps)
+        let sp = make_span(self.file_id, ast.exprs[target].sp.start, self.prev(toks).end)
+        var ex = mk_empty_expr(ExprKind.Cascade, sp)
+        ex.lhs_id = target
+        ex.items_start = st_sl.0
+        ex.items_len = st_sl.1
+        ast.add_expr(ex)
+    }
+
+    fn parse_range(mut self, sm SourceMap, toks List[Token], mut ast Ast, mut diags DiagBag, allow_struct_lit bool) u32 {
+        let left = self.parse_coalesce(sm, toks, mut ast, mut diags, allow_struct_lit)
+        let cur = self.cur(toks)
+        if (cur.kind == TokKind.DotDotLT || cur.kind == TokKind.DotDotEq) && (!cur.after_nl || self.paren_depth > 0) {
+            let tok = self.advance(toks)
+            let right = self.parse_coalesce(sm, toks, mut ast, mut diags, allow_struct_lit)
+            let sp = make_span(self.file_id, ast.exprs[left].sp.start, ast.exprs[right].sp.end)
+            var ex = mk_empty_expr(ExprKind.Range, sp)
+            ex.lhs_id = left
+            ex.rhs_id = right
+            ex.inclusive = tok.kind == TokKind.DotDotEq
+            return ast.add_expr(ex)
+        }
+        left
+    }
+
+    fn parse_coalesce(mut self, sm SourceMap, toks List[Token], mut ast Ast, mut diags DiagBag, allow_struct_lit bool) u32 {
+        let left = self.parse_binary(sm, toks, mut ast, mut diags, 1, allow_struct_lit)
+        let cur = self.cur(toks)
+        if cur.kind == TokKind.QuestionQuestion && (!cur.after_nl || self.paren_depth > 0) {
+            self.advance(toks)
+            let right = self.parse_coalesce(sm, toks, mut ast, mut diags, allow_struct_lit)
+            let sp = make_span(self.file_id, ast.exprs[left].sp.start, ast.exprs[right].sp.end)
+            var ex = mk_empty_expr(ExprKind.Coalesce, sp)
+            ex.lhs_id = left
+            ex.rhs_id = right
+            return ast.add_expr(ex)
+        }
+        left
+    }
+
+    fn parse_binary(mut self, sm SourceMap, toks List[Token], mut ast Ast, mut diags DiagBag, min_prec u32, allow_struct_lit bool) u32 {
+        var left = self.parse_unary(sm, toks, mut ast, mut diags, allow_struct_lit)
+        while true {
+            if self.cur(toks).after_nl && self.paren_depth == 0 {
+                break
+            }
+            let info = bin_op_info(self.cur(toks).kind)
+            if !info.2 || info.1 < min_prec {
+                break
+            }
+            self.advance(toks)
+            let right = self.parse_binary(sm, toks, mut ast, mut diags, info.1 + 1, allow_struct_lit)
+            let sp = make_span(self.file_id, ast.exprs[left].sp.start, ast.exprs[right].sp.end)
+            var ex = mk_empty_expr(ExprKind.Binary, sp)
+            ex.b_op = info.0
+            ex.lhs_id = left
+            ex.rhs_id = right
+            left = ast.add_expr(ex)
+        }
+        left
+    }
+
+    fn parse_unary(mut self, sm SourceMap, toks List[Token], mut ast Ast, mut diags DiagBag, allow_struct_lit bool) u32 {
+        let start = tok_span(self.cur(toks))
+        switch self.cur(toks).kind {
+        case TokKind.Minus:
+            self.advance(toks)
+            let opd = self.parse_unary(sm, toks, mut ast, mut diags, allow_struct_lit)
+            var ex = mk_empty_expr(ExprKind.Unary, self.span_from(toks, start))
+            ex.u_op = UnaryOp.Neg
+            ex.lhs_id = opd
+            ast.add_expr(ex)
+        case TokKind.Bang:
+            self.advance(toks)
+            let opd = self.parse_unary(sm, toks, mut ast, mut diags, allow_struct_lit)
+            var ex = mk_empty_expr(ExprKind.Unary, self.span_from(toks, start))
+            ex.u_op = UnaryOp.Not
+            ex.lhs_id = opd
+            ast.add_expr(ex)
+        case TokKind.Tilde:
+            self.advance(toks)
+            let opd = self.parse_unary(sm, toks, mut ast, mut diags, allow_struct_lit)
+            var ex = mk_empty_expr(ExprKind.Unary, self.span_from(toks, start))
+            ex.u_op = UnaryOp.BitNot
+            ex.lhs_id = opd
+            ast.add_expr(ex)
+        case TokKind.Star:
+            self.advance(toks)
+            let opd = self.parse_unary(sm, toks, mut ast, mut diags, allow_struct_lit)
+            var ex = mk_empty_expr(ExprKind.Unary, self.span_from(toks, start))
+            ex.u_op = UnaryOp.Deref
+            ex.lhs_id = opd
+            ast.add_expr(ex)
+        case TokKind.Amp:
+            self.advance(toks)
+            var uop = UnaryOp.Addr
+            if self.match_tok(toks, TokKind.Mut) {
+                uop = UnaryOp.AddrMut
+            }
+            let opd = self.parse_unary(sm, toks, mut ast, mut diags, allow_struct_lit)
+            var ex = mk_empty_expr(ExprKind.Unary, self.span_from(toks, start))
+            ex.u_op = uop
+            ex.lhs_id = opd
+            ast.add_expr(ex)
+        case TokKind.Move:
+            self.advance(toks)
+            let opd = self.parse_unary(sm, toks, mut ast, mut diags, allow_struct_lit)
+            var ex = mk_empty_expr(ExprKind.Unary, self.span_from(toks, start))
+            ex.u_op = UnaryOp.Move
+            ex.lhs_id = opd
+            ast.add_expr(ex)
+        default:
+            self.parse_postfix(sm, toks, mut ast, mut diags, allow_struct_lit)
+        }
+    }
+
+    fn parse_postfix(mut self, sm SourceMap, toks List[Token], mut ast Ast, mut diags DiagBag, allow_struct_lit bool) u32 {
+        var expr = self.parse_primary(sm, toks, mut ast, mut diags, allow_struct_lit)
+        while true {
+            let cur = self.cur(toks)
+            switch cur.kind {
+            case TokKind.LParen:
+                if cur.after_nl {
+                    return expr
+                }
+                let arg_sl = self.parse_call_args(sm, toks, mut ast, mut diags)
+                let sp = make_span(self.file_id, ast.exprs[expr].sp.start, self.prev(toks).end)
+                var ex = mk_empty_expr(ExprKind.Call, sp)
+                ex.lhs_id = expr
+                ex.items_start = arg_sl.0
+                ex.items_len = arg_sl.1
+                ex.has_parens = true
+                expr = ast.add_expr(ex)
+            case TokKind.Dot:
+                self.advance(toks) // `.` continues across newlines
+                if self.at(toks, TokKind.IntLit) {
+                    let itok = self.advance(toks)
+                    let itxt = tok_text(sm, itok)
+                    var idx u32 = 0
+                    for i in 0..<itxt.len {
+                        let b = itxt.byte_at(i)
+                        if b >= '0' && b <= '9' {
+                            idx = idx * 10 + (b - '0').u32
+                        }
+                    }
+                    let sp = make_span(self.file_id, ast.exprs[expr].sp.start, itok.end)
+                    var ex = mk_empty_expr(ExprKind.TupleIndex, sp)
+                    ex.lhs_id = expr
+                    ex.extra_id = idx
+                    ex.aux_text_id = ast.intern_str(move itxt)
+                    expr = ast.add_expr(ex)
+                } else if self.at(toks, TokKind.FloatLit) {
+                    let ftok = self.cur(toks)
+                    let ftxt = tok_text(sm, ftok)
+                    var dot_pos usize = 0
+                    var found_dot = false
+                    for i in 0..<ftxt.len {
+                        if ftxt.byte_at(i) == '.' {
+                            dot_pos = i
+                            found_dot = true
+                            break
+                        }
+                    }
+                    if found_dot && dot_pos > 0 && dot_pos + 1 < ftxt.len &&
+                       is_dec_int_range(sm, ftok, 0, dot_pos) &&
+                       is_dec_int_range(sm, ftok, dot_pos + 1, ftxt.len) {
+                        self.advance(toks)
+                        let s1 = String.from_slice(ftxt, 0, dot_pos)
+                        let s2 = String.from_slice(ftxt, dot_pos + 1, ftxt.len)
+                        var idx1 u32 = 0
+                        for i in 0..<s1.len {
+                            idx1 = idx1 * 10 + (s1.byte_at(i) - '0').u32
+                        }
+                        var idx2 u32 = 0
+                        for i in 0..<s2.len {
+                            idx2 = idx2 * 10 + (s2.byte_at(i) - '0').u32
+                        }
+                        var ex1 = mk_empty_expr(ExprKind.TupleIndex, make_span(self.file_id, ast.exprs[expr].sp.start, ftok.start + dot_pos.u32))
+                        ex1.lhs_id = expr
+                        ex1.extra_id = idx1
+                        ex1.aux_text_id = ast.intern_str(move s1)
+                        let e1 = ast.add_expr(ex1)
+
+                        var ex2 = mk_empty_expr(ExprKind.TupleIndex, make_span(self.file_id, ast.exprs[e1].sp.start, ftok.end))
+                        ex2.lhs_id = e1
+                        ex2.extra_id = idx2
+                        ex2.aux_text_id = ast.intern_str(move s2)
+                        expr = ast.add_expr(ex2)
+                    } else {
+                        self.err_cur(sm, toks, mut diags, "expected field, method, or tuple index")
+                        return expr
+                    }
+                } else {
+                    let mr = self.expect_member_name(sm, toks, mut diags, "expected field, method, or tuple index")
+                    if !mr.1 {
+                        return expr
+                    }
+                    let mname = ast.intern_str(move tok_text(sm, mr.0))
+                    if self.at(toks, TokKind.LParen) && !self.cur(toks).after_nl {
+                        let arg_sl = self.parse_call_args(sm, toks, mut ast, mut diags)
+                        let sp = make_span(self.file_id, ast.exprs[expr].sp.start, self.prev(toks).end)
+                        var ex = mk_empty_expr(ExprKind.MethodCall, sp)
+                        ex.lhs_id = expr
+                        ex.text_id = mname
+                        ex.items_start = arg_sl.0
+                        ex.items_len = arg_sl.1
+                        ex.has_parens = true
+                        expr = ast.add_expr(ex)
+                    } else {
+                        let sp = make_span(self.file_id, ast.exprs[expr].sp.start, mr.0.end)
+                        var ex = mk_empty_expr(ExprKind.Field, sp)
+                        ex.lhs_id = expr
+                        ex.text_id = mname
+                        expr = ast.add_expr(ex)
+                    }
+                }
+            case TokKind.Arrow:
+                self.advance(toks)
+                let mr = self.expect_member_name(sm, toks, mut diags, "expected field name after `->`")
+                if !mr.1 {
+                    return expr
+                }
+                let sp = make_span(self.file_id, ast.exprs[expr].sp.start, mr.0.end)
+                var ex = mk_empty_expr(ExprKind.PtrField, sp)
+                ex.lhs_id = expr
+                ex.text_id = ast.intern_str(move tok_text(sm, mr.0))
+                expr = ast.add_expr(ex)
+            case TokKind.LBracket:
+                if cur.after_nl {
+                    return expr
+                }
+                self.advance(toks)
+                self.paren_depth += 1
+                if self.match_tok(toks, TokKind.Colon) {
+                    var hi u32 = NO_ID
+                    if !self.at(toks, TokKind.RBracket) {
+                        hi = self.parse_expr(sm, toks, mut ast, mut diags, true)
+                    }
+                    self.expect(sm, toks, mut diags, TokKind.RBracket, "`]`")
+                    self.paren_depth -= 1
+                    let sp = make_span(self.file_id, ast.exprs[expr].sp.start, self.prev(toks).end)
+                    var ex = mk_empty_expr(ExprKind.SliceRange, sp)
+                    ex.lhs_id = expr
+                    ex.extra_id = NO_ID
+                    ex.rhs_id = hi
+                    expr = ast.add_expr(ex)
+                } else {
+                    let first = self.parse_expr(sm, toks, mut ast, mut diags, true)
+                    if self.match_tok(toks, TokKind.Colon) {
+                        var hi u32 = NO_ID
+                        if !self.at(toks, TokKind.RBracket) {
+                            hi = self.parse_expr(sm, toks, mut ast, mut diags, true)
+                        }
+                        self.expect(sm, toks, mut diags, TokKind.RBracket, "`]`")
+                        self.paren_depth -= 1
+                        let sp = make_span(self.file_id, ast.exprs[expr].sp.start, self.prev(toks).end)
+                        var ex = mk_empty_expr(ExprKind.SliceRange, sp)
+                        ex.lhs_id = expr
+                        ex.extra_id = first
+                        ex.rhs_id = hi
+                        expr = ast.add_expr(ex)
+                    } else {
+                        self.expect(sm, toks, mut diags, TokKind.RBracket, "`]`")
+                        self.paren_depth -= 1
+                        let sp = make_span(self.file_id, ast.exprs[expr].sp.start, self.prev(toks).end)
+                        var ex = mk_empty_expr(ExprKind.Index, sp)
+                        ex.lhs_id = expr
+                        ex.rhs_id = first
+                        expr = ast.add_expr(ex)
+                    }
+                }
+            default:
+                return expr
+            }
+        }
+        expr
+    }
+
+    fn scan_type_arg_at(self, sm SourceMap, toks List[Token], pos usize) (usize, bool) {
+        if pos >= self.len {
+            return (pos, false)
+        }
+        let k = toks[pos].kind
+        switch k {
+        case TokKind.Question:
+            self.scan_type_arg_at(sm, toks, pos + 1)
+        case TokKind.Mut:
+            if pos + 2 >= self.len || toks[pos + 1].kind != TokKind.LBracket || toks[pos + 2].kind != TokKind.RBracket {
+                return (pos, false)
+            }
+            self.scan_type_arg_at(sm, toks, pos + 3)
+        case TokKind.LBracket:
+            if pos + 1 < self.len && toks[pos + 1].kind == TokKind.RBracket {
+                return self.scan_type_arg_at(sm, toks, pos + 2)
+            }
+            if pos + 2 >= self.len || toks[pos + 1].kind != TokKind.IntLit || toks[pos + 2].kind != TokKind.RBracket {
+                return (pos, false)
+            }
+            self.scan_type_arg_at(sm, toks, pos + 3)
+        case TokKind.Star:
+            if pos + 1 >= self.len {
+                return (pos, false)
+            }
+            let nk = toks[pos + 1].kind
+            if nk != TokKind.Mut && nk != TokKind.Const {
+                return (pos, false)
+            }
+            self.scan_type_arg_at(sm, toks, pos + 2)
+        case TokKind.LParen:
+            var cur = pos + 1
+            let r0 = self.scan_type_arg_at(sm, toks, cur)
+            if !r0.1 {
+                return (pos, false)
+            }
+            cur = r0.0
+            while cur < self.len && toks[cur].kind == TokKind.Comma {
+                cur += 1
+                if cur < self.len && toks[cur].kind == TokKind.RParen {
+                    break
+                }
+                let rn = self.scan_type_arg_at(sm, toks, cur)
+                if !rn.1 {
+                    return (pos, false)
+                }
+                cur = rn.0
+            }
+            if cur >= self.len || toks[cur].kind != TokKind.RParen {
+                return (pos, false)
+            }
+            (cur + 1, true)
+        case TokKind.Ident:
+            let nm = tok_text(sm, toks[pos])
+            let b0 = tok_first_byte(sm, toks[pos])
+            if !is_builtin_type_name(nm) && !(b0 >= 'A' && b0 <= 'Z') {
+                return (pos, false)
+            }
+            let next = pos + 1
+            if next < self.len && toks[next].kind == TokKind.LBracket {
+                return self.scan_type_arg_list_at(sm, toks, next)
+            }
+            (next, true)
+        default:
+            (pos, false)
+        }
+    }
+
+    fn scan_type_arg_list_at(self, sm SourceMap, toks List[Token], pos usize) (usize, bool) {
+        if pos >= self.len || toks[pos].kind != TokKind.LBracket {
+            return (pos, false)
+        }
+        var cur = pos + 1
+        let r0 = self.scan_type_arg_at(sm, toks, cur)
+        if !r0.1 {
+            return (pos, false)
+        }
+        cur = r0.0
+        while cur < self.len && toks[cur].kind == TokKind.Comma {
+            cur += 1
+            let rn = self.scan_type_arg_at(sm, toks, cur)
+            if !rn.1 {
+                return (pos, false)
+            }
+            cur = rn.0
+        }
+        if cur >= self.len || toks[cur].kind != TokKind.RBracket {
+            return (pos, false)
+        }
+        (cur + 1, true)
+    }
+
+    fn looks_like_generic_type_assoc(self, sm SourceMap, toks List[Token]) bool {
+        let r = self.scan_type_arg_list_at(sm, toks, self.pos)
+        r.1 && r.0 < self.len && toks[r.0].kind == TokKind.Dot
+    }
+
+    fn parse_primary(mut self, sm SourceMap, toks List[Token], mut ast Ast, mut diags DiagBag, allow_struct_lit bool) u32 {
+        let start = tok_span(self.cur(toks))
+        switch self.cur(toks).kind {
+        case TokKind.IntLit:
+            let tok = self.advance(toks)
+            var ex = mk_empty_expr(ExprKind.IntLit, tok_span(tok))
+            ex.text_id = ast.intern_str(move tok_text(sm, tok))
+            ast.add_expr(ex)
+        case TokKind.FloatLit:
+            let tok = self.advance(toks)
+            var ex = mk_empty_expr(ExprKind.FloatLit, tok_span(tok))
+            ex.text_id = ast.intern_str(move tok_text(sm, tok))
+            ast.add_expr(ex)
+        case TokKind.StringLit:
+            let tok = self.advance(toks)
+            let raw = tok_text(sm, tok)
+            let unq = unquote_string(raw)
+            var ex = mk_empty_expr(ExprKind.StringLit, tok_span(tok))
+            ex.text_id = ast.intern_str(move unq)
+            ex.aux_text_id = ast.intern_str(move raw)
+            ast.add_expr(ex)
+        case TokKind.CharLit:
+            let tok = self.advance(toks)
+            let raw = tok_text(sm, tok)
+            var ex = mk_empty_expr(ExprKind.CharLit, tok_span(tok))
+            ex.text_id = ast.intern_str(move raw)
+            ast.add_expr(ex)
+        case TokKind.True:
+            let tok = self.advance(toks)
+            var ex = mk_empty_expr(ExprKind.BoolLit, tok_span(tok))
+            ex.bool_val = true
+            ast.add_expr(ex)
+        case TokKind.False:
+            let tok = self.advance(toks)
+            var ex = mk_empty_expr(ExprKind.BoolLit, tok_span(tok))
+            ex.bool_val = false
+            ast.add_expr(ex)
+        case TokKind.None:
+            let tok = self.advance(toks)
+            ast.add_expr(mk_empty_expr(ExprKind.NoneLit, tok_span(tok)))
+        case TokKind.SelfKw:
+            let tok = self.advance(toks)
+            ast.add_expr(mk_empty_expr(ExprKind.SelfRef, tok_span(tok)))
+        case TokKind.LParen:
+            self.advance(toks)
+            self.paren_depth += 1
+            if self.at(toks, TokKind.RParen) {
+                self.advance(toks)
+                self.paren_depth -= 1
+                self.err(toks, mut diags, self.span_from(toks, start), move String.from("empty tuple literal is not supported"))
+                return ast.add_expr(mk_empty_expr(ExprKind.TupleLit, self.span_from(toks, start)))
+            }
+            let first = self.parse_expr(sm, toks, mut ast, mut diags, true)
+            if self.match_tok(toks, TokKind.Comma) {
+                var elems = List[u32].new
+                elems.push(first)
+                while !self.at(toks, TokKind.RParen) && !self.at(toks, TokKind.EOF) {
+                    elems.push(self.parse_expr(sm, toks, mut ast, mut diags, true))
+                    if !self.match_tok(toks, TokKind.Comma) {
+                        break
+                    }
+                }
+                self.expect(sm, toks, mut diags, TokKind.RParen, "`)`")
+                self.paren_depth -= 1
+                let e_sl = ast.commit_u32s(elems)
+                var ex = mk_empty_expr(ExprKind.TupleLit, self.span_from(toks, start))
+                ex.items_start = e_sl.0
+                ex.items_len = e_sl.1
+                return ast.add_expr(ex)
+            }
+            self.expect(sm, toks, mut diags, TokKind.RParen, "`)`")
+            self.paren_depth -= 1
+            first
+        case TokKind.LBracket:
+            self.parse_array_lit(sm, toks, mut ast, mut diags)
+        case TokKind.LBrace:
+            self.parse_block(sm, toks, mut ast, mut diags)
+        case TokKind.If:
+            self.parse_if_expr(sm, toks, mut ast, mut diags)
+        case TokKind.Switch:
+            self.parse_switch_expr(sm, toks, mut ast, mut diags)
+        case TokKind.Unsafe:
+            self.advance(toks)
+            var body u32 = NO_ID
+            if self.at(toks, TokKind.LBrace) {
+                body = self.parse_block(sm, toks, mut ast, mut diags)
+            } else {
+                self.err_cur_plain(toks, mut diags, "expected `{` after `unsafe`")
+            }
+            var ex = mk_empty_expr(ExprKind.Unsafe, self.span_from(toks, start))
+            ex.lhs_id = body
+            ast.add_expr(ex)
+        case TokKind.Ident:
+            let cur = self.cur(toks)
+            if tok_eq_str(sm, cur, "asm") && self.peek(toks, 1).kind == TokKind.LParen && !self.peek(toks, 1).after_nl {
+                return self.parse_asm_expr(sm, toks, mut ast, mut diags)
+            }
+            let tok = self.advance(toks)
+            if tok_eq_str(sm, tok, "bitcast") && self.at(toks, TokKind.LParen) && !self.cur(toks).after_nl {
+                return self.parse_bitcast(sm, toks, mut ast, mut diags, start)
+            }
+            let b0 = tok_first_byte(sm, tok)
+            if b0 >= 'A' && b0 <= 'Z' && self.at(toks, TokKind.LBracket) && !self.cur(toks).after_nl && self.looks_like_generic_type_assoc(sm, toks) {
+                let targs = self.parse_type_args(sm, toks, mut ast, mut diags)
+                var tn = mk_empty_type(TypeKind.Named, self.span_from(toks, start))
+                tn.name = ast.intern_str(move tok_text(sm, tok))
+                tn.args_start = targs.0
+                tn.args_len = targs.1
+                let tid = ast.add_type(tn)
+                self.expect(sm, toks, mut diags, TokKind.Dot, "`.`")
+                var mname u32 = NO_ID
+                let mr = self.expect(sm, toks, mut diags, TokKind.Ident, "associated member name")
+                if mr.1 {
+                    mname = ast.intern_str(move tok_text(sm, mr.0))
+                }
+                var has_parens = false
+                var arg_sl = (0.u32, 0.u32)
+                if self.at(toks, TokKind.LParen) && !self.cur(toks).after_nl {
+                    has_parens = true
+                    arg_sl = self.parse_call_args(sm, toks, mut ast, mut diags)
+                }
+                var ex = mk_empty_expr(ExprKind.TypeAssoc, self.span_from(toks, start))
+                ex.extra_id = tid
+                ex.text_id = mname
+                ex.has_parens = has_parens
+                ex.items_start = arg_sl.0
+                ex.items_len = arg_sl.1
+                return ast.add_expr(ex)
+            }
+            let ttxt = tok_text(sm, tok)
+            if is_builtin_type_name(ttxt) && self.at(toks, TokKind.Dot) && self.peek(toks, 1).kind == TokKind.Ident {
+                var tn = mk_empty_type(TypeKind.Named, tok_span(tok))
+                tn.name = ast.intern_str(move ttxt)
+                let tid = ast.add_type(tn)
+                self.advance(toks) // .
+                let mtok = self.advance(toks)
+                var has_parens = false
+                var arg_sl = (0.u32, 0.u32)
+                if self.at(toks, TokKind.LParen) && !self.cur(toks).after_nl {
+                    has_parens = true
+                    arg_sl = self.parse_call_args(sm, toks, mut ast, mut diags)
+                }
+                var ex = mk_empty_expr(ExprKind.TypeAssoc, self.span_from(toks, start))
+                ex.extra_id = tid
+                ex.text_id = ast.intern_str(move tok_text(sm, mtok))
+                ex.has_parens = has_parens
+                ex.items_start = arg_sl.0
+                ex.items_len = arg_sl.1
+                return ast.add_expr(ex)
+            }
+            if allow_struct_lit && self.at(toks, TokKind.LBrace) && !self.cur(toks).after_nl {
+                return self.parse_struct_lit(sm, toks, mut ast, mut diags, tok)
+            }
+            var ex = mk_empty_expr(ExprKind.Ident, tok_span(tok))
+            ex.text_id = ast.intern_str(move ttxt)
+            ast.add_expr(ex)
+        default:
+            self.err_cur(sm, toks, mut diags, "expected expression")
+            let ck = self.cur(toks).kind
+            if ck != TokKind.Semicolon && ck != TokKind.RBrace && ck != TokKind.RParen &&
+               ck != TokKind.RBracket && ck != TokKind.Comma && ck != TokKind.Colon &&
+               ck != TokKind.Case && ck != TokKind.Default && ck != TokKind.EOF {
+                self.advance(toks)
+            }
+            var ex = mk_empty_expr(ExprKind.Ident, start)
+            ex.text_id = ast.intern_str(move String.from("<error>"))
+            ast.add_expr(ex)
+        }
+    }
+
+    fn parse_bitcast(mut self, sm SourceMap, toks List[Token], mut ast Ast, mut diags DiagBag, start Span) u32 {
+        self.expect(sm, toks, mut diags, TokKind.LParen, "`(`")
+        self.paren_depth += 1
+        var dst_tid u32 = NO_ID
+        var src_id u32 = NO_ID
+        if !self.at(toks, TokKind.RParen) && !self.at(toks, TokKind.EOF) {
+            dst_tid = self.parse_type(sm, toks, mut ast, mut diags)
+            if self.match_tok(toks, TokKind.Comma) && !self.at(toks, TokKind.RParen) {
+                self.match_tok(toks, TokKind.Mut)
+                self.match_tok(toks, TokKind.Move)
+                src_id = self.parse_expr(sm, toks, mut ast, mut diags, true)
+            }
+        }
+        self.expect(sm, toks, mut diags, TokKind.RParen, "`)`")
+        self.paren_depth -= 1
+        var ex = mk_empty_expr(ExprKind.Bitcast, self.span_from(toks, start))
+        ex.extra_id = dst_tid
+        ex.lhs_id = src_id
+        ast.add_expr(ex)
+    }
+
+    fn parse_call_args(mut self, sm SourceMap, toks List[Token], mut ast Ast, mut diags DiagBag) (u32, u32) {
+        self.expect(sm, toks, mut diags, TokKind.LParen, "`(`")
+        self.paren_depth += 1
+        var ids = List[u32].new
+        while !self.at(toks, TokKind.RParen) && !self.at(toks, TokKind.EOF) {
+            let astart = tok_span(self.cur(toks))
+            var mode = ParamMode.Read
+            if self.match_tok(toks, TokKind.Mut) {
+                mode = ParamMode.Mut
+            } else if self.match_tok(toks, TokKind.Move) {
+                mode = ParamMode.Move
+            }
+            let val = self.parse_expr(sm, toks, mut ast, mut diags, true)
+            ids.push(ast.add_call_arg(CallArgNode{
+                mode: mode,
+                expr_id: val,
+                sp: self.span_from(toks, astart),
+            }))
+            if !self.match_tok(toks, TokKind.Comma) {
+                break
+            }
+        }
+        self.expect(sm, toks, mut diags, TokKind.RParen, "`)`")
+        self.paren_depth -= 1
+        ast.commit_u32s(ids)
+    }
+
+    fn parse_array_lit(mut self, sm SourceMap, toks List[Token], mut ast Ast, mut diags DiagBag) u32 {
+        let start = tok_span(self.advance(toks)) // [
+        self.paren_depth += 1
+        var elems = List[u32].new
+        while !self.at(toks, TokKind.RBracket) && !self.at(toks, TokKind.EOF) {
+            elems.push(self.parse_expr(sm, toks, mut ast, mut diags, true))
+            if !self.match_tok(toks, TokKind.Comma) {
+                break
+            }
+        }
+        self.expect(sm, toks, mut diags, TokKind.RBracket, "`]`")
+        self.paren_depth -= 1
+        let e_sl = ast.commit_u32s(elems)
+        var ex = mk_empty_expr(ExprKind.ArrayLit, self.span_from(toks, start))
+        ex.items_start = e_sl.0
+        ex.items_len = e_sl.1
+        ast.add_expr(ex)
+    }
+
+    fn parse_struct_lit(mut self, sm SourceMap, toks List[Token], mut ast Ast, mut diags DiagBag, name_tok Token) u32 {
+        let start = tok_span(name_tok)
+        self.advance(toks) // {
+        var fids = List[u32].new
+        while !self.at(toks, TokKind.RBrace) && !self.at(toks, TokKind.EOF) {
+            let fstart = tok_span(self.cur(toks))
+            let fr = self.expect(sm, toks, mut diags, TokKind.Ident, "struct field name")
+            if !fr.1 {
+                self.sync_member(toks, TokKind.RBrace)
+                self.match_tok(toks, TokKind.Comma)
+            } else {
+                let fname = ast.intern_str(move tok_text(sm, fr.0))
+                self.expect(sm, toks, mut diags, TokKind.Colon, "`:`")
+                let val = self.parse_expr(sm, toks, mut ast, mut diags, true)
+                fids.push(ast.add_struct_init(StructInitNode{
+                    field_name: fname,
+                    expr_id: val,
+                    sp: self.span_from(toks, fstart),
+                }))
+                if !self.consume_member_sep(sm, toks, mut diags, TokKind.RBrace) {
+                    break
+                }
+            }
+        }
+        self.expect(sm, toks, mut diags, TokKind.RBrace, "`}`")
+        let f_sl = ast.commit_u32s(fids)
+        var ex = mk_empty_expr(ExprKind.StructLit, self.span_from(toks, start))
+        ex.text_id = ast.intern_str(move tok_text(sm, name_tok))
+        ex.items_start = f_sl.0
+        ex.items_len = f_sl.1
+        ast.add_expr(ex)
+    }
+
+    fn parse_if_expr(mut self, sm SourceMap, toks List[Token], mut ast Ast, mut diags DiagBag) u32 {
+        let start = tok_span(self.advance(toks)) // if
+        if self.match_tok(toks, TokKind.Let) {
+            var bname u32 = NO_ID
+            if self.match_tok(toks, TokKind.Underscore) {
+                bname = ast.intern_str(move String.from("_"))
+            } else {
+                let nr = self.expect(sm, toks, mut diags, TokKind.Ident, "binding name")
+                if nr.1 {
+                    bname = ast.intern_str(move tok_text(sm, nr.0))
+                }
+            }
+            self.expect(sm, toks, mut diags, TokKind.Eq, "`=`")
+            let val = self.parse_expr(sm, toks, mut ast, mut diags, false)
+            var then_id u32 = NO_ID
+            if self.at(toks, TokKind.LBrace) {
+                then_id = self.parse_block(sm, toks, mut ast, mut diags)
+            } else {
+                self.err_cur_plain(toks, mut diags, "expected `{` after `if let` value")
+            }
+            var else_id u32 = NO_ID
+            if self.match_tok(toks, TokKind.Else) {
+                if self.at(toks, TokKind.If) {
+                    else_id = self.parse_if_expr(sm, toks, mut ast, mut diags)
+                } else if self.at(toks, TokKind.LBrace) {
+                    else_id = self.parse_block(sm, toks, mut ast, mut diags)
+                } else {
+                    self.err_cur_plain(toks, mut diags, "expected `{` or `if` after `else`")
+                }
+            }
+            var ex = mk_empty_expr(ExprKind.IfLet, self.span_from(toks, start))
+            ex.text_id = bname
+            ex.lhs_id = val
+            ex.rhs_id = then_id
+            ex.extra_id = else_id
+            return ast.add_expr(ex)
+        }
+
+        let cond = self.parse_expr(sm, toks, mut ast, mut diags, false)
+        var then_id u32 = NO_ID
+        if self.at(toks, TokKind.LBrace) {
+            then_id = self.parse_block(sm, toks, mut ast, mut diags)
+        } else {
+            self.err_cur_plain(toks, mut diags, "expected `{` after `if` condition")
+        }
+        var else_id u32 = NO_ID
+        if self.match_tok(toks, TokKind.Else) {
+            if self.at(toks, TokKind.If) {
+                else_id = self.parse_if_expr(sm, toks, mut ast, mut diags)
+            } else if self.at(toks, TokKind.LBrace) {
+                else_id = self.parse_block(sm, toks, mut ast, mut diags)
+            } else {
+                self.err_cur_plain(toks, mut diags, "expected `{` or `if` after `else`")
+            }
+        }
+        var ex = mk_empty_expr(ExprKind.If, self.span_from(toks, start))
+        ex.lhs_id = cond
+        ex.rhs_id = then_id
+        ex.extra_id = else_id
+        ast.add_expr(ex)
+    }
+
+    fn parse_switch_expr(mut self, sm SourceMap, toks List[Token], mut ast Ast, mut diags DiagBag) u32 {
+        let start = tok_span(self.advance(toks)) // switch
+        var scrutinee u32 = NO_ID
+        var tagless = true
+        if !self.at(toks, TokKind.LBrace) {
+            tagless = false
+            scrutinee = self.parse_expr(sm, toks, mut ast, mut diags, false)
+        }
+        self.expect(sm, toks, mut diags, TokKind.LBrace, "`{`")
+        var arm_ids = List[u32].new
+        while !self.at(toks, TokKind.RBrace) && !self.at(toks, TokKind.EOF) {
+            let astart = tok_span(self.cur(toks))
+            if self.match_tok(toks, TokKind.Default) {
+                self.expect(sm, toks, mut diags, TokKind.Colon, "`:`")
+                let body = self.parse_switch_arm_body(sm, toks, mut ast, mut diags)
+                arm_ids.push(ast.add_arm(SwitchArmNode{
+                    is_default: true,
+                    items_start: 0,
+                    items_len: 0,
+                    body_id: body,
+                    sp: self.span_from(toks, astart),
+                }))
+            } else if !self.match_tok(toks, TokKind.Case) {
+                self.err_cur(sm, toks, mut diags, "expected `case` or `default` inside `switch`")
+                while !self.at(toks, TokKind.EOF) && !self.at(toks, TokKind.Case) && !self.at(toks, TokKind.Default) && !self.at(toks, TokKind.RBrace) {
+                    self.advance(toks)
+                }
+            } else {
+                var items = List[u32].new
+                if tagless {
+                    while !self.at(toks, TokKind.Colon) && !self.at(toks, TokKind.EOF) {
+                        let cond = self.parse_expr(sm, toks, mut ast, mut diags, true)
+                        items.push(ast.add_case_item(CaseItemNode{
+                            kind: CaseItemKind.Cond,
+                            text_id: NO_ID,
+                            aux_text_id: NO_ID,
+                            segs_start: 0,
+                            segs_len: 0,
+                            expr_id: cond,
+                            sp: ast.exprs[cond].sp,
+                        }))
+                        if !self.match_tok(toks, TokKind.Comma) {
+                            break
+                        }
+                    }
+                } else {
+                    while !self.at(toks, TokKind.Colon) && !self.at(toks, TokKind.EOF) {
+                        items.push(self.parse_pattern(sm, toks, mut ast, mut diags))
+                        if !self.match_tok(toks, TokKind.Comma) {
+                            break
+                        }
+                    }
+                }
+                self.expect(sm, toks, mut diags, TokKind.Colon, "`:`")
+                let body = self.parse_switch_arm_body(sm, toks, mut ast, mut diags)
+                let it_sl = ast.commit_u32s(items)
+                arm_ids.push(ast.add_arm(SwitchArmNode{
+                    is_default: false,
+                    items_start: it_sl.0,
+                    items_len: it_sl.1,
+                    body_id: body,
+                    sp: self.span_from(toks, astart),
+                }))
+            }
+        }
+        self.expect(sm, toks, mut diags, TokKind.RBrace, "`}`")
+        let a_sl = ast.commit_u32s(arm_ids)
+        var ex = mk_empty_expr(ExprKind.Switch, self.span_from(toks, start))
+        ex.tagless = tagless
+        ex.lhs_id = scrutinee
+        ex.items_start = a_sl.0
+        ex.items_len = a_sl.1
+        ast.add_expr(ex)
+    }
+
+    fn parse_switch_arm_body(mut self, sm SourceMap, toks List[Token], mut ast Ast, mut diags DiagBag) u32 {
+        let start = tok_span(self.cur(toks))
+        let saved = self.paren_depth
+        self.paren_depth = 0
+        let res = self.parse_stmt_list(sm, toks, mut ast, mut diags, 1)
+        self.paren_depth = saved
+        var bsp = make_span(self.file_id, start.start, start.start)
+        if res.1 > 0 || res.2 != NO_ID {
+            bsp = self.span_from(toks, start)
+        }
+        var blk = mk_empty_expr(ExprKind.Block, bsp)
+        blk.items_start = res.0
+        blk.items_len = res.1
+        blk.rhs_id = res.2
+        ast.add_expr(blk)
+    }
+
+    fn parse_pattern_int_str(mut self, sm SourceMap, toks List[Token], mut ast Ast, mut diags DiagBag) u32 {
+        let neg = self.match_tok(toks, TokKind.Minus)
+        let lr = self.expect(sm, toks, mut diags, TokKind.IntLit, "integer literal")
+        if !lr.1 {
+            return ast.intern_str(move String.from("0"))
+        }
+        if neg {
+            var s = String.from("-")
+            s.push_string(tok_text(sm, lr.0))
+            return ast.intern_str(move s)
+        }
+        ast.intern_str(move tok_text(sm, lr.0))
+    }
+
+    fn is_bit_lit_tok(self, sm SourceMap, tok Token) bool {
+        switch tok.kind {
+        case TokKind.IntLit, TokKind.Question, TokKind.QuestionQuestion, TokKind.Underscore: true
+        case TokKind.Ident: is_bits_only_str(tok_text(sm, tok))
+        default: false
+        }
+    }
+
+    fn is_bit_lit_head(self, sm SourceMap, cur Token, next Token) bool {
+        switch cur.kind {
+        case TokKind.IntLit, TokKind.Question, TokKind.QuestionQuestion: true
+        case TokKind.Underscore: self.is_bit_lit_tok(sm, next) && cur.end == next.start
+        case TokKind.Ident:
+            if !is_bits_only_str(tok_text(sm, cur)) {
+                return false
+            }
+            if next.kind == TokKind.Comma || next.kind == TokKind.RParen {
+                return true
+            }
+            self.is_bit_lit_tok(sm, next) && cur.end == next.start
+        default: false
+        }
+    }
+
+    fn parse_bit_pattern(mut self, sm SourceMap, toks List[Token], mut ast Ast, mut diags DiagBag) u32 {
+        let start = tok_span(self.advance(toks)) // bits
+        self.expect(sm, toks, mut diags, TokKind.LParen, "`(`")
+        self.paren_depth += 1
+        var segs = List[u32].new
+        while !self.at(toks, TokKind.RParen) && !self.at(toks, TokKind.EOF) {
+            let sstart = tok_span(self.cur(toks))
+            let cur = self.cur(toks)
+            let next = self.peek(toks, 1)
+            if self.is_bit_lit_head(sm, cur, next) {
+                var sb = String.new
+                let first = self.advance(toks)
+                sb.push_string(tok_text(sm, first))
+                var prev_end = first.end
+                while self.is_bit_lit_tok(sm, self.cur(toks)) && self.cur(toks).start == prev_end {
+                    let nt = self.advance(toks)
+                    sb.push_string(tok_text(sm, nt))
+                    prev_end = nt.end
+                }
+                segs.push(ast.add_bit_seg(BitSegNode{
+                    kind: BitSegKind.Raw,
+                    text_id: ast.intern_str(move sb),
+                    type_id: NO_ID,
+                    sp: self.span_from(toks, sstart),
+                }))
+            } else if cur.kind == TokKind.Underscore {
+                self.advance(toks)
+                let tid = self.parse_type(sm, toks, mut ast, mut diags)
+                segs.push(ast.add_bit_seg(BitSegNode{
+                    kind: BitSegKind.Wild,
+                    text_id: ast.intern_str(move String.from("_")),
+                    type_id: tid,
+                    sp: self.span_from(toks, sstart),
+                }))
+            } else if cur.kind == TokKind.Ident {
+                let tok = self.advance(toks)
+                let tid = self.parse_type(sm, toks, mut ast, mut diags)
+                segs.push(ast.add_bit_seg(BitSegNode{
+                    kind: BitSegKind.Bind,
+                    text_id: ast.intern_str(move tok_text(sm, tok)),
+                    type_id: tid,
+                    sp: self.span_from(toks, sstart),
+                }))
+            } else {
+                self.err_cur(sm, toks, mut diags, "unexpected token inside `bits(...)` pattern")
+                if self.at(toks, TokKind.Colon) || self.at(toks, TokKind.RBrace) {
+                    break
+                }
+                self.advance(toks)
+            }
+            if !self.match_tok(toks, TokKind.Comma) {
+                break
+            }
+        }
+        self.expect(sm, toks, mut diags, TokKind.RParen, "`)`")
+        self.paren_depth -= 1
+        let s_sl = ast.commit_u32s(segs)
+        ast.add_case_item(CaseItemNode{
+            kind: CaseItemKind.BitPat,
+            text_id: NO_ID,
+            aux_text_id: NO_ID,
+            segs_start: s_sl.0,
+            segs_len: s_sl.1,
+            expr_id: NO_ID,
+            sp: self.span_from(toks, start),
+        })
+    }
+
+    fn parse_pattern(mut self, sm SourceMap, toks List[Token], mut ast Ast, mut diags DiagBag) u32 {
+        let start = tok_span(self.cur(toks))
+        switch self.cur(toks).kind {
+        case TokKind.Underscore:
+            self.advance(toks)
+            ast.add_case_item(CaseItemNode{
+                kind: CaseItemKind.Wildcard,
+                text_id: NO_ID,
+                aux_text_id: NO_ID,
+                segs_start: 0,
+                segs_len: 0,
+                expr_id: NO_ID,
+                sp: start,
+            })
+        case TokKind.None:
+            self.advance(toks)
+            ast.add_case_item(CaseItemNode{
+                kind: CaseItemKind.NonePat,
+                text_id: NO_ID,
+                aux_text_id: NO_ID,
+                segs_start: 0,
+                segs_len: 0,
+                expr_id: NO_ID,
+                sp: start,
+            })
+        case TokKind.IntLit, TokKind.Minus:
+            let lo_id = self.parse_pattern_int_str(sm, toks, mut ast, mut diags)
+            if self.match_tok(toks, TokKind.DotDotEq) {
+                let hi_id = self.parse_pattern_int_str(sm, toks, mut ast, mut diags)
+                return ast.add_case_item(CaseItemNode{
+                    kind: CaseItemKind.IntRange,
+                    text_id: lo_id,
+                    aux_text_id: hi_id,
+                    segs_start: 0,
+                    segs_len: 0,
+                    expr_id: NO_ID,
+                    sp: self.span_from(toks, start),
+                })
+            }
+            ast.add_case_item(CaseItemNode{
+                kind: CaseItemKind.Int,
+                text_id: lo_id,
+                aux_text_id: NO_ID,
+                segs_start: 0,
+                segs_len: 0,
+                expr_id: NO_ID,
+                sp: self.span_from(toks, start),
+            })
+        case TokKind.Ident:
+            let cur = self.cur(toks)
+            if tok_eq_str(sm, cur, "bits") && self.peek(toks, 1).kind == TokKind.LParen && !self.peek(toks, 1).after_nl {
+                return self.parse_bit_pattern(sm, toks, mut ast, mut diags)
+            }
+            if tok_eq_str(sm, cur, "some") && self.peek(toks, 1).kind == TokKind.LParen && !self.peek(toks, 1).after_nl {
+                self.advance(toks) // some
+                self.advance(toks) // (
+                var bname u32 = NO_ID
+                if self.match_tok(toks, TokKind.Underscore) {
+                    bname = ast.intern_str(move String.from("_"))
+                } else {
+                    let br = self.expect(sm, toks, mut diags, TokKind.Ident, "binding identifier")
+                    if br.1 {
+                        bname = ast.intern_str(move tok_text(sm, br.0))
+                    }
+                }
+                self.expect(sm, toks, mut diags, TokKind.RParen, "`)`")
+                return ast.add_case_item(CaseItemNode{
+                    kind: CaseItemKind.SomePat,
+                    text_id: bname,
+                    aux_text_id: NO_ID,
+                    segs_start: 0,
+                    segs_len: 0,
+                    expr_id: NO_ID,
+                    sp: self.span_from(toks, start),
+                })
+            }
+            let etok = self.advance(toks)
+            let ename = ast.intern_str(move tok_text(sm, etok))
+            self.expect(sm, toks, mut diags, TokKind.Dot, "`.`")
+            var vname u32 = NO_ID
+            let vr = self.expect(sm, toks, mut diags, TokKind.Ident, "enum variant name")
+            if vr.1 {
+                vname = ast.intern_str(move tok_text(sm, vr.0))
+            }
+            var binds = List[u32].new
+            if self.at(toks, TokKind.LParen) && !self.cur(toks).after_nl {
+                self.advance(toks)
+                while !self.at(toks, TokKind.RParen) && !self.at(toks, TokKind.EOF) {
+                    if self.match_tok(toks, TokKind.Underscore) {
+                        binds.push(ast.intern_str(move String.from("_")))
+                    } else {
+                        let br = self.expect(sm, toks, mut diags, TokKind.Ident, "enum variant binding")
+                        if !br.1 {
+                            self.sync_delim(toks, TokKind.Comma, TokKind.RParen)
+                            self.match_tok(toks, TokKind.Comma)
+                            continue
+                        }
+                        binds.push(ast.intern_str(move tok_text(sm, br.0)))
+                    }
+                    if !self.match_tok(toks, TokKind.Comma) {
+                        break
+                    }
+                }
+                self.expect(sm, toks, mut diags, TokKind.RParen, "`)`")
+            }
+            let b_sl = ast.commit_u32s(binds)
+            ast.add_case_item(CaseItemNode{
+                kind: CaseItemKind.EnumPat,
+                text_id: ename,
+                aux_text_id: vname,
+                segs_start: b_sl.0,
+                segs_len: b_sl.1,
+                expr_id: NO_ID,
+                sp: self.span_from(toks, start),
+            })
+        default:
+            self.err_cur(sm, toks, mut diags, "expected switch pattern")
+            self.advance(toks)
+            ast.add_case_item(CaseItemNode{
+                kind: CaseItemKind.Wildcard,
+                text_id: NO_ID,
+                aux_text_id: NO_ID,
+                segs_start: 0,
+                segs_len: 0,
+                expr_id: NO_ID,
+                sp: start,
+            })
+        }
+    }
+
+    fn parse_asm_expr(mut self, sm SourceMap, toks List[Token], mut ast Ast, mut diags DiagBag) u32 {
+        let start = tok_span(self.advance(toks)) // asm
+        self.expect(sm, toks, mut diags, TokKind.LParen, "`(`")
+        self.paren_depth += 1
+        var tmpl u32 = NO_ID
+        let tr = self.expect(sm, toks, mut diags, TokKind.StringLit, "asm template string literal")
+        if tr.1 {
+            tmpl = ast.intern_str(move unquote_string(tok_text(sm, tr.0)))
+        }
+        var ops = List[u32].new
+        var opts = List[u32].new
+        while self.match_tok(toks, TokKind.Comma) {
+            if self.at(toks, TokKind.RParen) {
+                break
+            }
+            let ostart = tok_span(self.cur(toks))
+            let cur = self.cur(toks)
+            if cur.kind == TokKind.Ident && tok_eq_str(sm, cur, "options") && self.peek(toks, 1).kind == TokKind.LParen {
+                self.advance(toks) // options
+                self.advance(toks) // (
+                while !self.at(toks, TokKind.RParen) && !self.at(toks, TokKind.EOF) {
+                    let opr = self.expect(sm, toks, mut diags, TokKind.Ident, "asm option name")
+                    if opr.1 {
+                        opts.push(ast.intern_str(move tok_text(sm, opr.0)))
+                    }
+                    if !self.match_tok(toks, TokKind.Comma) {
+                        break
+                    }
+                }
+                self.expect(sm, toks, mut diags, TokKind.RParen, "`)`")
+            } else {
+                var dir u8 = 0
+                var ok_dir = true
+                if cur.kind == TokKind.Ident {
+                    switch {
+                    case tok_eq_str(sm, cur, "in"): dir = 0
+                    case tok_eq_str(sm, cur, "out"): dir = 1
+                    case tok_eq_str(sm, cur, "inout"): dir = 2
+                    case tok_eq_str(sm, cur, "lateout"): dir = 3
+                    default: ok_dir = false
+                    }
+                } else {
+                    ok_dir = false
+                }
+                if !ok_dir {
+                    self.err_cur_plain(toks, mut diags, "expected `in`, `out`, `inout`, `lateout`, or `options` in `asm(...)`")
+                    self.sync_delim(toks, TokKind.Comma, TokKind.RParen)
+                } else {
+                    self.advance(toks)
+                    self.expect(sm, toks, mut diags, TokKind.LParen, "`(`")
+                    var reg_id u32 = NO_ID
+                    let rr = self.expect(sm, toks, mut diags, TokKind.StringLit, "register constraint string")
+                    if rr.1 {
+                        reg_id = ast.intern_str(move unquote_string(tok_text(sm, rr.0)))
+                    }
+                    self.expect(sm, toks, mut diags, TokKind.RParen, "`)`")
+                    let ex_id = self.parse_expr(sm, toks, mut ast, mut diags, true)
+                    ops.push(ast.add_asm_op(AsmOpNode{
+                        dir: dir,
+                        reg_str_id: reg_id,
+                        expr_id: ex_id,
+                        sp: self.span_from(toks, ostart),
+                    }))
+                }
+            }
+        }
+        self.expect(sm, toks, mut diags, TokKind.RParen, "`)`")
+        self.paren_depth -= 1
+        let op_sl = ast.commit_u32s(ops)
+        let opt_sl = ast.commit_u32s(opts)
+        var ex = mk_empty_expr(ExprKind.Asm, self.span_from(toks, start))
+        ex.text_id = tmpl
+        ex.items_start = op_sl.0
+        ex.items_len = op_sl.1
+        ex.extra_id = opt_sl.0
+        ex.rhs_id = opt_sl.1
+        ast.add_expr(ex)
+    }
+}
+
+pub fn parse_file(sm SourceMap, file_id u32, toks List[Token], mut ast Ast, mut diags DiagBag) u32 {
+    if toks.len == 0 {
+        return NO_ID
+    }
+    var ps = ParserState{
+        file_id: file_id,
+        pos: 0,
+        len: toks.len,
+        last_err_pos: 0,
+        has_err_pos: false,
+        paren_depth: 0,
+    }
+    ps.parse_file_impl(sm, toks, mut ast, mut diags)
+}

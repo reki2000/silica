@@ -58,6 +58,7 @@ enum ExprKind {
     Cascade
     Asm
     Range
+    Bitcast
 }
 
 enum TypeKind {
@@ -141,6 +142,8 @@ enum CascadeStepKind {
     MethodCall
 }
 
+// All *_start / *_len slices refer to contiguous ID lists stored in Ast.u32_pool.
+
 struct AstFile {
     file_id u32
     pkg_name u32
@@ -161,16 +164,18 @@ struct DeclNode {
     kind DeclKind
     is_pub bool
     is_unsafe bool
-    name u32
-    target_name u32 // impl target / view `of` target / extern ABI string
-    type_id u32     // bitstruct backing / const type / fn ret type
+    name u32          // decl name, or impl iface name (NO_ID if inherent impl)
+    target_name u32   // impl target / view `of` target / extern ABI string
+    type_id u32       // bitstruct backing / const type / fn ret type (NO_ID if omitted)
     attrs_start u32
     attrs_len u32
-    tparams_start u32
+    tparams_start u32 // strs IDs in u32_pool
     tparams_len u32
-    items_start u32 // fields / variants / bit_fields / view_fields / params / methods / fn_sigs
+    targs_start u32   // types IDs in u32_pool (for impl Target[T])
+    targs_len u32
+    items_start u32   // fields / variants / bit_fields / view_fields / params / decls IDs in u32_pool
     items_len u32
-    body_id u32     // block or expr id (for fn / const)
+    body_id u32       // block or expr id (for fn / const), NO_ID for sig
     is_expr_body bool
     sp Span
 }
@@ -184,7 +189,8 @@ struct FieldNode {
 struct VariantNode {
     name u32
     has_value bool
-    value u64
+    has_neg bool
+    val_str_id u32     // raw int text str id (NO_ID if absent)
     payloads_start u32 // type_id slice in u32_pool
     payloads_len u32
     sp Span
@@ -195,10 +201,10 @@ struct BitFieldNode {
     is_wild bool
     type_id u32
     has_range bool
-    msb u32
-    lsb u32
+    msb_id u32   // raw int text str id (NO_ID if omitted)
+    lsb_id u32   // raw int text str id (NO_ID if omitted)
     has_fixed bool
-    fixed_val u64
+    fixed_id u32 // raw int text str id (NO_ID if omitted)
     sp Span
 }
 
@@ -212,6 +218,7 @@ struct ViewFieldNode {
 struct ParamNode {
     is_self bool
     mode ParamMode
+    has_explicit_mode bool
     name u32
     type_id u32 // NO_ID if untyped self
     sp Span
@@ -220,11 +227,10 @@ struct ParamNode {
 struct TypeNode {
     kind TypeKind
     is_mut bool
-    name u32
-    arr_len u64
-    elem_id u32
-    key_id u32
-    args_start u32 // type args or tuple element type_ids in u32_pool
+    name u32        // Named ident or Array raw length text str id
+    elem_id u32     // Array / Slice / Ptr / Option element type
+    key_id u32      // reserved for Map
+    args_start u32  // type args or tuple element type_ids in u32_pool
     args_len u32
     sp Span
 }
@@ -232,29 +238,29 @@ struct TypeNode {
 struct StmtNode {
     kind StmtKind
     is_mut bool
-    name u32
-    key_name u32     // ForIn key var or NO_ID
-    type_id u32      // Let/Var/ForClause type or NO_ID
-    lhs_id u32       // Assign LHS / ForIn iter / LetTuple names start in u32_pool
-    rhs_id u32       // init / cond / return / become / assign RHS / ForIn body
-    extra_id u32     // ForClause post stmt or LetTuple names len
-    aux_start u32    // ForIn body / ForClause body or extra u32
+    name u32       // Let/Var/ForIn val var (NO_ID if absent)
+    key_name u32   // ForIn key var or NO_ID
+    type_id u32    // Let/Var type or NO_ID
+    lhs_id u32     // Assign LHS / ForIn iter / ForClause init / LetTuple names start
+    rhs_id u32     // init / cond / return / become / assign RHS / ForIn body
+    extra_id u32   // ForClause post stmt / LetTuple names len
+    aux_start u32  // ForClause body block expr id
     assign_op AssignOp
-    inclusive bool
     sp Span
 }
 
 struct ExprNode {
     kind ExprKind
-    text_id u32      // literal raw text / ident / field name / enum name / asm template
-    aux_text_id u32  // method name / variant name / struct lit type name
+    text_id u32      // lit value / ident / field / method / member / struct name / asm template
+    aux_text_id u32  // raw lit text (StringLit/CharLit) or index text (TupleIndex)
     u_op UnaryOp
     b_op BinOp
     bool_val bool
-    lhs_id u32       // operand / left / callee / target / cond / scrutinee / opt
-    rhs_id u32       // right / index / hi / then / value / fallback / lo
-    extra_id u32     // else / lo / type_id / block stmt start
-    items_start u32  // args / elems / fields / arms / steps / stmts in respective pool or u32_pool
+    has_parens bool
+    lhs_id u32       // operand / left / callee / target / cond / scrutinee / opt / bitcast src
+    rhs_id u32       // right / index / hi / then / block tail / fallback / asm opts len
+    extra_id u32     // else / lo / type_id / tuple idx / asm opts start
+    items_start u32  // IDs in u32_pool
     items_len u32
     tagless bool
     inclusive bool
@@ -275,7 +281,7 @@ struct StructInitNode {
 
 struct SwitchArmNode {
     is_default bool
-    items_start u32 // CaseItemNode slice
+    items_start u32 // CaseItemNode IDs in u32_pool
     items_len u32
     body_id u32     // Block expr id
     sp Span
@@ -283,11 +289,9 @@ struct SwitchArmNode {
 
 struct CaseItemNode {
     kind CaseItemKind
-    text_id u32     // enum name / ident
-    aux_text_id u32 // variant name
-    lo u64
-    hi u64
-    segs_start u32  // BitSegNode slice or binding str IDs in u32_pool
+    text_id u32     // enum name / some binding / lo int text
+    aux_text_id u32 // variant name / hi int text
+    segs_start u32  // BitSegNode IDs or EnumPat binding str IDs in u32_pool
     segs_len u32
     expr_id u32     // tagless cond expr
     sp Span
@@ -304,10 +308,18 @@ struct CascadeStepNode {
     kind CascadeStepKind
     name u32
     assign_op AssignOp
+    has_parens bool
     index_id u32
     rhs_id u32
-    args_start u32 // CallArgNode slice
+    args_start u32 // CallArgNode IDs in u32_pool
     args_len u32
+    sp Span
+}
+
+struct AsmOpNode {
+    dir u8         // 0=in, 1=out, 2=inout, 3=lateout
+    reg_str_id u32 // constraint string str id
+    expr_id u32
     sp Span
 }
 
@@ -329,6 +341,7 @@ struct Ast {
     cascade_steps List[CascadeStepNode]
     call_args List[CallArgNode]
     struct_inits List[StructInitNode]
+    asm_ops List[AsmOpNode]
     u32_pool List[u32]
     strs List[String]
 }
@@ -352,6 +365,7 @@ pub fn new_ast() Ast {
         cascade_steps: List[CascadeStepNode].new,
         call_args: List[CallArgNode].new,
         struct_inits: List[StructInitNode].new,
+        asm_ops: List[AsmOpNode].new,
         u32_pool: List[u32].new,
         strs: List[String].new,
     }
@@ -368,6 +382,14 @@ impl Ast {
         let id = self.u32_pool.len.u32
         self.u32_pool.push(v)
         id
+    }
+
+    fn commit_u32s(mut self, items List[u32]) (u32, u32) {
+        let start = self.u32_pool.len.u32
+        for i in 0..<items.len {
+            self.u32_pool.push(items[i])
+        }
+        (start, items.len.u32)
     }
 
     fn add_file(mut self, f AstFile) u32 {
@@ -469,6 +491,12 @@ impl Ast {
     fn add_cascade_step(mut self, st CascadeStepNode) u32 {
         let id = self.cascade_steps.len.u32
         self.cascade_steps.push(st)
+        id
+    }
+
+    fn add_asm_op(mut self, op AsmOpNode) u32 {
+        let id = self.asm_ops.len.u32
+        self.asm_ops.push(op)
         id
     }
 }

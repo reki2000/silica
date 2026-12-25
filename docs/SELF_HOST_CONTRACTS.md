@@ -25,7 +25,17 @@ All compiler modules live in `self/` and share `package slc`:
 
 - **Sentinel ID**: `const NO_ID u32 = 0xFFFFFFFF` represents an absent optional child ID.
 - **No recursive value structs**: Every AST/HIR/type node is a flat Copy `struct` referencing children by `u32` arena index into `List[T]` pools.
-- **Variable-length child lists**: Stored as `(start u32, len u32)` slices into `u32_pool List[u32]` (or dedicated pools such as `attrs`, `params`, `fields`, etc.).
+- **Variable-length child lists**: Because recursive-descent parsing constructs child nodes out of order, EVERY variable-length child list in `Ast` is collected into a local `List[u32]` of node/string IDs and committed contiguously into `u32_pool List[u32]` via `ast.commit_u32s(items) (start u32, len u32)`.
+  - `AstFile`: `imports_start/len` (`strs` IDs of dotted paths), `decls_start/len` (`decls` IDs).
+  - `AttrNode`: `args_start/len` (`exprs` IDs).
+  - `DeclNode`: `attrs_start/len` (`attrs` IDs), `tparams_start/len` (`strs` IDs), `targs_start/len` (`types` IDs for `impl`), `items_start/len` (`fields`/`variants`/`bit_fields`/`view_fields`/`params`/`decls` IDs depending on `kind`).
+  - `VariantNode`: `payloads_start/len` (`types` IDs).
+  - `TypeNode`: `args_start/len` (`types` IDs for generic args or tuple elements).
+  - `StmtNode` (`LetTuple`): `lhs_id` = names start, `extra_id` = names len (`strs` IDs in `u32_pool`).
+  - `ExprNode`: `items_start/len` holds IDs into `call_args` (`Call`/`MethodCall`/`TypeAssoc`), `struct_inits` (`StructLit`), `exprs` (`ArrayLit`/`TupleLit`), `stmts` (`Block`), `arms` (`Switch`), `cascade_steps` (`Cascade`), or `asm_ops` (`Asm`); for `Asm`, `extra_id`/`rhs_id` hold option `strs` IDs.
+  - `SwitchArmNode`: `items_start/len` (`case_items` IDs).
+  - `CaseItemNode`: `segs_start/len` (`bit_segs` IDs for `BitPat`, or `strs` IDs for `EnumPat` bindings).
+  - `CascadeStepNode`: `args_start/len` (`call_args` IDs).
 - **Strings**: Interned/appended into `strs List[String]`, referenced by `u32` ID (`NO_ID` for absent). Tokens store only `(file_id u32, start u32, end u32)` byte offsets into `SourceMap.files[file_id].src` (zero heap allocation per token).
 - **Deterministic drop**: Owned containers (`List`, `String`, `Map`) live in top-level arena structs (`SourceMap`, `DiagBag`, `Ast`) and are freed deterministically on scope exit.
 

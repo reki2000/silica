@@ -119,6 +119,7 @@ fn run_self_test() {
         u_op: UnaryOp.Neg,
         b_op: BinOp.Add,
         bool_val: false,
+        has_parens: false,
         lhs_id: NO_ID,
         rhs_id: NO_ID,
         extra_id: NO_ID,
@@ -139,6 +140,37 @@ fn run_self_test() {
     }
 
     os.println("SLC1_WAVE1_SELF_TEST_OK")
+
+    // 7. Wave 2 Parser self-test covering rich v0.2+v0.3 constructs + error recovery
+    var psm = new_source_map
+    let psrc = String.from("package testpkg\nconst LIM u32 = 16\nstruct Pair[T] { a T\n b u32 }\nenum Expr { Num(u64), None }\nbitstruct Flags : u8 { z u1\n _ u7 = 0 }\nview Bus of Pair { mut b }\ninterface Step { fn tick(mut self) }\nimpl Step for Pair { fn tick(mut self) { self.b += 1 } }\npub fn demo(op u8, p *const u8) u32 {\n    var list = List[u32].new\n    let tup = (1, 2)\n    let _x = tup.0\n    for i in 0..<4 { list.push(i.u32) }\n    let _y = list[0] ?? 9\n    list..push(5)\n    if let v = list.pop { let _z = v }\n    switch op {\n    case bits(01??, lo u4): lo.u32\n    default: unsafe { (*p).u32 }\n    }\n}\n")
+    let pfid = psm.add_file(move String.from("parser_test.slc"), move psrc.clone)
+    var ptoks = List[Token].new
+    var pdiags = new_diag_bag
+    var past = new_ast
+    tokenize_file(pfid, psrc, mut ptoks, mut pdiags)
+    assert_true(!pdiags.has_errors)
+    let _af = parse_file(psm, pfid, ptoks, mut past, mut pdiags)
+    if pdiags.has_errors {
+        os.eprint(pdiags.render_all(psm))
+        os.exit(1)
+    }
+    assert_eq(past.files.len.u64, 1)
+    assert_eq(past.files[0].decls_len.u64, 8)
+    assert_true(past.exprs.len > 10)
+
+    // Verify invalid syntax emits E0101 and terminates cleanly without looping.
+    var bsm = new_source_map
+    let bsrc = String.from("package bad\nfn broken( { let x = }\n")
+    let bfid = bsm.add_file(move String.from("broken.slc"), move bsrc.clone)
+    var btoks = List[Token].new
+    var bdiags = new_diag_bag
+    var bast = new_ast
+    tokenize_file(bfid, bsrc, mut btoks, mut bdiags)
+    let _baf = parse_file(bsm, bfid, btoks, mut bast, mut bdiags)
+    assert_true(bdiags.has_errors)
+
+    os.println("SLC1_WAVE2_SELF_TEST_OK")
 }
 
 fn lex_target(target String) {
@@ -197,9 +229,64 @@ fn lex_target(target String) {
     os.println(msg)
 }
 
+fn parse_target(target String) {
+    var sm = new_source_map
+    var diags = new_diag_bag
+    var ast = new_ast
+
+    if os.is_dir(target) {
+        if let entries = os.list_dir(target) {
+            for i in 0..<entries.len {
+                if ends_with_slc(entries[i]) {
+                    let full = join_path(target, entries[i])
+                    if let content = os.read_file(full) {
+                        let fid = sm.add_file(move full, move content.clone)
+                        var toks = List[Token].new
+                        tokenize_file(fid, content, mut toks, mut diags)
+                        let _af = parse_file(sm, fid, toks, mut ast, mut diags)
+                    } else {
+                        os.eprint("error: failed to read ")
+                        os.eprintln(full)
+                        os.exit(1)
+                    }
+                }
+            }
+        } else {
+            os.eprint("error: failed to list directory ")
+            os.eprintln(target)
+            os.exit(1)
+        }
+    } else {
+        if let content = os.read_file(target) {
+            let fid = sm.add_file(move target.clone, move content.clone)
+            var toks = List[Token].new
+            tokenize_file(fid, content, mut toks, mut diags)
+            let _af = parse_file(sm, fid, toks, mut ast, mut diags)
+        } else {
+            os.eprint("error: failed to read ")
+            os.eprintln(target)
+            os.exit(1)
+        }
+    }
+
+    if diags.has_errors {
+        os.eprint(diags.render_all(sm))
+        os.exit(1)
+    }
+
+    var msg = String.from("parsed ")
+    msg.push_u64(ast.files.len.u64)
+    msg.push_str(" file(s), ")
+    msg.push_u64(ast.decls.len.u64)
+    msg.push_str(" decl(s), ")
+    msg.push_u64(ast.exprs.len.u64)
+    msg.push_str(" expr(s)")
+    os.println(msg)
+}
+
 pub fn main() {
     if os.argc < 2 {
-        os.eprintln("usage: slc1 --self-test | slc1 lex <file.slc | dir>")
+        os.eprintln("usage: slc1 --self-test | slc1 lex <file.slc | dir> | slc1 parse <file.slc | dir>")
         os.exit(1)
     }
     let cmd = os.argv(1)
@@ -213,6 +300,14 @@ pub fn main() {
             os.exit(1)
         }
         lex_target(os.argv(2))
+        return
+    }
+    if cmd == "parse" {
+        if os.argc < 3 {
+            os.eprintln("usage: slc1 parse <file.slc | dir>")
+            os.exit(1)
+        }
+        parse_target(os.argv(2))
         return
     }
     os.eprint("error: unknown subcommand ")
