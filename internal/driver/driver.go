@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"silica/internal/ast"
@@ -21,12 +22,13 @@ import (
 	"silica/internal/span"
 )
 
-// Result holds the source map, diagnostics, AST, and HIR program produced by
-// running the compiler pipeline on a Silica source file.
+// Result holds the source map, diagnostics, AST(s), and HIR program produced by
+// running the compiler pipeline on a Silica source file or package directory.
 type Result struct {
 	SourceMap *span.SourceMap
 	Diags     *span.DiagBag
 	AST       *ast.File
+	ASTs      []*ast.File
 	Program   *hir.Program
 }
 
@@ -47,30 +49,75 @@ type BuildOptions struct {
 	OptLevel   string
 }
 
-// CheckFile reads path and runs lexing/parsing, HIR type checking, and borrow checking.
-func CheckFile(path string) (*Result, error) {
-	srcBytes, err := os.ReadFile(path)
+func collectSLCFiles(path string) (paths []string, isDir bool, err error) {
+	info, err := os.Stat(path)
 	if err != nil {
-		return nil, fmt.Errorf("read %s: %w", path, err)
+		return nil, false, fmt.Errorf("stat %s: %w", path, err)
 	}
-	src := string(srcBytes)
+	if !info.IsDir() {
+		return []string{path}, false, nil
+	}
+
+	entries, err := os.ReadDir(path)
+	if err != nil {
+		return nil, true, fmt.Errorf("read dir %s: %w", path, err)
+	}
+	var names []string
+	for _, entry := range entries {
+		if entry.IsDir() {
+			continue
+		}
+		if strings.HasSuffix(entry.Name(), ".slc") {
+			names = append(names, entry.Name())
+		}
+	}
+	sort.Strings(names)
+	if len(names) == 0 {
+		return nil, true, fmt.Errorf("no .slc files found in directory %s", path)
+	}
+
+	paths = make([]string, len(names))
+	for i, name := range names {
+		paths[i] = filepath.Join(path, name)
+	}
+	return paths, true, nil
+}
+
+// CheckFile reads path (a single .slc file or a directory package) and runs
+// lexing/parsing, HIR type checking, and borrow checking.
+func CheckFile(path string) (*Result, error) {
+	filePaths, _, err := collectSLCFiles(path)
+	if err != nil {
+		return nil, err
+	}
 
 	sm := span.NewSourceMap()
 	diags := &span.DiagBag{}
-	fid := sm.AddFile(path, src)
-
 	res := &Result{
 		SourceMap: sm,
 		Diags:     diags,
 	}
 
-	astFile := parser.Parse(fid, src, diags)
-	res.AST = astFile
+	asts := make([]*ast.File, 0, len(filePaths))
+	for _, fp := range filePaths {
+		srcBytes, err := os.ReadFile(fp)
+		if err != nil {
+			return nil, fmt.Errorf("read %s: %w", fp, err)
+		}
+		src := string(srcBytes)
+		fid := sm.AddFile(fp, src)
+		astFile := parser.Parse(fid, src, diags)
+		asts = append(asts, astFile)
+	}
+	res.ASTs = asts
+	if len(asts) > 0 {
+		res.AST = asts[0]
+	}
 	if diags.HasErrors() {
 		return res, diagError(res)
 	}
 
-	prog := hir.Check(astFile, diags)
+	prog := hir.CheckFiles(asts, diags)
 	res.Program = prog
 	if diags.HasErrors() {
 		return res, diagError(res)
@@ -84,8 +131,8 @@ func CheckFile(path string) (*Result, error) {
 	return res, nil
 }
 
-// BuildFile checks path, emits C23 source, and either writes the C file or
-// compiles it via Clang according to opts.
+// BuildFile checks path (file or directory), emits C23 source, and either
+// writes the C file or compiles it via Clang according to opts.
 func BuildFile(path string, opts BuildOptions) (*Result, error) {
 	res, err := CheckFile(path)
 	if err != nil {
@@ -129,13 +176,20 @@ func BuildFile(path string, opts BuildOptions) (*Result, error) {
 // RunFile builds path to a temporary executable, executes it with stdout/stderr
 // forwarded, removes the temporary executable, and returns the process exit code.
 func RunFile(path string, optLevel string, stdout, stderr io.Writer) (*Result, int, error) {
+	return RunFileWithArgs(path, optLevel, nil, stdout, stderr)
+}
+
+// RunFileWithArgs builds path to a temporary executable, executes it with runArgs
+// and stdout/stderr forwarded, removes the temporary directory, and returns the
+// child process exit code.
+func RunFileWithArgs(path string, optLevel string, runArgs []string, stdout, stderr io.Writer) (*Result, int, error) {
 	tmpDir, err := os.MkdirTemp("", "silica-run-*")
 	if err != nil {
 		return nil, 1, fmt.Errorf("create temp dir: %w", err)
 	}
 	defer os.RemoveAll(tmpDir)
 
-	binPath := filepath.Join(tmpDir, fileStem(path))
+	binPath := filepath.Join(tmpDir, targetStem(path))
 	res, err := BuildFile(path, BuildOptions{
 		OutputPath: binPath,
 		OptLevel:   optLevel,
@@ -144,7 +198,7 @@ func RunFile(path string, optLevel string, stdout, stderr io.Writer) (*Result, i
 		return res, 1, err
 	}
 
-	cmd := exec.Command(binPath)
+	cmd := exec.Command(binPath, runArgs...)
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr
 	if err := cmd.Run(); err != nil {
@@ -157,8 +211,8 @@ func RunFile(path string, optLevel string, stdout, stderr io.Writer) (*Result, i
 	return res, 0, nil
 }
 
-// BindgenFlutter checks path and generates a C header, Dart FFI bindings, and
-// a Dart Native Assets hook/build.dart inside outDir.
+// BindgenFlutter checks path (file or directory) and generates a C header,
+// Dart FFI bindings, and a Dart Native Assets hook/build.dart inside outDir.
 func BindgenFlutter(path string, outDir string) (*Result, error) {
 	res, err := CheckFile(path)
 	if err != nil {
@@ -176,7 +230,7 @@ func BindgenFlutter(path string, outDir string) (*Result, error) {
 		libName = res.Program.Package
 	}
 	if libName == "" {
-		libName = fileStem(path)
+		libName = targetStem(path)
 	}
 
 	mod := codegen.ExtractExportModule(res.Program, libName)
@@ -212,6 +266,17 @@ func diagError(res *Result) error {
 	return fmt.Errorf("compilation failed with %d error(s)", res.Diags.ErrorCount())
 }
 
+func targetStem(path string) string {
+	if info, err := os.Stat(path); err == nil && info.IsDir() {
+		stem := filepath.Base(filepath.Clean(path))
+		if stem == "" || stem == "." || stem == string(filepath.Separator) {
+			return "out"
+		}
+		return stem
+	}
+	return fileStem(path)
+}
+
 func fileStem(path string) string {
 	base := filepath.Base(path)
 	stem := strings.TrimSuffix(base, filepath.Ext(base))
@@ -222,7 +287,7 @@ func fileStem(path string) string {
 }
 
 func defaultOutputPath(path string, opts BuildOptions) string {
-	stem := fileStem(path)
+	stem := targetStem(path)
 	switch {
 	case opts.EmitC:
 		return stem + ".c"

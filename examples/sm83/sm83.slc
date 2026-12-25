@@ -88,9 +88,9 @@ impl Sm83 {
         }
     }
 
-    fn step_one(mut self, mut bus Bus) u32 =
+    fn step_one(mut self, mut bus Bus) u32 {
         let op = bus.read8(self.pc)
-        let _ = self.pc += 1
+        self.pc += 1
         switch op {
         case 0x00: 4
         case 0x76:
@@ -154,6 +154,7 @@ impl Sm83 {
             }
         default: 4
         }
+    }
 }
 
 pub fn run_instruction(mut gb GameBoy) u32 = gb.cpu.step_one(mut gb)
@@ -260,7 +261,7 @@ pub fn main() {
 
     let idx [16]u8 = [0, 1, 2, 3, 4, 5, 6, 7, 3, 2, 1, 0, 0, 1, 2, 3]
     let pal [4]u32 = [0xFF000000, 0xFF555555, 0xFFAAAAAA, 0xFFFFFFFF]
-    var out [32]u32 = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    var out [16]u32 = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
     unsafe {
         gb_colorize_row(&idx[0], &pal[0], &mut out[0])
     }

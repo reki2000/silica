@@ -1,0 +1,83 @@
+package minilang
+
+struct Parser {
+    src String
+    pos usize
+}
+
+fn is_space(b u8) bool = b == 32 || b == 9 || b == 10 || b == 13
+fn is_digit(b u8) bool = b >= 48 && b <= 57
+fn is_alpha(b u8) bool = (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || b == 95
+
+impl Parser {
+    fn skip_ws(mut self) {
+        while self.pos < self.src.len && is_space(self.src.byte_at(self.pos)) {
+            self.pos += 1
+        }
+    }
+
+    fn parse_factor(mut self, mut arena Arena) ?u32 {
+        self.skip_ws
+        if self.pos >= self.src.len {
+            return none
+        }
+        let b = self.src.byte_at(self.pos)
+        if is_digit(b) {
+            var val u64 = 0
+            while self.pos < self.src.len && is_digit(self.src.byte_at(self.pos)) {
+                val = val * 10 + (self.src.byte_at(self.pos) - 48).u64
+                self.pos += 1
+            }
+            return some(arena.add(move Expr.IntLit(val)))
+        } else if is_alpha(b) {
+            let start = self.pos
+            while self.pos < self.src.len && (is_alpha(self.src.byte_at(self.pos)) || is_digit(self.src.byte_at(self.pos))) {
+                self.pos += 1
+            }
+            let name = String.from_slice(self.src, start, self.pos)
+            return some(arena.add(move Expr.Var(move name)))
+        }
+        none
+    }
+
+    fn parse_term(mut self, mut arena Arena) ?u32 {
+        if let first = self.parse_factor(mut arena) {
+            var left = first
+            self.skip_ws
+            while self.pos < self.src.len && self.src.byte_at(self.pos) == 42 { // '*'
+                self.pos += 1
+                if let right = self.parse_factor(mut arena) {
+                    left = arena.add(move Expr.Mul(left, right))
+                } else {
+                    return none
+                }
+                self.skip_ws
+            }
+            return some(left)
+        }
+        none
+    }
+
+    fn parse_expr(mut self, mut arena Arena) ?u32 {
+        if let first = self.parse_term(mut arena) {
+            var left = first
+            self.skip_ws
+            while self.pos < self.src.len && self.src.byte_at(self.pos) == 43 { // '+'
+                self.pos += 1
+                if let right = self.parse_term(mut arena) {
+                    left = arena.add(move Expr.Add(left, right))
+                } else {
+                    return none
+                }
+                self.skip_ws
+            }
+            return some(left)
+        }
+        none
+    }
+}
+
+pub fn parse_source(move src String, mut arena Arena) ?u32 {
+    var p = Parser{src: move src, pos: 0}
+    p.parse_expr(mut arena)
+}

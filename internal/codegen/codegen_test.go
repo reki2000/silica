@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"silica/internal/ast"
 	"silica/internal/bindgen"
 	"silica/internal/hir"
 	"silica/internal/parser"
@@ -17,12 +18,33 @@ import (
 
 func parseAndCheckFile(t *testing.T, relPath string) *hir.Program {
 	t.Helper()
-	full := filepath.Join("..", "..", relPath)
-	data, err := os.ReadFile(full)
-	if err != nil {
-		t.Fatalf("read %s: %v", full, err)
+	return parseAndCheckFiles(t, []string{relPath})
+}
+
+func parseAndCheckFiles(t *testing.T, relPaths []string) *hir.Program {
+	t.Helper()
+	sm := span.NewSourceMap()
+	diags := &span.DiagBag{}
+	files := make([]*ast.File, 0, len(relPaths))
+	for _, relPath := range relPaths {
+		full := filepath.Join("..", "..", relPath)
+		data, err := os.ReadFile(full)
+		if err != nil {
+			t.Fatalf("read %s: %v", full, err)
+		}
+		src := string(data)
+		fid := sm.AddFile(relPath, src)
+		file := parser.Parse(fid, src, diags)
+		if diags.HasErrors() {
+			t.Fatalf("parse errors in %s:\n%s", relPath, span.RenderAll(sm, diags))
+		}
+		files = append(files, file)
 	}
-	return parseAndCheckSource(t, relPath, string(data))
+	prog := hir.CheckFiles(files, diags)
+	if diags.HasErrors() {
+		t.Fatalf("typecheck errors in %v:\n%s", relPaths, span.RenderAll(sm, diags))
+	}
+	return prog
 }
 
 func parseAndCheckSource(t *testing.T, name, src string) *hir.Program {
@@ -41,9 +63,9 @@ func parseAndCheckSource(t *testing.T, name, src string) *hir.Program {
 	return prog
 }
 
-func runBinary(t *testing.T, binPath string) string {
+func runBinary(t *testing.T, binPath string, args ...string) string {
 	t.Helper()
-	cmd := exec.Command(binPath)
+	cmd := exec.Command(binPath, args...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
@@ -185,105 +207,415 @@ func TestThreadedInterpreterExecuteAndMusttailAsm(t *testing.T) {
 	}
 }
 
+func TestMiniPSPExecute(t *testing.T) {
+	prog := parseAndCheckFiles(t, []string{
+		"examples/mini_psp/cpu.slc",
+		"examples/mini_psp/vfpu.slc",
+	})
+	cSrc, err := EmitC23(prog)
+	if err != nil {
+		t.Fatalf("EmitC23 failed: %v", err)
+	}
+
+	binPath := filepath.Join(t.TempDir(), "mini_psp")
+	if err := CompileC23(cSrc, BuildOptions{
+		OutputPath: binPath,
+		OptLevel:   "-O2",
+		ExtraFlags: []string{"-Werror"},
+	}); err != nil {
+		t.Fatalf("CompileC23 failed: %v", err)
+	}
+
+	out := runBinary(t, binPath)
+	if !strings.Contains(out, "MINI_PSP_OK") {
+		t.Fatalf("mini_psp output = %q, want containing MINI_PSP_OK", out)
+	}
+}
+
+func TestMiniLangCompilerExecute(t *testing.T) {
+	prog := parseAndCheckFiles(t, []string{
+		"examples/mini_lang/ast.slc",
+		"examples/mini_lang/lexer.slc",
+		"examples/mini_lang/main.slc",
+	})
+	cSrc, err := EmitC23(prog)
+	if err != nil {
+		t.Fatalf("EmitC23 failed: %v", err)
+	}
+
+	binPath := filepath.Join(t.TempDir(), "mini_lang")
+	if err := CompileC23(cSrc, BuildOptions{
+		OutputPath: binPath,
+		OptLevel:   "-O2",
+		ExtraFlags: []string{"-Werror"},
+	}); err != nil {
+		t.Fatalf("CompileC23 failed: %v", err)
+	}
+
+	out := runBinary(t, binPath)
+	if !strings.Contains(out, "25") || !strings.Contains(out, "MINI_LANG_OK") {
+		t.Fatalf("mini_lang output = %q, want containing 25 and MINI_LANG_OK", out)
+	}
+
+	// Also verify custom input file passed through os.argc / os.argv / os.read_file.
+	inPath := filepath.Join(t.TempDir(), "in.expr")
+	if err := os.WriteFile(inPath, []byte("x * 4 + 1"), 0644); err != nil {
+		t.Fatalf("write input file: %v", err)
+	}
+	out2 := runBinary(t, binPath, inPath)
+	if !strings.Contains(out2, "25") || !strings.Contains(out2, "MINI_LANG_OK") {
+		t.Fatalf("mini_lang argv output = %q, want containing 25 and MINI_LANG_OK", out2)
+	}
+
+	asanBin := filepath.Join(t.TempDir(), "mini_lang_asan")
+	if err := CompileC23(cSrc, BuildOptions{
+		OutputPath: asanBin,
+		OptLevel:   "-O1",
+		ExtraFlags: []string{"-Werror", "-fsanitize=address,undefined"},
+	}); err != nil {
+		t.Fatalf("CompileC23 asan failed: %v", err)
+	}
+	outAsan := runBinary(t, asanBin, inPath)
+	if !strings.Contains(outAsan, "25") || !strings.Contains(outAsan, "MINI_LANG_OK") {
+		t.Fatalf("mini_lang asan output = %q, want containing 25 and MINI_LANG_OK", outAsan)
+	}
+}
+
 func TestLanguageFeaturesCodegenAndRun(t *testing.T) {
 	src := `package features
 
+const BASE_OFFSET u32 = 0x100
+const TABLE [4]u32 = [10, 20, 30, 40]
+const GREETING Str = "hello"
+
 bitstruct Status : u8 {
-    en: u1 [7],
-    mode: u3 [6:4],
-    _: u4 [3:0] = 0,
+    en u1
+    mode u3
+    _ u4 = 0
 }
 
 bitstruct SignedBits : u8 {
-    off: i4 [3:0],
-    _: u4 [7:4] = 0,
+    _ u4 = 0
+    off i4
 }
 
+enum Value {
+    Empty
+    Num(u64)
+    Pair(u32, String)
+}
+
+struct Box[T] {
+    val T
+}
+
+impl Box[T] {
+    fn make(move v T) Box[T] = Box{val: move v}
+    fn get(self) T = self.val
+}
+
+struct Node {
+    tag u32
+    label String
+}
+
+fn swap[T](mut a T, mut b T) {
+    let tmp = a
+    a = b
+    b = tmp
+}
+
+fn double_u32(x u32) u32 = x * 2
+
+fn classify(x u32) u32 =
+    switch {
+    case x < 10: 1
+    case x < 20: 2
+    default: 3
+    }
+
+fn sign_ext_rel(rel u8, pc u16) u16 = (pc.i16 + rel.i8.i16).u16
+
+fn make_opt(flag bool) ?u32 {
+    if flag {
+        some(77)
+    } else {
+        none
+    }
+}
+
+fn make_str_opt(flag bool) ?String {
+    if flag {
+        some(String.from("owned"))
+    } else {
+        none
+    }
+}
+
+fn make_pair(a u32, b u32) (u32, u32) = (a + 1, b + 2)
+
+fn make_node(tag u32, s Str) Node = Node{tag: tag, label: String.from(s)}
+
 pub fn main() {
-    // 1. bitstruct fixed = 0 normalization and signed bitfield extraction
-    var st = Status { en: 1, mode: 5 };
-    assert_eq(st.raw.zx<u64>(), 0xD0);
-    st.mode = 3;
-    assert_eq(st.raw.zx<u64>(), 0xB0);
-    assert_eq(st.en.zx<u64>(), 1);
-    assert_eq(st.mode.zx<u64>(), 3);
+    // 1. bitstruct auto-pack, fixed = 0 normalization, signed bitfield extraction
+    var st = Status{en: 1, mode: 5}
+    assert_eq(st.raw.u64, 0xD0)
+    st ..mode = 3 ..en = 0
+    assert_eq(st.raw.u64, 0x30)
+    assert_eq(st.en.u64, 0)
+    assert_eq(st.mode.u64, 3)
 
-    var sb = SignedBits { off: 0 - 3 };
-    assert_eq(sb.raw.zx<u64>(), 0x0D);
-    assert_eq(sb.off.sx<i64>().trunc<u64>(), 0xFFFFFFFFFFFFFFFD);
+    // RValue cascade
+    let st2 = Status{} ..en = 1 ..mode = 2
+    assert_eq(st2.raw.u64, 0xA0)
 
-    // 2. endian u16be / u32le .from() and .native()
-    let be16 = u16be.from(0x1234);
-    assert_eq(be16.native().zx<u64>(), 0x1234);
-    let le32 = u32le.from(0xDEADBEEF);
-    assert_eq(le32.native().zx<u64>(), 0xDEADBEEF);
-    let be32 = u32be.from(0x11223344);
-    assert_eq(be32.native().zx<u64>(), 0x11223344);
+    var sb = SignedBits{off: 0 - 3}
+    assert_eq(sb.raw.u64, 0x0D)
+    assert_eq(sb.off.i64.u64, 0xFFFFFFFFFFFFFFFD)
 
-    // 3. @alu_add half-carry & carry-out overflow (0x00 + 0xFF + 1 on u8)
-    let z0: u8 = 0x00;
-    let z1: u8 = 0xFF;
-    let a1 = @alu_add(z0, z1, 1);
-    assert_eq(a1.val.zx<u64>(), 0x00);
-    assert_eq(a1.c.zx<u64>(), 1);
-    assert_eq(a1.z.zx<u64>(), 1);
-    assert_eq(a1.h.zx<u64>(), 1);
-    assert_eq(a1.v.zx<u64>(), 0);
+    // 2. endian u16be / u32le / u32be
+    let be16 = u16be.from(0x1234)
+    assert_eq(be16.native.u64, 0x1234)
+    let le32 = u32le.from(0xDEADBEEF)
+    assert_eq(le32.native.u64, 0xDEADBEEF)
+    let be32 = u32be.from(0x11223344)
+    assert_eq(be32.native.u64, 0x11223344)
 
-    // Ensure u8 typing explicitly for overflow flags
-    let x0: u8 = 0x7F;
-    let x1: u8 = 0x01;
-    let a2 = @alu_add(x0, x1, 0);
-    assert_eq(a2.val.zx<u64>(), 0x80);
-    assert_eq(a2.c.zx<u64>(), 0);
-    assert_eq(a2.h.zx<u64>(), 1);
-    assert_eq(a2.v.zx<u64>(), 1);
-    assert_eq(a2.n.zx<u64>(), 1);
+    // 3. alu.add / alu.sub / carry_at
+    let z0 u8 = 0x00
+    let z1 u8 = 0xFF
+    let a1 = z0.alu_add(z1, 1)
+    assert_eq(a1.val.u64, 0x00)
+    assert_eq(a1.c.u64, 1)
+    assert_eq(a1.z.u64, 1)
+    assert_eq(a1.h.u64, 1)
+    assert_eq(a1.v.u64, 0)
 
-    // @alu_sub borrow and half-borrow
-    let s1 = @alu_sub(z0, z1, 1);
-    assert_eq(s1.val.zx<u64>(), 0x00);
-    assert_eq(s1.c.zx<u64>(), 1);
-    assert_eq(s1.h.zx<u64>(), 1);
-    assert_eq(s1.z.zx<u64>(), 1);
+    let x0 u8 = 0x7F
+    let x1 u8 = 0x01
+    let a2 = alu.add(x0, x1, 0)
+    assert_eq(a2.val.u64, 0x80)
+    assert_eq(a2.c.u64, 0)
+    assert_eq(a2.h.u64, 1)
+    assert_eq(a2.v.u64, 1)
+    assert_eq(a2.n.u64, 1)
 
-    let y0: u8 = 0x10;
-    let y1: u8 = 0x01;
-    let s2 = @alu_sub(y0, y1, 0);
-    assert_eq(s2.val.zx<u64>(), 0x0F);
-    assert_eq(s2.c.zx<u64>(), 0);
-    assert_eq(s2.h.zx<u64>(), 1);
-    assert_eq(s2.z.zx<u64>(), 0);
+    let s1 = z0.alu_sub(z1, 1)
+    assert_eq(s1.val.u64, 0x00)
+    assert_eq(s1.c.u64, 1)
+    assert_eq(s1.h.u64, 1)
+    assert_eq(s1.z.u64, 1)
+    assert_eq(bits.carry_at(3, 0x0F.u8, 0x01.u8, 0).u64, 1)
 
-    // 4. @concat
-    let hi: u8 = 0xAB;
-    let lo: u8 = 0xCD;
-    let w16 = @concat(hi, lo);
-    assert_eq(w16.zx<u64>(), 0xABCD);
-    let n1: u4 = 0xA;
-    let n2: u4 = 0x5;
-    let b8 = @concat(n1, n2);
-    assert_eq(b8.zx<u64>(), 0xA5);
+    // 4. bits.* helpers + sat_add/sat_sub + x.bit(n)
+    let hi u8 = 0xAB
+    let lo u8 = 0xCD
+    let w16 u16 = bits.concat(hi, lo)
+    assert_eq(w16.u64, 0xABCD)
+    assert_eq(bits.extract(w16, 11, 4).u64, 0xBC)
+    assert_eq(bits.rol(0x81.u8, 1).u64, 0x03)
+    assert_eq(bits.ror(0x81.u8, 1).u64, 0xC0)
+    assert_eq(bits.rcl(0x80.u8, 1).u64, 0x01)
+    assert_eq(bits.rcr(0x01.u8, 1).u64, 0x80)
+    assert_eq(bits.clz(0.u8).u64, 8)
+    assert_eq(bits.clz(0x10.u8).u64, 3)
+    assert_eq(bits.popcnt(0xB5.u8).u64, 5)
+    assert_eq(bits.rev(0xB0.u8).u64, 0x0D)
+    assert_eq(sat_add(250.u8, 20.u8).u64, 255)
+    assert_eq(sat_sub(5.u8, 20.u8).u64, 0)
+    assert_true(w16.bit(15))
+    assert_true(!w16.bit(14))
 
-    // 5. vec<u8, 16> splat, load, store, bitwise ops, swizzle_dyn
-    let lut_arr: [u8; 16] = [10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120, 130, 140, 150, 160];
-    let idx_arr: [u8; 16] = [3, 0, 15, 0x80, 1, 2, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13];
-    let lut = vec<u8, 16>.load(lut_arr);
-    let idx = vec<u8, 16>.load(idx_arr);
-    let swz = lut.swizzle_dyn(idx);
-    var out_arr: [u8; 16] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
-    swz.store(inout out_arr);
-    assert_eq(out_arr[0].zx<u64>(), 40);
-    assert_eq(out_arr[1].zx<u64>(), 10);
-    assert_eq(out_arr[2].zx<u64>(), 160);
-    assert_eq(out_arr[3].zx<u64>(), 0);
+    // 5. Wrapping math, masked shifts, rel.i8.i16
+    var wrap u8 = 250
+    wrap += 10
+    assert_eq(wrap.u64, 4)
+    wrap -= 10
+    assert_eq(wrap.u64, 250)
+    let sh u8 = 1 << 8
+    assert_eq(sh.u64, 1)
+    let neg u8 = 0xFE
+    assert_eq(sign_ext_rel(neg, 100).u64, 98)
 
-    let sp = vec<u8, 16>.splat(0x0F);
-    let masked = swz & sp;
-    masked.store(inout out_arr);
-    assert_eq(out_arr[0].zx<u64>(), 40 & 0x0F);
+    // 6. Function pointer (&fn), raw pointer ->, and tagless switch
+    let _fp = &double_u32
+    var nd = Node{tag: 7, label: String.from("ptr")}
+    unsafe {
+        let p = &mut nd
+        p->tag = 9
+        assert_eq(p->tag.u64, 9)
+        let pst = &mut st
+        pst->en = 1
+        assert_eq(pst->en.u64, 1)
+        pst->en = 0
+        assert_eq(pst->raw.u64, 0x30)
+    }
+    assert_eq(classify(5).u64, 1)
+    assert_eq(classify(15).u64, 2)
+    assert_eq(classify(25).u64, 3)
 
-    print_u64(42);
+    // 7. SIMD u8x16 splat, load, store, swizzle_dyn
+    let lut_arr [16]u8 = [10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120, 130, 140, 150, 160]
+    let idx_arr [16]u8 = [3, 0, 15, 0x80, 1, 2, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]
+    let lut = u8x16.load(lut_arr)
+    let idx = u8x16.load(idx_arr)
+    let swz = lut.swizzle_dyn(idx)
+    var out_arr [16]u8 = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    swz.store(mut out_arr)
+    assert_eq(out_arr[0].u64, 40)
+    assert_eq(out_arr[1].u64, 10)
+    assert_eq(out_arr[2].u64, 160)
+    assert_eq(out_arr[3].u64, 0)
+    let masked = swz & u8x16.splat(0x0F)
+    masked.store(mut out_arr)
+    assert_eq(out_arr[0].u64, 40 & 0x0F)
+
+    // 8. const, for loops (..<, ..=, collection, 3-clause), else-if
+    var sum u32 = BASE_OFFSET
+    for i in 0..<4 {
+        sum += TABLE[i]
+    }
+    assert_eq(sum.u64, 0x100 + 100)
+
+    var inc_sum u8 = 0
+    for k in 253..=255 {
+        inc_sum += 1
+    }
+    assert_eq(inc_sum.u64, 3)
+
+    var coll_sum u32 = 0
+    for i, v in TABLE {
+        coll_sum += v + i.u32
+    }
+    assert_eq(coll_sum.u64, 106)
+
+    var c_sum u32 = 0
+    for var j u32 = 0; j < 5; j += 1 {
+        if j == 2 {
+            continue
+        } else if j == 4 {
+            break
+        }
+        c_sum += j
+    }
+    assert_eq(c_sum.u64, 4)
+
+    // 9. math.* (f32 and f64)
+    let f1 f32 = 9.0
+    assert_eq(f1.sqrt.u32.u64, 3)
+    assert_eq(math.abs(-4.5).floor.i64.u64, 4)
+    assert_eq(math.ceil(2.1).i64.u64, 3)
+    assert_eq(math.trunc(2.9).i64.u64, 2)
+    assert_eq(math.round(2.6).i64.u64, 3)
+    assert_true(!math.is_nan(f1))
+    assert_true(!math.is_inf(f1))
+    assert_eq(math.clamp(12.0, 0.0, 5.0).i64.u64, 5)
+
+    // 10. Unaligned endian read/write on [N]u8 and List[u8]
+    var buf [8]u8 = [0, 0, 0, 0, 0, 0, 0, 0]
+    buf.write_u16le(1, 0x1234)
+    assert_eq(buf.read_u16le(1).u64, 0x1234)
+    assert_eq(buf.read_u16be(1).u64, 0x3412)
+    buf.write_u32be(3, 0xAABBCCDD)
+    assert_eq(buf.read_u32be(3).u64, 0xAABBCCDD)
+    assert_eq(buf.read_u32le(3).u64, 0xDDCCBBAA)
+
+    var bvec = List[u8].new
+    for _i in 0..<8 {
+        bvec.push(0)
+    }
+    bvec.write_u16le(1, 0x5678)
+    assert_eq(bvec.read_u16le(1).u64, 0x5678)
+    assert_eq(bvec.read_u16be(1).u64, 0x7856)
+    bvec.write_u32le(2, 0xCAFEBABE)
+    assert_eq(bvec.read_u32le(2).u64, 0xCAFEBABE)
+    assert_eq(bvec.read_u32be(2).u64, 0xBEBAFECA)
+
+    // 11. Tuples, Optionals, ??, if let, unwrap
+    let (pa, pb) = make_pair(10, 20)
+    assert_eq(pa.u64, 11)
+    assert_eq(pb.u64, 22)
+    let tup = make_pair(3, 4)
+    assert_eq(tup.0.u64, 4)
+    assert_eq(tup.1.u64, 6)
+
+    assert_true(make_opt(true).is_some)
+    assert_true(make_opt(false).is_none)
+    assert_eq(make_opt(true).unwrap.u64, 77)
+    assert_eq((make_opt(false) ?? 55).u64, 55)
+    if let s = make_str_opt(true) {
+        assert_true(s == "owned")
+    } else {
+        assert_true(false)
+    }
+
+    // 12. Tagged enum & recursive drop
+    let ev = Value.Pair(9, String.from("hi"))
+    switch ev {
+    case Value.Empty:
+        assert_true(false)
+    case Value.Num(n):
+        n.assert_eq(0)
+        assert_true(false)
+    case Value.Pair(k, txt):
+        k.u64.assert_eq(9)
+        assert_true(txt == "hi")
+    }
+
+    // 13. Generics Box[T] and swap[T]
+    let bx = Box[u32].make(move 88)
+    assert_eq(bx.get.u64, 88)
+    var swa u32 = 1
+    var swb u32 = 2
+    swap(mut swa, mut swb)
+    assert_eq(swa.u64, 2)
+    assert_eq(swb.u64, 1)
+
+    // 14. List[String], Map[String, u64], String, Str ==, recursive drop on structs
+    var items = List[String].new
+    items.push(String.from("alpha"))
+    items.push(String.from("beta"))
+    assert_eq(items.len.u64, 2)
+    assert_true(items[0] == "alpha")
+    var str_sum usize = 0
+    for item in items {
+        str_sum += item.len
+    }
+    assert_eq(str_sum.u64, 9)
+    if let popped = items.pop {
+        assert_true(popped == "beta")
+    } else {
+        assert_true(false)
+    }
+
+    var m = Map[String, u64].new
+    m.set(String.from("k1"), 100)
+    m.set("k2", 200)
+    assert_true(m.has("k1"))
+    assert_eq((m.get("k1") ?? 0).u64, 100)
+    assert_eq((m.get(String.from("k2")) ?? 0).u64, 200)
+    m.set("k1", 101)
+    assert_eq((m.get("k1") ?? 0).u64, 101)
+    assert_eq((m.remove("k2") ?? 0).u64, 200)
+    assert_eq(m.len.u64, 1)
+
+    assert_true(GREETING == "hello")
+    var gs = GREETING.to_string
+    gs.push_str(" world")
+    assert_true(gs == "hello world")
+    assert_true(gs != "bye")
+
+    var nodes = List[Node].new
+    nodes.push(make_node(1, "one"))
+    nodes.push(make_node(2, "two"))
+    nodes.clear
+
+    // 15. os.exec_args safe POSIX spawn
+    var args = List[String].new
+    args.push(String.from("true"))
+    assert_eq(os.exec_args(args).u64, 0)
+
+    print_u64(42)
 }
 `
 	prog := parseAndCheckSource(t, "features.slc", src)
@@ -292,13 +624,13 @@ pub fn main() {
 		t.Fatalf("EmitC23 failed: %v", err)
 	}
 
-	// Test both portable fallback and SSSE3 code paths.
 	for _, tc := range []struct {
 		name  string
 		flags []string
 	}{
 		{"default", []string{"-Werror"}},
 		{"ssse3", []string{"-mssse3", "-Werror"}},
+		{"asan_ubsan", []string{"-Werror", "-fsanitize=address,undefined"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			bin := filepath.Join(t.TempDir(), "features")
@@ -322,7 +654,6 @@ func TestDecisionTreeCodegenAndRun(t *testing.T) {
 	u8 := hir.IntType(8, false)
 	u64 := hir.IntType(64, false)
 
-	// Build a 16-bit opcode match so pat.Analyze synthesizes a PlanDecisionTree.
 	patterns := []pat.Pattern{
 		{
 			ArmIndex: 0,
@@ -345,18 +676,20 @@ func TestDecisionTreeCodegenAndRun(t *testing.T) {
 		t.Fatalf("expected PlanDecisionTree from pat.Analyze, got ok=%v plan=%+v diags=%+v", res.OK, res.Plan, res.Diagnostics)
 	}
 
-	me := &hir.MatchExpr{
+	me := &hir.SwitchExpr{
 		Scrutinee: &hir.IdentExpr{Name: "op", Type: u16},
 		PatPlan:   res.Plan,
 		Type:      u64,
-		Arms: []*hir.MatchArm{
+		Arms: []*hir.SwitchArm{
 			{
-				Kind:  hir.ArmBitPat,
 				Index: 0,
-				Bindings: []hir.MatchBinding{
-					{Name: "reg", Type: hir.IntType(4, false), MSB: 11, LSB: 8},
-					{Name: "imm", Type: u8, MSB: 7, LSB: 0},
-				},
+				Items: []hir.SwitchItem{{
+					Kind: hir.ArmBitPat,
+					Bindings: []hir.SwitchBinding{
+						{Name: "reg", Type: hir.IntType(4, false), MSB: 11, LSB: 8},
+						{Name: "imm", Type: u8, MSB: 7, LSB: 0},
+					},
+				}},
 				Body: &hir.Block{
 					Type: u64,
 					TailExpr: &hir.BinaryExpr{
@@ -368,16 +701,17 @@ func TestDecisionTreeCodegenAndRun(t *testing.T) {
 				},
 			},
 			{
-				Kind:  hir.ArmBitPat,
 				Index: 1,
+				Items: []hir.SwitchItem{{Kind: hir.ArmBitPat}},
 				Body: &hir.Block{
 					Type:     u64,
 					TailExpr: &hir.IntLitExpr{Value: 99, Type: u64},
 				},
 			},
 			{
-				Kind:  hir.ArmWildcard,
-				Index: 2,
+				Index:     2,
+				IsDefault: true,
+				Items:     []hir.SwitchItem{{Kind: hir.ArmWildcard}},
 				Body: &hir.Block{
 					Type:     u64,
 					TailExpr: &hir.IntLitExpr{Value: 7, Type: u64},
@@ -389,7 +723,7 @@ func TestDecisionTreeCodegenAndRun(t *testing.T) {
 	decodeFn := &hir.FuncDef{
 		Name:        "decode16",
 		MangledName: "decode16",
-		Params:      []*hir.ParamDef{{Name: "op", Mode: hir.ModeIn, Type: u16}},
+		Params:      []*hir.ParamDef{{Name: "op", Mode: hir.ModeRead, Type: u16}},
 		ReturnType:  u64,
 		Body: &hir.Block{
 			Type:     u64,
@@ -407,7 +741,7 @@ func TestDecisionTreeCodegenAndRun(t *testing.T) {
 				&hir.ExprStmt{Expr: &hir.CallExpr{
 					CalleeName: "assert_eq", CalleeMangled: "assert_eq", IsBuiltinRuntime: true,
 					Args: []hir.Expr{
-						&hir.CallExpr{CalleeName: "decode16", CalleeMangled: "decode16", Args: []hir.Expr{&hir.IntLitExpr{Value: 0x130A, Type: u16}}, ArgModes: []hir.ParamMode{hir.ModeIn}, Type: u64},
+						&hir.CallExpr{CalleeName: "decode16", CalleeMangled: "decode16", Args: []hir.Expr{&hir.IntLitExpr{Value: 0x130A, Type: u16}}, ArgModes: []hir.ParamMode{hir.ModeRead}, Type: u64},
 						&hir.IntLitExpr{Value: 13, Type: u64},
 					},
 					Type: hir.VoidType(),
@@ -415,7 +749,7 @@ func TestDecisionTreeCodegenAndRun(t *testing.T) {
 				&hir.ExprStmt{Expr: &hir.CallExpr{
 					CalleeName: "assert_eq", CalleeMangled: "assert_eq", IsBuiltinRuntime: true,
 					Args: []hir.Expr{
-						&hir.CallExpr{CalleeName: "decode16", CalleeMangled: "decode16", Args: []hir.Expr{&hir.IntLitExpr{Value: 0x2FFF, Type: u16}}, ArgModes: []hir.ParamMode{hir.ModeIn}, Type: u64},
+						&hir.CallExpr{CalleeName: "decode16", CalleeMangled: "decode16", Args: []hir.Expr{&hir.IntLitExpr{Value: 0x2FFF, Type: u16}}, ArgModes: []hir.ParamMode{hir.ModeRead}, Type: u64},
 						&hir.IntLitExpr{Value: 99, Type: u64},
 					},
 					Type: hir.VoidType(),
@@ -423,7 +757,7 @@ func TestDecisionTreeCodegenAndRun(t *testing.T) {
 				&hir.ExprStmt{Expr: &hir.CallExpr{
 					CalleeName: "assert_eq", CalleeMangled: "assert_eq", IsBuiltinRuntime: true,
 					Args: []hir.Expr{
-						&hir.CallExpr{CalleeName: "decode16", CalleeMangled: "decode16", Args: []hir.Expr{&hir.IntLitExpr{Value: 0x5000, Type: u16}}, ArgModes: []hir.ParamMode{hir.ModeIn}, Type: u64},
+						&hir.CallExpr{CalleeName: "decode16", CalleeMangled: "decode16", Args: []hir.Expr{&hir.IntLitExpr{Value: 0x5000, Type: u16}}, ArgModes: []hir.ParamMode{hir.ModeRead}, Type: u64},
 						&hir.IntLitExpr{Value: 7, Type: u64},
 					},
 					Type: hir.VoidType(),

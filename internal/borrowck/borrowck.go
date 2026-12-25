@@ -33,8 +33,8 @@ func Check(prog *hir.Program, diags *span.DiagBag) {
 		diags.Add(d)
 	}
 
-	// 1. Second-class borrow check (E0301) on struct declarations.
-	checkStructSecondClass(prog, emit)
+	// 1. Second-class borrow check (E0301) on struct fields and enum payloads.
+	checkSecondClassDecls(prog, emit)
 
 	// 2. Per-function ownership, borrow/view exclusivity, become, and unsafe checks.
 	for _, fn := range prog.Funcs {
@@ -54,7 +54,7 @@ type diagKey struct {
 	msg   string
 }
 
-func checkStructSecondClass(prog *hir.Program, emit func(span.Diagnostic)) {
+func checkSecondClassDecls(prog *hir.Program, emit func(span.Diagnostic)) {
 	for _, sname := range prog.StructOrder {
 		sd := prog.Structs[sname]
 		if sd == nil {
@@ -73,8 +73,33 @@ func checkStructSecondClass(prog *hir.Program, emit func(span.Diagnostic)) {
 					Labels: []span.Label{
 						{Span: fd.Span, Message: fmt.Sprintf("field has second-class type `%s`", bad.String()), Primary: true},
 					},
-					Help: "slices (`[]T`, `mut []T`) and `view` types may only be used as parameters or local borrows, not stored in structs",
+					Help: "slices (`[]T`, `mut []T`) and `view` types may only be used as parameters or local borrows, not stored in structs or enums",
 				})
+			}
+		}
+	}
+
+	for _, ename := range prog.EnumOrder {
+		ed := prog.Enums[ename]
+		if ed == nil || !ed.HasPayloads {
+			continue
+		}
+		for _, v := range ed.Variants {
+			if v == nil {
+				continue
+			}
+			for _, pt := range v.Payloads {
+				if bad := findSecondClassType(pt); bad != nil {
+					emit(span.Diagnostic{
+						Code:     "E0301",
+						Severity: span.SeverityError,
+						Message:  fmt.Sprintf("second-class borrow type `%s` cannot be stored in enum `%s` variant `%s` payload", bad.String(), ed.Name, v.Name),
+						Labels: []span.Label{
+							{Span: v.Span, Message: fmt.Sprintf("variant payload has second-class type `%s`", bad.String()), Primary: true},
+						},
+						Help: "slices (`[]T`, `mut []T`) and `view` types may only be used as parameters or local borrows, not stored in structs or enums",
+					})
+				}
 			}
 		}
 	}
@@ -88,44 +113,27 @@ func findSecondClassType(t *hir.Type) *hir.Type {
 		return t
 	}
 	switch t.Kind {
-	case hir.TypeArray, hir.TypeOwn:
+	case hir.TypeArray, hir.TypeOwn, hir.TypeList:
 		return findSecondClassType(t.Elem)
-	default:
-		return nil
-	}
-}
-
-func containsOwn(prog *hir.Program, t *hir.Type) bool {
-	return containsOwnRec(prog, t, map[string]bool{})
-}
-
-func containsOwnRec(prog *hir.Program, t *hir.Type, visiting map[string]bool) bool {
-	if t == nil {
-		return false
-	}
-	switch t.Kind {
-	case hir.TypeOwn:
-		return true
-	case hir.TypeArray:
-		return containsOwnRec(prog, t.Elem, visiting)
-	case hir.TypeStruct:
-		if prog == nil || visiting[t.Name] {
-			return false
+	case hir.TypeMap:
+		if bad := findSecondClassType(t.Key); bad != nil {
+			return bad
 		}
-		sd := prog.Structs[t.Name]
-		if sd == nil {
-			return false
+		return findSecondClassType(t.Val)
+	case hir.TypeOption:
+		if t.Untyped {
+			return nil
 		}
-		visiting[t.Name] = true
-		defer delete(visiting, t.Name)
-		for _, fname := range sd.Order {
-			if containsOwnRec(prog, sd.Fields[fname].Type, visiting) {
-				return true
+		return findSecondClassType(t.Elem)
+	case hir.TypeTuple:
+		for _, el := range t.Elems {
+			if bad := findSecondClassType(el); bad != nil {
+				return bad
 			}
 		}
-		return false
+		return nil
 	default:
-		return false
+		return nil
 	}
 }
 
@@ -179,7 +187,7 @@ func borrowPathsOverlap(a, b borrowPath) bool {
 }
 
 type activeBorrow struct {
-	varID      int
+	varID      int // owning variable ID, or -1 for synthetic loop iteration borrows
 	name       string
 	originSpan span.Span
 	lastUse    int
@@ -234,7 +242,7 @@ func (fc *fnChecker) checkFunc() {
 		if p == nil {
 			continue
 		}
-		ownsDrop := p.Mode == hir.ModeMove && containsOwn(fc.prog, p.Type)
+		ownsDrop := p.Mode == hir.ModeMove && fc.prog.NeedsDrop(p.Type)
 		fc.defineVar(p.Name, p.Type, p.Span, ownsDrop, p.IsSelf, true, p.Mode)
 	}
 	fc.checkBlock(fc.fn.Body)
@@ -279,7 +287,7 @@ func (fc *fnChecker) defineVar(
 		paramMode: paramMode,
 	}
 	fc.vars[id] = v
-	if len(fc.scopes) > 0 {
+	if len(fc.scopes) > 0 && name != "" && name != "_" {
 		fc.scopes[len(fc.scopes)-1][name] = id
 	}
 	return v
@@ -320,18 +328,14 @@ func (fc *fnChecker) restore(st flowState) {
 }
 
 func mergeStates(states []flowState) flowState {
-	if len(states) == 0 {
-		return flowState{
-			moves: make(map[int]varMoveState),
-			taint: make(map[int]span.Span),
-		}
-	}
 	out := flowState{
 		moves: make(map[int]varMoveState),
 		taint: make(map[int]span.Span),
 	}
+	if len(states) == 0 {
+		return out
+	}
 
-	// Collect all var IDs present in any state's moves map.
 	allMoveIDs := make(map[int]bool)
 	for _, st := range states {
 		for id := range st.moves {
@@ -397,6 +401,11 @@ func stateChanged(oldState, newState flowState) bool {
 			}
 		}
 	}
+	for id, ov := range oldState.moves {
+		if ov.defMoved && !newState.moves[id].defMoved {
+			return true
+		}
+	}
 	for id := range newState.taint {
 		if _, ok := oldState.taint[id]; !ok {
 			return true
@@ -456,8 +465,13 @@ func (fc *fnChecker) checkStmt(blk *hir.Block, idx int, stmt hir.Stmt, frame *bo
 		reads, writes, isBorrow := fc.extractLocalBorrow(s.Init)
 		taintSpan, isTainted := fc.exprLocalEscapeOrigin(s.Init)
 
-		ownsDrop := containsOwn(fc.prog, s.Type)
+		ownsDrop := fc.prog.NeedsDrop(s.Type)
 		v := fc.defineVar(s.Name, s.Type, s.Span, ownsDrop, false, false, hir.ModeMove)
+		if s.Init == nil && ownsDrop {
+			// Uninitialized NeedsDrop local is not yet live at `become`, while
+			// still allowing field/whole assignment before reading.
+			fc.moves[v.id] = varMoveState{defMoved: true}
+		}
 		if isTainted {
 			fc.taint[v.id] = taintSpan
 		}
@@ -475,6 +489,29 @@ func (fc *fnChecker) checkStmt(blk *hir.Block, idx int, stmt hir.Stmt, frame *bo
 			}
 		}
 
+	case *hir.LetTupleStmt:
+		fc.checkExpr(s.Init, true)
+		tupleLit, isLit := s.Init.(*hir.TupleLitExpr)
+		initTaint, hasInitTaint := fc.exprLocalEscapeOrigin(s.Init)
+		for i, name := range s.Names {
+			if name == "" || name == "_" {
+				continue
+			}
+			var typ *hir.Type
+			if i < len(s.Types) {
+				typ = s.Types[i]
+			}
+			ownsDrop := fc.prog.NeedsDrop(typ)
+			v := fc.defineVar(name, typ, s.Span, ownsDrop, false, false, hir.ModeMove)
+			if isLit && i < len(tupleLit.Elems) {
+				if orig, ok := fc.exprLocalEscapeOrigin(tupleLit.Elems[i]); ok {
+					fc.taint[v.id] = orig
+				}
+			} else if hasInitTaint {
+				fc.taint[v.id] = initTaint
+			}
+		}
+
 	case *hir.ReturnStmt:
 		if s.Value != nil {
 			fc.checkExpr(s.Value, true)
@@ -484,7 +521,7 @@ func (fc *fnChecker) checkStmt(blk *hir.Block, idx int, stmt hir.Stmt, frame *bo
 	case *hir.BecomeStmt:
 		if s.Call != nil {
 			// Check the call itself (unsafe, exclusivity, moves) first, so
-			// `become next(move x)` marks `x` moved before the live-Own check.
+			// `become next(move x)` marks `x` moved before the live-drop check.
 			fc.checkCall(s.Call)
 			for _, arg := range s.Call.Args {
 				if origin, escapes := fc.exprLocalEscapeOrigin(arg); escapes {
@@ -506,8 +543,8 @@ func (fc *fnChecker) checkStmt(blk *hir.Block, idx int, stmt hir.Stmt, frame *bo
 				}
 			}
 		}
-		// Reject `become` if any owned `Own<T>` variable may still be live.
-		fc.checkNoLiveOwnAtBecome(s.Span)
+		// Reject `become` if any owned NeedsDrop local may still be live.
+		fc.checkNoLiveDropAtBecome(s.Span)
 		fc.diverged = true
 
 	case *hir.BreakStmt:
@@ -524,6 +561,12 @@ func (fc *fnChecker) checkStmt(blk *hir.Block, idx int, stmt hir.Stmt, frame *bo
 
 	case *hir.WhileStmt:
 		fc.checkWhile(s)
+
+	case *hir.ForInStmt:
+		fc.checkForIn(s)
+
+	case *hir.ForClauseStmt:
+		fc.checkForClause(s)
 
 	case *hir.AssignStmt:
 		fc.checkAssign(blk, idx, s, frame)
@@ -555,9 +598,6 @@ func (fc *fnChecker) checkWhile(s *hir.WhileStmt) {
 	}
 	nextEntry := mergeStates(backStates)
 
-	// If iteration 1 introduced new moves or local-borrow taint on loop-back
-	// paths, re-check once against the merged entry state to catch cross-iteration
-	// E0305 / E0306 violations. `emit` deduplicates identical diagnostics.
 	finalAfterCond := afterCond
 	breakStates := lc.breakStates
 	if stateChanged(entry, nextEntry) {
@@ -590,12 +630,205 @@ func (fc *fnChecker) checkWhile(s *hir.WhileStmt) {
 	fc.diverged = false
 }
 
+func (fc *fnChecker) checkForIn(s *hir.ForInStmt) {
+	var iterFrame *borrowFrame
+	if s.IterKind == hir.ForIterRange {
+		fc.checkExpr(s.Lo, false)
+		fc.checkExpr(s.Hi, false)
+	} else {
+		fc.checkExpr(s.Coll, false)
+		if bp, ok := fc.iterBorrowPath(s.Coll); ok {
+			iterFrame = &borrowFrame{
+				borrows: []*activeBorrow{{
+					varID:      -1,
+					name:       bp.path.String(),
+					originSpan: s.Coll.ExprSpan(),
+					lastUse:    1 << 30,
+					reads:      []borrowPath{bp},
+				}},
+			}
+		}
+	}
+
+	entry := fc.snapshot()
+	fc.pushScope()
+	if s.KeyVar != "" && s.KeyVar != "_" {
+		fc.defineVar(s.KeyVar, hir.UsizeType(), s.Span, false, false, false, hir.ModeRead)
+	}
+	if s.ValVar != "" && s.ValVar != "_" {
+		fc.defineVar(s.ValVar, s.ValType, s.Span, false, false, false, hir.ModeRead)
+	}
+	if iterFrame != nil {
+		fc.borrowFrames = append(fc.borrowFrames, iterFrame)
+	}
+
+	lc := &loopCtx{}
+	fc.loops = append(fc.loops, lc)
+	fc.diverged = false
+	fc.checkBlock(s.Body)
+	bodyDiv := fc.diverged
+	endState := fc.snapshot()
+	fc.loops = fc.loops[:len(fc.loops)-1]
+
+	backStates := make([]flowState, 0, len(lc.continueStates)+2)
+	backStates = append(backStates, entry)
+	backStates = append(backStates, lc.continueStates...)
+	if !bodyDiv {
+		backStates = append(backStates, endState)
+	}
+	nextEntry := mergeStates(backStates)
+
+	breakStates := lc.breakStates
+	if stateChanged(entry, nextEntry) {
+		fc.restore(nextEntry)
+		lc2 := &loopCtx{}
+		fc.loops = append(fc.loops, lc2)
+		fc.diverged = false
+		fc.checkBlock(s.Body)
+		bodyDiv2 := fc.diverged
+		endState2 := fc.snapshot()
+		fc.loops = fc.loops[:len(fc.loops)-1]
+
+		backStates2 := make([]flowState, 0, len(lc2.continueStates)+2)
+		backStates2 = append(backStates2, nextEntry)
+		backStates2 = append(backStates2, lc2.continueStates...)
+		if !bodyDiv2 {
+			backStates2 = append(backStates2, endState2)
+		}
+		nextEntry = mergeStates(backStates2)
+		breakStates = append(breakStates, lc2.breakStates...)
+	}
+
+	if iterFrame != nil {
+		fc.borrowFrames = fc.borrowFrames[:len(fc.borrowFrames)-1]
+	}
+
+	exitStates := make([]flowState, 0, len(breakStates)+2)
+	exitStates = append(exitStates, entry, nextEntry)
+	exitStates = append(exitStates, breakStates...)
+	fc.restore(mergeStates(exitStates))
+	fc.popScope()
+	fc.diverged = false
+}
+
+func (fc *fnChecker) iterBorrowPath(coll hir.Expr) (borrowPath, bool) {
+	if coll == nil {
+		return borrowPath{}, false
+	}
+	if p, ok := exprToPath(coll); ok {
+		return fc.makeBorrowPath(coll, p), true
+	}
+	switch c := coll.(type) {
+	case *hir.CollOpExpr:
+		if c.Op == hir.ListAsSlice && c.Receiver != nil {
+			if p, ok := exprToPath(c.Receiver); ok {
+				return fc.makeBorrowPath(c.Receiver, p), true
+			}
+		}
+	case *hir.StringOpExpr:
+		if c.Op == hir.StrAsBytes && c.Receiver != nil {
+			if p, ok := exprToPath(c.Receiver); ok {
+				return fc.makeBorrowPath(c.Receiver, p), true
+			}
+		}
+	}
+	return borrowPath{}, false
+}
+
+func (fc *fnChecker) checkForClause(s *hir.ForClauseStmt) {
+	fc.pushScope()
+	frame := &borrowFrame{}
+	fc.borrowFrames = append(fc.borrowFrames, frame)
+
+	if s.Init != nil {
+		if ls, ok := s.Init.(*hir.LetStmt); ok {
+			fc.checkExpr(ls.Init, true)
+			reads, writes, isBorrow := fc.extractLocalBorrow(ls.Init)
+			taintSpan, isTainted := fc.exprLocalEscapeOrigin(ls.Init)
+			ownsDrop := fc.prog.NeedsDrop(ls.Type)
+			v := fc.defineVar(ls.Name, ls.Type, ls.Span, ownsDrop, false, false, hir.ModeMove)
+			if ls.Init == nil && ownsDrop {
+				fc.moves[v.id] = varMoveState{defMoved: true}
+			}
+			if isTainted {
+				fc.taint[v.id] = taintSpan
+			}
+			if isBorrow {
+				frame.borrows = append(frame.borrows, &activeBorrow{
+					varID:      v.id,
+					name:       ls.Name,
+					originSpan: ls.Init.ExprSpan(),
+					lastUse:    1 << 30,
+					reads:      reads,
+					writes:     writes,
+				})
+			}
+		} else {
+			synth := &hir.Block{Stmts: []hir.Stmt{s.Init}}
+			fc.checkStmt(synth, 0, s.Init, frame)
+		}
+	}
+
+	runPass := func(passEntry flowState) (afterCond flowState, nextEntry flowState, breaks []flowState) {
+		fc.restore(passEntry)
+		fc.diverged = false
+		if s.Cond != nil {
+			fc.checkExpr(s.Cond, false)
+		}
+		afterCond = fc.snapshot()
+
+		lc := &loopCtx{}
+		fc.loops = append(fc.loops, lc)
+		fc.checkBlock(s.Body)
+		bodyDiv := fc.diverged
+		endState := fc.snapshot()
+		fc.loops = fc.loops[:len(fc.loops)-1]
+
+		postEntries := make([]flowState, 0, len(lc.continueStates)+1)
+		postEntries = append(postEntries, lc.continueStates...)
+		if !bodyDiv {
+			postEntries = append(postEntries, endState)
+		}
+		backStates := make([]flowState, 0, 2)
+		backStates = append(backStates, passEntry)
+		if len(postEntries) > 0 {
+			fc.restore(mergeStates(postEntries))
+			fc.diverged = false
+			if s.Post != nil {
+				synth := &hir.Block{Stmts: []hir.Stmt{s.Post}}
+				fc.checkStmt(synth, 0, s.Post, frame)
+			}
+			if !fc.diverged {
+				backStates = append(backStates, fc.snapshot())
+			}
+		}
+		return afterCond, mergeStates(backStates), lc.breakStates
+	}
+
+	entry := fc.snapshot()
+	finalAfterCond, nextEntry, breakStates := runPass(entry)
+	if stateChanged(entry, nextEntry) {
+		var breakStates2 []flowState
+		finalAfterCond, nextEntry, breakStates2 = runPass(nextEntry)
+		breakStates = append(breakStates, breakStates2...)
+	}
+
+	fc.borrowFrames = fc.borrowFrames[:len(fc.borrowFrames)-1]
+
+	exitStates := make([]flowState, 0, len(breakStates)+2)
+	exitStates = append(exitStates, finalAfterCond, nextEntry)
+	exitStates = append(exitStates, breakStates...)
+	fc.restore(mergeStates(exitStates))
+	fc.popScope()
+	fc.diverged = false
+}
+
 func (fc *fnChecker) checkAssign(blk *hir.Block, idx int, s *hir.AssignStmt, frame *borrowFrame) {
-	// Evaluate RHS first so `x = move x;` checks `x` before clearing moved state.
+	// Evaluate RHS first so `x = move x` checks `x` before clearing moved state.
 	fc.checkExpr(s.RHS, s.Op == hir.AssignEq)
 
 	if s.Op == hir.AssignEq {
-		if id, ok := s.LHS.(*hir.IdentExpr); ok {
+		if id, ok := s.LHS.(*hir.IdentExpr); ok && !id.IsConst {
 			if p, pok := exprToPath(s.LHS); pok {
 				bp := fc.makeBorrowPath(s.LHS, p)
 				fc.checkAccessAgainstActiveBorrows(nil, []borrowPath{bp}, s.LHS.ExprSpan())
@@ -631,7 +864,6 @@ func (fc *fnChecker) checkAssign(blk *hir.Block, idx int, s *hir.AssignStmt, fra
 
 func (fc *fnChecker) updateBorrowOnAssign(blk *hir.Block, idx int, v *varInfo, rhs hir.Expr, frame *borrowFrame) {
 	reads, writes, isBorrow := fc.extractLocalBorrow(rhs)
-	// Only replace an existing borrow when assigning in the exact owning block frame.
 	for i, b := range frame.borrows {
 		if b.varID == v.id {
 			if isBorrow {
@@ -645,7 +877,6 @@ func (fc *fnChecker) updateBorrowOnAssign(blk *hir.Block, idx int, v *varInfo, r
 		}
 	}
 	if isBorrow {
-		// Check if v already has a borrow in an outer block frame (nested conditional re-assignment).
 		for _, outer := range fc.borrowFrames {
 			if outer == frame {
 				continue
@@ -672,8 +903,7 @@ func (fc *fnChecker) updateBorrowOnAssign(blk *hir.Block, idx int, v *varInfo, r
 	}
 }
 
-func (fc *fnChecker) checkNoLiveOwnAtBecome(becomeSpan span.Span) {
-	// Collect active varIDs sorted by declaration order (id ascending).
+func (fc *fnChecker) checkNoLiveDropAtBecome(becomeSpan span.Span) {
 	var live []*varInfo
 	maxID := 0
 	inScope := make(map[int]bool)
@@ -704,7 +934,7 @@ func (fc *fnChecker) checkNoLiveOwnAtBecome(becomeSpan span.Span) {
 			Severity: span.SeverityError,
 			Message:  fmt.Sprintf("`become` cannot discard stack frame while owned value `%s` (`%s`) may still be live", v.name, v.typ.String()),
 			Labels: []span.Label{
-				{Span: becomeSpan, Message: "`become` discards this frame before dropping live `Own<T>` values", Primary: true},
+				{Span: becomeSpan, Message: "`become` discards this frame before dropping live owned values", Primary: true},
 				{Span: v.declSpan, Message: fmt.Sprintf("`%s` declared here and not definitely moved before `become`", v.name)},
 			},
 			Help: fmt.Sprintf("consume or `move %s` before the `become` call", v.name),
@@ -714,15 +944,43 @@ func (fc *fnChecker) checkNoLiveOwnAtBecome(becomeSpan span.Span) {
 
 // --- Expressions ---
 
+func isMoveExpr(e hir.Expr) bool {
+	_, ok := e.(*hir.MoveExpr)
+	return ok
+}
+
 func (fc *fnChecker) checkExpr(expr hir.Expr, isConsume bool) {
 	if expr == nil {
 		return
 	}
 	switch e := expr.(type) {
-	case *hir.IntLitExpr, *hir.FloatLitExpr, *hir.StringLitExpr, *hir.CharLitExpr, *hir.BoolLitExpr, *hir.EnumLitExpr, *hir.ErrorExpr:
+	case *hir.IntLitExpr, *hir.FloatLitExpr, *hir.StringLitExpr, *hir.CharLitExpr, *hir.BoolLitExpr, *hir.NoneExpr, *hir.EnumLitExpr, *hir.FnRefExpr, *hir.ErrorExpr:
 		return
 
+	case *hir.SomeExpr:
+		fc.checkExpr(e.Value, true)
+
+	case *hir.CoalesceExpr:
+		fc.checkExpr(e.Left, isConsume)
+		afterLeft := fc.snapshot()
+		fc.diverged = false
+		fc.checkExpr(e.Right, isConsume)
+		rightDiv := fc.diverged
+		afterRight := fc.snapshot()
+		if !rightDiv {
+			fc.restore(mergeStates([]flowState{afterLeft, afterRight}))
+		} else {
+			fc.restore(afterLeft)
+		}
+		fc.diverged = false
+
+	case *hir.MoveExpr:
+		fc.checkExpr(e.Value, true)
+
 	case *hir.IdentExpr:
+		if e.IsConst {
+			return
+		}
 		if p, ok := exprToPath(e); ok {
 			fc.checkPathNotMoved(e, p)
 			bp := fc.makeBorrowPath(e, p)
@@ -733,6 +991,34 @@ func (fc *fnChecker) checkExpr(expr hir.Expr, isConsume bool) {
 		}
 
 	case *hir.FieldExpr:
+		fc.checkPlaceSubExprs(e)
+		if p, ok := exprToPath(e); ok {
+			if isDirectPlace(e) {
+				fc.checkPathNotMoved(e, p)
+			}
+			bp := fc.makeBorrowPath(e, p)
+			fc.checkAccessAgainstActiveBorrows([]borrowPath{bp}, nil, e.Span)
+			if isConsume && isDirectPlace(e) && !fc.prog.IsCopy(e.Type) {
+				fc.markMoved(e, p)
+			}
+		}
+
+	case *hir.PtrFieldExpr:
+		if !fc.inUnsafe {
+			fc.emit(span.Diagnostic{
+				Code:     "E0308",
+				Severity: span.SeverityError,
+				Message:  "accessing a field through a raw pointer requires an `unsafe` block",
+				Labels:   []span.Label{{Span: e.Span, Message: "raw pointer field access outside `unsafe`", Primary: true}},
+			})
+		}
+		fc.checkExpr(e.Ptr, false)
+		if p, ok := exprToPath(e); ok {
+			bp := fc.makeBorrowPath(e, p)
+			fc.checkAccessAgainstActiveBorrows([]borrowPath{bp}, nil, e.Span)
+		}
+
+	case *hir.TupleIndexExpr:
 		fc.checkPlaceSubExprs(e)
 		if p, ok := exprToPath(e); ok {
 			if isDirectPlace(e) {
@@ -757,9 +1043,6 @@ func (fc *fnChecker) checkExpr(expr hir.Expr, isConsume bool) {
 				fc.markMoved(e, p)
 			}
 		}
-
-	case *hir.BitSliceExpr:
-		fc.checkExpr(e.Target, false)
 
 	case *hir.SliceRangeExpr:
 		fc.checkExpr(e.Lo, false)
@@ -821,6 +1104,9 @@ func (fc *fnChecker) checkExpr(expr hir.Expr, isConsume bool) {
 	case *hir.CallExpr:
 		fc.checkCall(e)
 
+	case *hir.EnumCtorExpr:
+		fc.checkEnumCtor(e)
+
 	case *hir.BuiltinExpr:
 		for _, arg := range e.Args {
 			fc.checkExpr(arg, false)
@@ -830,7 +1116,38 @@ func (fc *fnChecker) checkExpr(expr hir.Expr, isConsume bool) {
 		fc.checkExpr(e.Src, false)
 
 	case *hir.VecOpExpr:
-		fc.checkVecOp(e)
+		fc.checkVecOpWithRecv(e, false, true)
+
+	case *hir.OptionOpExpr:
+		if e.Op == hir.OptUnwrap {
+			fc.checkExpr(e.Receiver, isConsume)
+		} else {
+			fc.checkExpr(e.Receiver, false)
+		}
+
+	case *hir.CollOpExpr:
+		fc.checkCollOpWithRecv(e, false, true)
+
+	case *hir.StringOpExpr:
+		fc.checkStringOpWithRecv(e, false, true)
+
+	case *hir.EndianMemOpExpr:
+		fc.checkEndianMemOpWithRecv(e, false, true)
+
+	case *hir.MathOpExpr:
+		for _, arg := range e.Args {
+			fc.checkExpr(arg, false)
+		}
+
+	case *hir.OsOpExpr:
+		// All `os.*` operations are safe and read-borrow their arguments.
+		fc.checkParticipantCall("os", nil, hir.ModeRead, e.Args, e.ArgModes, false, false, false, "")
+		if e.Diverges {
+			fc.diverged = true
+		}
+
+	case *hir.CascadeExpr:
+		fc.checkCascade(e, isConsume)
 
 	case *hir.StructLitExpr:
 		for _, f := range e.Fields {
@@ -842,14 +1159,22 @@ func (fc *fnChecker) checkExpr(expr hir.Expr, isConsume bool) {
 			fc.checkExpr(el, true)
 		}
 
+	case *hir.TupleLitExpr:
+		for _, el := range e.Elems {
+			fc.checkExpr(el, true)
+		}
+
 	case *hir.BlockExpr:
 		fc.checkBlockValue(e.Block, isConsume)
 
 	case *hir.IfExpr:
 		fc.checkIf(e, isConsume)
 
-	case *hir.MatchExpr:
-		fc.checkMatch(e, isConsume)
+	case *hir.IfLetExpr:
+		fc.checkIfLet(e, isConsume)
+
+	case *hir.SwitchExpr:
+		fc.checkSwitch(e, isConsume)
 
 	case *hir.UnsafeExpr:
 		prev := fc.inUnsafe
@@ -862,8 +1187,8 @@ func (fc *fnChecker) checkExpr(expr hir.Expr, isConsume bool) {
 			fc.emit(span.Diagnostic{
 				Code:     "E0308",
 				Severity: span.SeverityError,
-				Message:  "inline assembly `asm!` requires an `unsafe` block",
-				Labels:   []span.Label{{Span: e.Span, Message: "`asm!` outside `unsafe`", Primary: true}},
+				Message:  "inline assembly `asm(...)` requires an `unsafe` block",
+				Labels:   []span.Label{{Span: e.Span, Message: "`asm(...)` outside `unsafe`", Primary: true}},
 			})
 		}
 		for _, op := range e.Operands {
@@ -880,6 +1205,10 @@ type callParticipant struct {
 }
 
 func (fc *fnChecker) checkCall(e *hir.CallExpr) {
+	fc.checkCallWithRecv(e, false, true)
+}
+
+func (fc *fnChecker) checkCallWithRecv(e *hir.CallExpr, skipRecvCheck, trackRecv bool) {
 	if e.IsExtern && !fc.inUnsafe {
 		fc.emit(span.Diagnostic{
 			Code:     "E0308",
@@ -891,8 +1220,12 @@ func (fc *fnChecker) checkCall(e *hir.CallExpr) {
 
 	participants := make([]callParticipant, 0, len(e.Args)+1)
 
-	if e.IsMethod && e.Receiver != nil {
-		fc.checkCallArgExpr(e.Receiver)
+	if e.IsMethod && e.Receiver != nil && trackRecv {
+		if !skipRecvCheck {
+			fc.checkCallArgExpr(e.Receiver)
+		} else if p, ok := exprToPath(e.Receiver); ok && isDirectPlace(e.Receiver) {
+			fc.checkPathNotMoved(e.Receiver, p)
+		}
 		r, w := fc.extractCallAccess(e.Receiver, e.ReceiverMode, e.ReceiverViewProjected, e.ReceiverViewName)
 		participants = append(participants, callParticipant{
 			label:  "receiver",
@@ -904,7 +1237,7 @@ func (fc *fnChecker) checkCall(e *hir.CallExpr) {
 
 	for i, arg := range e.Args {
 		fc.checkCallArgExpr(arg)
-		mode := hir.ModeIn
+		mode := hir.ModeRead
 		if i < len(e.ArgModes) {
 			mode = e.ArgModes[i]
 		}
@@ -922,22 +1255,22 @@ func (fc *fnChecker) checkCall(e *hir.CallExpr) {
 		})
 	}
 
-	// Disjoint-path exclusivity across all receiver/argument pairs.
 	fc.checkCallPairConflicts(participants, e.CalleeName)
-
-	// Check every participant against active local borrows.
 	for _, part := range participants {
 		fc.checkAccessAgainstActiveBorrows(part.reads, part.writes, part.span)
 	}
 
-	// Apply ownership moves after exclusivity checking.
-	if e.IsMethod && e.Receiver != nil && e.ReceiverMode == hir.ModeMove && !fc.prog.IsCopy(e.Receiver.ExprType()) {
+	if e.IsMethod && e.Receiver != nil && trackRecv && e.ReceiverMode == hir.ModeMove && !fc.prog.IsCopy(e.Receiver.ExprType()) {
 		if p, ok := exprToPath(e.Receiver); ok && isDirectPlace(e.Receiver) {
 			fc.markMoved(e.Receiver, p)
 		}
 	}
 	for i, arg := range e.Args {
-		if i < len(e.ArgModes) && e.ArgModes[i] == hir.ModeMove && !fc.prog.IsCopy(arg.ExprType()) {
+		mode := hir.ModeRead
+		if i < len(e.ArgModes) {
+			mode = e.ArgModes[i]
+		}
+		if (mode == hir.ModeMove || isMoveExpr(arg)) && !fc.prog.IsCopy(arg.ExprType()) {
 			if p, ok := exprToPath(arg); ok && isDirectPlace(arg) {
 				fc.markMoved(arg, p)
 			}
@@ -945,23 +1278,188 @@ func (fc *fnChecker) checkCall(e *hir.CallExpr) {
 	}
 }
 
-func (fc *fnChecker) checkVecOp(e *hir.VecOpExpr) {
-	participants := make([]callParticipant, 0, len(e.Args)+1)
-	if e.Receiver != nil {
-		fc.checkCallArgExpr(e.Receiver)
-		r, w := fc.extractCallAccess(e.Receiver, hir.ModeIn, false, "")
+func (fc *fnChecker) checkEnumCtor(e *hir.EnumCtorExpr) {
+	callee := e.EnumName + "." + e.VariantName
+	fc.checkParticipantCall(callee, nil, hir.ModeRead, e.Args, e.ArgModes, false, false, false, "")
+}
+
+func (fc *fnChecker) checkVecOpWithRecv(e *hir.VecOpExpr, skipRecvCheck, trackRecv bool) {
+	fc.checkParticipantCall("vector op", e.Receiver, hir.ModeRead, e.Args, e.ArgModes, skipRecvCheck, trackRecv, false, "")
+}
+
+func (fc *fnChecker) checkCollOpWithRecv(e *hir.CollOpExpr, skipRecvCheck, trackRecv bool) {
+	recvMode := hir.ModeRead
+	var argModes []hir.ParamMode
+	if len(e.ArgModes) > 0 {
+		argModes = make([]hir.ParamMode, len(e.ArgModes))
+		copy(argModes, e.ArgModes)
+	}
+	name := "collection op"
+
+	switch e.Op {
+	case hir.ListNew:
+		name = "List.new"
+	case hir.ListWithCap:
+		name = "List.with_cap"
+	case hir.ListPush:
+		name = "List.push"
+		recvMode = hir.ModeMut
+		if len(e.Args) > 0 && len(argModes) == 0 {
+			mode := hir.ModeRead
+			if !fc.prog.IsCopy(e.Args[0].ExprType()) || isMoveExpr(e.Args[0]) {
+				mode = hir.ModeMove
+			}
+			argModes = []hir.ParamMode{mode}
+		}
+	case hir.ListPop:
+		name = "List.pop"
+		recvMode = hir.ModeMut
+	case hir.ListLen:
+		name = "List.len"
+	case hir.ListIsEmpty:
+		name = "List.is_empty"
+	case hir.ListClear:
+		name = "List.clear"
+		recvMode = hir.ModeMut
+	case hir.ListAsSlice:
+		name = "List.as_slice"
+	case hir.MapNew:
+		name = "Map.new"
+	case hir.MapSet:
+		name = "Map.set"
+		recvMode = hir.ModeMut
+		if len(e.Args) >= 2 && len(argModes) == 0 {
+			km := hir.ModeRead
+			if !fc.prog.IsCopy(e.Args[0].ExprType()) || isMoveExpr(e.Args[0]) {
+				km = hir.ModeMove
+			}
+			vm := hir.ModeRead
+			if !fc.prog.IsCopy(e.Args[1].ExprType()) || isMoveExpr(e.Args[1]) {
+				vm = hir.ModeMove
+			}
+			argModes = []hir.ParamMode{km, vm}
+		}
+	case hir.MapGet:
+		name = "Map.get"
+		argModes = readOnlyModes(len(e.Args))
+	case hir.MapHas:
+		name = "Map.has"
+		argModes = readOnlyModes(len(e.Args))
+	case hir.MapRemove:
+		name = "Map.remove"
+		recvMode = hir.ModeMut
+		argModes = readOnlyModes(len(e.Args))
+	case hir.MapLen:
+		name = "Map.len"
+	case hir.MapClear:
+		name = "Map.clear"
+		recvMode = hir.ModeMut
+	}
+
+	fc.checkParticipantCall(name, e.Receiver, recvMode, e.Args, argModes, skipRecvCheck, trackRecv, false, "")
+}
+
+func (fc *fnChecker) checkStringOpWithRecv(e *hir.StringOpExpr, skipRecvCheck, trackRecv bool) {
+	recvMode := hir.ModeRead
+	name := "String op"
+	switch e.Op {
+	case hir.StrNew:
+		name = "String.new"
+	case hir.StrFrom:
+		name = "String.from"
+	case hir.StrToString:
+		name = "Str.to_string"
+	case hir.StrFromSlice:
+		name = "String.from_slice"
+	case hir.StrClone:
+		name = "String.clone"
+	case hir.StrPushByte:
+		name = "String.push_byte"
+		recvMode = hir.ModeMut
+	case hir.StrPushStr:
+		name = "String.push_str"
+		recvMode = hir.ModeMut
+	case hir.StrPushString:
+		name = "String.push_string"
+		recvMode = hir.ModeMut
+	case hir.StrPushU64:
+		name = "String.push_u64"
+		recvMode = hir.ModeMut
+	case hir.StrPushI64:
+		name = "String.push_i64"
+		recvMode = hir.ModeMut
+	case hir.StrPushHex:
+		name = "String.push_hex"
+		recvMode = hir.ModeMut
+	case hir.StrLen:
+		name = "String.len"
+	case hir.StrIsEmpty:
+		name = "String.is_empty"
+	case hir.StrByteAt:
+		name = "String.byte_at"
+	case hir.StrAsBytes:
+		name = "String.as_bytes"
+	case hir.StrCStr:
+		name = "String.cstr"
+	case hir.StrEq:
+		name = "String.eq"
+	case hir.StrEqStr:
+		name = "String.eq_str"
+	}
+	fc.checkParticipantCall(name, e.Receiver, recvMode, e.Args, readOnlyModes(len(e.Args)), skipRecvCheck, trackRecv, false, "")
+}
+
+func (fc *fnChecker) checkEndianMemOpWithRecv(e *hir.EndianMemOpExpr, skipRecvCheck, trackRecv bool) {
+	recvMode := hir.ModeRead
+	name := "endian read"
+	switch e.Op {
+	case hir.MemWriteU16LE, hir.MemWriteU32LE, hir.MemWriteU16BE, hir.MemWriteU32BE:
+		recvMode = hir.ModeMut
+		name = "endian write"
+	}
+	fc.checkParticipantCall(name, e.Receiver, recvMode, e.Args, readOnlyModes(len(e.Args)), skipRecvCheck, trackRecv, false, "")
+}
+
+func readOnlyModes(n int) []hir.ParamMode {
+	if n <= 0 {
+		return nil
+	}
+	return make([]hir.ParamMode, n) // zero value is hir.ModeRead
+}
+
+func (fc *fnChecker) checkParticipantCall(
+	callee string,
+	recv hir.Expr,
+	recvMode hir.ParamMode,
+	args []hir.Expr,
+	argModes []hir.ParamMode,
+	skipRecvCheck bool,
+	trackRecv bool,
+	recvViewProj bool,
+	recvViewName string,
+) {
+	participants := make([]callParticipant, 0, len(args)+1)
+
+	if recv != nil && trackRecv {
+		if !skipRecvCheck {
+			fc.checkCallArgExpr(recv)
+		} else if p, ok := exprToPath(recv); ok && isDirectPlace(recv) {
+			fc.checkPathNotMoved(recv, p)
+		}
+		r, w := fc.extractCallAccess(recv, recvMode, recvViewProj, recvViewName)
 		participants = append(participants, callParticipant{
 			label:  "receiver",
-			span:   e.Receiver.ExprSpan(),
+			span:   recv.ExprSpan(),
 			reads:  r,
 			writes: w,
 		})
 	}
-	for i, arg := range e.Args {
+
+	for i, arg := range args {
 		fc.checkCallArgExpr(arg)
-		mode := hir.ModeIn
-		if i < len(e.ArgModes) {
-			mode = e.ArgModes[i]
+		mode := hir.ModeRead
+		if i < len(argModes) {
+			mode = argModes[i]
 		}
 		r, w := fc.extractCallAccess(arg, mode, false, "")
 		participants = append(participants, callParticipant{
@@ -971,9 +1469,127 @@ func (fc *fnChecker) checkVecOp(e *hir.VecOpExpr) {
 			writes: w,
 		})
 	}
-	fc.checkCallPairConflicts(participants, "vector op")
+
+	fc.checkCallPairConflicts(participants, callee)
 	for _, part := range participants {
 		fc.checkAccessAgainstActiveBorrows(part.reads, part.writes, part.span)
+	}
+
+	if recv != nil && trackRecv && recvMode == hir.ModeMove && !fc.prog.IsCopy(recv.ExprType()) {
+		if p, ok := exprToPath(recv); ok && isDirectPlace(recv) {
+			fc.markMoved(recv, p)
+		}
+	}
+	for i, arg := range args {
+		mode := hir.ModeRead
+		if i < len(argModes) {
+			mode = argModes[i]
+		}
+		if (mode == hir.ModeMove || isMoveExpr(arg)) && !fc.prog.IsCopy(arg.ExprType()) {
+			if p, ok := exprToPath(arg); ok && isDirectPlace(arg) {
+				fc.markMoved(arg, p)
+			}
+		}
+	}
+}
+
+func (fc *fnChecker) checkCascade(e *hir.CascadeExpr, isConsume bool) {
+	// Check Target once (including `unsafe` for `gb->ram`, moved check for InPlace,
+	// and move if an RValue target is consumed).
+	fc.checkExpr(e.Target, !e.InPlace && isConsume)
+
+	for _, step := range e.Steps {
+		switch step.Kind {
+		case hir.CascadeFieldAssign:
+			fc.checkExpr(step.Value, true)
+			if e.InPlace && step.Field != nil {
+				if p, ok := exprToPath(step.Field); ok {
+					if isDirectPlace(step.Field) {
+						fc.checkPathNotMoved(step.Field, p)
+					}
+					bp := fc.makeBorrowPath(step.Field, p)
+					fc.checkAccessAgainstActiveBorrows(nil, []borrowPath{bp}, step.Span)
+					if step.Op == hir.AssignEq && isDirectPlace(step.Field) {
+						fc.clearMovedSubpath(step.Field, p)
+					}
+				}
+			}
+
+		case hir.CascadeIndexAssign:
+			if step.Index != nil {
+				fc.checkExpr(step.Index.Index, false)
+			}
+			fc.checkExpr(step.Value, true)
+			if e.InPlace && step.Index != nil {
+				if p, ok := exprToPath(step.Index); ok {
+					if isDirectPlace(step.Index) {
+						fc.checkPathNotMoved(step.Index, p)
+					}
+					bp := fc.makeBorrowPath(step.Index, p)
+					fc.checkAccessAgainstActiveBorrows(nil, []borrowPath{bp}, step.Span)
+					if step.Op == hir.AssignEq && isDirectPlace(step.Index) {
+						fc.clearMovedSubpath(step.Index, p)
+					}
+				}
+			}
+
+		case hir.CascadeCall:
+			if step.Call == nil {
+				continue
+			}
+			switch call := step.Call.(type) {
+			case *hir.CallExpr:
+				fc.checkCallWithRecv(call, true, e.InPlace)
+			case *hir.VecOpExpr:
+				fc.checkVecOpWithRecv(call, true, e.InPlace)
+			case *hir.CollOpExpr:
+				fc.checkCollOpWithRecv(call, true, e.InPlace)
+			case *hir.StringOpExpr:
+				fc.checkStringOpWithRecv(call, true, e.InPlace)
+			case *hir.EndianMemOpExpr:
+				fc.checkEndianMemOpWithRecv(call, true, e.InPlace)
+			case *hir.OptionOpExpr:
+				if e.InPlace && call.Receiver != nil {
+					if p, ok := exprToPath(call.Receiver); ok {
+						if isDirectPlace(call.Receiver) {
+							fc.checkPathNotMoved(call.Receiver, p)
+						}
+						bp := fc.makeBorrowPath(call.Receiver, p)
+						fc.checkAccessAgainstActiveBorrows([]borrowPath{bp}, nil, call.Span)
+					}
+				}
+			case *hir.BuiltinExpr:
+				for i, arg := range call.Args {
+					if i == 0 && arg == e.Target {
+						continue
+					}
+					fc.checkExpr(arg, false)
+				}
+			case *hir.MathOpExpr:
+				for i, arg := range call.Args {
+					if i == 0 && arg == e.Target {
+						continue
+					}
+					fc.checkExpr(arg, false)
+				}
+			case *hir.ConvertExpr:
+				if call.Src != e.Target {
+					fc.checkExpr(call.Src, false)
+				}
+			case *hir.OsOpExpr:
+				for i, arg := range call.Args {
+					if i == 0 && arg == e.Target {
+						continue
+					}
+					fc.checkExpr(arg, false)
+				}
+				if call.Diverges {
+					fc.diverged = true
+				}
+			default:
+				fc.checkExpr(call, false)
+			}
+		}
 	}
 }
 
@@ -982,6 +1598,9 @@ func (fc *fnChecker) checkCallArgExpr(e hir.Expr) {
 		return
 	}
 	switch a := e.(type) {
+	case *hir.MoveExpr:
+		fc.checkCallArgExpr(a.Value)
+		return
 	case *hir.UnaryExpr:
 		switch a.Op {
 		case hir.UnaryAddrOf, hir.UnaryAddrOfMut:
@@ -998,11 +1617,14 @@ func (fc *fnChecker) checkCallArgExpr(e hir.Expr) {
 			return
 		}
 	case *hir.IdentExpr:
+		if a.IsConst {
+			return
+		}
 		if p, ok := exprToPath(a); ok {
 			fc.checkPathNotMoved(a, p)
 		}
 		return
-	case *hir.FieldExpr, *hir.IndexExpr:
+	case *hir.FieldExpr, *hir.TupleIndexExpr, *hir.IndexExpr, *hir.PtrFieldExpr:
 		fc.checkPlaceSubExprs(a)
 		if p, ok := exprToPath(a); ok && isDirectPlace(a) {
 			fc.checkPathNotMoved(a, p)
@@ -1032,7 +1654,7 @@ func (fc *fnChecker) extractCallAccess(e hir.Expr, mode hir.ParamMode, isViewPro
 		}
 		rootID := fc.pathRootVarID(e)
 		r, w := ExpandViewPaths(fc.prog, base, viewName)
-		if mode == hir.ModeIn {
+		if mode == hir.ModeRead {
 			r, w = downgradeWritesToReads(r, w)
 		}
 		for _, p := range r {
@@ -1060,7 +1682,7 @@ func (fc *fnChecker) extractCallAccess(e hir.Expr, mode hir.ParamMode, isViewPro
 		case hir.UnaryDeref:
 			if p, ok := exprToPath(a); ok {
 				bp := fc.makeBorrowPath(a, p)
-				if mode == hir.ModeInout || mode == hir.ModeMove {
+				if mode == hir.ModeMut || mode == hir.ModeMove {
 					return nil, []borrowPath{bp}
 				}
 				return []borrowPath{bp}, nil
@@ -1076,7 +1698,7 @@ func (fc *fnChecker) extractCallAccess(e hir.Expr, mode hir.ParamMode, isViewPro
 			return nil, nil
 		}
 		bp := fc.makeBorrowPath(a, p)
-		if (a.Type != nil && a.Type.Mutable) || mode == hir.ModeInout || mode == hir.ModeMove {
+		if (a.Type != nil && a.Type.Mutable) || mode == hir.ModeMut || mode == hir.ModeMove {
 			return nil, []borrowPath{bp}
 		}
 		return []borrowPath{bp}, nil
@@ -1087,7 +1709,7 @@ func (fc *fnChecker) extractCallAccess(e hir.Expr, mode hir.ParamMode, isViewPro
 			return nil, nil
 		}
 		bp := fc.makeBorrowPath(e, p)
-		if mode == hir.ModeInout || mode == hir.ModeMove {
+		if mode == hir.ModeMut || mode == hir.ModeMove || isMoveExpr(e) {
 			return nil, []borrowPath{bp}
 		}
 		return []borrowPath{bp}, nil
@@ -1148,7 +1770,6 @@ func (fc *fnChecker) emitConflict(callee string, writer, other callParticipant, 
 func (fc *fnChecker) checkAccessAgainstActiveBorrows(reads, writes []borrowPath, sp span.Span) {
 	for _, frame := range fc.borrowFrames {
 		for _, b := range frame.borrows {
-			// Check our writes against active borrow's reads and writes.
 			for _, w := range writes {
 				for _, bw := range b.writes {
 					if borrowPathsOverlap(w, bw) {
@@ -1179,7 +1800,6 @@ func (fc *fnChecker) checkAccessAgainstActiveBorrows(reads, writes []borrowPath,
 					}
 				}
 			}
-			// Check our reads against active borrow's writes.
 			for _, r := range reads {
 				for _, bw := range b.writes {
 					if borrowPathsOverlap(r, bw) {
@@ -1213,27 +1833,68 @@ func (fc *fnChecker) checkIf(e *hir.IfExpr, isConsume bool) {
 	if e.Else == nil {
 		if thenDiv {
 			fc.restore(afterCond)
-			fc.diverged = false
 		} else {
 			fc.restore(mergeStates([]flowState{afterCond, thenState}))
-			fc.diverged = false
 		}
+		fc.diverged = false
 		return
 	}
 
 	fc.restore(afterCond)
 	fc.diverged = false
-	switch el := e.Else.(type) {
-	case *hir.BlockExpr:
-		fc.checkBlockValue(el.Block, isConsume)
-	case *hir.IfExpr:
-		fc.checkIf(el, isConsume)
-	default:
-		fc.checkExpr(el, isConsume)
-	}
+	fc.checkElse(e.Else, isConsume)
 	elseDiv := fc.diverged
 	elseState := fc.snapshot()
 
+	fc.mergeBranches(thenDiv, thenState, elseDiv, elseState)
+}
+
+func (fc *fnChecker) checkIfLet(e *hir.IfLetExpr, isConsume bool) {
+	fc.checkExpr(e.Value, false)
+	afterVal := fc.snapshot()
+
+	fc.diverged = false
+	fc.pushScope()
+	ownsDrop := fc.prog.NeedsDrop(e.BindType) && (isMoveExpr(e.Value) || !isDirectPlace(e.Value))
+	fc.defineVar(e.Name, e.BindType, e.Span, ownsDrop, false, false, hir.ModeRead)
+	fc.checkBlockValue(e.Then, isConsume)
+	thenDiv := fc.diverged
+	thenState := fc.snapshot()
+	fc.popScope()
+
+	if e.Else == nil {
+		if thenDiv {
+			fc.restore(afterVal)
+		} else {
+			fc.restore(mergeStates([]flowState{afterVal, thenState}))
+		}
+		fc.diverged = false
+		return
+	}
+
+	fc.restore(afterVal)
+	fc.diverged = false
+	fc.checkElse(e.Else, isConsume)
+	elseDiv := fc.diverged
+	elseState := fc.snapshot()
+
+	fc.mergeBranches(thenDiv, thenState, elseDiv, elseState)
+}
+
+func (fc *fnChecker) checkElse(el hir.Expr, isConsume bool) {
+	switch x := el.(type) {
+	case *hir.BlockExpr:
+		fc.checkBlockValue(x.Block, isConsume)
+	case *hir.IfExpr:
+		fc.checkIf(x, isConsume)
+	case *hir.IfLetExpr:
+		fc.checkIfLet(x, isConsume)
+	default:
+		fc.checkExpr(el, isConsume)
+	}
+}
+
+func (fc *fnChecker) mergeBranches(thenDiv bool, thenState flowState, elseDiv bool, elseState flowState) {
 	switch {
 	case thenDiv && elseDiv:
 		fc.diverged = true
@@ -1249,25 +1910,62 @@ func (fc *fnChecker) checkIf(e *hir.IfExpr, isConsume bool) {
 	}
 }
 
-func (fc *fnChecker) checkMatch(e *hir.MatchExpr, isConsume bool) {
-	fc.checkExpr(e.Scrutinee, false)
+func (fc *fnChecker) checkSwitch(e *hir.SwitchExpr, isConsume bool) {
+	if !e.Tagless && e.Scrutinee != nil {
+		// Switching on a place is a read-only borrow, never a move.
+		fc.checkExpr(e.Scrutinee, false)
+	}
 	base := fc.snapshot()
 
 	hasCatchAll := e.PatPlan != nil
+	coveredSome := false
+	coveredNone := false
+	coveredVariants := make(map[string]bool)
 	var liveStates []flowState
+	curState := base
 
 	for _, arm := range e.Arms {
 		if arm == nil {
 			continue
 		}
-		if arm.Kind == hir.ArmWildcard {
+		if arm.IsDefault {
 			hasCatchAll = true
 		}
-		fc.restore(base)
+		var armBindings []hir.SwitchBinding
+		seenBind := make(map[string]bool)
+		for _, item := range arm.Items {
+			if item.Kind == hir.ArmWildcard {
+				hasCatchAll = true
+			} else if item.Kind == hir.ArmSome {
+				coveredSome = true
+			} else if item.Kind == hir.ArmNone {
+				coveredNone = true
+			} else if item.Kind == hir.ArmEnum && item.EnumVariant != "" {
+				coveredVariants[item.EnumVariant] = true
+			}
+			if e.Tagless && item.Cond != nil {
+				fc.restore(curState)
+				fc.diverged = false
+				fc.checkExpr(item.Cond, false)
+				curState = fc.snapshot()
+			}
+			for _, b := range item.Bindings {
+				if b.Name != "" && b.Name != "_" && !seenBind[b.Name] {
+					seenBind[b.Name] = true
+					armBindings = append(armBindings, b)
+				}
+			}
+		}
+
+		if e.Tagless {
+			fc.restore(curState)
+		} else {
+			fc.restore(base)
+		}
 		fc.diverged = false
 		fc.pushScope()
-		for _, b := range arm.Bindings {
-			fc.defineVar(b.Name, b.Type, b.Span, false, false, false, hir.ModeIn)
+		for _, b := range armBindings {
+			fc.defineVar(b.Name, b.Type, b.Span, false, false, false, hir.ModeRead)
 		}
 		fc.checkBlockValue(arm.Body, isConsume)
 		armDiv := fc.diverged
@@ -1279,12 +1977,40 @@ func (fc *fnChecker) checkMatch(e *hir.MatchExpr, isConsume bool) {
 		}
 	}
 
+	if !hasCatchAll && !e.Tagless && e.Scrutinee != nil {
+		if st := e.Scrutinee.ExprType(); st != nil {
+			switch st.Kind {
+			case hir.TypeOption:
+				if coveredSome && coveredNone {
+					hasCatchAll = true
+				}
+			case hir.TypeEnum:
+				if ed := fc.prog.Enums[st.Name]; ed != nil && len(ed.Variants) > 0 {
+					allCovered := true
+					for _, v := range ed.Variants {
+						if !coveredVariants[v.Name] {
+							allCovered = false
+							break
+						}
+					}
+					if allCovered {
+						hasCatchAll = true
+					}
+				}
+			}
+		}
+	}
+
 	if e.Diverges || (len(liveStates) == 0 && len(e.Arms) > 0 && hasCatchAll) {
 		fc.diverged = true
 		return
 	}
 	if !hasCatchAll {
-		liveStates = append(liveStates, base)
+		if e.Tagless {
+			liveStates = append(liveStates, curState)
+		} else {
+			liveStates = append(liveStates, base)
+		}
 	}
 	fc.restore(mergeStates(liveStates))
 	fc.diverged = false
@@ -1300,8 +2026,25 @@ func (fc *fnChecker) checkPlaceSubExprs(expr hir.Expr) {
 	case *hir.IdentExpr:
 		return
 
+	case *hir.MoveExpr:
+		fc.checkPlaceSubExprs(e.Value)
+
 	case *hir.FieldExpr:
 		fc.checkPlaceSubExprs(e.Target)
+
+	case *hir.TupleIndexExpr:
+		fc.checkPlaceSubExprs(e.Target)
+
+	case *hir.PtrFieldExpr:
+		if !fc.inUnsafe {
+			fc.emit(span.Diagnostic{
+				Code:     "E0308",
+				Severity: span.SeverityError,
+				Message:  "accessing a field through a raw pointer requires an `unsafe` block",
+				Labels:   []span.Label{{Span: e.Span, Message: "raw pointer field access outside `unsafe`", Primary: true}},
+			})
+		}
+		fc.checkExpr(e.Ptr, false)
 
 	case *hir.IndexExpr:
 		if tt := e.Target.ExprType(); tt != nil && tt.Kind == hir.TypePtr && !fc.inUnsafe {
@@ -1313,9 +2056,6 @@ func (fc *fnChecker) checkPlaceSubExprs(expr hir.Expr) {
 			})
 		}
 		fc.checkExpr(e.Index, false)
-		fc.checkPlaceSubExprs(e.Target)
-
-	case *hir.BitSliceExpr:
 		fc.checkPlaceSubExprs(e.Target)
 
 	case *hir.SliceRangeExpr:
@@ -1495,7 +2235,22 @@ func (fc *fnChecker) extractLocalBorrow(init hir.Expr) (reads []borrowPath, writ
 			}
 			return []borrowPath{bp}, nil, true
 		}
+	case *hir.CollOpExpr:
+		if e.Op == hir.ListAsSlice && e.Receiver != nil {
+			if p, pok := exprToPath(e.Receiver); pok {
+				return []borrowPath{fc.makeBorrowPath(e.Receiver, p)}, nil, true
+			}
+		}
+	case *hir.StringOpExpr:
+		if (e.Op == hir.StrAsBytes || e.Op == hir.StrCStr) && e.Receiver != nil {
+			if p, pok := exprToPath(e.Receiver); pok {
+				return []borrowPath{fc.makeBorrowPath(e.Receiver, p)}, nil, true
+			}
+		}
 	case *hir.IdentExpr:
+		if e.IsConst {
+			return nil, nil, false
+		}
 		v := fc.lookupVar(e.Name)
 		if v == nil {
 			return nil, nil, false
@@ -1520,6 +2275,12 @@ func (fc *fnChecker) exprLocalEscapeOrigin(expr hir.Expr) (span.Span, bool) {
 		return span.Span{}, false
 	}
 	switch e := expr.(type) {
+	case *hir.FnRefExpr:
+		return span.Span{}, false
+
+	case *hir.MoveExpr:
+		return fc.exprLocalEscapeOrigin(e.Value)
+
 	case *hir.UnaryExpr:
 		if e.Op == hir.UnaryAddrOf || e.Op == hir.UnaryAddrOfMut {
 			if e.IsLocalAddr {
@@ -1538,7 +2299,7 @@ func (fc *fnChecker) exprLocalEscapeOrigin(expr hir.Expr) (span.Span, bool) {
 					return orig, true
 				}
 				if tt := e.Target.ExprType(); tt != nil && tt.Kind == hir.TypeArray {
-					borrowedParam := v.isParam && (v.paramMode == hir.ModeIn || v.paramMode == hir.ModeInout)
+					borrowedParam := v.isParam && (v.paramMode == hir.ModeRead || v.paramMode == hir.ModeMut)
 					if !v.isSelf && !borrowedParam {
 						return e.Span, true
 					}
@@ -1548,6 +2309,9 @@ func (fc *fnChecker) exprLocalEscapeOrigin(expr hir.Expr) (span.Span, bool) {
 		return span.Span{}, false
 
 	case *hir.IdentExpr:
+		if e.IsConst {
+			return span.Span{}, false
+		}
 		if v := fc.lookupVar(e.Name); v != nil {
 			if orig, ok := fc.taint[v.id]; ok {
 				return orig, true
@@ -1558,6 +2322,26 @@ func (fc *fnChecker) exprLocalEscapeOrigin(expr hir.Expr) (span.Span, bool) {
 	case *hir.FieldExpr:
 		return fc.exprLocalEscapeOrigin(e.Target)
 
+	case *hir.TupleIndexExpr:
+		return fc.exprLocalEscapeOrigin(e.Target)
+
+	case *hir.TupleLitExpr:
+		for _, el := range e.Elems {
+			if orig, ok := fc.exprLocalEscapeOrigin(el); ok {
+				return orig, true
+			}
+		}
+		return span.Span{}, false
+
+	case *hir.SomeExpr:
+		return fc.exprLocalEscapeOrigin(e.Value)
+
+	case *hir.CoalesceExpr:
+		if orig, ok := fc.exprLocalEscapeOrigin(e.Left); ok {
+			return orig, true
+		}
+		return fc.exprLocalEscapeOrigin(e.Right)
+
 	case *hir.BuiltinExpr:
 		if e.Name == "bitcast" {
 			for _, arg := range e.Args {
@@ -1567,6 +2351,15 @@ func (fc *fnChecker) exprLocalEscapeOrigin(expr hir.Expr) (span.Span, bool) {
 			}
 		}
 		return span.Span{}, false
+
+	case *hir.ConvertExpr:
+		if e.Kind == hir.ConvertBitcast {
+			return fc.exprLocalEscapeOrigin(e.Src)
+		}
+		return span.Span{}, false
+
+	case *hir.CascadeExpr:
+		return fc.exprLocalEscapeOrigin(e.Target)
 
 	case *hir.UnsafeExpr:
 		if e.Body != nil {
@@ -1588,7 +2381,15 @@ func (fc *fnChecker) exprLocalEscapeOrigin(expr hir.Expr) (span.Span, bool) {
 		}
 		return fc.exprLocalEscapeOrigin(e.Else)
 
-	case *hir.MatchExpr:
+	case *hir.IfLetExpr:
+		if e.Then != nil {
+			if orig, ok := fc.exprLocalEscapeOrigin(e.Then.TailExpr); ok {
+				return orig, true
+			}
+		}
+		return fc.exprLocalEscapeOrigin(e.Else)
+
+	case *hir.SwitchExpr:
 		for _, arm := range e.Arms {
 			if arm != nil && arm.Body != nil {
 				if orig, ok := fc.exprLocalEscapeOrigin(arm.Body.TailExpr); ok {
@@ -1610,7 +2411,11 @@ func (fc *fnChecker) addrOperandTainted(expr hir.Expr) (span.Span, bool) {
 			return fc.exprLocalEscapeOrigin(e.Operand)
 		}
 		return span.Span{}, false
+	case *hir.PtrFieldExpr:
+		return fc.exprLocalEscapeOrigin(e.Ptr)
 	case *hir.FieldExpr:
+		return fc.addrOperandTainted(e.Target)
+	case *hir.TupleIndexExpr:
 		return fc.addrOperandTainted(e.Target)
 	case *hir.IndexExpr:
 		if tt := e.Target.ExprType(); tt != nil && tt.Kind == hir.TypePtr {
@@ -1631,8 +2436,7 @@ func findLastUseInBlock(blk *hir.Block, declIdx int, name string) int {
 		if stmtUsesIdent(st, name) {
 			last = j
 		}
-		if ls, ok := st.(*hir.LetStmt); ok && ls.Name == name {
-			// Stop after a shadowing declaration in the same block.
+		if stmtShadowsIdent(st, name) {
 			return last
 		}
 	}
@@ -1640,6 +2444,22 @@ func findLastUseInBlock(blk *hir.Block, declIdx int, name string) int {
 		last = len(blk.Stmts)
 	}
 	return last
+}
+
+func stmtShadowsIdent(stmt hir.Stmt, name string) bool {
+	switch s := stmt.(type) {
+	case *hir.LetStmt:
+		return s.Name == name
+	case *hir.LetTupleStmt:
+		for _, n := range s.Names {
+			if n == name {
+				return true
+			}
+		}
+		return false
+	default:
+		return false
+	}
 }
 
 func blockUsesIdent(blk *hir.Block, name string) bool {
@@ -1650,7 +2470,7 @@ func blockUsesIdent(blk *hir.Block, name string) bool {
 		if stmtUsesIdent(st, name) {
 			return true
 		}
-		if ls, ok := st.(*hir.LetStmt); ok && ls.Name == name {
+		if stmtShadowsIdent(st, name) {
 			return false
 		}
 	}
@@ -1664,12 +2484,30 @@ func stmtUsesIdent(stmt hir.Stmt, name string) bool {
 	switch s := stmt.(type) {
 	case *hir.LetStmt:
 		return exprUsesIdent(s.Init, name)
+	case *hir.LetTupleStmt:
+		return exprUsesIdent(s.Init, name)
 	case *hir.ReturnStmt:
 		return exprUsesIdent(s.Value, name)
 	case *hir.BecomeStmt:
 		return exprUsesIdent(s.Call, name)
 	case *hir.WhileStmt:
 		return exprUsesIdent(s.Cond, name) || blockUsesIdent(s.Body, name)
+	case *hir.ForInStmt:
+		if exprUsesIdent(s.Lo, name) || exprUsesIdent(s.Hi, name) || exprUsesIdent(s.Coll, name) {
+			return true
+		}
+		if s.KeyVar == name || s.ValVar == name {
+			return false
+		}
+		return blockUsesIdent(s.Body, name)
+	case *hir.ForClauseStmt:
+		if stmtUsesIdent(s.Init, name) {
+			return true
+		}
+		if stmtShadowsIdent(s.Init, name) {
+			return false
+		}
+		return exprUsesIdent(s.Cond, name) || stmtUsesIdent(s.Post, name) || blockUsesIdent(s.Body, name)
 	case *hir.AssignStmt:
 		return exprUsesIdent(s.LHS, name) || exprUsesIdent(s.RHS, name)
 	case *hir.ExprStmt:
@@ -1685,7 +2523,13 @@ func exprUsesIdent(expr hir.Expr, name string) bool {
 	}
 	switch e := expr.(type) {
 	case *hir.IdentExpr:
-		return e.Name == name
+		return !e.IsConst && e.Name == name
+	case *hir.MoveExpr:
+		return exprUsesIdent(e.Value, name)
+	case *hir.SomeExpr:
+		return exprUsesIdent(e.Value, name)
+	case *hir.CoalesceExpr:
+		return exprUsesIdent(e.Left, name) || exprUsesIdent(e.Right, name)
 	case *hir.UnaryExpr:
 		return exprUsesIdent(e.Operand, name)
 	case *hir.BinaryExpr:
@@ -1694,6 +2538,13 @@ func exprUsesIdent(expr hir.Expr, name string) bool {
 		if exprUsesIdent(e.Receiver, name) {
 			return true
 		}
+		for _, a := range e.Args {
+			if exprUsesIdent(a, name) {
+				return true
+			}
+		}
+		return false
+	case *hir.EnumCtorExpr:
 		for _, a := range e.Args {
 			if exprUsesIdent(a, name) {
 				return true
@@ -1719,14 +2570,72 @@ func exprUsesIdent(expr hir.Expr, name string) bool {
 			}
 		}
 		return false
+	case *hir.OptionOpExpr:
+		return exprUsesIdent(e.Receiver, name)
+	case *hir.CollOpExpr:
+		if exprUsesIdent(e.Receiver, name) {
+			return true
+		}
+		for _, a := range e.Args {
+			if exprUsesIdent(a, name) {
+				return true
+			}
+		}
+		return false
+	case *hir.StringOpExpr:
+		if exprUsesIdent(e.Receiver, name) {
+			return true
+		}
+		for _, a := range e.Args {
+			if exprUsesIdent(a, name) {
+				return true
+			}
+		}
+		return false
+	case *hir.EndianMemOpExpr:
+		if exprUsesIdent(e.Receiver, name) {
+			return true
+		}
+		for _, a := range e.Args {
+			if exprUsesIdent(a, name) {
+				return true
+			}
+		}
+		return false
+	case *hir.MathOpExpr:
+		for _, a := range e.Args {
+			if exprUsesIdent(a, name) {
+				return true
+			}
+		}
+		return false
+	case *hir.OsOpExpr:
+		for _, a := range e.Args {
+			if exprUsesIdent(a, name) {
+				return true
+			}
+		}
+		return false
 	case *hir.FieldExpr:
+		return exprUsesIdent(e.Target, name)
+	case *hir.PtrFieldExpr:
+		return exprUsesIdent(e.Ptr, name)
+	case *hir.TupleIndexExpr:
 		return exprUsesIdent(e.Target, name)
 	case *hir.IndexExpr:
 		return exprUsesIdent(e.Target, name) || exprUsesIdent(e.Index, name)
-	case *hir.BitSliceExpr:
-		return exprUsesIdent(e.Target, name)
 	case *hir.SliceRangeExpr:
 		return exprUsesIdent(e.Target, name) || exprUsesIdent(e.Hi, name) || exprUsesIdent(e.Lo, name)
+	case *hir.CascadeExpr:
+		if exprUsesIdent(e.Target, name) {
+			return true
+		}
+		for _, st := range e.Steps {
+			if exprUsesIdent(st.Field, name) || exprUsesIdent(st.Index, name) || exprUsesIdent(st.Call, name) || exprUsesIdent(st.Value, name) {
+				return true
+			}
+		}
+		return false
 	case *hir.StructLitExpr:
 		for _, f := range e.Fields {
 			if exprUsesIdent(f.Value, name) {
@@ -1741,11 +2650,26 @@ func exprUsesIdent(expr hir.Expr, name string) bool {
 			}
 		}
 		return false
+	case *hir.TupleLitExpr:
+		for _, el := range e.Elems {
+			if exprUsesIdent(el, name) {
+				return true
+			}
+		}
+		return false
 	case *hir.BlockExpr:
 		return blockUsesIdent(e.Block, name)
 	case *hir.IfExpr:
 		return exprUsesIdent(e.Cond, name) || blockUsesIdent(e.Then, name) || exprUsesIdent(e.Else, name)
-	case *hir.MatchExpr:
+	case *hir.IfLetExpr:
+		if exprUsesIdent(e.Value, name) {
+			return true
+		}
+		if e.Name != name && blockUsesIdent(e.Then, name) {
+			return true
+		}
+		return exprUsesIdent(e.Else, name)
+	case *hir.SwitchExpr:
 		if exprUsesIdent(e.Scrutinee, name) {
 			return true
 		}
@@ -1754,10 +2678,14 @@ func exprUsesIdent(expr hir.Expr, name string) bool {
 				continue
 			}
 			shadowed := false
-			for _, b := range arm.Bindings {
-				if b.Name == name {
-					shadowed = true
-					break
+			for _, item := range arm.Items {
+				if e.Tagless && exprUsesIdent(item.Cond, name) {
+					return true
+				}
+				for _, b := range item.Bindings {
+					if b.Name == name {
+						shadowed = true
+					}
 				}
 			}
 			if !shadowed && blockUsesIdent(arm.Body, name) {

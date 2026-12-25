@@ -68,6 +68,9 @@ func CompileC23(cSource string, opts BuildOptions) error {
 		args = append(args, opts.ExtraFlags...)
 	}
 	args = append(args, tmpPath, "-o", opts.OutputPath)
+	if !opts.EmitAsm {
+		args = append(args, "-lm")
+	}
 
 	cmd := exec.Command(clang, args...)
 	var stderr bytes.Buffer

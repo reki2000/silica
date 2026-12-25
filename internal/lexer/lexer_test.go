@@ -7,11 +7,14 @@ import (
 )
 
 type wantTok struct {
-	kind Kind
-	text string
+	kind    Kind
+	text    string
+	afterNL *bool
 }
 
-func assertTokens(t *testing.T, src string, wants []wantTok) {
+func nl(b bool) *bool { return &b }
+
+func assertTokens(t *testing.T, src string, wants []wantTok) []Token {
 	t.Helper()
 	var bag span.DiagBag
 	lex := New(span.FileID(1), src, &bag)
@@ -32,6 +35,10 @@ func assertTokens(t *testing.T, src string, wants []wantTok) {
 			t.Errorf("token[%d] mismatch for %q: got (%s, %q), want (%s, %q)",
 				i, src, gotNoEOF[i].Kind, gotNoEOF[i].Text, w.kind, w.text)
 		}
+		if w.afterNL != nil && gotNoEOF[i].AfterNL != *w.afterNL {
+			t.Errorf("token[%d] (%s %q) AfterNL = %v, want %v",
+				i, gotNoEOF[i].Kind, gotNoEOF[i].Text, gotNoEOF[i].AfterNL, *w.afterNL)
+		}
 		sp := gotNoEOF[i].Span
 		if sp.File != 1 {
 			t.Errorf("token[%d] file = %d, want 1", i, sp.File)
@@ -41,52 +48,58 @@ func assertTokens(t *testing.T, src string, wants []wantTok) {
 				i, sp.Start, sp.End, src[sp.Start:sp.End], gotNoEOF[i].Text)
 		}
 	}
+	return got
 }
 
 func TestKeywordsAndIdents(t *testing.T) {
-	src := `package import pub struct enum bitstruct view of interface impl for fn unsafe extern as let var return become if else while match break continue in inout move mut const self true false _ _foo foo_bar _0`
+	src := `package import pub struct enum bitstruct view of interface impl for fn unsafe extern as let var return become if else while switch case default break continue move mut const self true false none in some match inout _ _foo foo_bar _0`
 	wants := []wantTok{
-		{TokenPackage, "package"},
-		{TokenImport, "import"},
-		{TokenPub, "pub"},
-		{TokenStruct, "struct"},
-		{TokenEnum, "enum"},
-		{TokenBitStruct, "bitstruct"},
-		{TokenView, "view"},
-		{TokenOf, "of"},
-		{TokenInterface, "interface"},
-		{TokenImpl, "impl"},
-		{TokenFor, "for"},
-		{TokenFn, "fn"},
-		{TokenUnsafe, "unsafe"},
-		{TokenExtern, "extern"},
-		{TokenAs, "as"},
-		{TokenLet, "let"},
-		{TokenVar, "var"},
-		{TokenReturn, "return"},
-		{TokenBecome, "become"},
-		{TokenIf, "if"},
-		{TokenElse, "else"},
-		{TokenWhile, "while"},
-		{TokenMatch, "match"},
-		{TokenBreak, "break"},
-		{TokenContinue, "continue"},
-		{TokenIn, "in"},
-		{TokenInout, "inout"},
-		{TokenMove, "move"},
-		{TokenMut, "mut"},
-		{TokenConst, "const"},
-		{TokenSelf, "self"},
-		{TokenTrue, "true"},
-		{TokenFalse, "false"},
-		{TokenUnderscore, "_"},
-		{TokenIdent, "_foo"},
-		{TokenIdent, "foo_bar"},
-		{TokenIdent, "_0"},
+		{kind: TokenPackage, text: "package"},
+		{kind: TokenImport, text: "import"},
+		{kind: TokenPub, text: "pub"},
+		{kind: TokenStruct, text: "struct"},
+		{kind: TokenEnum, text: "enum"},
+		{kind: TokenBitStruct, text: "bitstruct"},
+		{kind: TokenView, text: "view"},
+		{kind: TokenOf, text: "of"},
+		{kind: TokenInterface, text: "interface"},
+		{kind: TokenImpl, text: "impl"},
+		{kind: TokenFor, text: "for"},
+		{kind: TokenFn, text: "fn"},
+		{kind: TokenUnsafe, text: "unsafe"},
+		{kind: TokenExtern, text: "extern"},
+		{kind: TokenAs, text: "as"},
+		{kind: TokenLet, text: "let"},
+		{kind: TokenVar, text: "var"},
+		{kind: TokenReturn, text: "return"},
+		{kind: TokenBecome, text: "become"},
+		{kind: TokenIf, text: "if"},
+		{kind: TokenElse, text: "else"},
+		{kind: TokenWhile, text: "while"},
+		{kind: TokenSwitch, text: "switch"},
+		{kind: TokenCase, text: "case"},
+		{kind: TokenDefault, text: "default"},
+		{kind: TokenBreak, text: "break"},
+		{kind: TokenContinue, text: "continue"},
+		{kind: TokenMove, text: "move"},
+		{kind: TokenMut, text: "mut"},
+		{kind: TokenConst, text: "const"},
+		{kind: TokenSelf, text: "self"},
+		{kind: TokenTrue, text: "true"},
+		{kind: TokenFalse, text: "false"},
+		{kind: TokenNone, text: "none"},
+		{kind: TokenIdent, text: "in"},
+		{kind: TokenIdent, text: "some"},
+		{kind: TokenIdent, text: "match"},
+		{kind: TokenIdent, text: "inout"},
+		{kind: TokenUnderscore, text: "_"},
+		{kind: TokenIdent, text: "_foo"},
+		{kind: TokenIdent, text: "foo_bar"},
+		{kind: TokenIdent, text: "_0"},
 	}
 	assertTokens(t, src, wants)
 
-	for _, w := range wants[:33] {
+	for _, w := range wants[:34] {
 		if !w.kind.IsKeyword() {
 			t.Errorf("%s should be keyword", w.kind)
 		}
@@ -97,242 +110,389 @@ func TestKeywordsAndIdents(t *testing.T) {
 			t.Errorf("%s.String() = %q, want %q", w.kind, w.kind.String(), w.text)
 		}
 	}
-	if LookupIdent("u8") != TokenIdent || TokenIdent.IsKeyword() {
-		t.Errorf("u8 should be TokenIdent and not keyword")
+	for _, id := range []string{"in", "some", "match", "inout", "u8", "asm", "bits"} {
+		if LookupIdent(id) != TokenIdent {
+			t.Errorf("LookupIdent(%q) = %s, want TokenIdent", id, LookupIdent(id))
+		}
+	}
+	for _, k := range []Kind{TokenInvalid, TokenEOF, TokenIdent, TokenIntLit, TokenLParen, TokenDotDotLT, TokenQuestionQuestion, TokenGE} {
+		if k.IsKeyword() {
+			t.Errorf("%s should not be keyword", k)
+		}
 	}
 }
 
 func TestOperatorsAndDelimiters(t *testing.T) {
-	src := `+% -% *% <<% >>% +| -| +%= -%= += -= |= &= ^= + - * / % << >> & | ^ && || ! ~ == != < <= > >= ( ) { } [ ] , : ; . ..= => -> = @ _`
+	src := `+= -= |= &= ^= + - * / % << >> & | ^ && || ! ~ == != < <= > >= ( ) { } [ ] , : ; . .. ..< ..= -> = @ _ ? ??`
 	wants := []wantTok{
-		{TokenPlusPercent, "+%"},
-		{TokenMinusPercent, "-%"},
-		{TokenStarPercent, "*%"},
-		{TokenShlPercent, "<<%"},
-		{TokenShrPercent, ">>%"},
-		{TokenPlusPipe, "+|"},
-		{TokenMinusPipe, "-|"},
-		{TokenPlusPercentEq, "+%="},
-		{TokenMinusPercentEq, "-%="},
-		{TokenPlusEq, "+="},
-		{TokenMinusEq, "-="},
-		{TokenPipeEq, "|="},
-		{TokenAmpEq, "&="},
-		{TokenCaretEq, "^="},
-		{TokenPlus, "+"},
-		{TokenMinus, "-"},
-		{TokenStar, "*"},
-		{TokenSlash, "/"},
-		{TokenPercent, "%"},
-		{TokenShl, "<<"},
-		{TokenShr, ">>"},
-		{TokenAmp, "&"},
-		{TokenPipe, "|"},
-		{TokenCaret, "^"},
-		{TokenAndAnd, "&&"},
-		{TokenOrOr, "||"},
-		{TokenBang, "!"},
-		{TokenTilde, "~"},
-		{TokenEqEq, "=="},
-		{TokenBangEq, "!="},
-		{TokenLT, "<"},
-		{TokenLE, "<="},
-		{TokenGT, ">"},
-		{TokenGE, ">="},
-		{TokenLParen, "("},
-		{TokenRParen, ")"},
-		{TokenLBrace, "{"},
-		{TokenRBrace, "}"},
-		{TokenLBracket, "["},
-		{TokenRBracket, "]"},
-		{TokenComma, ","},
-		{TokenColon, ":"},
-		{TokenSemicolon, ";"},
-		{TokenDot, "."},
-		{TokenDotDotEq, "..="},
-		{TokenFatArrow, "=>"},
-		{TokenArrow, "->"},
-		{TokenEq, "="},
-		{TokenAt, "@"},
-		{TokenUnderscore, "_"},
+		{kind: TokenPlusEq, text: "+="},
+		{kind: TokenMinusEq, text: "-="},
+		{kind: TokenPipeEq, text: "|="},
+		{kind: TokenAmpEq, text: "&="},
+		{kind: TokenCaretEq, text: "^="},
+		{kind: TokenPlus, text: "+"},
+		{kind: TokenMinus, text: "-"},
+		{kind: TokenStar, text: "*"},
+		{kind: TokenSlash, text: "/"},
+		{kind: TokenPercent, text: "%"},
+		{kind: TokenShl, text: "<<"},
+		{kind: TokenShr, text: ">>"},
+		{kind: TokenAmp, text: "&"},
+		{kind: TokenPipe, text: "|"},
+		{kind: TokenCaret, text: "^"},
+		{kind: TokenAndAnd, text: "&&"},
+		{kind: TokenOrOr, text: "||"},
+		{kind: TokenBang, text: "!"},
+		{kind: TokenTilde, text: "~"},
+		{kind: TokenEqEq, text: "=="},
+		{kind: TokenBangEq, text: "!="},
+		{kind: TokenLT, text: "<"},
+		{kind: TokenLE, text: "<="},
+		{kind: TokenGT, text: ">"},
+		{kind: TokenGE, text: ">="},
+		{kind: TokenLParen, text: "("},
+		{kind: TokenRParen, text: ")"},
+		{kind: TokenLBrace, text: "{"},
+		{kind: TokenRBrace, text: "}"},
+		{kind: TokenLBracket, text: "["},
+		{kind: TokenRBracket, text: "]"},
+		{kind: TokenComma, text: ","},
+		{kind: TokenColon, text: ":"},
+		{kind: TokenSemicolon, text: ";"},
+		{kind: TokenDot, text: "."},
+		{kind: TokenDotDot, text: ".."},
+		{kind: TokenDotDotLT, text: "..<"},
+		{kind: TokenDotDotEq, text: "..="},
+		{kind: TokenArrow, text: "->"},
+		{kind: TokenEq, text: "="},
+		{kind: TokenAt, text: "@"},
+		{kind: TokenUnderscore, text: "_"},
+		{kind: TokenQuestion, text: "?"},
+		{kind: TokenQuestionQuestion, text: "??"},
 	}
 	assertTokens(t, src, wants)
 }
 
-func TestBitPatternsAndBinaryLiterals(t *testing.T) {
+func TestLongestMatchDisambiguation(t *testing.T) {
+	// Ensure removed v0.1 multi-char operators split cleanly and longest match works for dots/questions.
+	src := `... ??? => +% -% *% <<% >>% +| -|`
+	wants := []wantTok{
+		{kind: TokenDotDot, text: ".."},
+		{kind: TokenDot, text: "."},
+		{kind: TokenQuestionQuestion, text: "??"},
+		{kind: TokenQuestion, text: "?"},
+		{kind: TokenEq, text: "="},
+		{kind: TokenGT, text: ">"},
+		{kind: TokenPlus, text: "+"},
+		{kind: TokenPercent, text: "%"},
+		{kind: TokenMinus, text: "-"},
+		{kind: TokenPercent, text: "%"},
+		{kind: TokenStar, text: "*"},
+		{kind: TokenPercent, text: "%"},
+		{kind: TokenShl, text: "<<"},
+		{kind: TokenPercent, text: "%"},
+		{kind: TokenShr, text: ">>"},
+		{kind: TokenPercent, text: "%"},
+		{kind: TokenPlus, text: "+"},
+		{kind: TokenPipe, text: "|"},
+		{kind: TokenMinus, text: "-"},
+		{kind: TokenPipe, text: "|"},
+	}
+	assertTokens(t, src, wants)
+}
+
+func TestBitsPatternsAndContiguousSpans(t *testing.T) {
+	t.Run("bits_01_question_question_contiguous", func(t *testing.T) {
+		got := assertTokens(t, `bits(01??)`, []wantTok{
+			{kind: TokenIdent, text: "bits"},
+			{kind: TokenLParen, text: "("},
+			{kind: TokenIntLit, text: "01"},
+			{kind: TokenQuestionQuestion, text: "??"},
+			{kind: TokenRParen, text: ")"},
+		})
+		if got[2].Span.End != got[3].Span.Start {
+			t.Fatalf("expected contiguous span between %q and %q: prev.End=%d cur.Start=%d",
+				got[2].Text, got[3].Text, got[2].Span.End, got[3].Span.Start)
+		}
+		if got[3].AfterNL {
+			t.Fatalf("expected AfterNL=false on contiguous ??")
+		}
+	})
+
+	t.Run("bits_mixed_segments_and_contiguous_variants", func(t *testing.T) {
+		got := assertTokens(t, `bits(10???, 00_1, 10_000, 000, 01?_0, _?01, dst u3, _ u4)`, []wantTok{
+			{kind: TokenIdent, text: "bits"},
+			{kind: TokenLParen, text: "("},
+			{kind: TokenIntLit, text: "10"},
+			{kind: TokenQuestionQuestion, text: "??"},
+			{kind: TokenQuestion, text: "?"},
+			{kind: TokenComma, text: ","},
+			{kind: TokenIntLit, text: "00_1"},
+			{kind: TokenComma, text: ","},
+			{kind: TokenIntLit, text: "10_000"},
+			{kind: TokenComma, text: ","},
+			{kind: TokenIntLit, text: "000"},
+			{kind: TokenComma, text: ","},
+			{kind: TokenIntLit, text: "01"},
+			{kind: TokenQuestion, text: "?"},
+			{kind: TokenIdent, text: "_0"},
+			{kind: TokenComma, text: ","},
+			{kind: TokenUnderscore, text: "_"},
+			{kind: TokenQuestion, text: "?"},
+			{kind: TokenIntLit, text: "01"},
+			{kind: TokenComma, text: ","},
+			{kind: TokenIdent, text: "dst"},
+			{kind: TokenIdent, text: "u3"},
+			{kind: TokenComma, text: ","},
+			{kind: TokenUnderscore, text: "_"},
+			{kind: TokenIdent, text: "u4"},
+			{kind: TokenRParen, text: ")"},
+		})
+
+		// Check contiguous groups: 10 + ?? + ?
+		if got[2].Span.End != got[3].Span.Start || got[3].Span.End != got[4].Span.Start {
+			t.Errorf("10??? spans not contiguous: %+v %+v %+v", got[2].Span, got[3].Span, got[4].Span)
+		}
+		// 01 + ? + _0
+		if got[12].Span.End != got[13].Span.Start || got[13].Span.End != got[14].Span.Start {
+			t.Errorf("01?_0 spans not contiguous: %+v %+v %+v", got[12].Span, got[13].Span, got[14].Span)
+		}
+		// _ + ? + 01
+		if got[16].Span.End != got[17].Span.Start || got[17].Span.End != got[18].Span.Start {
+			t.Errorf("_?01 spans not contiguous: %+v %+v %+v", got[16].Span, got[17].Span, got[18].Span)
+		}
+	})
+
+	t.Run("bits_whitespace_breaks_contiguity", func(t *testing.T) {
+		got := assertTokens(t, `bits(01 ??)`, []wantTok{
+			{kind: TokenIdent, text: "bits"},
+			{kind: TokenLParen, text: "("},
+			{kind: TokenIntLit, text: "01"},
+			{kind: TokenQuestionQuestion, text: "??"},
+			{kind: TokenRParen, text: ")"},
+		})
+		if got[2].Span.End == got[3].Span.Start {
+			t.Fatalf("expected non-contiguous span across whitespace: %+v %+v", got[2].Span, got[3].Span)
+		}
+	})
+}
+
+func TestNumbersAndRanges(t *testing.T) {
+	src := `0 01 000 00_1 10_000 123_456 0xFF_00 0Xdead_BEEF 0b1010_0101 0B11_00 0o77 0O12_34 1.25 1_000.5_0 1e10 2.5e-3 3.0E+2 0..=255 0..<10 a..b 1.abs() t.0`
+	wants := []wantTok{
+		{kind: TokenIntLit, text: "0"},
+		{kind: TokenIntLit, text: "01"},
+		{kind: TokenIntLit, text: "000"},
+		{kind: TokenIntLit, text: "00_1"},
+		{kind: TokenIntLit, text: "10_000"},
+		{kind: TokenIntLit, text: "123_456"},
+		{kind: TokenIntLit, text: "0xFF_00"},
+		{kind: TokenIntLit, text: "0Xdead_BEEF"},
+		{kind: TokenIntLit, text: "0b1010_0101"},
+		{kind: TokenIntLit, text: "0B11_00"},
+		{kind: TokenIntLit, text: "0o77"},
+		{kind: TokenIntLit, text: "0O12_34"},
+		{kind: TokenFloatLit, text: "1.25"},
+		{kind: TokenFloatLit, text: "1_000.5_0"},
+		{kind: TokenFloatLit, text: "1e10"},
+		{kind: TokenFloatLit, text: "2.5e-3"},
+		{kind: TokenFloatLit, text: "3.0E+2"},
+		{kind: TokenIntLit, text: "0"},
+		{kind: TokenDotDotEq, text: "..="},
+		{kind: TokenIntLit, text: "255"},
+		{kind: TokenIntLit, text: "0"},
+		{kind: TokenDotDotLT, text: "..<"},
+		{kind: TokenIntLit, text: "10"},
+		{kind: TokenIdent, text: "a"},
+		{kind: TokenDotDot, text: ".."},
+		{kind: TokenIdent, text: "b"},
+		{kind: TokenIntLit, text: "1"},
+		{kind: TokenDot, text: "."},
+		{kind: TokenIdent, text: "abs"},
+		{kind: TokenLParen, text: "("},
+		{kind: TokenRParen, text: ")"},
+		{kind: TokenIdent, text: "t"},
+		{kind: TokenDot, text: "."},
+		{kind: TokenIntLit, text: "0"},
+	}
+	assertTokens(t, src, wants)
+}
+
+func TestV02AndV03Constructs(t *testing.T) {
+	src := `const MAX u32 = 100
+for i in 0..<MAX {
+	let v ?u32 = some(i)
+	let x = v ?? none
+	obj..field = ptr->val
+}`
+	wants := []wantTok{
+		{kind: TokenConst, text: "const", afterNL: nl(false)},
+		{kind: TokenIdent, text: "MAX", afterNL: nl(false)},
+		{kind: TokenIdent, text: "u32", afterNL: nl(false)},
+		{kind: TokenEq, text: "=", afterNL: nl(false)},
+		{kind: TokenIntLit, text: "100", afterNL: nl(false)},
+		{kind: TokenFor, text: "for", afterNL: nl(true)},
+		{kind: TokenIdent, text: "i", afterNL: nl(false)},
+		{kind: TokenIdent, text: "in", afterNL: nl(false)},
+		{kind: TokenIntLit, text: "0", afterNL: nl(false)},
+		{kind: TokenDotDotLT, text: "..<", afterNL: nl(false)},
+		{kind: TokenIdent, text: "MAX", afterNL: nl(false)},
+		{kind: TokenLBrace, text: "{", afterNL: nl(false)},
+		{kind: TokenLet, text: "let", afterNL: nl(true)},
+		{kind: TokenIdent, text: "v", afterNL: nl(false)},
+		{kind: TokenQuestion, text: "?", afterNL: nl(false)},
+		{kind: TokenIdent, text: "u32", afterNL: nl(false)},
+		{kind: TokenEq, text: "=", afterNL: nl(false)},
+		{kind: TokenIdent, text: "some", afterNL: nl(false)},
+		{kind: TokenLParen, text: "(", afterNL: nl(false)},
+		{kind: TokenIdent, text: "i", afterNL: nl(false)},
+		{kind: TokenRParen, text: ")", afterNL: nl(false)},
+		{kind: TokenLet, text: "let", afterNL: nl(true)},
+		{kind: TokenIdent, text: "x", afterNL: nl(false)},
+		{kind: TokenEq, text: "=", afterNL: nl(false)},
+		{kind: TokenIdent, text: "v", afterNL: nl(false)},
+		{kind: TokenQuestionQuestion, text: "??", afterNL: nl(false)},
+		{kind: TokenNone, text: "none", afterNL: nl(false)},
+		{kind: TokenIdent, text: "obj", afterNL: nl(true)},
+		{kind: TokenDotDot, text: "..", afterNL: nl(false)},
+		{kind: TokenIdent, text: "field", afterNL: nl(false)},
+		{kind: TokenEq, text: "=", afterNL: nl(false)},
+		{kind: TokenIdent, text: "ptr", afterNL: nl(false)},
+		{kind: TokenArrow, text: "->", afterNL: nl(false)},
+		{kind: TokenIdent, text: "val", afterNL: nl(false)},
+		{kind: TokenRBrace, text: "}", afterNL: nl(true)},
+	}
+	assertTokens(t, src, wants)
+}
+
+func TestAfterNL(t *testing.T) {
 	tests := []struct {
-		name  string
-		src   string
-		wants []wantTok
+		name      string
+		src       string
+		wants     []wantTok
+		eofAfterNL bool
 	}{
 		{
-			name: "opcode_fields",
-			src:  `0b[01, dst: u3, src: u3]`,
+			name: "bare_lf",
+			src:  "a\nb",
 			wants: []wantTok{
-				{TokenBitPatStart, "0b["},
-				{TokenBitsLit, "01"},
-				{TokenComma, ","},
-				{TokenIdent, "dst"},
-				{TokenColon, ":"},
-				{TokenIdent, "u3"},
-				{TokenComma, ","},
-				{TokenIdent, "src"},
-				{TokenColon, ":"},
-				{TokenIdent, "u3"},
-				{TokenRBracket, "]"},
+				{kind: TokenIdent, text: "a", afterNL: nl(false)},
+				{kind: TokenIdent, text: "b", afterNL: nl(true)},
 			},
+			eofAfterNL: false,
 		},
 		{
-			name: "underscores_and_zeros",
-			src:  `0b[00_1, cond: u2, 000]`,
+			name: "crlf",
+			src:  "a\r\nb",
 			wants: []wantTok{
-				{TokenBitPatStart, "0b["},
-				{TokenBitsLit, "00_1"},
-				{TokenComma, ","},
-				{TokenIdent, "cond"},
-				{TokenColon, ":"},
-				{TokenIdent, "u2"},
-				{TokenComma, ","},
-				{TokenBitsLit, "000"},
-				{TokenRBracket, "]"},
+				{kind: TokenIdent, text: "a", afterNL: nl(false)},
+				{kind: TokenIdent, text: "b", afterNL: nl(true)},
 			},
+			eofAfterNL: false,
 		},
 		{
-			name: "wildcards_question_and_underscore",
-			src:  `0b[10??, _: u4]`,
+			name: "line_comment_lf_and_crlf",
+			src:  "a // c1\nb // c2\r\nc",
 			wants: []wantTok{
-				{TokenBitPatStart, "0b["},
-				{TokenBitsLit, "10??"},
-				{TokenComma, ","},
-				{TokenUnderscore, "_"},
-				{TokenColon, ":"},
-				{TokenIdent, "u4"},
-				{TokenRBracket, "]"},
+				{kind: TokenIdent, text: "a", afterNL: nl(false)},
+				{kind: TokenIdent, text: "b", afterNL: nl(true)},
+				{kind: TokenIdent, text: "c", afterNL: nl(true)},
 			},
+			eofAfterNL: false,
 		},
 		{
-			name: "uppercase_0B_and_leading_underscore_bits_and_ident",
-			src:  `0B[??, _0_1, _x: i4]`,
+			name: "block_comment_inline_vs_nested_multiline",
+			src:  "a /* inline */ b /* outer /* inner\n */ outer */ c",
 			wants: []wantTok{
-				{TokenBitPatStart, "0B["},
-				{TokenBitsLit, "??"},
-				{TokenComma, ","},
-				{TokenBitsLit, "_0_1"},
-				{TokenComma, ","},
-				{TokenIdent, "_x"},
-				{TokenColon, ":"},
-				{TokenIdent, "i4"},
-				{TokenRBracket, "]"},
+				{kind: TokenIdent, text: "a", afterNL: nl(false)},
+				{kind: TokenIdent, text: "b", afterNL: nl(false)},
+				{kind: TokenIdent, text: "c", afterNL: nl(true)},
 			},
+			eofAfterNL: false,
 		},
 		{
-			name: "binary_literal_before_and_after_bitpat",
-			src:  `let m = 0b1010_0101; match x { 0b[01, _: u6] => 0B11_00 }`,
+			name: "leading_newlines_and_comments_before_token_0",
+			src:  "\n// lead\n/* nested\n*/ a",
 			wants: []wantTok{
-				{TokenLet, "let"},
-				{TokenIdent, "m"},
-				{TokenEq, "="},
-				{TokenIntLit, "0b1010_0101"},
-				{TokenSemicolon, ";"},
-				{TokenMatch, "match"},
-				{TokenIdent, "x"},
-				{TokenLBrace, "{"},
-				{TokenBitPatStart, "0b["},
-				{TokenBitsLit, "01"},
-				{TokenComma, ","},
-				{TokenUnderscore, "_"},
-				{TokenColon, ":"},
-				{TokenIdent, "u6"},
-				{TokenRBracket, "]"},
-				{TokenFatArrow, "=>"},
-				{TokenIntLit, "0B11_00"},
-				{TokenRBrace, "}"},
+				{kind: TokenIdent, text: "a", afterNL: nl(true)},
 			},
+			eofAfterNL: false,
 		},
 		{
-			name: "comments_inside_bitpat",
-			src:  "0b[01, /* op */ dst: u3, // tail\n 000]",
+			name: "trailing_newline_sets_eof_afterNL",
+			src:  "a\n",
 			wants: []wantTok{
-				{TokenBitPatStart, "0b["},
-				{TokenBitsLit, "01"},
-				{TokenComma, ","},
-				{TokenIdent, "dst"},
-				{TokenColon, ":"},
-				{TokenIdent, "u3"},
-				{TokenComma, ","},
-				{TokenBitsLit, "000"},
-				{TokenRBracket, "]"},
+				{kind: TokenIdent, text: "a", afterNL: nl(false)},
 			},
+			eofAfterNL: true,
+		},
+		{
+			name: "trailing_line_comment_with_newline_sets_eof_afterNL",
+			src:  "a // tail\n",
+			wants: []wantTok{
+				{kind: TokenIdent, text: "a", afterNL: nl(false)},
+			},
+			eofAfterNL: true,
+		},
+		{
+			name: "trailing_line_comment_without_newline_keeps_eof_false",
+			src:  "a // tail",
+			wants: []wantTok{
+				{kind: TokenIdent, text: "a", afterNL: nl(false)},
+			},
+			eofAfterNL: false,
+		},
+		{
+			name:       "empty_input_eof_false",
+			src:        "",
+			wants:      nil,
+			eofAfterNL: false,
+		},
+		{
+			name:       "only_newline_eof_true",
+			src:        "\n",
+			wants:      nil,
+			eofAfterNL: true,
 		},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			assertTokens(t, tc.src, tc.wants)
+			got := assertTokens(t, tc.src, tc.wants)
+			eof := got[len(got)-1]
+			if eof.AfterNL != tc.eofAfterNL {
+				t.Errorf("TokenEOF.AfterNL = %v, want %v", eof.AfterNL, tc.eofAfterNL)
+			}
 		})
 	}
 }
 
-func TestNumbersAndRanges(t *testing.T) {
-	src := `0 123_456 0xFF_00 0Xdead_BEEF 0b1010_0101 0o77 0O12_34 1.25 1_000.5_0 1e10 2.5e-3 3.0E+2 0..=255 1.abs() t.0`
-	wants := []wantTok{
-		{TokenIntLit, "0"},
-		{TokenIntLit, "123_456"},
-		{TokenIntLit, "0xFF_00"},
-		{TokenIntLit, "0Xdead_BEEF"},
-		{TokenIntLit, "0b1010_0101"},
-		{TokenIntLit, "0o77"},
-		{TokenIntLit, "0O12_34"},
-		{TokenFloatLit, "1.25"},
-		{TokenFloatLit, "1_000.5_0"},
-		{TokenFloatLit, "1e10"},
-		{TokenFloatLit, "2.5e-3"},
-		{TokenFloatLit, "3.0E+2"},
-		{TokenIntLit, "0"},
-		{TokenDotDotEq, "..="},
-		{TokenIntLit, "255"},
-		{TokenIntLit, "1"},
-		{TokenDot, "."},
-		{TokenIdent, "abs"},
-		{TokenLParen, "("},
-		{TokenRParen, ")"},
-		{TokenIdent, "t"},
-		{TokenDot, "."},
-		{TokenIntLit, "0"},
-	}
-	assertTokens(t, src, wants)
-}
-
 func TestStringsCharsAndAttributes(t *testing.T) {
-	src := `@export("flutter") @bitcast<u16>(x) "a\nb\tc\\d\"e\'f\0g\x7Fπ" 'a' '\n' '\t' '\\' '\'' '\0' '\x41' 'π' asm!("nop")`
+	src := `@export("flutter") @repr(c) "a\nb\tc\\d\"e\'f\0g\x7Fπ" 'a' '\n' '\t' '\\' '\'' '\0' '\x41' 'π' asm("nop")`
 	wants := []wantTok{
-		{TokenAt, "@"},
-		{TokenIdent, "export"},
-		{TokenLParen, "("},
-		{TokenStringLit, `"flutter"`},
-		{TokenRParen, ")"},
-		{TokenAt, "@"},
-		{TokenIdent, "bitcast"},
-		{TokenLT, "<"},
-		{TokenIdent, "u16"},
-		{TokenGT, ">"},
-		{TokenLParen, "("},
-		{TokenIdent, "x"},
-		{TokenRParen, ")"},
-		{TokenStringLit, `"a\nb\tc\\d\"e\'f\0g\x7Fπ"`},
-		{TokenCharLit, `'a'`},
-		{TokenCharLit, `'\n'`},
-		{TokenCharLit, `'\t'`},
-		{TokenCharLit, `'\\'`},
-		{TokenCharLit, `'\''`},
-		{TokenCharLit, `'\0'`},
-		{TokenCharLit, `'\x41'`},
-		{TokenCharLit, `'π'`},
-		{TokenIdent, "asm"},
-		{TokenBang, "!"},
-		{TokenLParen, "("},
-		{TokenStringLit, `"nop"`},
-		{TokenRParen, ")"},
+		{kind: TokenAt, text: "@"},
+		{kind: TokenIdent, text: "export"},
+		{kind: TokenLParen, text: "("},
+		{kind: TokenStringLit, text: `"flutter"`},
+		{kind: TokenRParen, text: ")"},
+		{kind: TokenAt, text: "@"},
+		{kind: TokenIdent, text: "repr"},
+		{kind: TokenLParen, text: "("},
+		{kind: TokenIdent, text: "c"},
+		{kind: TokenRParen, text: ")"},
+		{kind: TokenStringLit, text: `"a\nb\tc\\d\"e\'f\0g\x7Fπ"`},
+		{kind: TokenCharLit, text: `'a'`},
+		{kind: TokenCharLit, text: `'\n'`},
+		{kind: TokenCharLit, text: `'\t'`},
+		{kind: TokenCharLit, text: `'\\'`},
+		{kind: TokenCharLit, text: `'\''`},
+		{kind: TokenCharLit, text: `'\0'`},
+		{kind: TokenCharLit, text: `'\x41'`},
+		{kind: TokenCharLit, text: `'π'`},
+		{kind: TokenIdent, text: "asm"},
+		{kind: TokenLParen, text: "("},
+		{kind: TokenStringLit, text: `"nop"`},
+		{kind: TokenRParen, text: ")"},
 	}
 	assertTokens(t, src, wants)
 }
@@ -341,84 +501,102 @@ func TestComments(t *testing.T) {
 	src := `
 // line comment
 let /* inline */ x /* outer /* inner */ outer */ = 42; // trailing`
-	assertTokens(t, src, []wantTok{
-		{TokenLet, "let"},
-		{TokenIdent, "x"},
-		{TokenEq, "="},
-		{TokenIntLit, "42"},
-		{TokenSemicolon, ";"},
+	got := assertTokens(t, src, []wantTok{
+		{kind: TokenLet, text: "let", afterNL: nl(true)},
+		{kind: TokenIdent, text: "x", afterNL: nl(false)},
+		{kind: TokenEq, text: "=", afterNL: nl(false)},
+		{kind: TokenIntLit, text: "42", afterNL: nl(false)},
+		{kind: TokenSemicolon, text: ";", afterNL: nl(false)},
 	})
+	if got[len(got)-1].AfterNL {
+		t.Errorf("expected EOF AfterNL=false for trailing comment without newline")
+	}
 }
 
-func TestFunctionSignatureAndMatchArrow(t *testing.T) {
-	src := `fn step(inout self) -> u32 { return 1 +% 2; }`
+func TestFunctionSignature(t *testing.T) {
+	src := `fn step(mut self) u32 { return 1 + 2; }`
 	assertTokens(t, src, []wantTok{
-		{TokenFn, "fn"},
-		{TokenIdent, "step"},
-		{TokenLParen, "("},
-		{TokenInout, "inout"},
-		{TokenSelf, "self"},
-		{TokenRParen, ")"},
-		{TokenArrow, "->"},
-		{TokenIdent, "u32"},
-		{TokenLBrace, "{"},
-		{TokenReturn, "return"},
-		{TokenIntLit, "1"},
-		{TokenPlusPercent, "+%"},
-		{TokenIntLit, "2"},
-		{TokenSemicolon, ";"},
-		{TokenRBrace, "}"},
+		{kind: TokenFn, text: "fn"},
+		{kind: TokenIdent, text: "step"},
+		{kind: TokenLParen, text: "("},
+		{kind: TokenMut, text: "mut"},
+		{kind: TokenSelf, text: "self"},
+		{kind: TokenRParen, text: ")"},
+		{kind: TokenIdent, text: "u32"},
+		{kind: TokenLBrace, text: "{"},
+		{kind: TokenReturn, text: "return"},
+		{kind: TokenIntLit, text: "1"},
+		{kind: TokenPlus, text: "+"},
+		{kind: TokenIntLit, text: "2"},
+		{kind: TokenSemicolon, text: ";"},
+		{kind: TokenRBrace, text: "}"},
 	})
 }
 
 func TestErrorRecoveryAndDiagnostics(t *testing.T) {
 	tests := []struct {
-		name      string
-		src       string
-		wantKinds []Kind
-		wantErrs  int
+		name       string
+		src        string
+		wantKinds  []Kind
+		wantAfter  []bool
+		eofAfterNL bool
+		wantErrs   int
 	}{
 		{
-			name:      "unexpected_chars",
-			src:       "let $ x ? = 1;",
-			wantKinds: []Kind{TokenLet, TokenInvalid, TokenIdent, TokenInvalid, TokenEq, TokenIntLit, TokenSemicolon},
-			wantErrs:  2,
+			name:       "unexpected_chars",
+			src:        "let $ x\n# = 1;",
+			wantKinds:  []Kind{TokenLet, TokenInvalid, TokenIdent, TokenInvalid, TokenEq, TokenIntLit, TokenSemicolon},
+			wantAfter:  []bool{false, false, false, true, false, false, false},
+			eofAfterNL: false,
+			wantErrs:   2,
 		},
 		{
-			name:      "unterminated_string_newline_recovery",
-			src:       "\"hello\nlet x = 1;",
-			wantKinds: []Kind{TokenInvalid, TokenLet, TokenIdent, TokenEq, TokenIntLit, TokenSemicolon},
-			wantErrs:  1,
+			name:       "unterminated_string_newline_recovery",
+			src:        "\"hello\nlet x = 1;",
+			wantKinds:  []Kind{TokenInvalid, TokenLet, TokenIdent, TokenEq, TokenIntLit, TokenSemicolon},
+			wantAfter:  []bool{false, true, false, false, false, false},
+			eofAfterNL: false,
+			wantErrs:   1,
 		},
 		{
-			name:      "unterminated_string_eof",
-			src:       `let s = "abc`,
-			wantKinds: []Kind{TokenLet, TokenIdent, TokenEq, TokenInvalid},
-			wantErrs:  1,
+			name:       "unterminated_string_eof",
+			src:        `let s = "abc`,
+			wantKinds:  []Kind{TokenLet, TokenIdent, TokenEq, TokenInvalid},
+			wantAfter:  []bool{false, false, false, false},
+			eofAfterNL: false,
+			wantErrs:   1,
 		},
 		{
-			name:      "invalid_string_escapes",
-			src:       `"bad\q\x1z" 5`,
-			wantKinds: []Kind{TokenInvalid, TokenIntLit},
-			wantErrs:  2,
+			name:       "invalid_string_escapes",
+			src:        `"bad\q\x1z" 5`,
+			wantKinds:  []Kind{TokenInvalid, TokenIntLit},
+			wantAfter:  []bool{false, false},
+			eofAfterNL: false,
+			wantErrs:   2,
 		},
 		{
-			name:      "char_errors",
-			src:       `'' 'ab' 'z`,
-			wantKinds: []Kind{TokenInvalid, TokenInvalid, TokenInvalid},
-			wantErrs:  3,
+			name:       "char_errors",
+			src:        `'' 'ab' 'z`,
+			wantKinds:  []Kind{TokenInvalid, TokenInvalid, TokenInvalid},
+			wantAfter:  []bool{false, false, false},
+			eofAfterNL: false,
+			wantErrs:   3,
 		},
 		{
-			name:      "unterminated_nested_block_comment",
-			src:       `let x = 1; /* outer /* inner */`,
-			wantKinds: []Kind{TokenLet, TokenIdent, TokenEq, TokenIntLit, TokenSemicolon},
-			wantErrs:  1,
+			name:       "unterminated_nested_block_comment",
+			src:        "let x = 1; /* outer /* inner\n*/",
+			wantKinds:  []Kind{TokenLet, TokenIdent, TokenEq, TokenIntLit, TokenSemicolon},
+			wantAfter:  []bool{false, false, false, false, false},
+			eofAfterNL: true,
+			wantErrs:   1,
 		},
 		{
-			name:      "invalid_radix_literals",
-			src:       `0x 0b 0b102 0o 0o78`,
-			wantKinds: []Kind{TokenInvalid, TokenInvalid, TokenInvalid, TokenInvalid, TokenInvalid},
-			wantErrs:  5,
+			name:       "invalid_radix_literals",
+			src:        `0x 0b 0b_ 0b102 0o 0o78`,
+			wantKinds:  []Kind{TokenInvalid, TokenInvalid, TokenInvalid, TokenInvalid, TokenInvalid, TokenInvalid},
+			wantAfter:  []bool{false, false, false, false, false, false},
+			eofAfterNL: false,
+			wantErrs:   6,
 		},
 	}
 
@@ -429,6 +607,9 @@ func TestErrorRecoveryAndDiagnostics(t *testing.T) {
 			if got[len(got)-1].Kind != TokenEOF {
 				t.Fatalf("missing TokenEOF")
 			}
+			if got[len(got)-1].AfterNL != tc.eofAfterNL {
+				t.Errorf("TokenEOF.AfterNL = %v, want %v", got[len(got)-1].AfterNL, tc.eofAfterNL)
+			}
 			gotNoEOF := got[:len(got)-1]
 			if len(gotNoEOF) != len(tc.wantKinds) {
 				t.Fatalf("got %d tokens (%+v), want %d (%+v)",
@@ -437,6 +618,9 @@ func TestErrorRecoveryAndDiagnostics(t *testing.T) {
 			for i, k := range tc.wantKinds {
 				if gotNoEOF[i].Kind != k {
 					t.Errorf("token[%d] = %s, want %s", i, gotNoEOF[i].Kind, k)
+				}
+				if gotNoEOF[i].AfterNL != tc.wantAfter[i] {
+					t.Errorf("token[%d].AfterNL = %v, want %v", i, gotNoEOF[i].AfterNL, tc.wantAfter[i])
 				}
 			}
 			if bag.ErrorCount() != tc.wantErrs {
@@ -452,7 +636,7 @@ func TestErrorRecoveryAndDiagnostics(t *testing.T) {
 }
 
 func TestNilDiagBagAndRepeatedEOF(t *testing.T) {
-	lex := New(0, "let $ = 1", nil)
+	lex := New(0, "let $ = 1\n", nil)
 	tok1 := lex.Next()
 	tok2 := lex.Next()
 	tok3 := lex.Next()
@@ -466,7 +650,10 @@ func TestNilDiagBagAndRepeatedEOF(t *testing.T) {
 	if eof1.Kind != TokenEOF || eof2.Kind != TokenEOF {
 		t.Fatalf("expected repeated TokenEOF, got %+v %+v", eof1, eof2)
 	}
-	if eof1.Span.Start != 9 || eof1.Span.End != 9 {
+	if !eof1.AfterNL || eof2.AfterNL {
+		t.Fatalf("unexpected EOF AfterNL: eof1=%v eof2=%v", eof1.AfterNL, eof2.AfterNL)
+	}
+	if eof1.Span.Start != 10 || eof1.Span.End != 10 {
 		t.Fatalf("unexpected EOF span: %+v", eof1.Span)
 	}
 }

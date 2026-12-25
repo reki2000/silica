@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"silica/internal/ast"
 	"silica/internal/parser"
 	"silica/internal/pat"
 	"silica/internal/span"
@@ -43,6 +44,29 @@ func checkFile(t *testing.T, relPath string) (*Program, *span.DiagBag, *span.Sou
 	return prog, diags, sm
 }
 
+func checkFiles(t *testing.T, relPaths ...string) (*Program, *span.DiagBag, *span.SourceMap) {
+	t.Helper()
+	sm := span.NewSourceMap()
+	diags := &span.DiagBag{}
+	files := make([]*ast.File, 0, len(relPaths))
+	for _, relPath := range relPaths {
+		full := filepath.Join("..", "..", relPath)
+		data, err := os.ReadFile(full)
+		if err != nil {
+			t.Fatalf("read %s: %v", full, err)
+		}
+		src := string(data)
+		fid := sm.AddFile(relPath, src)
+		f := parser.Parse(fid, src, diags)
+		files = append(files, f)
+	}
+	if diags.HasErrors() {
+		t.Fatalf("unexpected parse error(s):\n%s", span.RenderAll(sm, diags))
+	}
+	prog := CheckFiles(files, diags)
+	return prog, diags, sm
+}
+
 func hasDiagCode(diags *span.DiagBag, code string) bool {
 	for _, d := range diags.Items {
 		if d.Code == code {
@@ -67,6 +91,18 @@ func TestCheckSM83Example(t *testing.T) {
 		t.Fatalf("expected 0 errors for sm83.slc, got:\n%s", span.RenderAll(sm, diags))
 	}
 
+	// Verify auto-packed Flags bitstruct (MSB -> LSB).
+	flags := prog.BitStructs["Flags"]
+	if flags == nil || flags.Width != 8 {
+		t.Fatalf("expected valid 8-bit Flags bitstruct")
+	}
+	if flags.Fields["z"].MSB != 7 || flags.Fields["z"].LSB != 7 {
+		t.Errorf("Flags.z = [%d:%d], want [7:7]", flags.Fields["z"].MSB, flags.Fields["z"].LSB)
+	}
+	if flags.Fields["c"].MSB != 4 || flags.Fields["c"].LSB != 4 {
+		t.Errorf("Flags.c = [%d:%d], want [4:4]", flags.Fields["c"].MSB, flags.Fields["c"].LSB)
+	}
+
 	// Verify monomorphized generics exist.
 	for _, name := range []string{"Sm83__step_one__CpuBus", "Sm83__get_reg8__CpuBus", "Sm83__set_reg8__CpuBus"} {
 		fn := prog.LookupFunc(name)
@@ -78,15 +114,15 @@ func TestCheckSM83Example(t *testing.T) {
 		}
 	}
 
-	// Verify PatPlan attached to match expressions in step_one__CpuBus and get_reg8__CpuBus.
-	findMatch := func(blk *Block) *MatchExpr {
-		if me, ok := blk.TailExpr.(*MatchExpr); ok {
-			return me
+	// Verify PatPlan attached to switch expressions in step_one__CpuBus and get_reg8__CpuBus.
+	findSwitch := func(blk *Block) *SwitchExpr {
+		if se, ok := blk.TailExpr.(*SwitchExpr); ok {
+			return se
 		}
 		for _, st := range blk.Stmts {
 			if es, ok := st.(*ExprStmt); ok {
-				if me, ok := es.Expr.(*MatchExpr); ok {
-					return me
+				if se, ok := es.Expr.(*SwitchExpr); ok {
+					return se
 				}
 			}
 		}
@@ -94,31 +130,24 @@ func TestCheckSM83Example(t *testing.T) {
 	}
 
 	stepFn := prog.LookupFunc("Sm83__step_one__CpuBus")
-	me := findMatch(stepFn.Body)
-	if me == nil {
-		t.Fatal("did not find match expression in Sm83__step_one__CpuBus")
+	se := findSwitch(stepFn.Body)
+	if se == nil {
+		t.Fatal("did not find switch expression in Sm83__step_one__CpuBus")
 	}
-	if me.PatPlan == nil {
-		t.Fatalf("expected non-nil PatPlan on step_one match")
+	if se.PatPlan == nil || se.PatPlan.Kind != pat.PlanDenseTable || len(se.PatPlan.Table) != 256 {
+		t.Fatalf("expected 256-entry dense table for op switch, got %+v", se.PatPlan)
 	}
-	if me.PatPlan.Kind != pat.PlanDenseTable || len(me.PatPlan.Table) != 256 {
-		t.Errorf("expected 256-entry dense table for op match, got kind=%v len=%d", me.PatPlan.Kind, len(me.PatPlan.Table))
+	if se.PatPlan.Table[0x76] != 1 {
+		t.Errorf("Table[0x76] = %d, want 1", se.PatPlan.Table[0x76])
 	}
-	// 0x76 (HALT) is arm 1, 0x41 (LD B, C) is arm 3.
-	if me.PatPlan.Table[0x76] != 1 {
-		t.Errorf("Table[0x76] = %d, want 1", me.PatPlan.Table[0x76])
-	}
-	if me.PatPlan.Table[0x41] != 3 {
-		t.Errorf("Table[0x41] = %d, want 3", me.PatPlan.Table[0x41])
+	if se.PatPlan.Table[0x41] != 4 {
+		t.Errorf("Table[0x41] = %d, want 4", se.PatPlan.Table[0x41])
 	}
 
 	getRegFn := prog.LookupFunc("Sm83__get_reg8__CpuBus")
-	gme := findMatch(getRegFn.Body)
-	if gme == nil || gme.PatPlan == nil || len(gme.PatPlan.Table) != 8 {
-		t.Fatalf("expected 8-entry dense table for get_reg8 match, got %+v", gme)
-	}
-	if !gme.Diverges {
-		t.Error("expected get_reg8 match (all arms return) to have Diverges=true")
+	gse := findSwitch(getRegFn.Body)
+	if gse == nil || gse.PatPlan == nil || len(gse.PatPlan.Table) != 8 {
+		t.Fatalf("expected 8-entry dense table for get_reg8 switch, got %+v", gse)
 	}
 
 	// Verify view auto-projection recorded on run_instruction -> step_one call.
@@ -126,8 +155,7 @@ func TestCheckSM83Example(t *testing.T) {
 	if runFn == nil {
 		t.Fatal("missing run_instruction")
 	}
-	ret := runFn.Body.Stmts[0].(*ReturnStmt)
-	call := ret.Value.(*CallExpr)
+	call := runFn.Body.TailExpr.(*CallExpr)
 	if call.CalleeMangled != "Sm83__step_one__CpuBus" {
 		t.Errorf("run_instruction callee = %q, want Sm83__step_one__CpuBus", call.CalleeMangled)
 	}
@@ -140,7 +168,7 @@ func TestCheckSM83Example(t *testing.T) {
 		t.Fatal("expected synthetic struct AluFlags_u8")
 	}
 
-	// Verify flutter export flags and GameBoy Copy/SizeOf properties.
+	// Verify flutter export flags and Copy/SizeOf properties.
 	for _, name := range []string{"gb_create", "gb_destroy", "gb_load_rom", "gb_step", "gb_get_a", "gb_get_pc", "gb_get_flags", "gb_colorize_row"} {
 		fn := prog.LookupFunc(name)
 		if fn == nil || !fn.IsExportFlutter {
@@ -158,6 +186,12 @@ func TestCheckSM83Example(t *testing.T) {
 	}
 	if !SliceType(IntType(8, false), false).IsSecondClass() {
 		t.Error("expected slice []u8 to be second-class")
+	}
+	if !TupleType([]*Type{IntType(8, false), ViewType("CpuBus")}).IsSecondClass() {
+		t.Error("expected tuple containing view to be second-class")
+	}
+	if !OptionType(SliceType(IntType(8, false), false)).IsSecondClass() {
+		t.Error("expected option containing slice to be second-class")
 	}
 	if prog.SizeOf(StructType("GameBoy")) < 65536 {
 		t.Errorf("GameBoy SizeOf = %d, expected >= 65536", prog.SizeOf(StructType("GameBoy")))
@@ -182,11 +216,74 @@ func TestCheckThreadedInterpExample(t *testing.T) {
 		}
 	}
 	mainFn := prog.LookupFunc("main")
-	if mainFn == nil {
-		t.Fatal("missing main")
+	if mainFn == nil || mainFn.CC != "c" {
+		t.Errorf("expected main with CC=c")
 	}
-	if mainFn.CC != "c" {
-		t.Errorf("main CC = %q, want c", mainFn.CC)
+}
+
+func TestCheckMiniPSPExample(t *testing.T) {
+	prog, diags, sm := checkFiles(t, "examples/mini_psp/cpu.slc", "examples/mini_psp/vfpu.slc")
+	if diags.HasErrors() {
+		t.Fatalf("expected 0 errors for mini_psp, got:\n%s", span.RenderAll(sm, diags))
+	}
+	if prog.Consts["RAM_AT"] == nil || prog.Consts["VCST_BITS"] == nil {
+		t.Fatalf("expected RAM_AT and VCST_BITS constants")
+	}
+	for _, mname := range []string{"mul_u32", "read_reg", "exec", "vcst_sum", "vfpu_sqrt_bits", "read_or_default"} {
+		if prog.LookupMethod("Allegrex", mname) == nil {
+			t.Errorf("expected split impl method Allegrex.%s", mname)
+		}
+	}
+	mi := prog.BitStructs["MipsInsn"]
+	if mi == nil || mi.Width != 32 {
+		t.Fatalf("expected 32-bit MipsInsn")
+	}
+	if mi.Fields["op"].MSB != 31 || mi.Fields["op"].LSB != 26 {
+		t.Errorf("MipsInsn.op = [%d:%d], want [31:26]", mi.Fields["op"].MSB, mi.Fields["op"].LSB)
+	}
+	if mi.Fields["fn"].MSB != 5 || mi.Fields["fn"].LSB != 0 {
+		t.Errorf("MipsInsn.fn = [%d:%d], want [5:0]", mi.Fields["fn"].MSB, mi.Fields["fn"].LSB)
+	}
+}
+
+func TestCheckMiniLangExample(t *testing.T) {
+	prog, diags, sm := checkFiles(t,
+		"examples/mini_lang/ast.slc",
+		"examples/mini_lang/lexer.slc",
+		"examples/mini_lang/main.slc",
+	)
+	if diags.HasErrors() {
+		t.Fatalf("expected 0 errors for mini_lang, got:\n%s", span.RenderAll(sm, diags))
+	}
+	exprEnum := prog.Enums["Expr"]
+	if exprEnum == nil || !exprEnum.HasPayloads {
+		t.Fatalf("expected tagged enum Expr with payloads")
+	}
+	if !prog.NeedsDrop(EnumType("Expr")) {
+		t.Errorf("expected Expr (contains String) to need drop")
+	}
+	if prog.IsCopy(EnumType("Expr")) {
+		t.Errorf("expected Expr to be non-Copy")
+	}
+	if !prog.NeedsDrop(StructType("Arena")) {
+		t.Errorf("expected Arena (contains List[Expr]) to need drop")
+	}
+	if prog.NeedsDrop(StrType()) {
+		t.Errorf("expected Str to not need drop")
+	}
+	if !prog.IsCopy(StrType()) {
+		t.Errorf("expected Str to be Copy")
+	}
+	if !prog.NeedsDrop(StringType()) {
+		t.Errorf("expected String to need drop")
+	}
+	if prog.IsCopy(StringType()) {
+		t.Errorf("expected String to be non-Copy")
+	}
+	for _, mname := range []string{"add", "eval", "emit_c"} {
+		if prog.LookupMethod("Arena", mname) == nil {
+			t.Errorf("expected Arena.%s", mname)
+		}
 	}
 }
 
@@ -205,9 +302,14 @@ func TestUIFixtures(t *testing.T) {
 		}
 		if path == "tests/ui/e0302_view_overlap.slc" {
 			mainFn := prog.LookupFunc("main")
-			call := mainFn.Body.Stmts[1].(*ExprStmt).Expr.(*CallExpr)
-			if len(call.IsViewProjection) != 1 || !call.IsViewProjection[0] || call.ViewNames[0] != "CpuBus" {
-				t.Errorf("e0302: expected CpuBus view projection metadata, got %v %v", call.IsViewProjection, call.ViewNames)
+			var call *CallExpr
+			if c, ok := mainFn.Body.TailExpr.(*CallExpr); ok {
+				call = c
+			} else if len(mainFn.Body.Stmts) >= 2 {
+				call = mainFn.Body.Stmts[1].(*ExprStmt).Expr.(*CallExpr)
+			}
+			if call == nil || len(call.IsViewProjection) != 1 || !call.IsViewProjection[0] || call.ViewNames[0] != "CpuBus" {
+				t.Errorf("e0302: expected CpuBus view projection metadata, got %+v", call)
 			}
 		}
 		if path == "tests/ui/e0306_become_escape.slc" {
@@ -246,13 +348,24 @@ func TestUIFixtures(t *testing.T) {
 	}
 }
 
+func TestPackageMismatch(t *testing.T) {
+	sm := span.NewSourceMap()
+	diags := &span.DiagBag{}
+	f1 := parser.Parse(sm.AddFile("a.slc", "package foo\npub fn a() {}"), "package foo\npub fn a() {}", diags)
+	f2 := parser.Parse(sm.AddFile("b.slc", "package bar\npub fn b() {}"), "package bar\npub fn b() {}", diags)
+	CheckFiles([]*ast.File{f1, f2}, diags)
+	if !hasDiagCode(diags, "E0201") {
+		t.Errorf("expected E0201 for package mismatch, got %+v", diags.Items)
+	}
+}
+
 func TestBitStructValidation(t *testing.T) {
 	// Gap -> E0205
 	_, diags := checkSource(t, "gap.slc", `
 package test
 bitstruct BadGap : u8 {
-    hi: u4 [7:4],
-    lo: u3 [2:0],
+    hi u4 [7:4]
+    lo u3 [2:0]
 }
 `)
 	if !hasDiagCode(diags, "E0205") {
@@ -263,43 +376,56 @@ bitstruct BadGap : u8 {
 	_, diags = checkSource(t, "overlap.slc", `
 package test
 bitstruct BadOverlap : u8 {
-    a: u5 [7:3],
-    b: u4 [3:0],
+    a u5 [7:3]
+    b u4 [3:0]
 }
 `)
 	if !hasDiagCode(diags, "E0205") {
 		t.Errorf("expected E0205 for bitstruct overlap, got %+v", diags.Items)
 	}
 
-	// Valid bitstruct literal omitting fixed field + .raw access
+	// Auto-pack overflow -> E0205
+	_, diags = checkSource(t, "auto_over.slc", `
+package test
+bitstruct BadAuto : u8 {
+    a u5
+    b u4
+}
+`)
+	if !hasDiagCode(diags, "E0205") {
+		t.Errorf("expected E0205 for auto-pack overflow, got %+v", diags.Items)
+	}
+
+	// Empty literal + omitting fixed field + .raw access
 	prog, diags := checkSource(t, "valid_bs.slc", `
 package test
 bitstruct Flags : u8 {
-    z: u1 [7],
-    n: u1 [6],
-    h: u1 [5],
-    c: u1 [4],
-    _: u4 [3:0] = 0,
+    z u1
+    n u1
+    h u1
+    c u1
+    _ u4 = 0
 }
-pub fn make_flags() -> u8 {
-    let f = Flags { z: 1, n: 0, h: 1, c: 0 };
-    return f.raw;
+pub fn make_flags() u8 {
+    let f = Flags{z: 1, n: 0, h: 1, c: 0}
+    let e = Flags{}
+    return f.raw | e.raw
 }
 `)
 	if diags.HasErrors() {
-		t.Errorf("expected 0 errors for valid bitstruct literal, got %+v", diags.Items)
+		t.Errorf("expected 0 errors for valid bitstruct literals, got %+v", diags.Items)
 	}
 	if prog.BitStructs["Flags"] == nil || prog.BitStructs["Flags"].Width != 8 {
 		t.Errorf("expected valid 8-bit Flags bitstruct")
 	}
 }
 
-func TestViewValidation(t *testing.T) {
+func TestViewAndFieldMethodCollision(t *testing.T) {
 	// Missing field -> E0206
 	_, diags := checkSource(t, "missing.slc", `
 package test
-struct S { a: u8 }
-view V of S { in nope }
+struct S { a u8 }
+view V of S { nope }
 `)
 	if !hasDiagCode(diags, "E0206") {
 		t.Errorf("expected E0206 for missing view field, got %+v", diags.Items)
@@ -308,8 +434,8 @@ view V of S { in nope }
 	// Duplicate field -> E0206
 	_, diags = checkSource(t, "dup.slc", `
 package test
-struct S { a: u8 }
-view V of S { in a, inout a }
+struct S { a u8 }
+view V of S { a, mut a }
 `)
 	if !hasDiagCode(diags, "E0206") {
 		t.Errorf("expected E0206 for duplicate view field, got %+v", diags.Items)
@@ -318,32 +444,67 @@ view V of S { in a, inout a }
 	// Non-struct target -> E0206
 	_, diags = checkSource(t, "badtarget.slc", `
 package test
-view V of u32 { in a }
+view V of u32 { a }
 `)
 	if !hasDiagCode(diags, "E0206") {
 		t.Errorf("expected E0206 for non-struct view target, got %+v", diags.Items)
 	}
 
-	// `in` field exposing sub-view with `inout` field -> E0206
+	// Read-only field exposing sub-view with mut field -> E0206
 	_, diags = checkSource(t, "subview_mut.slc", `
 package test
-struct Inner { x: u8 }
-struct Outer { inner: Inner }
-view InnerMut of Inner { inout x }
-view OuterRo of Outer { in inner as InnerMut }
+struct Inner { x u8 }
+struct Outer { inner Inner }
+view InnerMut of Inner { mut x }
+view OuterRo of Outer { inner as InnerMut }
 `)
 	if !hasDiagCode(diags, "E0206") {
-		t.Errorf("expected E0206 when in view exposes inout sub-view, got %+v", diags.Items)
+		t.Errorf("expected E0206 when read-only view exposes mut sub-view, got %+v", diags.Items)
+	}
+
+	// Field vs 0-arg method collision -> E0201
+	_, diags = checkSource(t, "collision.slc", `
+package test
+struct S { val u8 }
+impl S {
+    fn val(self) u8 = self.val
+}
+`)
+	if !hasDiagCode(diags, "E0201") {
+		t.Errorf("expected E0201 for field vs 0-arg method collision, got %+v", diags.Items)
+	}
+
+	// Bitstruct `.raw` vs 0-arg method collision -> E0201
+	_, diags = checkSource(t, "bs_collision.slc", `
+package test
+bitstruct B : u8 { hi u4, lo u4 }
+impl B {
+    fn raw(self) u8 = 0
+}
+`)
+	if !hasDiagCode(diags, "E0201") {
+		t.Errorf("expected E0201 for bitstruct .raw vs 0-arg method collision, got %+v", diags.Items)
+	}
+
+	// View field vs 0-arg method collision -> E0201
+	_, diags = checkSource(t, "view_collision.slc", `
+package test
+struct S { a u8 }
+view V of S { a }
+impl V {
+    fn a(self) u8 = 0
+}
+`)
+	if !hasDiagCode(diags, "E0201") {
+		t.Errorf("expected E0201 for view field vs 0-arg method collision, got %+v", diags.Items)
 	}
 }
 
-func TestStrictIntegersAndEndian(t *testing.T) {
+func TestStrictIntegersEndianPtrAndRemovedBitSlice(t *testing.T) {
 	// Implicit u8 -> u16 forbidden -> E0201
 	_, diags := checkSource(t, "implicit.slc", `
 package test
-pub fn f(x: u8) -> u16 {
-    return x;
-}
+pub fn f(x u8) u16 = x
 `)
 	if !hasDiagCode(diags, "E0201") {
 		t.Errorf("expected E0201 for implicit u8->u16 conversion, got %+v", diags.Items)
@@ -352,74 +513,326 @@ pub fn f(x: u8) -> u16 {
 	// Direct arithmetic on u16be forbidden -> E0201
 	_, diags = checkSource(t, "endian_arith.slc", `
 package test
-pub fn f(a: u16be, b: u16be) -> u16be {
-    return a + b;
-}
+pub fn f(a u16be, b u16be) u16be = a + b
 `)
 	if !hasDiagCode(diags, "E0201") {
 		t.Errorf("expected E0201 for direct arithmetic on u16be, got %+v", diags.Items)
 	}
 
-	// Valid endian from/native and explicit zx/sx/trunc conversions
-	_, diags = checkSource(t, "endian_ok.slc", `
+	// Removed integer bit-slice and bit-index -> E0201
+	_, diags = checkSource(t, "bitslice.slc", `
 package test
-pub fn f(v: u16) -> u16 {
-    let be = u16be.from(v);
-    let nat = be.native();
-    let wide = nat.zx<u32>();
-    let s = nat.trunc<i8>().sx<i16>();
-    assert_eq(wide.zx<u64>(), 0);
-    assert_eq(@bitcast<u16>(s).zx<u64>(), 0);
-    return nat;
+pub fn f(x u16) u8 = x[15:8]
+`)
+	if !hasDiagCode(diags, "E0201") {
+		t.Errorf("expected E0201 for removed integer bit-slice, got %+v", diags.Items)
+	}
+	_, diags = checkSource(t, "bitidx.slc", `
+package test
+pub fn f(x u16) bool = x[3]
+`)
+	if !hasDiagCode(diags, "E0201") {
+		t.Errorf("expected E0201 for removed integer bit-index, got %+v", diags.Items)
+	}
+
+	// ptr.field suggests ->
+	_, diags = checkSource(t, "ptrdot.slc", `
+package test
+struct Box { x u8 }
+pub fn f(p *const Box) u8 = p.x
+`)
+	d, ok := findDiag(diags, "E0201")
+	if !ok || !strings.Contains(d.Message, "->") {
+		t.Errorf("expected E0201 suggesting -> for ptr.field, got %+v", diags.Items)
+	}
+
+	// Valid conversions (prefix, postfix, bitcast, float, endian) + &f fn pointer
+	prog, diags := checkSource(t, "conv_ok.slc", `
+package test
+fn helper(v u16) u16 = v
+pub fn f(v u16) u16 {
+    let be = u16be.from(v)
+    let be2 = u16be(v)
+    let nat = be.native
+    let wide = nat.u32
+    let s = nat.i8.i16
+    let fp = s.f32
+    let _back = i16(fp)
+    let _cb = &helper
+    assert_eq(wide.u64, be2.native.u64)
+    assert_eq(bitcast(u16, s).u64, 0)
+    return nat
 }
 `)
 	if diags.HasErrors() {
-		t.Errorf("expected 0 errors for valid endian & conversion code, got %+v", diags.Items)
+		t.Errorf("expected 0 errors for valid conversions & fn ref, got %+v", diags.Items)
 	}
-
-	// *mut T -> *const T allowed, *const T -> *mut T rejected
-	_, diags = checkSource(t, "ptr_coercion.slc", `
-package test
-fn take_const(p: *const u8) {}
-fn take_mut(p: *mut u8) {}
-pub fn ok(p: *mut u8) {
-    take_const(p);
-}
-pub fn bad(p: *const u8) {
-    take_mut(p);
-}
-`)
-	if diags.ErrorCount() != 1 || !hasDiagCode(diags, "E0201") {
-		t.Errorf("expected exactly 1 E0201 for *const->*mut, got %+v", diags.Items)
+	fn := prog.LookupFunc("f")
+	foundFnRef := false
+	for _, st := range fn.Body.Stmts {
+		if ls, ok := st.(*LetStmt); ok && ls.Name == "_cb" {
+			if fr, ok := ls.Init.(*FnRefExpr); ok && fr.Type.Kind == TypeFn {
+				foundFnRef = true
+			}
+		}
+	}
+	if !foundFnRef {
+		t.Errorf("expected _cb to be FnRefExpr with TypeFn")
 	}
 }
 
-func TestBuiltinsAndVecAndBitSlice(t *testing.T) {
-	prog, diags := checkSource(t, "builtins.slc", `
+func TestV02BuiltinsCascadeAndTaglessSwitch(t *testing.T) {
+	prog, diags := checkSource(t, "v02.slc", `
 package test
-pub fn alu_demo(a: u8, b: u8) -> u16 {
-    let add = @alu_add(a, b, 0);
-    let sub = @alu_sub(add.val, 1, add.c);
-    let hc = @carry_at<3>(a, b, sub.c);
-    var combined = @concat(add.val, sub.val);
-    combined[15:8] = a;
-    let bit = combined[3];
-    assert_eq(hc.zx<u64>(), bit.zx<u64>());
-    return combined;
+struct Regs { a u8, b u8 }
+
+pub fn builtins(a u8, b u8) u16 {
+    let add = alu.add(a, b, 0)
+    let sub = alu.sub(add.val, 1, add.c)
+    let hc = bits.carry_at(3, a, b, sub.c)
+    let ext = bits.extract(bits.concat(add.val, sub.val), 15, 8)
+    let r = bits.rol(ext, 1)
+    let _ = bits.ror(r, 1)
+    let _ = r.rcl(hc)
+    let _ = r.rcr(0)
+    let _ = r.clz
+    let _ = r.popcnt
+    let _ = r.rev
+    let sa = sat_add(a, b)
+    let _ = sa.sat_sub(1)
+    return bits.concat(add.val, r)
 }
 
-pub fn vec_demo(src: in [u8; 16], dst: inout [u8; 16]) {
-    let v = vec<u8, 16>.load(src);
-    let k = vec<u8, 16>.splat(3);
-    let r = (v & k).swizzle_dyn(k);
-    r.store(inout dst);
+pub fn cascade_rval() Regs {
+    return Regs{a: 1, b: 2} ..a = 3 ..b += 4
 }
+
+pub fn cascade_bad(r Regs) {
+    r ..a = 9
+}
+
+pub fn tagless_ok(x i32) u32 =
+    switch {
+    case x < 0: 0
+    case x == 0: 1
+    default: 2
+    }
+
+pub fn tagless_missing_default(x i32) u32 =
+    switch {
+    case x < 0: 0
+    case x >= 0: 1
+    }
 `)
-	if diags.HasErrors() {
-		t.Fatalf("expected 0 errors for builtins/vec/bitslice, got %+v", diags.Items)
+	if !hasDiagCode(diags, "E0201") {
+		t.Errorf("expected E0201 for cascade mutating immutable let param, got %+v", diags.Items)
+	}
+	if !hasDiagCode(diags, "E0410") {
+		t.Errorf("expected E0410 for tagless switch in value pos without default, got %+v", diags.Items)
 	}
 	if prog.Structs["AluFlags_u8"] == nil {
-		t.Error("expected AluFlags_u8 to be materialized")
+		t.Errorf("expected AluFlags_u8 materialized")
+	}
+}
+
+func TestV03GenericsCollectionsOptionalsAndLoops(t *testing.T) {
+	prog, diags := checkSource(t, "v03.slc", `
+package test
+
+struct Box[T] {
+    val T
+}
+
+impl Box[T] {
+    fn make(move v T) Box[T] = Box{val: move v}
+    fn get(self) T = self.val
+}
+
+fn swap[T](mut a T, mut b T) {
+    let tmp = a
+    a = b
+    b = tmp
+}
+
+pub fn demo() {
+    var b = Box[u32].make(move 42)
+    b.get.u64.assert_eq(42)
+
+    var x u32 = 1
+    var y u32 = 2
+    swap(mut x, mut y)
+
+    var list = List[u32].with_cap(4)
+    list.push(10)
+    list.push(20)
+    assert_eq(list.len.u64, 2)
+    assert_true(!list.is_empty)
+    let _s = list.as_slice
+    let _p = list.pop
+    list[0] = 30
+    list.clear
+
+    var m = Map[Str, u64].new
+    m.set("k", 99)
+    assert_true(m.has("k"))
+    let _v = m.get("k")
+    let _r = m.remove("k")
+    assert_eq(m.len.u64, 0)
+    m.clear
+
+    var s = "hello".to_string
+    assert_true(s == "hello")
+    assert_true("hello" != s.clone)
+    assert_true(s.eq("hello"))
+    assert_true(s.eq_str("hello"))
+    let _c = s.cstr
+    let _bs = s.as_bytes
+    s.push_i64(-5)
+    s.push_hex(0xAB)
+
+    for i in 0..=3 {
+        let _ = i
+    }
+    for idx, elem in list {
+        let _ = (idx, elem)
+    }
+    for var k u32 = 0; k < 3; k += 1 {
+        let _ = k
+    }
+
+    let o ?u32 = none
+    assert_true(o.is_none)
+    assert_true(!o.is_some)
+    let t = (1, 2)
+    let _ = t.0
+    let _ = t.1
+    let (a, c) = t
+    let _ = a + c
+
+    let f f64 = 4.0
+    let _ = math.sqrt(f).floor.ceil.trunc.round
+    assert_true(!f.is_nan && !f.is_inf)
+}
+`)
+	if diags.HasErrors() {
+		t.Fatalf("expected 0 errors for v03 demo, got %+v", diags.Items)
+	}
+	if prog.Structs["Box__u32"] == nil {
+		t.Errorf("expected monomorphized struct Box__u32")
+	}
+	if prog.LookupFunc("Box__u32__make") == nil || prog.LookupFunc("Box__u32__get") == nil {
+		t.Errorf("expected monomorphized Box__u32 methods")
+	}
+	if prog.LookupFunc("swap__u32") == nil {
+		t.Errorf("expected monomorphized generic function swap__u32")
+	}
+}
+
+func TestV03InvalidMapKeyAndExhaustiveChecks(t *testing.T) {
+	// Invalid Map key type -> E0201
+	_, diags := checkSource(t, "badmap.slc", `
+package test
+pub fn f() {
+    var m = Map[bool, u32].new
+}
+`)
+	if !hasDiagCode(diags, "E0201") {
+		t.Errorf("expected E0201 for invalid Map key type bool, got %+v", diags.Items)
+	}
+
+	// Non-exhaustive optional switch -> E0410
+	_, diags = checkSource(t, "opt_miss.slc", `
+package test
+pub fn f(o ?u32) u32 =
+    switch o {
+    case some(v): v
+    }
+`)
+	if !hasDiagCode(diags, "E0410") {
+		t.Errorf("expected E0410 for non-exhaustive optional switch, got %+v", diags.Items)
+	}
+
+	// Non-exhaustive tagged enum switch -> E0410
+	_, diags = checkSource(t, "enum_miss.slc", `
+package test
+enum E { A(u8), B }
+pub fn f(e E) u8 =
+    switch e {
+    case E.A(v): v
+    }
+`)
+	if !hasDiagCode(diags, "E0410") {
+		t.Errorf("expected E0410 for non-exhaustive enum switch, got %+v", diags.Items)
+	}
+
+	// Tagged enum payload arity mismatch -> E0201
+	_, diags = checkSource(t, "enum_arity.slc", `
+package test
+enum E { A(u8, u8), B }
+pub fn f() E = E.A(1)
+`)
+	if !hasDiagCode(diags, "E0201") {
+		t.Errorf("expected E0201 for enum payload arity mismatch, got %+v", diags.Items)
+	}
+
+	// Move constant -> E0201
+	_, diags = checkSource(t, "move_const.slc", `
+package test
+const X u32 = 1
+pub fn f() u32 = move X
+`)
+	if !hasDiagCode(diags, "E0201") {
+		t.Errorf("expected E0201 for moving constant, got %+v", diags.Items)
+	}
+
+	// Cascade mutating *const pointer or read-only view field -> E0201
+	_, diags = checkSource(t, "cascade_ro.slc", `
+package test
+struct S { x u8, arr [4]u8 }
+view V of S { x }
+pub fn bad_ptr(p *const S) {
+    unsafe { p->arr ..[0] = 1 }
+}
+pub fn bad_view(v V) {
+    v ..x = 1
+}
+`)
+	if diags.ErrorCount() < 2 || !hasDiagCode(diags, "E0201") {
+		t.Errorf("expected >=2 E0201 for mutating *const and read-only view in cascade, got %+v", diags.Items)
+	}
+
+	// Attrs & NeedsDrop/IsCopy cycle guard
+	prog, diags := checkSource(t, "attrs_drop.slc", `
+package test
+@repr(c)
+@savestate
+@noncopy
+struct State { x u8 }
+
+struct Node {
+    next Own[Node]
+}
+
+@export("C")
+@cc(interp)
+pub fn entry(s State) u8 = s.x
+`)
+	if diags.HasErrors() {
+		t.Fatalf("expected 0 errors for attrs_drop, got %+v", diags.Items)
+	}
+	st := prog.Structs["State"]
+	if !st.IsReprC || !st.IsSaveState || !st.IsNonCopy {
+		t.Errorf("unexpected State attrs: %+v", st)
+	}
+	if prog.IsCopy(StructType("State")) {
+		t.Errorf("expected @noncopy State to be non-Copy")
+	}
+	if !prog.NeedsDrop(StructType("Node")) {
+		t.Errorf("expected recursive Node with Own[Node] to need drop")
+	}
+	en := prog.LookupFunc("entry")
+	if !en.IsExportC || en.CC != "interp" {
+		t.Errorf("unexpected entry attrs: exportC=%v cc=%q", en.IsExportC, en.CC)
 	}
 }
 
@@ -427,40 +840,25 @@ func TestEnumAndRangeMatch(t *testing.T) {
 	_, diags := checkSource(t, "enum_ok.slc", `
 package test
 enum Mode { A = 0, B = 1 }
-pub fn f(m: Mode) -> u32 {
-    match m {
-        Mode.A => { return 1; },
-        Mode.B => { return 2; },
+pub fn f(m Mode) u32 =
+    switch m {
+    case Mode.A: 1
+    case Mode.B: 2
     }
-}
 `)
 	if diags.HasErrors() {
-		t.Errorf("expected 0 errors for exhaustive enum match, got %+v", diags.Items)
-	}
-
-	_, diags = checkSource(t, "enum_miss.slc", `
-package test
-enum Mode { A, B }
-pub fn f(m: Mode) -> u32 {
-    match m {
-        Mode.A => { return 1; },
-    }
-}
-`)
-	if !hasDiagCode(diags, "E0410") {
-		t.Errorf("expected E0410 for non-exhaustive enum match, got %+v", diags.Items)
+		t.Errorf("expected 0 errors for exhaustive enum switch, got %+v", diags.Items)
 	}
 
 	_, diags = checkSource(t, "range_ok.slc", `
 package test
-pub fn f(x: u8) -> u32 {
-    match x {
-        0x00..=0x7F => { return 1; },
-        0x80..=0xFF => { return 2; },
+pub fn f(x u8) u32 =
+    switch x {
+    case 0x00..=0x7F: 1
+    case 0x80..=0xFF: 2
     }
-}
 `)
 	if diags.HasErrors() {
-		t.Errorf("expected 0 errors for exhaustive u8 range match, got %+v", diags.Items)
+		t.Errorf("expected 0 errors for exhaustive u8 range switch, got %+v", diags.Items)
 	}
 }

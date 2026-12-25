@@ -8,13 +8,12 @@ import (
 	"silica/internal/span"
 )
 
-// Lexer tokenizes Silica v0.1 source code into a stream of Tokens.
+// Lexer tokenizes Silica source code into a stream of Tokens.
 type Lexer struct {
-	file     span.FileID
-	src      string
-	pos      int
-	diags    *span.DiagBag
-	inBitPat bool
+	file  span.FileID
+	src   string
+	pos   int
+	diags *span.DiagBag
 }
 
 // New constructs a Lexer for src belonging to file. diags may be nil if callers
@@ -41,117 +40,54 @@ func (l *Lexer) Tokenize() []Token {
 
 // Next returns the next Token from the input, or TokenEOF at end of file.
 func (l *Lexer) Next() Token {
-	l.skipWhitespaceAndComments()
+	afterNL := l.skipWhitespaceAndComments()
 	if l.pos >= len(l.src) {
 		return Token{
-			Kind: TokenEOF,
-			Text: "",
-			Span: l.spanAt(l.pos, l.pos),
-		}
-	}
-
-	if l.inBitPat {
-		if tok, ok := l.nextInBitPat(); ok {
-			return tok
+			Kind:    TokenEOF,
+			Text:    "",
+			Span:    l.spanAt(l.pos, l.pos),
+			AfterNL: afterNL,
 		}
 	}
 
 	start := l.pos
 	c := l.src[l.pos]
 
-	// Bit-pattern start: 0b[ or 0B[
-	if (c == '0') && (l.hasPrefix("0b[") || l.hasPrefix("0B[")) {
-		l.pos += 3
-		l.inBitPat = true
-		return l.makeToken(TokenBitPatStart, start)
-	}
-
-	// Standalone underscore vs identifier starting with '_'
-	if c == '_' {
+	var tok Token
+	switch {
+	case c == '_':
+		// Standalone underscore vs identifier starting with '_'
 		if l.pos+1 >= len(l.src) || !isIdentCont(l.src[l.pos+1]) {
 			l.pos++
-			return l.makeToken(TokenUnderscore, start)
+			tok = l.makeToken(TokenUnderscore, start)
+		} else {
+			tok = l.scanIdent()
 		}
-		return l.scanIdent()
+	case isIdentStart(c):
+		tok = l.scanIdent()
+	case isDigit(c):
+		tok = l.scanNumber()
+	case c == '"':
+		tok = l.scanString()
+	case c == '\'':
+		tok = l.scanChar()
+	default:
+		tok = l.scanPunct()
 	}
 
-	if isIdentStart(c) {
-		return l.scanIdent()
-	}
-
-	if isDigit(c) {
-		return l.scanNumber()
-	}
-
-	if c == '"' {
-		return l.scanString()
-	}
-
-	if c == '\'' {
-		return l.scanChar()
-	}
-
-	return l.scanPunct()
+	tok.AfterNL = afterNL
+	return tok
 }
 
-func (l *Lexer) nextInBitPat() (Token, bool) {
-	start := l.pos
-	c := l.src[l.pos]
-
-	switch c {
-	case ']':
-		l.pos++
-		l.inBitPat = false
-		return l.makeToken(TokenRBracket, start), true
-	case ',':
-		l.pos++
-		return l.makeToken(TokenComma, start), true
-	case ':':
-		l.pos++
-		return l.makeToken(TokenColon, start), true
-	case '0', '1', '?':
-		for l.pos < len(l.src) && isBitPatChar(l.src[l.pos]) {
-			l.pos++
-		}
-		return l.makeToken(TokenBitsLit, start), true
-	case '_':
-		// Distinguish standalone '_', BitsLit like '_01'/'_?', and Ident like '_foo'.
-		end := l.pos + 1
-		onlyBitPat := true
-		hasBit := false
-		for end < len(l.src) && (isBitPatChar(l.src[end]) || isIdentCont(l.src[end])) {
-			ch := l.src[end]
-			if !isBitPatChar(ch) {
-				onlyBitPat = false
-			}
-			if ch == '0' || ch == '1' || ch == '?' {
-				hasBit = true
-			}
-			end++
-		}
-		if end == start+1 {
-			l.pos++
-			return l.makeToken(TokenUnderscore, start), true
-		}
-		if onlyBitPat && hasBit {
-			l.pos = end
-			return l.makeToken(TokenBitsLit, start), true
-		}
-		return l.scanIdent(), true
-	}
-
-	if isIdentStart(c) {
-		return l.scanIdent(), true
-	}
-
-	return Token{}, false
-}
-
-func (l *Lexer) skipWhitespaceAndComments() {
+func (l *Lexer) skipWhitespaceAndComments() bool {
+	afterNL := false
 	for l.pos < len(l.src) {
 		c := l.src[l.pos]
 		switch c {
-		case ' ', '\t', '\r', '\n':
+		case ' ', '\t', '\r':
+			l.pos++
+		case '\n':
+			afterNL = true
 			l.pos++
 		case '/':
 			if l.hasPrefix("//") {
@@ -160,20 +96,24 @@ func (l *Lexer) skipWhitespaceAndComments() {
 					l.pos++
 				}
 			} else if l.hasPrefix("/*") {
-				l.skipBlockComment()
+				if l.skipBlockComment() {
+					afterNL = true
+				}
 			} else {
-				return
+				return afterNL
 			}
 		default:
-			return
+			return afterNL
 		}
 	}
+	return afterNL
 }
 
-func (l *Lexer) skipBlockComment() {
+func (l *Lexer) skipBlockComment() bool {
 	start := l.pos
 	l.pos += 2
 	depth := 1
+	hasNL := false
 	for l.pos < len(l.src) && depth > 0 {
 		if l.hasPrefix("/*") {
 			depth++
@@ -182,12 +122,16 @@ func (l *Lexer) skipBlockComment() {
 			depth--
 			l.pos += 2
 		} else {
+			if l.src[l.pos] == '\n' {
+				hasNL = true
+			}
 			l.pos++
 		}
 	}
 	if depth > 0 {
 		l.error(start, l.pos, "unterminated block comment")
 	}
+	return hasNL
 }
 
 func (l *Lexer) scanIdent() Token {
@@ -263,11 +207,11 @@ func (l *Lexer) scanNumber() Token {
 		return l.makeToken(TokenIntLit, start)
 	}
 
-	// Decimal integer or float
+	// Decimal integer (including leading-zero raw segments like 01, 000, 00_1) or float.
 	l.scanDecDigits()
 	isFloat := false
 
-	// Only treat '.' as decimal point when followed by a digit (so '1..=10' and '1.abs()' work).
+	// Only treat '.' as decimal point when followed by a digit (so '1..=10', '1..<10', '1..10', '1.abs()' work).
 	if l.pos+1 < len(l.src) && l.src[l.pos] == '.' && isDigit(l.src[l.pos+1]) {
 		isFloat = true
 		l.pos++
@@ -442,18 +386,29 @@ func (l *Lexer) scanPunct() Token {
 	case '~':
 		l.pos++
 		return l.makeToken(TokenTilde, start)
-	case '.':
-		if l.hasPrefix("..=") {
-			l.pos += 3
-			return l.makeToken(TokenDotDotEq, start)
+	case '?':
+		if l.hasPrefix("??") {
+			l.pos += 2
+			return l.makeToken(TokenQuestionQuestion, start)
 		}
 		l.pos++
-		return l.makeToken(TokenDot, start)
-	case '=':
-		if l.hasPrefix("=>") {
+		return l.makeToken(TokenQuestion, start)
+	case '.':
+		switch {
+		case l.hasPrefix("..="):
+			l.pos += 3
+			return l.makeToken(TokenDotDotEq, start)
+		case l.hasPrefix("..<"):
+			l.pos += 3
+			return l.makeToken(TokenDotDotLT, start)
+		case l.hasPrefix(".."):
 			l.pos += 2
-			return l.makeToken(TokenFatArrow, start)
+			return l.makeToken(TokenDotDot, start)
+		default:
+			l.pos++
+			return l.makeToken(TokenDot, start)
 		}
+	case '=':
 		if l.hasPrefix("==") {
 			l.pos += 2
 			return l.makeToken(TokenEqEq, start)
@@ -461,34 +416,14 @@ func (l *Lexer) scanPunct() Token {
 		l.pos++
 		return l.makeToken(TokenEq, start)
 	case '+':
-		switch {
-		case l.hasPrefix("+%="):
-			l.pos += 3
-			return l.makeToken(TokenPlusPercentEq, start)
-		case l.hasPrefix("+%"):
-			l.pos += 2
-			return l.makeToken(TokenPlusPercent, start)
-		case l.hasPrefix("+|"):
-			l.pos += 2
-			return l.makeToken(TokenPlusPipe, start)
-		case l.hasPrefix("+="):
+		if l.hasPrefix("+=") {
 			l.pos += 2
 			return l.makeToken(TokenPlusEq, start)
-		default:
-			l.pos++
-			return l.makeToken(TokenPlus, start)
 		}
+		l.pos++
+		return l.makeToken(TokenPlus, start)
 	case '-':
 		switch {
-		case l.hasPrefix("-%="):
-			l.pos += 3
-			return l.makeToken(TokenMinusPercentEq, start)
-		case l.hasPrefix("-%"):
-			l.pos += 2
-			return l.makeToken(TokenMinusPercent, start)
-		case l.hasPrefix("-|"):
-			l.pos += 2
-			return l.makeToken(TokenMinusPipe, start)
 		case l.hasPrefix("-="):
 			l.pos += 2
 			return l.makeToken(TokenMinusEq, start)
@@ -500,10 +435,6 @@ func (l *Lexer) scanPunct() Token {
 			return l.makeToken(TokenMinus, start)
 		}
 	case '*':
-		if l.hasPrefix("*%") {
-			l.pos += 2
-			return l.makeToken(TokenStarPercent, start)
-		}
 		l.pos++
 		return l.makeToken(TokenStar, start)
 	case '/':
@@ -514,9 +445,6 @@ func (l *Lexer) scanPunct() Token {
 		return l.makeToken(TokenPercent, start)
 	case '<':
 		switch {
-		case l.hasPrefix("<<%"):
-			l.pos += 3
-			return l.makeToken(TokenShlPercent, start)
 		case l.hasPrefix("<<"):
 			l.pos += 2
 			return l.makeToken(TokenShl, start)
@@ -529,9 +457,6 @@ func (l *Lexer) scanPunct() Token {
 		}
 	case '>':
 		switch {
-		case l.hasPrefix(">>%"):
-			l.pos += 3
-			return l.makeToken(TokenShrPercent, start)
 		case l.hasPrefix(">>"):
 			l.pos += 2
 			return l.makeToken(TokenShr, start)
@@ -628,8 +553,4 @@ func isDigit(c byte) bool {
 
 func isHexDigit(c byte) bool {
 	return isDigit(c) || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')
-}
-
-func isBitPatChar(c byte) bool {
-	return c == '0' || c == '1' || c == '?' || c == '_'
 }

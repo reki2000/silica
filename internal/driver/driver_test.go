@@ -91,7 +91,7 @@ func TestRunFileNonZeroExit(t *testing.T) {
 	src := `package failtest
 
 pub fn main() {
-    assert_eq(1, 2);
+    assert_eq(1, 2)
 }
 `
 	if err := os.WriteFile(srcPath, []byte(src), 0o644); err != nil {
@@ -116,13 +116,11 @@ func TestBuildFileModesAndDefaults(t *testing.T) {
 	srcPath := filepath.Join(tmp, "hello.slc")
 	src := `package hello
 
-@export("C")
-pub fn add_u32(a: u32, b: u32) -> u32 {
-    return a +% b;
-}
+@export(c)
+pub fn add_u32(a u32, b u32) u32 = a + b
 
 pub fn main() {
-    print_u64(42);
+    print_u64(42)
 }
 `
 	if err := os.WriteFile(srcPath, []byte(src), 0o644); err != nil {
@@ -191,5 +189,84 @@ func TestBindgenFlutter(t *testing.T) {
 		if !strings.Contains(string(data), "gb_step") && !strings.Contains(string(data), "sm83") {
 			t.Errorf("unexpected content in %s", p)
 		}
+	}
+}
+
+func TestCheckFileMultiFileDir(t *testing.T) {
+	res, err := CheckFile(repoPath("examples/mini_psp"))
+	if err != nil {
+		t.Fatalf("CheckFile(examples/mini_psp) failed: %v", err)
+	}
+	if res == nil || res.Program == nil {
+		t.Fatalf("expected non-nil Result and Program")
+	}
+	if res.Diags.HasErrors() {
+		t.Fatalf("expected 0 errors, got:\n%s", res.RenderDiagnostics())
+	}
+	if res.Program.Package != "minipsp" {
+		t.Errorf("Program.Package = %q, want %q", res.Program.Package, "minipsp")
+	}
+	if len(res.ASTs) != 2 {
+		t.Errorf("len(ASTs) = %d, want 2", len(res.ASTs))
+	}
+	if res.AST == nil || res.AST != res.ASTs[0] {
+		t.Errorf("expected Result.AST to point to ASTs[0]")
+	}
+}
+
+func TestCheckFileEmptyDir(t *testing.T) {
+	emptyDir := t.TempDir()
+	if _, err := CheckFile(emptyDir); err == nil {
+		t.Fatalf("expected CheckFile on empty directory to fail")
+	}
+}
+
+func TestBuildFileDirDefaultOutput(t *testing.T) {
+	tmp := t.TempDir()
+	pkgDir := filepath.Join(tmp, "my_pkg.v1")
+	if err := os.MkdirAll(pkgDir, 0o755); err != nil {
+		t.Fatalf("mkdir %s: %v", pkgDir, err)
+	}
+	src := `package mypkg
+
+pub fn main() {
+    print_u64(7)
+}
+`
+	if err := os.WriteFile(filepath.Join(pkgDir, "main.slc"), []byte(src), 0o644); err != nil {
+		t.Fatalf("write main.slc: %v", err)
+	}
+
+	outDir := t.TempDir()
+	t.Chdir(outDir)
+
+	if _, err := BuildFile(pkgDir+string(filepath.Separator), BuildOptions{EmitC: true}); err != nil {
+		t.Fatalf("BuildFile dir EmitC failed: %v", err)
+	}
+	if info, err := os.Stat(filepath.Join(outDir, "my_pkg.v1.c")); err != nil || info.Size() == 0 {
+		t.Fatalf("expected default directory output my_pkg.v1.c (err=%v)", err)
+	}
+}
+
+func TestRunFileWithArgsMiniLang(t *testing.T) {
+	exprPath := filepath.Join(t.TempDir(), "expr.txt")
+	if err := os.WriteFile(exprPath, []byte("x * 10 + 2"), 0o644); err != nil {
+		t.Fatalf("write expr file: %v", err)
+	}
+
+	var stdout, stderr bytes.Buffer
+	res, code, err := RunFileWithArgs(repoPath("examples/mini_lang"), "-O2", []string{exprPath}, &stdout, &stderr)
+	if err != nil {
+		t.Fatalf("RunFileWithArgs(examples/mini_lang) failed: %v\nstderr:\n%s", err, stderr.String())
+	}
+	if res == nil || res.Diags.HasErrors() {
+		t.Fatalf("expected no diagnostics")
+	}
+	if code != 0 {
+		t.Fatalf("exit code = %d, want 0 (stderr: %s)", code, stderr.String())
+	}
+	out := stdout.String()
+	if !strings.Contains(out, "62") || !strings.Contains(out, "MINI_LANG_OK") {
+		t.Fatalf("unexpected stdout:\n%s", out)
 	}
 }

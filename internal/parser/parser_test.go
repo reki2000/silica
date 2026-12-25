@@ -1,6 +1,9 @@
 package parser
 
 import (
+	"os"
+	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 
@@ -21,26 +24,80 @@ func parseOK(t *testing.T, src string) *ast.File {
 	return file
 }
 
-func TestTopLevelDeclsAndTypes(t *testing.T) {
+func TestParseAllRepoSLCFiles(t *testing.T) {
+	roots := []string{
+		filepath.Join("..", "..", "examples"),
+		filepath.Join("..", "..", "tests", "ui"),
+	}
+	var files []string
+	for _, root := range roots {
+		err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if !d.IsDir() && filepath.Ext(path) == ".slc" {
+				files = append(files, path)
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatalf("WalkDir(%q): %v", root, err)
+		}
+	}
+	sort.Strings(files)
+	if len(files) != 15 {
+		t.Fatalf("expected 15 .slc files across examples/ and tests/ui/, found %d: %v", len(files), files)
+	}
+
+	for _, path := range files {
+		t.Run(path, func(t *testing.T) {
+			data, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatalf("ReadFile(%q): %v", path, err)
+			}
+			f := parseOK(t, string(data))
+			if f.Package == "" {
+				t.Fatalf("%s: empty package name", path)
+			}
+			if len(f.Decls) == 0 {
+				t.Fatalf("%s: expected non-empty declarations", path)
+			}
+		})
+	}
+}
+
+func TestTopLevelDeclsAndTypesV2V3(t *testing.T) {
 	src := `package sm83
 import std.io
 import cpu.alu;
 
+pub const MAX_RAM u32 = 0x10000
+const LUT [4]u8 = [1, 2, 3, 4]
+
 @repr(c)
-@export("flutter")
+@export(flutter)
+@export("C")
 @savestate
 @noncopy
-pub struct Regs {
-    a: u8,
-    f: Flags,
-    pc: u16,
-    mem: Own<Own<u8>>,
-    buf: [u8; 256],
-    ro: []u8,
-    rw: mut []u8,
-    pc_ptr: *const u16,
-    mut_ptr: *mut u8,
-    pair: (u8, u16),
+pub struct Regs[T, U] {
+    a u8
+    f Flags
+    pc u16
+    mem Own[Own[u8]]
+    buf [256]u8
+    ro []u8
+    rw mut []u8
+    pc_ptr *const u16
+    mut_ptr *mut u8
+    pair (u8, u16)
+    opt ?T
+    extra U;
+}
+
+pub enum Expr {
+    IntLit(u64)
+    Binary(u8, u32, u32)
+    Empty
 }
 
 pub enum AluOp {
@@ -50,80 +107,92 @@ pub enum AluOp {
 }
 
 pub bitstruct Flags : u8 {
-    z: u1[7],
-    n: u1[6],
-    h: u1[5],
-    c: u1[4],
-    _: u4[3:0] = 0,
+    z u1
+    n u1
+    h u1
+    c u1
+    _ u4 = 0
+}
+
+pub bitstruct ExplicitFlags : u8 {
+    z u1[7]
+    n u1[6],
+    _ u6[5:0] = 0
 }
 
 view AluView of GameBoy {
-    inout a,
-    inout f,
-    in b,
-    inout regs as RegsView,
+    mut a
+    mut f
+    b
+    mut regs as RegsView
 }
 
 interface Stepper {
-    fn step(self: inout Self) -> u32;
-    fn reset<T: Copy>(self, val: T);
+    fn step(mut self) u32
+    fn reset(self, val u8);
 }
 
 impl Stepper for GameBoy {
-    fn step(self: inout Self) -> u32 {
-        return 4;
+    fn step(mut self) u32 = 4
+    fn reset(self, val u8) {
     }
-    fn reset<T: Copy>(self, val: T) {
-    }
+}
+
+impl[T] Arena[T] {
+    fn swap[U](mut self, mut a U, move b T) {}
+}
+
+impl Arena[u8] {
+    fn byte_len(self) usize = 0
 }
 
 extern "C" {
-    fn malloc(sz: usize) -> *mut void;
-    fn free(p: *mut void);
+    fn malloc(sz usize) *mut void
+    fn free(p *mut void);
 }
 
-pub unsafe fn raw_peek(p: *const u8) -> u8 {
-    return *p;
+pub unsafe fn raw_peek(p *const u8) u8 {
+    *p
 }
 `
 	f := parseOK(t, src)
 	if f.Package != "sm83" {
 		t.Fatalf("package = %q, want sm83", f.Package)
 	}
-	if len(f.Imports) != 2 {
-		t.Fatalf("imports = %d, want 2", len(f.Imports))
+	if len(f.Imports) != 2 || strings.Join(f.Imports[0].Path, ".") != "std.io" || strings.Join(f.Imports[1].Path, ".") != "cpu.alu" {
+		t.Fatalf("unexpected imports: %+v", f.Imports)
 	}
-	if strings.Join(f.Imports[0].Path, ".") != "std.io" {
-		t.Fatalf("import[0] = %v", f.Imports[0].Path)
-	}
-	if strings.Join(f.Imports[1].Path, ".") != "cpu.alu" {
-		t.Fatalf("import[1] = %v", f.Imports[1].Path)
-	}
-	if len(f.Decls) != 8 {
-		t.Fatalf("decls = %d, want 8", len(f.Decls))
+	if len(f.Decls) != 14 {
+		t.Fatalf("decls = %d, want 14", len(f.Decls))
 	}
 
-	sd := f.Decls[0].(*ast.StructDecl)
-	if !sd.Pub || sd.Name != "Regs" || len(sd.Attrs) != 4 || len(sd.Fields) != 10 {
+	c0 := f.Decls[0].(*ast.ConstDecl)
+	if !c0.Pub || c0.Name != "MAX_RAM" || c0.Type.(*ast.NamedType).Name != "u32" {
+		t.Fatalf("unexpected ConstDecl[0]: %+v", c0)
+	}
+	c1 := f.Decls[1].(*ast.ConstDecl)
+	if c1.Pub || c1.Name != "LUT" || c1.Type.(*ast.ArrayType).Len != "4" {
+		t.Fatalf("unexpected ConstDecl[1]: %+v", c1)
+	}
+
+	sd := f.Decls[2].(*ast.StructDecl)
+	if !sd.Pub || sd.Name != "Regs" || len(sd.Attrs) != 5 || len(sd.TypeParams) != 2 || len(sd.Fields) != 12 {
 		t.Fatalf("unexpected StructDecl: %+v", sd)
 	}
-	if sd.Attrs[1].Name != "export" {
-		t.Fatalf("attr[1].Name = %q", sd.Attrs[1].Name)
+	if sd.TypeParams[0] != "T" || sd.TypeParams[1] != "U" {
+		t.Fatalf("TypeParams = %v", sd.TypeParams)
 	}
-	if sLit, ok := sd.Attrs[1].Args[0].(*ast.StringLitExpr); !ok || sLit.Value != "flutter" {
-		t.Fatalf("attr[1].Args[0] = %#v", sd.Attrs[1].Args[0])
+	if idExpr, ok := sd.Attrs[1].Args[0].(*ast.IdentExpr); !ok || idExpr.Name != "flutter" {
+		t.Fatalf("@export(flutter) arg = %#v", sd.Attrs[1].Args[0])
 	}
-	// Check nested Own<Own<u8>> parsed properly despite `>>` token.
+	if strExpr, ok := sd.Attrs[2].Args[0].(*ast.StringLitExpr); !ok || strExpr.Value != "C" {
+		t.Fatalf("@export(\"C\") arg = %#v", sd.Attrs[2].Args[0])
+	}
 	ownOuter := sd.Fields[3].Type.(*ast.NamedType)
-	if ownOuter.Name != "Own" || len(ownOuter.TypeArgs) != 1 {
-		t.Fatalf("ownOuter = %+v", ownOuter)
+	if ownOuter.Name != "Own" || ownOuter.TypeArgs[0].Type.(*ast.NamedType).Name != "Own" {
+		t.Fatalf("Own[Own[u8]] = %+v", ownOuter)
 	}
-	ownInner := ownOuter.TypeArgs[0].Type.(*ast.NamedType)
-	if ownInner.Name != "Own" || ownInner.TypeArgs[0].Type.(*ast.NamedType).Name != "u8" {
-		t.Fatalf("ownInner = %+v", ownInner)
-	}
-	// Check array, slices, pointers, tuple.
-	if arr, ok := sd.Fields[4].Type.(*ast.ArrayType); !ok || arr.Len != "256" {
+	if arr, ok := sd.Fields[4].Type.(*ast.ArrayType); !ok || arr.Len != "256" || arr.Elem.(*ast.NamedType).Name != "u8" {
 		t.Fatalf("field[4] = %#v", sd.Fields[4].Type)
 	}
 	if sl, ok := sd.Fields[5].Type.(*ast.SliceType); !ok || sl.Mutable {
@@ -141,324 +210,436 @@ pub unsafe fn raw_peek(p: *const u8) -> u8 {
 	if tup, ok := sd.Fields[9].Type.(*ast.TupleType); !ok || len(tup.Elems) != 2 {
 		t.Fatalf("field[9] = %#v", sd.Fields[9].Type)
 	}
-
-	ed := f.Decls[1].(*ast.EnumDecl)
-	if ed.Name != "AluOp" || len(ed.Variants) != 3 || !ed.Variants[2].HasValue {
-		t.Fatalf("unexpected EnumDecl: %+v", ed)
+	if opt, ok := sd.Fields[10].Type.(*ast.OptionType); !ok || opt.Elem.(*ast.NamedType).Name != "T" {
+		t.Fatalf("field[10] = %#v", sd.Fields[10].Type)
 	}
 
-	bs := f.Decls[2].(*ast.BitStructDecl)
-	if bs.Name != "Flags" || len(bs.Fields) != 5 {
-		t.Fatalf("unexpected BitStructDecl: %+v", bs)
+	edTagged := f.Decls[3].(*ast.EnumDecl)
+	if len(edTagged.Variants) != 3 || len(edTagged.Variants[0].Payloads) != 1 || len(edTagged.Variants[1].Payloads) != 3 || len(edTagged.Variants[2].Payloads) != 0 {
+		t.Fatalf("unexpected tagged EnumDecl: %+v", edTagged)
 	}
-	pad := bs.Fields[4]
-	if pad.Name != "_" || !pad.HasRange || pad.MSB != "3" || pad.LSB != "0" || !pad.HasFixedVal || pad.FixedVal != "0" {
-		t.Fatalf("unexpected BitField pad: %+v", pad)
+	edC := f.Decls[4].(*ast.EnumDecl)
+	if !edC.Variants[2].HasValue {
+		t.Fatalf("unexpected C enum: %+v", edC)
 	}
 
-	vd := f.Decls[3].(*ast.ViewDecl)
-	if vd.Name != "AluView" || vd.Target != "GameBoy" || len(vd.Fields) != 4 {
+	bsAuto := f.Decls[5].(*ast.BitStructDecl)
+	if bsAuto.Fields[0].MSB != "" || bsAuto.Fields[0].HasRange || !bsAuto.Fields[4].HasFixedVal || bsAuto.Fields[4].FixedVal != "0" {
+		t.Fatalf("unexpected auto bitstruct: %+v", bsAuto)
+	}
+	bsExp := f.Decls[6].(*ast.BitStructDecl)
+	if bsExp.Fields[0].MSB != "7" || bsExp.Fields[0].HasRange || !bsExp.Fields[2].HasRange || bsExp.Fields[2].MSB != "5" || bsExp.Fields[2].LSB != "0" {
+		t.Fatalf("unexpected explicit bitstruct: %+v", bsExp)
+	}
+
+	vd := f.Decls[7].(*ast.ViewDecl)
+	if vd.Fields[0].Mode != ast.ModeMut || vd.Fields[2].Mode != ast.ModeRead || vd.Fields[3].SubView != "RegsView" {
 		t.Fatalf("unexpected ViewDecl: %+v", vd)
 	}
-	if vd.Fields[3].Mode != ast.ModeInout || vd.Fields[3].SubView != "RegsView" {
-		t.Fatalf("unexpected ViewField[3]: %+v", vd.Fields[3])
+
+	iface := f.Decls[8].(*ast.InterfaceDecl)
+	if len(iface.Methods) != 2 || iface.Methods[0].ReturnType.(*ast.NamedType).Name != "u32" || iface.Methods[1].ReturnType != nil {
+		t.Fatalf("unexpected InterfaceDecl: %+v", iface)
 	}
 
-	id := f.Decls[4].(*ast.InterfaceDecl)
-	if id.Name != "Stepper" || len(id.Methods) != 2 || len(id.Methods[1].TypeParams) != 1 || id.Methods[1].TypeParams[0].Bound != "Copy" {
-		t.Fatalf("unexpected InterfaceDecl: %+v", id)
+	impl1 := f.Decls[9].(*ast.ImplDecl)
+	if impl1.InterfaceName != "Stepper" || impl1.TargetName != "GameBoy" || !impl1.Methods[0].IsExprBody || impl1.Methods[0].Body.TailExpr == nil {
+		t.Fatalf("unexpected ImplDecl[0]: %+v", impl1)
+	}
+	impl2 := f.Decls[10].(*ast.ImplDecl)
+	if len(impl2.TypeParams) != 1 || impl2.TypeParams[0] != "T" || len(impl2.TargetTypeArgs) != 1 {
+		t.Fatalf("unexpected ImplDecl[1]: %+v", impl2)
+	}
+	swapFn := impl2.Methods[0]
+	if len(swapFn.TypeParams) != 1 || swapFn.TypeParams[0] != "U" ||
+		swapFn.Params[0].Mode != ast.ModeMut || !swapFn.Params[0].IsSelf ||
+		swapFn.Params[1].Mode != ast.ModeMut || swapFn.Params[2].Mode != ast.ModeMove {
+		t.Fatalf("unexpected swapFn: %+v", swapFn)
 	}
 
-	implD := f.Decls[5].(*ast.ImplDecl)
-	if implD.InterfaceName != "Stepper" || implD.TargetName != "GameBoy" || len(implD.Methods) != 2 {
-		t.Fatalf("unexpected ImplDecl: %+v", implD)
+	impl3 := f.Decls[11].(*ast.ImplDecl)
+	if impl3.TargetName != "Arena" || len(impl3.TargetTypeArgs) != 1 || impl3.TargetTypeArgs[0].Type.(*ast.NamedType).Name != "u8" {
+		t.Fatalf("unexpected ImplDecl[2]: %+v", impl3)
 	}
 
-	ext := f.Decls[6].(*ast.ExternBlock)
+	ext := f.Decls[12].(*ast.ExternBlock)
 	if ext.ABI != "C" || len(ext.Sigs) != 2 {
 		t.Fatalf("unexpected ExternBlock: %+v", ext)
 	}
 
-	fn := f.Decls[7].(*ast.FnDecl)
-	if !fn.Pub || !fn.Unsafe || fn.Name != "raw_peek" {
+	fn := f.Decls[13].(*ast.FnDecl)
+	if !fn.Pub || !fn.Unsafe || fn.Body.TailExpr == nil {
 		t.Fatalf("unexpected FnDecl: %+v", fn)
 	}
 }
 
-func TestDisambiguationAndOperators(t *testing.T) {
-	src := `package test
-fn disambig(a: Box, b: u16, c: u16, d: u16, x: u8, v: u16, arr: []u8, buf: mut []u8) -> u16 {
-    let cmp1 = a.x < b && c > d;
-    let cmp2 = a.x < b >> 1;
-    let nested_gen = helper_gen<Own<Own<u8>>, u16>(x);
-    let z = x.zx<u16>();
-    let t = v.trunc<u8>();
-    let bc = @bitcast<u16>(v);
-    let ca = @carry_at<3>(x, 1, 0);
-    let cc = @concat(x, t);
-    let alu = @alu_add(x, 1, 0);
-    let alus = @alu_sub(x, 1, 0);
-    var v1 = vec<u8, 16>.splat(0);
-    let v2 = vec<u8, 16>.load(arr);
-    let sw = v2.swizzle_dyn(v1);
-    let be = u16be.from(v);
-    let nat = be.native();
-    v1.store(inout buf);
+func TestExpressionsPrecedenceASIAndGenerics(t *testing.T) {
+	src := `package exprs
 
-    let arith = (x +% 1 -% 2 *% 3 +| 4 -| 5) <<% 1 >>% 1;
-    let ptr = &mut v1;
-    let ref = &v2;
-    let neg = -1;
-    let bitnot = ~x;
-    let lnot = !true;
+fn test_all(gb *mut GameBoy, Tokens []Token, i usize, opt1 ?u32, opt2 ?u32, a u32, b u32) u32 {
+    let list1 = List[Expr].new
+    let map1 = Map[String, u64].new
+    let list2 = List[u8].with_cap(16)
+    let tok_kind = Tokens[i].kind
+    let s1 = String.new
+    let s2 = String.from("hi")
+    let bc = bitcast(*mut GameBoy, gb)
+    let ptr_f = gb->cpu.a
+    let sl1 = Tokens[1:3]
+    let sl2 = Tokens[:2]
+    let sl3 = Tokens[1:]
+    let tup = (1, 2, 3)
+    let t0 = tup.0
+    let nested_tup = ((10, 20), 30)
+    let t01 = nested_tup.0.1
+    let paren = (a + b)
 
-    var w: u16 = 0;
-    w[15:8] = t;
-    w[7] = 1;
-    w +%= 1;
-    w -%= 1;
-    w += 1;
-    w -= 1;
-    w |= 2;
-    w &= 3;
-    w ^= 4;
+    let coal = opt1 ?? opt2 ?? a || b
+    let cmp = a < b && b > 0
 
-    if a.x < b {
-        return 1;
-    } else if a == Box {
-        return 2;
+    gb->ram
+        ..[10] = 0x55
+        ..[11] += 1
+    obj
+        ..x = opt1 ?? 0
+        ..reset()
+        ..clear
+
+    let multiline = (
+        a
+        + b
+    )
+
+    let f = foo
+    (1, 2)
+    let g = arr
+    [0]
+
+    var cpu Allegrex
+    let (x, y) = (a, b)
+    var (p, q) = (a, b)
+
+    if a == 1 {
+        return
+    } else if let v = opt1 {
+        v
     } else {
-        return 3;
+        0
     }
 
-    let p = Box { x: 42 };
-    let arr_lit = [1, 2, 3, ];
-    while w < 10 {
-        if w == 5 {
-            break;
-        }
-        w += 1;
-        continue;
+    a + b
+}
+
+fn expr_body(x u32) u32 =
+    x + 1
+`
+	f := parseOK(t, src)
+	fn := f.Decls[0].(*ast.FnDecl)
+	stmts := fn.Body.Stmts
+
+	// List[Expr].new
+	ta0 := stmts[0].(*ast.LetStmt).Init.(*ast.TypeAssocExpr)
+	if ta0.Type.(*ast.NamedType).Name != "List" || ta0.Type.(*ast.NamedType).TypeArgs[0].Type.(*ast.NamedType).Name != "Expr" || ta0.Member != "new" || ta0.HasParens {
+		t.Fatalf("ta0 = %+v", ta0)
+	}
+	// Map[String, u64].new
+	ta1 := stmts[1].(*ast.LetStmt).Init.(*ast.TypeAssocExpr)
+	if ta1.Type.(*ast.NamedType).Name != "Map" || len(ta1.Type.(*ast.NamedType).TypeArgs) != 2 || ta1.Member != "new" || ta1.HasParens {
+		t.Fatalf("ta1 = %+v", ta1)
+	}
+	// List[u8].with_cap(16)
+	ta2 := stmts[2].(*ast.LetStmt).Init.(*ast.TypeAssocExpr)
+	if ta2.Member != "with_cap" || !ta2.HasParens || len(ta2.Args) != 1 {
+		t.Fatalf("ta2 = %+v", ta2)
+	}
+	// Tokens[i].kind MUST stay IndexExpr + FieldExpr
+	tk := stmts[3].(*ast.LetStmt).Init.(*ast.FieldExpr)
+	if tk.Field != "kind" {
+		t.Fatalf("tk.Field = %q", tk.Field)
+	}
+	if ix, ok := tk.Target.(*ast.IndexExpr); !ok || ix.Target.(*ast.IdentExpr).Name != "Tokens" {
+		t.Fatalf("tk.Target = %#v", tk.Target)
+	}
+	// String.new & String.from("hi")
+	s1 := stmts[4].(*ast.LetStmt).Init.(*ast.TypeAssocExpr)
+	if s1.Type.(*ast.NamedType).Name != "String" || s1.Member != "new" || s1.HasParens {
+		t.Fatalf("s1 = %+v", s1)
+	}
+	s2 := stmts[5].(*ast.LetStmt).Init.(*ast.TypeAssocExpr)
+	if s2.Type.(*ast.NamedType).Name != "String" || s2.Member != "from" || !s2.HasParens {
+		t.Fatalf("s2 = %+v", s2)
+	}
+	// bitcast(*mut GameBoy, gb)
+	bc := stmts[6].(*ast.LetStmt).Init.(*ast.CallExpr)
+	if _, ok := bc.Args[0].Value.(*ast.TypeArgExpr); !ok {
+		t.Fatalf("bitcast arg[0] = %#v", bc.Args[0].Value)
+	}
+	// gb->cpu.a
+	pf := stmts[7].(*ast.LetStmt).Init.(*ast.FieldExpr)
+	if pf.Target.(*ast.PtrFieldExpr).Field != "cpu" || pf.Field != "a" {
+		t.Fatalf("ptr_f = %#v", pf)
+	}
+	// Slices
+	sl1 := stmts[8].(*ast.LetStmt).Init.(*ast.SliceExpr)
+	if sl1.Lo.(*ast.IntLitExpr).Raw != "1" || sl1.Hi.(*ast.IntLitExpr).Raw != "3" {
+		t.Fatalf("sl1 = %+v", sl1)
+	}
+	sl2 := stmts[9].(*ast.LetStmt).Init.(*ast.SliceExpr)
+	if sl2.Lo != nil || sl2.Hi.(*ast.IntLitExpr).Raw != "2" {
+		t.Fatalf("sl2 = %+v", sl2)
+	}
+	sl3 := stmts[10].(*ast.LetStmt).Init.(*ast.SliceExpr)
+	if sl3.Lo.(*ast.IntLitExpr).Raw != "1" || sl3.Hi != nil {
+		t.Fatalf("sl3 = %+v", sl3)
+	}
+	// Tuples & TupleIndexExpr
+	tup := stmts[11].(*ast.LetStmt).Init.(*ast.TupleLitExpr)
+	if len(tup.Elems) != 3 {
+		t.Fatalf("tup len = %d", len(tup.Elems))
+	}
+	t0 := stmts[12].(*ast.LetStmt).Init.(*ast.TupleIndexExpr)
+	if t0.Index != 0 || t0.IndexText != "0" {
+		t.Fatalf("t0 = %+v", t0)
+	}
+	t01 := stmts[14].(*ast.LetStmt).Init.(*ast.TupleIndexExpr)
+	if t01.Index != 1 || t01.Target.(*ast.TupleIndexExpr).Index != 0 {
+		t.Fatalf("t01 = %+v", t01)
+	}
+	// Parenthesized expr is not TupleLitExpr
+	if _, ok := stmts[15].(*ast.LetStmt).Init.(*ast.BinaryExpr); !ok {
+		t.Fatalf("paren = %#v", stmts[15].(*ast.LetStmt).Init)
+	}
+	// Coalesce right-assoc & lower than ||
+	coal := stmts[16].(*ast.LetStmt).Init.(*ast.CoalesceExpr)
+	if _, ok := coal.Right.(*ast.CoalesceExpr); !ok {
+		t.Fatalf("coal not right-assoc: %#v", coal)
+	}
+	rhsCoal := coal.Right.(*ast.CoalesceExpr)
+	if bin, ok := rhsCoal.Right.(*ast.BinaryExpr); !ok || bin.Op != ast.BinLogOr {
+		t.Fatalf("expected || inside coalesce RHS, got %#v", rhsCoal.Right)
+	}
+	// Cascade multi-line
+	cas1 := stmts[18].(*ast.ExprStmt).Expr.(*ast.CascadeExpr)
+	if len(cas1.Steps) != 2 || cas1.Steps[0].Kind != ast.CascadeIndexAssign || cas1.Steps[1].Op != ast.AssignPlusEq {
+		t.Fatalf("cas1 = %+v", cas1)
+	}
+	cas2 := stmts[19].(*ast.ExprStmt).Expr.(*ast.CascadeExpr)
+	if len(cas2.Steps) != 3 || cas2.Steps[0].Kind != ast.CascadeFieldAssign ||
+		cas2.Steps[1].Kind != ast.CascadeCall || !cas2.Steps[1].HasParens ||
+		cas2.Steps[2].Kind != ast.CascadeCall || cas2.Steps[2].HasParens {
+		t.Fatalf("cas2 = %+v", cas2)
+	}
+	if _, ok := cas2.Steps[0].Value.(*ast.CoalesceExpr); !ok {
+		t.Fatalf("cas2 step0 value = %#v", cas2.Steps[0].Value)
+	}
+	// ASI: `let f = foo` then `(1, 2)` is NOT a call
+	fStmt := stmts[21].(*ast.LetStmt)
+	if _, ok := fStmt.Init.(*ast.IdentExpr); !ok {
+		t.Fatalf("expected IdentExpr for foo, got %#v", fStmt.Init)
+	}
+	if _, ok := stmts[22].(*ast.ExprStmt).Expr.(*ast.TupleLitExpr); !ok {
+		t.Fatalf("expected TupleLitExpr on new line, got %#v", stmts[22])
+	}
+	// ASI: `let g = arr` then `[0]` is NOT an index
+	gStmt := stmts[23].(*ast.LetStmt)
+	if _, ok := gStmt.Init.(*ast.IdentExpr); !ok {
+		t.Fatalf("expected IdentExpr for arr, got %#v", gStmt.Init)
+	}
+	if _, ok := stmts[24].(*ast.ExprStmt).Expr.(*ast.ArrayLitExpr); !ok {
+		t.Fatalf("expected ArrayLitExpr on new line, got %#v", stmts[24])
+	}
+	// var without init & LetTupleStmt
+	cpuVar := stmts[25].(*ast.VarStmt)
+	if cpuVar.Init != nil || cpuVar.Type.(*ast.NamedType).Name != "Allegrex" {
+		t.Fatalf("cpuVar = %+v", cpuVar)
+	}
+	lt1 := stmts[26].(*ast.LetTupleStmt)
+	if lt1.Mutable || len(lt1.Names) != 2 || lt1.Names[0] != "x" {
+		t.Fatalf("lt1 = %+v", lt1)
+	}
+	lt2 := stmts[27].(*ast.LetTupleStmt)
+	if !lt2.Mutable || len(lt2.Names) != 2 {
+		t.Fatalf("lt2 = %+v", lt2)
+	}
+	// if / else if let / void return
+	ifStmt := stmts[28].(*ast.ExprStmt).Expr.(*ast.IfExpr)
+	retVoid := ifStmt.Then.Stmts[0].(*ast.ReturnStmt)
+	if retVoid.Value != nil {
+		t.Fatalf("expected void return, got %#v", retVoid.Value)
+	}
+	ifLet := ifStmt.Else.(*ast.IfLetExpr)
+	if ifLet.Name != "v" || ifLet.Then.TailExpr == nil {
+		t.Fatalf("ifLet = %+v", ifLet)
+	}
+	// TailExpr of fn
+	if bin, ok := fn.Body.TailExpr.(*ast.BinaryExpr); !ok || bin.Op != ast.BinAdd {
+		t.Fatalf("fn TailExpr = %#v", fn.Body.TailExpr)
+	}
+
+	// expr_body with newline after =
+	fn2 := f.Decls[1].(*ast.FnDecl)
+	if !fn2.IsExprBody || fn2.Body.TailExpr == nil {
+		t.Fatalf("fn2 = %+v", fn2)
+	}
+}
+
+func TestForLoopsSwitchAndPatterns(t *testing.T) {
+	src := `package ctrl
+
+fn loops_and_switches(op u8, opt ?u32, e Expr, cond1 bool, cond2 bool, arr [4]u8) u32 {
+    for i in 0..<4 {
+        continue
     }
-    return bc +% z;
+    for i in 0..=4 {
+        break
+    }
+    for x in arr {
+    }
+    for idx, val in arr {
+    }
+    for var i = 0; i < 4; i += 1 {
+    }
+    for let k = 0; k < 2; k += 1 {
+    }
+    var j u32 = 0
+    for j = 0; j < 3; j += 1 {
+    }
+
+    switch {
+    case cond1,
+         cond2:
+        1
+    default:
+        0
+    }
+
+    switch opt {
+    case some(v): v
+    case none: 0
+    }
+
+    switch e {
+    case Expr.IntLit(v): v
+    case Expr.Binary(op_b, l, r): l + r
+    case Expr.Empty: 0
+    }
+
+    switch op {
+    case 0x00, // zero
+         0x01: // one
+        1
+    case -128..=-1:
+        2
+    case bits(01??, dst u3, _ u1):
+        dst.u32
+    case bits(_01, _ u5):
+        3
+    default:
+        4
+    }
 }
 `
 	f := parseOK(t, src)
 	fn := f.Decls[0].(*ast.FnDecl)
+	stmts := fn.Body.Stmts
 
-	// Verify cmp1 is (a.x < b) && (c > d)
-	cmp1 := fn.Body.Stmts[0].(*ast.LetStmt).Init.(*ast.BinaryExpr)
-	if cmp1.Op != ast.BinLogAnd {
-		t.Fatalf("cmp1 op = %v, want &&", cmp1.Op)
+	f0 := stmts[0].(*ast.ForInStmt)
+	if f0.KeyVar != "" || f0.ValVar != "i" || f0.Iter.(*ast.RangeExpr).Inclusive {
+		t.Fatalf("f0 = %+v", f0)
 	}
-	lhsCmp := cmp1.Left.(*ast.BinaryExpr)
-	rhsCmp := cmp1.Right.(*ast.BinaryExpr)
-	if lhsCmp.Op != ast.BinLt || rhsCmp.Op != ast.BinGt {
-		t.Fatalf("cmp1 sides = %v, %v", lhsCmp.Op, rhsCmp.Op)
+	f1 := stmts[1].(*ast.ForInStmt)
+	if !f1.Iter.(*ast.RangeExpr).Inclusive {
+		t.Fatalf("f1 = %+v", f1)
 	}
-
-	// Verify cmp2 is a.x < (b >> 1)
-	cmp2 := fn.Body.Stmts[1].(*ast.LetStmt).Init.(*ast.BinaryExpr)
-	if cmp2.Op != ast.BinLt || cmp2.Right.(*ast.BinaryExpr).Op != ast.BinShr {
-		t.Fatalf("cmp2 = %#v", cmp2)
+	f2 := stmts[2].(*ast.ForInStmt)
+	if f2.KeyVar != "" || f2.ValVar != "x" {
+		t.Fatalf("f2 = %+v", f2)
 	}
-
-	// Verify helper_gen<Own<Own<u8>>, u16>(x)
-	ng := fn.Body.Stmts[2].(*ast.LetStmt).Init.(*ast.CallExpr)
-	if len(ng.TypeArgs) != 2 || ng.TypeArgs[1].Type.(*ast.NamedType).Name != "u16" {
-		t.Fatalf("nested_gen = %+v", ng)
+	f3 := stmts[3].(*ast.ForInStmt)
+	if f3.KeyVar != "idx" || f3.ValVar != "val" {
+		t.Fatalf("f3 = %+v", f3)
 	}
-
-	// Verify x.zx<u16>()
-	zx := fn.Body.Stmts[3].(*ast.LetStmt).Init.(*ast.MethodCallExpr)
-	if zx.Method != "zx" || len(zx.TypeArgs) != 1 || zx.TypeArgs[0].Type.(*ast.NamedType).Name != "u16" {
-		t.Fatalf("zx = %+v", zx)
+	f4 := stmts[4].(*ast.ForClauseStmt)
+	if _, ok := f4.Init.(*ast.VarStmt); !ok || f4.Cond == nil || f4.Post == nil {
+		t.Fatalf("f4 = %+v", f4)
 	}
-
-	// Verify @bitcast<u16>(v) and @carry_at<3>(x, 1, 0)
-	bc := fn.Body.Stmts[5].(*ast.LetStmt).Init.(*ast.BuiltinExpr)
-	if bc.Name != "bitcast" || len(bc.TypeArgs) != 1 || bc.TypeArgs[0].Type.(*ast.NamedType).Name != "u16" {
-		t.Fatalf("bc = %+v", bc)
+	f5 := stmts[5].(*ast.ForClauseStmt)
+	if _, ok := f5.Init.(*ast.LetStmt); !ok {
+		t.Fatalf("f5 = %+v", f5)
 	}
-	ca := fn.Body.Stmts[6].(*ast.LetStmt).Init.(*ast.BuiltinExpr)
-	if ca.Name != "carry_at" || len(ca.TypeArgs) != 1 || !ca.TypeArgs[0].IsInt || ca.TypeArgs[0].IntLit != "3" || len(ca.Args) != 3 {
-		t.Fatalf("ca = %+v", ca)
+	f7 := stmts[7].(*ast.ForClauseStmt)
+	if _, ok := f7.Init.(*ast.AssignStmt); !ok {
+		t.Fatalf("f7 = %+v", f7)
 	}
 
-	// Verify vec<u8, 16>.splat(0) and u16be.from(v)
-	splat := fn.Body.Stmts[10].(*ast.VarStmt).Init.(*ast.TypeAssocCallExpr)
-	if splat.Method != "splat" || splat.Type.(*ast.NamedType).Name != "vec" || len(splat.Type.(*ast.NamedType).TypeArgs) != 2 {
-		t.Fatalf("splat = %+v", splat)
-	}
-	be := fn.Body.Stmts[13].(*ast.LetStmt).Init.(*ast.TypeAssocCallExpr)
-	if be.Method != "from" || be.Type.(*ast.NamedType).Name != "u16be" {
-		t.Fatalf("be = %+v", be)
+	swTagless := stmts[8].(*ast.ExprStmt).Expr.(*ast.SwitchExpr)
+	if swTagless.Scrutinee != nil || len(swTagless.Arms) != 2 || len(swTagless.Arms[0].Conds) != 2 || !swTagless.Arms[1].IsDefault {
+		t.Fatalf("swTagless = %+v", swTagless)
 	}
 
-	// Verify inout call arg
-	storeCall := fn.Body.Stmts[15].(*ast.ExprStmt).Expr.(*ast.MethodCallExpr)
-	if storeCall.Args[0].Mode != ast.ModeInout {
-		t.Fatalf("store arg mode = %v, want inout", storeCall.Args[0].Mode)
+	swOpt := stmts[9].(*ast.ExprStmt).Expr.(*ast.SwitchExpr)
+	if sp, ok := swOpt.Arms[0].Patterns[0].(*ast.SomePattern); !ok || sp.Binding != "v" {
+		t.Fatalf("swOpt some = %#v", swOpt.Arms[0].Patterns[0])
+	}
+	if _, ok := swOpt.Arms[1].Patterns[0].(*ast.NonePattern); !ok {
+		t.Fatalf("swOpt none = %#v", swOpt.Arms[1].Patterns[0])
 	}
 
-	// Verify LHS bit-slice and bit-index assignment
-	sliceAssign := fn.Body.Stmts[23].(*ast.AssignStmt)
-	if sl, ok := sliceAssign.LHS.(*ast.SliceExpr); !ok || sl.Hi.(*ast.IntLitExpr).Raw != "15" || sl.Lo.(*ast.IntLitExpr).Raw != "8" {
-		t.Fatalf("sliceAssign LHS = %#v", sliceAssign.LHS)
+	swEnum := stmts[10].(*ast.ExprStmt).Expr.(*ast.SwitchExpr)
+	ep := swEnum.Arms[1].Patterns[0].(*ast.EnumPattern)
+	if ep.EnumName != "Expr" || ep.VariantName != "Binary" || len(ep.Bindings) != 3 {
+		t.Fatalf("swEnum Binary = %+v", ep)
 	}
-	idxAssign := fn.Body.Stmts[24].(*ast.AssignStmt)
-	if ix, ok := idxAssign.LHS.(*ast.IndexExpr); !ok || ix.Index.(*ast.IntLitExpr).Raw != "7" {
-		t.Fatalf("idxAssign LHS = %#v", idxAssign.LHS)
+
+	swOp := fn.Body.TailExpr.(*ast.SwitchExpr)
+	if len(swOp.Arms) != 5 || len(swOp.Arms[0].Patterns) != 2 {
+		t.Fatalf("swOp = %+v", swOp)
+	}
+	np := swOp.Arms[1].Patterns[0].(*ast.IntPattern)
+	if !np.HasRange || np.Val != "-128" || np.EndVal != "-1" {
+		t.Fatalf("negative range = %+v", np)
+	}
+	bp0 := swOp.Arms[2].Patterns[0].(*ast.BitPattern)
+	if len(bp0.Segments) != 3 ||
+		bp0.Segments[0].Kind != ast.BitSegLit || bp0.Segments[0].Bits != "01??" ||
+		bp0.Segments[1].Kind != ast.BitSegBind || bp0.Segments[1].Name != "dst" || bp0.Segments[1].Type.(*ast.NamedType).Name != "u3" ||
+		bp0.Segments[2].Kind != ast.BitSegWild || bp0.Segments[2].Name != "_" || bp0.Segments[2].Type.(*ast.NamedType).Name != "u1" {
+		t.Fatalf("bp0 = %+v", bp0)
+	}
+	bp1 := swOp.Arms[3].Patterns[0].(*ast.BitPattern)
+	if len(bp1.Segments) != 2 || bp1.Segments[0].Kind != ast.BitSegLit || bp1.Segments[0].Bits != "_01" {
+		t.Fatalf("bp1 = %+v", bp1)
 	}
 }
 
-func TestAsmAndCallArgModes(t *testing.T) {
-	src := `package low
-fn rdtsc_and_add(x: u32, y: inout u32, owned: move Own<u8>) -> u32 {
-    var out_val: u32 = 0;
+func TestAsmAndStopBinaryOnNL(t *testing.T) {
+	src := `package asmtest
+
+fn run(x u32) u32 {
+    var out_val u32 = 0
     unsafe {
-        asm!("add %1, %0", in("eax") x, out("eax") out_val, options(nostack, preserves_flags),);
+        asm("add %1, %0", in("eax") x, out("eax") out_val, options(nostack, preserves_flags),)
     }
-    helper(x, inout y, move owned);
-    return out_val;
+    x
+    -1
+    out_val
 }
 `
 	f := parseOK(t, src)
 	fn := f.Decls[0].(*ast.FnDecl)
 	uns := fn.Body.Stmts[1].(*ast.ExprStmt).Expr.(*ast.UnsafeExpr)
-	asm := uns.Body.Stmts[0].(*ast.ExprStmt).Expr.(*ast.AsmExpr)
-	if asm.Template != "add %1, %0" {
-		t.Fatalf("asm.Template = %q", asm.Template)
+	asm := uns.Body.TailExpr.(*ast.AsmExpr)
+	if asm.Template != "add %1, %0" || len(asm.Operands) != 2 ||
+		asm.Operands[0].Dir != ast.AsmIn || asm.Operands[1].Dir != ast.AsmOut ||
+		len(asm.Options) != 2 {
+		t.Fatalf("asm = %+v", asm)
 	}
-	if len(asm.Operands) != 2 || asm.Operands[0].Dir != ast.AsmIn || asm.Operands[0].Constraint != "eax" ||
-		asm.Operands[1].Dir != ast.AsmOut || asm.Operands[1].Constraint != "eax" {
-		t.Fatalf("asm.Operands = %+v", asm.Operands)
+	// Verify `x\n -1` parsed as ExprStmt(x) followed by ExprStmt(UnaryNeg(1)), NOT BinaryExpr(x - 1).
+	if _, ok := fn.Body.Stmts[2].(*ast.ExprStmt).Expr.(*ast.IdentExpr); !ok {
+		t.Fatalf("stmt[2] = %#v", fn.Body.Stmts[2])
 	}
-	if len(asm.Options) != 2 || asm.Options[0] != "nostack" || asm.Options[1] != "preserves_flags" {
-		t.Fatalf("asm.Options = %v", asm.Options)
-	}
-
-	call := fn.Body.Stmts[2].(*ast.ExprStmt).Expr.(*ast.CallExpr)
-	if call.Args[0].Mode != ast.ModeIn || call.Args[1].Mode != ast.ModeInout || call.Args[2].Mode != ast.ModeMove {
-		t.Fatalf("call arg modes = %+v", call.Args)
-	}
-}
-
-func TestInterpAndBecomeSnippet(t *testing.T) {
-	src := `package interp
-@cc(interp)
-fn op_nop(gb: *mut GameBoy, cycles: u32) -> u32 {
-    if cycles >= 1000 {
-        return cycles;
-    }
-    let next_op = unsafe { *gb.mem };
-    become dispatch(gb, cycles + 4, next_op);
-}
-`
-	f := parseOK(t, src)
-	fn := f.Decls[0].(*ast.FnDecl)
-	if len(fn.Attrs) != 1 || fn.Attrs[0].Name != "cc" {
-		t.Fatalf("attrs = %+v", fn.Attrs)
-	}
-	if fn.Attrs[0].Args[0].(*ast.IdentExpr).Name != "interp" {
-		t.Fatalf("cc arg = %#v", fn.Attrs[0].Args[0])
-	}
-	bec := fn.Body.Stmts[2].(*ast.BecomeStmt)
-	call := bec.Call.(*ast.CallExpr)
-	if call.Callee.(*ast.IdentExpr).Name != "dispatch" || len(call.Args) != 3 {
-		t.Fatalf("become call = %+v", call)
-	}
-}
-
-func TestSM83AndMatchPatterns(t *testing.T) {
-	src := `package sm83
-import std.mem
-
-bitstruct Flags : u8 {
-    z: u1[7],
-    n: u1[6],
-    h: u1[5],
-    c: u1[4],
-    _: u4[3:0] = 0,
-}
-
-enum Reg {
-    B,
-    C,
-    A,
-}
-
-fn decode(op: u8, addr: u16, r: Reg, signed_val: i8) -> u8 {
-    let bank_byte = match addr {
-        0x0000..=0x3FFF => 0,
-        0x4000..=0x7FFF => 1,
-        else => 2,
-    };
-
-    let reg_idx = match r {
-        Reg.B => 0,
-        Reg.C => 1,
-        _ => 7,
-    };
-
-    let sign_cls = match signed_val {
-        -128..=-1 => 1,
-        0 => 0,
-        _ => 2,
-    };
-
-    match op {
-        0b[01, dst: u3, src: u3] => {
-            return dst +% src +% bank_byte;
-        }
-        0b[10??, _: u4] => {
-            return reg_idx +% sign_cls;
-        },
-        _ => 0xFF,
-    }
-}
-`
-	f := parseOK(t, src)
-	fn := f.Decls[2].(*ast.FnDecl)
-
-	// Range match
-	m1 := fn.Body.Stmts[0].(*ast.LetStmt).Init.(*ast.MatchExpr)
-	ip := m1.Arms[0].Pattern.(*ast.IntPattern)
-	if !ip.HasRange || ip.Val != "0x0000" || ip.EndVal != "0x3FFF" {
-		t.Fatalf("IntPattern = %+v", ip)
-	}
-	if !m1.Arms[2].Pattern.(*ast.WildcardPattern).IsElse {
-		t.Fatalf("expected else wildcard")
-	}
-
-	// Enum match
-	m2 := fn.Body.Stmts[1].(*ast.LetStmt).Init.(*ast.MatchExpr)
-	ep := m2.Arms[0].Pattern.(*ast.EnumPattern)
-	if ep.EnumName != "Reg" || ep.VariantName != "B" {
-		t.Fatalf("EnumPattern = %+v", ep)
-	}
-
-	// Negative range match
-	m3 := fn.Body.Stmts[2].(*ast.LetStmt).Init.(*ast.MatchExpr)
-	np := m3.Arms[0].Pattern.(*ast.IntPattern)
-	if !np.HasRange || np.Val != "-128" || np.EndVal != "-1" {
-		t.Fatalf("negative IntPattern = %+v", np)
-	}
-
-	// BitPattern match (also tests block arm without comma + block arm with comma + tail expr)
-	m4 := fn.Body.TailExpr.(*ast.MatchExpr)
-	bp1 := m4.Arms[0].Pattern.(*ast.BitPattern)
-	if len(bp1.Segments) != 3 ||
-		bp1.Segments[0].Kind != ast.BitSegLit || bp1.Segments[0].Bits != "01" ||
-		bp1.Segments[1].Kind != ast.BitSegBind || bp1.Segments[1].Name != "dst" || bp1.Segments[1].Type.(*ast.NamedType).Name != "u3" ||
-		bp1.Segments[2].Kind != ast.BitSegBind || bp1.Segments[2].Name != "src" {
-		t.Fatalf("bp1 = %+v", bp1)
-	}
-	bp2 := m4.Arms[1].Pattern.(*ast.BitPattern)
-	if len(bp2.Segments) != 2 ||
-		bp2.Segments[0].Kind != ast.BitSegLit || bp2.Segments[0].Bits != "10??" ||
-		bp2.Segments[1].Kind != ast.BitSegWild || bp2.Segments[1].Name != "_" || bp2.Segments[1].Type.(*ast.NamedType).Name != "u4" {
-		t.Fatalf("bp2 = %+v", bp2)
+	if un, ok := fn.Body.Stmts[3].(*ast.ExprStmt).Expr.(*ast.UnaryExpr); !ok || un.Op != ast.UnaryNeg {
+		t.Fatalf("stmt[3] = %#v", fn.Body.Stmts[3])
 	}
 }
 
@@ -466,20 +647,16 @@ func TestErrorRecoveryE0101(t *testing.T) {
 	src := `package broken
 
 struct Bad {
-    x: u8
-    y: u16,
+    x u8 y u16
 }
 
-fn first() -> u8 {
-    let a = ;
+fn first() u8 {
+    let a =
     let b = 1 + 2
-    let c = 3;
-    return c;
+    b.u8
 }
 
-fn second() -> u8 {
-    return 42;
-}
+fn second() u8 = 42
 `
 	var diags span.DiagBag
 	file := Parse(0, src, &diags)
@@ -494,83 +671,64 @@ fn second() -> u8 {
 	if len(file.Decls) != 3 {
 		t.Fatalf("expected parser to recover and parse all 3 decls, got %d", len(file.Decls))
 	}
-	fn2, ok := file.Decls[2].(*ast.FnDecl)
-	if !ok || fn2.Name != "second" {
+	if fn2, ok := file.Decls[2].(*ast.FnDecl); !ok || fn2.Name != "second" || !fn2.IsExprBody {
 		t.Fatalf("expected third decl to be fn second, got %#v", file.Decls[2])
 	}
 }
 
-func TestSelfModesGenericStructAndBlockStmtSemicolons(t *testing.T) {
+func TestMoveExprKeywordFieldsAndBecome(t *testing.T) {
 	src := `package extra
 
-struct AluFlags<T> {
-    val: T,
-    c: u1,
+bitstruct Insn : u32 {
+    op u26
+    fn u6
 }
 
-impl GameBoy {
-    fn a(self) -> u8 { return self.a; }
-    fn b(self: in Self) -> u8 { return self.a; }
-    fn c(self: inout Self, delta: u8) { self.a +%= delta; }
-    fn d(self: move Self) {}
+struct Holder {
+    s String
 }
 
-fn block_stmts(x: u8) -> u8 {
-    if x > 0 {
-        let _y = 1;
-    }
-    match x {
-        0 => { let _z = 2; }
-        _ => {}
-    }
-    unsafe {
-        let _w = 3;
-    }
-    let ch = 'A';
-    let esc = '\x7f';
-    let blk = {
-        let t = 10;
-        t + 5
-    };
-    return blk;
+@interp
+fn step(ins Insn, mut h Holder, move s String) u64 {
+    h.s = move s
+    let h2 = Holder{s: move h.s}
+    let f = ins.fn
+    let v = u8x16.splat(0)
+    let be = u16be.from(f.u16)
+    become target(f.u64, v, be)
 }
 `
 	f := parseOK(t, src)
-	if len(f.Decls) != 3 {
-		t.Fatalf("decls = %d, want 3", len(f.Decls))
+	bs := f.Decls[0].(*ast.BitStructDecl)
+	if bs.Fields[1].Name != "fn" {
+		t.Fatalf("bitfield[1].Name = %q, want fn", bs.Fields[1].Name)
 	}
-	sd := f.Decls[0].(*ast.StructDecl)
-	if len(sd.TypeParams) != 1 || sd.TypeParams[0].Name != "T" {
-		t.Fatalf("AluFlags TypeParams = %+v", sd.TypeParams)
-	}
-	implD := f.Decls[1].(*ast.ImplDecl)
-	if len(implD.Methods) != 4 {
-		t.Fatalf("methods = %d, want 4", len(implD.Methods))
-	}
-	if !implD.Methods[0].Params[0].IsSelf || implD.Methods[0].Params[0].Mode != ast.ModeIn || implD.Methods[0].Params[0].HasExplicitMode {
-		t.Fatalf("method[0] self = %+v", implD.Methods[0].Params[0])
-	}
-	if !implD.Methods[1].Params[0].IsSelf || implD.Methods[1].Params[0].Mode != ast.ModeIn || !implD.Methods[1].Params[0].HasExplicitMode {
-		t.Fatalf("method[1] self = %+v", implD.Methods[1].Params[0])
-	}
-	if !implD.Methods[2].Params[0].IsSelf || implD.Methods[2].Params[0].Mode != ast.ModeInout {
-		t.Fatalf("method[2] self = %+v", implD.Methods[2].Params[0])
-	}
-	if !implD.Methods[3].Params[0].IsSelf || implD.Methods[3].Params[0].Mode != ast.ModeMove {
-		t.Fatalf("method[3] self = %+v", implD.Methods[3].Params[0])
-	}
-
 	fn := f.Decls[2].(*ast.FnDecl)
-	if len(fn.Body.Stmts) != 7 {
-		t.Fatalf("block_stmts count = %d, want 7", len(fn.Body.Stmts))
+	if len(fn.Attrs) != 1 || fn.Attrs[0].Name != "interp" {
+		t.Fatalf("attrs = %+v", fn.Attrs)
 	}
-	ch := fn.Body.Stmts[3].(*ast.LetStmt).Init.(*ast.CharLitExpr)
-	esc := fn.Body.Stmts[4].(*ast.LetStmt).Init.(*ast.CharLitExpr)
-	if ch.Value != 'A' || esc.Value != 0x7f {
-		t.Fatalf("char lits = %q, %q", ch.Value, esc.Value)
+	assign := fn.Body.Stmts[0].(*ast.AssignStmt)
+	if mv, ok := assign.RHS.(*ast.UnaryExpr); !ok || mv.Op != ast.UnaryMove {
+		t.Fatalf("assign RHS = %#v, want UnaryMove", assign.RHS)
 	}
-	blk := fn.Body.Stmts[5].(*ast.LetStmt).Init.(*ast.BlockExpr)
-	if len(blk.Stmts) != 1 || blk.TailExpr == nil {
-		t.Fatalf("blk = %+v", blk)
+	lit := fn.Body.Stmts[1].(*ast.LetStmt).Init.(*ast.StructLitExpr)
+	if mv, ok := lit.Fields[0].Value.(*ast.UnaryExpr); !ok || mv.Op != ast.UnaryMove {
+		t.Fatalf("struct field value = %#v, want UnaryMove", lit.Fields[0].Value)
+	}
+	fld := fn.Body.Stmts[2].(*ast.LetStmt).Init.(*ast.FieldExpr)
+	if fld.Field != "fn" {
+		t.Fatalf("fld.Field = %q, want fn", fld.Field)
+	}
+	splat := fn.Body.Stmts[3].(*ast.LetStmt).Init.(*ast.TypeAssocExpr)
+	if splat.Type.(*ast.NamedType).Name != "u8x16" || splat.Member != "splat" || !splat.HasParens {
+		t.Fatalf("splat = %+v", splat)
+	}
+	be := fn.Body.Stmts[4].(*ast.LetStmt).Init.(*ast.TypeAssocExpr)
+	if be.Type.(*ast.NamedType).Name != "u16be" || be.Member != "from" || !be.HasParens {
+		t.Fatalf("be = %+v", be)
+	}
+	bec := fn.Body.Stmts[5].(*ast.BecomeStmt)
+	if _, ok := bec.Call.(*ast.CallExpr); !ok {
+		t.Fatalf("become call = %#v", bec.Call)
 	}
 }

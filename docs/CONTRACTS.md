@@ -209,3 +209,85 @@ Note: In `bits(...)`, NO special lexer mode is needed. The lexer emits `TokenInt
   - `gb_get_pc(gb *const GameBoy) u16`
   - `gb_get_flags(gb *const GameBoy) u8`
   - `gb_colorize_row(indices *const u8, palette *const u32, out_rgba *mut u32)`
+
+
+---
+
+## 6. Silica v0.3 Extensions (PSP-Scale Cores & Stage 1 Self-Hosting)
+
+All v0.2 syntax, error codes, and package contracts remain 100% intact. v0.3 adds the following features:
+
+### 6.1 Top-Level Constants & Everyday Control Flow
+- **Constants**: `const NAME Type = expr` (scalars and `[N]T` constant arrays). Constants are read-only and never moved.
+- **`for` loops** (no conflict with `..` cascade; `in` remains a contextual identifier):
+  - Half-open range: `for i in lo..<hi { ... }` (`TokenDotDotLT` `..<`)
+  - Inclusive range: `for i in lo..=hi { ... }` (`TokenDotDotEq` `..=`)
+  - Collection: `for x in coll { ... }` and `for i, x in coll { ... }` (`[N]T`, `[]T`, `mut []T`, `List[T]`, `String`)
+  - 3-clause loop: `for var i = 0; i < n; i += 1 { ... }`
+- **`else if` chains**: `if c1 { ... } else if c2 { ... } else { ... }`.
+- **Multi-line comma `case` arms**: newlines and comments are permitted immediately after `,` inside a `switch` `case` item list:
+  ```silica
+  case 0x12, // COP2
+       0x18, // VFPU0
+       0x3f: // sync
+  ```
+- **Single-bit test**: `x.bit(n) bool` (constant or runtime `n`; lowers to `(((x >> maskShift(n)) & 1) != 0)`).
+- **Floating-point math** (`f32`/`f64`, UFCS and `math.*` namespace, C23 `<math.h>` + `-lm` when linking executables/shared libs, NOT on `-S`):
+  - `sqrt`, `abs`, `floor`, `ceil`, `trunc`, `round`, `is_nan`, `is_inf`, `clamp(lo, hi)`.
+- **Unaligned endian read/write** (on `[N]u8`, `[]u8`, `mut []u8`, `List[u8]`, via `memcpy` + `__builtin_bswap*`):
+  - `read_u16le(off)`, `read_u32le(off)`, `read_u16be(off)`, `read_u32be(off)`
+  - `write_u16le(off, v)`, `write_u32le(off, v)`, `write_u16be(off, v)`, `write_u32be(off, v)`
+
+### 6.2 Tuples, Optionals (`?T`), and Tagged Sum Types (`enum`)
+- **Tuples**:
+  - Type: `(T1, T2, ...)` (second-class if any element is second-class -> `E0301`; Move if any element is Move).
+  - Literal: `(e1, e2, ...)`.
+  - Destructuring: `let (a, b) = expr` / `var (a, b) = expr`.
+  - Indexing: `t.0`, `t.1`, ...
+- **Optionals (`?T`)**:
+  - Type: `?T` (`TokenQuestion` prefix; second-class if `T` is second-class -> `E0301`; Move if `T` is Move).
+  - Values: `some(expr)` and `none` (`TokenNone`, adapts to expected `?T`).
+  - Coalesce: `opt ?? fallback` (`TokenQuestionQuestion`, right-associative, precedence below `||` and above `..`).
+  - Pattern binding: `if let v = opt { ... } [else { ... }]`, and `switch opt { case some(v): ... case none: ... }` (exhaustive).
+  - Helpers: `opt.is_some` (`bool`), `opt.is_none` (`bool`), `opt.unwrap` (`T`, prints to stderr and exits 1 on `none`).
+- **Tagged `enum` (sum types with payloads)**:
+  ```silica
+  enum Expr {
+      IntLit(u64)
+      Binary(u8, u32, u32)
+      Empty
+  }
+  ```
+  - Construction: `Expr.IntLit(42)`, `Expr.Binary(op, l, r)`, `Expr.Empty`.
+  - Matching: `switch e { case Expr.IntLit(v): ... case Expr.Binary(op, l, r): ... case Expr.Empty: ... }` (`_` wildcard allowed; exhaustive variant checking emits `E0410`).
+  - C-style payload-free `enum` with optional `= int` values remains fully supported.
+
+### 6.3 User-Defined Generics (`[T]`), Owned Collections, and Recursive `drop`
+- **Generics** (always `[T]` brackets, zero `<...>`):
+  - `struct Arena[T] { ... }`, `impl Arena[T] { ... }`, `fn swap[T](mut a T, mut b T)`.
+  - Monomorphized on demand in `internal/hir/mono.go`.
+  - `List[Expr].new` and `Map[String, u64].new` supported via associated calls on bracketed type expressions.
+- **`List[T]`** (Move, heap-backed, recursive `drop`):
+  - `List[T].new`, `List[T].with_cap(n)`
+  - `push(val)` (moves `val` if Move), `pop` (`?T`), `len` (`usize`), `is_empty` (`bool`), `clear`, `list[i]` / `list[i] = v` (bounds-checked), `as_slice` (`[]T`).
+- **`Map[K, V]`** (Move, open-addressing hash map, integer keys `u8..u64`/`i8..i64`/`usize` and `String` keys, recursive `drop`):
+  - `Map[K, V].new`, `set(k, v)`, `get(k)` (`?V`), `has(k)` (`bool`), `remove(k)` (`?V`), `len` (`usize`), `clear`.
+- **`String`** (Move, owned UTF-8 with internal NUL terminator) & **`Str`** (Copy, immutable string literal view):
+  - `String.new`, `String.from(lit)`, `"lit".to_string`, `String.from_slice(s, lo, hi)`, `s.clone`
+  - `push_byte(b u8)`, `push_str(lit)`, `push_string(other)`, `push_u64(n)`, `push_i64(n)`, `push_hex(n)`
+  - `len` (`usize`), `is_empty` (`bool`), `byte_at(i usize)` (`u8`), `as_bytes` (`[]u8`), `cstr` (`*const u8`), `eq(other)`, `eq_str(lit)`
+  - `==` and `!=` supported directly between `String` and `Str` (any combination).
+- **Recursive deterministic `drop`**:
+  - Any type where `prog.NeedsDrop(t)` is true (`Own[T]`, `List[T]`, `Map[K, V]`, `String`, or any `struct`/`enum`/`?T`/tuple transitively containing one) is Move and gets a generated `slc_drop_<Mangled>(T* p)` that frees recursively and zeroes `*p`.
+  - Owned locals are dropped in reverse scope order on scope exit and before `return` (moving out or returning a local marks it moved / skips dropping it so double-free and use-after-free cannot occur).
+
+### 6.4 Multi-File Packages & Split `impl`
+- `hir.CheckFiles(files []*ast.File, diags *span.DiagBag) *Program` merges all top-level declarations and split `impl` blocks across files belonging to the same `package` (mismatch emits `E0201`). `hir.Check(file, diags)` wraps `CheckFiles`.
+- CLI (`slc check/build/run/bindgen <file.slc | dir>`) accepts either a single `.slc` file or a directory (loads all `*.slc` sorted lexicographically). `slc run <target> [-O0|-O2] [-- args...]` forwards trailing args to the compiled binary.
+
+### 6.5 Minimal `std.os` Built-ins (Safe, no `unsafe` required)
+- `os.argc` (`usize`), `os.argv(i usize)` (`String`)
+- `os.read_file(path)` (`?String`), `os.write_file(path, content)` (`bool`) — accept `String` or `Str`
+- `os.exec(cmd)` (`i32`), `os.exec_args(args List[String])` (`i32` via POSIX `fork`/`execvp`/`waitpid`)
+- `os.print(s)`, `os.println(s)`, `os.eprint(s)`, `os.eprintln(s)` — accept `String` or `Str`
+- `os.exit(code i32)`

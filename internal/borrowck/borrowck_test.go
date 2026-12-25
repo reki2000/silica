@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"silica/internal/ast"
 	"silica/internal/hir"
 	"silica/internal/parser"
 	"silica/internal/span"
@@ -36,6 +37,33 @@ func checkFile(t *testing.T, relPath string) (*hir.Program, *span.DiagBag, *span
 		t.Fatalf("read %s: %v", full, err)
 	}
 	return checkSource(t, relPath, string(data))
+}
+
+func checkFiles(t *testing.T, relPaths ...string) (*hir.Program, *span.DiagBag, *span.SourceMap) {
+	t.Helper()
+	sm := span.NewSourceMap()
+	diags := &span.DiagBag{}
+	files := make([]*ast.File, 0, len(relPaths))
+	for _, relPath := range relPaths {
+		full := filepath.Join("..", "..", relPath)
+		data, err := os.ReadFile(full)
+		if err != nil {
+			t.Fatalf("read %s: %v", full, err)
+		}
+		src := string(data)
+		fid := sm.AddFile(relPath, src)
+		file := parser.Parse(fid, src, diags)
+		if diags.HasErrors() {
+			t.Fatalf("unexpected parse error(s) in %s:\n%s", relPath, span.RenderAll(sm, diags))
+		}
+		files = append(files, file)
+	}
+	prog := hir.CheckFiles(files, diags)
+	if diags.HasErrors() {
+		t.Fatalf("unexpected HIR error(s) in %v:\n%s", relPaths, span.RenderAll(sm, diags))
+	}
+	Check(prog, diags)
+	return prog, diags, sm
 }
 
 func hasDiagCode(diags *span.DiagBag, code string) bool {
@@ -81,6 +109,27 @@ func TestExamplesPass(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("examples/mini_psp", func(t *testing.T) {
+		_, diags, sm := checkFiles(t,
+			"examples/mini_psp/cpu.slc",
+			"examples/mini_psp/vfpu.slc",
+		)
+		if diags.HasErrors() {
+			t.Fatalf("expected 0 errors for mini_psp, got:\n%s", span.RenderAll(sm, diags))
+		}
+	})
+
+	t.Run("examples/mini_lang", func(t *testing.T) {
+		_, diags, sm := checkFiles(t,
+			"examples/mini_lang/ast.slc",
+			"examples/mini_lang/lexer.slc",
+			"examples/mini_lang/main.slc",
+		)
+		if diags.HasErrors() {
+			t.Fatalf("expected 0 errors for mini_lang, got:\n%s", span.RenderAll(sm, diags))
+		}
+	})
 }
 
 func TestUIFixtures(t *testing.T) {
@@ -137,50 +186,97 @@ func TestOverlapsHelper(t *testing.T) {
 	}
 }
 
-func TestNestedViewExpandAndCheck(t *testing.T) {
+func TestSecondClassOptionTupleAndEnum(t *testing.T) {
+	t.Run("opt_slice_in_struct", func(t *testing.T) {
+		src := `package test
+struct Bad { opt ?[]u8 }
+`
+		_, diags, sm := checkSource(t, "bad_opt.slc", src)
+		assertOnlyCode(t, diags, sm, "E0301")
+	})
+
+	t.Run("tuple_slice_in_struct", func(t *testing.T) {
+		src := `package test
+struct Bad2 { t (u8, []u8) }
+`
+		_, diags, sm := checkSource(t, "bad_tuple.slc", src)
+		assertOnlyCode(t, diags, sm, "E0301")
+	})
+
+	t.Run("array_mut_slice_in_struct", func(t *testing.T) {
+		src := `package test
+struct Holder { rows [4]mut []u8 }
+`
+		_, diags, sm := checkSource(t, "bad_arr.slc", src)
+		assertOnlyCode(t, diags, sm, "E0301")
+	})
+
+	t.Run("slice_in_enum_payload", func(t *testing.T) {
+		src := `package test
+enum BadEnum {
+    Borrowed([]u8)
+    Empty
+}
+`
+		_, diags, sm := checkSource(t, "bad_enum.slc", src)
+		assertOnlyCode(t, diags, sm, "E0301")
+	})
+
+	t.Run("nested_opt_tuple_view_in_struct", func(t *testing.T) {
+		src := `package test
+struct S { x u8 }
+view V of S { mut x }
+struct Bad3 { p ?(u8, V) }
+`
+		_, diags, sm := checkSource(t, "bad_view_nested.slc", src)
+		assertOnlyCode(t, diags, sm, "E0301")
+	})
+}
+
+func TestNestedViewExpandAndPtrViewChecks(t *testing.T) {
 	src := `package test
 
 struct Leaf {
-    a: u8,
-    b: u8,
-    c: u8,
+    a u8
+    b u8
+    c u8
 }
 
 struct Root {
-    leaf: Leaf,
-    extra: u8,
+    leaf Leaf
+    extra u8
 }
 
 view Inner of Leaf {
-    inout a,
-    in b,
+    mut a
+    b
 }
 
 view InnerRO of Leaf {
-    in a,
-    in b,
+    a
+    b
 }
 
 view OuterMut of Root {
-    inout leaf as Inner,
+    mut leaf as Inner
 }
 
 view OuterRO of Root {
-    in leaf as InnerRO,
+    leaf as InnerRO
 }
 
-fn take_mut(v: inout OuterMut, x: inout u8) {}
-fn take_mut_in_leaf(v: inout OuterMut, x: in u8) {}
-fn take_two_in_views(v1: in OuterMut, v2: in OuterMut) {}
-fn take_two_ro_views(v1: inout OuterRO, v2: inout OuterRO) {}
+fn take_mut(mut v OuterMut, mut x u8) {}
+fn take_mut_in_leaf(mut v OuterMut, x u8) {}
+fn take_two_read_views(v1 OuterMut, v2 OuterMut) {}
+fn take_two_ro_views(mut v1 OuterRO, mut v2 OuterRO) {}
 
 pub fn ok_disjoint() {
-    var r = Root { leaf: Leaf { a: 1, b: 2, c: 3 }, extra: 4 };
-    take_mut(inout r, inout r.extra);
-    take_mut(inout r, inout r.leaf.c);
-    take_mut_in_leaf(inout r, r.leaf.b);
-    take_two_in_views(r, r);
-    take_two_ro_views(inout r, inout r);
+    var r = Root { leaf: Leaf { a: 1, b: 2, c: 3 }, extra: 4 }
+    take_mut(mut r, mut r.extra)
+    take_mut(mut r, mut r.leaf.c)
+    take_mut_in_leaf(mut r, r.leaf.b)
+    take_two_read_views(r, r)
+    take_two_ro_views(mut r, mut r)
 }
 `
 	prog, diags, sm := checkSource(t, "nested_ok.slc", src)
@@ -202,22 +298,22 @@ pub fn ok_disjoint() {
 		t.Errorf("OuterRO reads=%v writes=%v, want 2 reads and 0 writes", roReads, roWrites)
 	}
 
-	// Directly verify ExpandViewPaths downgrades inner `inout` fields when outer view field is `in`.
+	// Verify ExpandViewPaths downgrades inner `mut` fields when outer view field is read-only.
 	synthProg := &hir.Program{
 		Views: map[string]*hir.ViewDef{
 			"Inner": {
 				Name:  "Inner",
 				Order: []string{"a", "b"},
 				Fields: map[string]*hir.ViewFieldDef{
-					"a": {Mode: hir.ModeInout, Name: "a"},
-					"b": {Mode: hir.ModeIn, Name: "b"},
+					"a": {Mode: hir.ModeMut, Name: "a"},
+					"b": {Mode: hir.ModeRead, Name: "b"},
 				},
 			},
 			"OuterDowngraded": {
 				Name:  "OuterDowngraded",
 				Order: []string{"leaf"},
 				Fields: map[string]*hir.ViewFieldDef{
-					"leaf": {Mode: hir.ModeIn, Name: "leaf", SubView: "Inner"},
+					"leaf": {Mode: hir.ModeRead, Name: "leaf", SubView: "Inner"},
 				},
 			},
 		},
@@ -227,73 +323,633 @@ pub fn ok_disjoint() {
 		t.Errorf("OuterDowngraded reads=%v writes=%v, want [r.leaf.a r.leaf.b] and no writes", dgReads, dgWrites)
 	}
 
-	badSrc := strings.Replace(src, `    take_mut(inout r, inout r.extra);`, `    take_mut(inout r, inout r.leaf.a);`, 1)
+	badSrc := strings.Replace(src, "take_mut(mut r, mut r.extra)", "take_mut(mut r, mut r.leaf.a)", 1)
 	_, badDiags, badSM := checkSource(t, "nested_bad_write.slc", badSrc)
 	assertOnlyCode(t, badDiags, badSM, "E0302")
 
-	badSrc2 := strings.Replace(src, `    take_mut_in_leaf(inout r, r.leaf.b);`, `    take_mut(inout r, inout r.leaf.b);`, 1)
+	badSrc2 := strings.Replace(src, "take_mut_in_leaf(mut r, r.leaf.b)", "take_mut(mut r, mut r.leaf.b)", 1)
 	_, badDiags2, badSM2 := checkSource(t, "nested_bad_read_write.slc", badSrc2)
 	assertOnlyCode(t, badDiags2, badSM2, "E0302")
 }
 
-func TestInViewDowngradesWrites(t *testing.T) {
+func TestPtrFieldViewDisjointAndConflict(t *testing.T) {
+	srcBase := `package test
+
+struct Cpu { a u8 }
+struct Ppu { mode u8 }
+struct GameBoy {
+    cpu Cpu
+    ppu Ppu
+    ram [4]u8
+}
+
+view CpuBus of GameBoy {
+    mut ppu
+    mut ram
+}
+
+impl Cpu {
+    fn step_one(mut self, mut bus CpuBus) {}
+}
+
+impl Ppu {
+    fn tick(mut self, mut bus CpuBus) {}
+}
+
+pub fn ok_ptr(gb *mut GameBoy) {
+    unsafe {
+        gb->cpu.step_one(mut *gb)
+    }
+}
+`
+	_, okDiags, okSM := checkSource(t, "ptr_view_ok.slc", srcBase)
+	if okDiags.HasErrors() {
+		t.Fatalf("expected 0 errors for gb->cpu.step_one(mut *gb), got:\n%s", span.RenderAll(okSM, okDiags))
+	}
+
+	srcBad := strings.Replace(srcBase, "gb->cpu.step_one(mut *gb)", "gb->ppu.tick(mut *gb)", 1)
+	_, badDiags, badSM := checkSource(t, "ptr_view_bad.slc", srcBad)
+	assertOnlyCode(t, badDiags, badSM, "E0302")
+
+	srcUnsafe := `package test
+struct Box { x u8 }
+pub fn bad(p *mut Box) u8 = p->x
+`
+	_, uDiags, uSM := checkSource(t, "ptr_field_unsafe.slc", srcUnsafe)
+	assertOnlyCode(t, uDiags, uSM, "E0308")
+}
+
+func TestReadViewDowngradesWrites(t *testing.T) {
 	src := `package test
 
 struct S {
-    a: u8,
-    b: u8,
+    a u8
+    b u8
 }
 
 view V of S {
-    inout a,
-    inout b,
+    mut a
+    mut b
 }
 
-fn read_both(v1: in V, v2: in V) {}
-fn read_and_write(v1: in V, v2: inout V) {}
+fn read_both(v1 V, v2 V) {}
+fn read_and_write(v1 V, mut v2 V) {}
 
 pub fn ok() {
-    var s = S { a: 1, b: 2 };
-    read_both(s, s);
+    var s = S { a: 1, b: 2 }
+    read_both(s, s)
 }
 
 pub fn bad() {
-    var s = S { a: 1, b: 2 };
-    read_and_write(s, inout s);
+    var s = S { a: 1, b: 2 }
+    read_and_write(s, mut s)
 }
 `
-	_, diags, sm := checkSource(t, "in_view_downgrade.slc", src)
+	_, diags, sm := checkSource(t, "read_view_downgrade.slc", src)
 	if countDiagCode(diags, "E0302") != 1 {
 		t.Fatalf("expected exactly 1 E0302, got:\n%s", span.RenderAll(sm, diags))
 	}
 }
 
-func TestBranchMoveMerge(t *testing.T) {
-	srcBad := `package test
+func TestListMapAndStringOwnership(t *testing.T) {
+	t.Run("list_string_push_then_use", func(t *testing.T) {
+		src := `package test
 
-fn consume(x: move Own<u64>) {}
+pub fn bad() {
+    var xs = List[String].new
+    let s = String.from("hello")
+    xs.push(s)
+    os.println(s)
+}
+`
+		_, diags, sm := checkSource(t, "list_push_use.slc", src)
+		assertOnlyCode(t, diags, sm, "E0305")
+	})
 
-pub fn test(cond: bool, x: move Own<u64>) {
-    if cond {
-        consume(move x);
+	t.Run("list_string_explicit_move_then_use", func(t *testing.T) {
+		src := `package test
+
+pub fn bad() {
+    var xs = List[String].new
+    let s = String.from("hello")
+    xs.push(move s)
+    let n = s.len
+    n.u64.print_u64
+}
+`
+		_, diags, sm := checkSource(t, "list_push_move_use.slc", src)
+		assertOnlyCode(t, diags, sm, "E0305")
+	})
+
+	t.Run("map_set_key_move_then_use", func(t *testing.T) {
+		src := `package test
+
+pub fn bad() {
+    var m = Map[String, u64].new
+    let k = String.from("key")
+    m.set(k, 42)
+    os.println(k)
+}
+`
+		_, diags, sm := checkSource(t, "map_set_use.slc", src)
+		assertOnlyCode(t, diags, sm, "E0305")
+	})
+
+	t.Run("map_get_and_push_string_do_not_move", func(t *testing.T) {
+		src := `package test
+
+pub fn ok() {
+    var m = Map[String, u64].new
+    m.set(String.from("x"), 7)
+    let name = String.from("x")
+    let v = m.get(name) ?? 0
+    var out = String.new
+    out.push_string(name)
+    out.push_u64(v)
+    os.println(name)
+    os.println(out)
+}
+`
+		_, diags, sm := checkSource(t, "map_get_read.slc", src)
+		if diags.HasErrors() {
+			t.Fatalf("expected 0 errors, got:\n%s", span.RenderAll(sm, diags))
+		}
+	})
+
+	t.Run("string_push_string_self_conflict", func(t *testing.T) {
+		src := `package test
+
+pub fn bad() {
+    var s = String.from("hi")
+    s.push_string(s)
+}
+`
+		_, diags, sm := checkSource(t, "str_self_conflict.slc", src)
+		assertOnlyCode(t, diags, sm, "E0302")
+	})
+
+	t.Run("list_as_slice_nll_conflict", func(t *testing.T) {
+		src := `package test
+
+fn use_slice(s []u8) {}
+
+pub fn bad() {
+    var xs = List[u8].new
+    let sl = xs.as_slice
+    xs.push(1)
+    use_slice(sl)
+}
+`
+		_, diags, sm := checkSource(t, "list_slice_conflict.slc", src)
+		assertOnlyCode(t, diags, sm, "E0302")
+	})
+}
+
+func TestForInBorrowAndForClause(t *testing.T) {
+	t.Run("for_in_list_mutate_conflict", func(t *testing.T) {
+		src := `package test
+
+pub fn bad() {
+    var xs = List[u8].new
+    xs.push(1)
+    for x in xs {
+        xs.push(x)
     }
-    consume(move x);
+}
+`
+		_, diags, sm := checkSource(t, "for_in_mut.slc", src)
+		assertOnlyCode(t, diags, sm, "E0302")
+	})
+
+	t.Run("for_in_indexed_list_mutate_conflict", func(t *testing.T) {
+		src := `package test
+
+pub fn bad() {
+    var xs = List[u8].new
+    xs.push(1)
+    for i, x in xs {
+        xs.clear
+    }
+}
+`
+		_, diags, sm := checkSource(t, "for_in_idx_mut.slc", src)
+		assertOnlyCode(t, diags, sm, "E0302")
+	})
+
+	t.Run("for_in_list_read_ok", func(t *testing.T) {
+		src := `package test
+
+pub fn ok() usize {
+    var xs = List[u8].new
+    xs.push(1)
+    var total usize = 0
+    for x in xs {
+        total += xs.len + x.usize
+    }
+    total
+}
+`
+		_, diags, sm := checkSource(t, "for_in_read_ok.slc", src)
+		if diags.HasErrors() {
+			t.Fatalf("expected 0 errors, got:\n%s", span.RenderAll(sm, diags))
+		}
+	})
+
+	t.Run("for_clause_move_reentry", func(t *testing.T) {
+		src := `package test
+
+fn consume(move x Own[u64]) {}
+
+pub fn bad(n usize, move x Own[u64]) {
+    for var i usize = 0; i < n; i += 1 {
+        consume(move x)
+    }
+}
+`
+		_, diags, sm := checkSource(t, "for_clause_move.slc", src)
+		assertOnlyCode(t, diags, sm, "E0305")
+	})
+}
+
+func TestCascadeChecks(t *testing.T) {
+	t.Run("cascade_disjoint_ok_and_conflict", func(t *testing.T) {
+		src := `package test
+
+struct Cpu { a u8 }
+struct Ppu { mode u8 }
+struct GameBoy {
+    cpu Cpu
+    ppu Ppu
+    ram [4]u8
+}
+
+view CpuBus of GameBoy {
+    mut ppu
+    mut ram
+}
+
+impl Cpu {
+    fn step_one(mut self, mut bus CpuBus) {}
+}
+
+impl Ppu {
+    fn tick(mut self, mut bus CpuBus) {}
+}
+
+pub fn ok() {
+    var gb = GameBoy { cpu: Cpu { a: 0 }, ppu: Ppu { mode: 0 }, ram: [0, 0, 0, 0] }
+    gb.cpu..step_one(mut gb)
+}
+
+pub fn bad() {
+    var gb = GameBoy { cpu: Cpu { a: 0 }, ppu: Ppu { mode: 0 }, ram: [0, 0, 0, 0] }
+    gb.ppu..tick(mut gb)
+}
+`
+		_, diags, sm := checkSource(t, "cascade_view.slc", src)
+		if countDiagCode(diags, "E0302") != 1 {
+			t.Fatalf("expected exactly 1 E0302, got:\n%s", span.RenderAll(sm, diags))
+		}
+	})
+
+	t.Run("cascade_rvalue_no_double_move", func(t *testing.T) {
+		src := `package test
+
+struct Pair {
+    s String
+    n u64
+}
+
+pub fn ok() {
+    let s = String.from("abc")
+    let p = Pair { s: move s, n: 0 }
+        ..n = 1
+        ..n = 2
+    os.println(p.s)
+    let built = String.new
+        ..push_str("a")
+        ..push_str("b")
+    os.println(built)
+}
+`
+		_, diags, sm := checkSource(t, "cascade_rvalue.slc", src)
+		if diags.HasErrors() {
+			t.Fatalf("expected 0 errors for RValue cascade, got:\n%s", span.RenderAll(sm, diags))
+		}
+	})
+
+	t.Run("cascade_ptr_field_requires_unsafe", func(t *testing.T) {
+		src := `package test
+struct Gb { ram [4]u8 }
+pub fn bad(gb *mut Gb) {
+    gb->ram
+        ..[0] = 1
+        ..[1] = 2
+}
+`
+		_, diags, sm := checkSource(t, "cascade_unsafe.slc", src)
+		assertOnlyCode(t, diags, sm, "E0308")
+	})
+}
+
+func TestIfLetAndTaglessSwitchMoveMerge(t *testing.T) {
+	t.Run("if_let_move_merge_bad", func(t *testing.T) {
+		src := `package test
+
+fn consume(move x Own[u64]) {}
+
+pub fn bad(opt ?u32, move x Own[u64]) {
+    if let v = opt {
+        consume(move x)
+    }
+    consume(move x)
+}
+`
+		_, diags, sm := checkSource(t, "if_let_bad.slc", src)
+		assertOnlyCode(t, diags, sm, "E0305")
+	})
+
+	t.Run("if_let_diverge_ok", func(t *testing.T) {
+		src := `package test
+
+fn consume(move x Own[u64]) {}
+
+pub fn ok(opt ?u32, move x Own[u64]) {
+    if let v = opt {
+        consume(move x)
+        return
+    }
+    consume(move x)
+}
+`
+		_, diags, sm := checkSource(t, "if_let_ok.slc", src)
+		if diags.HasErrors() {
+			t.Fatalf("expected 0 errors, got:\n%s", span.RenderAll(sm, diags))
+		}
+	})
+
+	t.Run("tagless_switch_move_merge_bad", func(t *testing.T) {
+		src := `package test
+
+fn consume(move x Own[u64]) {}
+
+pub fn bad(a bool, b bool, move x Own[u64]) {
+    switch {
+    case a:
+        consume(move x)
+    case b:
+    default:
+    }
+    consume(move x)
+}
+`
+		_, diags, sm := checkSource(t, "tagless_bad.slc", src)
+		assertOnlyCode(t, diags, sm, "E0305")
+	})
+
+	t.Run("tagless_switch_no_default_fallthrough_bad", func(t *testing.T) {
+		src := `package test
+
+fn consume(move x Own[u64]) {}
+
+pub fn bad(a bool, move x Own[u64]) {
+    switch {
+    case a:
+        consume(move x)
+    }
+    consume(move x)
+}
+`
+		_, diags, sm := checkSource(t, "tagless_fallthrough.slc", src)
+		assertOnlyCode(t, diags, sm, "E0305")
+	})
+
+	t.Run("tagless_switch_all_arms_move_ok_at_become", func(t *testing.T) {
+		src := `package test
+
+fn consume(move x Own[u64]) {}
+
+@interp
+fn next() u64 = 0
+
+@interp
+pub fn ok(a bool, move x Own[u64]) u64 {
+    switch {
+    case a:
+        consume(move x)
+    default:
+        consume(move x)
+    }
+    become next()
+}
+`
+		_, diags, sm := checkSource(t, "tagless_all_move.slc", src)
+		if diags.HasErrors() {
+			t.Fatalf("expected 0 errors, got:\n%s", span.RenderAll(sm, diags))
+		}
+	})
+}
+
+func TestBecomeLiveDropTypesAndUninit(t *testing.T) {
+	t.Run("live_string", func(t *testing.T) {
+		src := `package test
+@interp
+fn next() u64 = 0
+@interp
+pub fn bad() u64 {
+    var s = String.from("live")
+    become next()
+}
+`
+		_, diags, sm := checkSource(t, "become_live_str.slc", src)
+		assertOnlyCode(t, diags, sm, "E0306")
+	})
+
+	t.Run("live_list", func(t *testing.T) {
+		src := `package test
+@interp
+fn next() u64 = 0
+@interp
+pub fn bad() u64 {
+    var xs = List[u8].new
+    become next()
+}
+`
+		_, diags, sm := checkSource(t, "become_live_list.slc", src)
+		assertOnlyCode(t, diags, sm, "E0306")
+	})
+
+	t.Run("live_map", func(t *testing.T) {
+		src := `package test
+@interp
+fn next() u64 = 0
+@interp
+pub fn bad() u64 {
+    var m = Map[u64, u64].new
+    become next()
+}
+`
+		_, diags, sm := checkSource(t, "become_live_map.slc", src)
+		assertOnlyCode(t, diags, sm, "E0306")
+	})
+
+	t.Run("uninit_own_no_false_positive", func(t *testing.T) {
+		src := `package test
+@interp
+fn next() u64 = 0
+@interp
+pub fn ok() u64 {
+    var x Own[u64]
+    become next()
+}
+`
+		_, diags, sm := checkSource(t, "become_uninit_own.slc", src)
+		if diags.HasErrors() {
+			t.Fatalf("expected 0 errors for uninitialized Own local before become, got:\n%s", span.RenderAll(sm, diags))
+		}
+	})
+
+	t.Run("conditionally_assigned_uninit_own", func(t *testing.T) {
+		src := `package test
+@interp
+fn next() u64 = 0
+@interp
+pub fn bad(cond bool, move src Own[u64]) u64 {
+    var x Own[u64]
+    if cond {
+        x = move src
+    }
+    become next()
+}
+`
+		_, diags, sm := checkSource(t, "become_cond_own.slc", src)
+		assertOnlyCode(t, diags, sm, "E0306")
+	})
+
+	t.Run("tainted_local_escape", func(t *testing.T) {
+		src := `package test
+@interp
+fn target(p *const u64) u64 = unsafe { *p }
+@interp
+pub fn bad() u64 {
+    var local u64 = 42
+    let r = &local
+    become target(r)
+}
+`
+		_, diags, sm := checkSource(t, "become_tainted.slc", src)
+		assertOnlyCode(t, diags, sm, "E0306")
+	})
+
+	t.Run("fn_ref_safe_at_become", func(t *testing.T) {
+		src := `package test
+fn helper(x u64) u64 = x + 1
+@interp
+fn target(p *const u8) u64 = 0
+@interp
+pub fn ok() u64 {
+    let f = &helper
+    let g = &helper
+    let p = bitcast(*const u8, f)
+    let _ = g
+    become target(p)
+}
+`
+		_, diags, sm := checkSource(t, "fn_ref_ok.slc", src)
+		if diags.HasErrors() {
+			t.Fatalf("expected 0 errors for FnRefExpr, got:\n%s", span.RenderAll(sm, diags))
+		}
+	})
+
+	t.Run("string_as_bytes_nll_and_endian_conflict", func(t *testing.T) {
+		src := `package test
+fn use_bytes(b []u8) {}
+pub fn bad_str() {
+    var s = String.from("abcd")
+    let b = s.as_bytes
+    s.push_byte(65)
+    use_bytes(b)
+}
+pub fn ok_endian() u32 {
+    var buf [8]u8 = [0, 0, 0, 0, 0, 0, 0, 0]
+    buf.write_u32le(0, 123)
+    buf.read_u32le(0)
+}
+`
+		_, diags, sm := checkSource(t, "str_bytes_endian.slc", src)
+		assertOnlyCode(t, diags, sm, "E0302")
+	})
+}
+
+func TestOsSafeAndReadBorrows(t *testing.T) {
+	src := `package test
+
+pub fn ok() {
+    let path = String.from("/tmp/x.txt")
+    let data = String.from("hello")
+    assert_true(os.write_file(path, data))
+    os.println(path)
+    os.println(data)
+    var args = List[String].new
+    args.push(String.from("echo"))
+    let rc = os.exec_args(args)
+    rc.u64.print_u64
+    let n = args.len
+    n.u64.print_u64
+}
+`
+	_, diags, sm := checkSource(t, "os_safe.slc", src)
+	if diags.HasErrors() {
+		t.Fatalf("expected 0 errors for safe os.* operations, got:\n%s", span.RenderAll(sm, diags))
+	}
+}
+
+func TestUnsafeRequiredExternAsmAndPtrIndex(t *testing.T) {
+	srcExtern := `package test
+extern "C" {
+    fn danger(x u64) u64
+}
+pub fn foo() u64 = danger(1)
+`
+	_, diags, sm := checkSource(t, "extern_unsafe.slc", srcExtern)
+	assertOnlyCode(t, diags, sm, "E0308")
+
+	srcAsm := `package test
+pub fn foo() {
+    asm("nop")
+}
+`
+	_, asmDiags, asmSM := checkSource(t, "asm_unsafe.slc", srcAsm)
+	assertOnlyCode(t, asmDiags, asmSM, "E0308")
+
+	srcPtrIdx := `package test
+pub fn foo(p *const u8) u8 = p[0]
+`
+	_, idxDiags, idxSM := checkSource(t, "ptr_idx_unsafe.slc", srcPtrIdx)
+	assertOnlyCode(t, idxDiags, idxSM, "E0308")
+}
+
+func TestBranchMoveMergeAndLoopEdgeCases(t *testing.T) {
+	srcBad := `package test
+fn consume(move x Own[u64]) {}
+pub fn test(cond bool, move x Own[u64]) {
+    if cond {
+        consume(move x)
+    }
+    consume(move x)
 }
 `
 	_, diags, sm := checkSource(t, "branch_move_bad.slc", srcBad)
 	assertOnlyCode(t, diags, sm, "E0305")
 
-	// Diverging branch must not pollute post-merge moved state.
 	srcOk := `package test
-
-fn consume(x: move Own<u64>) {}
-
-pub fn test(cond: bool, x: move Own<u64>) {
+fn consume(move x Own[u64]) {}
+pub fn test(cond bool, move x Own[u64]) {
     if cond {
-        consume(move x);
-        return;
+        consume(move x)
+        return
     }
-    consume(move x);
+    consume(move x)
 }
 `
 	_, okDiags, okSM := checkSource(t, "branch_move_diverge_ok.slc", srcOk)
@@ -301,16 +957,13 @@ pub fn test(cond: bool, x: move Own<u64>) {
 		t.Fatalf("expected 0 errors when moving branch returns, got:\n%s", span.RenderAll(okSM, okDiags))
 	}
 
-	// Re-assigning a moved var restores it.
 	srcReassign := `package test
-
-fn consume(x: move Own<u64>) {}
-
-pub fn test(x: move Own<u64>, y: move Own<u64>) {
-    var cur = x;
-    consume(move cur);
-    cur = y;
-    consume(move cur);
+fn consume(move x Own[u64]) {}
+pub fn test(move x Own[u64], move y Own[u64]) {
+    var cur = move x
+    consume(move cur)
+    cur = move y
+    consume(move cur)
 }
 `
 	_, rDiags, rSM := checkSource(t, "reassign_move_ok.slc", srcReassign)
@@ -318,269 +971,23 @@ pub fn test(x: move Own<u64>, y: move Own<u64>) {
 		t.Fatalf("expected 0 errors after reassigning moved var, got:\n%s", span.RenderAll(rSM, rDiags))
 	}
 
-	// Moving in a loop without break/reassign triggers E0305 on re-entry.
 	srcLoopBad := `package test
-
-fn consume(x: move Own<u64>) {}
-
-pub fn test(cond: bool, x: move Own<u64>) {
+fn consume(move x Own[u64]) {}
+pub fn test(cond bool, move x Own[u64]) {
     while cond {
-        consume(move x);
+        consume(move x)
     }
 }
 `
 	_, lDiags, lSM := checkSource(t, "loop_move_bad.slc", srcLoopBad)
 	assertOnlyCode(t, lDiags, lSM, "E0305")
-}
 
-func TestLocalBorrowNLL(t *testing.T) {
-	srcConflict := `package test
-
-struct Ppu {
-    mode: u8,
-}
-
-fn use_ptr(p: *const Ppu) {}
-
-pub fn conflict() {
-    var ppu = Ppu { mode: 0 };
-    let r = &ppu;
-    ppu.mode = 1;
-    use_ptr(r);
-}
-`
-	_, diags, sm := checkSource(t, "nll_conflict.slc", srcConflict)
-	assertOnlyCode(t, diags, sm, "E0302")
-
-	srcAfterLastUse := `package test
-
-struct Ppu {
-    mode: u8,
-}
-
-fn use_ptr(p: *const Ppu) {}
-
-pub fn ok_after_last_use() {
-    var ppu = Ppu { mode: 0 };
-    let r = &ppu;
-    use_ptr(r);
-    ppu.mode = 1;
-}
-`
-	_, okDiags, okSM := checkSource(t, "nll_ok.slc", srcAfterLastUse)
-	if okDiags.HasErrors() {
-		t.Fatalf("expected 0 errors after last use of borrow, got:\n%s", span.RenderAll(okSM, okDiags))
-	}
-
-	srcSliceConflict := `package test
-
-fn use_slice(s: []u8) {}
-
-pub fn slice_conflict() {
-    var buf: [u8; 8] = [0, 1, 2, 3, 4, 5, 6, 7];
-    let s = buf[4:0];
-    buf[2] = 9;
-    use_slice(s);
-}
-`
-	_, slDiags, slSM := checkSource(t, "nll_slice_conflict.slc", srcSliceConflict)
-	assertOnlyCode(t, slDiags, slSM, "E0302")
-
-	srcViewConflict := `package test
-
-struct Ppu {
-    mode: u8,
-}
-
-struct GameBoy {
-    ppu: Ppu,
-    ram: [u8; 4],
-}
-
-view CpuBus of GameBoy {
-    inout ppu,
-    inout ram,
-}
-
-fn touch_bus(bus: inout CpuBus) {}
-fn use_ptr(p: *const Ppu) {}
-
-pub fn view_conflict() {
-    var gb = GameBoy { ppu: Ppu { mode: 0 }, ram: [0, 0, 0, 0] };
-    let r = &gb.ppu;
-    touch_bus(inout gb);
-    use_ptr(r);
-}
-`
-	_, vDiags, vSM := checkSource(t, "nll_view_conflict.slc", srcViewConflict)
-	assertOnlyCode(t, vDiags, vSM, "E0302")
-}
-
-func TestBecomeTaintedLocalAndLiveOwn(t *testing.T) {
-	srcTainted := `package test
-
-@cc(interp)
-fn target(p: *const u64) -> u64 {
-    return unsafe { *p };
-}
-
-@cc(interp)
-pub fn foo(p: *const u64) -> u64 {
-    var local: u64 = 42;
-    let r = &local;
-    become target(r);
-}
-`
-	_, diags, sm := checkSource(t, "become_tainted.slc", srcTainted)
-	assertOnlyCode(t, diags, sm, "E0306")
-
-	srcLiveOwn := `package test
-
-@cc(interp)
-fn next() -> u64 {
-    return 0;
-}
-
-@cc(interp)
-pub fn foo(x: move Own<u64>) -> u64 {
-    become next();
-}
-`
-	_, ownDiags, ownSM := checkSource(t, "become_live_own.slc", srcLiveOwn)
-	assertOnlyCode(t, ownDiags, ownSM, "E0306")
-
-	srcMovedOwnOk := `package test
-
-fn consume(x: move Own<u64>) {}
-
-@cc(interp)
-fn next() -> u64 {
-    return 0;
-}
-
-@cc(interp)
-pub fn foo(x: move Own<u64>) -> u64 {
-    consume(move x);
-    become next();
-}
-`
-	_, okDiags, okSM := checkSource(t, "become_moved_own_ok.slc", srcMovedOwnOk)
-	if okDiags.HasErrors() {
-		t.Fatalf("expected 0 errors when Own<T> moved before become, got:\n%s", span.RenderAll(okSM, okDiags))
-	}
-
-	srcBranchOwn := `package test
-
-fn consume(x: move Own<u64>) {}
-
-@cc(interp)
-fn next() -> u64 {
-    return 0;
-}
-
-@cc(interp)
-pub fn foo(cond: bool, x: move Own<u64>) -> u64 {
-    if cond {
-        consume(move x);
-    }
-    become next();
-}
-`
-	_, brDiags, brSM := checkSource(t, "become_branch_own.slc", srcBranchOwn)
-	assertOnlyCode(t, brDiags, brSM, "E0306")
-}
-
-func TestUnsafeRequiredExternAsmAndPtrIndex(t *testing.T) {
-	srcExtern := `package test
-
-extern "C" {
-    fn danger(x: u64) -> u64;
-}
-
-pub fn foo() -> u64 {
-    return danger(1);
-}
-`
-	_, diags, sm := checkSource(t, "extern_unsafe.slc", srcExtern)
-	assertOnlyCode(t, diags, sm, "E0308")
-
-	srcAsm := `package test
-
-pub fn foo() {
-    asm!("nop");
-}
-`
-	_, asmDiags, asmSM := checkSource(t, "asm_unsafe.slc", srcAsm)
-	assertOnlyCode(t, asmDiags, asmSM, "E0308")
-
-	srcPtrIdx := `package test
-
-pub fn foo(p: *const u8) -> u8 {
-    return p[0];
-}
-`
-	_, idxDiags, idxSM := checkSource(t, "ptr_idx_unsafe.slc", srcPtrIdx)
-	assertOnlyCode(t, idxDiags, idxSM, "E0308")
-}
-
-func TestSecondClassNestedStruct(t *testing.T) {
-	src := `package test
-
-struct Holder {
-    rows: [mut []u8; 4],
-}
-`
-	_, diags, sm := checkSource(t, "second_class_nested.slc", src)
-	assertOnlyCode(t, diags, sm, "E0301")
-}
-
-func TestDynamicArrayIndexConflict(t *testing.T) {
-	src := `package test
-
-fn swap_elem(a: in u8, b: inout u8) {}
-
-pub fn bad(i: usize) {
-    var arr: [u8; 4] = [1, 2, 3, 4];
-    swap_elem(arr[0], inout arr[i]);
-}
-
-pub fn ok() {
-    var arr: [u8; 4] = [1, 2, 3, 4];
-    swap_elem(arr[0], inout arr[1]);
-}
-`
-	_, diags, sm := checkSource(t, "dyn_idx.slc", src)
-	if countDiagCode(diags, "E0302") != 1 {
-		t.Fatalf("expected exactly 1 E0302 for dynamic index overlap, got:\n%s", span.RenderAll(sm, diags))
-	}
-}
-
-func TestExtraBorrowAndBecomeEdgeCases(t *testing.T) {
-	// Alias copy of a local borrow keeps the borrow active.
-	srcAlias := `package test
-
-fn use_ptr(p: *const u64) {}
-
-pub fn test() {
-    var x: u64 = 1;
-    let r = &x;
-    let s = r;
-    x = 2;
-    use_ptr(s);
-}
-`
-	_, diags, sm := checkSource(t, "borrow_alias.slc", srcAlias)
-	assertOnlyCode(t, diags, sm, "E0302")
-
-	// Loop move followed by unconditional break does not loop back, so no E0305.
 	srcLoopBreakOk := `package test
-
-fn consume(x: move Own<u64>) {}
-
-pub fn test(cond: bool, x: move Own<u64>) {
+fn consume(move x Own[u64]) {}
+pub fn test(cond bool, move x Own[u64]) {
     while cond {
-        consume(move x);
-        break;
+        consume(move x)
+        break
     }
 }
 `
@@ -589,54 +996,158 @@ pub fn test(cond: bool, x: move Own<u64>) {
 		t.Fatalf("expected 0 errors when loop breaks after move, got:\n%s", span.RenderAll(lbSM, lbDiags))
 	}
 
-	// Loop-carried local borrow taint triggers E0306 on next iteration.
 	srcLoopTaint := `package test
-
-@cc(interp)
-fn target(p: *const u64) -> u64 {
-    return unsafe { *p };
-}
-
-@cc(interp)
-pub fn foo(cond: bool, done: bool, init_p: *const u64) -> u64 {
-    var p: *const u64 = init_p;
+@interp
+fn target(p *const u64) u64 = unsafe { *p }
+@interp
+pub fn foo(cond bool, done bool, init_p *const u64) u64 {
+    var p *const u64 = init_p
     while cond {
-        var local: u64 = 7;
+        var local u64 = 7
         if done {
-            become target(p);
+            become target(p)
         }
-        p = &local;
+        p = &local
     }
-    return 0;
+    0
 }
 `
 	_, ltDiags, ltSM := checkSource(t, "loop_taint.slc", srcLoopTaint)
 	assertOnlyCode(t, ltDiags, ltSM, "E0306")
+}
 
-	// Call-site conflicts with raw pointer borrows and direct `in`/`inout`.
+func TestLocalBorrowNLLAndCallConflicts(t *testing.T) {
+	srcConflict := `package test
+struct Ppu { mode u8 }
+fn use_ptr(p *const Ppu) {}
+pub fn conflict() {
+    var ppu = Ppu { mode: 0 }
+    let r = &ppu
+    ppu.mode = 1
+    use_ptr(r)
+}
+`
+	_, diags, sm := checkSource(t, "nll_conflict.slc", srcConflict)
+	assertOnlyCode(t, diags, sm, "E0302")
+
+	srcAfterLastUse := `package test
+struct Ppu { mode u8 }
+fn use_ptr(p *const Ppu) {}
+pub fn ok_after_last_use() {
+    var ppu = Ppu { mode: 0 }
+    let r = &ppu
+    use_ptr(r)
+    ppu.mode = 1
+}
+`
+	_, okDiags, okSM := checkSource(t, "nll_ok.slc", srcAfterLastUse)
+	if okDiags.HasErrors() {
+		t.Fatalf("expected 0 errors after last use of borrow, got:\n%s", span.RenderAll(okSM, okDiags))
+	}
+
+	srcSliceConflict := `package test
+fn use_slice(s []u8) {}
+pub fn slice_conflict() {
+    var buf [8]u8 = [0, 1, 2, 3, 4, 5, 6, 7]
+    let s = buf[0:4]
+    buf[2] = 9
+    use_slice(s)
+}
+`
+	_, slDiags, slSM := checkSource(t, "nll_slice_conflict.slc", srcSliceConflict)
+	assertOnlyCode(t, slDiags, slSM, "E0302")
+
+	srcAlias := `package test
+fn use_ptr(p *const u64) {}
+pub fn test() {
+    var x u64 = 1
+    let r = &x
+    let s = r
+    x = 2
+    use_ptr(s)
+}
+`
+	_, aDiags, aSM := checkSource(t, "borrow_alias.slc", srcAlias)
+	assertOnlyCode(t, aDiags, aSM, "E0302")
+
 	srcCallConflicts := `package test
-
-fn take_ptrs(a: *const u64, b: *mut u64) {}
-fn take_refs(a: in u64, b: inout u64) {}
-fn take_two_in_ptrs(a: *const u64, b: *const u64) {}
-
+fn take_ptrs(a *const u64, b *mut u64) {}
+fn take_refs(a u64, mut b u64) {}
+fn take_two_in_ptrs(a *const u64, b *const u64) {}
 pub fn bad_ptrs() {
-    var x: u64 = 1;
-    take_ptrs(&x, &mut x);
+    var x u64 = 1
+    take_ptrs(&x, &mut x)
 }
-
 pub fn bad_refs() {
-    var x: u64 = 1;
-    take_refs(x, inout x);
+    var x u64 = 1
+    take_refs(x, mut x)
 }
-
 pub fn ok_ptrs() {
-    var x: u64 = 1;
-    take_two_in_ptrs(&x, &x);
+    var x u64 = 1
+    take_two_in_ptrs(&x, &x)
 }
 `
 	_, ccDiags, ccSM := checkSource(t, "call_conflicts.slc", srcCallConflicts)
 	if countDiagCode(ccDiags, "E0302") != 2 {
 		t.Fatalf("expected exactly 2 E0302 diagnostics, got:\n%s", span.RenderAll(ccSM, ccDiags))
 	}
+
+	srcDynIdx := `package test
+fn swap_elem(a u8, mut b u8) {}
+pub fn bad(i usize) {
+    var arr [4]u8 = [1, 2, 3, 4]
+    swap_elem(arr[0], mut arr[i])
+}
+pub fn ok() {
+    var arr [4]u8 = [1, 2, 3, 4]
+    swap_elem(arr[0], mut arr[1])
+}
+`
+	_, dDiags, dSM := checkSource(t, "dyn_idx.slc", srcDynIdx)
+	if countDiagCode(dDiags, "E0302") != 1 {
+		t.Fatalf("expected exactly 1 E0302 for dynamic index overlap, got:\n%s", span.RenderAll(dSM, dDiags))
+	}
+}
+
+func TestTupleEnumCtorAndConst(t *testing.T) {
+	src := `package test
+
+const TABLE [4]u32 = [1, 2, 3, 4]
+
+enum Msg {
+    Text(String)
+    Pair(String, String)
+    Empty
+}
+
+pub fn ok() {
+    let a = TABLE[0]
+    let b = TABLE[1]
+    let t = (String.from("hi"), a + b)
+    let (s, n) = t
+    os.println(s)
+    n.u64.print_u64
+    let m = Msg.Text(String.from("ok"))
+    switch m {
+    case Msg.Text(txt): os.println(txt)
+    case Msg.Pair(x, y):
+        os.println(x)
+        os.println(y)
+    case Msg.Empty:
+    }
+}
+
+pub fn bad_enum_move() {
+    let s = String.from("hi")
+    let m = Msg.Text(move s)
+    os.println(s)
+    switch m {
+    case Msg.Text(txt): os.println(txt)
+    case Msg.Pair(x, y):
+    case Msg.Empty:
+    }
+}
+`
+	_, diags, sm := checkSource(t, "tuple_enum_const.slc", src)
+	assertOnlyCode(t, diags, sm, "E0305")
 }

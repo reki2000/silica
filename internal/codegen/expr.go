@@ -58,6 +58,150 @@ func outerParensMatch(s string) bool {
 	return false
 }
 
+func isMoveExpr(ex hir.Expr) bool {
+	_, ok := ex.(*hir.MoveExpr)
+	return ok
+}
+
+func unwrapMove(ex hir.Expr) hir.Expr {
+	for {
+		m, ok := ex.(*hir.MoveExpr)
+		if !ok {
+			return ex
+		}
+		ex = m.Value
+	}
+}
+
+func (e *emitter) isLValueExpr(ex hir.Expr) bool {
+	switch x := ex.(type) {
+	case *hir.IdentExpr:
+		return true
+	case *hir.FieldExpr:
+		return !x.IsBitField
+	case *hir.PtrFieldExpr:
+		return !x.IsBitField
+	case *hir.IndexExpr:
+		return true
+	case *hir.TupleIndexExpr:
+		return e.isLValueExpr(x.Target)
+	case *hir.UnaryExpr:
+		return x.Op == hir.UnaryDeref
+	default:
+		return false
+	}
+}
+
+func (e *emitter) isOwnedLocalLValue(ex hir.Expr) bool {
+	id, ok := ex.(*hir.IdentExpr)
+	if !ok {
+		return false
+	}
+	name := id.Name
+	if id.IsSelf {
+		name = "self"
+	}
+	info := e.locals[name]
+	return info != nil && info.isOwned && !info.isPtrParam
+}
+
+func (e *emitter) isOwnedRValue(ex hir.Expr) bool {
+	if ex == nil {
+		return false
+	}
+	switch x := ex.(type) {
+	case *hir.MoveExpr:
+		return true
+	case *hir.IdentExpr, *hir.FieldExpr, *hir.PtrFieldExpr, *hir.IndexExpr, *hir.TupleIndexExpr:
+		return false
+	case *hir.UnaryExpr:
+		return x.Op != hir.UnaryDeref
+	case *hir.CascadeExpr:
+		return !x.InPlace
+	default:
+		return true
+	}
+}
+
+type tempDrop struct {
+	decl string
+	name string
+	typ  *hir.Type
+	drop bool
+}
+
+func (e *emitter) wrapTempExpr(resType *hir.Type, temps []tempDrop, body string) string {
+	if len(temps) == 0 {
+		return body
+	}
+	var b strings.Builder
+	b.WriteString("({ ")
+	for _, td := range temps {
+		fmt.Fprintf(&b, "%s; ", td.decl)
+	}
+	isVoid := resType == nil || resType.Kind == hir.TypeVoid
+	if isVoid {
+		fmt.Fprintf(&b, "%s; ", body)
+		for i := len(temps) - 1; i >= 0; i-- {
+			if temps[i].drop && temps[i].typ != nil && e.prog.NeedsDrop(temps[i].typ) {
+				fmt.Fprintf(&b, "%s(&%s); ", e.dropFuncName(temps[i].typ), temps[i].name)
+			}
+		}
+		b.WriteString("})")
+		return b.String()
+	}
+	resVar := e.nextTemp("res")
+	fmt.Fprintf(&b, "%s = %s; ", e.cDecl(resType, resVar), body)
+	for i := len(temps) - 1; i >= 0; i-- {
+		if temps[i].drop && temps[i].typ != nil && e.prog.NeedsDrop(temps[i].typ) {
+			fmt.Fprintf(&b, "%s(&%s); ", e.dropFuncName(temps[i].typ), temps[i].name)
+		}
+	}
+	fmt.Fprintf(&b, "%s; })", resVar)
+	return b.String()
+}
+
+// emitAsStr renders a String or Str expression as a C `slc_str`, appending any
+// temporary owned String to temps so it is dropped right after the enclosing call.
+func (e *emitter) emitAsStr(ex hir.Expr, temps *[]tempDrop) string {
+	et := ex.ExprType()
+	if et != nil && et.Kind == hir.TypeStr {
+		return e.emitExpr(ex)
+	}
+	// String: pass address if addressable and not moved/owned-rvalue; otherwise materialize temp.
+	if e.isLValueExpr(ex) && !isMoveExpr(ex) {
+		return fmt.Sprintf("slc_string_as_str(%s)", e.emitAddr(ex))
+	}
+	tmp := e.nextTemp("ts")
+	*temps = append(*temps, tempDrop{
+		decl: fmt.Sprintf("slc_string %s = %s", tmp, e.emitExpr(ex)),
+		name: tmp,
+		typ:  hir.StringType(),
+		drop: true,
+	})
+	return fmt.Sprintf("slc_string_as_str(&%s)", tmp)
+}
+
+// emitPtrForRead renders a `const T*` expression for ex, materializing rvalues into temps
+// (and dropping them after the call if NeedsDrop(T)).
+func (e *emitter) emitPtrForRead(ex hir.Expr, temps *[]tempDrop) string {
+	et := ex.ExprType()
+	if e.isLValueExpr(ex) && !isMoveExpr(ex) {
+		return e.emitAddr(ex)
+	}
+	tmp := e.nextTemp("arg")
+	*temps = append(*temps, tempDrop{
+		decl: fmt.Sprintf("%s = %s", e.cDecl(et, tmp), e.emitExpr(ex)),
+		name: tmp,
+		typ:  et,
+		drop: et != nil && e.prog.NeedsDrop(et),
+	})
+	if et != nil && et.Kind == hir.TypeArray {
+		return tmp
+	}
+	return "&" + tmp
+}
+
 // emitExpr renders an HIR expression as a C23 rvalue string.
 func (e *emitter) emitExpr(ex hir.Expr) string {
 	if ex == nil {
@@ -69,7 +213,7 @@ func (e *emitter) emitExpr(ex hir.Expr) string {
 	case *hir.FloatLitExpr:
 		return e.emitFloatLit(x)
 	case *hir.StringLitExpr:
-		return escapeCString(x.Value)
+		return fmt.Sprintf("((slc_str){ .ptr = (const uint8_t*)%s, .len = %dULL })", escapeCString(x.Value), len(x.Value))
 	case *hir.CharLitExpr:
 		return fmt.Sprintf("((uint32_t)%dU)", x.Value)
 	case *hir.BoolLitExpr:
@@ -77,10 +221,42 @@ func (e *emitter) emitExpr(ex hir.Expr) string {
 			return "true"
 		}
 		return "false"
+	case *hir.NoneExpr:
+		if x.Type != nil && x.Type.Kind == hir.TypeOption && !x.Type.Untyped {
+			return fmt.Sprintf("((%s){ .has = false })", optTypeName(x.Type))
+		}
+		return "0"
+	case *hir.SomeExpr:
+		return fmt.Sprintf("((%s){ .has = true, .val = %s })", optTypeName(x.Type), e.emitInitVal(x.Type.Elem, x.Value))
+	case *hir.CoalesceExpr:
+		return e.emitCoalesce(x)
 	case *hir.IdentExpr:
 		return e.emitIdent(x)
+	case *hir.FnRefExpr:
+		if x.IsExtern {
+			return "(&" + x.Name + ")"
+		}
+		if x.MangledName == "main" {
+			return "(&slc_main)"
+		}
+		return "(&" + x.MangledName + ")"
+	case *hir.MoveExpr:
+		vt := x.Value.ExprType()
+		if e.isLValueExpr(x.Value) && vt != nil && e.prog.NeedsDrop(vt) && vt.Kind != hir.TypeArray {
+			return fmt.Sprintf("%s(%s)", e.takeFuncName(vt), e.emitMutAddr(x.Value))
+		}
+		return e.emitExpr(x.Value)
 	case *hir.EnumLitExpr:
+		if ed := e.prog.Enums[x.EnumName]; ed != nil && ed.HasPayloads {
+			tag := 0
+			if vd := ed.VariantMap[x.VariantName]; vd != nil {
+				tag = vd.Tag
+			}
+			return fmt.Sprintf("((%s){ .tag = %d })", x.EnumName, tag)
+		}
 		return fmt.Sprintf("%s_%s", x.EnumName, x.VariantName)
+	case *hir.EnumCtorExpr:
+		return e.emitEnumCtor(x, true)
 	case *hir.UnaryExpr:
 		return e.emitUnary(x)
 	case *hir.BinaryExpr:
@@ -93,14 +269,32 @@ func (e *emitter) emitExpr(ex hir.Expr) string {
 		return e.emitConvert(x)
 	case *hir.VecOpExpr:
 		return e.emitVecOp(x)
+	case *hir.OptionOpExpr:
+		return e.emitOptionOp(x)
+	case *hir.CollOpExpr:
+		return e.emitCollOp(x)
+	case *hir.StringOpExpr:
+		return e.emitStringOp(x)
+	case *hir.EndianMemOpExpr:
+		return e.emitEndianMemOp(x)
+	case *hir.MathOpExpr:
+		return e.emitMathOp(x)
+	case *hir.OsOpExpr:
+		return e.emitOsOp(x)
 	case *hir.FieldExpr:
 		return e.emitField(x)
+	case *hir.PtrFieldExpr:
+		return e.emitPtrField(x)
 	case *hir.IndexExpr:
-		return e.emitIndex(x)
-	case *hir.BitSliceExpr:
-		return e.emitBitSlice(x)
+		return e.emitIndex(x, false)
 	case *hir.SliceRangeExpr:
 		return e.emitSliceRange(x)
+	case *hir.TupleLitExpr:
+		return e.emitTupleLit(x, true)
+	case *hir.TupleIndexExpr:
+		return fmt.Sprintf("(%s)._%d", e.emitExpr(x.Target), x.Index)
+	case *hir.CascadeExpr:
+		return e.emitCascadeExprVal(x)
 	case *hir.StructLitExpr:
 		return e.emitStructInitExpr(x, true)
 	case *hir.ArrayLitExpr:
@@ -115,8 +309,10 @@ func (e *emitter) emitExpr(ex hir.Expr) string {
 		return e.emitBlockExprVal(x.Block, x.Type)
 	case *hir.IfExpr:
 		return e.emitIfExprVal(x)
-	case *hir.MatchExpr:
-		return e.emitMatchExprVal(x)
+	case *hir.IfLetExpr:
+		return e.emitIfLetExprVal(x)
+	case *hir.SwitchExpr:
+		return e.emitSwitchExprVal(x)
 	case *hir.AsmExpr:
 		e.emitAsmStmt(x)
 		return ""
@@ -127,8 +323,120 @@ func (e *emitter) emitExpr(ex hir.Expr) string {
 	}
 }
 
-// emitAddr returns a C pointer expression (`T*` or `const T*`) referring to ex's storage.
+func (e *emitter) emitConstInitExpr(ex hir.Expr, dst *hir.Type) string {
+	if ex == nil {
+		return e.zeroInit(dst)
+	}
+	switch x := ex.(type) {
+	case *hir.StringLitExpr:
+		return fmt.Sprintf("{ .ptr = (const uint8_t*)%s, .len = %dULL }", escapeCString(x.Value), len(x.Value))
+	case *hir.ArrayLitExpr:
+		return e.emitArrayBraceInit(x)
+	case *hir.StructLitExpr:
+		return e.emitStructInitExpr(x, false)
+	case *hir.TupleLitExpr:
+		return e.emitTupleLit(x, false)
+	case *hir.NoneExpr:
+		return "{ .has = false }"
+	case *hir.SomeExpr:
+		return fmt.Sprintf("{ .has = true, .val = %s }", e.emitConstInitExpr(x.Value, x.Type.Elem))
+	case *hir.EnumCtorExpr:
+		return e.emitEnumCtor(x, false)
+	default:
+		return e.emitExpr(ex)
+	}
+}
+
+func (e *emitter) emitCoalesce(x *hir.CoalesceExpr) string {
+	optType := x.Left.ExprType()
+	resType := x.Type
+	optVar := e.nextTemp("opt")
+	optOwned := e.isOwnedRValue(x.Left) && e.prog.NeedsDrop(optType)
+	var b strings.Builder
+	b.WriteString("({ ")
+	fmt.Fprintf(&b, "__attribute__((unused)) %s = %s; ", e.cDecl(optType, optVar), e.emitExpr(x.Left))
+	if optOwned && resType != nil && e.prog.NeedsDrop(resType) && resType.Kind != hir.TypeArray {
+		resVar := e.nextTemp("co")
+		fmt.Fprintf(&b, "%s; ", e.cDecl(resType, resVar))
+		fmt.Fprintf(&b, "if (%s.has) { %s = %s(&%s.val); %s.has = false; } else { %s = %s; } ",
+			optVar, resVar, e.takeFuncName(resType), optVar, optVar, resVar, e.emitInitVal(resType, x.Right))
+		fmt.Fprintf(&b, "%s; })", resVar)
+		return b.String()
+	}
+	fmt.Fprintf(&b, "%s.has ? %s.val : (%s); })", optVar, optVar, e.emitInitVal(resType, x.Right))
+	return b.String()
+}
+
+func (e *emitter) emitEnumCtor(x *hir.EnumCtorExpr, compound bool) string {
+	var init string
+	if len(x.Args) == 0 {
+		init = fmt.Sprintf("{ .tag = %d }", x.Tag)
+	} else {
+		ed := e.prog.Enums[x.EnumName]
+		var payloadTypes []*hir.Type
+		if ed != nil {
+			if vd := ed.VariantMap[x.VariantName]; vd != nil {
+				payloadTypes = vd.Payloads
+			}
+		}
+		parts := make([]string, len(x.Args))
+		for i, a := range x.Args {
+			var pt *hir.Type
+			if i < len(payloadTypes) {
+				pt = payloadTypes[i]
+			}
+			val := e.emitInitVal(pt, a)
+			if al, ok := a.(*hir.ArrayLitExpr); ok {
+				val = e.emitArrayBraceInit(al)
+			} else if sl, ok := a.(*hir.StructLitExpr); ok && !compound {
+				val = e.emitStructInitExpr(sl, false)
+			}
+			parts[i] = fmt.Sprintf("._%d = %s", i, val)
+		}
+		init = fmt.Sprintf("{ .tag = %d, .data = { .v%d = { %s } } }", x.Tag, x.Tag, strings.Join(parts, ", "))
+	}
+	if compound {
+		return fmt.Sprintf("((%s)%s)", x.EnumName, init)
+	}
+	return init
+}
+
+func (e *emitter) emitTupleLit(x *hir.TupleLitExpr, compound bool) string {
+	parts := make([]string, len(x.Elems))
+	for i, el := range x.Elems {
+		var et *hir.Type
+		if x.Type != nil && i < len(x.Type.Elems) {
+			et = x.Type.Elems[i]
+		}
+		val := e.emitInitVal(et, el)
+		if al, ok := el.(*hir.ArrayLitExpr); ok {
+			val = e.emitArrayBraceInit(al)
+		} else if sl, ok := el.(*hir.StructLitExpr); ok && !compound {
+			val = e.emitStructInitExpr(sl, false)
+		}
+		parts[i] = fmt.Sprintf("._%d = %s", i, val)
+	}
+	init := "{0}"
+	if len(parts) > 0 {
+		init = "{ " + strings.Join(parts, ", ") + " }"
+	}
+	if compound {
+		return fmt.Sprintf("((%s)%s)", tupleTypeName(x.Type), init)
+	}
+	return init
+}
+
+// emitAddr returns a C pointer expression (`const T*` or `T*`) referring to ex's storage.
 func (e *emitter) emitAddr(ex hir.Expr) string {
+	return e.emitAddrImpl(ex, false)
+}
+
+// emitMutAddr returns a mutable C pointer expression (`T*`) referring to ex's storage.
+func (e *emitter) emitMutAddr(ex hir.Expr) string {
+	return e.emitAddrImpl(ex, true)
+}
+
+func (e *emitter) emitAddrImpl(ex hir.Expr, mutable bool) string {
 	switch x := ex.(type) {
 	case *hir.IdentExpr:
 		name := x.Name
@@ -144,6 +452,10 @@ func (e *emitter) emitAddr(ex hir.Expr) string {
 			}
 			return "(&" + info.cName + ")"
 		}
+		// Top-level constant array decays directly to pointer.
+		if x.Type != nil && x.Type.Kind == hir.TypeArray {
+			return cIdent(name)
+		}
 		return "(&" + cIdent(name) + ")"
 	case *hir.UnaryExpr:
 		if x.Op == hir.UnaryDeref {
@@ -151,22 +463,43 @@ func (e *emitter) emitAddr(ex hir.Expr) string {
 		}
 	case *hir.FieldExpr:
 		if x.IsViewField && x.ViewField != nil && x.ViewField.SubView != "" {
-			return e.emitField(x) // already pointer to subview target struct
+			return e.emitField(x)
 		}
 		f := e.emitField(x)
 		if x.Type != nil && x.Type.Kind == hir.TypeArray {
 			return "(&" + f + "[0])"
 		}
 		return "(&" + f + ")"
-	case *hir.IndexExpr:
-		if !x.IsBitIndex {
-			return "(&" + e.emitIndex(x) + ")"
+	case *hir.PtrFieldExpr:
+		f := e.emitPtrField(x)
+		if x.Type != nil && x.Type.Kind == hir.TypeArray {
+			return "(&" + f + "[0])"
 		}
+		return "(&" + f + ")"
+	case *hir.IndexExpr:
+		if x.IsList {
+			lt := x.Target.ExprType()
+			fn := listTypeName(lt) + "_at_const"
+			if mutable {
+				fn = listTypeName(lt) + "_at_mut"
+			}
+			return fmt.Sprintf("%s(%s, (size_t)(%s))", fn, e.emitAddrImpl(x.Target, mutable), e.emitExpr(x.Index))
+		}
+		return "(&" + e.emitIndex(x, mutable) + ")"
+	case *hir.TupleIndexExpr:
+		return fmt.Sprintf("(&(%s)._%d)", e.emitExpr(x.Target), x.Index)
 	}
 	if ex.ExprType() != nil && ex.ExprType().Kind == hir.TypeArray {
 		return e.emitExpr(ex)
 	}
 	return "(&(" + e.emitExpr(ex) + "))"
+}
+
+func (e *emitter) emitMutLValue(ex hir.Expr) string {
+	if ie, ok := ex.(*hir.IndexExpr); ok && ie.IsList {
+		return e.emitIndex(ie, true)
+	}
+	return e.emitExpr(ex)
 }
 
 func (e *emitter) emitIntLit(x *hir.IntLitExpr) string {
@@ -221,14 +554,7 @@ func (e *emitter) emitUnary(x *hir.UnaryExpr) string {
 		if x.Type != nil && x.Type.Kind == hir.TypeFloat {
 			return fmt.Sprintf("(-(%s))", op)
 		}
-		if x.Type != nil && x.Type.Kind == hir.TypeInt {
-			w := x.Type.Width
-			if w == 0 {
-				w = 64
-			}
-			return e.normIntStr(x.Type, fmt.Sprintf("(0ULL - (uint64_t)(%s))", op))
-		}
-		return fmt.Sprintf("(-(%s))", op)
+		return e.normIntStr(x.Type, fmt.Sprintf("(0ULL - (uint64_t)(%s))", op))
 	case hir.UnaryNot:
 		return fmt.Sprintf("(!(%s))", e.emitExpr(x.Operand))
 	case hir.UnaryBitNot:
@@ -237,8 +563,10 @@ func (e *emitter) emitUnary(x *hir.UnaryExpr) string {
 			return fmt.Sprintf("(~(%s))", op)
 		}
 		return e.normIntStr(x.Type, fmt.Sprintf("(~(uint64_t)(%s))", op))
-	case hir.UnaryAddrOf, hir.UnaryAddrOfMut:
+	case hir.UnaryAddrOf:
 		return e.emitAddr(x.Operand)
+	case hir.UnaryAddrOfMut:
+		return e.emitMutAddr(x.Operand)
 	case hir.UnaryDeref:
 		return fmt.Sprintf("(*(%s))", e.emitExpr(x.Operand))
 	default:
@@ -247,31 +575,29 @@ func (e *emitter) emitUnary(x *hir.UnaryExpr) string {
 }
 
 func (e *emitter) emitBinary(x *hir.BinaryExpr) string {
+	lt := x.Left.ExprType()
+	rt := x.Right.ExprType()
+	if (x.Op == hir.BinEq || x.Op == hir.BinNe) && lt != nil && rt != nil && lt.IsStringLike() && rt.IsStringLike() {
+		var temps []tempDrop
+		ls := e.emitAsStr(x.Left, &temps)
+		rs := e.emitAsStr(x.Right, &temps)
+		cmp := fmt.Sprintf("slc_str_eq(%s, %s)", ls, rs)
+		if x.Op == hir.BinNe {
+			cmp = "(!" + cmp + ")"
+		}
+		return e.wrapTempExpr(hir.BoolType(), temps, cmp)
+	}
 	l := e.emitExpr(x.Left)
 	r := e.emitExpr(x.Right)
-	return e.emitBinaryStr(x.Op, x.Type, l, r, x.Left.ExprType(), x.Right.ExprType())
+	return e.emitBinaryStr(x.Op, x.Type, l, r, lt, rt)
 }
 
 func (e *emitter) emitBinaryStr(op hir.BinaryOp, resType *hir.Type, l, r string, lt, rt *hir.Type) string {
 	// SIMD vector operations compile directly to Clang ext_vector_type ops.
 	if (lt != nil && lt.Kind == hir.TypeVec) || (rt != nil && rt.Kind == hir.TypeVec) {
-		cOp := op.String()
-		switch op {
-		case hir.BinAddWrap, hir.BinAdd:
-			cOp = "+"
-		case hir.BinSubWrap, hir.BinSub:
-			cOp = "-"
-		case hir.BinMulWrap, hir.BinMul:
-			cOp = "*"
-		case hir.BinShlWrap, hir.BinShl:
-			cOp = "<<"
-		case hir.BinShrWrap, hir.BinShr:
-			cOp = ">>"
-		}
-		return fmt.Sprintf("((%s) %s (%s))", l, cOp, r)
+		return fmt.Sprintf("((%s) %s (%s))", l, op.String(), r)
 	}
 
-	// Logical and pointer/float comparisons.
 	switch op {
 	case hir.BinLogAnd:
 		return fmt.Sprintf("((%s) && (%s))", l, r)
@@ -283,7 +609,6 @@ func (e *emitter) emitBinaryStr(op hir.BinaryOp, resType *hir.Type, l, r string,
 		return fmt.Sprintf("((%s) %s (%s))", l, op.String(), r)
 	}
 
-	// Comparisons on bool, ptr, enum, int.
 	switch op {
 	case hir.BinEq, hir.BinNe, hir.BinLt, hir.BinLe, hir.BinGt, hir.BinGe:
 		if lt != nil && lt.Kind == hir.TypeInt && lt.Width < e.containerBits(lt) {
@@ -293,16 +618,6 @@ func (e *emitter) emitBinaryStr(op hir.BinaryOp, resType *hir.Type, l, r string,
 			r = e.normIntStr(rt, r)
 		}
 		return fmt.Sprintf("((%s) %s (%s))", l, op.String(), r)
-	}
-
-	// Saturating arithmetic.
-	if op == hir.BinAddSat {
-		fn := e.registerSat("add", resType)
-		return fmt.Sprintf("%s(%s, %s)", fn, l, r)
-	}
-	if op == hir.BinSubSat {
-		fn := e.registerSat("sub", resType)
-		return fmt.Sprintf("%s(%s, %s)", fn, l, r)
 	}
 
 	w := uint8(64)
@@ -316,12 +631,13 @@ func (e *emitter) emitBinaryStr(op hir.BinaryOp, resType *hir.Type, l, r string,
 		return fmt.Sprintf("((uint64_t)(%s) %% %dULL)", val, w)
 	}
 
+	// Default two's-complement wrapping arithmetic in uint64_t to avoid signed overflow UB.
 	switch op {
-	case hir.BinAdd, hir.BinAddWrap:
+	case hir.BinAdd:
 		return e.normIntStr(resType, fmt.Sprintf("((uint64_t)(%s) + (uint64_t)(%s))", l, r))
-	case hir.BinSub, hir.BinSubWrap:
+	case hir.BinSub:
 		return e.normIntStr(resType, fmt.Sprintf("((uint64_t)(%s) - (uint64_t)(%s))", l, r))
-	case hir.BinMul, hir.BinMulWrap:
+	case hir.BinMul:
 		return e.normIntStr(resType, fmt.Sprintf("((uint64_t)(%s) * (uint64_t)(%s))", l, r))
 	case hir.BinDiv:
 		if resType != nil && resType.Signed {
@@ -334,15 +650,8 @@ func (e *emitter) emitBinaryStr(op hir.BinaryOp, resType *hir.Type, l, r string,
 		}
 		return e.normIntStr(resType, fmt.Sprintf("((uint64_t)(%s) %% (uint64_t)(%s))", l, r))
 	case hir.BinShl:
-		return e.normIntStr(resType, fmt.Sprintf("((uint64_t)(%s) << (unsigned)(%s))", l, r))
-	case hir.BinShlWrap:
 		return e.normIntStr(resType, fmt.Sprintf("((uint64_t)(%s) << (unsigned)%s)", l, shiftExpr(r)))
 	case hir.BinShr:
-		if resType != nil && resType.Signed {
-			return e.normIntStr(resType, fmt.Sprintf("(slc_sx((uint64_t)(%s), %dU) >> (unsigned)(%s))", l, w, r))
-		}
-		return e.normIntStr(resType, fmt.Sprintf("(((uint64_t)(%s) & 0x%XULL) >> (unsigned)(%s))", l, pat.FullMask(w), r))
-	case hir.BinShrWrap:
 		if resType != nil && resType.Signed {
 			return e.normIntStr(resType, fmt.Sprintf("(slc_sx((uint64_t)(%s), %dU) >> (unsigned)%s)", l, w, shiftExpr(r)))
 		}
@@ -359,7 +668,6 @@ func (e *emitter) emitBinaryStr(op hir.BinaryOp, resType *hir.Type, l, r string,
 }
 
 func (e *emitter) emitCall(x *hir.CallExpr) string {
-	// Built-in safe runtime helpers.
 	if x.IsBuiltinRuntime {
 		args := make([]string, len(x.Args))
 		for i, a := range x.Args {
@@ -368,12 +676,12 @@ func (e *emitter) emitCall(x *hir.CallExpr) string {
 		return fmt.Sprintf("slc_%s(%s)", x.CalleeName, strings.Join(args, ", "))
 	}
 
-	// Extern C calls (with casts for colliding standard libc declarations).
 	if x.IsExtern {
 		return e.emitExternCall(x)
 	}
 
 	var args []string
+	var temps []tempDrop
 	var targetParams []*hir.ParamDef
 	if fn := e.prog.LookupFunc(x.CalleeMangled); fn != nil {
 		targetParams = fn.Params
@@ -382,15 +690,14 @@ func (e *emitter) emitCall(x *hir.CallExpr) string {
 	paramOffset := 0
 	if x.IsMethod && x.Receiver != nil {
 		rt := x.Receiver.ExprType()
-		needsPtr := x.ReceiverMode == hir.ModeInout ||
-			(rt != nil && rt.Kind == hir.TypeStruct && x.ReceiverMode == hir.ModeIn) ||
-			(rt != nil && rt.Kind == hir.TypeView)
-		if x.ReceiverMode == hir.ModeMove {
-			e.markMovedIfOwned(x.Receiver)
-			needsPtr = false
-		}
-		if needsPtr {
-			args = append(args, e.emitAddr(x.Receiver))
+		needsMutPtr := x.ReceiverMode == hir.ModeMut
+		needsReadPtr := x.ReceiverMode == hir.ModeRead && (e.isReadByPtr(rt) || (rt != nil && (rt.Kind == hir.TypeView || rt.Kind == hir.TypeArray)))
+		if needsMutPtr {
+			args = append(args, e.emitMutAddr(x.Receiver))
+		} else if needsReadPtr {
+			args = append(args, e.emitPtrForRead(x.Receiver, &temps))
+		} else if x.ReceiverMode == hir.ModeMove {
+			args = append(args, e.emitInitVal(rt, x.Receiver))
 		} else {
 			args = append(args, e.emitExpr(x.Receiver))
 		}
@@ -409,26 +716,36 @@ func (e *emitter) emitCall(x *hir.CallExpr) string {
 		isViewProj := i < len(x.IsViewProjection) && x.IsViewProjection[i]
 		at := a.ExprType()
 
-		needsPtr := isViewProj ||
-			mode == hir.ModeInout ||
-			(pt != nil && pt.Kind == hir.TypeView) ||
-			(at != nil && (at.Kind == hir.TypeStruct || at.Kind == hir.TypeArray) && mode == hir.ModeIn)
+		needsMutPtr := (isViewProj && mode == hir.ModeMut) || mode == hir.ModeMut || (pt != nil && pt.Kind == hir.TypeView && mode == hir.ModeMut)
+		needsReadPtr := (isViewProj && mode != hir.ModeMut) ||
+			(pt != nil && pt.Kind == hir.TypeView && mode != hir.ModeMut) ||
+			(mode == hir.ModeRead && (e.isReadByPtr(at) || (at != nil && at.Kind == hir.TypeArray)))
 		if mode == hir.ModeMove {
-			e.markMovedIfOwned(a)
-			needsPtr = false
-		}
-		if needsPtr {
-			args = append(args, e.emitAddr(a))
+			args = append(args, e.emitInitVal(pt, a))
+		} else if needsMutPtr {
+			args = append(args, e.emitMutAddr(a))
+		} else if needsReadPtr {
+			args = append(args, e.emitPtrForRead(a, &temps))
 		} else {
 			args = append(args, e.normCastExpr(pt, e.emitExpr(a), at))
 		}
 	}
 
 	callee := x.CalleeMangled
-	if callee == "main" {
+	if callee == "" {
+		if info := e.locals[x.CalleeName]; info != nil {
+			if info.isPtrParam && !info.isView && !info.isArrayPtr {
+				callee = "(*" + info.cName + ")"
+			} else {
+				callee = info.cName
+			}
+		} else {
+			callee = cIdent(x.CalleeName)
+		}
+	} else if callee == "main" {
 		callee = "slc_main"
 	}
-	return fmt.Sprintf("%s(%s)", callee, strings.Join(args, ", "))
+	return e.wrapTempExpr(x.Type, temps, fmt.Sprintf("%s(%s)", callee, strings.Join(args, ", ")))
 }
 
 func (e *emitter) emitExternCall(x *hir.CallExpr) string {
@@ -483,7 +800,6 @@ func (e *emitter) emitBuiltin(x *hir.BuiltinExpr) string {
 			parts = append(parts, part)
 			shift += uint16(w)
 		}
-		// Reverse back to MSB-first order for readability.
 		for i, j := 0, len(parts)-1; i < j; i, j = i+1, j-1 {
 			parts[i], parts[j] = parts[j], parts[i]
 		}
@@ -497,6 +813,14 @@ func (e *emitter) emitBuiltin(x *hir.BuiltinExpr) string {
 		fn := e.registerAlu("sub", x.Args[0].ExprType())
 		return fmt.Sprintf("%s(%s, %s, %s)", fn, e.emitExpr(x.Args[0]), e.emitExpr(x.Args[1]), e.emitExpr(x.Args[2]))
 
+	case "sat_add":
+		fn := e.registerSat("add", x.Args[0].ExprType())
+		return fmt.Sprintf("%s(%s, %s)", fn, e.emitExpr(x.Args[0]), e.emitExpr(x.Args[1]))
+
+	case "sat_sub":
+		fn := e.registerSat("sub", x.Args[0].ExprType())
+		return fmt.Sprintf("%s(%s, %s)", fn, e.emitExpr(x.Args[0]), e.emitExpr(x.Args[1]))
+
 	case "carry_at":
 		bit := x.ConstArg
 		a := e.emitExpr(x.Args[0])
@@ -509,6 +833,36 @@ func (e *emitter) emitBuiltin(x *hir.BuiltinExpr) string {
 		return fmt.Sprintf("((uint8_t)((((uint64_t)(%s) & 0x%XULL) + ((uint64_t)(%s) & 0x%XULL) + ((uint64_t)(%s) & 1ULL)) > 0x%XULL))",
 			a, mask, b, mask, cin, mask)
 
+	case "extract":
+		hi := x.ConstArg
+		lo := x.ConstArg2
+		w := uint8(hi - lo + 1)
+		mask := pat.FullMask(w)
+		return fmt.Sprintf("((%s)(((uint64_t)(%s) >> %dU) & 0x%XULL))",
+			e.cType(x.Type), e.emitExpr(x.Args[0]), lo, mask)
+
+	case "rol", "ror", "rcl", "rcr":
+		fn := e.registerBitOp(x.Name, x.Args[0].ExprType())
+		return fmt.Sprintf("%s(%s, %s)", fn, e.emitExpr(x.Args[0]), e.emitExpr(x.Args[1]))
+
+	case "clz", "popcnt", "rev":
+		fn := e.registerBitOp(x.Name, x.Args[0].ExprType())
+		return fmt.Sprintf("%s(%s)", fn, e.emitExpr(x.Args[0]))
+
+	case "bit":
+		w := uint8(64)
+		if at := x.Args[0].ExprType(); at != nil && at.Kind == hir.TypeInt && at.Width > 0 {
+			w = at.Width
+		}
+		n := e.emitExpr(x.Args[1])
+		var shift string
+		if w&(w-1) == 0 {
+			shift = fmt.Sprintf("((uint64_t)(%s) & %dULL)", n, w-1)
+		} else {
+			shift = fmt.Sprintf("((uint64_t)(%s) %% %dULL)", n, w)
+		}
+		return fmt.Sprintf("((((uint64_t)(%s) >> (unsigned)%s) & 1ULL) != 0)", e.emitExpr(x.Args[0]), shift)
+
 	default:
 		return "0"
 	}
@@ -520,6 +874,9 @@ func (e *emitter) emitConvert(x *hir.ConvertExpr) string {
 	dt := x.TargetType
 	switch x.Kind {
 	case hir.ConvertZX:
+		if st != nil && st.Kind == hir.TypeBool {
+			return fmt.Sprintf("((%s)((%s) ? 1U : 0U))", e.cType(dt), sv)
+		}
 		sw := uint8(64)
 		if st != nil && st.Kind == hir.TypeInt && st.Width > 0 {
 			sw = st.Width
@@ -537,6 +894,34 @@ func (e *emitter) emitConvert(x *hir.ConvertExpr) string {
 		return fmt.Sprintf("((%s)slc_sx((uint64_t)(%s), %dU))", e.cType(dt), sv, sw)
 	case hir.ConvertTrunc:
 		return e.normIntStr(dt, sv)
+	case hir.ConvertBitcast:
+		if bothPtrLike(st, dt) {
+			return fmt.Sprintf("((%s)(%s))", e.cType(dt), sv)
+		}
+		if ptrIntPair(st, dt) {
+			return fmt.Sprintf("((%s)(uintptr_t)(%s))", e.cType(dt), sv)
+		}
+		if st != nil && dt != nil && st.Kind == hir.TypeInt && dt.Kind == hir.TypeInt {
+			dw := dt.Width
+			if dw == 0 {
+				dw = 64
+			}
+			if dt.Signed {
+				return fmt.Sprintf("((%s)slc_sx((uint64_t)(%s), %dU))", e.cType(dt), sv, dw)
+			}
+			return e.normIntStr(dt, sv)
+		}
+		fn := e.registerBitcast(st, dt)
+		return fmt.Sprintf("%s(%s)", fn, sv)
+	case hir.ConvertFloat:
+		if st != nil && st.Kind == hir.TypeInt && st.Width < e.containerBits(st) {
+			sv = e.normIntStr(st, sv)
+		}
+		res := fmt.Sprintf("((%s)(%s))", e.cType(dt), sv)
+		if dt != nil && dt.Kind == hir.TypeInt && dt.Width < e.containerBits(dt) {
+			return e.normIntStr(dt, res)
+		}
+		return res
 	case hir.ConvertEndianNative:
 		return fmt.Sprintf("slc_%s_native(%s)", st.String(), sv)
 	case hir.ConvertEndianFrom:
@@ -566,9 +951,317 @@ func (e *emitter) emitVecOp(x *hir.VecOpExpr) string {
 		if arg.ExprType() != nil && arg.ExprType().Kind == hir.TypeSlice {
 			return fmt.Sprintf("%s_store(%s, (%s).ptr)", vn, e.emitExpr(x.Receiver), e.emitExpr(arg))
 		}
-		return fmt.Sprintf("%s_store(%s, %s)", vn, e.emitExpr(x.Receiver), e.emitAddr(arg))
+		return fmt.Sprintf("%s_store(%s, %s)", vn, e.emitExpr(x.Receiver), e.emitMutAddr(arg))
 	case hir.VecSwizzleDyn:
 		return fmt.Sprintf("%s_swizzle_dyn(%s, %s)", vn, e.emitExpr(x.Receiver), e.emitExpr(x.Args[0]))
+	default:
+		return "0"
+	}
+}
+
+func (e *emitter) emitOptionOp(x *hir.OptionOpExpr) string {
+	ot := x.Receiver.ExprType()
+	owned := e.isOwnedRValue(x.Receiver) && e.prog.NeedsDrop(ot)
+	switch x.Op {
+	case hir.OptIsSome:
+		if owned {
+			var temps []tempDrop
+			tv := e.nextTemp("opt")
+			temps = append(temps, tempDrop{
+				decl: fmt.Sprintf("%s = %s", e.cDecl(ot, tv), e.emitExpr(x.Receiver)),
+				name: tv, typ: ot, drop: true,
+			})
+			return e.wrapTempExpr(hir.BoolType(), temps, fmt.Sprintf("%s.has", tv))
+		}
+		return fmt.Sprintf("(%s).has", e.emitExpr(x.Receiver))
+	case hir.OptIsNone:
+		if owned {
+			var temps []tempDrop
+			tv := e.nextTemp("opt")
+			temps = append(temps, tempDrop{
+				decl: fmt.Sprintf("%s = %s", e.cDecl(ot, tv), e.emitExpr(x.Receiver)),
+				name: tv, typ: ot, drop: true,
+			})
+			return e.wrapTempExpr(hir.BoolType(), temps, fmt.Sprintf("(!%s.has)", tv))
+		}
+		return fmt.Sprintf("(!(%s).has)", e.emitExpr(x.Receiver))
+	case hir.OptUnwrap:
+		if ot != nil && ot.Kind == hir.TypeOption && !ot.Untyped {
+			return fmt.Sprintf("%s_unwrap(%s)", optTypeName(ot), e.emitExpr(x.Receiver))
+		}
+		return "0"
+	default:
+		return "0"
+	}
+}
+
+func (e *emitter) emitCollOp(x *hir.CollOpExpr) string {
+	var temps []tempDrop
+	switch x.Op {
+	case hir.ListNew:
+		return fmt.Sprintf("%s_new()", listTypeName(x.TargetType))
+	case hir.ListWithCap:
+		return fmt.Sprintf("%s_with_cap((size_t)(%s))", listTypeName(x.TargetType), e.emitExpr(x.Args[0]))
+	case hir.ListPush:
+		ln := listTypeName(x.TargetType)
+		return fmt.Sprintf("%s_push(%s, %s)", ln, e.emitMutAddr(x.Receiver), e.emitInitVal(x.TargetType.Elem, x.Args[0]))
+	case hir.ListPop:
+		return fmt.Sprintf("%s_pop(%s)", listTypeName(x.TargetType), e.emitMutAddr(x.Receiver))
+	case hir.ListLen:
+		return e.wrapTempExpr(x.Type, temps, fmt.Sprintf("%s_len(%s)", listTypeName(x.TargetType), e.emitPtrForRead(x.Receiver, &temps)))
+	case hir.ListIsEmpty:
+		return e.wrapTempExpr(x.Type, temps, fmt.Sprintf("%s_is_empty(%s)", listTypeName(x.TargetType), e.emitPtrForRead(x.Receiver, &temps)))
+	case hir.ListClear:
+		return fmt.Sprintf("%s_clear(%s)", listTypeName(x.TargetType), e.emitMutAddr(x.Receiver))
+	case hir.ListAsSlice:
+		return e.wrapTempExpr(x.Type, temps, fmt.Sprintf("%s_as_slice(%s)", listTypeName(x.TargetType), e.emitPtrForRead(x.Receiver, &temps)))
+
+	case hir.MapNew:
+		return fmt.Sprintf("%s_new()", mapTypeName(x.TargetType))
+	case hir.MapSet:
+		mn := mapTypeName(x.TargetType)
+		var kExpr string
+		if x.TargetType.Key.Kind == hir.TypeString && x.Args[0].ExprType() != nil && x.Args[0].ExprType().Kind == hir.TypeStr {
+			kExpr = fmt.Sprintf("slc_string_from_str(%s)", e.emitExpr(x.Args[0]))
+		} else {
+			kExpr = e.emitInitVal(x.TargetType.Key, x.Args[0])
+		}
+		vExpr := e.emitInitVal(x.TargetType.Val, x.Args[1])
+		return fmt.Sprintf("%s_set(%s, %s, %s)", mn, e.emitMutAddr(x.Receiver), kExpr, vExpr)
+	case hir.MapGet:
+		mn := mapTypeName(x.TargetType)
+		mp := e.emitPtrForRead(x.Receiver, &temps)
+		kp := e.emitMapLookupKey(x.TargetType.Key, x.Args[0], &temps)
+		return e.wrapTempExpr(x.Type, temps, fmt.Sprintf("%s_get(%s, %s)", mn, mp, kp))
+	case hir.MapHas:
+		mn := mapTypeName(x.TargetType)
+		mp := e.emitPtrForRead(x.Receiver, &temps)
+		kp := e.emitMapLookupKey(x.TargetType.Key, x.Args[0], &temps)
+		return e.wrapTempExpr(x.Type, temps, fmt.Sprintf("%s_has(%s, %s)", mn, mp, kp))
+	case hir.MapRemove:
+		mn := mapTypeName(x.TargetType)
+		mp := e.emitMutAddr(x.Receiver)
+		kp := e.emitMapLookupKey(x.TargetType.Key, x.Args[0], &temps)
+		return e.wrapTempExpr(x.Type, temps, fmt.Sprintf("%s_remove(%s, %s)", mn, mp, kp))
+	case hir.MapLen:
+		return e.wrapTempExpr(x.Type, temps, fmt.Sprintf("%s_len(%s)", mapTypeName(x.TargetType), e.emitPtrForRead(x.Receiver, &temps)))
+	case hir.MapClear:
+		return fmt.Sprintf("%s_clear(%s)", mapTypeName(x.TargetType), e.emitMutAddr(x.Receiver))
+	default:
+		return "0"
+	}
+}
+
+func (e *emitter) emitMapLookupKey(kt *hir.Type, arg hir.Expr, temps *[]tempDrop) string {
+	if kt.Kind == hir.TypeString {
+		return e.emitAsStr(arg, temps)
+	}
+	return e.normCastExpr(kt, e.emitExpr(arg), arg.ExprType())
+}
+
+func (e *emitter) emitStringOp(x *hir.StringOpExpr) string {
+	var temps []tempDrop
+	switch x.Op {
+	case hir.StrNew:
+		return "slc_string_new()"
+	case hir.StrFrom:
+		s := e.emitAsStr(x.Args[0], &temps)
+		return e.wrapTempExpr(x.Type, temps, fmt.Sprintf("slc_string_from_str(%s)", s))
+	case hir.StrToString, hir.StrClone:
+		s := e.emitAsStr(x.Receiver, &temps)
+		return e.wrapTempExpr(x.Type, temps, fmt.Sprintf("slc_string_from_str(%s)", s))
+	case hir.StrFromSlice:
+		s := e.emitAsStr(x.Args[0], &temps)
+		lo := e.emitExpr(x.Args[1])
+		hi := e.emitExpr(x.Args[2])
+		return e.wrapTempExpr(x.Type, temps, fmt.Sprintf("slc_string_from_slice_str(%s, (size_t)(%s), (size_t)(%s))", s, lo, hi))
+	case hir.StrPushByte:
+		return fmt.Sprintf("slc_string_push_byte(%s, (uint8_t)(%s))", e.emitMutAddr(x.Receiver), e.emitExpr(x.Args[0]))
+	case hir.StrPushStr, hir.StrPushString:
+		s := e.emitAsStr(x.Args[0], &temps)
+		return e.wrapTempExpr(x.Type, temps, fmt.Sprintf("slc_string_push_str(%s, %s)", e.emitMutAddr(x.Receiver), s))
+	case hir.StrPushU64:
+		return fmt.Sprintf("slc_string_push_u64(%s, (uint64_t)(%s))", e.emitMutAddr(x.Receiver), e.emitExpr(x.Args[0]))
+	case hir.StrPushI64:
+		return fmt.Sprintf("slc_string_push_i64(%s, (int64_t)(%s))", e.emitMutAddr(x.Receiver), e.emitExpr(x.Args[0]))
+	case hir.StrPushHex:
+		return fmt.Sprintf("slc_string_push_hex(%s, (uint64_t)(%s))", e.emitMutAddr(x.Receiver), e.emitExpr(x.Args[0]))
+	case hir.StrLen:
+		s := e.emitAsStr(x.Receiver, &temps)
+		return e.wrapTempExpr(x.Type, temps, fmt.Sprintf("slc_str_len(%s)", s))
+	case hir.StrIsEmpty:
+		s := e.emitAsStr(x.Receiver, &temps)
+		return e.wrapTempExpr(x.Type, temps, fmt.Sprintf("slc_str_is_empty(%s)", s))
+	case hir.StrByteAt:
+		s := e.emitAsStr(x.Receiver, &temps)
+		return e.wrapTempExpr(x.Type, temps, fmt.Sprintf("slc_str_byte_at(%s, (size_t)(%s))", s, e.emitExpr(x.Args[0])))
+	case hir.StrAsBytes:
+		s := e.emitAsStr(x.Receiver, &temps)
+		return e.wrapTempExpr(x.Type, temps, fmt.Sprintf("slc_str_as_bytes(%s)", s))
+	case hir.StrCStr:
+		return fmt.Sprintf("slc_string_cstr(%s)", e.emitAddr(x.Receiver))
+	case hir.StrEq, hir.StrEqStr:
+		a := e.emitAsStr(x.Receiver, &temps)
+		b := e.emitAsStr(x.Args[0], &temps)
+		return e.wrapTempExpr(x.Type, temps, fmt.Sprintf("slc_str_eq(%s, %s)", a, b))
+	default:
+		return "0"
+	}
+}
+
+func (e *emitter) emitEndianMemOp(x *hir.EndianMemOpExpr) string {
+	var fn string
+	isWrite := false
+	valType := "uint16_t"
+	switch x.Op {
+	case hir.MemReadU16LE:
+		fn = "slc_read_u16le"
+	case hir.MemReadU32LE:
+		fn = "slc_read_u32le"
+	case hir.MemReadU16BE:
+		fn = "slc_read_u16be"
+	case hir.MemReadU32BE:
+		fn = "slc_read_u32be"
+	case hir.MemWriteU16LE:
+		fn, isWrite, valType = "slc_write_u16le", true, "uint16_t"
+	case hir.MemWriteU32LE:
+		fn, isWrite, valType = "slc_write_u32le", true, "uint32_t"
+	case hir.MemWriteU16BE:
+		fn, isWrite, valType = "slc_write_u16be", true, "uint16_t"
+	case hir.MemWriteU32BE:
+		fn, isWrite, valType = "slc_write_u32be", true, "uint32_t"
+	}
+
+	rt := x.Receiver.ExprType()
+	off := e.emitExpr(x.Args[0])
+	var ptrExpr, lenExpr string
+	var temps []tempDrop
+	switch rt.Kind {
+	case hir.TypeArray:
+		if isWrite {
+			ptrExpr = e.emitMutAddr(x.Receiver)
+		} else {
+			ptrExpr = e.emitAddr(x.Receiver)
+		}
+		lenExpr = fmt.Sprintf("%dULL", rt.Len)
+	case hir.TypeSlice:
+		sv := e.nextTemp("bsl")
+		temps = append(temps, tempDrop{
+			decl: fmt.Sprintf("%s = %s", e.cDecl(rt, sv), e.emitExpr(x.Receiver)),
+			name: sv, typ: rt, drop: false,
+		})
+		ptrExpr = sv + ".ptr"
+		lenExpr = sv + ".len"
+	case hir.TypeList:
+		if isWrite {
+			lp := e.nextTemp("blp")
+			temps = append(temps, tempDrop{
+				decl: fmt.Sprintf("%s* %s = %s", listTypeName(rt), lp, e.emitMutAddr(x.Receiver)),
+				name: lp, typ: nil, drop: false,
+			})
+			ptrExpr = lp + "->ptr"
+			lenExpr = lp + "->len"
+		} else {
+			lp := e.nextTemp("blp")
+			temps = append(temps, tempDrop{
+				decl: fmt.Sprintf("const %s* %s = %s", listTypeName(rt), lp, e.emitPtrForRead(x.Receiver, &temps)),
+				name: lp, typ: nil, drop: false,
+			})
+			ptrExpr = lp + "->ptr"
+			lenExpr = lp + "->len"
+		}
+	}
+
+	var call string
+	if isWrite {
+		call = fmt.Sprintf("%s(%s, %s, (size_t)(%s), (%s)(%s))", fn, ptrExpr, lenExpr, off, valType, e.emitExpr(x.Args[1]))
+	} else {
+		call = fmt.Sprintf("%s(%s, %s, (size_t)(%s))", fn, ptrExpr, lenExpr, off)
+	}
+	return e.wrapTempExpr(x.Type, temps, call)
+}
+
+func (e *emitter) emitMathOp(x *hir.MathOpExpr) string {
+	isF32 := x.Args[0].ExprType() != nil && x.Args[0].ExprType().Width == 32
+	switch x.Op {
+	case hir.MathSqrt:
+		if isF32 {
+			return fmt.Sprintf("sqrtf(%s)", e.emitExpr(x.Args[0]))
+		}
+		return fmt.Sprintf("sqrt(%s)", e.emitExpr(x.Args[0]))
+	case hir.MathAbs:
+		if isF32 {
+			return fmt.Sprintf("fabsf(%s)", e.emitExpr(x.Args[0]))
+		}
+		return fmt.Sprintf("fabs(%s)", e.emitExpr(x.Args[0]))
+	case hir.MathFloor:
+		if isF32 {
+			return fmt.Sprintf("floorf(%s)", e.emitExpr(x.Args[0]))
+		}
+		return fmt.Sprintf("floor(%s)", e.emitExpr(x.Args[0]))
+	case hir.MathCeil:
+		if isF32 {
+			return fmt.Sprintf("ceilf(%s)", e.emitExpr(x.Args[0]))
+		}
+		return fmt.Sprintf("ceil(%s)", e.emitExpr(x.Args[0]))
+	case hir.MathTrunc:
+		if isF32 {
+			return fmt.Sprintf("truncf(%s)", e.emitExpr(x.Args[0]))
+		}
+		return fmt.Sprintf("trunc(%s)", e.emitExpr(x.Args[0]))
+	case hir.MathRound:
+		if isF32 {
+			return fmt.Sprintf("roundf(%s)", e.emitExpr(x.Args[0]))
+		}
+		return fmt.Sprintf("round(%s)", e.emitExpr(x.Args[0]))
+	case hir.MathIsNan:
+		return fmt.Sprintf("((bool)(isnan(%s) != 0))", e.emitExpr(x.Args[0]))
+	case hir.MathIsInf:
+		return fmt.Sprintf("((bool)(isinf(%s) != 0))", e.emitExpr(x.Args[0]))
+	case hir.MathClamp:
+		if isF32 {
+			return fmt.Sprintf("slc_clamp_f32(%s, %s, %s)", e.emitExpr(x.Args[0]), e.emitExpr(x.Args[1]), e.emitExpr(x.Args[2]))
+		}
+		return fmt.Sprintf("slc_clamp_f64(%s, %s, %s)", e.emitExpr(x.Args[0]), e.emitExpr(x.Args[1]), e.emitExpr(x.Args[2]))
+	default:
+		return "0.0"
+	}
+}
+
+func (e *emitter) emitOsOp(x *hir.OsOpExpr) string {
+	var temps []tempDrop
+	switch x.Op {
+	case hir.OsArgc:
+		return "slc_os_argc()"
+	case hir.OsArgv:
+		return fmt.Sprintf("slc_os_argv((size_t)(%s))", e.emitExpr(x.Args[0]))
+	case hir.OsReadFile:
+		p := e.emitAsStr(x.Args[0], &temps)
+		return e.wrapTempExpr(x.Type, temps, fmt.Sprintf("slc_os_read_file(%s)", p))
+	case hir.OsWriteFile:
+		p := e.emitAsStr(x.Args[0], &temps)
+		c := e.emitAsStr(x.Args[1], &temps)
+		return e.wrapTempExpr(x.Type, temps, fmt.Sprintf("slc_os_write_file(%s, %s)", p, c))
+	case hir.OsExec:
+		c := e.emitAsStr(x.Args[0], &temps)
+		return e.wrapTempExpr(x.Type, temps, fmt.Sprintf("slc_os_exec(%s)", c))
+	case hir.OsExecArgs:
+		lp := e.emitPtrForRead(x.Args[0], &temps)
+		return e.wrapTempExpr(x.Type, temps, fmt.Sprintf("slc_os_exec_args(%s)", lp))
+	case hir.OsPrint:
+		s := e.emitAsStr(x.Args[0], &temps)
+		return e.wrapTempExpr(x.Type, temps, fmt.Sprintf("slc_os_print(%s)", s))
+	case hir.OsPrintln:
+		s := e.emitAsStr(x.Args[0], &temps)
+		return e.wrapTempExpr(x.Type, temps, fmt.Sprintf("slc_os_println(%s)", s))
+	case hir.OsEprint:
+		s := e.emitAsStr(x.Args[0], &temps)
+		return e.wrapTempExpr(x.Type, temps, fmt.Sprintf("slc_os_eprint(%s)", s))
+	case hir.OsEprintln:
+		s := e.emitAsStr(x.Args[0], &temps)
+		return e.wrapTempExpr(x.Type, temps, fmt.Sprintf("slc_os_eprintln(%s)", s))
+	case hir.OsExit:
+		return fmt.Sprintf("slc_os_exit((int32_t)(%s))", e.emitExpr(x.Args[0]))
 	default:
 		return "0"
 	}
@@ -588,6 +1281,17 @@ func (e *emitter) emitField(x *hir.FieldExpr) string {
 	return e.fieldAccess(x.Target, x.Field)
 }
 
+func (e *emitter) emitPtrField(x *hir.PtrFieldExpr) string {
+	if x.IsBitField && x.BitField != nil {
+		bt := x.Ptr.ExprType().Elem
+		return fmt.Sprintf("%s_get_%s(*(%s))", bt.Name, x.BitField.Name, e.emitExpr(x.Ptr))
+	}
+	if x.IsRaw {
+		return fmt.Sprintf("((%s)->raw)", e.emitExpr(x.Ptr))
+	}
+	return fmt.Sprintf("((%s)->%s)", e.emitExpr(x.Ptr), x.Field)
+}
+
 func (e *emitter) fieldAccess(target hir.Expr, field string) string {
 	if id, ok := target.(*hir.IdentExpr); ok {
 		name := id.Name
@@ -604,36 +1308,56 @@ func (e *emitter) fieldAccess(target hir.Expr, field string) string {
 	return e.emitExpr(target) + "." + field
 }
 
-func (e *emitter) emitIndex(x *hir.IndexExpr) string {
-	if x.IsBitIndex {
-		return fmt.Sprintf("((uint8_t)(((uint64_t)(%s) >> (unsigned)(%s)) & 1ULL))",
-			e.emitExpr(x.Target), e.emitExpr(x.Index))
-	}
+func (e *emitter) emitIndex(x *hir.IndexExpr, mutable bool) string {
 	tt := x.Target.ExprType()
+	if x.IsList || (tt != nil && tt.Kind == hir.TypeList) {
+		fn := listTypeName(tt) + "_at_const"
+		if mutable {
+			fn = listTypeName(tt) + "_at_mut"
+		}
+		return fmt.Sprintf("(*%s(%s, (size_t)(%s)))", fn, e.emitAddrImpl(x.Target, mutable), e.emitExpr(x.Index))
+	}
 	if tt != nil && tt.Kind == hir.TypeSlice {
 		return fmt.Sprintf("(%s).ptr[%s]", e.emitExpr(x.Target), e.emitExpr(x.Index))
 	}
 	return fmt.Sprintf("%s[%s]", e.emitExpr(x.Target), e.emitExpr(x.Index))
 }
 
-func (e *emitter) emitBitSlice(x *hir.BitSliceExpr) string {
-	w := x.Hi - x.Lo + 1
-	mask := pat.FullMask(w)
-	return fmt.Sprintf("((%s)(((uint64_t)(%s) >> %dU) & 0x%XULL))",
-		e.cType(x.Type), e.emitExpr(x.Target), x.Lo, mask)
-}
-
 func (e *emitter) emitSliceRange(x *hir.SliceRangeExpr) string {
 	st := sliceTypeName(x.Type)
 	tt := x.Target.ExprType()
-	base := e.emitAddr(x.Target)
-	if tt != nil && tt.Kind == hir.TypeSlice {
-		base = "(" + e.emitExpr(x.Target) + ").ptr"
+	var base, targetLen string
+	var temps []tempDrop
+	switch tt.Kind {
+	case hir.TypeSlice:
+		sv := e.nextTemp("sr")
+		temps = append(temps, tempDrop{
+			decl: fmt.Sprintf("%s = %s", e.cDecl(tt, sv), e.emitExpr(x.Target)),
+			name: sv, typ: tt, drop: false,
+		})
+		base = sv + ".ptr"
+		targetLen = sv + ".len"
+	case hir.TypeArray:
+		if x.Type.Mutable {
+			base = e.emitMutAddr(x.Target)
+		} else {
+			base = e.emitAddr(x.Target)
+		}
+		targetLen = fmt.Sprintf("%dULL", tt.Len)
+	default:
+		base = e.emitExpr(x.Target)
+		targetLen = "0ULL"
 	}
-	lo := e.emitExpr(x.Lo)
-	hi := e.emitExpr(x.Hi)
-	return fmt.Sprintf("((%s){ .ptr = (%s) + (%s), .len = (size_t)((%s) - (%s)) })",
-		st, base, lo, hi, lo)
+	lo := "0ULL"
+	if x.Lo != nil {
+		lo = e.emitExpr(x.Lo)
+	}
+	hi := targetLen
+	if x.Hi != nil {
+		hi = e.emitExpr(x.Hi)
+	}
+	res := fmt.Sprintf("((%s){ .ptr = (%s) + (%s), .len = (size_t)((%s) - (%s)) })", st, base, lo, hi, lo)
+	return e.wrapTempExpr(x.Type, temps, res)
 }
 
 func (e *emitter) emitStructInitExpr(x *hir.StructLitExpr, compound bool) string {
@@ -671,8 +1395,13 @@ func (e *emitter) emitStructInitExpr(x *hir.StructLitExpr, compound bool) string
 		return init
 	}
 
+	sd := e.prog.Structs[x.Name]
 	var fields []string
 	for _, f := range x.Fields {
+		var ft *hir.Type
+		if sd != nil && sd.Fields[f.Name] != nil {
+			ft = sd.Fields[f.Name].Type
+		}
 		if al, ok := f.Value.(*hir.ArrayLitExpr); ok {
 			fields = append(fields, fmt.Sprintf(".%s = %s", f.Name, e.emitArrayBraceInit(al)))
 			continue
@@ -681,7 +1410,11 @@ func (e *emitter) emitStructInitExpr(x *hir.StructLitExpr, compound bool) string
 			fields = append(fields, fmt.Sprintf(".%s = %s", f.Name, e.emitStructInitExpr(sl, false)))
 			continue
 		}
-		fields = append(fields, fmt.Sprintf(".%s = %s", f.Name, e.emitExpr(f.Value)))
+		if tl, ok := f.Value.(*hir.TupleLitExpr); ok && !compound {
+			fields = append(fields, fmt.Sprintf(".%s = %s", f.Name, e.emitTupleLit(tl, false)))
+			continue
+		}
+		fields = append(fields, fmt.Sprintf(".%s = %s", f.Name, e.emitInitVal(ft, f.Value)))
 	}
 	init := "{0}"
 	if len(fields) > 0 {
@@ -698,19 +1431,246 @@ func (e *emitter) emitArrayBraceInit(al *hir.ArrayLitExpr) string {
 		return "{0}"
 	}
 	parts := make([]string, len(al.Elems))
+	var et *hir.Type
+	if al.Type != nil && al.Type.Kind == hir.TypeArray {
+		et = al.Type.Elem
+	}
 	for i, el := range al.Elems {
 		if inner, ok := el.(*hir.ArrayLitExpr); ok {
 			parts[i] = e.emitArrayBraceInit(inner)
 		} else if sl, ok := el.(*hir.StructLitExpr); ok {
 			parts[i] = e.emitStructInitExpr(sl, false)
+		} else if tl, ok := el.(*hir.TupleLitExpr); ok {
+			parts[i] = e.emitTupleLit(tl, false)
 		} else {
-			parts[i] = e.emitExpr(el)
+			parts[i] = e.emitInitVal(et, el)
 		}
 	}
 	return "{ " + strings.Join(parts, ", ") + " }"
 }
 
-// --- Value-position compound expressions (fallback using GNU statement exprs) ---
+// --- Cascade (`..`) Lowering ---
+
+func (e *emitter) emitCascadeStmt(ce *hir.CascadeExpr, dstVar string, isReturn bool) {
+	if ce == nil {
+		return
+	}
+	tt := ce.Type
+	if tt == nil {
+		tt = ce.Target.ExprType()
+	}
+	cVar := e.nextTemp("casc")
+	e.pushScope(false)
+
+	var synInfo *localInfo
+	tempOwned := false
+	if ce.InPlace {
+		switch {
+		case tt.Kind == hir.TypeView:
+			e.linef("%s = %s;", e.cDecl(tt, cVar), e.emitExpr(ce.Target))
+			synInfo = &localInfo{name: cVar, cName: cVar, typ: tt, isPtrParam: true, isView: true}
+		case tt.Kind == hir.TypeArray:
+			e.linef("%s = %s;", e.cDeclarator(tt.Elem, "*"+cVar, ""), e.emitMutAddr(ce.Target))
+			synInfo = &localInfo{name: cVar, cName: cVar, typ: tt, isPtrParam: true, isArrayPtr: true}
+		case tt.Kind == hir.TypePtr:
+			e.linef("%s = %s;", e.cDecl(tt, cVar), e.emitExpr(ce.Target))
+			synInfo = &localInfo{name: cVar, cName: cVar, typ: tt}
+		default:
+			e.linef("%s = %s;", e.cDeclarator(tt, "*"+cVar, ""), e.emitMutAddr(ce.Target))
+			synInfo = &localInfo{name: cVar, cName: cVar, typ: tt, isPtrParam: true}
+		}
+	} else {
+		if tt.Kind == hir.TypeArray {
+			if al, ok := ce.Target.(*hir.ArrayLitExpr); ok {
+				e.linef("%s = %s;", e.cDecl(tt, cVar), e.emitArrayBraceInit(al))
+			} else {
+				e.linef("%s = {0};", e.cDecl(tt, cVar))
+				e.linef("memcpy(%s, %s, sizeof(%s));", cVar, e.emitAddr(ce.Target), cVar)
+			}
+			tempOwned = e.prog.NeedsDrop(tt)
+		} else {
+			e.linef("%s = %s;", e.cDecl(tt, cVar), e.emitInitVal(tt, ce.Target))
+			tempOwned = e.prog.NeedsDrop(tt)
+		}
+		synInfo = &localInfo{name: cVar, cName: cVar, typ: tt, isOwned: tempOwned}
+	}
+	e.bindLocal(synInfo)
+	synTarget := &hir.IdentExpr{Name: cVar, IsLocal: true, Type: tt, Span: ce.Span}
+
+	for _, st := range ce.Steps {
+		switch st.Kind {
+		case hir.CascadeFieldAssign:
+			if st.Field != nil {
+				sf := *st.Field
+				sf.Target = synTarget
+				e.emitAssignStmt(&hir.AssignStmt{LHS: &sf, Op: st.Op, RHS: st.Value, Span: st.Span})
+			}
+		case hir.CascadeIndexAssign:
+			if st.Index != nil {
+				si := *st.Index
+				si.Target = synTarget
+				e.emitAssignStmt(&hir.AssignStmt{LHS: &si, Op: st.Op, RHS: st.Value, Span: st.Span})
+			}
+		case hir.CascadeCall:
+			if st.Call != nil {
+				e.emitExprStmt(substExprTarget(st.Call, ce.Target, synTarget))
+			}
+		}
+	}
+
+	if isReturn {
+		if tempOwned && tt.Kind != hir.TypeArray {
+			tmp := e.nextTemp("ret")
+			e.linef("%s = %s(&%s);", e.cDecl(tt, tmp), e.takeFuncName(tt), cVar)
+			e.emitDropAllScopes()
+			e.linef("return %s;", tmp)
+		} else {
+			e.emitReturnExpr(synTarget)
+		}
+	} else if dstVar != "" {
+		if tt.Kind == hir.TypeArray {
+			e.linef("memcpy(%s, %s, sizeof(%s));", dstVar, e.emitAddr(synTarget), dstVar)
+		} else if tempOwned {
+			e.linef("%s = %s(&%s);", dstVar, e.takeFuncName(tt), cVar)
+		} else {
+			e.linef("%s = %s;", dstVar, e.emitExpr(synTarget))
+		}
+	}
+
+	e.emitDropCurrentScope()
+	e.popScopeNoEmit()
+}
+
+func substExprTarget(call, orig, syn hir.Expr) hir.Expr {
+	switch c := call.(type) {
+	case *hir.CallExpr:
+		cp := *c
+		if cp.Receiver == orig {
+			cp.Receiver = syn
+		}
+		if len(cp.Args) > 0 {
+			args := make([]hir.Expr, len(cp.Args))
+			copy(args, cp.Args)
+			for i, a := range args {
+				if a == orig {
+					args[i] = syn
+				}
+			}
+			cp.Args = args
+		}
+		return &cp
+	case *hir.CollOpExpr:
+		cp := *c
+		if cp.Receiver == orig {
+			cp.Receiver = syn
+		}
+		return &cp
+	case *hir.StringOpExpr:
+		cp := *c
+		if cp.Receiver == orig {
+			cp.Receiver = syn
+		}
+		return &cp
+	case *hir.EndianMemOpExpr:
+		cp := *c
+		if cp.Receiver == orig {
+			cp.Receiver = syn
+		}
+		return &cp
+	case *hir.VecOpExpr:
+		cp := *c
+		if cp.Receiver == orig {
+			cp.Receiver = syn
+		}
+		return &cp
+	case *hir.OptionOpExpr:
+		cp := *c
+		if cp.Receiver == orig {
+			cp.Receiver = syn
+		}
+		return &cp
+	case *hir.BuiltinExpr:
+		cp := *c
+		if len(cp.Args) > 0 {
+			args := make([]hir.Expr, len(cp.Args))
+			copy(args, cp.Args)
+			for i, a := range args {
+				if a == orig {
+					args[i] = syn
+				}
+			}
+			cp.Args = args
+		}
+		return &cp
+	case *hir.MathOpExpr:
+		cp := *c
+		if len(cp.Args) > 0 {
+			args := make([]hir.Expr, len(cp.Args))
+			copy(args, cp.Args)
+			for i, a := range args {
+				if a == orig {
+					args[i] = syn
+				}
+			}
+			cp.Args = args
+		}
+		return &cp
+	case *hir.OsOpExpr:
+		cp := *c
+		if len(cp.Args) > 0 {
+			args := make([]hir.Expr, len(cp.Args))
+			copy(args, cp.Args)
+			for i, a := range args {
+				if a == orig {
+					args[i] = syn
+				}
+			}
+			cp.Args = args
+		}
+		return &cp
+	case *hir.ConvertExpr:
+		cp := *c
+		if cp.Src == orig {
+			cp.Src = syn
+		}
+		return &cp
+	default:
+		return call
+	}
+}
+
+// --- Value-position compound expressions (using GNU statement exprs) ---
+
+func (e *emitter) newSubEmitter() emitter {
+	sub := *e
+	sub.buf = strings.Builder{}
+	sub.indent = 1
+	sub.scopes = append([]*scope(nil), e.scopes...)
+	return sub
+}
+
+func (e *emitter) syncStateFrom(sub *emitter) {
+	e.tempID = sub.tempID
+}
+
+func (e *emitter) emitCascadeExprVal(ce *hir.CascadeExpr) string {
+	sub := e.newSubEmitter()
+	typ := ce.Type
+	if typ == nil {
+		typ = ce.Target.ExprType()
+	}
+	if typ == nil || typ.Kind == hir.TypeVoid {
+		sub.emitCascadeStmt(ce, "", false)
+		e.syncStateFrom(&sub)
+		return fmt.Sprintf("({\n%s})", sub.buf.String())
+	}
+	tmp := sub.nextTemp("cres")
+	sub.linef("__attribute__((unused)) %s = %s;", sub.cDecl(typ, tmp), sub.zeroInit(typ))
+	sub.emitCascadeStmt(ce, tmp, false)
+	sub.linef("%s;", tmp)
+	e.syncStateFrom(&sub)
+	return fmt.Sprintf("({\n%s})", sub.buf.String())
+}
 
 func (e *emitter) emitBlockExprVal(blk *hir.Block, typ *hir.Type) string {
 	if blk == nil {
@@ -719,10 +1679,7 @@ func (e *emitter) emitBlockExprVal(blk *hir.Block, typ *hir.Type) string {
 	if len(blk.Stmts) == 0 && blk.TailExpr != nil {
 		return e.emitExpr(blk.TailExpr)
 	}
-	var sub emitter
-	sub = *e
-	sub.buf = strings.Builder{}
-	sub.indent = 1
+	sub := e.newSubEmitter()
 	isVoid := typ == nil || typ.Kind == hir.TypeVoid
 	if isVoid {
 		sub.emitScopedBlock(blk, "", false, false)
@@ -730,7 +1687,7 @@ func (e *emitter) emitBlockExprVal(blk *hir.Block, typ *hir.Type) string {
 		return fmt.Sprintf("({\n%s})", sub.buf.String())
 	}
 	tmp := sub.nextTemp("blk")
-	sub.linef("%s = %s;", sub.cDecl(typ, tmp), sub.zeroInit(typ))
+	sub.linef("__attribute__((unused)) %s = %s;", sub.cDecl(typ, tmp), sub.zeroInit(typ))
 	sub.emitScopedBlock(blk, tmp, false, false)
 	sub.linef("%s;", tmp)
 	e.syncStateFrom(&sub)
@@ -738,10 +1695,7 @@ func (e *emitter) emitBlockExprVal(blk *hir.Block, typ *hir.Type) string {
 }
 
 func (e *emitter) emitIfExprVal(ie *hir.IfExpr) string {
-	var sub emitter
-	sub = *e
-	sub.buf = strings.Builder{}
-	sub.indent = 1
+	sub := e.newSubEmitter()
 	isVoid := ie.Type == nil || ie.Type.Kind == hir.TypeVoid
 	if isVoid {
 		sub.emitIfStmt(ie, "", false)
@@ -749,34 +1703,43 @@ func (e *emitter) emitIfExprVal(ie *hir.IfExpr) string {
 		return fmt.Sprintf("({\n%s})", sub.buf.String())
 	}
 	tmp := sub.nextTemp("if")
-	sub.linef("%s = %s;", sub.cDecl(ie.Type, tmp), sub.zeroInit(ie.Type))
+	sub.linef("__attribute__((unused)) %s = %s;", sub.cDecl(ie.Type, tmp), sub.zeroInit(ie.Type))
 	sub.emitIfStmt(ie, tmp, false)
 	sub.linef("%s;", tmp)
 	e.syncStateFrom(&sub)
 	return fmt.Sprintf("({\n%s})", sub.buf.String())
 }
 
-func (e *emitter) emitMatchExprVal(me *hir.MatchExpr) string {
-	var sub emitter
-	sub = *e
-	sub.buf = strings.Builder{}
-	sub.indent = 1
-	isVoid := me.Type == nil || me.Type.Kind == hir.TypeVoid
+func (e *emitter) emitIfLetExprVal(ile *hir.IfLetExpr) string {
+	sub := e.newSubEmitter()
+	isVoid := ile.Type == nil || ile.Type.Kind == hir.TypeVoid
 	if isVoid {
-		sub.emitMatchStmt(me, "", false)
+		sub.emitIfLetStmt(ile, "", false)
 		e.syncStateFrom(&sub)
 		return fmt.Sprintf("({\n%s})", sub.buf.String())
 	}
-	tmp := sub.nextTemp("match")
-	sub.linef("%s = %s;", sub.cDecl(me.Type, tmp), sub.zeroInit(me.Type))
-	sub.emitMatchStmt(me, tmp, false)
+	tmp := sub.nextTemp("ifl")
+	sub.linef("__attribute__((unused)) %s = %s;", sub.cDecl(ile.Type, tmp), sub.zeroInit(ile.Type))
+	sub.emitIfLetStmt(ile, tmp, false)
 	sub.linef("%s;", tmp)
 	e.syncStateFrom(&sub)
 	return fmt.Sprintf("({\n%s})", sub.buf.String())
 }
 
-func (e *emitter) syncStateFrom(sub *emitter) {
-	e.tempID = sub.tempID
+func (e *emitter) emitSwitchExprVal(me *hir.SwitchExpr) string {
+	sub := e.newSubEmitter()
+	isVoid := me.Type == nil || me.Type.Kind == hir.TypeVoid
+	if isVoid {
+		sub.emitSwitchStmt(me, "", false)
+		e.syncStateFrom(&sub)
+		return fmt.Sprintf("({\n%s})", sub.buf.String())
+	}
+	tmp := sub.nextTemp("sw")
+	sub.linef("__attribute__((unused)) %s = %s;", sub.cDecl(me.Type, tmp), sub.zeroInit(me.Type))
+	sub.emitSwitchStmt(me, tmp, false)
+	sub.linef("%s;", tmp)
+	e.syncStateFrom(&sub)
+	return fmt.Sprintf("({\n%s})", sub.buf.String())
 }
 
 // --- Inline Assembly ---

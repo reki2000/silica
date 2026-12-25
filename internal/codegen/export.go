@@ -8,7 +8,7 @@ import (
 	"silica/internal/hir"
 )
 
-// ExtractExportModule inspects all @export("flutter") and @export("C")
+// ExtractExportModule inspects all @export(flutter) and @export(C)
 // functions in prog and builds a bindgen.ExportModule matching the emitted C ABI.
 func ExtractExportModule(prog *hir.Program, libName string) bindgen.ExportModule {
 	mod := bindgen.ExportModule{
@@ -35,7 +35,7 @@ func ExtractExportModule(prog *hir.Program, libName string) bindgen.ExportModule
 
 		ef := bindgen.ExportFunc{
 			Name:       fn.Name,
-			ReturnType: exportCType(prog, fn.ReturnType, hir.ModeIn, false),
+			ReturnType: exportCType(prog, fn.ReturnType, hir.ModeRead, false),
 		}
 
 		// Collect opaque struct handles from return type.
@@ -64,7 +64,7 @@ func ExtractExportModule(prog *hir.Program, libName string) bindgen.ExportModule
 						isOpaque = true
 					}
 				case hir.TypeStruct:
-					if p.Mode == hir.ModeIn || p.Mode == hir.ModeInout {
+					if p.Mode == hir.ModeRead || p.Mode == hir.ModeMut {
 						addOpaque(p.Type.Name)
 						isOpaque = true
 					}
@@ -138,18 +138,18 @@ func exportCType(prog *hir.Program, t *hir.Type, mode hir.ParamMode, isParam boo
 		}
 		return "double"
 	case hir.TypePtr:
-		elem := exportCType(prog, t.Elem, hir.ModeIn, false)
+		elem := exportCType(prog, t.Elem, hir.ModeRead, false)
 		if t.Mutable {
 			return elem + "*"
 		}
 		return "const " + elem + "*"
 	case hir.TypeOwn:
-		return exportCType(prog, t.Elem, hir.ModeIn, false) + "*"
+		return exportCType(prog, t.Elem, hir.ModeRead, false) + "*"
 	case hir.TypeStruct:
-		if isParam && mode == hir.ModeInout {
+		if isParam && mode == hir.ModeMut {
 			return t.Name + "*"
 		}
-		if isParam && mode == hir.ModeIn {
+		if isParam && mode == hir.ModeRead {
 			return "const " + t.Name + "*"
 		}
 		return t.Name
@@ -160,13 +160,13 @@ func exportCType(prog *hir.Program, t *hir.Type, mode hir.ParamMode, isParam boo
 				target = vd.Target
 			}
 		}
-		if mode == hir.ModeInout {
+		if mode == hir.ModeMut {
 			return target + "*"
 		}
 		return "const " + target + "*"
 	case hir.TypeArray:
-		elem := exportCType(prog, t.Elem, hir.ModeIn, false)
-		if isParam && mode == hir.ModeInout {
+		elem := exportCType(prog, t.Elem, hir.ModeRead, false)
+		if isParam && mode == hir.ModeMut {
 			return elem + "*"
 		}
 		return "const " + elem + "*"
@@ -175,12 +175,16 @@ func exportCType(prog *hir.Program, t *hir.Type, mode hir.ParamMode, isParam boo
 	case hir.TypeBitStruct:
 		if prog != nil {
 			if bs := prog.BitStructs[t.Name]; bs != nil && bs.UnderlyingType != nil {
-				return exportCType(prog, bs.UnderlyingType, hir.ModeIn, false)
+				return exportCType(prog, bs.UnderlyingType, hir.ModeRead, false)
 			}
 		}
 		return t.Name
 	case hir.TypeEndian:
 		return fmt.Sprintf("uint%d_t", t.Width)
+	case hir.TypeString:
+		return "slc_string"
+	case hir.TypeStr:
+		return "slc_str"
 	default:
 		return "void*"
 	}

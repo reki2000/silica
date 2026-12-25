@@ -1,6 +1,6 @@
 // Package borrowck implements static borrow checking, ownership/move tracking,
 // second-class borrow enforcement, `become` escape checks, and `unsafe` boundary
-// verification for Silica v0.1 HIR programs.
+// verification for Silica v0.2 and v0.3 HIR programs.
 package borrowck
 
 import (
@@ -11,7 +11,7 @@ import (
 )
 
 // AccessPath represents a rooted projection path such as `gb.ppu.vram[*]`.
-// Dynamic array/slice indices are represented by the wildcard segment "*"
+// Dynamic array/slice/list indices are represented by the wildcard segment "*"
 // with HasWildcard set to true.
 type AccessPath struct {
 	Root        string
@@ -108,8 +108,8 @@ func Overlaps(a, b AccessPath) bool {
 }
 
 // ExpandViewPaths recursively expands `viewName` projected from `base` into
-// its read and write AccessPaths. Nested `in sub as SubView` fields downgrade
-// all inner `inout` fields of SubView to reads.
+// its read and write AccessPaths. Nested read-only `sub as SubView` fields
+// downgrade all inner `mut` fields of SubView to reads.
 func ExpandViewPaths(prog *hir.Program, base AccessPath, viewName string) (reads []AccessPath, writes []AccessPath) {
 	if prog == nil || viewName == "" {
 		return nil, nil
@@ -144,7 +144,7 @@ func expandViewPathsRec(
 			continue
 		}
 		fp := base.Field(fname)
-		isWrite := vf.Mode == hir.ModeInout && !downgradeToRead
+		isWrite := vf.Mode == hir.ModeMut && !downgradeToRead
 		if vf.SubView != "" {
 			expandViewPathsRec(prog, fp, vf.SubView, !isWrite, visiting, reads, writes)
 		} else if isWrite {
@@ -163,7 +163,13 @@ func exprToPath(expr hir.Expr) (AccessPath, bool) {
 	}
 	switch e := expr.(type) {
 	case *hir.IdentExpr:
+		if e.IsConst {
+			return AccessPath{}, false
+		}
 		return AccessPath{Root: e.Name}, true
+
+	case *hir.MoveExpr:
+		return exprToPath(e.Value)
 
 	case *hir.FieldExpr:
 		base, ok := exprToPath(e.Target)
@@ -177,13 +183,28 @@ func exprToPath(expr hir.Expr) (AccessPath, bool) {
 		}
 		return base.Field(e.Field), true
 
-	case *hir.IndexExpr:
+	case *hir.PtrFieldExpr:
+		base, ok := exprToPath(e.Ptr)
+		if !ok {
+			return AccessPath{}, false
+		}
+		deref := AccessPath{Root: "(*" + base.String() + ")"}
+		if e.IsRaw || e.IsBitField {
+			return deref, true
+		}
+		return deref.Field(e.Field), true
+
+	case *hir.TupleIndexExpr:
 		base, ok := exprToPath(e.Target)
 		if !ok {
 			return AccessPath{}, false
 		}
-		if e.IsBitIndex {
-			return base, true
+		return base.Field(strconv.Itoa(e.Index)), true
+
+	case *hir.IndexExpr:
+		base, ok := exprToPath(e.Target)
+		if !ok {
+			return AccessPath{}, false
 		}
 		if tt := e.Target.ExprType(); tt != nil && tt.Kind == hir.TypePtr {
 			base = AccessPath{
@@ -195,9 +216,6 @@ func exprToPath(expr hir.Expr) (AccessPath, bool) {
 			return base.Field(strconv.FormatUint(lit.Value, 10)), true
 		}
 		return base.Wildcard(), true
-
-	case *hir.BitSliceExpr:
-		return exprToPath(e.Target)
 
 	case *hir.SliceRangeExpr:
 		base, ok := exprToPath(e.Target)
@@ -226,22 +244,29 @@ func exprToPath(expr hir.Expr) (AccessPath, bool) {
 }
 
 // rootIdentName returns the root local/parameter identifier backing a direct
-// place expression (without crossing a raw pointer dereference).
+// place expression (without crossing a raw pointer dereference or constant).
 func rootIdentName(expr hir.Expr) (string, bool) {
 	if expr == nil {
 		return "", false
 	}
 	switch e := expr.(type) {
 	case *hir.IdentExpr:
+		if e.IsConst {
+			return "", false
+		}
 		return e.Name, true
+	case *hir.MoveExpr:
+		return rootIdentName(e.Value)
 	case *hir.FieldExpr:
 		return rootIdentName(e.Target)
+	case *hir.TupleIndexExpr:
+		return rootIdentName(e.Target)
+	case *hir.PtrFieldExpr:
+		return "", false
 	case *hir.IndexExpr:
 		if e.Target.ExprType() != nil && e.Target.ExprType().Kind == hir.TypePtr {
 			return "", false
 		}
-		return rootIdentName(e.Target)
-	case *hir.BitSliceExpr:
 		return rootIdentName(e.Target)
 	case *hir.SliceRangeExpr:
 		return rootIdentName(e.Target)

@@ -9,15 +9,23 @@ import (
 )
 
 type funcTemplate struct {
-	ownerType     string
-	interfaceName string
-	isMethod      bool
-	decl          *ast.FnDecl
-	typeParams    []TypeParamDef
-	rawParams     []ast.Param
-	rawRet        ast.TypeExpr
-	attrs         []Attr
-	cc            string
+	ownerType       string
+	ownerTemplate   string // non-empty for methods of generic structs like `impl Arena[T]`
+	interfaceName   string
+	isMethod        bool
+	decl            *ast.FnDecl
+	typeParams      []TypeParamDef // all type params (struct + method + synthesized interface params)
+	rawParams       []ast.Param
+	rawRet          ast.TypeExpr
+	attrs           []Attr
+	cc              string
+	paramTypeParams map[int]string // param index -> synthesized interface type param name (`__T0`, ...)
+}
+
+type structInstInfo struct {
+	templateName string
+	typeArgs     []*Type
+	subst        map[string]*Type
 }
 
 func typeMangleName(t *Type) string {
@@ -29,6 +37,10 @@ func typeMangleName(t *Type) string {
 		return "void"
 	case TypeBool:
 		return "bool"
+	case TypeString:
+		return "String"
+	case TypeStr:
+		return "Str"
 	case TypeInt:
 		if t.IsUsize {
 			return "usize"
@@ -60,11 +72,52 @@ func typeMangleName(t *Type) string {
 		return "own_" + typeMangleName(t.Elem)
 	case TypeVec:
 		return fmt.Sprintf("vec_%s_%d", typeMangleName(t.Elem), t.Len)
-	case TypeStruct, TypeEnum, TypeBitStruct, TypeView, TypeTypeParam:
+	case TypeTuple:
+		parts := make([]string, len(t.Elems))
+		for i, el := range t.Elems {
+			parts[i] = typeMangleName(el)
+		}
+		return "tup_" + strings.Join(parts, "_")
+	case TypeOption:
+		return "opt_" + typeMangleName(t.Elem)
+	case TypeList:
+		return "List_" + typeMangleName(t.Elem)
+	case TypeMap:
+		return "Map_" + typeMangleName(t.Key) + "_" + typeMangleName(t.Val)
+	case TypeFn:
+		parts := make([]string, len(t.FnParams))
+		for i, p := range t.FnParams {
+			parts[i] = typeMangleName(p)
+		}
+		parts = append(parts, typeMangleName(t.FnReturn))
+		return "fn_" + strings.Join(parts, "_")
+	case TypeStruct:
+		if len(t.TypeArgs) > 0 {
+			parts := make([]string, len(t.TypeArgs)+1)
+			parts[0] = t.Name
+			for i, a := range t.TypeArgs {
+				parts[i+1] = typeMangleName(a)
+			}
+			return strings.Join(parts, "__")
+		}
+		return t.Name
+	case TypeEnum, TypeBitStruct, TypeView, TypeTypeParam:
 		return t.Name
 	default:
 		return "err"
 	}
+}
+
+func mangleStructName(name string, typeArgs []*Type) string {
+	if len(typeArgs) == 0 {
+		return name
+	}
+	parts := make([]string, len(typeArgs)+1)
+	parts[0] = name
+	for i, ta := range typeArgs {
+		parts[i+1] = typeMangleName(ta)
+	}
+	return strings.Join(parts, "__")
 }
 
 func mangleFuncName(owner, name string, typeArgs []*Type) string {
@@ -79,7 +132,7 @@ func mangleFuncName(owner, name string, typeArgs []*Type) string {
 	return strings.Join(parts, "__")
 }
 
-func substType(t *Type, subst map[string]*Type) *Type {
+func (c *checker) substType(t *Type, subst map[string]*Type) *Type {
 	if t == nil || len(subst) == 0 {
 		return t
 	}
@@ -90,38 +143,228 @@ func substType(t *Type, subst map[string]*Type) *Type {
 		}
 		return t
 	case TypeArray:
-		elem := substType(t.Elem, subst)
+		elem := c.substType(t.Elem, subst)
 		if elem == t.Elem {
 			return t
 		}
 		return ArrayType(elem, t.Len)
 	case TypeSlice:
-		elem := substType(t.Elem, subst)
+		elem := c.substType(t.Elem, subst)
 		if elem == t.Elem {
 			return t
 		}
 		return SliceType(elem, t.Mutable)
 	case TypePtr:
-		elem := substType(t.Elem, subst)
+		elem := c.substType(t.Elem, subst)
 		if elem == t.Elem {
 			return t
 		}
 		return PtrType(elem, t.Mutable)
 	case TypeOwn:
-		elem := substType(t.Elem, subst)
+		elem := c.substType(t.Elem, subst)
 		if elem == t.Elem {
 			return t
 		}
 		return OwnType(elem)
 	case TypeVec:
-		elem := substType(t.Elem, subst)
+		elem := c.substType(t.Elem, subst)
 		if elem == t.Elem {
 			return t
 		}
 		return VecType(elem, t.Len)
+	case TypeTuple:
+		changed := false
+		elems := make([]*Type, len(t.Elems))
+		for i, el := range t.Elems {
+			ne := c.substType(el, subst)
+			if ne != el {
+				changed = true
+			}
+			elems[i] = ne
+		}
+		if !changed {
+			return t
+		}
+		return TupleType(elems)
+	case TypeOption:
+		if t.Untyped {
+			return t
+		}
+		elem := c.substType(t.Elem, subst)
+		if elem == t.Elem {
+			return t
+		}
+		return OptionType(elem)
+	case TypeList:
+		elem := c.substType(t.Elem, subst)
+		if elem == t.Elem {
+			return t
+		}
+		return ListType(elem)
+	case TypeMap:
+		key := c.substType(t.Key, subst)
+		val := c.substType(t.Val, subst)
+		if key.Kind == TypeStr {
+			key = StringType()
+		}
+		if key == t.Key && val == t.Val {
+			return t
+		}
+		return MapType(key, val)
+	case TypeFn:
+		changed := false
+		params := make([]*Type, len(t.FnParams))
+		for i, p := range t.FnParams {
+			np := c.substType(p, subst)
+			if np != p {
+				changed = true
+			}
+			params[i] = np
+		}
+		ret := c.substType(t.FnReturn, subst)
+		if ret != t.FnReturn {
+			changed = true
+		}
+		if !changed {
+			return t
+		}
+		return FnType(params, ret)
+	case TypeStruct:
+		if len(t.TypeArgs) == 0 {
+			return t
+		}
+		args := make([]*Type, len(t.TypeArgs))
+		changed := false
+		for i, a := range t.TypeArgs {
+			na := c.substType(a, subst)
+			if na != a {
+				changed = true
+			}
+			args[i] = na
+		}
+		if !changed && anyTypeContainsTypeParam(args) {
+			return t
+		}
+		return c.instantiateStruct(t.Name, args, span.Span{})
 	default:
 		return t
 	}
+}
+
+func typeContainsTypeParam(t *Type) bool {
+	if t == nil {
+		return false
+	}
+	switch t.Kind {
+	case TypeTypeParam:
+		return true
+	case TypeArray, TypeSlice, TypePtr, TypeOwn, TypeVec, TypeList:
+		return typeContainsTypeParam(t.Elem)
+	case TypeOption:
+		return !t.Untyped && typeContainsTypeParam(t.Elem)
+	case TypeMap:
+		return typeContainsTypeParam(t.Key) || typeContainsTypeParam(t.Val)
+	case TypeTuple:
+		for _, el := range t.Elems {
+			if typeContainsTypeParam(el) {
+				return true
+			}
+		}
+		return false
+	case TypeFn:
+		for _, p := range t.FnParams {
+			if typeContainsTypeParam(p) {
+				return true
+			}
+		}
+		return typeContainsTypeParam(t.FnReturn)
+	case TypeStruct:
+		return anyTypeContainsTypeParam(t.TypeArgs)
+	default:
+		return false
+	}
+}
+
+func anyTypeContainsTypeParam(ts []*Type) bool {
+	for _, t := range ts {
+		if typeContainsTypeParam(t) {
+			return true
+		}
+	}
+	return false
+}
+
+// instantiateStruct materializes a concrete StructDef for `Template[Args...]`.
+// If any arg still contains a TypeParam, it returns a deferred TypeStruct carrying TypeArgs.
+func (c *checker) instantiateStruct(templateName string, typeArgs []*Type, sp span.Span) *Type {
+	decl := c.genericStructs[templateName]
+	if decl == nil {
+		c.errorf("E0201", sp, fmt.Sprintf("unknown generic struct `%s`", templateName))
+		return ErrorType()
+	}
+	if len(typeArgs) != len(decl.TypeParams) {
+		c.errorf("E0201", sp, fmt.Sprintf("struct `%s` expects %d type argument(s), got %d",
+			templateName, len(decl.TypeParams), len(typeArgs)))
+		return ErrorType()
+	}
+	if anyTypeContainsTypeParam(typeArgs) {
+		cp := make([]*Type, len(typeArgs))
+		copy(cp, typeArgs)
+		return &Type{Kind: TypeStruct, Name: templateName, TypeArgs: cp}
+	}
+
+	mangled := mangleStructName(templateName, typeArgs)
+	if c.prog.Structs[mangled] != nil {
+		return StructType(mangled)
+	}
+
+	subst := make(map[string]*Type, len(decl.TypeParams))
+	for i, tp := range decl.TypeParams {
+		subst[tp] = typeArgs[i]
+	}
+	attrs := convertAttrs(decl.Attrs)
+	sd := &StructDef{
+		Name:        mangled,
+		TypeArgs:    append([]*Type(nil), typeArgs...),
+		Fields:      make(map[string]*FieldDef),
+		Attrs:       attrs,
+		IsReprC:     hasAttr(attrs, "repr"),
+		IsSaveState: hasAttr(attrs, "savestate"),
+		IsNonCopy:   hasAttr(attrs, "noncopy"),
+		OrigGeneric: true,
+		Pub:         decl.Pub,
+		Span:        decl.Span,
+	}
+	// Register BEFORE resolving fields so recursive generic structs terminate cleanly.
+	c.prog.Structs[mangled] = sd
+	c.prog.StructOrder = append(c.prog.StructOrder, mangled)
+	c.structInstMeta[mangled] = &structInstInfo{
+		templateName: templateName,
+		typeArgs:     append([]*Type(nil), typeArgs...),
+		subst:        subst,
+	}
+
+	savedSubst := c.typeSubst
+	savedSelf := c.curSelfType
+	c.typeSubst = subst
+	c.curSelfType = StructType(mangled)
+	for i, f := range decl.Fields {
+		if _, dup := sd.Fields[f.Name]; dup {
+			c.errorf("E0201", f.Span, fmt.Sprintf("duplicate field `%s` in struct `%s`", f.Name, templateName))
+			continue
+		}
+		ft := c.resolveType(f.Type)
+		sd.Fields[f.Name] = &FieldDef{
+			Name:  f.Name,
+			Type:  ft,
+			Index: i,
+			Span:  f.Span,
+		}
+		sd.Order = append(sd.Order, f.Name)
+	}
+	c.typeSubst = savedSubst
+	c.curSelfType = savedSelf
+	return StructType(mangled)
 }
 
 // findViewForInterface finds the unique view of structName that implements ifaceName.
@@ -182,7 +425,14 @@ func (c *checker) matchTypePattern(paramType, argType *Type, subst map[string]*T
 			if existing.Equal(argType) {
 				return false, "", true
 			}
-			// Check if argType projects to existing view.
+			// Allow untyped literal to unify with existing concrete binding.
+			if argType.Untyped && argType.Kind == existing.Kind {
+				return false, "", true
+			}
+			if existing.Untyped && existing.Kind == argType.Kind {
+				subst[paramType.Name] = argType
+				return false, "", true
+			}
 			if existing.Kind == TypeView && argType.Kind == TypeStruct {
 				if vd := c.prog.Views[existing.Name]; vd != nil && vd.Target == argType.Name {
 					return true, existing.Name, true
@@ -196,7 +446,7 @@ func (c *checker) matchTypePattern(paramType, argType *Type, subst map[string]*T
 			subst[paramType.Name] = argType
 			return false, "", true
 		}
-		// Try auto-projecting a struct to a view implementing bound.
+		// Try auto-projecting a struct to a unique view implementing bound.
 		if bound != "" && argType.Kind == TypeStruct {
 			if vname, found, errMsg := c.findViewForInterface(argType.Name, bound); found {
 				subst[paramType.Name] = ViewType(vname)
@@ -231,22 +481,83 @@ func (c *checker) matchTypePattern(paramType, argType *Type, subst map[string]*T
 			_, _, ok := c.matchTypePattern(paramType.Elem, argType.Elem, subst, tpBounds, sp)
 			return false, "", ok
 		}
-	case TypeOwn:
-		if argType.Kind == TypeOwn {
+	case TypeOwn, TypeList:
+		if argType.Kind == paramType.Kind {
 			_, _, ok := c.matchTypePattern(paramType.Elem, argType.Elem, subst, tpBounds, sp)
 			return false, "", ok
+		}
+	case TypeOption:
+		if argType.Kind == TypeOption && !argType.Untyped && !paramType.Untyped {
+			_, _, ok := c.matchTypePattern(paramType.Elem, argType.Elem, subst, tpBounds, sp)
+			return false, "", ok
+		}
+	case TypeMap:
+		if argType.Kind == TypeMap {
+			_, _, okK := c.matchTypePattern(paramType.Key, argType.Key, subst, tpBounds, sp)
+			_, _, okV := c.matchTypePattern(paramType.Val, argType.Val, subst, tpBounds, sp)
+			return false, "", okK && okV
+		}
+	case TypeTuple:
+		if argType.Kind == TypeTuple && len(argType.Elems) == len(paramType.Elems) {
+			allOK := true
+			for i := range paramType.Elems {
+				_, _, ok := c.matchTypePattern(paramType.Elems[i], argType.Elems[i], subst, tpBounds, sp)
+				if !ok {
+					allOK = false
+				}
+			}
+			return false, "", allOK
+		}
+	case TypeFn:
+		if argType.Kind == TypeFn && len(argType.FnParams) == len(paramType.FnParams) {
+			allOK := true
+			for i := range paramType.FnParams {
+				_, _, ok := c.matchTypePattern(paramType.FnParams[i], argType.FnParams[i], subst, tpBounds, sp)
+				if !ok {
+					allOK = false
+				}
+			}
+			_, _, okR := c.matchTypePattern(paramType.FnReturn, argType.FnReturn, subst, tpBounds, sp)
+			return false, "", allOK && okR
 		}
 	case TypeVec:
 		if argType.Kind == TypeVec && argType.Len == paramType.Len {
 			_, _, ok := c.matchTypePattern(paramType.Elem, argType.Elem, subst, tpBounds, sp)
 			return false, "", ok
 		}
+	case TypeStruct:
+		if len(paramType.TypeArgs) > 0 && argType.Kind == TypeStruct {
+			if len(argType.TypeArgs) > 0 && argType.Name == paramType.Name && len(argType.TypeArgs) == len(paramType.TypeArgs) {
+				allOK := true
+				for i := range paramType.TypeArgs {
+					_, _, ok := c.matchTypePattern(paramType.TypeArgs[i], argType.TypeArgs[i], subst, tpBounds, sp)
+					if !ok {
+						allOK = false
+					}
+				}
+				return false, "", allOK
+			}
+			if meta := c.structInstMeta[argType.Name]; meta != nil && meta.templateName == paramType.Name && len(meta.typeArgs) == len(paramType.TypeArgs) {
+				allOK := true
+				for i := range paramType.TypeArgs {
+					_, _, ok := c.matchTypePattern(paramType.TypeArgs[i], meta.typeArgs[i], subst, tpBounds, sp)
+					if !ok {
+						allOK = false
+					}
+				}
+				return false, "", allOK
+			}
+		}
 	}
 	return false, "", true
 }
 
-func (c *checker) monomorphizeFunc(tpl *funcTemplate, typeArgs []*Type, subst map[string]*Type, callSpan span.Span) *FuncDef {
-	mangled := mangleFuncName(tpl.ownerType, tpl.decl.Name, typeArgs)
+func (c *checker) monomorphizeFunc(tpl *funcTemplate, ownerOverride string, typeArgs []*Type, subst map[string]*Type, callSpan span.Span) *FuncDef {
+	owner := tpl.ownerType
+	if ownerOverride != "" {
+		owner = ownerOverride
+	}
+	mangled := mangleFuncName(owner, tpl.decl.Name, typeArgs)
 	if existing := c.monoCache[mangled]; existing != nil {
 		return existing
 	}
@@ -259,18 +570,27 @@ func (c *checker) monomorphizeFunc(tpl *funcTemplate, typeArgs []*Type, subst ma
 
 	// Save checker state and enter instantiation context.
 	savedSubst := c.typeSubst
+	savedSelf := c.curSelfType
 	savedFunc := c.curFunc
 	savedScope := c.scope
 	savedLoop := c.loopDepth
 	savedUnsafe := c.inUnsafe
+	savedValuePos := c.valuePos
 
 	c.typeSubst = substCopy
+	if owner != "" {
+		c.curSelfType = c.resolveNominalType(owner, tpl.decl.Span)
+	} else {
+		c.curSelfType = nil
+	}
 
 	params := make([]*ParamDef, 0, len(tpl.rawParams))
-	for _, rp := range tpl.rawParams {
+	for i, rp := range tpl.rawParams {
 		var pt *Type
 		if rp.IsSelf && rp.Type == nil {
-			pt = c.resolveNominalType(tpl.ownerType, rp.Span)
+			pt = c.curSelfType
+		} else if tpName, ok := tpl.paramTypeParams[i]; ok {
+			pt = substCopy[tpName]
 		} else {
 			pt = c.resolveType(rp.Type)
 		}
@@ -300,7 +620,7 @@ func (c *checker) monomorphizeFunc(tpl *funcTemplate, typeArgs []*Type, subst ma
 	fn := &FuncDef{
 		Name:          tpl.decl.Name,
 		MangledName:   mangled,
-		OwnerType:     tpl.ownerType,
+		OwnerType:     owner,
 		InterfaceName: tpl.interfaceName,
 		IsMethod:      tpl.isMethod,
 		IsUnsafe:      tpl.decl.Unsafe,
@@ -319,14 +639,21 @@ func (c *checker) monomorphizeFunc(tpl *funcTemplate, typeArgs []*Type, subst ma
 	c.monoCache[mangled] = fn
 	c.prog.FuncByMangled[mangled] = fn
 	c.prog.Funcs = append(c.prog.Funcs, fn)
+	if ownerOverride != "" && len(typeArgs) == 0 {
+		if c.prog.Methods[owner] == nil {
+			c.prog.Methods[owner] = make(map[string]*FuncDef)
+		}
+		c.prog.Methods[owner][tpl.decl.Name] = fn
+	}
 
 	c.curFunc = fn
 	c.scope = newScope(nil)
 	c.loopDepth = 0
 	c.inUnsafe = fn.IsUnsafe
+	c.valuePos = false
 
 	for _, p := range fn.Params {
-		c.scope.define(p.Name, p.Type, p.Mode == ModeInout, p.IsSelf)
+		c.scope.define(p.Name, p.Type, p.Mode == ModeMut, p.IsSelf)
 	}
 
 	if tpl.decl.Body != nil {
@@ -335,10 +662,12 @@ func (c *checker) monomorphizeFunc(tpl *funcTemplate, typeArgs []*Type, subst ma
 
 	// Restore checker state.
 	c.typeSubst = savedSubst
+	c.curSelfType = savedSelf
 	c.curFunc = savedFunc
 	c.scope = savedScope
 	c.loopDepth = savedLoop
 	c.inUnsafe = savedUnsafe
+	c.valuePos = savedValuePos
 
 	return fn
 }
@@ -347,7 +676,8 @@ func (c *checker) checkGenericCall(
 	tpl *funcTemplate,
 	receiver Expr,
 	receiverMode ParamMode,
-	explicitTypeArgs []ast.TypeArg,
+	ownerOverride string,
+	presetSubst map[string]*Type,
 	args []ast.CallArg,
 	callSpan span.Span,
 ) *CallExpr {
@@ -375,30 +705,13 @@ func (c *checker) checkGenericCall(
 	}
 
 	subst := make(map[string]*Type, len(tpl.typeParams))
-	if len(explicitTypeArgs) > 0 {
-		if len(explicitTypeArgs) != len(tpl.typeParams) {
-			c.errorf("E0201", callSpan, fmt.Sprintf("function `%s` expects %d type argument(s), got %d",
-				tpl.decl.Name, len(tpl.typeParams), len(explicitTypeArgs)))
-		} else {
-			for i, eta := range explicitTypeArgs {
-				if eta.IsInt {
-					c.errorf("E0201", eta.Span, "expected type argument, got integer constant")
-					continue
-				}
-				rt := c.resolveType(eta.Type)
-				tp := tpl.typeParams[i]
-				if !c.typeSatisfiesBound(rt, tp.Bound) {
-					c.errorf("E0201", eta.Span, fmt.Sprintf("type `%s` does not implement interface `%s`",
-						rt.String(), tp.Bound))
-				}
-				subst[tp.Name] = rt
-			}
-		}
+	for k, v := range presetSubst {
+		subst[k] = v
 	}
 
-	// Build raw parameter pattern types with type params in scope (preserving caller's outer subst if any,
-	// except shadowing tpl.typeParams).
+	// Build raw parameter pattern types with type params in scope.
 	savedSubst := c.typeSubst
+	savedSelf := c.curSelfType
 	tempSubst := make(map[string]*Type, len(savedSubst)+len(tpBounds))
 	for k, v := range savedSubst {
 		tempSubst[k] = v
@@ -411,16 +724,28 @@ func (c *checker) checkGenericCall(
 		}
 	}
 	c.typeSubst = tempSubst
+	if ownerOverride != "" {
+		c.curSelfType = c.resolveNominalType(ownerOverride, callSpan)
+	}
 	paramPatterns := make([]*Type, expectedCount)
 	paramModes := make([]ParamMode, expectedCount)
 	for i := 0; i < expectedCount; i++ {
-		rp := tpl.rawParams[i+paramOffset]
-		paramPatterns[i] = c.resolveType(rp.Type)
+		rawIdx := i + paramOffset
+		rp := tpl.rawParams[rawIdx]
+		if tpName, ok := tpl.paramTypeParams[rawIdx]; ok {
+			if rep, bound := subst[tpName]; bound {
+				paramPatterns[i] = rep
+			} else {
+				paramPatterns[i] = TypeParamType(tpName, tpBounds[tpName])
+			}
+		} else {
+			paramPatterns[i] = c.resolveType(rp.Type)
+		}
 		paramModes[i] = convertParamMode(rp.Mode)
 	}
 	c.typeSubst = savedSubst
+	c.curSelfType = savedSelf
 
-	// Check argument expressions and infer missing type params.
 	hirArgs := make([]Expr, expectedCount)
 	argModes := make([]ParamMode, expectedCount)
 	isViewProj := make([]bool, expectedCount)
@@ -428,12 +753,17 @@ func (c *checker) checkGenericCall(
 
 	for i, arg := range args {
 		am := convertParamMode(arg.Mode)
+		valNode := arg.Value
+		if am == ModeRead {
+			if u, ok := valNode.(*ast.UnaryExpr); ok && u.Op == ast.UnaryMove {
+				am = ModeMove
+			}
+		}
 		argModes[i] = am
 		expected := paramPatterns[i]
 		if expected != nil && typeContainsTypeParam(expected) {
-			// If already substituted via explicit type arg or earlier arg, substitute it!
 			if len(subst) > 0 {
-				sub := substType(expected, subst)
+				sub := c.substType(expected, subst)
 				if !typeContainsTypeParam(sub) {
 					expected = sub
 				} else {
@@ -446,10 +776,9 @@ func (c *checker) checkGenericCall(
 
 		var aexpr Expr
 		if expected != nil && expected.Kind == TypeView {
-			// Allow struct argument to auto-project into expected view.
-			aexpr = c.checkExpr(arg.Value, nil)
+			aexpr = c.checkExprVal(valNode, nil, true)
 		} else {
-			aexpr = c.checkExpr(arg.Value, expected)
+			aexpr = c.checkExprVal(valNode, expected, true)
 		}
 
 		if am != paramModes[i] {
@@ -464,16 +793,16 @@ func (c *checker) checkGenericCall(
 				viewNames[i] = vn
 			}
 		} else if expected != nil {
-			// Concrete param (or already resolved view).
 			aexpr, isViewProj[i], viewNames[i] = c.coerceCallArg(expected, aexpr, am, arg.Span)
 		}
 
 		hirArgs[i] = aexpr
 	}
 
-	// Verify all type params were inferred and build ordered typeArgs list.
-	typeArgs := make([]*Type, len(tpl.typeParams))
-	for i, tp := range tpl.typeParams {
+	// Verify all type params were inferred and build ordered mangling typeArgs list
+	// (only for type params not already baked into ownerOverride).
+	var mangledTypeArgs []*Type
+	for _, tp := range tpl.typeParams {
 		rt, ok := subst[tp.Name]
 		if !ok || rt == nil {
 			c.errorf("E0201", callSpan, fmt.Sprintf("cannot infer type argument `%s` in call to `%s`",
@@ -491,26 +820,27 @@ func (c *checker) checkGenericCall(
 				Span:             callSpan,
 			}
 		}
-		// Materialize untyped integer if inferred directly as a type param.
 		if rt.Kind == TypeInt && rt.Untyped {
 			rt = materializeUntyped(rt)
 			subst[tp.Name] = rt
 		}
-		typeArgs[i] = rt
+		if _, isPreset := presetSubst[tp.Name]; !isPreset {
+			mangledTypeArgs = append(mangledTypeArgs, rt)
+		}
 	}
 
-	// Finalize any arguments whose expected type was still a type param during checking.
+	// Finalize any arguments whose expected type still contained a type param during checking.
 	for i := 0; i < expectedCount; i++ {
 		if paramPatterns[i] == nil || !typeContainsTypeParam(paramPatterns[i]) {
 			continue
 		}
-		concrete := substType(paramPatterns[i], subst)
+		concrete := c.substType(paramPatterns[i], subst)
 		if !isViewProj[i] {
 			hirArgs[i], isViewProj[i], viewNames[i] = c.coerceCallArg(concrete, hirArgs[i], argModes[i], args[i].Span)
 		}
 	}
 
-	fn := c.monomorphizeFunc(tpl, typeArgs, subst, callSpan)
+	fn := c.monomorphizeFunc(tpl, ownerOverride, mangledTypeArgs, subst, callSpan)
 	return &CallExpr{
 		CalleeName:       fn.Name,
 		CalleeMangled:    fn.MangledName,
@@ -523,19 +853,5 @@ func (c *checker) checkGenericCall(
 		ViewNames:        viewNames,
 		Type:             fn.ReturnType,
 		Span:             callSpan,
-	}
-}
-
-func typeContainsTypeParam(t *Type) bool {
-	if t == nil {
-		return false
-	}
-	switch t.Kind {
-	case TypeTypeParam:
-		return true
-	case TypeArray, TypeSlice, TypePtr, TypeOwn, TypeVec:
-		return typeContainsTypeParam(t.Elem)
-	default:
-		return false
 	}
 }

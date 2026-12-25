@@ -1,0 +1,61 @@
+package minipsp
+
+const RAM_AT u32 = 0x08000000
+const VCST_BITS [4]u32 = [0x00000000, 0x3F800000, 0x40000000, 0x40400000]
+
+bitstruct MipsInsn : u32 {
+    op u6
+    rs u5
+    rt u5
+    rd u5
+    sa u5
+    fn u6
+}
+
+struct Allegrex {
+    r [32]u32
+    f [32]f32
+    ram [4096]u8
+    pc u32
+}
+
+impl Allegrex {
+    fn mul_u32(self, a u32, b u32) (u32, u32) {
+        let prod = a.u64 * b.u64
+        ((prod >> 32).u32, prod.u32)
+    }
+
+    fn read_reg(self, id u5) ?u32 {
+        if id == 0 {
+            none
+        } else {
+            some(self.r[id])
+        }
+    }
+
+    fn exec(mut self, w u32) {
+        var ins = MipsInsn{}
+        ins.raw = w
+        switch ins.op {
+        case 0x00, // SPECIAL
+             0x1C: // SPECIAL2
+            if ins.fn == 0x21 {
+                self.r[ins.rd] = self.r[ins.rs] + self.r[ins.rt]
+            } else if ins.fn == 0x23 {
+                self.r[ins.rd] = self.r[ins.rs] - self.r[ins.rt]
+            }
+        case 0x09: // ADDIU
+            self.r[ins.rt] = self.r[ins.rs] + ins.raw.u16.i16.i32.u32
+        default:
+        }
+        self.r[0] = 0
+    }
+
+    fn vcst_sum(self) u32 {
+        var sum u32 = 0
+        for i in 0..<4 {
+            sum += VCST_BITS[i]
+        }
+        sum
+    }
+}

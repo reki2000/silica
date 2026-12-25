@@ -1,5 +1,5 @@
 // Package hir defines the typed High-level Intermediate Representation (HIR),
-// type checker, bit-pattern validator bridge, and monomorphizer for Silica v0.1.
+// type checker, bit-pattern validator bridge, and monomorphizer for Silica v0.2 and v0.3.
 package hir
 
 import (
@@ -22,6 +22,13 @@ const (
 	TypePtr
 	TypeOwn
 	TypeVec
+	TypeTuple
+	TypeOption
+	TypeList
+	TypeMap
+	TypeString
+	TypeStr
+	TypeFn
 	TypeStruct
 	TypeEnum
 	TypeBitStruct
@@ -33,27 +40,36 @@ const (
 // Type represents a resolved Silica type in HIR.
 type Type struct {
 	Kind      TypeKind
-	Width     uint8  // bit width: 1..64 for Int, 32|64 for Float, 16|32|64 for Endian
-	Signed    bool   // for Int and Endian
-	IsUsize   bool   // true for `usize` (64-bit on this target, distinct from u64)
-	IsIsize   bool   // true for `isize` (64-bit on this target, distinct from i64)
-	Untyped   bool   // true for untyped integer/float literals prior to unification
-	BigEndian bool   // true for `u*be`/`i*be`, false for `u*le`/`i*le`
-	Elem      *Type  // element/pointee type for Array, Slice, Ptr, Own, Vec
-	Len       uint64 // length/lane count for Array, Vec
-	Mutable   bool   // true for `mut []T` and `*mut T`
-	Name      string // name for Struct, Enum, BitStruct, View, TypeParam
-	Bound     string // interface bound for TypeParam (may be empty)
+	Width     uint8   // bit width: 1..64 for Int, 32|64 for Float, 16|32|64 for Endian
+	Signed    bool    // for Int and Endian
+	IsUsize   bool    // true for `usize` (64-bit on this target, distinct from u64)
+	IsIsize   bool    // true for `isize` (64-bit on this target, distinct from i64)
+	Untyped   bool    // true for untyped integer/float/none literals prior to unification
+	BigEndian bool    // true for `u*be`/`i*be`, false for `u*le`/`i*le`
+	Elem      *Type   // element/pointee type for Array, Slice, Ptr, Own, Vec, Option, List
+	Elems     []*Type // element types for Tuple
+	Key       *Type   // key type for Map
+	Val       *Type   // value type for Map
+	FnParams  []*Type // parameter types for Fn
+	FnReturn  *Type   // return type for Fn
+	Len       uint64  // length/lane count for Array, Vec
+	Mutable   bool    // true for `mut []T` and `*mut T`
+	Name      string  // name for Struct, Enum, BitStruct, View, TypeParam
+	Bound     string  // interface bound for TypeParam (may be empty)
+	TypeArgs  []*Type // pending unresolved generic args for Struct template inside generic bodies
 }
 
 var (
-	voidType  = &Type{Kind: TypeVoid}
-	boolType  = &Type{Kind: TypeBool, Width: 1}
-	errorType = &Type{Kind: TypeError}
-	usizeType = &Type{Kind: TypeInt, Width: 64, Signed: false, IsUsize: true}
-	isizeType = &Type{Kind: TypeInt, Width: 64, Signed: true, IsIsize: true}
-	f32Type   = &Type{Kind: TypeFloat, Width: 32}
-	f64Type   = &Type{Kind: TypeFloat, Width: 64}
+	voidType       = &Type{Kind: TypeVoid}
+	boolType       = &Type{Kind: TypeBool, Width: 1}
+	errorType      = &Type{Kind: TypeError}
+	usizeType      = &Type{Kind: TypeInt, Width: 64, Signed: false, IsUsize: true}
+	isizeType      = &Type{Kind: TypeInt, Width: 64, Signed: true, IsIsize: true}
+	f32Type        = &Type{Kind: TypeFloat, Width: 32}
+	f64Type        = &Type{Kind: TypeFloat, Width: 64}
+	stringType     = &Type{Kind: TypeString}
+	strType        = &Type{Kind: TypeStr}
+	untypedOptType = &Type{Kind: TypeOption, Untyped: true}
 )
 
 // VoidType returns the `void` type.
@@ -70,6 +86,15 @@ func UsizeType() *Type { return usizeType }
 
 // IsizeType returns the `isize` type (64-bit signed pointer-sized integer).
 func IsizeType() *Type { return isizeType }
+
+// StringType returns the owned `String` type (Move, auto-dropped).
+func StringType() *Type { return stringType }
+
+// StrType returns the immutable string literal view `Str` type (Copy).
+func StrType() *Type { return strType }
+
+// UntypedOptionType returns the untyped `none` optional type prior to unification.
+func UntypedOptionType() *Type { return untypedOptType }
 
 // IntType returns an arbitrary-width integer type (`u1`..`u64` or `i2`..`i64`).
 func IntType(width uint8, signed bool) *Type {
@@ -99,7 +124,7 @@ func EndianType(width uint8, signed, bigEndian bool) *Type {
 	return &Type{Kind: TypeEndian, Width: width, Signed: signed, BigEndian: bigEndian}
 }
 
-// ArrayType returns `[elem; length]`.
+// ArrayType returns `[length]elem`.
 func ArrayType(elem *Type, length uint64) *Type {
 	return &Type{Kind: TypeArray, Elem: elem, Len: length}
 }
@@ -114,14 +139,46 @@ func PtrType(elem *Type, mutable bool) *Type {
 	return &Type{Kind: TypePtr, Elem: elem, Mutable: mutable}
 }
 
-// OwnType returns `Own<elem>`.
+// OwnType returns `Own[elem]`.
 func OwnType(elem *Type) *Type {
 	return &Type{Kind: TypeOwn, Elem: elem}
 }
 
-// VecType returns `vec<elem, length>`.
+// VecType returns a SIMD vector type with lane type elem and lane count length.
 func VecType(elem *Type, length uint64) *Type {
 	return &Type{Kind: TypeVec, Elem: elem, Len: length}
+}
+
+// TupleType returns `(elems...)`.
+func TupleType(elems []*Type) *Type {
+	cp := make([]*Type, len(elems))
+	copy(cp, elems)
+	return &Type{Kind: TypeTuple, Elems: cp}
+}
+
+// OptionType returns `?elem`.
+func OptionType(elem *Type) *Type {
+	return &Type{Kind: TypeOption, Elem: elem}
+}
+
+// ListType returns `List[elem]`.
+func ListType(elem *Type) *Type {
+	return &Type{Kind: TypeList, Elem: elem}
+}
+
+// MapType returns `Map[key, val]`.
+func MapType(key, val *Type) *Type {
+	return &Type{Kind: TypeMap, Key: key, Val: val}
+}
+
+// FnType returns a function pointer type `fn(params...) ret`.
+func FnType(params []*Type, ret *Type) *Type {
+	cp := make([]*Type, len(params))
+	copy(cp, params)
+	if ret == nil {
+		ret = VoidType()
+	}
+	return &Type{Kind: TypeFn, FnParams: cp, FnReturn: ret}
 }
 
 // StructType returns a nominal struct type.
@@ -167,6 +224,10 @@ func (t *Type) String() string {
 		return "void"
 	case TypeBool:
 		return "bool"
+	case TypeString:
+		return "String"
+	case TypeStr:
+		return "Str"
 	case TypeInt:
 		if t.Untyped {
 			if t.Signed {
@@ -200,7 +261,7 @@ func (t *Type) String() string {
 		}
 		return fmt.Sprintf("%s%d%s", prefix, t.Width, order)
 	case TypeArray:
-		return fmt.Sprintf("[%s; %d]", t.Elem.String(), t.Len)
+		return fmt.Sprintf("[%d]%s", t.Len, t.Elem.String())
 	case TypeSlice:
 		if t.Mutable {
 			return fmt.Sprintf("mut []%s", t.Elem.String())
@@ -212,10 +273,43 @@ func (t *Type) String() string {
 		}
 		return fmt.Sprintf("*const %s", t.Elem.String())
 	case TypeOwn:
-		return fmt.Sprintf("Own<%s>", t.Elem.String())
+		return fmt.Sprintf("Own[%s]", t.Elem.String())
 	case TypeVec:
-		return fmt.Sprintf("vec<%s, %d>", t.Elem.String(), t.Len)
-	case TypeStruct, TypeEnum, TypeBitStruct, TypeView, TypeTypeParam:
+		return fmt.Sprintf("%sx%d", t.Elem.String(), t.Len)
+	case TypeTuple:
+		parts := make([]string, len(t.Elems))
+		for i, el := range t.Elems {
+			parts[i] = el.String()
+		}
+		return "(" + strings.Join(parts, ", ") + ")"
+	case TypeOption:
+		if t.Untyped {
+			return "{none}"
+		}
+		return "?" + t.Elem.String()
+	case TypeList:
+		return fmt.Sprintf("List[%s]", t.Elem.String())
+	case TypeMap:
+		return fmt.Sprintf("Map[%s, %s]", t.Key.String(), t.Val.String())
+	case TypeFn:
+		parts := make([]string, len(t.FnParams))
+		for i, p := range t.FnParams {
+			parts[i] = p.String()
+		}
+		if t.FnReturn == nil || t.FnReturn.Kind == TypeVoid {
+			return "fn(" + strings.Join(parts, ", ") + ")"
+		}
+		return "fn(" + strings.Join(parts, ", ") + ") " + t.FnReturn.String()
+	case TypeStruct:
+		if len(t.TypeArgs) > 0 {
+			parts := make([]string, len(t.TypeArgs))
+			for i, a := range t.TypeArgs {
+				parts[i] = a.String()
+			}
+			return t.Name + "[" + strings.Join(parts, ", ") + "]"
+		}
+		return t.Name
+	case TypeEnum, TypeBitStruct, TypeView, TypeTypeParam:
 		return t.Name
 	case TypeError:
 		return "<error>"
@@ -236,7 +330,7 @@ func (t *Type) Equal(other *Type) bool {
 		return false
 	}
 	switch t.Kind {
-	case TypeVoid, TypeBool, TypeError:
+	case TypeVoid, TypeBool, TypeString, TypeStr, TypeError:
 		return true
 	case TypeInt:
 		return t.Width == other.Width &&
@@ -252,24 +346,91 @@ func (t *Type) Equal(other *Type) bool {
 		return t.Len == other.Len && t.Elem.Equal(other.Elem)
 	case TypeSlice, TypePtr:
 		return t.Mutable == other.Mutable && t.Elem.Equal(other.Elem)
-	case TypeOwn:
+	case TypeOwn, TypeList:
 		return t.Elem.Equal(other.Elem)
-	case TypeStruct, TypeEnum, TypeBitStruct, TypeView, TypeTypeParam:
+	case TypeOption:
+		if t.Untyped != other.Untyped {
+			return false
+		}
+		if t.Untyped {
+			return true
+		}
+		return t.Elem.Equal(other.Elem)
+	case TypeTuple:
+		if len(t.Elems) != len(other.Elems) {
+			return false
+		}
+		for i := range t.Elems {
+			if !t.Elems[i].Equal(other.Elems[i]) {
+				return false
+			}
+		}
+		return true
+	case TypeMap:
+		return t.Key.Equal(other.Key) && t.Val.Equal(other.Val)
+	case TypeFn:
+		if len(t.FnParams) != len(other.FnParams) {
+			return false
+		}
+		for i := range t.FnParams {
+			if !t.FnParams[i].Equal(other.FnParams[i]) {
+				return false
+			}
+		}
+		return t.FnReturn.Equal(other.FnReturn)
+	case TypeStruct:
+		if t.Name != other.Name || len(t.TypeArgs) != len(other.TypeArgs) {
+			return false
+		}
+		for i := range t.TypeArgs {
+			if !t.TypeArgs[i].Equal(other.TypeArgs[i]) {
+				return false
+			}
+		}
+		return true
+	case TypeEnum, TypeBitStruct, TypeView, TypeTypeParam:
 		return t.Name == other.Name
 	default:
 		return false
 	}
 }
 
-// IsSecondClass reports whether t is a second-class borrow type (`Slice` or `View`)
-// that cannot be stored inside structs/enums or returned by value.
+// IsSecondClass reports whether t is a second-class borrow type (`Slice`, `View`, or
+// a `Tuple`/`Option` transitively containing one) that cannot be stored in structs/enums
+// or returned by value.
 func (t *Type) IsSecondClass() bool {
-	return t != nil && (t.Kind == TypeSlice || t.Kind == TypeView)
+	if t == nil {
+		return false
+	}
+	switch t.Kind {
+	case TypeSlice, TypeView:
+		return true
+	case TypeOption:
+		if t.Untyped {
+			return false
+		}
+		return t.Elem.IsSecondClass()
+	case TypeTuple:
+		for _, el := range t.Elems {
+			if el.IsSecondClass() {
+				return true
+			}
+		}
+		return false
+	default:
+		return false
+	}
 }
 
 // IsInt reports whether t is an integer type (including `usize`, `isize`, and untyped ints).
 func (t *Type) IsInt() bool {
 	return t != nil && t.Kind == TypeInt
+}
+
+// IsUnsignedInt reports whether t is an unsigned integer type (`u1`..`u64`, `usize`,
+// or an untyped non-negative integer literal).
+func (t *Type) IsUnsignedInt() bool {
+	return t != nil && t.Kind == TypeInt && !t.Signed
 }
 
 // IsFloat reports whether t is a floating-point type.
@@ -282,7 +443,12 @@ func (t *Type) IsEndian() bool {
 	return t != nil && t.Kind == TypeEndian
 }
 
-// BitWidth returns the bit width for scalar/pointer/ownership types.
+// IsStringLike reports whether t is `String` or `Str`.
+func (t *Type) IsStringLike() bool {
+	return t != nil && (t.Kind == TypeString || t.Kind == TypeStr)
+}
+
+// BitWidth returns the bit width for scalar/pointer/ownership/function-pointer types.
 // For bitstructs, use Program.TypeBitWidth to resolve the backing width.
 func (t *Type) BitWidth() uint8 {
 	if t == nil {
@@ -293,15 +459,89 @@ func (t *Type) BitWidth() uint8 {
 		return 1
 	case TypeInt, TypeFloat, TypeEndian:
 		return t.Width
-	case TypePtr, TypeOwn:
+	case TypePtr, TypeOwn, TypeFn:
 		return 64
 	default:
 		return 0
 	}
 }
 
+// NeedsDrop reports whether values of type t own heap resources that must be recursively dropped.
+func (p *Program) NeedsDrop(t *Type) bool {
+	return needsDropRec(t, p, map[string]bool{})
+}
+
+func needsDropRec(t *Type, prog *Program, visiting map[string]bool) bool {
+	if t == nil {
+		return false
+	}
+	switch t.Kind {
+	case TypeOwn, TypeList, TypeMap, TypeString:
+		return true
+	case TypeOption:
+		if t.Untyped {
+			return false
+		}
+		return needsDropRec(t.Elem, prog, visiting)
+	case TypeArray:
+		return needsDropRec(t.Elem, prog, visiting)
+	case TypeTuple:
+		for _, el := range t.Elems {
+			if needsDropRec(el, prog, visiting) {
+				return true
+			}
+		}
+		return false
+	case TypeStruct:
+		if prog == nil {
+			return false
+		}
+		sd := prog.Structs[t.Name]
+		if sd == nil {
+			return false
+		}
+		key := "s:" + t.Name
+		if visiting[key] {
+			return false
+		}
+		visiting[key] = true
+		defer delete(visiting, key)
+		for _, fname := range sd.Order {
+			if needsDropRec(sd.Fields[fname].Type, prog, visiting) {
+				return true
+			}
+		}
+		return false
+	case TypeEnum:
+		if prog == nil {
+			return false
+		}
+		ed := prog.Enums[t.Name]
+		if ed == nil || !ed.HasPayloads {
+			return false
+		}
+		key := "e:" + t.Name
+		if visiting[key] {
+			return false
+		}
+		visiting[key] = true
+		defer delete(visiting, key)
+		for _, v := range ed.Variants {
+			for _, pt := range v.Payloads {
+				if needsDropRec(pt, prog, visiting) {
+					return true
+				}
+			}
+		}
+		return false
+	default:
+		return false
+	}
+}
+
 // IsCopy reports whether values of type t may be implicitly copied rather than moved.
-// Own<T>, @noncopy structs, structs with non-Copy fields, and aggregates > 64 bytes are non-Copy.
+// Types needing drop, @noncopy structs, structs > 64 bytes, or aggregates containing a
+// non-Copy type are non-Copy. `Str` is Copy.
 func (t *Type) IsCopy(prog *Program) bool {
 	return isCopyRec(t, prog, map[string]bool{})
 }
@@ -311,9 +551,21 @@ func isCopyRec(t *Type, prog *Program, visiting map[string]bool) bool {
 		return true
 	}
 	switch t.Kind {
-	case TypeOwn:
+	case TypeOwn, TypeList, TypeMap, TypeString, TypeTypeParam:
 		return false
-	case TypeVoid, TypeBool, TypeInt, TypeFloat, TypeEndian, TypePtr, TypeEnum, TypeBitStruct, TypeVec, TypeSlice, TypeView, TypeError:
+	case TypeVoid, TypeBool, TypeInt, TypeFloat, TypeEndian, TypePtr, TypeStr, TypeFn, TypeBitStruct, TypeVec, TypeSlice, TypeView, TypeError:
+		return true
+	case TypeOption:
+		if t.Untyped {
+			return true
+		}
+		return isCopyRec(t.Elem, prog, visiting)
+	case TypeTuple:
+		for _, el := range t.Elems {
+			if !isCopyRec(el, prog, visiting) {
+				return false
+			}
+		}
 		return true
 	case TypeArray:
 		if !isCopyRec(t.Elem, prog, visiting) {
@@ -321,6 +573,28 @@ func isCopyRec(t *Type, prog *Program, visiting map[string]bool) bool {
 		}
 		if prog != nil && prog.SizeOf(t) > 64 {
 			return false
+		}
+		return true
+	case TypeEnum:
+		if prog == nil {
+			return true
+		}
+		ed := prog.Enums[t.Name]
+		if ed == nil || !ed.HasPayloads {
+			return true
+		}
+		key := "e:" + t.Name
+		if visiting[key] {
+			return false
+		}
+		visiting[key] = true
+		defer delete(visiting, key)
+		for _, v := range ed.Variants {
+			for _, pt := range v.Payloads {
+				if !isCopyRec(pt, prog, visiting) {
+					return false
+				}
+			}
 		}
 		return true
 	case TypeStruct:
@@ -331,19 +605,18 @@ func isCopyRec(t *Type, prog *Program, visiting map[string]bool) bool {
 		if sd == nil || sd.IsNonCopy {
 			return false
 		}
-		if visiting[t.Name] {
+		key := "s:" + t.Name
+		if visiting[key] {
 			return false
 		}
-		visiting[t.Name] = true
-		defer delete(visiting, t.Name)
+		visiting[key] = true
+		defer delete(visiting, key)
 		for _, fname := range sd.Order {
 			if !isCopyRec(sd.Fields[fname].Type, prog, visiting) {
 				return false
 			}
 		}
 		return prog.SizeOf(t) <= 64
-	case TypeTypeParam:
-		return false
 	default:
 		return false
 	}
@@ -404,22 +677,63 @@ func storageBytesForBits(bits uint8) uint64 {
 	}
 }
 
+func seqLayout(types []*Type, prog *Program, visiting map[string]bool) (size uint64, maxAlign uint64) {
+	maxAlign = 1
+	var offset uint64
+	for _, ft := range types {
+		fa := alignOfRec(ft, prog, visiting)
+		fs := sizeOfRec(ft, prog, visiting)
+		if fa > maxAlign {
+			maxAlign = fa
+		}
+		offset = alignUp(offset, fa)
+		offset += fs
+	}
+	return alignUp(offset, maxAlign), maxAlign
+}
+
 func alignOfRec(t *Type, prog *Program, visiting map[string]bool) uint64 {
 	if t == nil {
 		return 1
 	}
 	switch t.Kind {
-	case TypeVoid, TypeError:
-		return 1
-	case TypeBool:
+	case TypeVoid, TypeError, TypeBool:
 		return 1
 	case TypeInt, TypeEndian:
 		return storageBytesForBits(t.Width)
 	case TypeFloat:
 		return uint64(t.Width / 8)
-	case TypePtr, TypeOwn, TypeSlice, TypeView:
+	case TypePtr, TypeOwn, TypeSlice, TypeView, TypeStr, TypeString, TypeList, TypeMap, TypeFn:
 		return 8
+	case TypeTuple:
+		_, a := seqLayout(t.Elems, prog, visiting)
+		return a
+	case TypeOption:
+		if t.Untyped {
+			return 1
+		}
+		return alignOfRec(t.Elem, prog, visiting)
 	case TypeEnum:
+		if prog != nil {
+			if ed := prog.Enums[t.Name]; ed != nil && ed.HasPayloads {
+				key := "e:" + t.Name
+				if visiting[key] {
+					return 4
+				}
+				visiting[key] = true
+				defer delete(visiting, key)
+				maxA := uint64(4)
+				for _, v := range ed.Variants {
+					if len(v.Payloads) > 0 {
+						_, va := seqLayout(v.Payloads, prog, visiting)
+						if va > maxA {
+							maxA = va
+						}
+					}
+				}
+				return maxA
+			}
+		}
 		return 4
 	case TypeBitStruct:
 		if prog != nil {
@@ -435,7 +749,6 @@ func alignOfRec(t *Type, prog *Program, visiting map[string]bool) uint64 {
 		if sz == 0 {
 			return 1
 		}
-		// Match ext_vector_type alignment: next power of 2 up to 16/sz.
 		if sz > 16 {
 			return 16
 		}
@@ -449,11 +762,15 @@ func alignOfRec(t *Type, prog *Program, visiting map[string]bool) uint64 {
 			return 1
 		}
 		sd := prog.Structs[t.Name]
-		if sd == nil || visiting[t.Name] {
+		if sd == nil {
 			return 1
 		}
-		visiting[t.Name] = true
-		defer delete(visiting, t.Name)
+		key := "s:" + t.Name
+		if visiting[key] {
+			return 1
+		}
+		visiting[key] = true
+		defer delete(visiting, key)
 		maxAlign := uint64(1)
 		for _, fname := range sd.Order {
 			fa := alignOfRec(sd.Fields[fname].Type, prog, visiting)
@@ -480,11 +797,51 @@ func sizeOfRec(t *Type, prog *Program, visiting map[string]bool) uint64 {
 		return storageBytesForBits(t.Width)
 	case TypeFloat:
 		return uint64(t.Width / 8)
-	case TypePtr, TypeOwn, TypeView:
+	case TypePtr, TypeOwn, TypeView, TypeFn:
 		return 8
-	case TypeSlice:
+	case TypeSlice, TypeStr:
 		return 16
+	case TypeString, TypeList:
+		return 24
+	case TypeMap:
+		return 32
+	case TypeTuple:
+		sz, _ := seqLayout(t.Elems, prog, visiting)
+		return sz
+	case TypeOption:
+		if t.Untyped {
+			return 1
+		}
+		ea := alignOfRec(t.Elem, prog, visiting)
+		es := sizeOfRec(t.Elem, prog, visiting)
+		off := alignUp(1, ea)
+		return alignUp(off+es, ea)
 	case TypeEnum:
+		if prog != nil {
+			if ed := prog.Enums[t.Name]; ed != nil && ed.HasPayloads {
+				key := "e:" + t.Name
+				if visiting[key] {
+					return 4
+				}
+				visiting[key] = true
+				defer delete(visiting, key)
+				maxPayload := uint64(0)
+				maxA := uint64(4)
+				for _, v := range ed.Variants {
+					if len(v.Payloads) > 0 {
+						vs, va := seqLayout(v.Payloads, prog, visiting)
+						if vs > maxPayload {
+							maxPayload = vs
+						}
+						if va > maxA {
+							maxA = va
+						}
+					}
+				}
+				off := alignUp(4, maxA)
+				return alignUp(off+maxPayload, maxA)
+			}
+		}
 		return 4
 	case TypeBitStruct:
 		if prog != nil {
@@ -493,20 +850,22 @@ func sizeOfRec(t *Type, prog *Program, visiting map[string]bool) uint64 {
 			}
 		}
 		return 0
-	case TypeArray:
-		return sizeOfRec(t.Elem, prog, visiting) * t.Len
-	case TypeVec:
+	case TypeArray, TypeVec:
 		return sizeOfRec(t.Elem, prog, visiting) * t.Len
 	case TypeStruct:
 		if prog == nil {
 			return 0
 		}
 		sd := prog.Structs[t.Name]
-		if sd == nil || visiting[t.Name] {
+		if sd == nil {
 			return 0
 		}
-		visiting[t.Name] = true
-		defer delete(visiting, t.Name)
+		key := "s:" + t.Name
+		if visiting[key] {
+			return 0
+		}
+		visiting[key] = true
+		defer delete(visiting, key)
 		var offset uint64
 		maxAlign := uint64(1)
 		for _, fname := range sd.Order {
@@ -525,7 +884,28 @@ func sizeOfRec(t *Type, prog *Program, visiting map[string]bool) uint64 {
 	}
 }
 
-// parsePrimitiveType parses built-in scalar and endian type names.
+// isValidMapKey reports whether t is a valid `Map[K, V]` key type.
+// Allowed: integers `u8..u64`/`i8..i64`/`usize`, or `String`/`Str`.
+func isValidMapKey(t *Type) bool {
+	if t == nil {
+		return false
+	}
+	if t.Kind == TypeString || t.Kind == TypeStr {
+		return true
+	}
+	if t.Kind == TypeInt && !t.Untyped {
+		if t.IsUsize {
+			return true
+		}
+		if t.IsIsize {
+			return false
+		}
+		return t.Width == 8 || t.Width == 16 || t.Width == 32 || t.Width == 64
+	}
+	return false
+}
+
+// parsePrimitiveType parses built-in scalar, endian, SIMD, `String`, and `Str` type names.
 func parsePrimitiveType(name string) (*Type, bool) {
 	switch name {
 	case "void":
@@ -540,6 +920,10 @@ func parsePrimitiveType(name string) (*Type, bool) {
 		return FloatType(32), true
 	case "f64":
 		return FloatType(64), true
+	case "String":
+		return StringType(), true
+	case "Str":
+		return StrType(), true
 	case "u16le":
 		return EndianType(16, false, false), true
 	case "u16be":
@@ -564,6 +948,26 @@ func parsePrimitiveType(name string) (*Type, bool) {
 		return EndianType(64, true, false), true
 	case "i64be":
 		return EndianType(64, true, true), true
+	case "u8x16":
+		return VecType(IntType(8, false), 16), true
+	case "u16x8":
+		return VecType(IntType(16, false), 8), true
+	case "u32x4":
+		return VecType(IntType(32, false), 4), true
+	case "u64x2":
+		return VecType(IntType(64, false), 2), true
+	case "i8x16":
+		return VecType(IntType(8, true), 16), true
+	case "i16x8":
+		return VecType(IntType(16, true), 8), true
+	case "i32x4":
+		return VecType(IntType(32, true), 4), true
+	case "i64x2":
+		return VecType(IntType(64, true), 2), true
+	case "f32x4":
+		return VecType(FloatType(32), 4), true
+	case "f64x2":
+		return VecType(FloatType(64), 2), true
 	}
 
 	if len(name) >= 2 && (name[0] == 'u' || name[0] == 'i') {

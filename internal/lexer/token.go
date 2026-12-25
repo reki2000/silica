@@ -54,24 +54,27 @@ const (
 	TokenSelf
 	TokenTrue
 	TokenFalse
+	TokenNone
 
 	// Delimiters and special punctuation
-	TokenLParen     // (
-	TokenRParen     // )
-	TokenLBrace     // {
-	TokenRBrace     // }
-	TokenLBracket   // [
-	TokenRBracket   // ]
-	TokenComma      // ,
-	TokenColon      // :
-	TokenSemicolon  // ;
-	TokenDot        // .
-	TokenDotDot     // ..
-	TokenDotDotEq   // ..=
-	TokenArrow      // ->
-	TokenAt         // @
-	TokenUnderscore // _
-	TokenQuestion   // ?
+	TokenLParen           // (
+	TokenRParen           // )
+	TokenLBrace           // {
+	TokenRBrace           // }
+	TokenLBracket         // [
+	TokenRBracket         // ]
+	TokenComma            // ,
+	TokenColon            // :
+	TokenSemicolon        // ;
+	TokenDot              // .
+	TokenDotDot           // ..
+	TokenDotDotLT         // ..<
+	TokenDotDotEq         // ..=
+	TokenArrow            // ->
+	TokenAt               // @
+	TokenUnderscore       // _
+	TokenQuestion         // ?
+	TokenQuestionQuestion // ??
 
 	// Assignment and compound assignment operators
 	TokenEq      // =
@@ -152,25 +155,28 @@ var kindNames = [...]string{
 	TokenMove:       "move",
 	TokenMut:        "mut",
 	TokenConst:      "const",
-	TokenSelf:       "self",
-	TokenTrue:       "true",
-	TokenFalse:      "false",
-	TokenLParen:     "(",
-	TokenRParen:     ")",
-	TokenLBrace:     "{",
-	TokenRBrace:     "}",
-	TokenLBracket:   "[",
-	TokenRBracket:   "]",
-	TokenComma:      ",",
-	TokenColon:      ":",
-	TokenSemicolon:  ";",
-	TokenDot:        ".",
-	TokenDotDot:     "..",
-	TokenDotDotEq:   "..=",
-	TokenArrow:      "->",
-	TokenAt:         "@",
-	TokenUnderscore: "_",
-	TokenQuestion:   "?",
+	TokenSelf:             "self",
+	TokenTrue:             "true",
+	TokenFalse:            "false",
+	TokenNone:             "none",
+	TokenLParen:           "(",
+	TokenRParen:           ")",
+	TokenLBrace:           "{",
+	TokenRBrace:           "}",
+	TokenLBracket:         "[",
+	TokenRBracket:         "]",
+	TokenComma:            ",",
+	TokenColon:            ":",
+	TokenSemicolon:        ";",
+	TokenDot:              ".",
+	TokenDotDot:           "..",
+	TokenDotDotLT:         "..<",
+	TokenDotDotEq:         "..=",
+	TokenArrow:            "->",
+	TokenAt:               "@",
+	TokenUnderscore:       "_",
+	TokenQuestion:         "?",
+	TokenQuestionQuestion: "??",
 	TokenEq:         "=",
 	TokenPlusEq:     "+=",
 	TokenMinusEq:    "-=",
@@ -209,7 +215,7 @@ func (k Kind) String() string {
 
 // IsKeyword reports whether k is a reserved Silica keyword.
 func (k Kind) IsKeyword() bool {
-	return k >= TokenPackage && k <= TokenFalse
+	return k >= TokenPackage && k <= TokenNone
 }
 
 var keywords = map[string]Kind{
@@ -246,6 +252,7 @@ var keywords = map[string]Kind{
 	"self":      TokenSelf,
 	"true":      TokenTrue,
 	"false":     TokenFalse,
+	"none":      TokenNone,
 }
 
 // LookupIdent returns the keyword Kind for s if it is a keyword, or TokenIdent otherwise.

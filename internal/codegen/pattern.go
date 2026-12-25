@@ -3,41 +3,313 @@ package codegen
 import (
 	"fmt"
 	"sort"
+	"strings"
 
 	"silica/internal/hir"
 	"silica/internal/pat"
 )
 
-func (e *emitter) emitMatchStmt(me *hir.MatchExpr, dstVar string, isReturn bool) {
+func (e *emitter) emitSwitchStmt(me *hir.SwitchExpr, dstVar string, isReturn bool) {
 	if me == nil {
 		return
 	}
+	if me.Tagless || me.Scrutinee == nil {
+		e.emitTaglessSwitch(me, dstVar, isReturn)
+		return
+	}
+
 	scType := me.Scrutinee.ExprType()
+	scIsOwned := e.isOwnedRValue(me.Scrutinee) && e.prog.NeedsDrop(scType)
+
+	if scType != nil && scType.Kind == hir.TypeOption {
+		e.emitOptionSwitch(me, scType, scIsOwned, dstVar, isReturn)
+		return
+	}
+	if scType != nil && scType.Kind == hir.TypeEnum {
+		if ed := e.prog.Enums[scType.Name]; ed != nil && ed.HasPayloads {
+			e.emitTaggedEnumSwitch(me, scType, scIsOwned, dstVar, isReturn)
+			return
+		}
+	}
+
 	scVar := e.nextTemp("sc")
-	e.linef("%s = %s;", e.cDecl(scType, scVar), e.emitExpr(me.Scrutinee))
+	e.linef("__attribute__((unused)) %s = %s;", e.cDecl(scType, scVar), e.emitExpr(me.Scrutinee))
 
 	if me.PatPlan != nil {
 		switch me.PatPlan.Kind {
 		case pat.PlanDenseTable:
 			if len(me.PatPlan.Table) > 0 {
-				e.emitDenseTableMatch(me, scVar, dstVar, isReturn)
+				e.emitDenseTableSwitch(me, scVar, dstVar, isReturn)
 				return
 			}
 		case pat.PlanDecisionTree:
 			if me.PatPlan.Root != nil {
-				e.emitDecisionTreeMatch(me, me.PatPlan.Root, scVar, dstVar, isReturn)
+				e.emitDecisionTreeSwitch(me, me.PatPlan.Root, scVar, dstVar, isReturn)
 				return
 			}
 		}
 	}
-	e.emitFallbackMatch(me, scVar, dstVar, isReturn)
+	e.emitFallbackSwitch(me, scVar, dstVar, isReturn)
 }
 
-func (e *emitter) emitDenseTableMatch(me *hir.MatchExpr, scVar, dstVar string, isReturn bool) {
+func (e *emitter) emitTaglessSwitch(me *hir.SwitchExpr, dstVar string, isReturn bool) {
+	if len(me.Arms) == 0 {
+		return
+	}
+	wroteIf := false
+	for _, arm := range me.Arms {
+		if isDefaultArm(arm) {
+			if wroteIf {
+				e.linef("} else {")
+				e.indent++
+				e.emitSwitchArmBody(arm, nil, "", false, dstVar, isReturn)
+				e.indent--
+				e.linef("}")
+			} else {
+				e.linef("{")
+				e.indent++
+				e.emitSwitchArmBody(arm, nil, "", false, dstVar, isReturn)
+				e.indent--
+				e.linef("}")
+			}
+			return
+		}
+		var conds []string
+		for _, it := range arm.Items {
+			if it.Kind == hir.ArmCond && it.Cond != nil {
+				conds = append(conds, e.emitCond(it.Cond))
+			}
+		}
+		cond := "false"
+		if len(conds) == 1 {
+			cond = conds[0]
+		} else if len(conds) > 1 {
+			for i := range conds {
+				conds[i] = "(" + conds[i] + ")"
+			}
+			cond = strings.Join(conds, " || ")
+		}
+		if !wroteIf {
+			e.linef("if (%s) {", cond)
+			wroteIf = true
+		} else {
+			e.linef("} else if (%s) {", cond)
+		}
+		e.indent++
+		e.emitSwitchArmBody(arm, nil, "", false, dstVar, isReturn)
+		e.indent--
+	}
+	if wroteIf {
+		if isReturn || me.Diverges {
+			e.linef("} else {")
+			e.indent++
+			e.linef("__builtin_unreachable();")
+			e.indent--
+		}
+		e.linef("}")
+	}
+}
+
+func (e *emitter) emitOptionSwitch(me *hir.SwitchExpr, scType *hir.Type, scIsOwned bool, dstVar string, isReturn bool) {
+	if scIsOwned {
+		e.pushScope(false)
+	}
+	scVar := e.nextTemp("sc")
+	e.linef("__attribute__((unused)) %s = %s;", e.cDecl(scType, scVar), e.emitExpr(me.Scrutinee))
+	if scIsOwned {
+		e.bindLocal(&localInfo{name: scVar, cName: scVar, typ: scType, isOwned: true})
+	}
+
+	wroteIf := false
+	hasDefault := false
+	for _, arm := range me.Arms {
+		if isDefaultArm(arm) {
+			hasDefault = true
+			if wroteIf {
+				e.linef("} else {")
+			} else {
+				e.linef("{")
+			}
+			e.indent++
+			e.emitOptionArmBody(arm, scType, scVar, scIsOwned, dstVar, isReturn)
+			e.indent--
+			e.linef("}")
+			break
+		}
+		var conds []string
+		for _, it := range arm.Items {
+			switch it.Kind {
+			case hir.ArmSome:
+				conds = append(conds, fmt.Sprintf("%s.has", scVar))
+			case hir.ArmNone:
+				conds = append(conds, fmt.Sprintf("!%s.has", scVar))
+			}
+		}
+		if len(conds) == 0 {
+			continue
+		}
+		cond := strings.Join(conds, " || ")
+		if !wroteIf {
+			e.linef("if (%s) {", cond)
+			wroteIf = true
+		} else {
+			e.linef("} else if (%s) {", cond)
+		}
+		e.indent++
+		e.emitOptionArmBody(arm, scType, scVar, scIsOwned, dstVar, isReturn)
+		e.indent--
+	}
+	if wroteIf && !hasDefault {
+		if isReturn || me.Diverges {
+			e.linef("} else {")
+			e.indent++
+			e.linef("__builtin_unreachable();")
+			e.indent--
+		}
+		e.linef("}")
+	}
+	if scIsOwned {
+		e.emitDropCurrentScope()
+		e.popScopeNoEmit()
+	}
+}
+
+func (e *emitter) emitOptionArmBody(arm *hir.SwitchArm, scType *hir.Type, scVar string, scIsOwned bool, dstVar string, isReturn bool) {
+	e.pushScope(false)
+	var item *hir.SwitchItem
+	if len(arm.Items) == 1 && arm.Items[0].Kind == hir.ArmSome {
+		item = &arm.Items[0]
+	}
+	if item != nil && len(item.Bindings) > 0 {
+		for _, b := range item.Bindings {
+			bt := b.Type
+			if bt == nil {
+				bt = scType.Elem
+			}
+			cn := cIdent(b.Name)
+			needsDrop := e.prog.NeedsDrop(bt)
+			if scIsOwned && needsDrop {
+				e.linef("%s = %s(&%s.val);", e.cDecl(bt, cn), e.takeFuncName(bt), scVar)
+				e.linef("%s.has = false;", scVar)
+				e.bindLocal(&localInfo{name: b.Name, cName: cn, typ: bt, isOwned: true})
+			} else if bt.Kind == hir.TypeArray {
+				e.linef("%s = {0};", e.cDecl(bt, cn))
+				e.linef("memcpy(%s, %s.val, sizeof(%s));", cn, scVar, cn)
+				e.bindLocal(&localInfo{name: b.Name, cName: cn, typ: bt})
+			} else {
+				e.linef("%s = %s.val;", e.cDecl(bt, cn), scVar)
+				e.bindLocal(&localInfo{name: b.Name, cName: cn, typ: bt})
+			}
+		}
+	}
+	if arm.Body != nil {
+		e.emitBlockContents(arm.Body, false, dstVar, isReturn)
+		if !arm.Body.Diverges {
+			e.emitDropCurrentScope()
+		}
+	}
+	e.popScopeNoEmit()
+}
+
+func (e *emitter) emitTaggedEnumSwitch(me *hir.SwitchExpr, scType *hir.Type, scIsOwned bool, dstVar string, isReturn bool) {
+	if scIsOwned {
+		e.pushScope(false)
+	}
+	scVar := e.nextTemp("sc")
+	e.linef("__attribute__((unused)) %s = %s;", e.cDecl(scType, scVar), e.emitExpr(me.Scrutinee))
+	if scIsOwned {
+		e.bindLocal(&localInfo{name: scVar, cName: scVar, typ: scType, isOwned: true})
+	}
+
+	e.linef("switch (%s.tag) {", scVar)
+	hasDefault := false
+	for _, arm := range me.Arms {
+		if isDefaultArm(arm) {
+			hasDefault = true
+			e.linef("default: {")
+			e.indent++
+			e.emitTaggedEnumArmBody(arm, scType, scVar, scIsOwned, dstVar, isReturn)
+			if (arm.Body == nil || !arm.Body.Diverges) && !isReturn {
+				e.linef("break;")
+			}
+			e.indent--
+			e.linef("}")
+			continue
+		}
+		wroteCase := false
+		for _, it := range arm.Items {
+			if it.Kind == hir.ArmEnum {
+				e.linef("case %d:", it.EnumTag)
+				wroteCase = true
+			}
+		}
+		if !wroteCase {
+			continue
+		}
+		e.linef("{")
+		e.indent++
+		e.emitTaggedEnumArmBody(arm, scType, scVar, scIsOwned, dstVar, isReturn)
+		if (arm.Body == nil || !arm.Body.Diverges) && !isReturn {
+			e.linef("break;")
+		}
+		e.indent--
+		e.linef("}")
+	}
+	if !hasDefault {
+		if isReturn || me.Diverges {
+			e.linef("default: __builtin_unreachable();")
+		} else {
+			e.linef("default: break;")
+		}
+	}
+	e.linef("}")
+	if scIsOwned {
+		e.emitDropCurrentScope()
+		e.popScopeNoEmit()
+	}
+}
+
+func (e *emitter) emitTaggedEnumArmBody(arm *hir.SwitchArm, scType *hir.Type, scVar string, scIsOwned bool, dstVar string, isReturn bool) {
+	e.pushScope(false)
+	tookAny := false
+	if len(arm.Items) == 1 && arm.Items[0].Kind == hir.ArmEnum {
+		it := arm.Items[0]
+		for _, b := range it.Bindings {
+			bt := b.Type
+			cn := cIdent(b.Name)
+			fieldRef := fmt.Sprintf("%s.data.v%d._%d", scVar, it.EnumTag, b.Index)
+			needsDrop := e.prog.NeedsDrop(bt)
+			if scIsOwned && needsDrop && bt.Kind != hir.TypeArray {
+				e.linef("%s = %s(&%s);", e.cDecl(bt, cn), e.takeFuncName(bt), fieldRef)
+				e.bindLocal(&localInfo{name: b.Name, cName: cn, typ: bt, isOwned: true})
+				tookAny = true
+			} else if bt.Kind == hir.TypeArray {
+				e.linef("%s = {0};", e.cDecl(bt, cn))
+				e.linef("memcpy(%s, %s, sizeof(%s));", cn, fieldRef, cn)
+				e.bindLocal(&localInfo{name: b.Name, cName: cn, typ: bt})
+			} else {
+				e.linef("%s = %s;", e.cDecl(bt, cn), fieldRef)
+				e.bindLocal(&localInfo{name: b.Name, cName: cn, typ: bt, isOwned: false})
+			}
+		}
+	}
+	if scIsOwned && tookAny {
+		// Drop any unbound payload fields immediately; taken fields are zeroed so safe no-op.
+		e.linef("%s(&%s);", e.dropFuncName(scType), scVar)
+	}
+	if arm.Body != nil {
+		e.emitBlockContents(arm.Body, false, dstVar, isReturn)
+		if !arm.Body.Diverges {
+			e.emitDropCurrentScope()
+		}
+	}
+	e.popScopeNoEmit()
+}
+
+func (e *emitter) emitDenseTableSwitch(me *hir.SwitchExpr, scVar, dstVar string, isReturn bool) {
 	plan := me.PatPlan
 	mask := pat.FullMask(plan.Width)
 
-	// Group table entries by arm index so shared arms emit once via fallthrough cases.
 	armKeys := make(map[int][]int)
 	hasMinusOne := false
 	for k, armIdx := range plan.Table {
@@ -48,10 +320,8 @@ func (e *emitter) emitDenseTableMatch(me *hir.MatchExpr, scVar, dstVar string, i
 		armKeys[armIdx] = append(armKeys[armIdx], k)
 	}
 
-	// Pick default arm: prefer wildcard arm (always covers -1 entries emitted by pat.Analyze),
-	// otherwise pick the most-frequent arm if the table has no uncovered (-1) entries.
 	defaultArm := -1
-	wildcardArm := findWildcardArm(me)
+	wildcardArm := findDefaultArm(me)
 	if wildcardArm >= 0 {
 		defaultArm = wildcardArm
 	} else if !hasMinusOne {
@@ -79,14 +349,14 @@ func (e *emitter) emitDenseTableMatch(me *hir.MatchExpr, scVar, dstVar string, i
 		e.linef("switch ((uint64_t)(%s)) {", scVar)
 	}
 	for _, armIdx := range armOrder {
-		keys := armKeys[armIdx]
-		for _, k := range keys {
+		for _, k := range armKeys[armIdx] {
 			e.linef("case 0x%XULL:", k)
 		}
 		e.linef("{")
 		e.indent++
-		e.emitMatchArmBody(me.Arms[armIdx], scVar, dstVar, isReturn)
-		if !me.Arms[armIdx].Body.Diverges && !isReturn {
+		arm := me.Arms[armIdx]
+		e.emitSwitchArmBody(arm, armBindings(arm), scVar, true, dstVar, isReturn)
+		if (arm.Body == nil || !arm.Body.Diverges) && !isReturn {
 			e.linef("break;")
 		}
 		e.indent--
@@ -96,8 +366,9 @@ func (e *emitter) emitDenseTableMatch(me *hir.MatchExpr, scVar, dstVar string, i
 	if defaultArm >= 0 && defaultArm < len(me.Arms) {
 		e.linef("default: {")
 		e.indent++
-		e.emitMatchArmBody(me.Arms[defaultArm], scVar, dstVar, isReturn)
-		if !me.Arms[defaultArm].Body.Diverges && !isReturn {
+		arm := me.Arms[defaultArm]
+		e.emitSwitchArmBody(arm, armBindings(arm), scVar, true, dstVar, isReturn)
+		if (arm.Body == nil || !arm.Body.Diverges) && !isReturn {
 			e.linef("break;")
 		}
 		e.indent--
@@ -110,28 +381,51 @@ func (e *emitter) emitDenseTableMatch(me *hir.MatchExpr, scVar, dstVar string, i
 	e.linef("}")
 }
 
-func findWildcardArm(me *hir.MatchExpr) int {
+func findDefaultArm(me *hir.SwitchExpr) int {
 	for _, arm := range me.Arms {
-		if arm.Kind == hir.ArmWildcard {
+		if isDefaultArm(arm) {
 			return arm.Index
 		}
 	}
 	return -1
 }
 
-func (e *emitter) emitDecisionTreeMatch(me *hir.MatchExpr, node *pat.TreeNode, scVar, dstVar string, isReturn bool) {
+func isDefaultArm(arm *hir.SwitchArm) bool {
+	if arm == nil {
+		return false
+	}
+	if arm.IsDefault {
+		return true
+	}
+	for _, it := range arm.Items {
+		if it.Kind == hir.ArmWildcard {
+			return true
+		}
+	}
+	return false
+}
+
+func armBindings(arm *hir.SwitchArm) []hir.SwitchBinding {
+	if arm == nil || len(arm.Items) == 0 {
+		return nil
+	}
+	return arm.Items[0].Bindings
+}
+
+func (e *emitter) emitDecisionTreeSwitch(me *hir.SwitchExpr, node *pat.TreeNode, scVar, dstVar string, isReturn bool) {
 	if node == nil {
 		return
 	}
 	if node.IsLeaf {
 		armIdx := node.ArmIndex
 		if armIdx < 0 {
-			armIdx = findWildcardArm(me)
+			armIdx = findDefaultArm(me)
 		}
 		if armIdx >= 0 && armIdx < len(me.Arms) {
+			arm := me.Arms[armIdx]
 			e.linef("{")
 			e.indent++
-			e.emitMatchArmBody(me.Arms[armIdx], scVar, dstVar, isReturn)
+			e.emitSwitchArmBody(arm, armBindings(arm), scVar, true, dstVar, isReturn)
 			e.indent--
 			e.linef("}")
 		} else if isReturn || me.Diverges {
@@ -141,7 +435,7 @@ func (e *emitter) emitDecisionTreeMatch(me *hir.MatchExpr, node *pat.TreeNode, s
 	}
 
 	if len(node.Cases) == 0 {
-		e.emitDecisionTreeMatch(me, node.Default, scVar, dstVar, isReturn)
+		e.emitDecisionTreeSwitch(me, node.Default, scVar, dstVar, isReturn)
 		return
 	}
 
@@ -156,17 +450,18 @@ func (e *emitter) emitDecisionTreeMatch(me *hir.MatchExpr, node *pat.TreeNode, s
 		tc := node.Cases[0]
 		e.linef("if (%s == 0x%XULL) {", extract, tc.Key)
 		e.indent++
-		e.emitDecisionTreeMatch(me, tc.Node, scVar, dstVar, isReturn)
+		e.emitDecisionTreeSwitch(me, tc.Node, scVar, dstVar, isReturn)
 		e.indent--
 		if node.Default != nil {
 			e.linef("} else {")
 			e.indent++
-			e.emitDecisionTreeMatch(me, node.Default, scVar, dstVar, isReturn)
+			e.emitDecisionTreeSwitch(me, node.Default, scVar, dstVar, isReturn)
 			e.indent--
-		} else if wa := findWildcardArm(me); wa >= 0 {
+		} else if wa := findDefaultArm(me); wa >= 0 {
+			arm := me.Arms[wa]
 			e.linef("} else {")
 			e.indent++
-			e.emitMatchArmBody(me.Arms[wa], scVar, dstVar, isReturn)
+			e.emitSwitchArmBody(arm, armBindings(arm), scVar, true, dstVar, isReturn)
 			e.indent--
 		} else if isReturn || me.Diverges {
 			e.linef("} else {")
@@ -182,7 +477,7 @@ func (e *emitter) emitDecisionTreeMatch(me *hir.MatchExpr, node *pat.TreeNode, s
 	for _, tc := range node.Cases {
 		e.linef("case 0x%XULL: {", tc.Key)
 		e.indent++
-		e.emitDecisionTreeMatch(me, tc.Node, scVar, dstVar, isReturn)
+		e.emitDecisionTreeSwitch(me, tc.Node, scVar, dstVar, isReturn)
 		if !isTreeDefinitelyDiverging(me, tc.Node, isReturn) {
 			e.linef("break;")
 		}
@@ -192,17 +487,18 @@ func (e *emitter) emitDecisionTreeMatch(me *hir.MatchExpr, node *pat.TreeNode, s
 	if node.Default != nil {
 		e.linef("default: {")
 		e.indent++
-		e.emitDecisionTreeMatch(me, node.Default, scVar, dstVar, isReturn)
+		e.emitDecisionTreeSwitch(me, node.Default, scVar, dstVar, isReturn)
 		if !isTreeDefinitelyDiverging(me, node.Default, isReturn) {
 			e.linef("break;")
 		}
 		e.indent--
 		e.linef("}")
-	} else if wa := findWildcardArm(me); wa >= 0 {
+	} else if wa := findDefaultArm(me); wa >= 0 {
+		arm := me.Arms[wa]
 		e.linef("default: {")
 		e.indent++
-		e.emitMatchArmBody(me.Arms[wa], scVar, dstVar, isReturn)
-		if !me.Arms[wa].Body.Diverges && !isReturn {
+		e.emitSwitchArmBody(arm, armBindings(arm), scVar, true, dstVar, isReturn)
+		if (arm.Body == nil || !arm.Body.Diverges) && !isReturn {
 			e.linef("break;")
 		}
 		e.indent--
@@ -215,7 +511,7 @@ func (e *emitter) emitDecisionTreeMatch(me *hir.MatchExpr, node *pat.TreeNode, s
 	e.linef("}")
 }
 
-func isTreeDefinitelyDiverging(me *hir.MatchExpr, node *pat.TreeNode, isReturn bool) bool {
+func isTreeDefinitelyDiverging(me *hir.SwitchExpr, node *pat.TreeNode, isReturn bool) bool {
 	if node == nil {
 		return false
 	}
@@ -225,7 +521,7 @@ func isTreeDefinitelyDiverging(me *hir.MatchExpr, node *pat.TreeNode, isReturn b
 		}
 		armIdx := node.ArmIndex
 		if armIdx < 0 {
-			armIdx = findWildcardArm(me)
+			armIdx = findDefaultArm(me)
 		}
 		if armIdx >= 0 && armIdx < len(me.Arms) && me.Arms[armIdx].Body != nil {
 			return me.Arms[armIdx].Body.Diverges
@@ -234,47 +530,56 @@ func isTreeDefinitelyDiverging(me *hir.MatchExpr, node *pat.TreeNode, isReturn b
 	return false
 }
 
-func (e *emitter) emitFallbackMatch(me *hir.MatchExpr, scVar, dstVar string, isReturn bool) {
-	hasRange := false
+func (e *emitter) emitFallbackSwitch(me *hir.SwitchExpr, scVar, dstVar string, isReturn bool) {
+	needIfChain := false
 	for _, arm := range me.Arms {
-		if arm.Kind == hir.ArmInt && arm.IsRange {
-			hasRange = true
+		for _, it := range arm.Items {
+			if (it.Kind == hir.ArmInt && it.IsRange) || it.Kind == hir.ArmBitPat {
+				needIfChain = true
+				break
+			}
+		}
+		if needIfChain {
 			break
 		}
 	}
 
-	if hasRange {
+	if needIfChain {
 		wroteIf := false
+		hasDefault := false
 		for _, arm := range me.Arms {
-			if arm.Kind == hir.ArmWildcard {
+			if isDefaultArm(arm) {
+				hasDefault = true
 				if wroteIf {
 					e.linef("} else {")
-					e.indent++
-					e.emitMatchArmBody(arm, scVar, dstVar, isReturn)
-					e.indent--
-					e.linef("}")
 				} else {
 					e.linef("{")
-					e.indent++
-					e.emitMatchArmBody(arm, scVar, dstVar, isReturn)
-					e.indent--
-					e.linef("}")
 				}
-				return
+				e.indent++
+				e.emitSwitchArmBody(arm, nil, scVar, false, dstVar, isReturn)
+				e.indent--
+				e.linef("}")
+				break
 			}
-			var cond string
-			switch arm.Kind {
-			case hir.ArmEnum:
-				cond = fmt.Sprintf("%s == %s_%s", scVar, arm.EnumName, arm.EnumVariant)
-			case hir.ArmInt:
-				if arm.IsRange {
-					cond = fmt.Sprintf("(%s >= %s && %s <= %s)", scVar, formatInt64(arm.Lo), scVar, formatInt64(arm.Hi))
-				} else {
-					cond = fmt.Sprintf("%s == %s", scVar, formatInt64(arm.Lo))
+			var conds []string
+			for _, it := range arm.Items {
+				switch it.Kind {
+				case hir.ArmEnum:
+					conds = append(conds, fmt.Sprintf("%s == %s_%s", scVar, it.EnumName, it.EnumVariant))
+				case hir.ArmInt:
+					if it.IsRange {
+						conds = append(conds, fmt.Sprintf("(%s >= %s && %s <= %s)", scVar, formatInt64(it.Lo), scVar, formatInt64(it.Hi)))
+					} else {
+						conds = append(conds, fmt.Sprintf("%s == %s", scVar, formatInt64(it.Lo)))
+					}
+				case hir.ArmBitPat:
+					conds = append(conds, fmt.Sprintf("(((uint64_t)(%s) & 0x%XULL) == 0x%XULL)", scVar, it.Mask, it.Value))
 				}
-			case hir.ArmBitPat:
-				cond = fmt.Sprintf("(((uint64_t)(%s) & 0x%XULL) == 0x%XULL)", scVar, arm.Mask, arm.Value)
 			}
+			if len(conds) == 0 {
+				continue
+			}
+			cond := strings.Join(conds, " || ")
 			if !wroteIf {
 				e.linef("if (%s) {", cond)
 				wroteIf = true
@@ -282,10 +587,16 @@ func (e *emitter) emitFallbackMatch(me *hir.MatchExpr, scVar, dstVar string, isR
 				e.linef("} else if (%s) {", cond)
 			}
 			e.indent++
-			e.emitMatchArmBody(arm, scVar, dstVar, isReturn)
+			e.emitSwitchArmBody(arm, armBindings(arm), scVar, true, dstVar, isReturn)
 			e.indent--
 		}
-		if wroteIf {
+		if wroteIf && !hasDefault {
+			if isReturn || me.Diverges {
+				e.linef("} else {")
+				e.indent++
+				e.linef("__builtin_unreachable();")
+				e.indent--
+			}
 			e.linef("}")
 		}
 		return
@@ -294,20 +605,36 @@ func (e *emitter) emitFallbackMatch(me *hir.MatchExpr, scVar, dstVar string, isR
 	e.linef("switch (%s) {", scVar)
 	hasDefault := false
 	for _, arm := range me.Arms {
-		switch arm.Kind {
-		case hir.ArmWildcard:
+		if isDefaultArm(arm) {
 			hasDefault = true
 			e.linef("default: {")
-		case hir.ArmEnum:
-			e.linef("case %s_%s: {", arm.EnumName, arm.EnumVariant)
-		case hir.ArmInt:
-			e.linef("case %s: {", formatInt64(arm.Lo))
-		default:
+			e.indent++
+			e.emitSwitchArmBody(arm, nil, scVar, false, dstVar, isReturn)
+			if (arm.Body == nil || !arm.Body.Diverges) && !isReturn {
+				e.linef("break;")
+			}
+			e.indent--
+			e.linef("}")
 			continue
 		}
+		wroteCase := false
+		for _, it := range arm.Items {
+			switch it.Kind {
+			case hir.ArmEnum:
+				e.linef("case %s_%s:", it.EnumName, it.EnumVariant)
+				wroteCase = true
+			case hir.ArmInt:
+				e.linef("case %s:", formatInt64(it.Lo))
+				wroteCase = true
+			}
+		}
+		if !wroteCase {
+			continue
+		}
+		e.linef("{")
 		e.indent++
-		e.emitMatchArmBody(arm, scVar, dstVar, isReturn)
-		if !arm.Body.Diverges && !isReturn {
+		e.emitSwitchArmBody(arm, nil, scVar, false, dstVar, isReturn)
+		if (arm.Body == nil || !arm.Body.Diverges) && !isReturn {
 			e.linef("break;")
 		}
 		e.indent--
@@ -323,29 +650,31 @@ func (e *emitter) emitFallbackMatch(me *hir.MatchExpr, scVar, dstVar string, isR
 	e.linef("}")
 }
 
-func (e *emitter) emitMatchArmBody(arm *hir.MatchArm, scVar, dstVar string, isReturn bool) {
+func (e *emitter) emitSwitchArmBody(arm *hir.SwitchArm, bindings []hir.SwitchBinding, scVar string, bindBits bool, dstVar string, isReturn bool) {
 	e.pushScope(false)
-	for _, b := range arm.Bindings {
-		w := b.MSB - b.LSB + 1
-		mask := pat.FullMask(w)
-		cn := cIdent(b.Name)
-		bt := b.Type
-		if bt == nil {
-			bt = hir.IntType(w, b.Signed)
+	if bindBits {
+		for _, b := range bindings {
+			w := b.MSB - b.LSB + 1
+			mask := pat.FullMask(w)
+			cn := cIdent(b.Name)
+			bt := b.Type
+			if bt == nil {
+				bt = hir.IntType(w, b.Signed)
+			}
+			ct := e.cType(bt)
+			var extract string
+			if b.LSB == 0 {
+				extract = fmt.Sprintf("((uint64_t)(%s) & 0x%XULL)", scVar, mask)
+			} else {
+				extract = fmt.Sprintf("(((uint64_t)(%s) >> %dU) & 0x%XULL)", scVar, b.LSB, mask)
+			}
+			if b.Signed {
+				e.linef("%s %s = (%s)slc_sx(%s, %dU);", ct, cn, ct, extract, w)
+			} else {
+				e.linef("%s %s = (%s)%s;", ct, cn, ct, extract)
+			}
+			e.bindLocal(&localInfo{name: b.Name, cName: cn, typ: bt})
 		}
-		ct := e.cType(bt)
-		var extract string
-		if b.LSB == 0 {
-			extract = fmt.Sprintf("((uint64_t)(%s) & 0x%XULL)", scVar, mask)
-		} else {
-			extract = fmt.Sprintf("(((uint64_t)(%s) >> %dU) & 0x%XULL)", scVar, b.LSB, mask)
-		}
-		if b.Signed {
-			e.linef("%s %s = (%s)slc_sx(%s, %dU);", ct, cn, ct, extract, w)
-		} else {
-			e.linef("%s %s = (%s)%s;", ct, cn, ct, extract)
-		}
-		e.bindLocal(&localInfo{name: b.Name, cName: cn, typ: bt})
 	}
 	if arm.Body != nil {
 		e.emitBlockContents(arm.Body, false, dstVar, isReturn)

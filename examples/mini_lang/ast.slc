@@ -1,0 +1,57 @@
+package minilang
+
+enum Expr {
+    IntLit(u64)
+    Var(String)
+    Add(u32, u32)
+    Mul(u32, u32)
+}
+
+struct Arena {
+    exprs List[Expr]
+}
+
+pub fn new_arena() Arena = Arena{exprs: List[Expr].new}
+
+impl Arena {
+    fn add(mut self, move e Expr) u32 {
+        let id = self.exprs.len.u32
+        self.exprs.push(move e)
+        id
+    }
+
+    fn eval(self, id u32, env Map[String, u64]) u64 {
+        switch self.exprs[id] {
+        case Expr.IntLit(v):
+            v
+        case Expr.Var(name):
+            env.get(name) ?? 0
+        case Expr.Add(l, r):
+            self.eval(l, env) + self.eval(r, env)
+        case Expr.Mul(l, r):
+            self.eval(l, env) * self.eval(r, env)
+        }
+    }
+
+    fn emit_c(self, id u32, mut out String) {
+        switch self.exprs[id] {
+        case Expr.IntLit(v):
+            out.push_u64(v)
+            out.push_str("ULL")
+        case Expr.Var(name):
+            out.push_string(name)
+        case Expr.Add(l, r):
+            out.push_byte(40) // '('
+            self.emit_c(l, mut out)
+            out.push_str(" + ")
+            self.emit_c(r, mut out)
+            out.push_byte(41) // ')'
+        case Expr.Mul(l, r):
+            out.push_byte(40) // '('
+            self.emit_c(l, mut out)
+            out.push_str(" * ")
+            self.emit_c(r, mut out)
+            out.push_byte(41) // ')'
+        }
+    }
+}

@@ -1,4 +1,4 @@
-// Command slc is the Silica v0.1 compiler CLI.
+// Command slc is the Silica v0.3 compiler CLI.
 package main
 
 import (
@@ -41,17 +41,17 @@ func runCLI(args []string) int {
 }
 
 func printUsage() {
-	fmt.Fprint(os.Stderr, `Silica v0.1 compiler (slc)
+	fmt.Fprint(os.Stderr, `Silica v0.3 compiler (slc)
 
 Usage:
-  slc check <file.slc>
-  slc build <file.slc> [-o out] [--shared] [--emit-c] [--emit-asm] [-O0|-O2]
-  slc run <file.slc> [-O0|-O2]
-  slc bindgen --flutter <file.slc> -o <outdir>
+  slc check <file.slc | dir>
+  slc build <file.slc | dir> [-o out] [--shared] [--emit-c] [--emit-asm] [-O0|-O2]
+  slc run <file.slc | dir> [-O0|-O2] [-- args...]
+  slc bindgen --flutter <file.slc | dir> -o <outdir>
 
 Subcommands:
-  check      Parse, type-check, and borrow-check a Silica source file
-  build      Compile a Silica source file to binary, shared library, C23, or assembly
+  check      Parse, type-check, and borrow-check a Silica source file or directory
+  build      Compile a Silica source file or directory to binary, shared library, C23, or assembly
   run        Compile and execute a Silica program
   bindgen    Generate C header, Dart FFI bindings, and Flutter Native Assets hook
   help       Show this help message
@@ -152,7 +152,7 @@ func parseArgs(sub string, args []string, spec flagSpec) (parsedFlags, error) {
 	}
 
 	if len(positionals) == 0 {
-		return pf, fmt.Errorf("%s: missing input <file.slc>", sub)
+		return pf, fmt.Errorf("%s: missing input <file.slc | dir>", sub)
 	}
 	if len(positionals) > 1 {
 		return pf, fmt.Errorf("%s: unexpected extra argument %q", sub, positionals[1])
@@ -168,7 +168,7 @@ func cmdCheck(args []string) int {
 		return 1
 	}
 	if pf.help {
-		fmt.Fprintln(os.Stderr, "Usage: slc check <file.slc>")
+		fmt.Fprintln(os.Stderr, "Usage: slc check <file.slc | dir>")
 		return 0
 	}
 
@@ -194,7 +194,7 @@ func cmdBuild(args []string) int {
 		return 1
 	}
 	if pf.help {
-		fmt.Fprintln(os.Stderr, "Usage: slc build <file.slc> [-o out] [--shared] [--emit-c] [--emit-asm] [-O0|-O2]")
+		fmt.Fprintln(os.Stderr, "Usage: slc build <file.slc | dir> [-o out] [--shared] [--emit-c] [--emit-asm] [-O0|-O2]")
 		return 0
 	}
 
@@ -213,8 +213,18 @@ func cmdBuild(args []string) int {
 	return 0
 }
 
+func splitRunArgs(args []string) (cliArgs, runArgs []string) {
+	for i, arg := range args {
+		if arg == "--" {
+			return args[:i], args[i+1:]
+		}
+	}
+	return args, nil
+}
+
 func cmdRun(args []string) int {
-	pf, err := parseArgs("run", args, flagSpec{
+	cliArgs, runArgs := splitRunArgs(args)
+	pf, err := parseArgs("run", cliArgs, flagSpec{
 		allowOpt: true,
 	})
 	if err != nil {
@@ -222,11 +232,11 @@ func cmdRun(args []string) int {
 		return 1
 	}
 	if pf.help {
-		fmt.Fprintln(os.Stderr, "Usage: slc run <file.slc> [-O0|-O2]")
+		fmt.Fprintln(os.Stderr, "Usage: slc run <file.slc | dir> [-O0|-O2] [-- args...]")
 		return 0
 	}
 
-	res, code, err := driver.RunFile(pf.file, pf.optLevel, os.Stdout, os.Stderr)
+	res, code, err := driver.RunFileWithArgs(pf.file, pf.optLevel, runArgs, os.Stdout, os.Stderr)
 	if err != nil {
 		reportError(res, err)
 		return 1
@@ -245,7 +255,7 @@ func cmdBindgen(args []string) int {
 		return 1
 	}
 	if pf.help {
-		fmt.Fprintln(os.Stderr, "Usage: slc bindgen --flutter <file.slc> -o <outdir>")
+		fmt.Fprintln(os.Stderr, "Usage: slc bindgen --flutter <file.slc | dir> -o <outdir>")
 		return 0
 	}
 	if !pf.flutter {

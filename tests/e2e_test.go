@@ -200,3 +200,59 @@ func TestDartFFIIntegration(t *testing.T) {
 		t.Errorf("expected Dart stdout to contain 'DART_FFI_OK', got:\n%s", outStr)
 	}
 }
+
+func TestRunMiniPSP(t *testing.T) {
+	slcBin := buildSlc(t)
+	cwd, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("failed to get cwd: %v", err)
+	}
+	miniPSPDir := filepath.Join(cwd, "..", "examples", "mini_psp")
+
+	cmd := exec.Command(slcBin, "run", miniPSPDir)
+	outBytes, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("slc run mini_psp failed: %v\nOutput:\n%s", err, string(outBytes))
+	}
+	outStr := string(outBytes)
+	if !strings.Contains(outStr, "MINI_PSP_OK") {
+		t.Errorf("expected stdout to contain 'MINI_PSP_OK', got:\n%s", outStr)
+	}
+}
+
+func TestRunMiniLangCompiler(t *testing.T) {
+	slcBin := buildSlc(t)
+	cwd, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("failed to get cwd: %v", err)
+	}
+	miniLangDir := filepath.Join(cwd, "..", "examples", "mini_lang")
+
+	t.Run("Default", func(t *testing.T) {
+		cmd := exec.Command(slcBin, "run", miniLangDir)
+		outBytes, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("slc run mini_lang failed: %v\nOutput:\n%s", err, string(outBytes))
+		}
+		outStr := string(outBytes)
+		if !strings.Contains(outStr, "25") || !strings.Contains(outStr, "MINI_LANG_OK") {
+			t.Errorf("expected stdout to contain '25' and 'MINI_LANG_OK', got:\n%s", outStr)
+		}
+	})
+
+	t.Run("ArgForwarding", func(t *testing.T) {
+		tmpFile := filepath.Join(t.TempDir(), "custom.expr")
+		if err := os.WriteFile(tmpFile, []byte("x * 4 + 3"), 0o644); err != nil {
+			t.Fatalf("failed to write temp expr file: %v", err)
+		}
+		cmd := exec.Command(slcBin, "run", miniLangDir, "--", tmpFile)
+		outBytes, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("slc run mini_lang -- %s failed: %v\nOutput:\n%s", tmpFile, err, string(outBytes))
+		}
+		outStr := string(outBytes)
+		if !strings.Contains(outStr, "27") || !strings.Contains(outStr, "MINI_LANG_OK") {
+			t.Errorf("expected stdout to contain '27' and 'MINI_LANG_OK', got:\n%s", outStr)
+		}
+	})
+}

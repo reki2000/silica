@@ -1,7 +1,11 @@
 package main
 
 import (
+	"bytes"
+	"io"
+	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -86,4 +90,81 @@ func TestRunCLISubcommands(t *testing.T) {
 	if _, err := parseArgs("check", []string{"--bogus", sm83}, flagSpec{}); err == nil || !strings.Contains(err.Error(), "unknown flag") {
 		t.Errorf("expected unknown flag error, got: %v", err)
 	}
+
+	// Check multi-file directory package
+	miniPSP := filepath.Join("..", "..", "examples", "mini_psp")
+	if code := runCLI([]string{"check", miniPSP}); code != 0 {
+		t.Errorf("runCLI(check mini_psp) = %d, want 0", code)
+	}
+}
+
+func TestSplitRunArgsAndForwarding(t *testing.T) {
+	cli, run := splitRunArgs([]string{"-O2", "examples/mini_lang", "--", "-v", "--help", "--", "arg2"})
+	wantCLI := []string{"-O2", "examples/mini_lang"}
+	wantRun := []string{"-v", "--help", "--", "arg2"}
+	if !reflect.DeepEqual(cli, wantCLI) {
+		t.Fatalf("cliArgs = %v, want %v", cli, wantCLI)
+	}
+	if !reflect.DeepEqual(run, wantRun) {
+		t.Fatalf("runArgs = %v, want %v", run, wantRun)
+	}
+
+	pf, err := parseArgs("run", cli, flagSpec{allowOpt: true})
+	if err != nil {
+		t.Fatalf("parseArgs(run) failed: %v", err)
+	}
+	if pf.optLevel != "-O2" || pf.file != "examples/mini_lang" {
+		t.Fatalf("unexpected parsedFlags: %+v", pf)
+	}
+
+	// Verify cmdRun forwards dash-prefixed args verbatim after '--'
+	srcPath := filepath.Join(t.TempDir(), "echo_args.slc")
+	src := `package echoargs
+
+pub fn main() {
+    assert_eq(os.argc.u64, 3)
+    assert_true(os.argv(1) == "--custom-flag")
+    assert_true(os.argv(2) == "-O0")
+    os.println("ARGS_FORWARD_OK")
+}
+`
+	if err := os.WriteFile(srcPath, []byte(src), 0o644); err != nil {
+		t.Fatalf("write %s: %v", srcPath, err)
+	}
+
+	out := captureStdout(t, func() {
+		code := runCLI([]string{"run", srcPath, "-O0", "--", "--custom-flag", "-O0"})
+		if code != 0 {
+			t.Fatalf("runCLI(run with --) = %d, want 0", code)
+		}
+	})
+	if !strings.Contains(out, "ARGS_FORWARD_OK") {
+		t.Fatalf("expected ARGS_FORWARD_OK in stdout, got:\n%s", out)
+	}
+}
+
+func captureStdout(t *testing.T, fn func()) string {
+	t.Helper()
+	oldStdout := os.Stdout
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatalf("os.Pipe: %v", err)
+	}
+	os.Stdout = w
+	defer func() {
+		os.Stdout = oldStdout
+	}()
+
+	var buf bytes.Buffer
+	done := make(chan struct{})
+	go func() {
+		_, _ = io.Copy(&buf, r)
+		close(done)
+	}()
+
+	fn()
+	_ = w.Close()
+	<-done
+	_ = r.Close()
+	return buf.String()
 }

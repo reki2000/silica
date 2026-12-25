@@ -9,32 +9,30 @@ import (
 type ParamMode uint8
 
 const (
-	ModeIn ParamMode = iota
-	ModeInout
+	ModeRead ParamMode = iota
+	ModeMut
 	ModeMove
 )
 
 // String returns the Silica keyword representation of the parameter mode.
 func (m ParamMode) String() string {
 	switch m {
-	case ModeIn:
-		return "in"
-	case ModeInout:
-		return "inout"
+	case ModeRead:
+		return "read"
+	case ModeMut:
+		return "mut"
 	case ModeMove:
 		return "move"
 	default:
-		return "in"
+		return "read"
 	}
 }
 
-// AssignOp identifies the operator in an AssignStmt.
+// AssignOp identifies the operator in an AssignStmt or CascadeStep.
 type AssignOp uint8
 
 const (
 	AssignEq AssignOp = iota
-	AssignPlusPercentEq
-	AssignMinusPercentEq
 	AssignPlusEq
 	AssignMinusEq
 	AssignPipeEq
@@ -47,10 +45,6 @@ func (op AssignOp) String() string {
 	switch op {
 	case AssignEq:
 		return "="
-	case AssignPlusPercentEq:
-		return "+%="
-	case AssignMinusPercentEq:
-		return "-%="
 	case AssignPlusEq:
 		return "+="
 	case AssignMinusEq:
@@ -105,17 +99,10 @@ const (
 	BinMul BinaryOp = iota
 	BinDiv
 	BinMod
-	BinMulWrap
 	BinAdd
 	BinSub
-	BinAddWrap
-	BinSubWrap
-	BinAddSat
-	BinSubSat
 	BinShl
 	BinShr
-	BinShlWrap
-	BinShrWrap
 	BinBitAnd
 	BinBitXor
 	BinBitOr
@@ -138,28 +125,14 @@ func (op BinaryOp) String() string {
 		return "/"
 	case BinMod:
 		return "%"
-	case BinMulWrap:
-		return "*%"
 	case BinAdd:
 		return "+"
 	case BinSub:
 		return "-"
-	case BinAddWrap:
-		return "+%"
-	case BinSubWrap:
-		return "-%"
-	case BinAddSat:
-		return "+|"
-	case BinSubSat:
-		return "-|"
 	case BinShl:
 		return "<<"
 	case BinShr:
 		return ">>"
-	case BinShlWrap:
-		return "<<%"
-	case BinShrWrap:
-		return ">>%"
 	case BinBitAnd:
 		return "&"
 	case BinBitXor:
@@ -213,7 +186,7 @@ func (d AsmDir) String() string {
 	}
 }
 
-// Attr represents a resolved declaration attribute such as `@repr(c)` or `@export("flutter")`.
+// Attr represents a resolved declaration attribute such as `@repr(c)` or `@export(flutter)`.
 type Attr struct {
 	Name string
 	Args []string
@@ -223,6 +196,8 @@ type Attr struct {
 // Program is the root typed HIR container consumed by borrowck and codegen.
 type Program struct {
 	Package        string
+	Consts         map[string]*ConstDef
+	ConstOrder     []string
 	Structs        map[string]*StructDef
 	StructOrder    []string
 	Enums          map[string]*EnumDef
@@ -246,6 +221,7 @@ type Program struct {
 func newProgram(pkg string) *Program {
 	return &Program{
 		Package:        pkg,
+		Consts:         make(map[string]*ConstDef),
 		Structs:        make(map[string]*StructDef),
 		Enums:          make(map[string]*EnumDef),
 		BitStructs:     make(map[string]*BitStructDef),
@@ -257,6 +233,14 @@ func newProgram(pkg string) *Program {
 		ViewImpls:      make(map[string]map[string]*FuncDef),
 		implInterfaces: make(map[string]map[string]bool),
 	}
+}
+
+// LookupConst returns the ConstDef with the given name, or nil if absent.
+func (p *Program) LookupConst(name string) *ConstDef {
+	if p == nil {
+		return nil
+	}
+	return p.Consts[name]
 }
 
 // LookupFunc finds a concrete or monomorphized function by its mangled name.
@@ -308,10 +292,21 @@ func (p *Program) ViewImplements(viewName, ifaceName string) bool {
 	return p.TypeImplements(viewName, ifaceName)
 }
 
-// StructDef describes a resolved struct declaration (including synthetic AluFlags_* structs).
+// ConstDef describes a top-level constant declaration `const NAME Type = expr`.
+type ConstDef struct {
+	Name  string
+	Pub   bool
+	Type  *Type
+	Value Expr
+	Span  span.Span
+}
+
+// StructDef describes a resolved struct declaration (including synthetic AluFlags_*
+// and monomorphized generic structs).
 type StructDef struct {
 	Name        string
 	TypeParams  []TypeParamDef
+	TypeArgs    []*Type
 	Fields      map[string]*FieldDef
 	Order       []string
 	Attrs       []Attr
@@ -319,6 +314,7 @@ type StructDef struct {
 	IsSaveState bool
 	IsNonCopy   bool
 	IsSynthetic bool
+	OrigGeneric bool
 	Pub         bool
 	Span        span.Span
 }
@@ -331,21 +327,25 @@ type FieldDef struct {
 	Span  span.Span
 }
 
-// EnumDef describes a resolved enum declaration.
+// EnumDef describes a resolved enum declaration (C-style or tagged sum type with payloads).
 type EnumDef struct {
-	Name       string
-	Variants   []*EnumVariantDef
-	VariantMap map[string]*EnumVariantDef
-	Attrs      []Attr
-	Pub        bool
-	Span       span.Span
+	Name        string
+	HasPayloads bool
+	Variants    []*EnumVariantDef
+	VariantMap  map[string]*EnumVariantDef
+	Attrs       []Attr
+	Pub         bool
+	Span        span.Span
 }
 
-// EnumVariantDef describes a single enum variant and its resolved numeric value.
+// EnumVariantDef describes a single enum variant and its resolved tag/value/payload types.
 type EnumVariantDef struct {
-	Name  string
-	Value int64
-	Span  span.Span
+	Name     string
+	Tag      int
+	Payloads []*Type
+	Value    int64
+	HasValue bool
+	Span     span.Span
 }
 
 // BitStructDef describes a validated bitstruct declaration.
@@ -388,7 +388,7 @@ type ViewDef struct {
 
 // ViewFieldDef describes a single field exposed by a view.
 type ViewFieldDef struct {
-	Mode      ParamMode // ModeIn or ModeInout
+	Mode      ParamMode // ModeRead or ModeMut
 	Name      string
 	SubView   string // non-empty if `as SubView`
 	FieldType *Type  // declared type of the field in Target struct
@@ -417,7 +417,6 @@ type InterfaceDef struct {
 type FuncSig struct {
 	Name       string
 	ABI        string
-	TypeParams []TypeParamDef
 	Params     []*ParamDef
 	ReturnType *Type
 	Span       span.Span
@@ -431,7 +430,7 @@ type ImplDef struct {
 	Span          span.Span
 }
 
-// TypeParamDef describes a generic type parameter `<T>` or `<B: Bus>`.
+// TypeParamDef describes a generic type parameter (`[T]` or synthesized `__T0` with interface bound).
 type TypeParamDef struct {
 	Name  string
 	Bound string
@@ -466,7 +465,7 @@ type FuncDef struct {
 	ReturnType      *Type
 	Body            *Block
 	HasBecome       bool
-	OrigGeneric     bool // true if produced from a generic template via monomorphization
+	OrigGeneric     bool // true if produced from a generic or implicit-interface template
 	Span            span.Span
 }
 
@@ -479,6 +478,7 @@ type Stmt interface {
 }
 
 // LetStmt represents both `let` (Mutable == false) and `var` (Mutable == true).
+// Init may be nil for uninitialized `var name Type`.
 type LetStmt struct {
 	Name    string
 	Type    *Type
@@ -490,7 +490,19 @@ type LetStmt struct {
 func (s *LetStmt) StmtSpan() span.Span { return s.Span }
 func (s *LetStmt) stmtNode()           {}
 
-// ReturnStmt represents `return expr?;`.
+// LetTupleStmt represents `let (a, b) = expr` or `var (a, b) = expr`.
+type LetTupleStmt struct {
+	Names   []string
+	Types   []*Type
+	Mutable bool
+	Init    Expr
+	Span    span.Span
+}
+
+func (s *LetTupleStmt) StmtSpan() span.Span { return s.Span }
+func (s *LetTupleStmt) stmtNode()           {}
+
+// ReturnStmt represents `return expr?`.
 type ReturnStmt struct {
 	Value Expr // nil for bare return
 	Span  span.Span
@@ -499,7 +511,7 @@ type ReturnStmt struct {
 func (s *ReturnStmt) StmtSpan() span.Span { return s.Span }
 func (s *ReturnStmt) stmtNode()           {}
 
-// BecomeStmt represents `become callee(args...);`.
+// BecomeStmt represents `become callee(args...)`.
 type BecomeStmt struct {
 	Call *CallExpr
 	Span span.Span
@@ -508,7 +520,7 @@ type BecomeStmt struct {
 func (s *BecomeStmt) StmtSpan() span.Span { return s.Span }
 func (s *BecomeStmt) stmtNode()           {}
 
-// BreakStmt represents `break;`.
+// BreakStmt represents `break`.
 type BreakStmt struct {
 	Span span.Span
 }
@@ -516,7 +528,7 @@ type BreakStmt struct {
 func (s *BreakStmt) StmtSpan() span.Span { return s.Span }
 func (s *BreakStmt) stmtNode()           {}
 
-// ContinueStmt represents `continue;`.
+// ContinueStmt represents `continue`.
 type ContinueStmt struct {
 	Span span.Span
 }
@@ -534,7 +546,47 @@ type WhileStmt struct {
 func (s *WhileStmt) StmtSpan() span.Span { return s.Span }
 func (s *WhileStmt) stmtNode()           {}
 
-// AssignStmt represents `lhs op rhs;`.
+// ForIterKind classifies the iterable of a `for ... in ...` loop.
+type ForIterKind uint8
+
+const (
+	ForIterRange ForIterKind = iota
+	ForIterArray
+	ForIterSlice
+	ForIterList
+	ForIterString
+)
+
+// ForInStmt represents `for x in iter { ... }` or `for i, x in iter { ... }`.
+type ForInStmt struct {
+	IterKind  ForIterKind
+	KeyVar    string // empty for 1-variable form
+	ValVar    string
+	ValType   *Type
+	Lo        Expr // populated when IterKind == ForIterRange
+	Hi        Expr // populated when IterKind == ForIterRange
+	Inclusive bool // populated when IterKind == ForIterRange
+	Coll      Expr // populated when IterKind != ForIterRange
+	Body      *Block
+	Span      span.Span
+}
+
+func (s *ForInStmt) StmtSpan() span.Span { return s.Span }
+func (s *ForInStmt) stmtNode()           {}
+
+// ForClauseStmt represents `for init; cond; post { body }`.
+type ForClauseStmt struct {
+	Init Stmt // may be nil
+	Cond Expr // may be nil
+	Post Stmt // may be nil
+	Body *Block
+	Span span.Span
+}
+
+func (s *ForClauseStmt) StmtSpan() span.Span { return s.Span }
+func (s *ForClauseStmt) stmtNode()           {}
+
+// AssignStmt represents `lhs op rhs`.
 type AssignStmt struct {
 	LHS  Expr
 	Op   AssignOp
@@ -597,7 +649,7 @@ func (e *FloatLitExpr) ExprType() *Type     { return e.Type }
 func (e *FloatLitExpr) ExprSpan() span.Span { return e.Span }
 func (e *FloatLitExpr) exprNode()           {}
 
-// StringLitExpr represents a string literal.
+// StringLitExpr represents a string literal (type `Str`).
 type StringLitExpr struct {
 	Value string
 	Raw   string
@@ -632,11 +684,45 @@ func (e *BoolLitExpr) ExprType() *Type     { return e.Type }
 func (e *BoolLitExpr) ExprSpan() span.Span { return e.Span }
 func (e *BoolLitExpr) exprNode()           {}
 
-// IdentExpr represents a variable or `self` reference.
+// NoneExpr represents the optional `none` literal.
+type NoneExpr struct {
+	Type *Type
+	Span span.Span
+}
+
+func (e *NoneExpr) ExprType() *Type     { return e.Type }
+func (e *NoneExpr) ExprSpan() span.Span { return e.Span }
+func (e *NoneExpr) exprNode()           {}
+
+// SomeExpr represents `some(value)`.
+type SomeExpr struct {
+	Value Expr
+	Type  *Type
+	Span  span.Span
+}
+
+func (e *SomeExpr) ExprType() *Type     { return e.Type }
+func (e *SomeExpr) ExprSpan() span.Span { return e.Span }
+func (e *SomeExpr) exprNode()           {}
+
+// CoalesceExpr represents `left ?? right`.
+type CoalesceExpr struct {
+	Left  Expr
+	Right Expr
+	Type  *Type
+	Span  span.Span
+}
+
+func (e *CoalesceExpr) ExprType() *Type     { return e.Type }
+func (e *CoalesceExpr) ExprSpan() span.Span { return e.Span }
+func (e *CoalesceExpr) exprNode()           {}
+
+// IdentExpr represents a variable, constant, or `self` reference.
 type IdentExpr struct {
 	Name    string
 	IsSelf  bool
 	IsLocal bool
+	IsConst bool
 	Type    *Type
 	Span    span.Span
 }
@@ -645,7 +731,31 @@ func (e *IdentExpr) ExprType() *Type     { return e.Type }
 func (e *IdentExpr) ExprSpan() span.Span { return e.Span }
 func (e *IdentExpr) exprNode()           {}
 
-// EnumLitExpr represents `EnumName.VariantName`.
+// FnRefExpr represents taking a function pointer via `&f`.
+type FnRefExpr struct {
+	Name        string
+	MangledName string
+	IsExtern    bool
+	Type        *Type
+	Span        span.Span
+}
+
+func (e *FnRefExpr) ExprType() *Type     { return e.Type }
+func (e *FnRefExpr) ExprSpan() span.Span { return e.Span }
+func (e *FnRefExpr) exprNode()           {}
+
+// MoveExpr represents an explicit `move expr` ownership transfer.
+type MoveExpr struct {
+	Value Expr
+	Type  *Type
+	Span  span.Span
+}
+
+func (e *MoveExpr) ExprType() *Type     { return e.Type }
+func (e *MoveExpr) ExprSpan() span.Span { return e.Span }
+func (e *MoveExpr) exprNode()           {}
+
+// EnumLitExpr represents a payload-free `EnumName.VariantName` literal.
 type EnumLitExpr struct {
 	EnumName    string
 	VariantName string
@@ -658,11 +768,26 @@ func (e *EnumLitExpr) ExprType() *Type     { return e.Type }
 func (e *EnumLitExpr) ExprSpan() span.Span { return e.Span }
 func (e *EnumLitExpr) exprNode()           {}
 
+// EnumCtorExpr represents constructing a tagged enum variant (with or without payloads).
+type EnumCtorExpr struct {
+	EnumName    string
+	VariantName string
+	Tag         int
+	Args        []Expr
+	ArgModes    []ParamMode
+	Type        *Type
+	Span        span.Span
+}
+
+func (e *EnumCtorExpr) ExprType() *Type     { return e.Type }
+func (e *EnumCtorExpr) ExprSpan() span.Span { return e.Span }
+func (e *EnumCtorExpr) exprNode()           {}
+
 // UnaryExpr represents a prefix unary operation.
 type UnaryExpr struct {
 	Op          UnaryOp
 	Operand     Expr
-	IsLocalAddr bool // true for `&local` / `&mut local` (including indexing/fields of a local variable)
+	IsLocalAddr bool // true for `&local` / `&mut local`
 	Type        *Type
 	Span        span.Span
 }
@@ -707,32 +832,40 @@ func (e *CallExpr) ExprType() *Type     { return e.Type }
 func (e *CallExpr) ExprSpan() span.Span { return e.Span }
 func (e *CallExpr) exprNode()           {}
 
-// BuiltinExpr represents `@bitcast`, `@concat`, `@alu_add`, `@alu_sub`, or `@carry_at`.
+// BuiltinExpr represents bit/alu/sat/bitcast/bit built-in operations.
+// Supported Name values:
+// "bitcast", "concat", "alu_add", "alu_sub", "carry_at", "extract",
+// "rol", "ror", "rcl", "rcr", "clz", "popcnt", "rev",
+// "sat_add", "sat_sub", "bit".
 type BuiltinExpr struct {
-	Name     string
-	TypeArg  *Type  // destination type for @bitcast
-	ConstArg uint64 // bit position for @carry_at
-	Args     []Expr
-	Type     *Type
-	Span     span.Span
+	Name      string
+	TypeArg   *Type  // destination type for bitcast
+	ConstArg  uint64 // bit position for carry_at, or hi for extract
+	ConstArg2 uint64 // lo for extract
+	Args      []Expr
+	Type      *Type
+	Span      span.Span
 }
 
 func (e *BuiltinExpr) ExprType() *Type     { return e.Type }
 func (e *BuiltinExpr) ExprSpan() span.Span { return e.Span }
 func (e *BuiltinExpr) exprNode()           {}
 
-// ConvertKind identifies explicit width/endian conversion calls.
+// ConvertKind identifies explicit numeric/endian conversion calls.
 type ConvertKind uint8
 
 const (
 	ConvertZX ConvertKind = iota
 	ConvertSX
 	ConvertTrunc
+	ConvertBitcast
+	ConvertFloat
 	ConvertEndianNative
 	ConvertEndianFrom
 )
 
-// ConvertExpr represents `.zx<T>()`, `.sx<T>()`, `.trunc<T>()`, `.native()`, or `u16be.from(v)`.
+// ConvertExpr represents explicit numeric or endian conversions such as
+// `x.u8`, `i16(x)`, `rel.i8.i16`, `x.native`, or `u16be.from(v)`.
 type ConvertExpr struct {
 	Kind       ConvertKind
 	TargetType *Type
@@ -755,7 +888,7 @@ const (
 	VecSwizzleDyn
 )
 
-// VecOpExpr represents `vec<T, N>.splat(v)`, `vec<T, N>.load(a)`, `v.store(inout a)`, or `lut.swizzle_dyn(idx)`.
+// VecOpExpr represents `u8x16.splat(v)`, `u8x16.load(a)`, `v.store(mut a)`, or `lut.swizzle_dyn(idx)`.
 type VecOpExpr struct {
 	Op       VecOpKind
 	Receiver Expr // non-nil for store / swizzle_dyn
@@ -768,6 +901,186 @@ type VecOpExpr struct {
 func (e *VecOpExpr) ExprType() *Type     { return e.Type }
 func (e *VecOpExpr) ExprSpan() span.Span { return e.Span }
 func (e *VecOpExpr) exprNode()           {}
+
+// OptionOpKind identifies optional helper methods.
+type OptionOpKind uint8
+
+const (
+	OptIsSome OptionOpKind = iota
+	OptIsNone
+	OptUnwrap
+)
+
+// OptionOpExpr represents `opt.is_some`, `opt.is_none`, or `opt.unwrap`.
+type OptionOpExpr struct {
+	Op       OptionOpKind
+	Receiver Expr
+	Type     *Type
+	Span     span.Span
+}
+
+func (e *OptionOpExpr) ExprType() *Type     { return e.Type }
+func (e *OptionOpExpr) ExprSpan() span.Span { return e.Span }
+func (e *OptionOpExpr) exprNode()           {}
+
+// CollOpKind identifies built-in `List[T]` and `Map[K, V]` operations.
+type CollOpKind uint8
+
+const (
+	ListNew CollOpKind = iota
+	ListWithCap
+	ListPush
+	ListPop
+	ListLen
+	ListIsEmpty
+	ListClear
+	ListAsSlice
+	MapNew
+	MapSet
+	MapGet
+	MapHas
+	MapRemove
+	MapLen
+	MapClear
+)
+
+// CollOpExpr represents a built-in `List[T]` or `Map[K, V]` associated function or method.
+type CollOpExpr struct {
+	Op         CollOpKind
+	TargetType *Type // full List[T] or Map[K, V] type
+	Receiver   Expr  // nil for ListNew/ListWithCap/MapNew
+	Args       []Expr
+	ArgModes   []ParamMode
+	Type       *Type
+	Span       span.Span
+}
+
+func (e *CollOpExpr) ExprType() *Type     { return e.Type }
+func (e *CollOpExpr) ExprSpan() span.Span { return e.Span }
+func (e *CollOpExpr) exprNode()           {}
+
+// StringOpKind identifies built-in `String` and `Str` operations.
+type StringOpKind uint8
+
+const (
+	StrNew StringOpKind = iota
+	StrFrom
+	StrToString
+	StrFromSlice
+	StrClone
+	StrPushByte
+	StrPushStr
+	StrPushString
+	StrPushU64
+	StrPushI64
+	StrPushHex
+	StrLen
+	StrIsEmpty
+	StrByteAt
+	StrAsBytes
+	StrCStr
+	StrEq
+	StrEqStr
+)
+
+// StringOpExpr represents a built-in `String` or `Str` associated function or method.
+type StringOpExpr struct {
+	Op       StringOpKind
+	Receiver Expr // nil for StrNew/StrFrom/StrFromSlice
+	Args     []Expr
+	ArgModes []ParamMode
+	Type     *Type
+	Span     span.Span
+}
+
+func (e *StringOpExpr) ExprType() *Type     { return e.Type }
+func (e *StringOpExpr) ExprSpan() span.Span { return e.Span }
+func (e *StringOpExpr) exprNode()           {}
+
+// EndianMemOpKind identifies unaligned endian memory read/write helpers on byte containers.
+type EndianMemOpKind uint8
+
+const (
+	MemReadU16LE EndianMemOpKind = iota
+	MemReadU32LE
+	MemReadU16BE
+	MemReadU32BE
+	MemWriteU16LE
+	MemWriteU32LE
+	MemWriteU16BE
+	MemWriteU32BE
+)
+
+// EndianMemOpExpr represents `buf.read_u32le(off)` / `buf.write_u32le(off, v)` etc.
+type EndianMemOpExpr struct {
+	Op       EndianMemOpKind
+	Receiver Expr
+	Args     []Expr
+	Type     *Type
+	Span     span.Span
+}
+
+func (e *EndianMemOpExpr) ExprType() *Type     { return e.Type }
+func (e *EndianMemOpExpr) ExprSpan() span.Span { return e.Span }
+func (e *EndianMemOpExpr) exprNode()           {}
+
+// MathOpKind identifies floating-point math helpers (UFCS or `math.*`).
+type MathOpKind uint8
+
+const (
+	MathSqrt MathOpKind = iota
+	MathAbs
+	MathFloor
+	MathCeil
+	MathTrunc
+	MathRound
+	MathIsNan
+	MathIsInf
+	MathClamp
+)
+
+// MathOpExpr represents floating-point math helpers on `f32`/`f64`.
+type MathOpExpr struct {
+	Op   MathOpKind
+	Args []Expr // 1 arg for unary ops; [x, lo, hi] for MathClamp
+	Type *Type
+	Span span.Span
+}
+
+func (e *MathOpExpr) ExprType() *Type     { return e.Type }
+func (e *MathOpExpr) ExprSpan() span.Span { return e.Span }
+func (e *MathOpExpr) exprNode()           {}
+
+// OsOpKind identifies safe `os.*` built-in operations.
+type OsOpKind uint8
+
+const (
+	OsArgc OsOpKind = iota
+	OsArgv
+	OsReadFile
+	OsWriteFile
+	OsExec
+	OsExecArgs
+	OsPrint
+	OsPrintln
+	OsEprint
+	OsEprintln
+	OsExit
+)
+
+// OsOpExpr represents safe `os.*` built-in operations.
+type OsOpExpr struct {
+	Op       OsOpKind
+	Args     []Expr
+	ArgModes []ParamMode
+	Diverges bool
+	Type     *Type
+	Span     span.Span
+}
+
+func (e *OsOpExpr) ExprType() *Type     { return e.Type }
+func (e *OsOpExpr) ExprSpan() span.Span { return e.Span }
+func (e *OsOpExpr) exprNode()           {}
 
 // FieldExpr represents field access `target.field` (struct field, bitstruct field, `.raw`, or view field).
 type FieldExpr struct {
@@ -786,37 +1099,39 @@ func (e *FieldExpr) ExprType() *Type     { return e.Type }
 func (e *FieldExpr) ExprSpan() span.Span { return e.Span }
 func (e *FieldExpr) exprNode()           {}
 
-// IndexExpr represents array/slice/pointer indexing or single-bit integer indexing `x[b]`.
-type IndexExpr struct {
-	Target     Expr
-	Index      Expr
-	IsBitIndex bool
+// PtrFieldExpr represents raw pointer field access `ptr->field` (checked for unsafe in borrowck).
+type PtrFieldExpr struct {
+	Ptr        Expr
+	Field      string
+	IsBitField bool
+	BitField   *BitFieldDef
+	IsRaw      bool
 	Type       *Type
 	Span       span.Span
+}
+
+func (e *PtrFieldExpr) ExprType() *Type     { return e.Type }
+func (e *PtrFieldExpr) ExprSpan() span.Span { return e.Span }
+func (e *PtrFieldExpr) exprNode()           {}
+
+// IndexExpr represents array, slice, pointer, or `List[T]` indexing.
+type IndexExpr struct {
+	Target Expr
+	Index  Expr
+	IsList bool
+	Type   *Type
+	Span   span.Span
 }
 
 func (e *IndexExpr) ExprType() *Type     { return e.Type }
 func (e *IndexExpr) ExprSpan() span.Span { return e.Span }
 func (e *IndexExpr) exprNode()           {}
 
-// BitSliceExpr represents constant integer bit-slicing `x[hi:lo]`.
-type BitSliceExpr struct {
-	Target Expr
-	Hi     uint8
-	Lo     uint8
-	Type   *Type
-	Span   span.Span
-}
-
-func (e *BitSliceExpr) ExprType() *Type     { return e.Type }
-func (e *BitSliceExpr) ExprSpan() span.Span { return e.Span }
-func (e *BitSliceExpr) exprNode()           {}
-
-// SliceRangeExpr represents array/slice sub-slicing `arr[hi:lo]`.
+// SliceRangeExpr represents array/slice sub-slicing `arr[lo:hi]`.
 type SliceRangeExpr struct {
 	Target Expr
-	Hi     Expr
-	Lo     Expr
+	Lo     Expr // may be nil
+	Hi     Expr // may be nil
 	Type   *Type
 	Span   span.Span
 }
@@ -824,6 +1139,63 @@ type SliceRangeExpr struct {
 func (e *SliceRangeExpr) ExprType() *Type     { return e.Type }
 func (e *SliceRangeExpr) ExprSpan() span.Span { return e.Span }
 func (e *SliceRangeExpr) exprNode()           {}
+
+// TupleLitExpr represents `(e1, e2, ...)`.
+type TupleLitExpr struct {
+	Elems []Expr
+	Type  *Type
+	Span  span.Span
+}
+
+func (e *TupleLitExpr) ExprType() *Type     { return e.Type }
+func (e *TupleLitExpr) ExprSpan() span.Span { return e.Span }
+func (e *TupleLitExpr) exprNode()           {}
+
+// TupleIndexExpr represents `target.0`, `target.1`, etc.
+type TupleIndexExpr struct {
+	Target Expr
+	Index  int
+	Type   *Type
+	Span   span.Span
+}
+
+func (e *TupleIndexExpr) ExprType() *Type     { return e.Type }
+func (e *TupleIndexExpr) ExprSpan() span.Span { return e.Span }
+func (e *TupleIndexExpr) exprNode()           {}
+
+// CascadeStepKind classifies a single `..` step inside a CascadeExpr.
+type CascadeStepKind uint8
+
+const (
+	CascadeFieldAssign CascadeStepKind = iota
+	CascadeIndexAssign
+	CascadeCall
+)
+
+// CascadeStep describes one typed step inside a `..` cascade expression.
+type CascadeStep struct {
+	Kind  CascadeStepKind
+	Name  string
+	Field *FieldExpr // populated for CascadeFieldAssign
+	Index *IndexExpr // populated for CascadeIndexAssign
+	Call  Expr       // populated for CascadeCall
+	Op    AssignOp
+	Value Expr
+	Span  span.Span
+}
+
+// CascadeExpr represents `target ..step1 ..step2 ...`.
+type CascadeExpr struct {
+	Target  Expr
+	InPlace bool // true for LValue targets, false for RValue temporaries
+	Steps   []CascadeStep
+	Type    *Type
+	Span    span.Span
+}
+
+func (e *CascadeExpr) ExprType() *Type     { return e.Type }
+func (e *CascadeExpr) ExprSpan() span.Span { return e.Span }
+func (e *CascadeExpr) exprNode()           {}
 
 // StructLitField represents one initialized field in a struct or bitstruct literal.
 type StructLitField struct {
@@ -873,7 +1245,7 @@ func (e *BlockExpr) exprNode()           {}
 type IfExpr struct {
 	Cond     Expr
 	Then     *Block
-	Else     Expr // nil, *BlockExpr, or *IfExpr
+	Else     Expr // nil, *BlockExpr, *IfExpr, or *IfLetExpr
 	Type     *Type
 	Diverges bool
 	Span     span.Span
@@ -883,30 +1255,49 @@ func (e *IfExpr) ExprType() *Type     { return e.Type }
 func (e *IfExpr) ExprSpan() span.Span { return e.Span }
 func (e *IfExpr) exprNode()           {}
 
-// MatchArmKind classifies a match arm pattern.
-type MatchArmKind uint8
+// IfLetExpr represents `if let name = opt { ... } (else ...)?`.
+type IfLetExpr struct {
+	Name     string
+	BindType *Type
+	Value    Expr
+	Then     *Block
+	Else     Expr // nil, *BlockExpr, *IfExpr, or *IfLetExpr
+	Type     *Type
+	Diverges bool
+	Span     span.Span
+}
+
+func (e *IfLetExpr) ExprType() *Type     { return e.Type }
+func (e *IfLetExpr) ExprSpan() span.Span { return e.Span }
+func (e *IfLetExpr) exprNode()           {}
+
+// SwitchArmKind classifies a single pattern or condition item inside a SwitchArm.
+type SwitchArmKind uint8
 
 const (
-	ArmBitPat MatchArmKind = iota
+	ArmBitPat SwitchArmKind = iota
 	ArmInt
 	ArmEnum
+	ArmSome
+	ArmNone
 	ArmWildcard
+	ArmCond
 )
 
-// MatchBinding describes a bound variable extracted from a `0b[...]` pattern segment.
-type MatchBinding struct {
+// SwitchBinding describes a bound variable extracted from a `bits(...)`, enum payload, or `some(v)` pattern.
+type SwitchBinding struct {
 	Name   string
 	Type   *Type
-	MSB    uint8
-	LSB    uint8
-	Signed bool
+	MSB    uint8 // for ArmBitPat
+	LSB    uint8 // for ArmBitPat
+	Signed bool  // for ArmBitPat
+	Index  int   // payload index for ArmEnum (0-based) or 0 for ArmSome
 	Span   span.Span
 }
 
-// MatchArm describes a single typed match arm.
-type MatchArm struct {
-	Kind        MatchArmKind
-	Index       int
+// SwitchItem describes one comma-separated pattern or condition in a `case` arm.
+type SwitchItem struct {
+	Kind        SwitchArmKind
 	Mask        uint64
 	Value       uint64
 	Lo          int64
@@ -914,25 +1305,36 @@ type MatchArm struct {
 	IsRange     bool
 	EnumName    string
 	EnumVariant string
+	EnumTag     int
 	EnumValue   int64
-	Bindings    []MatchBinding
-	Body        *Block
+	Cond        Expr // for ArmCond (tagless switch)
+	Bindings    []SwitchBinding
 	Span        span.Span
 }
 
-// MatchExpr represents a typed match expression with optional bit-pattern lowering plan.
-type MatchExpr struct {
-	Scrutinee Expr
-	PatPlan   *pat.Plan
-	Arms      []*MatchArm
+// SwitchArm describes a single typed switch arm (`case a, b: ...` or `default: ...`).
+type SwitchArm struct {
+	Index     int
+	IsDefault bool
+	Items     []SwitchItem
+	Body      *Block
+	Span      span.Span
+}
+
+// SwitchExpr represents a typed tagged or tagless switch expression.
+type SwitchExpr struct {
+	Scrutinee Expr      // nil for tagless switch
+	Tagless   bool
+	PatPlan   *pat.Plan // populated for int / bitstruct switches
+	Arms      []*SwitchArm
 	Type      *Type
 	Diverges  bool
 	Span      span.Span
 }
 
-func (e *MatchExpr) ExprType() *Type     { return e.Type }
-func (e *MatchExpr) ExprSpan() span.Span { return e.Span }
-func (e *MatchExpr) exprNode()           {}
+func (e *SwitchExpr) ExprType() *Type     { return e.Type }
+func (e *SwitchExpr) ExprSpan() span.Span { return e.Span }
+func (e *SwitchExpr) exprNode()           {}
 
 // UnsafeExpr represents `unsafe { ... }`.
 type UnsafeExpr struct {
@@ -954,7 +1356,7 @@ type AsmOperand struct {
 	Span       span.Span
 }
 
-// AsmExpr represents `asm!("template", operands..., options(...))`.
+// AsmExpr represents `asm("template", operands..., options(...))`.
 type AsmExpr struct {
 	Template string
 	Operands []AsmOperand

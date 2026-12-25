@@ -1,0 +1,60 @@
+package minipsp
+
+impl Allegrex {
+    fn vfpu_sqrt_bits(self, bits u32) u32 {
+        let x = bitcast(f32, bits)
+        let r = x.abs.sqrt.clamp(0.0, 100.0)
+        bitcast(u32, r)
+    }
+
+    fn read_or_default(self, id u5, fb u32) u32 = self.read_reg(id) ?? fb
+}
+
+pub fn main() {
+    var cpu Allegrex
+    cpu.pc = RAM_AT
+
+    // Tuple return & destructuring
+    let (hi, lo) = cpu.mul_u32(0x10000000, 0x20)
+    hi.u64.assert_eq(2)
+    lo.u64.assert_eq(0)
+
+    // Multi-line switch case, bitstruct auto-pack, else-if
+    cpu.exec(0x2401000A) // ADDIU r1, r0, 10
+    cpu.exec(0x24220005) // ADDIU r2, r1, 5
+    cpu.exec(0x00221821) // ADDU  r3, r1, r2 -> 25
+
+    // Optional: if let, ??, switch some/none
+    if let val = cpu.read_reg(3) {
+        val.u64.assert_eq(25)
+    } else {
+        assert_true(false)
+    }
+    cpu.read_or_default(0, 99).u64.assert_eq(99)
+    cpu.read_or_default(2, 99).u64.assert_eq(15)
+    switch cpu.read_reg(0) {
+    case some(v):
+        v.u64.assert_eq(0)
+        assert_true(false)
+    case none:
+        assert_true(true)
+    }
+
+    // Single-bit test
+    let flag_word u32 = 0x80000000
+    assert_true(flag_word.bit(31))
+    assert_true(!flag_word.bit(30))
+
+    // Unaligned endian read/write on byte array
+    cpu.ram.write_u32le(0, 0x11223344)
+    cpu.ram.read_u32le(0).u64.assert_eq(0x11223344)
+    cpu.ram.read_u16be(2).u64.assert_eq(0x2211)
+
+    // Split impl VFPU f32 sqrt(16.0) == 4.0
+    cpu.vfpu_sqrt_bits(0x41800000).u64.assert_eq(0x40800000)
+
+    // Const array & for range loop
+    cpu.vcst_sum.u64.assert_eq(0xBFC00000)
+
+    os.println("MINI_PSP_OK")
+}
