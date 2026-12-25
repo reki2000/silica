@@ -6,20 +6,20 @@ This document is the shared architecture contract for the self-hosted Silica com
 
 All compiler modules live in `self/` and share `package slc`:
 
-| File | Wave | Responsibility |
-| :--- | :---: | :--- |
-| `self/span.slc` | 1 | `NO_ID`, `Span`, `SourceFile`, `SourceMap`, `Diag`, `DiagBag`, multi-span diagnostic renderer |
-| `self/token.slc` | 1 | `TokKind` (mirrors `internal/lexer/token.go`), `Token` (Copy, zero heap alloc), `lookup_keyword`, `tok_text` |
-| `self/lexer.slc` | 1 | Full Silica v0.2+v0.3 lexer (`after_nl` ASI, nested `/* */`, radices, float vs `..`/`..<`/`..=`, escapes, UTF-8, `E0101`) |
-| `self/ast.slc` | 1 | Flat-Arena AST (`Ast`, `DeclNode`, `StmtNode`, `ExprNode`, `TypeNode`, auxiliary nodes, `u32_pool`, `strs`) |
-| `self/main.slc` | 1 | CLI entry point (Wave 1: `--self-test`, `lex <file.slc \| dir>`; later waves: `check`, `build`, `run`, `bindgen`) |
-| `self/parser.slc` | 2 | Recursive-descent + Pratt parser matching v0.2+v0.3 EBNF |
-| `self/pat.slc` | 3 | 64-bit ternary hypercube solver (`E0401`/`E0409`/`E0410`), dense table & decision tree planner |
-| `self/types.slc` | 4 | Type representation, interning, layout, `NeedsDrop`, `IsCopy`, `IsSecondClass` |
-| `self/checker.slc` | 4 | Multi-file HIR lowering, split `impl`, generics `[T]`, UFCS, type checking |
-| `self/borrowck.slc` | 5 | Second-class borrows, disjoint `view` paths, Move tracking, `become` & `unsafe` checks |
-| `self/codegen.slc` | 6 | Deterministic C23 and `--portable-c` backend |
-| `self/bindgen.slc` | 7 | C header, Dart FFI bindings, Flutter Native Assets `hook/build.dart` |
+| File | Stage | Status | Responsibility |
+| :--- | :---: | :---: | :--- |
+| `self/span.slc` | 1 | Implemented | `NO_ID`, `Span`, `SourceFile`, `SourceMap`, `Diag`, `DiagBag`, multi-span diagnostic renderer |
+| `self/token.slc` | 1 | Implemented | `TokKind` (mirrors `internal/lexer/token.go`), `Token` (Copy, zero heap alloc), `lookup_keyword`, `tok_text` |
+| `self/lexer.slc` | 1 | Implemented | Full Silica v0.2+v0.3 lexer (`after_nl` ASI, nested `/* */`, radices, float vs `..`/`..<`/`..=`, escapes, UTF-8, `E0101`) |
+| `self/ast.slc` | 1 | Implemented | Flat-Arena AST (`Ast`, `DeclNode`, `StmtNode`, `ExprNode`, `TypeNode`, auxiliary nodes, `u32_pool`, `strs`) |
+| `self/parser.slc` | 1 | Implemented | Recursive-descent + Pratt parser matching v0.2+v0.3 EBNF |
+| `self/types.slc` | 1 | Implemented | Type representation, interning, layout, `NeedsDrop`, `IsCopy`, `IsSecondClass` |
+| `self/checker.slc` | 1 | Implemented | Multi-file HIR lowering, split `impl`, generics `[T]`, UFCS, type checking |
+| `self/codegen.slc` | 1 | Implemented | Deterministic C23 and `--portable-c` backend |
+| `self/main.slc` | 1 | Implemented | CLI entry point (`--self-test`, `lex`, `parse`, `check`, `build`, `run`) |
+| `self/pat.slc` | 2 | Planned | 64-bit ternary hypercube solver (`E0401`/`E0409`/`E0410`), dense table & decision tree planner (currently in Stage 0 Go compiler) |
+| `self/borrowck.slc` | 2 | Planned | Second-class borrows, disjoint `view` paths, Move tracking, `become` & `unsafe` checks (currently in Stage 0 Go compiler) |
+| `self/bindgen.slc` | 2 | Planned | C header, Dart FFI bindings, Flutter Native Assets `hook/build.dart` (currently in Stage 0 Go compiler) |
 
 ## 2. Flat-Arena Conventions
 

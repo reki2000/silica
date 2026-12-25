@@ -3,7 +3,11 @@ STD ?= gnu11
 CFLAGS ?= -O2 -Wall -Wextra -Wno-unused-parameter -Wno-unused-function
 LDFLAGS ?= -lm
 
-.PHONY: bootstrap clean-bootstrap
+.PHONY: stage0 bootstrap clean-bootstrap test
+
+stage0:
+	@mkdir -p bin
+	go build -o bin/slc ./cmd/slc
 
 bootstrap:
 	@mkdir -p bin
@@ -18,3 +22,6 @@ bootstrap:
 
 clean-bootstrap:
 	rm -f bin/slc0 bin/slc1 bin/slc2 bin/s1_port.c bin/s2_port.c
+
+test:
+	go test -p 1 ./...

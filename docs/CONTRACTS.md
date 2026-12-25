@@ -1,6 +1,6 @@
 # Silica v0.2 Shared Compiler Contracts
 
-This file is the single source of truth shared across all packages of the `silica` Go module (`/home/reki/.gemini/antigravity-cli/scratch/silica`). Do NOT modify this file unless explicitly instructed by the coordinator.
+This file is the single source of truth shared across all packages of the `silica` Go module (repository root).
 
 ## 1. File & Module Structure
 - Go module: `silica` (Go 1.24+, stdlib only, zero external dependencies)

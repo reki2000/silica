@@ -1,0 +1,236 @@
+# Silica Language Guide (v0.3.1)
+
+This guide documents the Silica programming language (`.slc`) as implemented by the Stage 0 Go compiler and the Stage 1 self-hosted compiler.
+
+## 1. Design Principles
+
+- **No `<...>` in syntax**: Generics, owned values, lists, and maps use square brackets (`List[T]`, `Map[K, V]`, `Own[T]`, `struct Arena[T]`).
+- **`@` only on declarations**: Attributes such as `@repr(c)`, `@export(flutter)`, `@interp`, `@savestate`, `@noncopy`, and `@cc(interp)` decorate declarations, never expressions.
+- **Minimal colons**: Bindings, struct fields, and parameters write `name Type` without `:`. Colons appear only in `case ...:`, `Struct{field: val}`, and `bitstruct Name : Backing`.
+- **Optional semicolons (parser-side ASI)**: Statements end at `;` or a newline, except a leading `.` or `..` continues the preceding expression onto the next line. A leading `(` on a new line always begins a new statement.
+- **Explicit `unsafe`**: Raw pointer field access (`ptr->field`), dereference (`*ptr`), pointer indexing (`ptr[i]`), `extern "C"` calls, and inline `asm(...)` require an `unsafe` block or `unsafe fn`.
+
+## 2. Program Structure
+
+Every `.slc` file begins with a `package` declaration, followed by optional `import` declarations and top-level declarations. Multiple `.slc` files in the same directory sharing the same `package` name are compiled together as a single package, including split `impl` blocks.
+
+```silica
+package minipsp
+
+const RAM_AT u32 = 0x08800000
+const VCST [4]u32 = [0x3F800000, 0x40000000, 0x40400000, 0x40800000]
+
+pub fn main() {
+    os.println("Hello, Silica!")
+}
+```
+
+Top-level constants (`const NAME Type = expr`) support scalars and fixed arrays `[N]T`. They are read-only and never moved.
+
+## 3. Type System
+
+### Primitive & Numeric Types
+
+| Category | Types |
+| :--- | :--- |
+| Void & Boolean | `void`, `bool` |
+| Arbitrary-width unsigned | `u1`..`u64` (including `u8`, `u16`, `u32`, `u64`) |
+| Arbitrary-width signed | `i2`..`i64` (including `i8`, `i16`, `i32`, `i64`) |
+| Pointer-sized integers | `usize`, `isize` |
+| Floating point | `f32`, `f64` |
+| Explicit endian | `u16le`, `u16be`, `u32le`, `u32be`, `u64le`, `u64be`, `i16le`, `i16be`, `i32le`, `i32be`, `i64le`, `i64be` |
+| SIMD vectors | `u8x16`, `u16x8`, `u32x4`, `u64x2`, `i8x16`, `i16x8`, `i32x4`, `i64x2`, `f32x4`, `f64x2` |
+
+### Composite, Borrowed & Owned Types
+
+| Kind | Syntax | Ownership |
+| :--- | :--- | :--- |
+| Fixed array | `[N]T` (e.g. `[65536]u8`) | Copy if `T` is Copy (and size <= 64 bytes in Stage 0) |
+| Slice | `[]T`, `mut []T` | Second-class borrow (cannot be stored in `struct`/`enum`) |
+| Raw pointer | `*const T`, `*mut T` | Copy (`unsafe` required to dereference/index/`->`) |
+| Tuple | `(T1, T2, ...)` | Move if any element is Move; second-class if any element is second-class |
+| Optional | `?T` | Move if `T` is Move; second-class if `T` is second-class |
+| String literal view | `Str` | Copy, immutable |
+| Owned string | `String` | Move, heap-allocated, NUL-terminated internally |
+| Unique heap pointer | `Own[T]` | Move, auto-dropped |
+| Dynamic array | `List[T]` | Move, heap-backed, recursive `drop` |
+| Hash map | `Map[K, V]` | Move, open-addressing (integer or `String` keys), recursive `drop` |
+
+## 4. Expressions, Arithmetic & Bit Operations
+
+### Wrapping Arithmetic & Explicit Conversions
+
+- `+`, `-`, `*`, `<<`, `>>`, and compound assignments (`+=`, `-=`, etc.) always wrap modulo $2^W$. Shift amounts are masked by `W - 1` (for `W >= 1`); unsigned `>>` is logical and signed `>>` is arithmetic.
+- Implicit conversion between distinct typed integers is rejected (`E0201`). Array/slice/pointer indexing accepts any unsigned integer, and untyped integer literals adapt to the expected type.
+- Explicit conversions work as postfix UFCS or prefix calls:
+  - Shrinking truncates low bits (`x.u8` / `u8(x)`).
+  - Same-width signed/unsigned reinterprets bits.
+  - Widening zero-extends unsigned sources and sign-extends signed sources (`rel.i8.i16` reinterprets `u8` as `i8`, then sign-extends to `i16`).
+  - Endian conversion uses `x.native` / `x.u16be` / `u16be(x)` / `u16be.from(x)`. Direct arithmetic on endian types is rejected (`E0201`).
+- Bit/pointer reinterpretation uses `bitcast(DstType, src)`.
+
+### Bit, ALU, Math, Memory & SIMD Helpers
+
+- **ALU flags** (returns `{ val T, c u1, v u1, z u1, n u1, h u1 }`): `alu.add(a, b, cin)` / `a.alu_add(b, cin)`, `alu.sub(a, b, bin)` / `a.alu_sub(b, bin)`.
+- **Saturating arithmetic**: `sat_add(a, b)` / `a.sat_add(b)`, `sat_sub(a, b)` / `a.sat_sub(b)`.
+- **Bit helpers**: `x.bit(n)` (`bool`), `bits.concat(a, b, ...)`, `rol`, `ror`, `rcl`, `rcr`, `clz`, `popcnt`, `rev`, `bits.carry_at(bit, a, b, cin)`, `bits.extract(x, hi, lo)`.
+- **Unaligned endian memory ops** (on `[N]u8`, `[]u8`, `mut []u8`, `List[u8]`): `read_u16le`, `read_u32le`, `read_u16be`, `read_u32be`, `write_u16le`, `write_u32le`, `write_u16be`, `write_u32be`.
+- **Floating-point math** (`f32`/`f64`, UFCS or `math.*`): `sqrt`, `abs`, `floor`, `ceil`, `trunc`, `round`, `is_nan`, `is_inf`, `clamp(lo, hi)`.
+- **SIMD**: `u8x16.splat(v)`, `u8x16.load(arr)`, `v.store(mut arr)`, `lut.swizzle_dyn(idx)`, and elementwise `+`, `-`, `*`, `&`, `|`, `^`.
+
+### UFCS, Zero-Arg Calls & Cascades
+
+Any zero-argument function, method, or conversion may omit parentheses (`x.clz`, `b.items.pop`, `rel.i8.i16`). Taking a function pointer uses `&f`.
+
+Resolution order for `x.f(args...)` / `x.f`:
+1. Direct `struct`/`bitstruct`/`view` field (`bitstruct.raw` included; colliding with a 0-arg method is `E0201`).
+2. Numeric/endian type conversion or `.native`.
+3. Method from `impl ... for TypeOf(x)`.
+4. Built-in UFCS helper (`alu_add`, `rol`, `sat_add`, `store`, `swizzle_dyn`, etc.).
+5. Free function `f(x, args...)` in the same package.
+
+Dart-style `..` cascades sit immediately above assignment `=`:
+
+```silica
+self.f ..z = r.z ..n = 0 ..h = r.h ..c = r.c
+```
+
+Steps may be `..field = expr` (or compound assign), `..[idx] = expr`, or `..method(args)`. Unparenthesized nested cascades on the RHS of a step are rejected (`E0101`).
+
+## 5. Declarations
+
+### `struct` & `bitstruct`
+
+```silica
+struct Point {
+    x i32
+    y i32
+}
+
+bitstruct Flags : u8 {
+    z u1
+    n u1
+    h u1
+    c u1
+    _ u4 = 0
+}
+```
+
+In a `bitstruct`, omitting `[msb:lsb]` packs fields automatically from MSB down to LSB. Explicit bit ranges (`field u3 [7:5]`) are also supported. Total width must cover the backing integer completely with no gaps or overlaps (`E0205`). Fixed literals (such as `_ u4 = 0`) normalize padding bits.
+
+### `enum` (C-Style & Tagged Sum Types)
+
+```silica
+enum Color { Red = 0, Green = 1, Blue = 2 }
+
+enum Expr {
+    IntLit(u64)
+    Binary(u8, u32, u32)
+    Empty
+}
+```
+
+### `view`, `interface`, `impl` & Generics
+
+```silica
+view CpuBus of GameBoy {
+    mut ppu
+    mut ram
+}
+
+interface Bus {
+    fn read8(self, addr u16) u8
+    fn write8(mut self, addr u16, val u8)
+}
+
+impl Bus for CpuBus {
+    fn read8(self, addr u16) u8 = ...
+    fn write8(mut self, addr u16, val u8) { ... }
+}
+```
+
+- `impl` blocks can be split across multiple files in the same package.
+- Interface-typed parameters are monomorphized automatically at every call site (zero dynamic dispatch overhead).
+- User-defined generics use square brackets: `struct Arena[T] { ... }`, `impl Arena[T] { ... }`, `fn swap[T](mut a T, mut b T)`.
+
+## 6. Control Flow
+
+- **Implicit returns**: The trailing expression of a block (`fn`, `if`/`else`, `unsafe`, `switch` arm) is its value in non-`void` contexts. Single-expression functions use `fn name(params) RetType = expr`.
+- **`if` / `else if` / `if let`**:
+  ```silica
+  if let val = cpu.read_reg(3) {
+      val.u64.assert_eq(25)
+  } else {
+      assert_true(false)
+  }
+  ```
+- **`for` loops**:
+  - Half-open range: `for i in 0..<n { ... }`
+  - Inclusive range: `for i in 0..=n { ... }`
+  - Collection: `for x in coll { ... }` or `for i, x in coll { ... }` (`[N]T`, `[]T`, `mut []T`, `List[T]`, `String`)
+  - 3-clause: `for var i = 0; i < n; i += 1 { ... }`
+- **`while` loops**: `while cond { ... }` with `break` and `continue`.
+- **Tuples & Optionals**:
+  - Destructuring: `let (hi, lo) = cpu.mul_u32(a, b)` and indexing `t.0`, `t.1`.
+  - Optionals: `some(v)`, `none`, `opt ?? fallback`, `opt.is_some`, `opt.is_none`, `opt.unwrap`.
+- **Unified `switch`** (statement or expression; tagged or tagless):
+  - Supports integers, inclusive ranges (`1..=5`), multi-line comma lists, `Enum.Variant(binds...)`, `some(v)` / `none`, `bits(...)` patterns, tagless boolean `switch { case cond: ... }`, and `default:`.
+  - `bits(...)` patterns check total width (`E0401`), unreachable/shadowed arms (`E0409`), and exhaustiveness (`E0410`):
+    ```silica
+    switch op {
+    case bits(00, dst u3, 110): ...
+    case bits(01, dst u3, src u3): ...
+    case bits(10_000, src u3): ...
+    case bits(11, _ u6): ...
+    }
+    ```
+
+## 7. Ownership, Borrowing & `view`s
+
+Parameters default to immutable borrow. Writable borrows require `mut` at both declaration and call site; ownership transfer uses `move`:
+
+```silica
+fn append(mut dst List[String], move item String) {
+    dst.push(move item)
+}
+```
+
+- Any type transitively owning `Own[T]`, `List[T]`, `Map[K, V]`, or `String` is Move and receives a generated `slc_drop_*` function called automatically in reverse scope order on block exit, `return`, `break`, and `continue`.
+- Slices (`[]T`, `mut []T`) and `view`s are second-class borrows and cannot be stored inside `struct` or `enum` fields (`E0301`).
+- Overlapping mutable+mutable or mutable+immutable borrows/views are rejected (`E0302`).
+
+## 8. Low-Level & FFI Features
+
+- **Raw pointers**: `ptr->field`, `*ptr`, and `ptr[i]` require `unsafe` (`E0308`). `.` never auto-dereferences raw pointers.
+- **Inline assembly**: `asm("template", in("reg") x, out("reg") y)` inside `unsafe`.
+- **Tail-call dispatch**: `@interp` functions use `become callee(args...)` to guarantee tail calls (`__attribute__((preserve_none))` + `__attribute__((musttail))` under Clang C23; plain `return` under `--portable-c`). `become` forbids escaping local borrows or skipping live `Own[T]` drops (`E0306`).
+- **C / Flutter exports**: `@repr(c)`, `@export(C)`, `@export(flutter)`, and `extern "C" { fn ... }`.
+
+## 9. Built-in Helpers & Diagnostic Codes
+
+### `os.*` & Runtime Helpers
+
+- `os.argc`, `os.argv(i)`
+- `os.read_file(path)` (`?String`), `os.write_file(path, content)` (`bool`)
+- `os.exec(cmd)` (`i32`), `os.exec_args(args List[String])` (`i32`)
+- `os.print(s)`, `os.println(s)`, `os.eprint(s)`, `os.eprintln(s)`, `os.exit(code)`
+- `os.is_dir(path)` (`bool`), `os.list_dir(path)` (`?List[String]`, sorted, excluding `.` and `..`)
+- `os.remove_file(path)` (`bool`), `os.mkdir_all(path)` (`bool`), `os.pid` (`u64`)
+- Runtime helpers: `print_u64`, `print_i64`, `print_hex`, `assert_eq`, `assert_true`
+
+### Diagnostic Error Codes
+
+| Code | Meaning |
+| :--- | :--- |
+| `E0101` | Syntax / parse error (including unparenthesized nested cascade RHS) |
+| `E0201` | Name resolution, type error, implicit integer conversion, endian arithmetic, or field/0-arg method collision |
+| `E0205` | `bitstruct` bit-width mismatch, gap, overlap, or out-of-range bit index |
+| `E0206` | Invalid `view` target, missing/duplicate field, or invalid sub-view |
+| `E0301` | Second-class borrow (`[]T`, `mut []T`, `view`) stored in `struct`/`enum` field |
+| `E0302` | Borrow / `view` disjoint-path exclusivity violation |
+| `E0305` | Ownership / use-after-move violation |
+| `E0306` | `become` (`musttail`) local borrow escape or live un-dropped `Own[T]` |
+| `E0308` | `unsafe` boundary violation (`->`, `*p`, `p[i]`, `extern "C"`, or `asm(...)` outside `unsafe`) |
+| `E0401` | `bits(...)` pattern width mismatch vs scrutinee width |
+| `E0409` | Unreachable `bits(...)` arm (shadowed by preceding arms) |
+| `E0410` | Non-exhaustive `switch` (missing concrete value or missing `default:` on tagless value `switch`) |

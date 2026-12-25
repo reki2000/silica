@@ -1,0 +1,9 @@
+bin/
+*.o
+*.so
+*.dylib
+*.dll
+*.a
+core
+core.*
+.DS_Store
