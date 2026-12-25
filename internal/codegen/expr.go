@@ -246,10 +246,7 @@ func (e *emitter) emitExpr(ex hir.Expr) string {
 		if x.IsExtern {
 			return "(&" + x.Name + ")"
 		}
-		if x.MangledName == "main" {
-			return "(&slc_main)"
-		}
-		return "(&" + x.MangledName + ")"
+		return "(&" + e.calledCName(x.MangledName) + ")"
 	case *hir.MoveExpr:
 		vt := x.Value.ExprType()
 		if e.isLValueExpr(x.Value) && vt != nil && e.prog.NeedsDrop(vt) && vt.Kind != hir.TypeArray {
@@ -767,8 +764,8 @@ func (e *emitter) emitCall(x *hir.CallExpr) string {
 		} else {
 			callee = cIdent(x.CalleeName)
 		}
-	} else if callee == "main" {
-		callee = "slc_main"
+	} else {
+		callee = e.calledCName(callee)
 	}
 	return e.wrapTempExpr(x.Type, temps, fmt.Sprintf("%s(%s)", callee, strings.Join(args, ", ")))
 }

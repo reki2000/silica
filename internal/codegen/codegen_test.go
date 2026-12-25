@@ -97,6 +97,44 @@ func TestSM83Execute(t *testing.T) {
 	}
 }
 
+func TestExportedFunctionsAreMarkedForEveryTarget(t *testing.T) {
+	for _, portable := range []bool{false, true} {
+		cSrc, err := EmitC(parseAndCheckFile(t, "examples/sm83/sm83.slc"), EmitOptions{PortableC: portable})
+		if err != nil {
+			t.Fatalf("EmitC failed: %v", err)
+		}
+		for _, want := range []string{"__declspec(dllexport)", "SLC_EXPORT GameBoy *gb_create(void) {"} {
+			if !strings.Contains(cSrc, want) {
+				t.Errorf("portable=%v: generated C is missing %q", portable, want)
+			}
+		}
+	}
+}
+
+func TestFunctionNamesOfTheCLibrary(t *testing.T) {
+	prog := parseAndCheckSource(t, "names.slc", `package names
+
+fn pow(a u32, b u32) u32 { a * b }
+fn finite(v f64) f64 { v + 1.0 }
+
+pub fn main() {
+    if pow(6, 7) != 42 || finite(1.5) != 2.5 { os.exit(1) }
+    os.println("ok")
+}
+`)
+	cSrc, err := EmitC23(prog)
+	if err != nil {
+		t.Fatalf("EmitC23 failed: %v", err)
+	}
+	bin := filepath.Join(t.TempDir(), "names")
+	if err := CompileC23(cSrc, BuildOptions{OutputPath: bin, ExtraFlags: []string{"-Werror"}}); err != nil {
+		t.Fatalf("CompileC23 failed: %v", err)
+	}
+	if out := runBinary(t, bin); out != "ok" {
+		t.Fatalf("output = %q, want %q", out, "ok")
+	}
+}
+
 func TestSM83SharedAndExportModule(t *testing.T) {
 	prog := parseAndCheckFile(t, "examples/sm83/sm83.slc")
 	cSrc, err := EmitC23(prog)

@@ -84,6 +84,21 @@ For emulator cores embedded in Flutter applications, Silica separates the high-p
    - A Flutter Native Assets build hook (`hook/build.dart`)
 3. Build the shared library directly with `slc build --shared examples/sm83/sm83.slc -o libsm83.so` (which defines `-DSLC_SHARED_LIB` and compiles with `-fPIC`), and load it from Dart/Flutter (see [`examples/sm83/dart_host/main.dart`](../examples/sm83/dart_host/main.dart)).
 
+### Compilers for each target
+
+`slc build --emit-c --portable-c` writes one C file for every target. These compilers build it as a shared library:
+
+| Target | Compiler |
+| :--- | :--- |
+| Linux | Clang or GCC |
+| Android | Clang of the NDK |
+| macOS, iOS | Clang of Xcode |
+| Windows | Clang with the MSVC libraries: `clang --target=x86_64-pc-windows-msvc -std=gnu11 -O2 -shared` |
+
+MSVC (`cl.exe`) does not work, and the generated C stops with an `#error`. Expressions such as `if` and `switch` become statement expressions, and vector types become `vector_size` types. MSVC has neither of them. Clang for Windows uses the headers, the libraries and the linker of the installed Visual Studio, so the library links with code from MSVC. Install it as the "C++ Clang Compiler for Windows" component of Visual Studio or from the LLVM releases.
+
+On Windows an exported function is marked with `__declspec(dllexport)`. On iOS `os.exec` always returns -1, because the SDK does not allow `system()`.
+
 ## 7. Testing & Verification
 
 Run the full test suite with:
