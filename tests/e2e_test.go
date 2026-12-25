@@ -318,3 +318,58 @@ func TestPortableCWithClangAndGCC(t *testing.T) {
 		})
 	}
 }
+
+func TestSelfHostWave1(t *testing.T) {
+	slcBin := buildSlc(t)
+	cwd, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("failed to get cwd: %v", err)
+	}
+	root := filepath.Join(cwd, "..")
+	selfDir := filepath.Join(root, "self")
+	tmpDir := t.TempDir()
+
+	// 1. Build Stage 1 Wave 1 via Stage 0 Clang C23 backend.
+	slc1Bin := filepath.Join(tmpDir, "slc1")
+	cmdBuild := exec.Command(slcBin, "build", selfDir, "-o", slc1Bin)
+	if out, err := cmdBuild.CombinedOutput(); err != nil {
+		t.Fatalf("slc build self failed: %v\nOutput:\n%s", err, string(out))
+	}
+
+	// 2. Run --self-test and `lex self`.
+	cmdSelfTest := exec.Command(slc1Bin, "--self-test")
+	cmdSelfTest.Dir = root
+	if out, err := cmdSelfTest.CombinedOutput(); err != nil {
+		t.Fatalf("slc1 --self-test failed: %v\nOutput:\n%s", err, string(out))
+	} else if !strings.Contains(string(out), "SLC1_WAVE1_SELF_TEST_OK") {
+		t.Fatalf("expected SLC1_WAVE1_SELF_TEST_OK, got:\n%s", string(out))
+	}
+
+	cmdLexSelf := exec.Command(slc1Bin, "lex", selfDir)
+	if out, err := cmdLexSelf.CombinedOutput(); err != nil {
+		t.Fatalf("slc1 lex self failed: %v\nOutput:\n%s", err, string(out))
+	} else if !strings.Contains(string(out), "lexed 5 file(s)") {
+		t.Fatalf("expected 'lexed 5 file(s)', got:\n%s", string(out))
+	}
+
+	// 3. Emit --portable-c and verify GCC builds and runs it.
+	bootC := filepath.Join(tmpDir, "slc1_boot.c")
+	cmdEmit := exec.Command(slcBin, "build", "--emit-c", "--portable-c", selfDir, "-o", bootC)
+	if out, err := cmdEmit.CombinedOutput(); err != nil {
+		t.Fatalf("slc build --emit-c --portable-c self failed: %v\nOutput:\n%s", err, string(out))
+	}
+
+	slc1Gcc := filepath.Join(tmpDir, "slc1_gcc")
+	cmdGcc := exec.Command("/usr/bin/gcc", "-std=gnu11", "-O2", "-Wall", "-Wextra", "-Wno-unused-parameter", "-Wno-unused-function", bootC, "-lm", "-o", slc1Gcc)
+	if out, err := cmdGcc.CombinedOutput(); err != nil {
+		t.Fatalf("gcc compile of slc1_boot.c failed: %v\nOutput:\n%s", err, string(out))
+	}
+
+	cmdGccTest := exec.Command(slc1Gcc, "--self-test")
+	cmdGccTest.Dir = root
+	if out, err := cmdGccTest.CombinedOutput(); err != nil {
+		t.Fatalf("slc1_gcc --self-test failed: %v\nOutput:\n%s", err, string(out))
+	} else if !strings.Contains(string(out), "SLC1_WAVE1_SELF_TEST_OK") {
+		t.Fatalf("expected SLC1_WAVE1_SELF_TEST_OK from gcc binary, got:\n%s", string(out))
+	}
+}

@@ -1,0 +1,246 @@
+package slc
+
+enum TokKind {
+    Invalid
+    EOF
+
+    // Identifiers and literals
+    Ident
+    IntLit
+    FloatLit
+    StringLit
+    CharLit
+
+    // Keywords (34 total; asm, bits, in, some are Ident)
+    Package
+    Import
+    Pub
+    Struct
+    Enum
+    BitStruct
+    View
+    Of
+    Interface
+    Impl
+    For
+    Fn
+    Unsafe
+    Extern
+    As
+    Let
+    Var
+    Return
+    Become
+    If
+    Else
+    While
+    Switch
+    Case
+    Default
+    Break
+    Continue
+    Move
+    Mut
+    Const
+    SelfKw
+    True
+    False
+    None
+
+    // Delimiters and special punctuation
+    LParen
+    RParen
+    LBrace
+    RBrace
+    LBracket
+    RBracket
+    Comma
+    Colon
+    Semicolon
+    Dot
+    DotDot
+    DotDotLT
+    DotDotEq
+    Arrow
+    At
+    Underscore
+    Question
+    QuestionQuestion
+
+    // Assignment and compound assignment operators
+    Eq
+    PlusEq
+    MinusEq
+    PipeEq
+    AmpEq
+    CaretEq
+
+    // Arithmetic, bitwise, logical, and comparison operators
+    Plus
+    Minus
+    Star
+    Slash
+    Percent
+    Shl
+    Shr
+    Amp
+    Pipe
+    Caret
+    AndAnd
+    OrOr
+    Bang
+    Tilde
+    EqEq
+    BangEq
+    LT
+    LE
+    GT
+    GE
+}
+
+struct Token {
+    kind TokKind
+    file_id u32
+    start u32
+    end u32
+    after_nl bool
+}
+
+pub fn tok_span(tok Token) Span = Span{file_id: tok.file_id, start: tok.start, end: tok.end}
+
+pub fn tok_text(sm SourceMap, tok Token) String {
+    if tok.file_id == NO_ID || tok.file_id.usize >= sm.files.len {
+        return String.new
+    }
+    String.from_slice(sm.files[tok.file_id].src, tok.start.usize, tok.end.usize)
+}
+
+pub fn lookup_keyword(s String) TokKind {
+    switch {
+    case s == "package": TokKind.Package
+    case s == "import": TokKind.Import
+    case s == "pub": TokKind.Pub
+    case s == "struct": TokKind.Struct
+    case s == "enum": TokKind.Enum
+    case s == "bitstruct": TokKind.BitStruct
+    case s == "view": TokKind.View
+    case s == "of": TokKind.Of
+    case s == "interface": TokKind.Interface
+    case s == "impl": TokKind.Impl
+    case s == "for": TokKind.For
+    case s == "fn": TokKind.Fn
+    case s == "unsafe": TokKind.Unsafe
+    case s == "extern": TokKind.Extern
+    case s == "as": TokKind.As
+    case s == "let": TokKind.Let
+    case s == "var": TokKind.Var
+    case s == "return": TokKind.Return
+    case s == "become": TokKind.Become
+    case s == "if": TokKind.If
+    case s == "else": TokKind.Else
+    case s == "while": TokKind.While
+    case s == "switch": TokKind.Switch
+    case s == "case": TokKind.Case
+    case s == "default": TokKind.Default
+    case s == "break": TokKind.Break
+    case s == "continue": TokKind.Continue
+    case s == "move": TokKind.Move
+    case s == "mut": TokKind.Mut
+    case s == "const": TokKind.Const
+    case s == "self": TokKind.SelfKw
+    case s == "true": TokKind.True
+    case s == "false": TokKind.False
+    case s == "none": TokKind.None
+    default: TokKind.Ident
+    }
+}
+
+pub fn tok_kind_name(k TokKind) Str {
+    switch k {
+    case TokKind.Invalid: "Invalid"
+    case TokKind.EOF: "EOF"
+    case TokKind.Ident: "Ident"
+    case TokKind.IntLit: "IntLit"
+    case TokKind.FloatLit: "FloatLit"
+    case TokKind.StringLit: "StringLit"
+    case TokKind.CharLit: "CharLit"
+    case TokKind.Package: "package"
+    case TokKind.Import: "import"
+    case TokKind.Pub: "pub"
+    case TokKind.Struct: "struct"
+    case TokKind.Enum: "enum"
+    case TokKind.BitStruct: "bitstruct"
+    case TokKind.View: "view"
+    case TokKind.Of: "of"
+    case TokKind.Interface: "interface"
+    case TokKind.Impl: "impl"
+    case TokKind.For: "for"
+    case TokKind.Fn: "fn"
+    case TokKind.Unsafe: "unsafe"
+    case TokKind.Extern: "extern"
+    case TokKind.As: "as"
+    case TokKind.Let: "let"
+    case TokKind.Var: "var"
+    case TokKind.Return: "return"
+    case TokKind.Become: "become"
+    case TokKind.If: "if"
+    case TokKind.Else: "else"
+    case TokKind.While: "while"
+    case TokKind.Switch: "switch"
+    case TokKind.Case: "case"
+    case TokKind.Default: "default"
+    case TokKind.Break: "break"
+    case TokKind.Continue: "continue"
+    case TokKind.Move: "move"
+    case TokKind.Mut: "mut"
+    case TokKind.Const: "const"
+    case TokKind.SelfKw: "self"
+    case TokKind.True: "true"
+    case TokKind.False: "false"
+    case TokKind.None: "none"
+    case TokKind.LParen: "("
+    case TokKind.RParen: ")"
+    case TokKind.LBrace: "{"
+    case TokKind.RBrace: "}"
+    case TokKind.LBracket: "["
+    case TokKind.RBracket: "]"
+    case TokKind.Comma: ","
+    case TokKind.Colon: ":"
+    case TokKind.Semicolon: ";"
+    case TokKind.Dot: "."
+    case TokKind.DotDot: ".."
+    case TokKind.DotDotLT: "..<"
+    case TokKind.DotDotEq: "..="
+    case TokKind.Arrow: "->"
+    case TokKind.At: "@"
+    case TokKind.Underscore: "_"
+    case TokKind.Question: "?"
+    case TokKind.QuestionQuestion: "??"
+    case TokKind.Eq: "="
+    case TokKind.PlusEq: "+="
+    case TokKind.MinusEq: "-="
+    case TokKind.PipeEq: "|="
+    case TokKind.AmpEq: "&="
+    case TokKind.CaretEq: "^="
+    case TokKind.Plus: "+"
+    case TokKind.Minus: "-"
+    case TokKind.Star: "*"
+    case TokKind.Slash: "/"
+    case TokKind.Percent: "%"
+    case TokKind.Shl: "<<"
+    case TokKind.Shr: ">>"
+    case TokKind.Amp: "&"
+    case TokKind.Pipe: "|"
+    case TokKind.Caret: "^"
+    case TokKind.AndAnd: "&&"
+    case TokKind.OrOr: "||"
+    case TokKind.Bang: "!"
+    case TokKind.Tilde: "~"
+    case TokKind.EqEq: "=="
+    case TokKind.BangEq: "!="
+    case TokKind.LT: "<"
+    case TokKind.LE: "<="
+    case TokKind.GT: ">"
+    case TokKind.GE: ">="
+    }
+}

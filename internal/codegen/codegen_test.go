@@ -737,6 +737,71 @@ pub fn main() {
 	}
 }
 
+func TestNestedListStructMutation(t *testing.T) {
+	src := `package nestedmut
+
+struct Bucket {
+    count u32
+    label String
+    items List[u32]
+    tags Map[String, u32]
+}
+
+pub fn main() {
+    var buckets = List[Bucket].new
+    buckets.push(move Bucket{
+        count: 1,
+        label: String.from("init"),
+        items: List[u32].new,
+        tags: Map[String, u32].new,
+    })
+
+    buckets[0].count += 4
+    buckets[0].label = String.from("updated")
+    buckets[0].items.push(10)
+    buckets[0].items.push(20)
+    buckets[0].tags.set(String.from("a"), 77)
+    buckets[0].tags.set("b", 88)
+
+    assert_eq(buckets[0].count.u64, 5)
+    assert_true(buckets[0].label == "updated")
+    assert_eq(buckets[0].items.len.u64, 2)
+    assert_eq(buckets[0].items[0].u64, 10)
+    assert_eq(buckets[0].items[1].u64, 20)
+    assert_eq((buckets[0].tags.get("a") ?? 0).u64, 77)
+    assert_eq((buckets[0].tags.get("b") ?? 0).u64, 88)
+    os.println("NESTED_LIST_MUT_OK")
+}
+`
+	prog := parseAndCheckSource(t, "nestedmut.slc", src)
+	cSrc, err := EmitC(prog, EmitOptions{})
+	if err != nil {
+		t.Fatalf("EmitC failed: %v", err)
+	}
+	for _, tc := range []struct {
+		name  string
+		flags []string
+	}{
+		{"default", []string{"-Werror"}},
+		{"asan_ubsan", []string{"-Werror", "-fsanitize=address,undefined"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			bin := filepath.Join(t.TempDir(), "nestedmut")
+			if err := CompileC23(cSrc, BuildOptions{
+				OutputPath: bin,
+				OptLevel:   "-O2",
+				ExtraFlags: tc.flags,
+			}); err != nil {
+				t.Fatalf("CompileC23 (%s) failed: %v", tc.name, err)
+			}
+			out := runBinary(t, bin)
+			if out != "NESTED_LIST_MUT_OK" {
+				t.Fatalf("output = %q, want %q", out, "NESTED_LIST_MUT_OK")
+			}
+		})
+	}
+}
+
 func TestDecisionTreeCodegenAndRun(t *testing.T) {
 	u16 := hir.IntType(16, false)
 	u8 := hir.IntType(8, false)

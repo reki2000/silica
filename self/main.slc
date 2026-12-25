@@ -1,0 +1,221 @@
+package slc
+
+fn ends_with_slc(s String) bool {
+    if s.len < 4 {
+        return false
+    }
+    let n = s.len
+    s.byte_at(n - 4) == '.' && s.byte_at(n - 3) == 's' && s.byte_at(n - 2) == 'l' && s.byte_at(n - 1) == 'c'
+}
+
+fn join_path(dir String, name String) String {
+    var out = dir.clone
+    if out.len > 0 && out.byte_at(out.len - 1) != '/' {
+        out.push_byte('/')
+    }
+    out.push_string(name)
+    out
+}
+
+fn run_self_test() {
+    // 1. SourceMap & line_col / line_text
+    var sm = new_source_map
+    let sample = String.from("package demo\n// comment\nlet x = 0..<10\nlet f = 3.14\nlet y = a ?? b->c\nlet z = 1.u32\nlet t = p.0\n")
+    let fid = sm.add_file(move String.from("demo.slc"), move sample.clone)
+    let lc1 = sm.line_col(fid, 0)
+    assert_eq(lc1.0.u64, 1)
+    assert_eq(lc1.1.u64, 1)
+    let lc2 = sm.line_col(fid, 13)
+    assert_eq(lc2.0.u64, 2)
+    assert_eq(lc2.1.u64, 1)
+    assert_true(sm.line_text(fid, 1) == "package demo")
+    assert_true(sm.line_text(fid, 2) == "// comment")
+
+    // 2. Lexer token stream, ASI after_nl, float vs range/UFCS/tuple, operators
+    var toks = List[Token].new
+    var diags = new_diag_bag
+    tokenize_file(fid, sample, mut toks, mut diags)
+    assert_true(!diags.has_errors)
+
+    // Expect: package demo (nl) let x = 0 ..< 10 (nl) let f = 3.14 (nl)
+    //         let y = a ?? b -> c (nl) let z = 1 . u32 (nl) let t = p . 0 (nl) EOF
+    assert_eq(toks.len.u64, 33)
+    assert_true(toks[0].kind == TokKind.Package)
+    assert_true(!toks[0].after_nl)
+    assert_true(toks[1].kind == TokKind.Ident)
+    assert_true(tok_text(sm, toks[1]) == "demo")
+
+    assert_true(toks[2].kind == TokKind.Let)
+    assert_true(toks[2].after_nl)
+    assert_true(toks[5].kind == TokKind.IntLit)
+    assert_true(tok_text(sm, toks[5]) == "0")
+    assert_true(toks[6].kind == TokKind.DotDotLT)
+    assert_true(toks[7].kind == TokKind.IntLit)
+    assert_true(tok_text(sm, toks[7]) == "10")
+
+    assert_true(toks[11].kind == TokKind.FloatLit)
+    assert_true(tok_text(sm, toks[11]) == "3.14")
+
+    assert_true(toks[16].kind == TokKind.QuestionQuestion)
+    assert_true(toks[18].kind == TokKind.Arrow)
+
+    assert_true(toks[23].kind == TokKind.IntLit)
+    assert_true(tok_text(sm, toks[23]) == "1")
+    assert_true(toks[24].kind == TokKind.Dot)
+    assert_true(tok_text(sm, toks[25]) == "u32")
+
+    assert_true(toks[30].kind == TokKind.Dot)
+    assert_true(toks[31].kind == TokKind.IntLit)
+    assert_true(tok_text(sm, toks[31]) == "0")
+    assert_true(toks[32].kind == TokKind.EOF)
+
+    // 3. Keywords vs contextual identifiers (in, some, bits, asm) & comments/escapes/radices
+    let extra = String.from("/* outer /* inner */ end */\n0xFF_00 0b1010 0o77 1..=5 .. \"hi\\n\" 'a' '\\'' in some bits asm _ _x")
+    var sm2 = new_source_map
+    let fid2 = sm2.add_file(move String.from("extra.slc"), move extra.clone)
+    var toks2 = List[Token].new
+    var diags2 = new_diag_bag
+    tokenize_file(fid2, extra, mut toks2, mut diags2)
+    assert_true(!diags2.has_errors)
+    assert_true(toks2[0].kind == TokKind.IntLit && toks2[0].after_nl)
+    assert_true(toks2[1].kind == TokKind.IntLit)
+    assert_true(toks2[2].kind == TokKind.IntLit)
+    assert_true(toks2[3].kind == TokKind.IntLit)
+    assert_true(toks2[4].kind == TokKind.DotDotEq)
+    assert_true(toks2[5].kind == TokKind.IntLit)
+    assert_true(toks2[6].kind == TokKind.DotDot)
+    assert_true(toks2[7].kind == TokKind.StringLit)
+    assert_true(toks2[8].kind == TokKind.CharLit)
+    assert_true(toks2[9].kind == TokKind.CharLit)
+    assert_true(toks2[10].kind == TokKind.Ident) // in
+    assert_true(toks2[11].kind == TokKind.Ident) // some
+    assert_true(toks2[12].kind == TokKind.Ident) // bits
+    assert_true(toks2[13].kind == TokKind.Ident) // asm
+    assert_true(toks2[14].kind == TokKind.Underscore)
+    assert_true(toks2[15].kind == TokKind.Ident) // _x
+    assert_true(toks2[16].kind == TokKind.EOF)
+
+    // 4. Error reporting (E0101) & DiagBag rendering
+    var sm3 = new_source_map
+    let bad = String.from("let a = 0x\nlet b = $")
+    let fid3 = sm3.add_file(move String.from("bad.slc"), move bad.clone)
+    var toks3 = List[Token].new
+    var diags3 = new_diag_bag
+    tokenize_file(fid3, bad, mut toks3, mut diags3)
+    assert_true(diags3.has_errors)
+    assert_eq(diags3.err_count.u64, 2)
+    let rendered = diags3.render_all(sm3)
+    assert_true(rendered.len > 0)
+
+    // 5. Flat-Arena Ast allocation
+    var ast = new_ast
+    let s_name = ast.intern_str(move String.from("main"))
+    let p_id = ast.push_u32(s_name)
+    assert_eq(p_id.u64, 0)
+    let e_id = ast.add_expr(ExprNode{
+        kind: ExprKind.IntLit,
+        text_id: s_name,
+        aux_text_id: NO_ID,
+        u_op: UnaryOp.Neg,
+        b_op: BinOp.Add,
+        bool_val: false,
+        lhs_id: NO_ID,
+        rhs_id: NO_ID,
+        extra_id: NO_ID,
+        items_start: 0,
+        items_len: 0,
+        tagless: false,
+        inclusive: false,
+        sp: make_span(fid, 0, 1),
+    })
+    assert_eq(e_id.u64, 0)
+    assert_true(ast.strs[0] == "main")
+
+    // 6. Directory listing check on self/
+    if let entries = os.list_dir("self") {
+        assert_true(entries.len >= 5)
+    } else {
+        assert_true(false)
+    }
+
+    os.println("SLC1_WAVE1_SELF_TEST_OK")
+}
+
+fn lex_target(target String) {
+    var sm = new_source_map
+    var diags = new_diag_bag
+    var total_files u64 = 0
+    var total_toks u64 = 0
+
+    if os.is_dir(target) {
+        if let entries = os.list_dir(target) {
+            for i in 0..<entries.len {
+                if ends_with_slc(entries[i]) {
+                    let full = join_path(target, entries[i])
+                    if let content = os.read_file(full) {
+                        let fid = sm.add_file(move full, move content.clone)
+                        var toks = List[Token].new
+                        tokenize_file(fid, content, mut toks, mut diags)
+                        total_files += 1
+                        total_toks += toks.len.u64
+                    } else {
+                        os.eprint("error: failed to read ")
+                        os.eprintln(full)
+                        os.exit(1)
+                    }
+                }
+            }
+        } else {
+            os.eprint("error: failed to list directory ")
+            os.eprintln(target)
+            os.exit(1)
+        }
+    } else {
+        if let content = os.read_file(target) {
+            let fid = sm.add_file(move target.clone, move content.clone)
+            var toks = List[Token].new
+            tokenize_file(fid, content, mut toks, mut diags)
+            total_files = 1
+            total_toks = toks.len.u64
+        } else {
+            os.eprint("error: failed to read ")
+            os.eprintln(target)
+            os.exit(1)
+        }
+    }
+
+    if diags.has_errors {
+        os.eprint(diags.render_all(sm))
+        os.exit(1)
+    }
+
+    var msg = String.from("lexed ")
+    msg.push_u64(total_files)
+    msg.push_str(" file(s), ")
+    msg.push_u64(total_toks)
+    msg.push_str(" token(s)")
+    os.println(msg)
+}
+
+pub fn main() {
+    if os.argc < 2 {
+        os.eprintln("usage: slc1 --self-test | slc1 lex <file.slc | dir>")
+        os.exit(1)
+    }
+    let cmd = os.argv(1)
+    if cmd == "--self-test" {
+        run_self_test
+        return
+    }
+    if cmd == "lex" {
+        if os.argc < 3 {
+            os.eprintln("usage: slc1 lex <file.slc | dir>")
+            os.exit(1)
+        }
+        lex_target(os.argv(2))
+        return
+    }
+    os.eprint("error: unknown subcommand ")
+    os.eprintln(cmd)
+    os.exit(1)
+}

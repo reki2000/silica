@@ -1,0 +1,517 @@
+package slc
+
+fn is_ident_start(c u8) bool = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'
+fn is_digit(c u8) bool = c >= '0' && c <= '9'
+fn is_ident_cont(c u8) bool = is_ident_start(c) || is_digit(c)
+fn is_hex_digit(c u8) bool = is_digit(c) || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')
+fn is_oct_digit(c u8) bool = c >= '0' && c <= '7'
+
+fn utf8_char_width(b u8) usize {
+    switch {
+    case (b & 0x80) == 0: 1
+    case (b & 0xE0) == 0xC0: 2
+    case (b & 0xF0) == 0xE0: 3
+    case (b & 0xF8) == 0xF0: 4
+    default: 1
+    }
+}
+
+struct LexerState {
+    file_id u32
+    pos usize
+    len usize
+}
+
+impl LexerState {
+    fn at(self, src String) u8 = src.byte_at(self.pos)
+
+    fn peek_at(self, src String, off usize) u8 {
+        if self.pos + off >= self.len {
+            return 0
+        }
+        src.byte_at(self.pos + off)
+    }
+
+    fn has2(self, src String, a u8, b u8) bool {
+        self.pos + 1 < self.len && src.byte_at(self.pos) == a && src.byte_at(self.pos + 1) == b
+    }
+
+    fn has3(self, src String, a u8, b u8, c u8) bool {
+        self.pos + 2 < self.len && src.byte_at(self.pos) == a && src.byte_at(self.pos + 1) == b && src.byte_at(self.pos + 2) == c
+    }
+
+    fn make_tok(self, kind TokKind, start usize, after_nl bool) Token {
+        Token{
+            kind: kind,
+            file_id: self.file_id,
+            start: start.u32,
+            end: self.pos.u32,
+            after_nl: after_nl,
+        }
+    }
+
+    fn err(self, mut diags DiagBag, start usize, msg Str) {
+        diags.error_str("E0101", make_span(self.file_id, start.u32, self.pos.u32), msg)
+    }
+
+    fn skip_block_comment(mut self, src String, mut diags DiagBag) bool {
+        let start = self.pos
+        self.pos += 2
+        var depth u32 = 1
+        var has_nl = false
+        while self.pos < self.len && depth > 0 {
+            if self.has2(src, '/', '*') {
+                depth += 1
+                self.pos += 2
+            } else if self.has2(src, '*', '/') {
+                depth -= 1
+                self.pos += 2
+            } else {
+                if self.at(src) == '\n' {
+                    has_nl = true
+                }
+                self.pos += 1
+            }
+        }
+        if depth > 0 {
+            self.err(mut diags, start, "unterminated block comment")
+        }
+        has_nl
+    }
+
+    fn skip_ws_and_comments(mut self, src String, mut diags DiagBag) bool {
+        var after_nl = false
+        while self.pos < self.len {
+            let c = self.at(src)
+            if c == ' ' || c == '\t' || c == '\r' {
+                self.pos += 1
+            } else if c == '\n' {
+                after_nl = true
+                self.pos += 1
+            } else if c == '/' {
+                if self.has2(src, '/', '/') {
+                    self.pos += 2
+                    while self.pos < self.len && self.at(src) != '\n' {
+                        self.pos += 1
+                    }
+                } else if self.has2(src, '/', '*') {
+                    if self.skip_block_comment(src, mut diags) {
+                        after_nl = true
+                    }
+                } else {
+                    return after_nl
+                }
+            } else {
+                return after_nl
+            }
+        }
+        after_nl
+    }
+
+    fn scan_utf8_step(mut self, src String) {
+        let w = utf8_char_width(self.at(src))
+        if self.pos + w <= self.len {
+            self.pos += w
+        } else {
+            self.pos = self.len
+        }
+    }
+
+    fn scan_dec_digits(mut self, src String) {
+        while self.pos < self.len && (is_digit(self.at(src)) || self.at(src) == '_') {
+            self.pos += 1
+        }
+    }
+
+    fn scan_ident(mut self, src String, after_nl bool) Token {
+        let start = self.pos
+        self.pos += 1
+        while self.pos < self.len && is_ident_cont(self.at(src)) {
+            self.pos += 1
+        }
+        let text = String.from_slice(src, start, self.pos)
+        let kind = lookup_keyword(text)
+        self.make_tok(kind, start, after_nl)
+    }
+
+    fn scan_number(mut self, src String, mut diags DiagBag, after_nl bool) Token {
+        let start = self.pos
+
+        if self.has2(src, '0', 'x') || self.has2(src, '0', 'X') {
+            self.pos += 2
+            var has_digit = false
+            while self.pos < self.len && (is_hex_digit(self.at(src)) || self.at(src) == '_') {
+                if self.at(src) != '_' {
+                    has_digit = true
+                }
+                self.pos += 1
+            }
+            if !has_digit {
+                self.err(mut diags, start, "invalid hexadecimal literal")
+                return self.make_tok(TokKind.Invalid, start, after_nl)
+            }
+            return self.make_tok(TokKind.IntLit, start, after_nl)
+        }
+
+        if self.has2(src, '0', 'b') || self.has2(src, '0', 'B') {
+            self.pos += 2
+            var has_digit = false
+            var bad_digit = false
+            while self.pos < self.len && (is_digit(self.at(src)) || self.at(src) == '_') {
+                let ch = self.at(src)
+                if ch == '0' || ch == '1' {
+                    has_digit = true
+                } else if ch != '_' {
+                    bad_digit = true
+                }
+                self.pos += 1
+            }
+            if !has_digit || bad_digit {
+                self.err(mut diags, start, "invalid binary literal")
+                return self.make_tok(TokKind.Invalid, start, after_nl)
+            }
+            return self.make_tok(TokKind.IntLit, start, after_nl)
+        }
+
+        if self.has2(src, '0', 'o') || self.has2(src, '0', 'O') {
+            self.pos += 2
+            var has_digit = false
+            var bad_digit = false
+            while self.pos < self.len && (is_digit(self.at(src)) || self.at(src) == '_') {
+                let ch = self.at(src)
+                if is_oct_digit(ch) {
+                    has_digit = true
+                } else if ch != '_' {
+                    bad_digit = true
+                }
+                self.pos += 1
+            }
+            if !has_digit || bad_digit {
+                self.err(mut diags, start, "invalid octal literal")
+                return self.make_tok(TokKind.Invalid, start, after_nl)
+            }
+            return self.make_tok(TokKind.IntLit, start, after_nl)
+        }
+
+        self.scan_dec_digits(src)
+        var is_float = false
+
+        // Only treat '.' as a decimal point when followed by an ASCII digit
+        // so '0..<10', '0..=10', '1..10', and '1.u32' remain integer literals.
+        if self.pos + 1 < self.len && self.at(src) == '.' && is_digit(self.peek_at(src, 1)) {
+            is_float = true
+            self.pos += 1
+            self.scan_dec_digits(src)
+        }
+
+        if self.pos < self.len && (self.at(src) == 'e' || self.at(src) == 'E') {
+            var exp_pos = self.pos + 1
+            if exp_pos < self.len && (src.byte_at(exp_pos) == '+' || src.byte_at(exp_pos) == '-') {
+                exp_pos += 1
+            }
+            if exp_pos < self.len && is_digit(src.byte_at(exp_pos)) {
+                is_float = true
+                self.pos = exp_pos
+                self.scan_dec_digits(src)
+            }
+        }
+
+        if is_float {
+            return self.make_tok(TokKind.FloatLit, start, after_nl)
+        }
+        self.make_tok(TokKind.IntLit, start, after_nl)
+    }
+
+    fn scan_escape(mut self, src String, mut diags DiagBag) bool {
+        let esc_start = self.pos
+        self.pos += 1 // skip '\\'
+        if self.pos >= self.len || self.at(src) == '\n' || self.at(src) == '\r' {
+            return false
+        }
+        let c = self.at(src)
+        if c == 'n' || c == 'r' || c == 't' || c == '\\' || c == '"' || c == '\'' || c == '0' {
+            self.pos += 1
+            return true
+        }
+        if c == 'x' {
+            self.pos += 1
+            if self.pos + 2 <= self.len && is_hex_digit(src.byte_at(self.pos)) && is_hex_digit(src.byte_at(self.pos + 1)) {
+                self.pos += 2
+                return true
+            }
+            self.err(mut diags, esc_start, "invalid \\xNN escape sequence")
+            return false
+        }
+        self.scan_utf8_step(src)
+        var msg = String.from("unknown escape sequence ")
+        msg.push_string(String.from_slice(src, esc_start, self.pos))
+        diags.error("E0101", make_span(self.file_id, esc_start.u32, self.pos.u32), move msg)
+        false
+    }
+
+    fn scan_string(mut self, src String, mut diags DiagBag, after_nl bool) Token {
+        let start = self.pos
+        self.pos += 1 // skip opening '"'
+        var has_err = false
+        while self.pos < self.len {
+            let c = self.at(src)
+            if c == '"' {
+                self.pos += 1
+                if has_err {
+                    return self.make_tok(TokKind.Invalid, start, after_nl)
+                }
+                return self.make_tok(TokKind.StringLit, start, after_nl)
+            }
+            if c == '\n' || c == '\r' {
+                self.err(mut diags, start, "unterminated string literal")
+                return self.make_tok(TokKind.Invalid, start, after_nl)
+            }
+            if c == '\\' {
+                if !self.scan_escape(src, mut diags) {
+                    has_err = true
+                }
+            } else {
+                self.scan_utf8_step(src)
+            }
+        }
+        self.err(mut diags, start, "unterminated string literal")
+        self.make_tok(TokKind.Invalid, start, after_nl)
+    }
+
+    fn scan_char(mut self, src String, mut diags DiagBag, after_nl bool) Token {
+        let start = self.pos
+        self.pos += 1 // skip opening '\''
+        if self.pos >= self.len || self.at(src) == '\n' || self.at(src) == '\r' {
+            self.err(mut diags, start, "unterminated character literal")
+            return self.make_tok(TokKind.Invalid, start, after_nl)
+        }
+        if self.at(src) == '\'' {
+            self.pos += 1
+            self.err(mut diags, start, "empty character literal")
+            return self.make_tok(TokKind.Invalid, start, after_nl)
+        }
+        var valid = true
+        if self.at(src) == '\\' {
+            valid = self.scan_escape(src, mut diags)
+        } else {
+            self.scan_utf8_step(src)
+        }
+        if self.pos < self.len && self.at(src) == '\'' {
+            self.pos += 1
+            if !valid {
+                return self.make_tok(TokKind.Invalid, start, after_nl)
+            }
+            return self.make_tok(TokKind.CharLit, start, after_nl)
+        }
+        while self.pos < self.len && self.at(src) != '\'' && self.at(src) != '\n' && self.at(src) != '\r' {
+            if self.at(src) == '\\' && self.pos + 1 < self.len && self.peek_at(src, 1) != '\n' && self.peek_at(src, 1) != '\r' {
+                self.pos += 2
+            } else {
+                self.scan_utf8_step(src)
+            }
+        }
+        if self.pos < self.len && self.at(src) == '\'' {
+            self.pos += 1
+            self.err(mut diags, start, "character literal may only contain one character")
+            return self.make_tok(TokKind.Invalid, start, after_nl)
+        }
+        self.err(mut diags, start, "unterminated character literal")
+        self.make_tok(TokKind.Invalid, start, after_nl)
+    }
+
+    fn scan_punct(mut self, src String, mut diags DiagBag, after_nl bool) Token {
+        let start = self.pos
+        let c = self.at(src)
+        switch {
+        case c == '(':
+            self.pos += 1
+            self.make_tok(TokKind.LParen, start, after_nl)
+        case c == ')':
+            self.pos += 1
+            self.make_tok(TokKind.RParen, start, after_nl)
+        case c == '{':
+            self.pos += 1
+            self.make_tok(TokKind.LBrace, start, after_nl)
+        case c == '}':
+            self.pos += 1
+            self.make_tok(TokKind.RBrace, start, after_nl)
+        case c == '[':
+            self.pos += 1
+            self.make_tok(TokKind.LBracket, start, after_nl)
+        case c == ']':
+            self.pos += 1
+            self.make_tok(TokKind.RBracket, start, after_nl)
+        case c == ',':
+            self.pos += 1
+            self.make_tok(TokKind.Comma, start, after_nl)
+        case c == ':':
+            self.pos += 1
+            self.make_tok(TokKind.Colon, start, after_nl)
+        case c == ';':
+            self.pos += 1
+            self.make_tok(TokKind.Semicolon, start, after_nl)
+        case c == '@':
+            self.pos += 1
+            self.make_tok(TokKind.At, start, after_nl)
+        case c == '~':
+            self.pos += 1
+            self.make_tok(TokKind.Tilde, start, after_nl)
+        case c == '?':
+            if self.has2(src, '?', '?') {
+                self.pos += 2
+                self.make_tok(TokKind.QuestionQuestion, start, after_nl)
+            } else {
+                self.pos += 1
+                self.make_tok(TokKind.Question, start, after_nl)
+            }
+        case c == '.':
+            if self.has3(src, '.', '.', '=') {
+                self.pos += 3
+                self.make_tok(TokKind.DotDotEq, start, after_nl)
+            } else if self.has3(src, '.', '.', '<') {
+                self.pos += 3
+                self.make_tok(TokKind.DotDotLT, start, after_nl)
+            } else if self.has2(src, '.', '.') {
+                self.pos += 2
+                self.make_tok(TokKind.DotDot, start, after_nl)
+            } else {
+                self.pos += 1
+                self.make_tok(TokKind.Dot, start, after_nl)
+            }
+        case c == '=':
+            if self.has2(src, '=', '=') {
+                self.pos += 2
+                self.make_tok(TokKind.EqEq, start, after_nl)
+            } else {
+                self.pos += 1
+                self.make_tok(TokKind.Eq, start, after_nl)
+            }
+        case c == '+':
+            if self.has2(src, '+', '=') {
+                self.pos += 2
+                self.make_tok(TokKind.PlusEq, start, after_nl)
+            } else {
+                self.pos += 1
+                self.make_tok(TokKind.Plus, start, after_nl)
+            }
+        case c == '-':
+            if self.has2(src, '-', '=') {
+                self.pos += 2
+                self.make_tok(TokKind.MinusEq, start, after_nl)
+            } else if self.has2(src, '-', '>') {
+                self.pos += 2
+                self.make_tok(TokKind.Arrow, start, after_nl)
+            } else {
+                self.pos += 1
+                self.make_tok(TokKind.Minus, start, after_nl)
+            }
+        case c == '*':
+            self.pos += 1
+            self.make_tok(TokKind.Star, start, after_nl)
+        case c == '/':
+            self.pos += 1
+            self.make_tok(TokKind.Slash, start, after_nl)
+        case c == '%':
+            self.pos += 1
+            self.make_tok(TokKind.Percent, start, after_nl)
+        case c == '<':
+            if self.has2(src, '<', '<') {
+                self.pos += 2
+                self.make_tok(TokKind.Shl, start, after_nl)
+            } else if self.has2(src, '<', '=') {
+                self.pos += 2
+                self.make_tok(TokKind.LE, start, after_nl)
+            } else {
+                self.pos += 1
+                self.make_tok(TokKind.LT, start, after_nl)
+            }
+        case c == '>':
+            if self.has2(src, '>', '>') {
+                self.pos += 2
+                self.make_tok(TokKind.Shr, start, after_nl)
+            } else if self.has2(src, '>', '=') {
+                self.pos += 2
+                self.make_tok(TokKind.GE, start, after_nl)
+            } else {
+                self.pos += 1
+                self.make_tok(TokKind.GT, start, after_nl)
+            }
+        case c == '&':
+            if self.has2(src, '&', '&') {
+                self.pos += 2
+                self.make_tok(TokKind.AndAnd, start, after_nl)
+            } else if self.has2(src, '&', '=') {
+                self.pos += 2
+                self.make_tok(TokKind.AmpEq, start, after_nl)
+            } else {
+                self.pos += 1
+                self.make_tok(TokKind.Amp, start, after_nl)
+            }
+        case c == '|':
+            if self.has2(src, '|', '|') {
+                self.pos += 2
+                self.make_tok(TokKind.OrOr, start, after_nl)
+            } else if self.has2(src, '|', '=') {
+                self.pos += 2
+                self.make_tok(TokKind.PipeEq, start, after_nl)
+            } else {
+                self.pos += 1
+                self.make_tok(TokKind.Pipe, start, after_nl)
+            }
+        case c == '^':
+            if self.has2(src, '^', '=') {
+                self.pos += 2
+                self.make_tok(TokKind.CaretEq, start, after_nl)
+            } else {
+                self.pos += 1
+                self.make_tok(TokKind.Caret, start, after_nl)
+            }
+        case c == '!':
+            if self.has2(src, '!', '=') {
+                self.pos += 2
+                self.make_tok(TokKind.BangEq, start, after_nl)
+            } else {
+                self.pos += 1
+                self.make_tok(TokKind.Bang, start, after_nl)
+            }
+        default:
+            self.scan_utf8_step(src)
+            var msg = String.from("unexpected character '")
+            msg.push_string(String.from_slice(src, start, self.pos))
+            msg.push_byte('\'')
+            diags.error("E0101", make_span(self.file_id, start.u32, self.pos.u32), move msg)
+            self.make_tok(TokKind.Invalid, start, after_nl)
+        }
+    }
+}
+
+pub fn tokenize_file(file_id u32, src String, mut toks List[Token], mut diags DiagBag) {
+    var lx = LexerState{file_id: file_id, pos: 0, len: src.len}
+    while true {
+        let after_nl = lx.skip_ws_and_comments(src, mut diags)
+        if lx.pos >= lx.len {
+            toks.push(lx.make_tok(TokKind.EOF, lx.pos, after_nl))
+            return
+        }
+        let c = lx.at(src)
+        if c == '_' {
+            if lx.pos + 1 >= lx.len || !is_ident_cont(lx.peek_at(src, 1)) {
+                let start = lx.pos
+                lx.pos += 1
+                toks.push(lx.make_tok(TokKind.Underscore, start, after_nl))
+            } else {
+                toks.push(lx.scan_ident(src, after_nl))
+            }
+        } else if is_ident_start(c) {
+            toks.push(lx.scan_ident(src, after_nl))
+        } else if is_digit(c) {
+            toks.push(lx.scan_number(src, mut diags, after_nl))
+        } else if c == '"' {
+            toks.push(lx.scan_string(src, mut diags, after_nl))
+        } else if c == '\'' {
+            toks.push(lx.scan_char(src, mut diags, after_nl))
+        } else {
+            toks.push(lx.scan_punct(src, mut diags, after_nl))
+        }
+    }
+}

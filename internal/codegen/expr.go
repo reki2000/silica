@@ -463,9 +463,9 @@ func (e *emitter) emitAddrImpl(ex hir.Expr, mutable bool) string {
 		}
 	case *hir.FieldExpr:
 		if x.IsViewField && x.ViewField != nil && x.ViewField.SubView != "" {
-			return e.emitField(x)
+			return e.emitFieldImpl(x, mutable)
 		}
-		f := e.emitField(x)
+		f := e.emitFieldImpl(x, mutable)
 		if x.Type != nil && x.Type.Kind == hir.TypeArray {
 			return "(&" + f + "[0])"
 		}
@@ -487,6 +487,9 @@ func (e *emitter) emitAddrImpl(ex hir.Expr, mutable bool) string {
 		}
 		return "(&" + e.emitIndex(x, mutable) + ")"
 	case *hir.TupleIndexExpr:
+		if mutable {
+			return fmt.Sprintf("(&(%s)._%d)", e.emitMutLValue(x.Target), x.Index)
+		}
 		return fmt.Sprintf("(&(%s)._%d)", e.emitExpr(x.Target), x.Index)
 	}
 	if ex.ExprType() != nil && ex.ExprType().Kind == hir.TypeArray {
@@ -496,10 +499,22 @@ func (e *emitter) emitAddrImpl(ex hir.Expr, mutable bool) string {
 }
 
 func (e *emitter) emitMutLValue(ex hir.Expr) string {
-	if ie, ok := ex.(*hir.IndexExpr); ok && ie.IsList {
-		return e.emitIndex(ie, true)
+	switch x := ex.(type) {
+	case *hir.IndexExpr:
+		if x.IsList {
+			return e.emitIndex(x, true)
+		}
+		if tt := x.Target.ExprType(); tt != nil && tt.Kind == hir.TypeSlice {
+			return fmt.Sprintf("(%s).ptr[%s]", e.emitMutLValue(x.Target), e.emitExpr(x.Index))
+		}
+		return fmt.Sprintf("%s[%s]", e.emitMutLValue(x.Target), e.emitExpr(x.Index))
+	case *hir.FieldExpr:
+		return e.emitFieldImpl(x, true)
+	case *hir.TupleIndexExpr:
+		return fmt.Sprintf("(%s)._%d", e.emitMutLValue(x.Target), x.Index)
+	default:
+		return e.emitExpr(ex)
 	}
-	return e.emitExpr(ex)
 }
 
 func (e *emitter) emitIntLit(x *hir.IntLitExpr) string {
@@ -1284,17 +1299,25 @@ func (e *emitter) emitOsOp(x *hir.OsOpExpr) string {
 }
 
 func (e *emitter) emitField(x *hir.FieldExpr) string {
+	return e.emitFieldImpl(x, false)
+}
+
+func (e *emitter) emitFieldImpl(x *hir.FieldExpr, mutable bool) string {
 	if x.IsBitField && x.BitField != nil {
 		bt := x.Target.ExprType()
-		return fmt.Sprintf("%s_get_%s(%s)", bt.Name, x.BitField.Name, e.emitExpr(x.Target))
+		target := e.emitExpr(x.Target)
+		if mutable {
+			target = e.emitMutLValue(x.Target)
+		}
+		return fmt.Sprintf("%s_get_%s(%s)", bt.Name, x.BitField.Name, target)
 	}
 	if x.IsRaw {
-		return e.fieldAccess(x.Target, "raw")
+		return e.fieldAccessImpl(x.Target, "raw", mutable)
 	}
 	if x.IsViewField && x.ViewField != nil && x.ViewField.SubView != "" {
-		return "(&" + e.fieldAccess(x.Target, x.Field) + ")"
+		return "(&" + e.fieldAccessImpl(x.Target, x.Field, mutable) + ")"
 	}
-	return e.fieldAccess(x.Target, x.Field)
+	return e.fieldAccessImpl(x.Target, x.Field, mutable)
 }
 
 func (e *emitter) emitPtrField(x *hir.PtrFieldExpr) string {
@@ -1309,6 +1332,10 @@ func (e *emitter) emitPtrField(x *hir.PtrFieldExpr) string {
 }
 
 func (e *emitter) fieldAccess(target hir.Expr, field string) string {
+	return e.fieldAccessImpl(target, field, false)
+}
+
+func (e *emitter) fieldAccessImpl(target hir.Expr, field string, mutable bool) string {
 	if id, ok := target.(*hir.IdentExpr); ok {
 		name := id.Name
 		if id.IsSelf {
@@ -1320,6 +1347,9 @@ func (e *emitter) fieldAccess(target hir.Expr, field string) string {
 	}
 	if u, ok := target.(*hir.UnaryExpr); ok && u.Op == hir.UnaryDeref {
 		return "(" + e.emitExpr(u.Operand) + ")->" + field
+	}
+	if mutable {
+		return e.emitMutLValue(target) + "." + field
 	}
 	return e.emitExpr(target) + "." + field
 }

@@ -1,0 +1,474 @@
+package slc
+
+enum DeclKind {
+    Const
+    Struct
+    Enum
+    BitStruct
+    View
+    Interface
+    Impl
+    Fn
+    ExternBlock
+}
+
+enum StmtKind {
+    Let
+    Var
+    LetTuple
+    Return
+    Become
+    Break
+    Continue
+    While
+    ForIn
+    ForClause
+    Assign
+    Expr
+}
+
+enum ExprKind {
+    IntLit
+    FloatLit
+    StringLit
+    CharLit
+    BoolLit
+    NoneLit
+    Ident
+    SelfRef
+    Unary
+    Binary
+    Coalesce
+    Call
+    MethodCall
+    TypeAssoc
+    Field
+    PtrField
+    TupleIndex
+    Index
+    SliceRange
+    StructLit
+    ArrayLit
+    TupleLit
+    Block
+    If
+    IfLet
+    Switch
+    Unsafe
+    Cascade
+    Asm
+    Range
+}
+
+enum TypeKind {
+    Named
+    Array
+    Slice
+    Ptr
+    Option
+    Tuple
+    Own
+    List
+    Map
+}
+
+enum UnaryOp {
+    Neg
+    Not
+    BitNot
+    Addr
+    AddrMut
+    Deref
+    Move
+}
+
+enum BinOp {
+    Add
+    Sub
+    Mul
+    Div
+    Mod
+    Shl
+    Shr
+    BitAnd
+    BitXor
+    BitOr
+    Eq
+    Ne
+    Lt
+    Le
+    Gt
+    Ge
+    LogAnd
+    LogOr
+}
+
+enum AssignOp {
+    Eq
+    PlusEq
+    MinusEq
+    PipeEq
+    AmpEq
+    CaretEq
+}
+
+enum ParamMode {
+    Read
+    Mut
+    Move
+}
+
+enum CaseItemKind {
+    BitPat
+    Int
+    IntRange
+    EnumPat
+    SomePat
+    NonePat
+    Cond
+    Wildcard
+}
+
+enum BitSegKind {
+    Raw
+    Wild
+    Bind
+}
+
+enum CascadeStepKind {
+    FieldAssign
+    IndexAssign
+    MethodCall
+}
+
+struct AstFile {
+    file_id u32
+    pkg_name u32
+    imports_start u32
+    imports_len u32
+    decls_start u32
+    decls_len u32
+}
+
+struct AttrNode {
+    name u32
+    args_start u32
+    args_len u32
+    sp Span
+}
+
+struct DeclNode {
+    kind DeclKind
+    is_pub bool
+    is_unsafe bool
+    name u32
+    target_name u32 // impl target / view `of` target / extern ABI string
+    type_id u32     // bitstruct backing / const type / fn ret type
+    attrs_start u32
+    attrs_len u32
+    tparams_start u32
+    tparams_len u32
+    items_start u32 // fields / variants / bit_fields / view_fields / params / methods / fn_sigs
+    items_len u32
+    body_id u32     // block or expr id (for fn / const)
+    is_expr_body bool
+    sp Span
+}
+
+struct FieldNode {
+    name u32
+    type_id u32
+    sp Span
+}
+
+struct VariantNode {
+    name u32
+    has_value bool
+    value u64
+    payloads_start u32 // type_id slice in u32_pool
+    payloads_len u32
+    sp Span
+}
+
+struct BitFieldNode {
+    name u32
+    is_wild bool
+    type_id u32
+    has_range bool
+    msb u32
+    lsb u32
+    has_fixed bool
+    fixed_val u64
+    sp Span
+}
+
+struct ViewFieldNode {
+    is_mut bool
+    name u32
+    sub_view u32 // NO_ID if omitted
+    sp Span
+}
+
+struct ParamNode {
+    is_self bool
+    mode ParamMode
+    name u32
+    type_id u32 // NO_ID if untyped self
+    sp Span
+}
+
+struct TypeNode {
+    kind TypeKind
+    is_mut bool
+    name u32
+    arr_len u64
+    elem_id u32
+    key_id u32
+    args_start u32 // type args or tuple element type_ids in u32_pool
+    args_len u32
+    sp Span
+}
+
+struct StmtNode {
+    kind StmtKind
+    is_mut bool
+    name u32
+    key_name u32     // ForIn key var or NO_ID
+    type_id u32      // Let/Var/ForClause type or NO_ID
+    lhs_id u32       // Assign LHS / ForIn iter / LetTuple names start in u32_pool
+    rhs_id u32       // init / cond / return / become / assign RHS / ForIn body
+    extra_id u32     // ForClause post stmt or LetTuple names len
+    aux_start u32    // ForIn body / ForClause body or extra u32
+    assign_op AssignOp
+    inclusive bool
+    sp Span
+}
+
+struct ExprNode {
+    kind ExprKind
+    text_id u32      // literal raw text / ident / field name / enum name / asm template
+    aux_text_id u32  // method name / variant name / struct lit type name
+    u_op UnaryOp
+    b_op BinOp
+    bool_val bool
+    lhs_id u32       // operand / left / callee / target / cond / scrutinee / opt
+    rhs_id u32       // right / index / hi / then / value / fallback / lo
+    extra_id u32     // else / lo / type_id / block stmt start
+    items_start u32  // args / elems / fields / arms / steps / stmts in respective pool or u32_pool
+    items_len u32
+    tagless bool
+    inclusive bool
+    sp Span
+}
+
+struct CallArgNode {
+    mode ParamMode
+    expr_id u32
+    sp Span
+}
+
+struct StructInitNode {
+    field_name u32
+    expr_id u32
+    sp Span
+}
+
+struct SwitchArmNode {
+    is_default bool
+    items_start u32 // CaseItemNode slice
+    items_len u32
+    body_id u32     // Block expr id
+    sp Span
+}
+
+struct CaseItemNode {
+    kind CaseItemKind
+    text_id u32     // enum name / ident
+    aux_text_id u32 // variant name
+    lo u64
+    hi u64
+    segs_start u32  // BitSegNode slice or binding str IDs in u32_pool
+    segs_len u32
+    expr_id u32     // tagless cond expr
+    sp Span
+}
+
+struct BitSegNode {
+    kind BitSegKind
+    text_id u32 // raw pattern text or bound ident
+    type_id u32 // NO_ID for Raw
+    sp Span
+}
+
+struct CascadeStepNode {
+    kind CascadeStepKind
+    name u32
+    assign_op AssignOp
+    index_id u32
+    rhs_id u32
+    args_start u32 // CallArgNode slice
+    args_len u32
+    sp Span
+}
+
+struct Ast {
+    files List[AstFile]
+    decls List[DeclNode]
+    stmts List[StmtNode]
+    exprs List[ExprNode]
+    types List[TypeNode]
+    params List[ParamNode]
+    fields List[FieldNode]
+    variants List[VariantNode]
+    bit_fields List[BitFieldNode]
+    view_fields List[ViewFieldNode]
+    attrs List[AttrNode]
+    arms List[SwitchArmNode]
+    case_items List[CaseItemNode]
+    bit_segs List[BitSegNode]
+    cascade_steps List[CascadeStepNode]
+    call_args List[CallArgNode]
+    struct_inits List[StructInitNode]
+    u32_pool List[u32]
+    strs List[String]
+}
+
+pub fn new_ast() Ast {
+    Ast{
+        files: List[AstFile].new,
+        decls: List[DeclNode].new,
+        stmts: List[StmtNode].new,
+        exprs: List[ExprNode].new,
+        types: List[TypeNode].new,
+        params: List[ParamNode].new,
+        fields: List[FieldNode].new,
+        variants: List[VariantNode].new,
+        bit_fields: List[BitFieldNode].new,
+        view_fields: List[ViewFieldNode].new,
+        attrs: List[AttrNode].new,
+        arms: List[SwitchArmNode].new,
+        case_items: List[CaseItemNode].new,
+        bit_segs: List[BitSegNode].new,
+        cascade_steps: List[CascadeStepNode].new,
+        call_args: List[CallArgNode].new,
+        struct_inits: List[StructInitNode].new,
+        u32_pool: List[u32].new,
+        strs: List[String].new,
+    }
+}
+
+impl Ast {
+    fn intern_str(mut self, move s String) u32 {
+        let id = self.strs.len.u32
+        self.strs.push(move s)
+        id
+    }
+
+    fn push_u32(mut self, v u32) u32 {
+        let id = self.u32_pool.len.u32
+        self.u32_pool.push(v)
+        id
+    }
+
+    fn add_file(mut self, f AstFile) u32 {
+        let id = self.files.len.u32
+        self.files.push(f)
+        id
+    }
+
+    fn add_attr(mut self, a AttrNode) u32 {
+        let id = self.attrs.len.u32
+        self.attrs.push(a)
+        id
+    }
+
+    fn add_decl(mut self, d DeclNode) u32 {
+        let id = self.decls.len.u32
+        self.decls.push(d)
+        id
+    }
+
+    fn add_field(mut self, f FieldNode) u32 {
+        let id = self.fields.len.u32
+        self.fields.push(f)
+        id
+    }
+
+    fn add_variant(mut self, v VariantNode) u32 {
+        let id = self.variants.len.u32
+        self.variants.push(v)
+        id
+    }
+
+    fn add_bit_field(mut self, bf BitFieldNode) u32 {
+        let id = self.bit_fields.len.u32
+        self.bit_fields.push(bf)
+        id
+    }
+
+    fn add_view_field(mut self, vf ViewFieldNode) u32 {
+        let id = self.view_fields.len.u32
+        self.view_fields.push(vf)
+        id
+    }
+
+    fn add_param(mut self, p ParamNode) u32 {
+        let id = self.params.len.u32
+        self.params.push(p)
+        id
+    }
+
+    fn add_type(mut self, t TypeNode) u32 {
+        let id = self.types.len.u32
+        self.types.push(t)
+        id
+    }
+
+    fn add_stmt(mut self, s StmtNode) u32 {
+        let id = self.stmts.len.u32
+        self.stmts.push(s)
+        id
+    }
+
+    fn add_expr(mut self, e ExprNode) u32 {
+        let id = self.exprs.len.u32
+        self.exprs.push(e)
+        id
+    }
+
+    fn add_call_arg(mut self, a CallArgNode) u32 {
+        let id = self.call_args.len.u32
+        self.call_args.push(a)
+        id
+    }
+
+    fn add_struct_init(mut self, si StructInitNode) u32 {
+        let id = self.struct_inits.len.u32
+        self.struct_inits.push(si)
+        id
+    }
+
+    fn add_arm(mut self, arm SwitchArmNode) u32 {
+        let id = self.arms.len.u32
+        self.arms.push(arm)
+        id
+    }
+
+    fn add_case_item(mut self, item CaseItemNode) u32 {
+        let id = self.case_items.len.u32
+        self.case_items.push(item)
+        id
+    }
+
+    fn add_bit_seg(mut self, seg BitSegNode) u32 {
+        let id = self.bit_segs.len.u32
+        self.bit_segs.push(seg)
+        id
+    }
+
+    fn add_cascade_step(mut self, st CascadeStepNode) u32 {
+        let id = self.cascade_steps.len.u32
+        self.cascade_steps.push(st)
+        id
+    }
+}
