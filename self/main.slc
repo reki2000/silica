@@ -217,6 +217,11 @@ fn run_self_test() {
     assert_true(ndiags.items[0].code == "E0410")
 
     os.println("SLC1_WAVE3_SELF_TEST_OK")
+
+    // 9. Wave 4 Codegen self-test
+    let gen_c = emit_c(csm, cast, mut cprog, true)
+    assert_true(gen_c.len > 100)
+    os.println("SLC1_WAVE4_SELF_TEST_OK")
 }
 
 fn lex_target(target String) {
@@ -393,9 +398,246 @@ fn check_target(target String) {
     os.println(msg)
 }
 
+fn load_and_parse(target String, mut sm SourceMap, mut ast Ast, mut diags DiagBag) {
+    if os.is_dir(target) {
+        if let entries = os.list_dir(target) {
+            for i in 0..<entries.len {
+                if ends_with_slc(entries[i]) {
+                    let full = join_path(target, entries[i])
+                    if let content = os.read_file(full) {
+                        let fid = sm.add_file(move full, move content.clone)
+                        var toks = List[Token].new
+                        tokenize_file(fid, content, mut toks, mut diags)
+                        let _af = parse_file(sm, fid, toks, mut ast, mut diags)
+                    } else {
+                        os.eprint("error: failed to read ")
+                        os.eprintln(full)
+                        os.exit(1)
+                    }
+                }
+            }
+        } else {
+            os.eprint("error: failed to list directory ")
+            os.eprintln(target)
+            os.exit(1)
+        }
+    } else {
+        if let content = os.read_file(target) {
+            let fid = sm.add_file(move target.clone, move content.clone)
+            var toks = List[Token].new
+            tokenize_file(fid, content, mut toks, mut diags)
+            let _af = parse_file(sm, fid, toks, mut ast, mut diags)
+        } else {
+            os.eprint("error: failed to read ")
+            os.eprintln(target)
+            os.exit(1)
+        }
+    }
+}
+
+fn target_stem(target String) String {
+    var s = target.clone
+    while s.len > 1 && s.byte_at(s.len - 1) == '/' {
+        s = String.from_slice(s, 0, s.len - 1)
+    }
+    var last_slash usize = 0
+    var has_slash = false
+    for i in 0..<s.len {
+        if s.byte_at(i) == '/' {
+            last_slash = i
+            has_slash = true
+        }
+    }
+    var base = s.clone
+    if has_slash && last_slash + 1 < s.len {
+        base = String.from_slice(s, last_slash + 1, s.len)
+    }
+    if ends_with_slc(base) {
+        return String.from_slice(base, 0, base.len - 4)
+    }
+    if base.len == 0 {
+        return String.from("out")
+    }
+    base
+}
+
+fn compile_c_with_clang(c_src String, out_path String, shared bool, emit_asm bool, opt String) i32 {
+    var tmp_c = String.from("/tmp/slc_build_")
+    tmp_c.push_u64(os.pid)
+    tmp_c.push_str(".c")
+    if !os.write_file(tmp_c, c_src) {
+        os.eprint("error: failed to write temp C file ")
+        os.eprintln(tmp_c)
+        return 1
+    }
+    var args = List[String].new
+    args.push(move String.from("/usr/bin/clang"))
+    args.push(move String.from("-std=c23"))
+    args.push(move opt.clone)
+    args.push(move String.from("-Wall"))
+    args.push(move String.from("-Wextra"))
+    args.push(move String.from("-Wno-unused-parameter"))
+    args.push(move String.from("-Wno-unused-function"))
+    if shared {
+        args.push(move String.from("-shared"))
+        args.push(move String.from("-fPIC"))
+        args.push(move String.from("-DSLC_SHARED_LIB"))
+    }
+    if emit_asm {
+        args.push(move String.from("-S"))
+    }
+    args.push(move tmp_c.clone)
+    args.push(move String.from("-o"))
+    args.push(move out_path.clone)
+    if !emit_asm {
+        args.push(move String.from("-lm"))
+    }
+    let rc = os.exec_args(args)
+    let _ = os.remove_file(tmp_c)
+    rc
+}
+
+fn build_target() {
+    var target = String.new
+    var out_path = String.new
+    var shared = false
+    var emit_c_flag = false
+    var emit_asm = false
+    var portable = false
+    var opt = String.from("-O2")
+
+    var i usize = 2
+    while i < os.argc {
+        let arg = os.argv(i)
+        if arg == "-o" || arg == "--output" {
+            if i + 1 >= os.argc {
+                os.eprintln("error: build: -o requires a path")
+                os.exit(1)
+            }
+            i += 1
+            out_path = os.argv(i)
+        } else if arg == "--shared" || arg == "-shared" {
+            shared = true
+        } else if arg == "--emit-c" || arg == "-emit-c" {
+            emit_c_flag = true
+        } else if arg == "--emit-asm" || arg == "-emit-asm" {
+            emit_asm = true
+        } else if arg == "--portable-c" || arg == "-portable-c" {
+            portable = true
+        } else if arg == "-O0" || arg == "-O1" || arg == "-O2" || arg == "-O3" {
+            opt = move arg
+        } else if target.len == 0 {
+            target = move arg
+        } else {
+            os.eprint("error: build: unexpected argument ")
+            os.eprintln(arg)
+            os.exit(1)
+        }
+        i += 1
+    }
+    if target.len == 0 {
+        os.eprintln("usage: slc build <file.slc | dir> [-o out] [--shared] [--emit-c] [--emit-asm] [--portable-c] [-O0|-O2]")
+        os.exit(1)
+    }
+    if out_path.len == 0 {
+        out_path = target_stem(target)
+        if emit_c_flag { out_path.push_str(".c") }
+        else if shared { out_path.push_str(".so") }
+        else if emit_asm { out_path.push_str(".s") }
+    }
+
+    var sm = new_source_map
+    var ast = new_ast
+    var diags = new_diag_bag
+    load_and_parse(target, mut sm, mut ast, mut diags)
+    if diags.has_errors {
+        os.eprint(diags.render_all(sm))
+        os.exit(1)
+    }
+    var prog = check_files(sm, ast, mut diags)
+    if diags.has_errors {
+        os.eprint(diags.render_all(sm))
+        os.exit(1)
+    }
+    let c_src = emit_c(sm, ast, mut prog, portable)
+    if emit_c_flag {
+        if !os.write_file(out_path, c_src) {
+            os.eprint("error: failed to write ")
+            os.eprintln(out_path)
+            os.exit(1)
+        }
+        return
+    }
+    let rc = compile_c_with_clang(c_src, out_path, shared, emit_asm, opt)
+    if rc != 0 {
+        os.exit(rc)
+    }
+}
+
+fn run_target() {
+    var target = String.new
+    var opt = String.from("-O2")
+    var run_args = List[String].new
+    var after_dash = false
+
+    var i usize = 2
+    while i < os.argc {
+        let arg = os.argv(i)
+        if after_dash {
+            run_args.push(move arg)
+        } else if arg == "--" {
+            after_dash = true
+        } else if arg == "-O0" || arg == "-O1" || arg == "-O2" || arg == "-O3" {
+            opt = move arg
+        } else if target.len == 0 {
+            target = move arg
+        } else {
+            os.eprint("error: run: unexpected argument ")
+            os.eprintln(arg)
+            os.exit(1)
+        }
+        i += 1
+    }
+    if target.len == 0 {
+        os.eprintln("usage: slc run <file.slc | dir> [-O0|-O2] [-- args...]")
+        os.exit(1)
+    }
+
+    var sm = new_source_map
+    var ast = new_ast
+    var diags = new_diag_bag
+    load_and_parse(target, mut sm, mut ast, mut diags)
+    if diags.has_errors {
+        os.eprint(diags.render_all(sm))
+        os.exit(1)
+    }
+    var prog = check_files(sm, ast, mut diags)
+    if diags.has_errors {
+        os.eprint(diags.render_all(sm))
+        os.exit(1)
+    }
+    let c_src = emit_c(sm, ast, mut prog, false)
+    var bin_path = String.from("/tmp/slc_run_")
+    bin_path.push_u64(os.pid)
+    let crc = compile_c_with_clang(c_src, bin_path, false, false, opt)
+    if crc != 0 {
+        os.exit(crc)
+    }
+    var exec_argv = List[String].new
+    exec_argv.push(move bin_path.clone)
+    for j in 0..<run_args.len {
+        exec_argv.push(move run_args[j].clone)
+    }
+    let rc = os.exec_args(exec_argv)
+    let _ = os.remove_file(bin_path)
+    if rc != 0 {
+        os.exit(rc)
+    }
+}
+
 pub fn main() {
     if os.argc < 2 {
-        os.eprintln("usage: slc1 --self-test | slc1 lex <file.slc | dir> | slc1 parse <file.slc | dir> | slc1 check <file.slc | dir>")
+        os.eprintln("usage: slc --self-test | lex | parse | check | build | run <file.slc | dir>")
         os.exit(1)
     }
     let cmd = os.argv(1)
@@ -405,7 +647,7 @@ pub fn main() {
     }
     if cmd == "lex" {
         if os.argc < 3 {
-            os.eprintln("usage: slc1 lex <file.slc | dir>")
+            os.eprintln("usage: slc lex <file.slc | dir>")
             os.exit(1)
         }
         lex_target(os.argv(2))
@@ -413,7 +655,7 @@ pub fn main() {
     }
     if cmd == "parse" {
         if os.argc < 3 {
-            os.eprintln("usage: slc1 parse <file.slc | dir>")
+            os.eprintln("usage: slc parse <file.slc | dir>")
             os.exit(1)
         }
         parse_target(os.argv(2))
@@ -421,10 +663,18 @@ pub fn main() {
     }
     if cmd == "check" {
         if os.argc < 3 {
-            os.eprintln("usage: slc1 check <file.slc | dir>")
+            os.eprintln("usage: slc check <file.slc | dir>")
             os.exit(1)
         }
         check_target(os.argv(2))
+        return
+    }
+    if cmd == "build" {
+        build_target
+        return
+    }
+    if cmd == "run" {
+        run_target
         return
     }
     os.eprint("error: unknown subcommand ")

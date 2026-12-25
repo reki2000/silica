@@ -77,7 +77,7 @@ All compiler modules live in `self/` and share `package slc`:
   - `struct Ast` holding `files`, `decls`, `stmts`, `exprs`, `types`, `params`, `fields`, `variants`, `bit_fields`, `view_fields`, `attrs`, `arms`, `case_items`, `bit_segs`, `cascade_steps`, `call_args`, `struct_inits`, `u32_pool`, `strs`
   - `pub fn new_ast() Ast` and `add_*` / `push_u32` / `intern_str` methods
 - `self/main.slc`:
-  - `pub fn main()` supporting `--self-test`, `lex <file.slc | dir>`, and `check <file.slc | dir>`
+  - `pub fn main()` supporting `--self-test`, `lex`, `parse`, `check`, `build`, and `run`
 
 ## 6. Wave 3 Public API (`types.slc` & `checker.slc`)
 
@@ -109,3 +109,17 @@ Wave 3 lowers `Ast` into an interned `TypeArena` and deterministic declaration/s
     - `MathOp`: `0=sqrt, 1=abs, 2=floor, 3=ceil, 4=trunc, 5=round, 6=is_nan, 7=is_inf, 8=clamp`
     - `EndianMemOp`: `0=read_u16le, 1=read_u32le, 2=read_u16be, 3=read_u32be, 4=write_u16le, 5=write_u32le, 6=write_u16be, 7=write_u32be`
   - `pub fn check_files(sm SourceMap, ast Ast, mut diags DiagBag) CheckedProg`
+
+## 7. Wave 4 (`codegen.slc`, CLI `build`/`run`, and Zero-Go Bootstrap)
+
+- `self/codegen.slc`:
+  - `pub fn emit_c(sm SourceMap, ast Ast, mut prog CheckedProg, portable bool) String`
+  - Fully deterministic: walks `TypeId`s (`0..<prog.types.infos.len`) and declaration lists in exact insertion order; never iterates `Map` buckets.
+  - Emits both C23 and `--portable-c` output (omitting Clang-only extensions in portable mode, compiling cleanly with both `clang` and `gcc`).
+  - Precomputes `drop_flags` once, uses unique numbered local C names to avoid shadowing collisions, drops owned locals in reverse scope order on exit/`return`/`break`/`continue`, wraps owned read-only rvalues in temporary-cleanup statement expressions, and uses `slc_take_*` on owned local lvalue moves.
+- `self/main.slc`:
+  - `slc build <file.slc | dir> [-o out] [--shared] [--emit-c] [--emit-asm] [--portable-c] [-O0|-O1|-O2|-O3]`
+  - `slc run <file.slc | dir> [-O0|-O2] [-- args...]`
+- Zero-Go Bootstrap (`bootstrap/slc_boot.c` + `Makefile`):
+  - `bootstrap/slc_boot.c` is frozen from the verified fixed-point `--portable-c` output (`slc1 == slc2`).
+  - `make bootstrap` (with default `CC=clang` or `CC=gcc`) compiles `bin/slc0` directly from `bootstrap/slc_boot.c`, builds `bin/slc1` and `bin/slc2`, and verifies byte-for-byte convergence without Go.

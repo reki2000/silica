@@ -1,6 +1,7 @@
 package tests
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"os/exec"
@@ -502,5 +503,123 @@ func TestSelfHostWave3(t *testing.T) {
 		t.Fatalf("slc1_gcc check self failed: %v\nOutput:\n%s", err, string(out))
 	} else if !strings.Contains(string(out), wantCheck) {
 		t.Fatalf("slc1_gcc check self got %q, want %q", string(out), wantCheck)
+	}
+}
+
+func TestSelfHostFixedPoint(t *testing.T) {
+	slc0Bin := buildSlc(t)
+	cwd, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("failed to get cwd: %v", err)
+	}
+	root := filepath.Join(cwd, "..")
+	selfDir := filepath.Join(root, "self")
+	bootC := filepath.Join(root, "bootstrap", "slc_boot.c")
+	tmpDir := t.TempDir()
+
+	readBytes := func(path string) []byte {
+		t.Helper()
+		b, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatalf("failed to read %s: %v", path, err)
+		}
+		return b
+	}
+
+	assertSameFile := func(a, b, label string) {
+		t.Helper()
+		ba := readBytes(a)
+		bb := readBytes(b)
+		if !bytes.Equal(ba, bb) {
+			t.Fatalf("%s mismatch: %s (%d bytes) != %s (%d bytes)", label, a, len(ba), b, len(bb))
+		}
+	}
+
+	slc1Bin := filepath.Join(tmpDir, "slc1")
+	if out, err := exec.Command(slc0Bin, "build", selfDir, "-o", slc1Bin).CombinedOutput(); err != nil {
+		t.Fatalf("slc0 build self failed: %v\nOutput:\n%s", err, string(out))
+	}
+	cmdTest1 := exec.Command(slc1Bin, "--self-test")
+	cmdTest1.Dir = root
+	if out, err := cmdTest1.CombinedOutput(); err != nil {
+		t.Fatalf("slc1 --self-test failed: %v\nOutput:\n%s", err, string(out))
+	} else if !strings.Contains(string(out), "SLC1_WAVE4_SELF_TEST_OK") {
+		t.Fatalf("expected SLC1_WAVE4_SELF_TEST_OK from slc1, got:\n%s", string(out))
+	}
+
+	s1C23 := filepath.Join(tmpDir, "s1_c23.c")
+	s1Port := filepath.Join(tmpDir, "s1_port.c")
+	if out, err := exec.Command(slc1Bin, "build", "--emit-c", selfDir, "-o", s1C23).CombinedOutput(); err != nil {
+		t.Fatalf("slc1 emit C23 failed: %v\nOutput:\n%s", err, string(out))
+	}
+	if out, err := exec.Command(slc1Bin, "build", "--emit-c", "--portable-c", selfDir, "-o", s1Port).CombinedOutput(); err != nil {
+		t.Fatalf("slc1 emit portable C failed: %v\nOutput:\n%s", err, string(out))
+	}
+
+	slc2Bin := filepath.Join(tmpDir, "slc2")
+	if out, err := exec.Command(slc1Bin, "build", selfDir, "-o", slc2Bin).CombinedOutput(); err != nil {
+		t.Fatalf("slc1 build self -> slc2 failed: %v\nOutput:\n%s", err, string(out))
+	}
+	cmdTest2 := exec.Command(slc2Bin, "--self-test")
+	cmdTest2.Dir = root
+	if out, err := cmdTest2.CombinedOutput(); err != nil {
+		t.Fatalf("slc2 --self-test failed: %v\nOutput:\n%s", err, string(out))
+	} else if !strings.Contains(string(out), "SLC1_WAVE4_SELF_TEST_OK") {
+		t.Fatalf("expected SLC1_WAVE4_SELF_TEST_OK from slc2, got:\n%s", string(out))
+	}
+
+	s2C23 := filepath.Join(tmpDir, "s2_c23.c")
+	s2Port := filepath.Join(tmpDir, "s2_port.c")
+	if out, err := exec.Command(slc2Bin, "build", "--emit-c", selfDir, "-o", s2C23).CombinedOutput(); err != nil {
+		t.Fatalf("slc2 emit C23 failed: %v\nOutput:\n%s", err, string(out))
+	}
+	if out, err := exec.Command(slc2Bin, "build", "--emit-c", "--portable-c", selfDir, "-o", s2Port).CombinedOutput(); err != nil {
+		t.Fatalf("slc2 emit portable C failed: %v\nOutput:\n%s", err, string(out))
+	}
+
+	assertSameFile(s1C23, s2C23, "C23 fixed point")
+	assertSameFile(s1Port, s2Port, "portable-c fixed point")
+	assertSameFile(s2Port, bootC, "bootstrap/slc_boot.c")
+
+	clangBoot := filepath.Join(tmpDir, "slc_boot_clang")
+	if out, err := exec.Command("/usr/bin/clang", "-std=c23", "-O2", "-Wall", "-Wextra", "-Werror", "-Wno-unused-parameter", "-Wno-unused-function", bootC, "-lm", "-o", clangBoot).CombinedOutput(); err != nil {
+		t.Fatalf("clang zero-Go bootstrap failed: %v\nOutput:\n%s", err, string(out))
+	}
+	s3Clang := filepath.Join(tmpDir, "s3_clang.c")
+	if out, err := exec.Command(clangBoot, "build", "--emit-c", "--portable-c", selfDir, "-o", s3Clang).CombinedOutput(); err != nil {
+		t.Fatalf("clang boot emit portable C failed: %v\nOutput:\n%s", err, string(out))
+	}
+	assertSameFile(bootC, s3Clang, "clang zero-Go bootstrap")
+
+	if gccPath, err := exec.LookPath("gcc"); err == nil {
+		gccBoot := filepath.Join(tmpDir, "slc_boot_gcc")
+		if out, err := exec.Command(gccPath, "-std=gnu11", "-O2", "-Wall", "-Wextra", "-Wno-unused-parameter", "-Wno-unused-function", bootC, "-lm", "-o", gccBoot).CombinedOutput(); err != nil {
+			t.Fatalf("gcc zero-Go bootstrap failed: %v\nOutput:\n%s", err, string(out))
+		}
+		s3Gcc := filepath.Join(tmpDir, "s3_gcc.c")
+		if out, err := exec.Command(gccBoot, "build", "--emit-c", "--portable-c", selfDir, "-o", s3Gcc).CombinedOutput(); err != nil {
+			t.Fatalf("gcc boot emit portable C failed: %v\nOutput:\n%s", err, string(out))
+		}
+		assertSameFile(bootC, s3Gcc, "gcc zero-Go bootstrap")
+	}
+
+	examples := []struct {
+		dir  string
+		want []string
+	}{
+		{filepath.Join(root, "examples", "mini_lang"), []string{"25", "MINI_LANG_OK"}},
+		{filepath.Join(root, "examples", "mini_psp"), []string{"MINI_PSP_OK"}},
+	}
+	for _, tc := range examples {
+		out, err := exec.Command(slc2Bin, "run", tc.dir).CombinedOutput()
+		if err != nil {
+			t.Fatalf("slc2 run %s failed: %v\nOutput:\n%s", tc.dir, err, string(out))
+		}
+		s := string(out)
+		for _, w := range tc.want {
+			if !strings.Contains(s, w) {
+				t.Fatalf("slc2 run %s missing %q in output:\n%s", tc.dir, w, s)
+			}
+		}
 	}
 }
