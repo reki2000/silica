@@ -569,7 +569,7 @@ pub fn main() {
     assert_eq(bvec.read_u32le(2).u64, 0xCAFEBABE)
     assert_eq(bvec.read_u32be(2).u64, 0xBEBAFECA)
 
-    // 11. Tuples, Optionals, ??, if let, unwrap
+    // 11. Tuples, Optionals, ??, narrowing
     let (pa, pb) = make_pair(10, 20)
     assert_eq(pa.u64, 11)
     assert_eq(pb.u64, 22)
@@ -579,7 +579,7 @@ pub fn main() {
 
     assert_true(make_opt(true) != none)
     assert_true(make_opt(false) == none)
-    assert_eq(make_opt(true).unwrap.u64, 77)
+    assert_eq((make_opt(true) ?? os.exit(1)).u64, 77)
     assert_eq((make_opt(false) ?? 55).u64, 55)
     let s = make_str_opt(true)
     if s != none {

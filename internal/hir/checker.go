@@ -1706,6 +1706,11 @@ func (c *checker) checkBlock(b *ast.BlockExpr, expected *Type, tailInValuePos bo
 		if exprDiverges(tail) {
 			diverges = true
 		}
+		if op, ok := tail.(*OsOpExpr); ok && op.Diverges {
+			// `os.exit(code)` has no value: run it as the last statement.
+			stmts = append(stmts, &ExprStmt{Expr: op, Span: op.Span})
+			tail, resType = nil, VoidType()
+		}
 	}
 	return &Block{
 		Stmts:    stmts,
@@ -2985,6 +2990,9 @@ func (c *checker) checkCoalesce(e *ast.CoalesceExpr, expected *Type) Expr {
 	}
 	resType := lt.UnionWithout(NoneType())
 	right := c.checkExprVal(e.Right, resType, true)
+	if op, ok := right.(*OsOpExpr); ok && op.Diverges {
+		right = &DivergeExpr{Stmt: &ExprStmt{Expr: op, Span: op.Span}, Type: NeverType(), Span: op.Span}
+	}
 	right = c.unifyAssign(resType, right, e.Right.NodeSpan())
 	return &CoalesceExpr{Left: left, Right: right, Type: resType, Span: e.Span}
 }
@@ -4616,17 +4624,6 @@ func (c *checker) checkBuiltinUFCS(recv Expr, method string, args []ast.CallArg,
 				op = VecWidenHi
 			}
 			return &VecOpExpr{Op: op, Receiver: recv, Type: dst, Span: sp}
-		}
-	}
-
-	// Optional helpers on `T | None`.
-	if elem, ok := rt.OptionElem(); ok {
-		switch method {
-		case "unwrap":
-			if len(args) != 0 {
-				c.errorf("E0201", sp, "`.unwrap` takes no arguments")
-			}
-			return &OptionOpExpr{Op: OptUnwrap, Receiver: recv, Type: elem, Span: sp}
 		}
 	}
 

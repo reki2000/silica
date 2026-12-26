@@ -37,9 +37,8 @@ struct Codegen {
     has_main bool
     cur_ret u32
 
-    drop_flags List[u8]  // indexed by TypeId: 0=false, 1=true
-    opt_unwraps List[u8] // indexed by TypeId: 1 if unwrap helper needed
-    type_seen List[u8]   // indexed by TypeId: 0=unseen, 1=visiting, 2=emitted
+    drop_flags List[u8] // indexed by TypeId: 0=false, 1=true
+    type_seen List[u8]  // indexed by TypeId: 0=unseen, 1=visiting, 2=emitted
     slice_tids List[u32]
     list_tids List[u32]
     map_tids List[u32]
@@ -674,13 +673,6 @@ impl Codegen {
                 if er.target_id == 14 {
                     let _ = prog.types.make_slice(TY_U8, false)
                 }
-            case ResKind.OptionOp:
-                if er.aux_id != NO_ID && er.aux_id.usize < prog.types.infos.len {
-                    for self.opt_unwraps.len <= er.aux_id.usize {
-                        self.opt_unwraps.push(0)
-                    }
-                    self.opt_unwraps[er.aux_id] = 1
-                }
             else:
             }
         }
@@ -695,9 +687,6 @@ impl Codegen {
                 self.drop_flags.push(0)
             }
             self.type_seen.push(0)
-            for self.opt_unwraps.len <= i {
-                self.opt_unwraps.push(0)
-            }
             let k = prog.types.infos[tid].kind
             if k == TyKind.Slice {
                 self.slice_tids.push(tid)
@@ -723,7 +712,6 @@ impl Codegen {
             self.slice_tids.push(su8)
             self.drop_flags.push(0)
             self.type_seen.push(0)
-            self.opt_unwraps.push(0)
         }
         // Topological order of value structs/tagged enums/tuples/options.
         for i in 0..<prog.types.infos.len {
@@ -820,7 +808,6 @@ impl Codegen {
             out.push_str("static SLC_UNUSED SLC_COLD void slc_str_oob_fail(size_t i, size_t len) { slc_wasm_err_cstr(\"string index out of bounds: \"); slc_wasm_err_u64((uint64_t)i); slc_wasm_err_cstr(\" >= \"); slc_wasm_err_u64((uint64_t)len); slc_wasm_err_cstr(\"\\n\"); __builtin_trap(); }\n")
             out.push_str("static SLC_UNUSED SLC_COLD void slc_str_slice_fail(size_t lo, size_t hi, size_t len) { slc_wasm_err_cstr(\"string slice bounds out of range: \"); slc_wasm_err_u64((uint64_t)lo); slc_wasm_err_cstr(\"..\"); slc_wasm_err_u64((uint64_t)hi); slc_wasm_err_cstr(\" (len \"); slc_wasm_err_u64((uint64_t)len); slc_wasm_err_cstr(\")\\n\"); __builtin_trap(); }\n")
             out.push_str("static SLC_UNUSED SLC_COLD void slc_list_oob_fail(size_t i, size_t len) { slc_wasm_err_cstr(\"list index out of bounds: \"); slc_wasm_err_u64((uint64_t)i); slc_wasm_err_cstr(\" >= \"); slc_wasm_err_u64((uint64_t)len); slc_wasm_err_cstr(\"\\n\"); __builtin_trap(); }\n")
-            out.push_str("static SLC_UNUSED SLC_COLD void slc_unwrap_none_fail(void) { slc_wasm_err_cstr(\"unwrap called on none\\n\"); __builtin_trap(); }\n")
             out.push_str("static SLC_UNUSED SLC_COLD void slc_argv_oob_fail(size_t i, size_t argc) { slc_wasm_err_cstr(\"os.argv index out of bounds: \"); slc_wasm_err_u64((uint64_t)i); slc_wasm_err_cstr(\" >= \"); slc_wasm_err_u64((uint64_t)argc); slc_wasm_err_cstr(\"\\n\"); __builtin_trap(); }\n")
         } else {
             out.push_str("#if defined(_MSC_VER) && !defined(__clang__)\n#error \"Silica needs Clang on Windows: MSVC has no statement expressions and vector types\"\n#endif\n")
@@ -860,7 +847,6 @@ impl Codegen {
             out.push_str("static SLC_UNUSED SLC_COLD void slc_str_oob_fail(size_t i, size_t len) { fprintf(stderr, \"string index out of bounds: %zu >= %zu\\n\", i, len); exit(1); }\n")
             out.push_str("static SLC_UNUSED SLC_COLD void slc_str_slice_fail(size_t lo, size_t hi, size_t len) { fprintf(stderr, \"string slice bounds out of range: %zu..%zu (len %zu)\\n\", lo, hi, len); exit(1); }\n")
             out.push_str("static SLC_UNUSED SLC_COLD void slc_list_oob_fail(size_t i, size_t len) { fprintf(stderr, \"list index out of bounds: %zu >= %zu\\n\", i, len); exit(1); }\n")
-            out.push_str("static SLC_UNUSED SLC_COLD void slc_unwrap_none_fail(void) { fprintf(stderr, \"unwrap called on none\\n\"); exit(1); }\n")
             out.push_str("static SLC_UNUSED SLC_COLD void slc_argv_oob_fail(size_t i, size_t argc) { fprintf(stderr, \"os.argv index out of bounds: %zu >= %zu\\n\", i, argc); exit(1); }\n")
         }
         out.push_str("static inline SLC_UNUSED void slc_assert_eq(uint64_t got, uint64_t want) { if (SLC_UNLIKELY(got != want)) slc_assert_eq_fail(got, want); }\n")
@@ -894,7 +880,6 @@ impl Codegen {
                 out.push_str("static SLC_UNUSED SLC_COLD void slc_list_oob_fail_loc(size_t i, size_t len, const char* file, int line) { slc_wasm_err_loc(file, line); slc_wasm_err_cstr(\"list index out of bounds: \"); slc_wasm_err_u64((uint64_t)i); slc_wasm_err_cstr(\" >= \"); slc_wasm_err_u64((uint64_t)len); slc_wasm_err_cstr(\"\\n\"); __builtin_trap(); }\n")
                 out.push_str("static SLC_UNUSED SLC_COLD void slc_str_oob_fail_loc(size_t i, size_t len, const char* file, int line) { slc_wasm_err_loc(file, line); slc_wasm_err_cstr(\"string index out of bounds: \"); slc_wasm_err_u64((uint64_t)i); slc_wasm_err_cstr(\" >= \"); slc_wasm_err_u64((uint64_t)len); slc_wasm_err_cstr(\"\\n\"); __builtin_trap(); }\n")
                 out.push_str("static SLC_UNUSED SLC_COLD void slc_str_slice_fail_loc(size_t lo, size_t hi, size_t len, const char* file, int line) { slc_wasm_err_loc(file, line); slc_wasm_err_cstr(\"string slice bounds out of range: \"); slc_wasm_err_u64((uint64_t)lo); slc_wasm_err_cstr(\"..\"); slc_wasm_err_u64((uint64_t)hi); slc_wasm_err_cstr(\" (len \"); slc_wasm_err_u64((uint64_t)len); slc_wasm_err_cstr(\")\\n\"); __builtin_trap(); }\n")
-                out.push_str("static SLC_UNUSED SLC_COLD void slc_unwrap_none_fail_loc(const char* file, int line) { slc_wasm_err_loc(file, line); slc_wasm_err_cstr(\"unwrap called on none\\n\"); __builtin_trap(); }\n")
                 out.push_str("static SLC_UNUSED SLC_COLD void slc_argv_oob_fail_loc(size_t i, size_t argc, const char* file, int line) { slc_wasm_err_loc(file, line); slc_wasm_err_cstr(\"os.argv index out of bounds: \"); slc_wasm_err_u64((uint64_t)i); slc_wasm_err_cstr(\" >= \"); slc_wasm_err_u64((uint64_t)argc); slc_wasm_err_cstr(\"\\n\"); __builtin_trap(); }\n")
             } else {
                 out.push_str("static inline SLC_UNUSED SLC_NORETURN void slc_trap_exit(void) { fflush(stderr);\n#if !defined(_WIN32) && !defined(__wasm__)\n_exit(1);\n#else\nexit(1);\n#endif\n}\n")
@@ -911,7 +896,6 @@ impl Codegen {
                 out.push_str("static SLC_UNUSED SLC_COLD void slc_list_oob_fail_loc(size_t i, size_t len, const char* file, int line) { fprintf(stderr, \"%s:%d: list index out of bounds: %zu >= %zu\\n\", file, line, i, len); slc_trap_exit(); }\n")
                 out.push_str("static SLC_UNUSED SLC_COLD void slc_str_oob_fail_loc(size_t i, size_t len, const char* file, int line) { fprintf(stderr, \"%s:%d: string index out of bounds: %zu >= %zu\\n\", file, line, i, len); slc_trap_exit(); }\n")
                 out.push_str("static SLC_UNUSED SLC_COLD void slc_str_slice_fail_loc(size_t lo, size_t hi, size_t len, const char* file, int line) { fprintf(stderr, \"%s:%d: string slice bounds out of range: %zu..%zu (len %zu)\\n\", file, line, lo, hi, len); slc_trap_exit(); }\n")
-                out.push_str("static SLC_UNUSED SLC_COLD void slc_unwrap_none_fail_loc(const char* file, int line) { fprintf(stderr, \"%s:%d: unwrap called on none\\n\", file, line); slc_trap_exit(); }\n")
                 out.push_str("static SLC_UNUSED SLC_COLD void slc_argv_oob_fail_loc(size_t i, size_t argc, const char* file, int line) { fprintf(stderr, \"%s:%d: os.argv index out of bounds: %zu >= %zu\\n\", file, line, i, argc); slc_trap_exit(); }\n")
             }
             out.push_str("static inline SLC_UNUSED void slc_assert_eq_loc(uint64_t got, uint64_t want, const char* file, int line) { if (SLC_UNLIKELY(got != want)) slc_assert_eq_fail_loc(got, want, file, line); }\n")
@@ -1346,31 +1330,6 @@ impl Codegen {
     }
 
     fn emit_opt_list_map_helpers(self, prog CheckedProg, mut out String) {
-        // Option unwrap helpers
-        for i in 0..<self.opt_unwraps.len {
-            if self.opt_unwraps[i] != 0 {
-                let tid = i.u32
-                let elem = prog.types.infos[tid].elem
-                let on = opt_cname(prog, tid)
-                let et = c_type_str(prog, elem)
-                out.push_str("static inline SLC_UNUSED ")
-                out.push_string(et)
-                out.push_byte(' ')
-                out.push_string(on)
-                out.push_str("_unwrap(")
-                out.push_string(on)
-                out.push_str(" o) { if (SLC_UNLIKELY(!o.has)) slc_unwrap_none_fail(); return o.val; }\n")
-                if self.debug {
-                    out.push_str("static inline SLC_UNUSED ")
-                    out.push_string(et)
-                    out.push_byte(' ')
-                    out.push_string(on)
-                    out.push_str("_unwrap_loc(")
-                    out.push_string(on)
-                    out.push_str(" o, const char* file, int line) { if (SLC_UNLIKELY(!o.has)) slc_unwrap_none_fail_loc(file, line); return o.val; }\n")
-                }
-            }
-        }
         // List helpers
         for i in 0..<self.list_tids.len {
             let tid = self.list_tids[i]
@@ -2114,6 +2073,10 @@ impl Codegen {
             out.push_str("return;\n")
             return
         }
+        if prog.is_exit_call(eid) {
+            self.emit_expr_stmt(ast, prog, eid, mut out, ind)
+            return
+        }
         let val = self.emit_init_val(ast, prog, ret_tid, eid)
         if self.owned_stack.len > 0 {
             let tmp = self.next_temp("ret")
@@ -2156,6 +2119,10 @@ impl Codegen {
         }
         if k == ExprKind.Cascade && prog.expr_wrap[eid] == NO_ID {
             self.emit_cascade_stmt(ast, prog, eid, dst_var, mut out, ind)
+            return
+        }
+        if prog.is_exit_call(eid) {
+            self.emit_expr_stmt(ast, prog, eid, mut out, ind)
             return
         }
         let vt = prog.expr_types[eid]
@@ -3898,7 +3865,9 @@ impl Codegen {
             } else {
                 s.push_string(rv); s.push_str(" = "); s.push_string(ov); s.push_str(".val; ")
             }
-            s.push_str("} else { "); s.push_string(rv); s.push_str(" = "); s.push_string(self.emit_init_val(ast, prog, tid, fb_id)); s.push_str("; } ")
+            s.push_str("} else { ")
+            if !prog.is_exit_call(fb_id) { s.push_string(rv); s.push_str(" = ") }
+            s.push_string(self.emit_init_val(ast, prog, tid, fb_id)); s.push_str("; } ")
             if self.needs_drop(opt_t) {
                 s.push_string(drop_fn_name(prog, opt_t)); s.push_str("(&"); s.push_string(ov); s.push_str("); ")
             }
@@ -3932,10 +3901,6 @@ impl Codegen {
             case ResKind.StringOp: self.emit_string_op(ast, prog, eid, er.target_id, recv_id, a_start, a_len)
             case ResKind.ListOp: self.emit_list_op(ast, prog, er.target_id, er.aux_id, recv_id, a_start, a_len)
             case ResKind.MapOp: self.emit_map_op(ast, prog, eid, er.target_id, er.aux_id, recv_id, a_start, a_len)
-            case ResKind.OptionOp:
-                let ov = self.emit_expr(ast, prog, recv_id)
-                if self.debug { var s = opt_cname(prog, er.aux_id); s.push_str("_unwrap_loc("); s.push_string(ov); s.push_str(", "); s.push_string(self.c_loc_args(ast.exprs[eid].sp)); s.push_byte(')'); s }
-                else { var s = opt_cname(prog, er.aux_id); s.push_str("_unwrap("); s.push_string(ov); s.push_byte(')'); s }
             case ResKind.EndianMemOp: self.emit_endian_mem_op(ast, prog, er.target_id, recv_id, a_start, a_len)
             case ResKind.BitTest:
                 let a0 = ast.call_args[ast.u32_pool[a_start]].expr_id
@@ -3971,10 +3936,6 @@ impl Codegen {
             case ResKind.StringOp: self.emit_string_op(ast, prog, eid, er.target_id, recv_id, 0, 0)
             case ResKind.ListOp: self.emit_list_op(ast, prog, er.target_id, er.aux_id, recv_id, 0, 0)
             case ResKind.MapOp: self.emit_map_op(ast, prog, eid, er.target_id, er.aux_id, recv_id, 0, 0)
-            case ResKind.OptionOp:
-                let ov = self.emit_expr(ast, prog, recv_id)
-                if self.debug { var s = opt_cname(prog, er.aux_id); s.push_str("_unwrap_loc("); s.push_string(ov); s.push_str(", "); s.push_string(self.c_loc_args(ast.exprs[eid].sp)); s.push_byte(')'); s }
-                else { var s = opt_cname(prog, er.aux_id); s.push_str("_unwrap("); s.push_string(ov); s.push_byte(')'); s }
             case ResKind.MathOp: self.emit_math_op(ast, prog, er.target_id, er.aux_id, recv_id, 0, 0)
             case ResKind.RuntimeOp: self.emit_runtime_op(ast, prog, er.target_id, recv_id, 0, 0, ast.exprs[eid].sp)
             case ResKind.SliceLen:
@@ -4156,7 +4117,6 @@ pub fn emit_c_opts(sm SourceMap, ast Ast, mut prog CheckedProg, portable bool, d
         has_main: false,
         cur_ret: TY_VOID,
         drop_flags: List[u8].new,
-        opt_unwraps: List[u8].new,
         type_seen: List[u8].new,
         slice_tids: List[u32].new,
         list_tids: List[u32].new,

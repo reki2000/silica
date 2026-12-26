@@ -220,9 +220,8 @@ impl Bus for CpuBus {
   - Supports `break` and `continue`.
 - **Tuples, Unions & Error Propagation**:
   - Destructuring: `let (hi, lo) = cpu.mul_u32(a, b)` and indexing `t.0`, `t.1`.
-  - Unions: `T | E` (implicit member-to-union wrapping only; no implicit union-to-union widening), `x is Type` / `x is A | B` / `x is Error`, `None` type / `none` value, and `??` coalescing on any union containing `None` (`A | B | None ?? fallback` yields `A | B`; diverging RHS `?? return ...`, `?? break`, and `?? continue` are supported).
+  - Unions: `T | E` (implicit member-to-union wrapping only; no implicit union-to-union widening), `x is Type` / `x is A | B` / `x is Error`, `None` type / `none` value, and `??` coalescing on any union containing `None` (`A | B | None ?? fallback` yields `A | B`; diverging RHS `?? return ...`, `?? break`, `?? continue`, and `?? os.exit(code)` are supported).
   - Error types & `?`: Declare error enums with `error IoErr { NotFound, Denied }` (contextual top-level keyword). Test or match all error members at once with `x is Error` or `case e Error:`. Postfix `expr?` propagates any `error` type or `None` member via early `return` (automatically dropping active locals) and unwraps the remaining non-error type(s).
-  - `opt.unwrap` works on a two-member `T | None`.
 - **Unified `if` (statement or expression; boolean, pattern/value, or tagless)**:
   - Simple boolean form: `if cond { ... } else if cond2 { ... } else { ... }`.
   - Pattern / value / union-type form (when `{` begins with `case` or `else:`): supports integers, characters, and constants, ranges of them (`1..=5`, `'a'..='z'`, `0..<LIMIT`), multi-line comma lists, `Enum.Variant(binds...)` or `.Variant(binds...)`, union type arms (`case T:`, `case v T:`, `case A, B:`, `case pkg.T:`, `case [4]u8:`, `case buf [4]u8:`), `none`, `bits(...)` patterns, and `else:` (narrowing the scrutinee to remaining uncovered members).

@@ -140,7 +140,7 @@ v0.3 adds the following features. [GRAMMAR.md](GRAMMAR.md) has the current synta
   - Values: `none` (`TokenNone`, adapts to the expected type) or a `T`, which becomes a `T | None` where one is expected.
   - Coalesce: `opt ?? fallback` (`TokenQuestionQuestion`, right-associative, precedence below `||` and above `..`).
   - Matching: `if opt != none { ... }` narrows `opt`, and `if opt { case v T: ... case none: ... }` is exhaustive.
-  - Helper: `opt.unwrap` (`T`, prints to stderr and exits 1 on `none`).
+  - Failure: `opt ?? return e` or `opt ?? os.exit(1)`. `os.exit` does not return, so it needs no value.
 - **Tagged `enum` (sum types with payloads)**:
   ```silica
   enum Expr {

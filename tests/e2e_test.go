@@ -763,11 +763,6 @@ func TestDebugRuntimeChecks(t *testing.T) {
 			wantSub: "string index out of bounds",
 		},
 		{
-			name:    "opt_unwrap_loc",
-			src:     "package t\nfn mk() u32 | None = none\npub fn main() {\n    let _ = mk().unwrap\n}\n",
-			wantSub: "unwrap called on none",
-		},
-		{
 			name:    "read_u32le_loc",
 			src:     "package t\npub fn main() {\n    let b = [1.u8, 2]\n    let _ = b.read_u32le(0)\n}\n",
 			wantSub: "bounds check failed",

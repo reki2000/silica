@@ -34,7 +34,7 @@ pub struct UniformParams {
 
 pub fn main() {
     var cfg = gpu.DeviceConfig.defaults
-    var dev = gpu.open(cfg).unwrap
+    var dev = gpu.open(cfg) ?? os.exit(1)
     var _buf = gpu.Buffer[StorageItem].storage_rw(mut dev, 4, "s")
     var _pr = gpu.ParamRing[UniformParams].new(mut dev, 4, 2, "u")
 }
@@ -152,7 +152,7 @@ pub struct NotPod {
 }
 pub fn main() {
     var cfg = gpu.DeviceConfig.defaults
-    var dev = gpu.open(cfg).unwrap
+    var dev = gpu.open(cfg) ?? os.exit(1)
     var _buf = gpu.Buffer[NotPod].storage_rw(mut dev, 4, "b")
 }
 `,
@@ -170,7 +170,7 @@ pub struct StorageOnly {
 }
 pub fn main() {
     var cfg = gpu.DeviceConfig.defaults
-    var dev = gpu.open(cfg).unwrap
+    var dev = gpu.open(cfg) ?? os.exit(1)
     var _pr = gpu.ParamRing[StorageOnly].new(mut dev, 4, 2, "p")
 }
 `,

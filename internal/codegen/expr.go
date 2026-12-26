@@ -299,8 +299,6 @@ func (e *emitter) emitExpr(ex hir.Expr) string {
 		return e.emitConvert(x)
 	case *hir.VecOpExpr:
 		return e.emitVecOp(x)
-	case *hir.OptionOpExpr:
-		return e.emitOptionOp(x)
 	case *hir.CollOpExpr:
 		return e.emitCollOp(x)
 	case *hir.StringOpExpr:
@@ -1619,24 +1617,6 @@ func (e *emitter) emitVecOp(x *hir.VecOpExpr) string {
 	}
 }
 
-func (e *emitter) emitOptionOp(x *hir.OptionOpExpr) string {
-	ot := x.Receiver.ExprType()
-	switch x.Op {
-	case hir.OptUnwrap:
-		if ot != nil && ot.Kind == hir.TypeUnion {
-			if _, ok := ot.OptionElem(); ok {
-				if e.debug {
-					return fmt.Sprintf("%s_unwrap_loc(%s, %s)", unionTypeName(ot), e.emitExpr(x.Receiver), e.cLocArgs(x.Span))
-				}
-				return fmt.Sprintf("%s_unwrap(%s)", unionTypeName(ot), e.emitExpr(x.Receiver))
-			}
-		}
-		return "0"
-	default:
-		return "0"
-	}
-}
-
 func (e *emitter) emitCollOp(x *hir.CollOpExpr) string {
 	var temps []tempDrop
 	switch x.Op {
@@ -2353,12 +2333,6 @@ func substExprTarget(call, orig, syn hir.Expr) hir.Expr {
 		}
 		return &cp
 	case *hir.VecOpExpr:
-		cp := *c
-		if cp.Receiver == orig {
-			cp.Receiver = syn
-		}
-		return &cp
-	case *hir.OptionOpExpr:
 		cp := *c
 		if cp.Receiver == orig {
 			cp.Receiver = syn

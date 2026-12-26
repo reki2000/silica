@@ -946,8 +946,9 @@ impl GsRenderer {
         self.pages.mark_gpu_newer(0, (FB_W * FB_H * 4).usize)
 
         // 4A. Surface 接続時: CPU へ 1 バイトも戻さず同一 Submit で直接画面提示！
-        if self.surface != none {
-            var surf = self.surface.unwrap
+        if self.surface {
+        case s gpu.Surface:
+            var surf = s
             enc.present_buffer(
                 self.scan_buf,
                 0,

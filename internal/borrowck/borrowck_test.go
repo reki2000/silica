@@ -881,15 +881,47 @@ pub fn ok_endian() u32 {
 	})
 }
 
+// The code after `x ?? return` still runs, so it must be checked.
+func TestCoalesceDivergeKeepsChecking(t *testing.T) {
+	for _, stop := range []string{"return", "os.exit(1)"} {
+		src := `package test
+fn eat(move s String) {}
+fn f(x u32 | None) {
+    let s = String.from("a")
+    let _ = x ?? ` + stop + `
+    eat(move s)
+    eat(move s)
+}
+`
+		_, diags, sm := checkSource(t, "coalesce_diverge.slc", src)
+		assertOnlyCode(t, diags, sm, "E0305")
+	}
+
+	src := `package test
+fn eat(move s String) {}
+fn f() {
+    for i in 0..<3 {
+        let s = String.from("a")
+        let x u32 | None = i.u32
+        let _ = x ?? continue
+        eat(move s)
+        eat(move s)
+    }
+}
+`
+	_, diags, sm := checkSource(t, "coalesce_continue.slc", src)
+	assertOnlyCode(t, diags, sm, "E0305")
+}
+
 func TestGpuSliceBorrowAndUnsafe(t *testing.T) {
 	t.Run("move_lease_while_slice_borrowed", func(t *testing.T) {
 		src := `package test
 import std.gpu
 pub fn bad() {
     var cfg = gpu.DeviceConfig.defaults
-    var dev = gpu.open(cfg).unwrap
+    var dev = gpu.open(cfg) ?? os.exit(1)
     var ring = gpu.Ring[u32].new(mut dev, 8, 2, "r")
-    var lease = ring.alloc(2).unwrap
+    var lease = ring.alloc(2) ?? os.exit(1)
     let s = lease.slice()
     let _span = ring.commit(move lease)
     s[0] = 42
@@ -904,9 +936,9 @@ pub fn bad() {
 import std.gpu
 pub fn bad() {
     var cfg = gpu.DeviceConfig.defaults
-    var dev = gpu.open(cfg).unwrap
+    var dev = gpu.open(cfg) ?? os.exit(1)
     var ring = gpu.Ring[u32].new(mut dev, 8, 2, "r")
-    var lease = ring.alloc(2).unwrap
+    var lease = ring.alloc(2) ?? os.exit(1)
     let s = lease.slice()
     let s2 = lease.slice()
     s[0] = 1
@@ -923,7 +955,7 @@ import std.gpu
 fn drop_guard(move g gpu.MappedRead[u32]) {}
 pub fn bad() {
     var cfg = gpu.DeviceConfig.defaults
-    var dev = gpu.open(cfg).unwrap
+    var dev = gpu.open(cfg) ?? os.exit(1)
     var buf = gpu.Buffer[u32].storage_rw(mut dev, 4, "b")
     var rb = gpu.ReadbackRing[u32].new(mut dev, 4, 2, "rb")
     var enc = dev.encoder()
@@ -947,9 +979,9 @@ pub fn bad() {
 import std.gpu
 pub fn bad() {
     var cfg = gpu.DeviceConfig.defaults
-    var dev = gpu.open(cfg).unwrap
+    var dev = gpu.open(cfg) ?? os.exit(1)
     var ring = gpu.Ring[u32].new(mut dev, 8, 2, "r")
-    var lease = ring.alloc(2).unwrap
+    var lease = ring.alloc(2) ?? os.exit(1)
     let _span = ring.commit(move lease)
     let _s = lease.slice()
 }
@@ -981,7 +1013,7 @@ pub fn bad(p *const u32) []u32 = slice_from_raw(p, 4)
 import std.gpu
 pub fn bad(raw *mut u8) {
     var ring = gpu.MappedRing[u32].from_raw(raw, 8, 2)
-    var lease = ring.alloc(2).unwrap
+    var lease = ring.alloc(2) ?? os.exit(1)
     let s1 = lease.slice()
     let s2 = lease.slice()
     s1[0] = 1

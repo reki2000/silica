@@ -94,7 +94,6 @@ enum ResKind {
     EnumCtor
     Convert
     Bitcast
-    OptionOp
     ListOp
     MapOp
     StringOp
@@ -170,6 +169,11 @@ impl CheckedProg {
         let id = self.u32_pool.len.u32
         self.u32_pool.push(v)
         id
+    }
+
+    // Reports whether the expression is `os.exit(code)`, which does not return.
+    fn is_exit_call(self, eid u32) bool {
+        self.expr_res[eid].kind == ResKind.OsOp && self.expr_res[eid].target_id == 10
     }
 
     fn needs_drop(mut self, tid u32) bool {
@@ -1126,7 +1130,7 @@ impl CheckerState {
             return true
         }
         let got = self.prog.expr_types[eid]
-        if expected == TY_ERROR || got == TY_ERROR {
+        if expected == TY_ERROR || got == TY_ERROR || self.prog.is_exit_call(eid) {
             return true
         }
         if self.prog.types.kind_of(expected) == TyKind.Option && got != TY_VOID {
@@ -2142,15 +2146,6 @@ impl CheckerState {
                 }
                 self.prog.expr_res[eid] = mk_expr_res(ResKind.MapOp, mop, rt, false)
                 return (ret, true)
-            }
-        }
-        // T | None
-        if rti.kind == TyKind.Option {
-            if {
-            case method == "unwrap":
-                self.prog.expr_res[eid] = mk_expr_res(ResKind.OptionOp, 0, rt, false)
-                return (rti.elem, true)
-            else:
             }
         }
         // Byte container endian read/write

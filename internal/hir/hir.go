@@ -815,7 +815,7 @@ func (e *TryExpr) ExprType() *Type     { return e.Type }
 func (e *TryExpr) ExprSpan() span.Span { return e.Span }
 func (e *TryExpr) exprNode()           {}
 
-// DivergeExpr represents `return [expr]`, `break`, or `continue` in expression position.
+// DivergeExpr represents `return [expr]`, `break`, `continue`, or `os.exit(code)` in expression position.
 type DivergeExpr struct {
 	Stmt Stmt // *ReturnStmt, *BreakStmt, or *ContinueStmt
 	Type *Type
@@ -1034,25 +1034,6 @@ type VecOpExpr struct {
 func (e *VecOpExpr) ExprType() *Type     { return e.Type }
 func (e *VecOpExpr) ExprSpan() span.Span { return e.Span }
 func (e *VecOpExpr) exprNode()           {}
-
-// OptionOpKind identifies optional helper methods.
-type OptionOpKind uint8
-
-const (
-	OptUnwrap OptionOpKind = iota
-)
-
-// OptionOpExpr represents `opt.unwrap`.
-type OptionOpExpr struct {
-	Op       OptionOpKind
-	Receiver Expr
-	Type     *Type
-	Span     span.Span
-}
-
-func (e *OptionOpExpr) ExprType() *Type     { return e.Type }
-func (e *OptionOpExpr) ExprSpan() span.Span { return e.Span }
-func (e *OptionOpExpr) exprNode()           {}
 
 // CollOpKind identifies built-in `List[T]` and `Map[K, V]` operations.
 type CollOpKind uint8

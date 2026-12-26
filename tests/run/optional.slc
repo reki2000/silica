@@ -62,6 +62,17 @@ fn has(o u32 | None) bool {
     }
 }
 
+fn must(o u32 | None) u32 {
+    if o {
+    case v u32: v
+    case none: os.exit(1)
+    }
+}
+
+fn stop() u32 {
+    os.exit(1)
+}
+
 fn main() {
     show(half(8))
     show(half(7))
@@ -138,6 +149,17 @@ fn main() {
     var i u32 = 0
     for label(i) == none { i += 1 }
     num(i.u64)
+
+    // `os.exit` does not return, so it needs no value.
+    num((half(6) ?? os.exit(1)).u64)
+    let text = label(1) ?? os.exit(1)
+    os.println(text)
+    num(must(9).u64)
+    let small = if i < 5 { i } else { stop() }
+    let same = if i < 5 { small } else { os.exit(1) }
+    num(same.u64)
     let known = label(1) != none && none == none
     os.println(if known { "known" } else { "unknown" })
+    os.println(label(0) ?? os.exit(0))
+    os.println("not reached")
 }
