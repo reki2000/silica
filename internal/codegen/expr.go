@@ -56,6 +56,9 @@ func unwrapMove(ex hir.Expr) hir.Expr {
 }
 
 func (e *emitter) isLValueExpr(ex hir.Expr) bool {
+	if hir.PlaceParent(ex) != nil && hir.IsTemporary(ex) {
+		return false
+	}
 	switch x := ex.(type) {
 	case *hir.IdentExpr:
 		return true

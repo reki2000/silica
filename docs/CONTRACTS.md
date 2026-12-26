@@ -79,7 +79,7 @@ The grammar is in [GRAMMAR.md](GRAMMAR.md).
 - `E0206`: `view` target invalid, missing field, duplicate field, or invalid sub-view
 - `E0301`: Second-class borrow violation (`[]T`, `mut []T`, or `view` stored in `struct`/`enum` field)
 - `E0302`: Borrow / `view` disjoint-path exclusivity violation (mutable+mutable or mutable+immutable overlap)
-- `E0305`: Ownership / use-after-move violation
+- `E0305`: Ownership / use-after-move violation / part of a temporary value that owns memory, as in `f()[0].len` / slice of a temporary value
 - `E0306`: `become` (musttail) local borrow escape or live un-dropped `Own[T]` violation
 - `E0308`: `unsafe` boundary violation (raw pointer `->` / `*p` / `p[i]`, `extern "C"` call, or `asm(...)` outside `unsafe`)
 - `E0401`: `bits(...)` bit-pattern total width mismatch vs scrutinee width
