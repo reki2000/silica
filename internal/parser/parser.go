@@ -361,8 +361,6 @@ func (p *parser) consumeMemberSep(closeKind lexer.Kind) bool {
 	}
 	p.errorAtCur(fmt.Sprintf("expected `,`, `;`, newline, or %q, found %s", closeKind.String(), tokenDesc(p.cur())))
 	p.synchronizeMember(closeKind)
-	p.match(lexer.TokenComma)
-	p.match(lexer.TokenSemicolon)
 	return !p.at(closeKind) && !p.at(lexer.TokenEOF)
 }
 
@@ -374,12 +372,18 @@ func (p *parser) expectMemberName(what string) (lexer.Token, bool) {
 	return p.cur(), false
 }
 
+// synchronizeMember skips a malformed member and the separator after it. It always
+// consumes a token, except at the closing token or the end of the file, so a loop over
+// members that calls it cannot stall.
 func (p *parser) synchronizeMember(closeKind lexer.Kind) {
 	if !p.at(lexer.TokenComma) && !p.at(lexer.TokenSemicolon) && !p.at(closeKind) && !p.at(lexer.TokenEOF) {
 		p.advance()
 	}
 	for !p.at(lexer.TokenEOF) {
-		if p.at(lexer.TokenComma) || p.at(lexer.TokenSemicolon) || p.at(closeKind) || p.cur().AfterNL {
+		if p.match(lexer.TokenComma) || p.match(lexer.TokenSemicolon) {
+			return
+		}
+		if p.at(closeKind) || p.cur().AfterNL {
 			return
 		}
 		if p.atTopDeclStart() {
@@ -431,8 +435,6 @@ func (p *parser) parseStructDecl(start span.Span, attrs []ast.Attr, pub bool) *a
 		tok, ok := p.expectMemberName("field name")
 		if !ok {
 			p.synchronizeMember(lexer.TokenRBrace)
-			p.match(lexer.TokenComma)
-			p.match(lexer.TokenSemicolon)
 			continue
 		}
 		fType := p.parseType()
@@ -473,8 +475,6 @@ func (p *parser) parseEnumDecl(start span.Span, attrs []ast.Attr, pub bool, isEr
 		tok, ok := p.expectMemberName("enum variant name")
 		if !ok {
 			p.synchronizeMember(lexer.TokenRBrace)
-			p.match(lexer.TokenComma)
-			p.match(lexer.TokenSemicolon)
 			continue
 		}
 		var payloads []ast.TypeExpr
@@ -558,8 +558,6 @@ func (p *parser) parseBitStructDecl(start span.Span, attrs []ast.Attr, pub bool)
 		} else {
 			p.errorAtCur(fmt.Sprintf("expected bitfield name or `_`, found %s", tokenDesc(p.cur())))
 			p.synchronizeMember(lexer.TokenRBrace)
-			p.match(lexer.TokenComma)
-			p.match(lexer.TokenSemicolon)
 			continue
 		}
 
@@ -655,8 +653,6 @@ func (p *parser) parseViewDecl(start span.Span, attrs []ast.Attr, pub bool) *ast
 			fName = tok.Text
 		} else {
 			p.synchronizeMember(lexer.TokenRBrace)
-			p.match(lexer.TokenComma)
-			p.match(lexer.TokenSemicolon)
 			continue
 		}
 		var subView string
@@ -702,14 +698,12 @@ func (p *parser) parseInterfaceDecl(start span.Span, attrs []ast.Attr, pub bool)
 		if !p.at(lexer.TokenFn) {
 			p.errorAtCur("expected `fn` signature inside interface")
 			p.synchronizeMember(lexer.TokenRBrace)
-			p.match(lexer.TokenSemicolon)
 			continue
 		}
 		methods = append(methods, p.parseFnSig())
 		if !p.match(lexer.TokenSemicolon) && !p.cur().AfterNL && !p.at(lexer.TokenRBrace) && !p.at(lexer.TokenEOF) {
 			p.errorAtCur("expected `;` or newline after `fn` signature")
 			p.synchronizeMember(lexer.TokenRBrace)
-			p.match(lexer.TokenSemicolon)
 		}
 	}
 	p.expect(lexer.TokenRBrace, "`}`")
@@ -785,10 +779,18 @@ func (p *parser) parseImplDecl(start span.Span, attrs []ast.Attr, pub bool) *ast
 func (p *parser) parseExternBlock(start span.Span, attrs []ast.Attr, pub bool) *ast.ExternBlock {
 	p.advance() // consume `extern`
 	var abi string
+	if p.at(lexer.TokenFn) {
+		p.errorAtCur("expected an `extern` block, as in `extern \"C\" { fn ... }`")
+		p.synchronizeTopLevel()
+		return &ast.ExternBlock{Attrs: attrs, Pub: pub, Span: p.spanFrom(start)}
+	}
 	if tok, ok := p.expect(lexer.TokenStringLit, "ABI string literal"); ok {
 		abi = unquoteString(tok.Text)
 	}
-	p.expect(lexer.TokenLBrace, "`{`")
+	if _, ok := p.expect(lexer.TokenLBrace, "`{`"); !ok {
+		p.synchronizeTopLevel()
+		return &ast.ExternBlock{Attrs: attrs, Pub: pub, ABI: abi, Span: p.spanFrom(start)}
+	}
 
 	var sigs []ast.FnSig
 	for !p.at(lexer.TokenRBrace) && !p.at(lexer.TokenEOF) {
@@ -796,14 +798,12 @@ func (p *parser) parseExternBlock(start span.Span, attrs []ast.Attr, pub bool) *
 		if !p.at(lexer.TokenFn) {
 			p.errorAtCur("expected `fn` signature inside `extern` block")
 			p.synchronizeMember(lexer.TokenRBrace)
-			p.match(lexer.TokenSemicolon)
 			continue
 		}
 		sigs = append(sigs, p.parseFnSig())
 		if !p.match(lexer.TokenSemicolon) && !p.cur().AfterNL && !p.at(lexer.TokenRBrace) && !p.at(lexer.TokenEOF) {
 			p.errorAtCur("expected `;` or newline after `fn` signature")
 			p.synchronizeMember(lexer.TokenRBrace)
-			p.match(lexer.TokenSemicolon)
 		}
 	}
 	p.expect(lexer.TokenRBrace, "`}`")
@@ -2439,7 +2439,6 @@ func (p *parser) parseStructLit(nameTok lexer.Token) ast.Expr {
 		fTok, ok := p.expectMemberName("struct field name")
 		if !ok {
 			p.synchronizeMember(lexer.TokenRBrace)
-			p.match(lexer.TokenComma)
 			continue
 		}
 		var val ast.Expr

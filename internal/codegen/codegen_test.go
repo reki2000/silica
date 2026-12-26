@@ -2136,3 +2136,55 @@ pub fn main() {
 		t.Fatalf("unexpected output: %s", string(out))
 	}
 }
+
+// The portable C must build with GCC too, which accepts less than Clang.
+func TestPortableCArrayArgAndFnPointerBitcast(t *testing.T) {
+	prog := parseAndCheckSource(t, "args.slc", `package args
+
+extern "C" {
+    fn call(cb *const u8, v u32) u32
+}
+
+@export(C)
+pub fn on_done(v u32) u32 = v + 1
+
+struct S {
+    sum u32
+}
+
+impl S {
+    fn put(mut self, k u32, p [4]u32) { self.sum += p[k & 3] }
+    fn outer(mut self, n u32) { self.put(0, [n, 2, 3, 4]) }
+}
+
+pub fn main() {
+    var s = S{sum: 0}
+    s.outer(2)
+    s.sum.u64.assert_eq(2)
+    unsafe { call(bitcast(*const u8, &on_done), 1).u64.assert_eq(2) }
+}
+`)
+	cSrc, err := EmitC(prog, EmitOptions{PortableC: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cSrc += "\nuint32_t call(const uint8_t *cb, uint32_t v) { return ((uint32_t (*)(uint32_t))cb)(v); }\n"
+	dir := t.TempDir()
+	cFile := filepath.Join(dir, "args.c")
+	if err := os.WriteFile(cFile, []byte(cSrc), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, cc := range []string{"clang", "gcc"} {
+		t.Run(cc, func(t *testing.T) {
+			path, err := exec.LookPath(cc)
+			if err != nil {
+				t.Skip(cc + " not on PATH")
+			}
+			bin := filepath.Join(dir, cc)
+			if out, err := exec.Command(path, "-std=gnu11", cFile, "-lm", "-o", bin).CombinedOutput(); err != nil {
+				t.Fatalf("%v\n%s", err, out)
+			}
+			runBinary(t, bin)
+		})
+	}
+}

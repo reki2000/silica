@@ -3035,11 +3035,13 @@ func (e *emitter) emitBitcastHelpers() {
 		bk := e.usedBitcasts[key]
 		st := e.cType(bk.src)
 		dt := e.cType(bk.dst)
-		e.writef("static inline __attribute__((unused)) %s %s(%s v) {\n", dt, bk.name, st)
+		// declarators, as a function pointer has its name inside of the type
+		head := e.cDecl(bk.dst, fmt.Sprintf("%s(%s)", bk.name, e.cDecl(bk.src, "v")))
+		e.writef("static inline __attribute__((unused)) %s {\n", head)
 		if bk.src.Kind == hir.TypeInt && bk.src.Width < e.containerBits(bk.src) {
 			e.writef("    v = (%s)((uint64_t)v & 0x%XULL);\n", st, pat.FullMask(bk.src.Width))
 		}
-		e.writef("    %s out;\n", dt)
+		e.writef("    %s;\n", e.cDecl(bk.dst, "out"))
 		e.writef("    memset(&out, 0, sizeof(out));\n")
 		e.writef("    memcpy(&out, &v, sizeof(out) < sizeof(v) ? sizeof(out) : sizeof(v));\n")
 		if bk.dst.Kind == hir.TypeInt && bk.dst.Width < e.containerBits(bk.dst) {
