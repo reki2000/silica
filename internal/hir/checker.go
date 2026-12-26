@@ -1245,8 +1245,31 @@ func (c *checker) ownerTypeOf(name string, sp span.Span) *Type {
 	if _, ok := c.prog.Views[name]; ok {
 		return ViewType(name)
 	}
+	if name == "String" {
+		return StringType()
+	}
+	if name == "Str" {
+		return StrType()
+	}
+	if pt, ok := parsePrimitiveType(name); ok && pt.Kind != TypeVoid && pt.Kind != TypeNone {
+		return pt
+	}
 	c.errorf("E0201", sp, fmt.Sprintf("unknown impl target type `%s`", name))
 	return ErrorType()
+}
+
+func methodOwnerName(rt *Type) string {
+	if rt == nil {
+		return ""
+	}
+	switch rt.Kind {
+	case TypeStruct, TypeEnum, TypeBitStruct, TypeView:
+		return rt.Name
+	case TypeBool, TypeInt, TypeFloat, TypeEndian, TypeStr, TypeString:
+		return rt.String()
+	default:
+		return ""
+	}
 }
 
 // synthesizeTemplate builds a funcTemplate if d has explicit TypeParams OR any
@@ -4263,10 +4286,8 @@ func (c *checker) resolveUFCSCall(recv Expr, method string, args []ast.CallArg, 
 		}
 	}
 
-	// Step 3: Inherent / interface / generic struct method on owner type.
-	switch rt.Kind {
-	case TypeStruct, TypeEnum, TypeBitStruct, TypeView:
-		ownerName := rt.Name
+	// Step 3: Inherent / interface / generic struct / primitive-or-builtin extension method on owner type.
+	if ownerName := methodOwnerName(rt); ownerName != "" {
 		if gm := c.genericMethods[ownerName]; gm != nil {
 			if tpl := gm[method]; tpl != nil {
 				rm := ModeRead
@@ -5127,6 +5148,12 @@ func (c *checker) checkTypeAssoc(e *ast.TypeAssocExpr) Expr {
 				c.errorf("E0201", e.Args[2].Span, fmt.Sprintf("`String.from_slice` end index must be unsigned integer, got `%s`", ht.String()))
 			}
 			return &StringOpExpr{Op: StrFromSlice, Args: []Expr{s, lo, hi}, ArgModes: []ParamMode{ModeRead, ModeRead, ModeRead}, Type: StringType(), Span: e.Span}
+		}
+	}
+
+	if ownerName := methodOwnerName(t); ownerName != "" {
+		if fn := c.prog.LookupMethod(ownerName, e.Member); fn != nil {
+			return c.checkConcreteCall(fn.Name, fn.MangledName, fn.Params, fn.ReturnType, nil, ModeRead, false, false, false, e.Args, e.Span)
 		}
 	}
 

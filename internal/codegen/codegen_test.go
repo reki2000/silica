@@ -2068,3 +2068,71 @@ pub fn main() {
 		t.Fatalf("unexpected output: %s", string(out))
 	}
 }
+
+func TestImplOnPrimitiveAndBuiltinTypes(t *testing.T) {
+	src := `
+package extimpltest
+
+impl u32 {
+    fn is_even(self) bool = (self & 1) == 0
+    fn bit(self, idx u5) bool = ((self >> idx.u32) & 1) != 0
+    fn add_assign(mut self, delta u32) {
+        self += delta
+    }
+    fn mask(width u5) u32 = (1 << width.u32) - 1
+}
+
+impl Str {
+    fn starts_with_byte(self, b u8) bool {
+        if self.len == 0 { return false }
+        self.byte_at(0) == b
+    }
+}
+
+impl String {
+    fn push_bang(mut self) {
+        self.push_byte('!'.u8)
+    }
+}
+
+pub fn main() {
+    var x u32 = 10
+    assert_true(x.is_even)
+    assert_true(x.bit(1))
+    assert_true(!x.bit(0))
+    x.add_assign(5)
+    assert_eq(x.u64, 15)
+    assert_true(!x.is_even)
+    assert_eq(u32.mask(4).u64, 15)
+
+    let s Str = "silica"
+    assert_true(s.starts_with_byte('s'.u8))
+    assert_true(!s.starts_with_byte('x'.u8))
+
+    var msg = String.from("hi")
+    msg.push_bang
+    assert_true(msg.eq_str("hi!"))
+
+    os.println("EXT_IMPL_OK")
+}
+`
+	prog := parseAndCheckSource(t, "extimpltest.slc", src)
+	cDbg, err := EmitC(prog, EmitOptions{Debug: true})
+	if err != nil {
+		t.Fatalf("EmitC debug failed: %v", err)
+	}
+	tmp := t.TempDir()
+	bin := filepath.Join(tmp, "extimpltest_dbg")
+	if err := CompileC23(cDbg, BuildOptions{OutputPath: bin, Debug: true}); err != nil {
+		t.Fatalf("CompileC23 debug failed: %v", err)
+	}
+	cmd := exec.Command(bin)
+	cmd.Env = append(os.Environ(), "ASAN_OPTIONS=detect_leaks=1")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("run extimpltest_dbg (ASan+LSan) failed: %v\n%s", err, string(out))
+	}
+	if !strings.Contains(string(out), "EXT_IMPL_OK") {
+		t.Fatalf("unexpected output: %s", string(out))
+	}
+}
