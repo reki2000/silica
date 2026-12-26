@@ -34,45 +34,16 @@ const (
 
 // Layout records, per token index, what the formatter needs to know about the syntax.
 type Layout struct {
-	Roles   map[int]Role
-	Rewrite map[int]string // replacement text; empty drops the token
-	Prefix  map[int]string // text inserted directly before the token
-	Suffix  map[int]string // text inserted directly after the token
+	Roles map[int]Role
 }
 
-// ParseLayout parses src like Parse and also returns its tokens and their layout,
-// including the rewrites that turn deprecated syntax into current syntax.
+// ParseLayout parses src like Parse and also returns its tokens and their layout.
 func ParseLayout(file span.FileID, src string, diags *span.DiagBag) (*ast.File, []lexer.Token, *Layout) {
-	return parse(file, src, diags, &Layout{
-		Roles:   map[int]Role{},
-		Rewrite: map[int]string{},
-		Prefix:  map[int]string{},
-		Suffix:  map[int]string{},
-	})
+	return parse(file, src, diags, &Layout{Roles: map[int]Role{}})
 }
 
 func (p *parser) mark(pos int, r Role) {
 	if p.layout != nil {
 		p.layout.Roles[pos] |= r
-	}
-}
-
-func (p *parser) rewrite(pos int, text string) {
-	if p.layout != nil {
-		p.layout.Rewrite[pos] = text
-	}
-}
-
-// rewriteOption turns `?T`, spanning tokens first..last, into `T | None`.
-func (p *parser) rewriteOption(first, last int, nested bool) {
-	if p.layout == nil {
-		return
-	}
-	p.layout.Rewrite[first] = ""
-	if nested {
-		p.layout.Prefix[first+1] = "(" + p.layout.Prefix[first+1]
-		p.layout.Suffix[last] += " | None)"
-	} else {
-		p.layout.Suffix[last] += " | None"
 	}
 }

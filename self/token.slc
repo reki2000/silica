@@ -12,7 +12,7 @@ enum TokKind {
     FStringLit
     CharLit
 
-    // Reserved words. `view`, `of`, `as`, `error`, `default`, `in`, `is`, `some`, `bits`, and
+    // Reserved words. `view`, `of`, `as`, `error`, `in`, `is`, `some`, `bits`, and
     // `asm` are contextual and lex as Ident.
     Package
     Import
@@ -32,8 +32,6 @@ enum TokKind {
     Become
     If
     Else
-    While
-    Switch
     Case
     Break
     Continue
@@ -136,8 +134,6 @@ pub fn lookup_keyword(s String) TokKind {
     case s == "become": TokKind.Become
     case s == "if": TokKind.If
     case s == "else": TokKind.Else
-    case s == "while": TokKind.While
-    case s == "switch": TokKind.Switch
     case s == "case": TokKind.Case
     case s == "break": TokKind.Break
     case s == "continue": TokKind.Continue
@@ -181,8 +177,6 @@ pub fn tok_kind_name(k TokKind) Str {
     case TokKind.Become: "become"
     case TokKind.If: "if"
     case TokKind.Else: "else"
-    case TokKind.While: "while"
-    case TokKind.Switch: "switch"
     case TokKind.Case: "case"
     case TokKind.Break: "break"
     case TokKind.Continue: "continue"

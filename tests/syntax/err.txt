@@ -24,7 +24,7 @@ fn f() u32 {
 }
 === reserved_name
 package a
-fn f() { let while = 1 }
+fn f() { let for = 1 }
 === is_none_literal
 package a
 fn f() { let x = y is none }
@@ -57,3 +57,25 @@ view of
 === case_outside
 package a
 fn f() { case 1: 2 }
+=== while_loop
+package a
+fn f(x bool) { while x { } }
+=== switch_expr
+package a
+fn f(x u32) { switch x { case 1: 2 } }
+=== default_arm
+package a
+fn f(x u32) u32 { if x { case 1: 2
+default: 3 } }
+=== question_type
+package a
+fn f(x ?u32) { }
+=== question_type_argument
+package a
+fn f() { let x = List[?u32].new }
+=== colon_slice
+package a
+fn f() { let a = xs[1:2] }
+=== colon_slice_open
+package a
+fn f() { let a = xs[:] }

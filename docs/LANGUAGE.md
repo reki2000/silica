@@ -200,7 +200,7 @@ impl Bus for CpuBus {
 
 - **Implicit returns**: The trailing expression of a block (`fn`, `if`/`else`, `unsafe`, `case` arm) is its value in non-`void` contexts. Single-expression functions use `fn name(params) RetType = expr`.
 - **`if` / `else if` and flow-sensitive type narrowing**:
-  `if let` has been removed. Checking a union variable with `x == none`, `x != none`, `x is Type`, `x is not Type`, `x.is_some`, or `x.is_none` (including `!`, `&&`, `||`, and diverging guard clauses like `if x == none { return }`) automatically narrows `x` to the proven member or remainder union without introducing a separate variable:
+  Checking a union variable with `x == none`, `x != none`, `x is Type`, `x is not Type`, `x.is_some`, or `x.is_none` (including `!`, `&&`, `||`, and diverging guard clauses like `if x == none { return }`) automatically narrows `x` to the proven member or remainder union without introducing a separate variable:
   ```silica
   let val = cpu.read_reg(3)
   if val != none {
@@ -280,7 +280,6 @@ fn append(mut dst List[String], move item String) {
 
 | Code | Meaning |
 | :--- | :--- |
-| `W0101` | Deprecated syntax (`switch`, `default:`, `while`, `?T`, `a[lo:hi]`); `slc fmt` rewrites it |
 | `E0101` | Syntax / parse error (including unparenthesized nested cascade RHS) |
 | `E0199` | Valid syntax that the self-hosted compiler does not implement yet |
 | `E0201` | Name resolution, type error, implicit integer conversion, endian arithmetic, field/0-arg method collision, unknown `@attr`, or constant out-of-bounds array/slice bounds |

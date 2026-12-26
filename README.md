@@ -100,7 +100,7 @@ slc bindgen --flutter <file.slc | dir> -o <outdir>
 slc bindgen --wgsl <file.slc | dir> -o <out.wgsl>
 ```
 
-- `fmt`: rewrites files in the one Silica format and replaces deprecated syntax. It has no options.
+- `fmt`: rewrites files in the one Silica format. It has no options.
 - `--debug`: builds with `-O0 -g` by default, enables runtime safety checks with `file:line` diagnostics (array/slice/SIMD bounds, `/` & `%` zero-div and signed overflow, `NULL` pointer checks, `debug_assert` / `debug_assert_eq`, unreachable traps), and enables ASan/UBSan on native executable builds.
 - `--target wasm32` (freestanding reactor with 16B free-list linear-memory allocator, SIMD128, tail-call, and `@export(wasm)` exports), `--target wasm32-webgpu` (adds `std.gpu` command-tape encoder and emits a sibling zero-allocation `.webgpu.mjs` ES module bridge), and `--target wasm32-wasi` (requires WASI sysroot for linking; `--emit-c`/`--emit-asm` work with Clang alone).
 - `--gpu=wgpu`: enables the `#ifdef SLC_GPU_WGPU` `webgpu.h` backend hook instead of the default native verification backend for programs importing `std.gpu`.
@@ -131,7 +131,7 @@ Run examples with either `bin/slc` or bootstrapped `bin/slc2`:
 ## Documentation
 
 - [Language Guide](docs/LANGUAGE.md) — Complete reference for Silica v0.4.0 syntax, types, control flow, ownership, low-level features, and diagnostics.
-- [Grammar](docs/GRAMMAR.md) — The complete EBNF, line rules, deprecated forms, and the format of `slc fmt`.
+- [Grammar](docs/GRAMMAR.md) — The complete EBNF, line rules, and the format of `slc fmt`.
 - [Compiler Architecture](docs/ARCHITECTURE.md) — Two-stage compiler design, flat-arena IR, C23 / `--portable-c` backend, zero-Go bootstrap, and Flutter FFI workflow.
 - [Compiler Contracts (Stage 0)](docs/CONTRACTS.md) — Shared specification, error codes, and v0.3 extensions.
 - [Self-Hosting Contracts (Stage 1)](docs/SELF_HOST_CONTRACTS.md) — Module map, arena conventions, determinism rules, and public APIs for `self/`.

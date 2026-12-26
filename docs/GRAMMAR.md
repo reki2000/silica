@@ -17,8 +17,8 @@ Comment   := "//" ... newline | "/*" ... "*/"  // block comments nest
 ```
 
 - A decimal literal has no leading zero: `010` is an error, and octal is `0o10`.
-- **Keywords**: `package` `import` `pub` `struct` `enum` `bitstruct` `interface` `impl` `for` `fn` `unsafe` `extern` `let` `var` `return` `become` `if` `else` `case` `break` `continue` `defer` `move` `mut` `const` `self` `true` `false` `none`, and the deprecated `while` and `switch`.
-- **Contextual words** are ordinary identifiers elsewhere: `view` `of` `as` `error` `in` `is` `not` `bits` `some` `asm` `bitcast` `size_of` `offset_of`, and the deprecated `default`.
+- **Keywords**: `package` `import` `pub` `struct` `enum` `bitstruct` `interface` `impl` `for` `fn` `unsafe` `extern` `let` `var` `return` `become` `if` `else` `case` `break` `continue` `defer` `move` `mut` `const` `self` `true` `false` `none`.
+- **Contextual words** are ordinary identifiers elsewhere: `view` `of` `as` `error` `in` `is` `not` `bits` `some` `asm` `bitcast` `size_of` `offset_of`.
 - A **member name** may be any identifier or keyword: `x.if`, `S{for: 1}`.
 
 ```ebnf
@@ -175,19 +175,7 @@ BitSeg    := bits of `0` `1` `?` `_` | ( Ident | "_" ) Type
 
 The arm form is chosen when the token after `{` is `case`, or `else` followed by `:`. In a pattern, a lone name is a type if a type of that name exists, and otherwise a constant.
 
-## 8. Deprecated forms
-
-Both compilers accept these forms and report `W0101` once per form and file. `slc fmt` rewrites them.
-
-| Old | Current |
-| :--- | :--- |
-| `switch x { ... }` | `if x { ... }` |
-| `default:` | `else:` |
-| `while c { ... }` | `for c { ... }` |
-| `?T` | `T \| None` |
-| `a[lo:hi]` | `a[lo..<hi]` |
-
-## 9. Formatter
+## 8. Formatter
 
 `slc fmt <file.slc | dir>...` rewrites files in place. It has no options, so there is one format:
 
@@ -195,6 +183,5 @@ Both compilers accept these forms and report `W0101` once per form and file. `sl
 - One space around binary operators, none inside brackets, and at most one blank line in a row.
 - Trailing comments on neighbouring lines align.
 - Line breaks stay where the author put them, and a `;` at the end of a line goes away unless it discards a value.
-- Deprecated forms become the current ones.
 
 A file with a syntax error stays unchanged, and the command exits with an error.

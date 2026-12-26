@@ -2047,7 +2047,7 @@ impl CheckerState {
                 return (ret, true)
             }
         }
-        // Option ?T
+        // T | None
         if rti.kind == TyKind.Option {
             if {
             case method == "is_some":

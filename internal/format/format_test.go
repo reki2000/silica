@@ -37,13 +37,9 @@ func TestFormat(t *testing.T) {
 			"package a\nfn f() {\n    let x = 1\n    g()\n    { h(); }\n}\n"},
 		{"continuation", "package a\nfn f() {\n    let x = a\n    + b\n}\n",
 			"package a\nfn f() {\n    let x = a\n        + b\n}\n"},
-		{"switch and default", "package a\nfn f() {\n    switch x {\n    case 1: g()\n    default: h()\n    }\n}\n",
-			"package a\nfn f() {\n    if x {\n    case 1: g()\n    else: h()\n    }\n}\n"},
-		{"while", "package a\nfn f() {\n    while true { g() }\n    while x { g() }\n}\n",
-			"package a\nfn f() {\n    for { g() }\n    for x { g() }\n}\n"},
-		{"optional", "package a\nfn f(a ?u32, b []?u32, c List[?u32]) ?u32 { none }\n",
-			"package a\nfn f(a u32 | None, b [](u32 | None), c List[u32 | None]) u32 | None { none }\n"},
-		{"slice", "package a\nfn f() { g(x[1:2], x[:2], x[1:], x[:]) }\n",
+		{"union types", "package a\nfn f(a u32|None, b [](u32|None)) List[u32|None] {}\n",
+			"package a\nfn f(a u32 | None, b [](u32 | None)) List[u32 | None] {}\n"},
+		{"slice", "package a\nfn f() { g(x[1 ..< 2], x[ ..<2], x[1..< ], x[..<]) }\n",
 			"package a\nfn f() { g(x[1..<2], x[..<2], x[1..<], x[..<]) }\n"},
 	}
 	for _, tc := range cases {

@@ -733,14 +733,6 @@ func (c *checker) resolveType(te ast.TypeExpr) *Type {
 	case *ast.PtrType:
 		return PtrType(c.resolveType(t.Elem), t.Mutable)
 
-	case *ast.OptionType:
-		elem := c.resolveType(t.Elem)
-		if elem.Kind == TypeVoid {
-			c.errorf("E0201", t.Elem.NodeSpan(), "cannot use `void` in optional/union type; use `None` instead")
-			return ErrorType()
-		}
-		return OptionType(elem)
-
 	case *ast.UnionType:
 		var resolved []*Type
 		for _, mt := range t.Members {
@@ -751,26 +743,6 @@ func (c *checker) resolveType(te ast.TypeExpr) *Type {
 			if rm.Kind == TypeVoid {
 				c.errorf("E0201", mt.NodeSpan(), "cannot use `void` in union type; use `None` instead")
 				return ErrorType()
-			}
-			if _, isOpt := mt.(*ast.OptionType); isOpt {
-				// Allow `?T | None` or `?T | ?U` flattening without false duplicate diagnostic on None.
-				if rm.Kind == TypeUnion {
-					for _, sub := range rm.Members {
-						dup := false
-						for _, prev := range resolved {
-							if prev.Equal(sub) && sub.Kind != TypeNone {
-								dup = true
-								break
-							}
-						}
-						if dup {
-							c.errorf("E0201", mt.NodeSpan(), fmt.Sprintf("duplicate type `%s` in union", sub.String()))
-						} else {
-							resolved = append(resolved, sub)
-						}
-					}
-					continue
-				}
 			}
 			if rm.Kind == TypeUnion {
 				for _, sub := range rm.Members {
@@ -1882,7 +1854,7 @@ func (c *checker) checkStmt(st ast.Stmt) (Stmt, bool) {
 		preLoop := cloneNarrow(c.narrow)
 		cond := c.checkExprVal(s.Cond, BoolType(), true)
 		if cond.ExprType().Kind != TypeBool && cond.ExprType().Kind != TypeError {
-			c.errorf("E0201", s.Cond.NodeSpan(), fmt.Sprintf("`while` condition must be `bool`, got `%s`", cond.ExprType().String()))
+			c.errorf("E0201", s.Cond.NodeSpan(), fmt.Sprintf("`for` condition must be `bool`, got `%s`", cond.ExprType().String()))
 		}
 		facts := c.extractConditionFacts(cond)
 		c.narrow = applyNarrowFacts(cloneNarrow(preLoop), facts, true)

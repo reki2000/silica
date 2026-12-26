@@ -1,7 +1,5 @@
 # Silica GPU 標準ライブラリ設計仕様書 (`std.gpu`)
 
-> 本書のコード例は旧構文（`switch` / `default:` / `while` / `?T` / `if let` / `a[lo:hi]`）で書かれている。現行の構文は [GRAMMAR.md](GRAMMAR.md) を参照。
-
 本ドキュメントは、システム・エミュレータ記述言語 **Silica** (`.slc`) 向けの標準 GPU コンピュート＆レンダリングライブラリ **`std.gpu`** (`import std.gpu`) の設計仕様を定義する。
 
 **Wasm WebGPU (`wasm32-webgpu`)**、**Native GPU バックエンド (`wgpu-native` / Dawn `webgpu.h` 経由の Vulkan / Metal / Direct3D 12)**、および **Flutter / Dart FFI (`@export(flutter)`)** を単一のイディオマティックな Silica コードベースで統合し、CPU↔GPU↔Display 間の**不要なメモリコピー・シリアライズ・毎フレーム動的割り当てを物理的下限（ゼロ無駄転送）まで削減**することを中核目標とする。
@@ -32,12 +30,12 @@
 ### リングバッファの契約（オーバーフロー・フレーム同期・オフセット）
 
 - **オーバーフローは `Option`（`none`）で返却**: 容量不足・乗算オーバーフロー・スロット枯渇時にプロセスを終了（`assert_true` / abort）しない。Flutter 等の組み込みホストでも安全にエラー回復できる。
-  - `MappedRing[T].alloc(count) -> ?MappedLease[T]`
-  - `MappedParamRing[T].push(val) -> ?u32`
-  - `Ring[T].alloc(count) -> ?Lease[T]` / `Ring[T].push_slice(src) -> ?Span[T]`
-  - `ParamRing[T].push(val) -> ?u32`
+  - `MappedRing[T].alloc(count) -> MappedLease[T] | None`
+  - `MappedParamRing[T].push(val) -> u32 | None`
+  - `Ring[T].alloc(count) -> Lease[T] | None` / `Ring[T].push_slice(src) -> Span[T] | None`
+  - `ParamRing[T].push(val) -> u32 | None`
 - **`next_frame()` の GPU 同期はホスト責務**: `next_frame()` は CPU 側のフレームインデックスを進めて `cursor` を 0 に戻すだけで、**GPU が次のフレーム領域を使い終わったかは検証しない**。再利用前にフェンス / タイムラインセマフォ / コマンド完了待ちで同期を取るのはホスト側の責任である。
-- **オフセットはフレーム内相対値**: `MappedLease[T].elem_offset`、`MappedLease[T].byte_offset`、および `MappedParamRing[T].push` が返す `?u32` は**現在のフレームスロット先頭からの相対オフセット**である。複数フレームを 1 つのバッファに連続配置して `base` からの絶対位置を参照する場合は、`ring.frame_byte_offset + lease.byte_offset` のように `frame_byte_offset` を加算すること。
+- **オフセットはフレーム内相対値**: `MappedLease[T].elem_offset`、`MappedLease[T].byte_offset`、および `MappedParamRing[T].push` が返す `u32 | None` は**現在のフレームスロット先頭からの相対オフセット**である。複数フレームを 1 つのバッファに連続配置して `base` からの絶対位置を参照する場合は、`ring.frame_byte_offset + lease.byte_offset` のように `frame_byte_offset` を加算すること。
 
 ---
 
@@ -317,8 +315,8 @@ impl DeviceConfig {
 pub fn adapters(backends BackendMask) List[AdapterInfo]
 
 // 条件に一致する最初の GPU デバイスを開く（失敗時は none）
-pub fn open(cfg DeviceConfig) ?Device
-pub fn open_or_err(cfg DeviceConfig) ( ?Device, String )
+pub fn open(cfg DeviceConfig) Device | None
+pub fn open_or_err(cfg DeviceConfig) ( Device | None, String )
 
 // Move 型 (NeedsDrop): スコープ終了時にパイプラインキャッシュ・ワーカー・Queue・Device を決定的解放
 pub struct Device { /* opaque generational handle */ }
@@ -329,7 +327,7 @@ impl Device {
     pub fn can_block(self) bool           // Native: true, Wasm WebGPU: false
     pub fn has_timestamps(self) bool
     pub fn limits(self) DeviceLimits
-    pub fn last_error(self) ?Str
+    pub fn last_error(self) Str | None
 
     pub fn encoder(mut self) Encoder
     pub fn submit(mut self, move enc Encoder) Submission
@@ -441,8 +439,8 @@ impl DirtyPages {
     pub fn has_cpu_dirty(self) bool
     pub fn has_gpu_newer_in(self, byte_offset usize, byte_len usize) bool
     // 連続する CpuDirty / GpuNewer ページ範囲をイテレーション用に順次取り出して Synced に戻す
-    pub fn pop_next_cpu_dirty(mut self) ?PageSpan
-    pub fn pop_next_gpu_newer(mut self, first_page u32, last_page u32) ?PageSpan
+    pub fn pop_next_cpu_dirty(mut self) PageSpan | None
+    pub fn pop_next_gpu_newer(mut self, first_page u32, last_page u32) PageSpan | None
     pub fn reset_all(mut self, state PageState)
 }
 ```
@@ -511,11 +509,11 @@ impl Device {
     pub fn sampler(mut self, filter Filter) Sampler
 
     // Wasm WebGPU: CSS セレクタ ID (例: "#screen") または canvas ID から Surface 構築
-    pub fn surface_from_canvas(mut self, selector Str) ?Surface
+    pub fn surface_from_canvas(mut self, selector Str) Surface | None
 
     // Native: OS ウィンドウハンドル / Flutter External Texture 共有サーフェス構築
-    pub fn surface_from_window(mut self, display_ptr *mut u8, window_ptr *mut u8, w u32, h u32) ?Surface
-    pub fn surface_for_flutter(mut self, width u32, height u32) ?Surface
+    pub fn surface_from_window(mut self, display_ptr *mut u8, window_ptr *mut u8, w u32, h u32) Surface | None
+    pub fn surface_for_flutter(mut self, width u32, height u32) Surface | None
 }
 
 impl Surface {
@@ -572,7 +570,7 @@ impl Device {
         entries []Str,
         bindings []BindEntry,
         label Str,
-    ) ?KernelSet
+    ) KernelSet | None
 }
 
 // 汎用シェーダ・パイプライン API (Move, NeedsDrop)
@@ -582,8 +580,8 @@ pub struct BindGroup { /* opaque handle */ }
 pub struct ComputePipeline { /* opaque handle */ }
 
 impl Device {
-    pub fn shader_wgsl(mut self, wgsl Str, label Str) ?Shader
-    pub fn compute_pipeline(mut self, shader Shader, entry Str, layouts []BindLayout) ?ComputePipeline
+    pub fn shader_wgsl(mut self, wgsl Str, label Str) Shader | None
+    pub fn compute_pipeline(mut self, shader Shader, entry Str, layouts []BindLayout) ComputePipeline | None
     pub fn bind_group(mut self, layout BindLayout, entries []BindEntry) BindGroup
 }
 ```
@@ -853,11 +851,11 @@ pub struct GsRenderer {
     readback   gpu.ReadbackRing[u32]
     kernels    gpu.KernelSet
     pages      gpu.DirtyPages
-    surface    ?gpu.Surface
+    surface    gpu.Surface | None
 }
 
 impl GsRenderer {
-    pub fn create(headless bool) ?GsRenderer {
+    pub fn create(headless bool) GsRenderer | None {
         var dev = gpu.open(
             gpu.DeviceConfig.default
                 ..power = gpu.Power.HighPerf
@@ -881,7 +879,7 @@ impl GsRenderer {
             gpu.bind_rw(3, scan_buf),
             gpu.bind_dyn_param(4, param_ring),
         ]
-        let kernels = dev.kernel_set(RASTER_WGSL, entries[0:4], binds[0:5], "gs_kernels") ?? return none
+        let kernels = dev.kernel_set(RASTER_WGSL, entries[..<], binds[..<], "gs_kernels") ?? return none
         let surf = if headless { none } else { dev.surface_from_canvas("#screen") }
 
         // 途中で none 返却した場合も、既に生成された Move バッファ群は逆順 slc_drop_* で自動解放される
@@ -905,23 +903,20 @@ impl GsRenderer {
         host_vram []u32,
         prims []GpuPrim,
         mut vram_stage gpu.Ring[u32],
-    ) ?gpu.ReadTicket[u32] {
-        self.prim_ring.next_frame
-        self.param_ring.next_frame
-        vram_stage.next_frame
+    ) gpu.ReadTicket[u32] | None {
+        self.prim_ring.next_frame()
+        self.param_ring.next_frame()
+        vram_stage.next_frame()
 
         var enc = self.dev.encoder
 
         // 1. CPU で書き換えられたダーティ VRAM ページのみを連続スパン結合してアップロード
-        while true {
-            if let sp = self.pages.pop_next_cpu_dirty {
-                let word_off = (sp.byte_offset >> 2).usize
-                let word_cnt = (sp.byte_len >> 2).usize
-                let staged = vram_stage.push_slice(host_vram[word_off : word_off + word_cnt])
-                enc.copy_buffer(staged, mut self.vram_buf, word_off)
-            } else {
-                break
-            }
+        for {
+            let sp = self.pages.pop_next_cpu_dirty() ?? break
+            let word_off = (sp.byte_offset >> 2).usize
+            let word_cnt = (sp.byte_len >> 2).usize
+            let staged = vram_stage.push_slice(host_vram[word_off..<word_off + word_cnt])
+            enc.copy_buffer(staged, mut self.vram_buf, word_off)
         }
 
         // 2. プリミティブ配列をマップ済みフレームリングへ書き込み & 動的パラメータ登録
@@ -946,14 +941,11 @@ impl GsRenderer {
             ..dispatch_2d(FB_W, FB_H, 8, 8)
             ..kernel_dyn(self.kernels, K_SCAN, param_off)
             ..dispatch_2d(FB_W, FB_H, 8, 8)
-        pass.end
+        pass.end()
 
         self.pages.mark_gpu_newer(0, (FB_W * FB_H * 4).usize)
 
         // 4A. Surface 接続時: CPU へ 1 バイトも戻さず同一 Submit で直接画面提示！
-        if let surf = self.surface {
-            // Note: self.surface を mut 参照するため switch / パターン更新で直接提示
-        }
         if self.surface.is_some {
             var surf = self.surface.unwrap
             enc.present_buffer(
@@ -977,9 +969,9 @@ impl GsRenderer {
     }
 
     // ヘッドレス E2E テスト用: マップ済みバッファを []u32 として追加 memcpy なしで直接 CRC 計算
-    pub fn verify_headless_crc(mut self, ticket gpu.ReadTicket[u32]) ?u32 {
-        switch self.readback.wait(mut self.dev, ticket) {
-        case gpu.Poll.Ready(guard):
+    pub fn verify_headless_crc(mut self, ticket gpu.ReadTicket[u32]) u32 | None {
+        if self.readback.wait(mut self.dev, ticket) {
+        case .Ready(guard):
             let px = guard.slice // []u32: getConstMappedRange 直結の第2級借用！
             var hash u32 = 0x811C9DC5
             for i in 0..<px.len {
@@ -987,9 +979,9 @@ impl GsRenderer {
             }
             // スコープ終了時に guard が自動 drop -> wgpuBufferUnmap & スロット返却
             some(hash)
-        case gpu.Poll.Pending:
+        case .Pending:
             none
-        case gpu.Poll.Failed(_err):
+        case .Failed(_err):
             none
         }
     }
@@ -1086,11 +1078,13 @@ pub fn app_init() bool {
 
 @export(wasm)
 pub fn app_frame(prim_ptr *const emugpu.GpuPrim, prim_count usize) {
-    if let r = move g_renderer {
+    if move g_renderer {
+    case none:
+    case some(r):
         var renderer = move r
         var stage = renderer.dev.ring[u32](65536, 3, "vram_stage")
         let prims = unsafe { gpu.slice_from_raw(prim_ptr, prim_count) }
-        let _ticket = renderer.render_frame(g_vram[0:1048576], prims, mut stage)
+        let _ticket = renderer.render_frame(g_vram[..<], prims, mut stage)
         g_renderer = some(move renderer)
     }
 }

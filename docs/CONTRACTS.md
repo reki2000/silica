@@ -72,7 +72,6 @@ The grammar is in [GRAMMAR.md](GRAMMAR.md).
 - `case` accepts integers, characters, and constants, alone or as `lo..=hi` / `lo..<hi`.
 
 ## 4. Diagnostic Code Contract
-- `W0101`: Deprecated syntax, reported once per form and file. `slc fmt` rewrites it.
 - `E0199`: Stage 1 only. The syntax is valid, but the self-hosted compiler does not implement it yet.
 - `E0101`: Syntax / parse error (including unparenthesized nested cascade RHS)
 - `E0201`: Name resolution / type error / implicit integer conversion forbidden / direct arithmetic on endian type / field vs 0-arg method collision

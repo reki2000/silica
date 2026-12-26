@@ -288,18 +288,11 @@ struct ParserState {
     has_err_pos bool
     paren_depth u32
     in_brackets bool // directly inside `target[...]`, where type syntax is allowed
-    warned u32       // DEPRECATED_* bits already reported for this file
 }
-
-const DEPRECATED_WHILE u32 = 1
-const DEPRECATED_SWITCH u32 = 2
-const DEPRECATED_DEFAULT u32 = 4
-const DEPRECATED_OPTION u32 = 8
-const DEPRECATED_SLICE u32 = 16
 
 // Reports whether k can begin a type expression.
 fn starts_type(k TokKind) bool {
-    k == TokKind.Ident || k == TokKind.Question || k == TokKind.Mut ||
+    k == TokKind.Ident || k == TokKind.Mut ||
         k == TokKind.LBracket || k == TokKind.Star || k == TokKind.LParen
 }
 
@@ -424,19 +417,6 @@ impl ParserState {
         diags.error("E0199", sp, move msg)
     }
 
-    // Warns about old syntax, once per construct and file.
-    fn deprecated(mut self, mut diags DiagBag, bit u32, sp Span, old Str, replacement Str) {
-        if (self.warned & bit) != 0 {
-            return
-        }
-        self.warned |= bit
-        var msg = old.to_string
-        msg.push_str(" is deprecated; use ")
-        msg.push_str(replacement)
-        msg.push_str(" (`slc fmt` rewrites it)")
-        diags.warn("W0101", sp, move msg)
-    }
-
     fn at_word(self, sm SourceMap, toks List[Token], word Str) bool {
         self.at(toks, TokKind.Ident) && tok_eq_str(sm, self.cur(toks), word)
     }
@@ -449,11 +429,6 @@ impl ParserState {
 
     fn at_top_decl_start(self, sm SourceMap, toks List[Token]) bool {
         is_top_decl_start(self.cur(toks).kind) || (self.cur(toks).after_nl && self.at_decl_word(sm, toks))
-    }
-
-    // At a deprecated `default:` arm.
-    fn at_default_arm(self, sm SourceMap, toks List[Token]) bool {
-        self.at_word(sm, toks, "default") && self.peek(toks, 1).kind == TokKind.Colon
     }
 
     // Reports whether the binary operator at the current token belongs to the expression
@@ -544,7 +519,7 @@ impl ParserState {
             return true
         }
         if stop_mode == 1 {
-            return k == TokKind.Case || k == TokKind.Else || self.at_default_arm(sm, toks)
+            return k == TokKind.Case || k == TokKind.Else
         }
         false
     }
@@ -560,7 +535,7 @@ impl ParserState {
             let ck = self.cur(toks).kind
             if ck == TokKind.Let || ck == TokKind.Var || ck == TokKind.Return ||
                 ck == TokKind.Become || ck == TokKind.Break || ck == TokKind.Continue ||
-                ck == TokKind.Defer || ck == TokKind.While || ck == TokKind.For || self.at_top_decl_start(sm, toks) {
+                ck == TokKind.Defer || ck == TokKind.For || self.at_top_decl_start(sm, toks) {
                 return
             }
             self.advance(toks)
@@ -1411,13 +1386,6 @@ impl ParserState {
     fn parse_type_atom(mut self, sm SourceMap, toks List[Token], mut ast Ast, mut diags DiagBag) u32 {
         let start = tok_span(self.cur(toks))
         if self.cur(toks).kind {
-        case TokKind.Question:
-            self.deprecated(mut diags, DEPRECATED_OPTION, start, "`?T`", "`T | None`")
-            self.advance(toks)
-            let elem = self.parse_type_atom(sm, toks, mut ast, mut diags)
-            var tn = mk_empty_type(TypeKind.Option, self.span_from(toks, start))
-            tn.elem_id = elem
-            ast.add_type(tn)
         case TokKind.Mut:
             self.advance(toks)
             self.expect(sm, toks, mut diags, TokKind.LBracket, "`[`")
@@ -1570,8 +1538,6 @@ impl ParserState {
                     let _ = self.parse_expr(sm, toks, mut ast, mut diags, true)
                     self.consume_stmt_term(sm, toks, mut diags, stop_mode)
                 }
-            case TokKind.While:
-                stmts.push(self.parse_while_stmt(sm, toks, mut ast, mut diags))
             case TokKind.For:
                 stmts.push(self.parse_for_stmt(sm, toks, mut ast, mut diags))
             case TokKind.Semicolon:
@@ -1646,7 +1612,7 @@ impl ParserState {
         let cur = self.cur(toks)
         if cur.kind != TokKind.Eq && cur.kind != TokKind.Semicolon && !cur.after_nl &&
             cur.kind != TokKind.RBrace && cur.kind != TokKind.Case && cur.kind != TokKind.Else &&
-            !self.at_default_arm(sm, toks) && cur.kind != TokKind.EOF {
+            cur.kind != TokKind.EOF {
             tid = self.parse_type(sm, toks, mut ast, mut diags)
         }
         var init u32 = NO_ID
@@ -1697,22 +1663,6 @@ impl ParserState {
         self.consume_stmt_term(sm, toks, mut diags, stop_mode)
         var s = mk_empty_stmt(StmtKind.Become, self.span_from(toks, start))
         s.rhs_id = call
-        ast.add_stmt(s)
-    }
-
-    fn parse_while_stmt(mut self, sm SourceMap, toks List[Token], mut ast Ast, mut diags DiagBag) u32 {
-        let start = tok_span(self.advance(toks)) // while
-        self.deprecated(mut diags, DEPRECATED_WHILE, start, "`while`", "`for`")
-        let cond = self.parse_expr(sm, toks, mut ast, mut diags, false)
-        var body u32 = NO_ID
-        if self.at(toks, TokKind.LBrace) {
-            body = self.parse_block(sm, toks, mut ast, mut diags)
-        } else {
-            self.err_cur_plain(toks, mut diags, "expected `{` for `while` body")
-        }
-        var s = mk_empty_stmt(StmtKind.While, self.span_from(toks, start))
-        s.lhs_id = cond
-        s.rhs_id = body
         ast.add_stmt(s)
     }
 
@@ -2248,15 +2198,7 @@ impl ParserState {
         if self.match_tok(toks, TokKind.DotDotLT) {
             return self.finish_slice(sm, toks, mut ast, mut diags, target, NO_ID)
         }
-        var first = NO_ID
-        if !self.at(toks, TokKind.Colon) {
-            first = self.parse_bracket_item(sm, toks, mut ast, mut diags)
-        }
-        if self.at(toks, TokKind.Colon) {
-            self.deprecated(mut diags, DEPRECATED_SLICE, tok_span(self.cur(toks)), "`a[lo:hi]`", "`a[lo..<hi]`")
-            self.advance(toks)
-            return self.finish_slice(sm, toks, mut ast, mut diags, target, first)
-        }
+        let first = self.parse_bracket_item(sm, toks, mut ast, mut diags)
         if ast.exprs[first].kind == ExprKind.Range {
             let rng = ast.exprs[first]
             if rng.inclusive {
@@ -2368,7 +2310,7 @@ impl ParserState {
     fn parse_primary(mut self, sm SourceMap, toks List[Token], mut ast Ast, mut diags DiagBag, allow_struct_lit bool) u32 {
         let start = tok_span(self.cur(toks))
         let kind = self.cur(toks).kind
-        if self.in_brackets && (kind == TokKind.Question || kind == TokKind.Mut || kind == TokKind.LBracket) {
+        if self.in_brackets && (kind == TokKind.Mut || kind == TokKind.LBracket) {
             return self.parse_bracket_type(sm, toks, mut ast, mut diags)
         }
         if kind {
@@ -2468,8 +2410,6 @@ impl ParserState {
             self.parse_block(sm, toks, mut ast, mut diags)
         case TokKind.If:
             self.parse_if_expr(sm, toks, mut ast, mut diags)
-        case TokKind.Switch:
-            self.parse_switch_expr(sm, toks, mut ast, mut diags)
         case TokKind.Unsafe:
             self.advance(toks)
             var body u32 = NO_ID
@@ -2644,34 +2584,24 @@ impl ParserState {
         ast.add_expr(ex)
     }
 
-    fn looks_like_arms_block(self, sm SourceMap, toks List[Token]) bool {
+    fn looks_like_arms_block(self, toks List[Token]) bool {
         if !self.at(toks, TokKind.LBrace) {
             return false
         }
         let next = self.peek(toks, 1)
         next.kind == TokKind.Case ||
-            ((next.kind == TokKind.Else || (next.kind == TokKind.Ident && tok_eq_str(sm, next, "default"))) &&
-                self.peek(toks, 2).kind == TokKind.Colon)
+            (next.kind == TokKind.Else && self.peek(toks, 2).kind == TokKind.Colon)
     }
 
     fn parse_if_expr(mut self, sm SourceMap, toks List[Token], mut ast Ast, mut diags DiagBag) u32 {
         let start = tok_span(self.advance(toks)) // if
-        if self.at(toks, TokKind.Let) {
-            self.err_cur_plain(toks, mut diags, "`if let` has been removed; use `let x = ...; if x != none { ... }` or `if x { case ... }`")
-            for !self.at(toks, TokKind.LBrace) && !self.at(toks, TokKind.EOF) {
-                self.advance(toks)
-            }
-            let never = ast.add_expr(mk_empty_expr(ExprKind.BoolLit, start))
-            return self.finish_if(sm, toks, mut ast, mut diags, start, never)
-        }
-
         // `if { case cond: ... else: ... }`
-        if self.looks_like_arms_block(sm, toks) {
+        if self.looks_like_arms_block(toks) {
             return self.parse_switch_body(sm, toks, mut ast, mut diags, start, NO_ID)
         }
         let cond = self.parse_expr(sm, toks, mut ast, mut diags, false)
         // `if value { case pattern: ... else: ... }`
-        if self.looks_like_arms_block(sm, toks) {
+        if self.looks_like_arms_block(toks) {
             return self.parse_switch_body(sm, toks, mut ast, mut diags, start, cond)
         }
         self.finish_if(sm, toks, mut ast, mut diags, start, cond)
@@ -2702,16 +2632,6 @@ impl ParserState {
         ast.add_expr(ex)
     }
 
-    fn parse_switch_expr(mut self, sm SourceMap, toks List[Token], mut ast Ast, mut diags DiagBag) u32 {
-        let start = tok_span(self.advance(toks)) // switch
-        self.deprecated(mut diags, DEPRECATED_SWITCH, start, "`switch`", "`if`")
-        var scrutinee u32 = NO_ID
-        if !self.at(toks, TokKind.LBrace) {
-            scrutinee = self.parse_expr(sm, toks, mut ast, mut diags, false)
-        }
-        self.parse_switch_body(sm, toks, mut ast, mut diags, start, scrutinee)
-    }
-
     // Parses the arms of a branching `if`; scrutinee is NO_ID when the arms are conditions.
     fn parse_switch_body(mut self, sm SourceMap, toks List[Token], mut ast Ast, mut diags DiagBag, start Span, scrutinee u32) u32 {
         let tagless = scrutinee == NO_ID
@@ -2719,10 +2639,7 @@ impl ParserState {
         var arm_ids = List[u32].new
         for !self.at(toks, TokKind.RBrace) && !self.at(toks, TokKind.EOF) {
             let astart = tok_span(self.cur(toks))
-            if self.at(toks, TokKind.Else) || self.at_default_arm(sm, toks) {
-                if !self.at(toks, TokKind.Else) {
-                    self.deprecated(mut diags, DEPRECATED_DEFAULT, astart, "`default:`", "`else:`")
-                }
+            if self.at(toks, TokKind.Else) {
                 self.advance(toks)
                 self.expect(sm, toks, mut diags, TokKind.Colon, "`:`")
                 let body = self.parse_switch_arm_body(sm, toks, mut ast, mut diags)
@@ -2736,7 +2653,7 @@ impl ParserState {
             } else if !self.match_tok(toks, TokKind.Case) {
                 self.err_cur(sm, toks, mut diags, "expected `case` or `else:` inside branching `if`")
                 for !self.at(toks, TokKind.EOF) && !self.at(toks, TokKind.Case) && !self.at(toks, TokKind.Else) &&
-                    !self.at(toks, TokKind.RBrace) && !self.at_default_arm(sm, toks) {
+                    !self.at(toks, TokKind.RBrace) {
                     self.advance(toks)
                 }
             } else {
@@ -2945,7 +2862,7 @@ impl ParserState {
         case TokKind.Dot:
             self.advance(toks) // .
             self.parse_enum_pattern(sm, toks, mut ast, mut diags, start, NO_ID)
-        case TokKind.LBracket, TokKind.Mut, TokKind.Star, TokKind.LParen, TokKind.Question:
+        case TokKind.LBracket, TokKind.Mut, TokKind.Star, TokKind.LParen:
             self.parse_type_pattern(sm, toks, mut ast, mut diags)
         case TokKind.Ident:
             if self.at_word(sm, toks, "bits") && next.kind == TokKind.LParen && !next.after_nl {
@@ -2970,7 +2887,7 @@ impl ParserState {
             if next.kind {
             case TokKind.Colon, TokKind.Comma, TokKind.DotDotEq, TokKind.DotDotLT:
                 self.parse_value_pattern(sm, toks, mut ast, mut diags)
-            case TokKind.LBracket, TokKind.Ident, TokKind.Star, TokKind.Mut, TokKind.Question, TokKind.LParen:
+            case TokKind.LBracket, TokKind.Ident, TokKind.Star, TokKind.Mut, TokKind.LParen:
                 self.parse_type_pattern(sm, toks, mut ast, mut diags)
             else:
                 let ename = ast.intern_str(move tok_text(sm, self.advance(toks)))
@@ -3115,7 +3032,6 @@ pub fn parse_file(sm SourceMap, file_id u32, toks List[Token], mut ast Ast, mut 
         has_err_pos: false,
         paren_depth: 0,
         in_brackets: false,
-        warned: 0,
     }
     ps.parse_file_impl(sm, toks, mut ast, mut diags)
 }

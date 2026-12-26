@@ -560,7 +560,7 @@ type DeferStmt struct {
 func (s *DeferStmt) StmtSpan() span.Span { return s.Span }
 func (s *DeferStmt) stmtNode()           {}
 
-// WhileStmt represents `while cond { body }`.
+// WhileStmt represents `for cond { body }` and `for { body }`.
 type WhileStmt struct {
 	Cond Expr
 	Body *Block
@@ -1436,7 +1436,7 @@ type SwitchItem struct {
 	Span        span.Span
 }
 
-// SwitchArm describes a single typed switch arm (`case a, b: ...` or `default: ...`).
+// SwitchArm describes a single typed arm (`case a, b: ...` or `else: ...`).
 type SwitchArm struct {
 	Index     int
 	IsDefault bool
@@ -1445,7 +1445,7 @@ type SwitchArm struct {
 	Span      span.Span
 }
 
-// SwitchExpr represents a typed tagged or tagless switch expression.
+// SwitchExpr represents a typed `if x { case ... }` or `if { case ... }` expression.
 type SwitchExpr struct {
 	Scrutinee          Expr // nil for tagless switch
 	Tagless            bool

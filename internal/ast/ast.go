@@ -357,15 +357,6 @@ type UnionType struct {
 func (t *UnionType) NodeSpan() span.Span { return t.Span }
 func (t *UnionType) typeNode()           {}
 
-// OptionType represents `?T` (transition alias for `T | None`).
-type OptionType struct {
-	Elem TypeExpr
-	Span span.Span
-}
-
-func (t *OptionType) NodeSpan() span.Span { return t.Span }
-func (t *OptionType) typeNode()           {}
-
 // --- Statements ---
 
 // LetStmt represents `let name (Type)? = expr`.
@@ -444,7 +435,7 @@ type DeferStmt struct {
 func (s *DeferStmt) NodeSpan() span.Span { return s.Span }
 func (s *DeferStmt) stmtNode()           {}
 
-// WhileStmt represents `while cond { ... }`.
+// WhileStmt represents `for cond { ... }` and `for { ... }`.
 type WhileStmt struct {
 	Cond Expr
 	Body *BlockExpr
@@ -990,7 +981,7 @@ type IfExpr struct {
 func (e *IfExpr) NodeSpan() span.Span { return e.Span }
 func (e *IfExpr) exprNode()           {}
 
-// SwitchExpr represents `switch scrutinee? { arms... }` (`Scrutinee == nil` for tagless switch).
+// SwitchExpr represents `if scrutinee? { arms... }` (`Scrutinee == nil` for the tagless form).
 type SwitchExpr struct {
 	Scrutinee Expr // nil for tagless switch
 	Arms      []SwitchArm
@@ -1000,7 +991,7 @@ type SwitchExpr struct {
 func (e *SwitchExpr) NodeSpan() span.Span { return e.Span }
 func (e *SwitchExpr) exprNode()           {}
 
-// SwitchArm represents `case ...: body` or `default: body`.
+// SwitchArm represents `case ...: body` or `else: body`.
 type SwitchArm struct {
 	IsDefault bool
 	Patterns  []Pattern // populated for tagged switch
@@ -1180,7 +1171,7 @@ type NonePattern struct {
 func (p *NonePattern) NodeSpan() span.Span { return p.Span }
 func (p *NonePattern) patternNode()        {}
 
-// TypePattern represents `Type` or `binding Type` inside a union `switch`.
+// TypePattern represents `Type` or `binding Type` in an arm over a union.
 type TypePattern struct {
 	Binding string // empty if no binding
 	Type    TypeExpr

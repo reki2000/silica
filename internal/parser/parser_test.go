@@ -90,7 +90,7 @@ pub struct Regs[T, U] {
     pc_ptr *const u16
     mut_ptr *mut u8
     pair (u8, u16)
-    opt ?T
+    opt T | None
     extra U
 }
 
@@ -210,7 +210,7 @@ pub unsafe fn raw_peek(p *const u8) u8 {
 	if tup, ok := sd.Fields[9].Type.(*ast.TupleType); !ok || len(tup.Elems) != 2 {
 		t.Fatalf("field[9] = %#v", sd.Fields[9].Type)
 	}
-	if opt, ok := sd.Fields[10].Type.(*ast.OptionType); !ok || opt.Elem.(*ast.NamedType).Name != "T" {
+	if opt, ok := sd.Fields[10].Type.(*ast.UnionType); !ok || opt.Members[0].(*ast.NamedType).Name != "T" {
 		t.Fatalf("field[10] = %#v", sd.Fields[10].Type)
 	}
 
@@ -785,7 +785,7 @@ func TestUnionAndTypeTestParsing(t *testing.T) {
 	f := parseOK(t, `package p
 struct IoErr { code u32 }
 struct ParseErr { line u32 }
-fn f(a u32 | None, b []u8 | IoErr, c List[u32 | None], d ?u32 | IoErr) u32 | IoErr {
+fn f(a u32 | None, b []u8 | IoErr, c List[u32 | None], d (u32 | None) | IoErr) u32 | IoErr {
     if a is IoErr && b is []u8 {
         return 1
     }
@@ -819,13 +819,13 @@ fn f(a u32 | None, b []u8 | IoErr, c List[u32 | None], d ?u32 | IoErr) u32 | IoE
 	if _, ok := cNamed.TypeArgs[0].Type.(*ast.UnionType); !ok {
 		t.Fatalf("expected UnionType inside List[...], got %#v", cNamed.TypeArgs[0].Type)
 	}
-	// ?u32 | IoErr => UnionType{OptionType{u32}, NamedType{IoErr}}
+	// (u32 | None) | IoErr => UnionType{UnionType{u32, None}, NamedType{IoErr}}
 	dUnion, ok := fn.Params[3].Type.(*ast.UnionType)
 	if !ok || len(dUnion.Members) != 2 {
-		t.Fatalf("expected UnionType for ?u32 | IoErr, got %#v", fn.Params[3].Type)
+		t.Fatalf("expected UnionType for (u32 | None) | IoErr, got %#v", fn.Params[3].Type)
 	}
-	if _, ok := dUnion.Members[0].(*ast.OptionType); !ok {
-		t.Fatalf("expected OptionType first member, got %#v", dUnion.Members[0])
+	if _, ok := dUnion.Members[0].(*ast.UnionType); !ok {
+		t.Fatalf("expected UnionType first member, got %#v", dUnion.Members[0])
 	}
 	// `is` precedence: (a is IoErr) && (b is []u8)
 	if1 := fn.Body.Stmts[0].(*ast.ExprStmt).Expr.(*ast.IfExpr)
@@ -870,24 +870,6 @@ fn f(a u32 | None, b []u8 | IoErr, c List[u32 | None], d ?u32 | IoErr) u32 | IoE
 	}
 	if tp, ok := sw.Arms[7].Patterns[0].(*ast.TypePattern); !ok || tp.Binding != "" {
 		t.Fatalf("arm 7: expected bare gpu.Err[u32] TypePattern, got %#v", sw.Arms[7].Patterns[0])
-	}
-
-	// `if let` must be rejected with clear error.
-	badSrc := `package p
-fn bad(x u32 | None) u32 {
-    if let v = x {
-        v
-    } else {
-        0
-    }
-}
-`
-	sm := span.NewSourceMap()
-	sf := sm.AddFile("bad_if_let.slc", badSrc)
-	diags := &span.DiagBag{}
-	Parse(sf, badSrc, diags)
-	if !diags.HasErrors() || !strings.Contains(diags.Items[0].Message, "if let") {
-		t.Fatalf("expected `if let` removal error, got %+v", diags.Items)
 	}
 }
 
@@ -993,29 +975,28 @@ fn f(x u32, y u32) Point {
 	}
 }
 
-func TestDeprecatedSyntaxWarnsOnce(t *testing.T) {
-	src := `package a
-fn f(a ?u32, b ?u32) {
-    while a == b {}
-    while true {}
-    switch a { case 1: 2; default: 3 }
-    let x = y[1:2]
-    let z = y[:]
-}
-`
-	sm := span.NewSourceMap()
-	diags := &span.DiagBag{}
-	Parse(sm.AddFile("t.slc", src), src, diags)
-	var got []string
-	for _, d := range diags.Items {
-		if d.Code != "W0101" || d.Severity != span.SeverityWarning {
-			t.Errorf("unexpected %s: %s", d.Code, d.Message)
+func TestRemovedSyntax(t *testing.T) {
+	for _, body := range []string{
+		"while a == b {}",
+		"while true {}",
+		"switch a { case 1: 2 }",
+		"if a { case 1: 2; default: 3 }",
+		"let x ?u32 = none",
+		"let x = List[?u32].new",
+		"let x = y[1:2]",
+		"let x = y[:]",
+		"if let x = y {}",
+	} {
+		src := "package a\nfn f(a u32, b u32) {\n    " + body + "\n}\nfn g() {}\n"
+		sm := span.NewSourceMap()
+		diags := &span.DiagBag{}
+		file := Parse(sm.AddFile("t.slc", src), src, diags)
+		if !diags.HasErrors() {
+			t.Errorf("%q was accepted", body)
 		}
-		old, _, _ := strings.Cut(d.Message, " is deprecated")
-		got = append(got, old)
+		if n := len(file.Decls); n < 2 {
+			t.Errorf("%q: parser did not recover, got %d declarations", body, n)
+		}
 	}
-	want := "`?T` `while` `switch` `default:` `a[lo:hi]`"
-	if strings.Join(got, " ") != want {
-		t.Errorf("warnings = %v, want %s", got, want)
-	}
+	parseOK(t, "package a\nfn f(while u32, default u32) u32 {\n    let switch = while + default\n    switch\n}\n")
 }

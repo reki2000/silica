@@ -118,7 +118,6 @@ func TestASTNodeInterfacesAndSpans(t *testing.T) {
 		&PtrType{Mutable: false, Span: sp},
 		&TupleType{Span: sp},
 		&UnionType{Span: sp},
-		&OptionType{Span: sp},
 	}
 	for _, ty := range types {
 		if ty.NodeSpan() != sp {

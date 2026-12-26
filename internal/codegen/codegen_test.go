@@ -1201,7 +1201,7 @@ pub fn main() {
 			t.Errorf("Allegrex__read_or_default still contains 32-bit pack shifts:\n%s", fnAsm)
 		}
 	}
-	// Verify an exported ?u32 + ?? function is present in asm and has no 32-bit pack shifts.
+	// Verify an exported `u32 | None` with `??` function is present in asm and has no 32-bit pack shifts.
 	optProg := parseAndCheckSource(t, "opt_t.slc", `package optt
 @export(c)
 pub fn read_opt_or(flag bool, v u32) u32 {

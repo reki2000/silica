@@ -52,7 +52,7 @@ func assertTokens(t *testing.T, src string, wants []wantTok) []Token {
 }
 
 func TestKeywordsAndIdents(t *testing.T) {
-	src := `package import pub struct enum bitstruct interface impl for fn unsafe extern let var return become if else while switch case break continue move mut const self true false none in some match inout _ _foo foo_bar _0`
+	src := `package import pub struct enum bitstruct interface impl for fn unsafe extern let var return become if else case break continue move mut const self true false none in some match inout _ _foo foo_bar _0`
 	wants := []wantTok{
 		{kind: TokenPackage, text: "package"},
 		{kind: TokenImport, text: "import"},
@@ -72,8 +72,6 @@ func TestKeywordsAndIdents(t *testing.T) {
 		{kind: TokenBecome, text: "become"},
 		{kind: TokenIf, text: "if"},
 		{kind: TokenElse, text: "else"},
-		{kind: TokenWhile, text: "while"},
-		{kind: TokenSwitch, text: "switch"},
 		{kind: TokenCase, text: "case"},
 		{kind: TokenBreak, text: "break"},
 		{kind: TokenContinue, text: "continue"},
@@ -95,7 +93,7 @@ func TestKeywordsAndIdents(t *testing.T) {
 	}
 	assertTokens(t, src, wants)
 
-	for _, w := range wants[:30] {
+	for _, w := range wants[:28] {
 		if !w.kind.IsKeyword() {
 			t.Errorf("%s should be keyword", w.kind)
 		}
@@ -317,7 +315,7 @@ func TestNumbersAndRanges(t *testing.T) {
 func TestV02AndV03Constructs(t *testing.T) {
 	src := `const MAX u32 = 100
 for i in 0..<MAX {
-	let v ?u32 = some(i)
+	let v = load(i)?
 	let x = v ?? none
 	obj..field = ptr->val
 }`
@@ -336,13 +334,12 @@ for i in 0..<MAX {
 		{kind: TokenLBrace, text: "{", afterNL: nl(false)},
 		{kind: TokenLet, text: "let", afterNL: nl(true)},
 		{kind: TokenIdent, text: "v", afterNL: nl(false)},
-		{kind: TokenQuestion, text: "?", afterNL: nl(false)},
-		{kind: TokenIdent, text: "u32", afterNL: nl(false)},
 		{kind: TokenEq, text: "=", afterNL: nl(false)},
-		{kind: TokenIdent, text: "some", afterNL: nl(false)},
+		{kind: TokenIdent, text: "load", afterNL: nl(false)},
 		{kind: TokenLParen, text: "(", afterNL: nl(false)},
 		{kind: TokenIdent, text: "i", afterNL: nl(false)},
 		{kind: TokenRParen, text: ")", afterNL: nl(false)},
+		{kind: TokenQuestion, text: "?", afterNL: nl(false)},
 		{kind: TokenLet, text: "let", afterNL: nl(true)},
 		{kind: TokenIdent, text: "x", afterNL: nl(false)},
 		{kind: TokenEq, text: "=", afterNL: nl(false)},

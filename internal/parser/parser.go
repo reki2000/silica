@@ -39,9 +39,7 @@ type parser struct {
 	diags      *span.DiagBag
 	lastErrPos int
 	parenDepth int
-	warned     map[string]bool
 	inBrackets bool    // parsing directly inside `target[...]`, where type syntax is also accepted
-	nestedType bool    // the type atom being parsed binds tighter than `|`
 	layout     *Layout // token roles for the formatter; nil during compilation
 }
 
@@ -103,24 +101,6 @@ func (p *parser) atDeclWord() bool {
 	return (p.atWord("view") || p.atWord("error")) && p.peek(1).Kind == lexer.TokenIdent && !p.peek(1).AfterNL
 }
 
-// atDefaultArm reports whether the current token starts a deprecated `default:` arm.
-func (p *parser) atDefaultArm() bool {
-	return p.atWord("default") && p.peek(1).Kind == lexer.TokenColon
-}
-
-// atStop reports whether the current token ends a statement list.
-func (p *parser) atStop(kinds []lexer.Kind) bool {
-	if p.atAny(kinds...) {
-		return true
-	}
-	for _, k := range kinds {
-		if k == lexer.TokenCase {
-			return p.atDefaultArm()
-		}
-	}
-	return false
-}
-
 // continuesLine reports whether the binary operator at the current token belongs to the
 // expression before it. An operator that can never start an expression always continues the
 // previous line; `-`, `*`, and `&` do so only on the same line or inside brackets.
@@ -140,17 +120,6 @@ func (p *parser) intLit(what string) (lexer.Token, bool) {
 		}
 	}
 	return p.expect(lexer.TokenIntLit, what)
-}
-
-// deprecated warns about old syntax, once per construct and file.
-func (p *parser) deprecated(sp span.Span, old, replacement string) {
-	if p.diags != nil && !p.warned[old] {
-		if p.warned == nil {
-			p.warned = map[string]bool{}
-		}
-		p.warned[old] = true
-		p.diags.Warnf("W0101", sp, fmt.Sprintf("%s is deprecated; use %s (`slc fmt` rewrites it)", old, replacement))
-	}
 }
 
 func (p *parser) match(kind lexer.Kind) bool {
@@ -1015,9 +984,6 @@ func (p *parser) parseParamList() []ast.Param {
 
 func (p *parser) parseType() ast.TypeExpr {
 	start := p.cur().Span
-	savedNested := p.nestedType
-	p.nestedType = false
-	defer func() { p.nestedType = savedNested }()
 	first := p.parseTypeAtom()
 	if !p.at(lexer.TokenPipe) {
 		return first
@@ -1035,21 +1001,7 @@ func (p *parser) parseType() ast.TypeExpr {
 
 func (p *parser) parseTypeAtom() ast.TypeExpr {
 	start := p.cur().Span
-	nested := p.nestedType
-	p.nestedType = true
-	defer func() { p.nestedType = nested }()
 	switch p.cur().Kind {
-	case lexer.TokenQuestion:
-		p.mark(p.pos, tightAfter)
-		first := p.pos
-		p.deprecated(p.cur().Span, "`?T`", "`T | None`")
-		p.advance()
-		elem := p.parseTypeAtom()
-		p.rewriteOption(first, p.pos-1, nested)
-		return &ast.OptionType{
-			Elem: elem,
-			Span: p.spanFrom(start),
-		}
 	case lexer.TokenMut:
 		p.advance()
 		p.expect(lexer.TokenLBracket, "`[`")
@@ -1176,12 +1128,12 @@ func (p *parser) parseTypeArgs() []ast.TypeArg {
 }
 
 // parseBracketItem parses one item inside `target[...]`: an index, a slice range, or a
-// generic argument. Type-only syntax (`?T`, `[]T`, `*const T`, ...) yields a TypeArgExpr.
+// generic argument. Type-only syntax (`[]T`, `*const T`, ...) yields a TypeArgExpr.
 func (p *parser) parseBracketItem() ast.Expr {
-	savedBrackets, savedNested := p.inBrackets, p.nestedType
-	p.inBrackets, p.nestedType = true, false
+	saved := p.inBrackets
+	p.inBrackets = true
 	e := p.parseExpr(true)
-	p.inBrackets, p.nestedType = savedBrackets, savedNested
+	p.inBrackets = saved
 	return e
 }
 
@@ -1213,7 +1165,7 @@ func (p *parser) parseStmtList(stopKinds ...lexer.Kind) ([]ast.Stmt, ast.Expr) {
 	var stmts []ast.Stmt
 	var tailExpr ast.Expr
 
-	for !p.atStop(stopKinds) && !p.at(lexer.TokenEOF) {
+	for !p.atAny(stopKinds...) && !p.at(lexer.TokenEOF) {
 		before := p.pos
 		p.mark(p.pos, lineStart)
 		switch p.cur().Kind {
@@ -1231,8 +1183,6 @@ func (p *parser) parseStmtList(stopKinds ...lexer.Kind) ([]ast.Stmt, ast.Expr) {
 			stmts = append(stmts, p.parseContinueStmt(stopKinds...))
 		case lexer.TokenDefer:
 			stmts = append(stmts, p.parseDeferStmt(stopKinds...))
-		case lexer.TokenWhile:
-			stmts = append(stmts, p.parseWhileStmt())
 		case lexer.TokenFor:
 			stmts = append(stmts, p.parseForStmt())
 		case lexer.TokenSemicolon:
@@ -1258,7 +1208,7 @@ func (p *parser) consumeStmtTerm(stopKinds ...lexer.Kind) {
 	if p.match(lexer.TokenSemicolon) {
 		return
 	}
-	if p.cur().AfterNL || p.at(lexer.TokenEOF) || p.atStop(stopKinds) {
+	if p.cur().AfterNL || p.at(lexer.TokenEOF) || p.atAny(stopKinds...) {
 		return
 	}
 	p.errorAtCur(fmt.Sprintf("expected `;` or newline after statement, found %s", tokenDesc(p.cur())))
@@ -1280,7 +1230,7 @@ func (p *parser) parseLetStmt(consumeTerm bool) ast.Stmt {
 		name = tok.Text
 	}
 	var typ ast.TypeExpr
-	if !p.at(lexer.TokenEq) && !p.at(lexer.TokenSemicolon) && !p.cur().AfterNL && !p.at(lexer.TokenRBrace) && !p.at(lexer.TokenCase) && !p.atDefaultArm() && !p.at(lexer.TokenElse) && !p.at(lexer.TokenEOF) {
+	if !p.at(lexer.TokenEq) && !p.at(lexer.TokenSemicolon) && !p.cur().AfterNL && !p.at(lexer.TokenRBrace) && !p.at(lexer.TokenCase) && !p.at(lexer.TokenElse) && !p.at(lexer.TokenEOF) {
 		typ = p.parseType()
 	}
 	p.expect(lexer.TokenEq, "`=`")
@@ -1311,7 +1261,7 @@ func (p *parser) parseVarStmt(consumeTerm bool) ast.Stmt {
 		name = tok.Text
 	}
 	var typ ast.TypeExpr
-	if !p.at(lexer.TokenEq) && !p.at(lexer.TokenSemicolon) && !p.cur().AfterNL && !p.at(lexer.TokenRBrace) && !p.at(lexer.TokenCase) && !p.atDefaultArm() && !p.at(lexer.TokenElse) && !p.at(lexer.TokenEOF) {
+	if !p.at(lexer.TokenEq) && !p.at(lexer.TokenSemicolon) && !p.cur().AfterNL && !p.at(lexer.TokenRBrace) && !p.at(lexer.TokenCase) && !p.at(lexer.TokenElse) && !p.at(lexer.TokenEOF) {
 		typ = p.parseType()
 	}
 	var init ast.Expr
@@ -1370,7 +1320,7 @@ func (p *parser) parseReturnStmt(stopKinds ...lexer.Kind) ast.Stmt {
 	start := p.cur().Span
 	p.advance() // consume `return`
 	var val ast.Expr
-	if !p.cur().AfterNL && !p.at(lexer.TokenSemicolon) && !p.at(lexer.TokenEOF) && !p.atStop(stopKinds) {
+	if !p.cur().AfterNL && !p.at(lexer.TokenSemicolon) && !p.at(lexer.TokenEOF) && !p.atAny(stopKinds...) {
 		val = p.parseExpr(true)
 	}
 	p.consumeStmtTerm(stopKinds...)
@@ -1425,29 +1375,6 @@ func (p *parser) parseDeferStmt(stopKinds ...lexer.Kind) ast.Stmt {
 		}
 	}
 	return &ast.DeferStmt{Body: body, Span: p.spanFrom(start)}
-}
-
-func (p *parser) parseWhileStmt() ast.Stmt {
-	start := p.cur().Span
-	kw := p.pos
-	p.deprecated(start, "`while`", "`for`")
-	p.advance() // consume `while`
-	cond := p.parseExpr(false)
-	p.rewrite(kw, "for")
-	if lit, ok := cond.(*ast.BoolLitExpr); ok && lit.Value && p.pos == kw+2 {
-		p.rewrite(kw+1, "")
-	}
-	var body *ast.BlockExpr
-	if p.at(lexer.TokenLBrace) {
-		body = p.parseBlock()
-	} else {
-		p.errorAtCur("expected `{` for `while` body")
-	}
-	return &ast.WhileStmt{
-		Cond: cond,
-		Body: body,
-		Span: p.spanFrom(start),
-	}
 }
 
 func (p *parser) parseForStmt() ast.Stmt {
@@ -1603,7 +1530,7 @@ func (p *parser) parseAssignOrExprStmt(stopKinds ...lexer.Kind) (ast.Stmt, ast.E
 		}, nil
 	}
 
-	if p.atStop(stopKinds) {
+	if p.atAny(stopKinds...) {
 		return nil, lhs
 	}
 
@@ -1659,12 +1586,12 @@ func (p *parser) synchronizeStmt(stopKinds ...lexer.Kind) {
 		if p.match(lexer.TokenSemicolon) {
 			return
 		}
-		if p.cur().AfterNL || p.atStop(stopKinds) {
+		if p.cur().AfterNL || p.atAny(stopKinds...) {
 			return
 		}
 		switch p.cur().Kind {
 		case lexer.TokenRBrace, lexer.TokenLet, lexer.TokenVar, lexer.TokenReturn,
-			lexer.TokenBecome, lexer.TokenBreak, lexer.TokenContinue, lexer.TokenDefer, lexer.TokenWhile, lexer.TokenFor:
+			lexer.TokenBecome, lexer.TokenBreak, lexer.TokenContinue, lexer.TokenDefer, lexer.TokenFor:
 			return
 		}
 		if p.atTopDeclStart() {
@@ -1918,7 +1845,7 @@ func binaryOpInfo(k lexer.Kind) (ast.BinaryOp, int, bool) {
 // startsType reports whether k can begin a type expression.
 func startsType(k lexer.Kind) bool {
 	switch k {
-	case lexer.TokenIdent, lexer.TokenQuestion, lexer.TokenMut, lexer.TokenLBracket, lexer.TokenStar, lexer.TokenLParen:
+	case lexer.TokenIdent, lexer.TokenMut, lexer.TokenLBracket, lexer.TokenStar, lexer.TokenLParen:
 		return true
 	default:
 		return false
@@ -2159,16 +2086,7 @@ func (p *parser) parseBrackets(target ast.Expr) ast.Expr {
 		p.advance()
 		return closeSlice(nil, optHi())
 	}
-	var first ast.Expr
-	if !p.at(lexer.TokenColon) {
-		first = p.parseBracketItem()
-	}
-	if p.at(lexer.TokenColon) {
-		p.deprecated(p.cur().Span, "`a[lo:hi]`", "`a[lo..<hi]`")
-		p.rewrite(p.pos, "..<")
-		p.advance()
-		return closeSlice(first, optHi())
-	}
+	first := p.parseBracketItem()
 	if rng, ok := first.(*ast.RangeExpr); ok {
 		if rng.Inclusive {
 			p.error(rng.Span, "slices take a half-open range; write `a[lo..<hi]`")
@@ -2220,7 +2138,7 @@ func splitTupleFloat(tok lexer.Token) (string, string, bool) {
 
 func (p *parser) parsePrimary(allowStructLit bool) ast.Expr {
 	start := p.cur().Span
-	if p.inBrackets && p.atAny(lexer.TokenQuestion, lexer.TokenMut, lexer.TokenLBracket) {
+	if p.inBrackets && p.atAny(lexer.TokenMut, lexer.TokenLBracket) {
 		return p.parseBracketTypeAtom()
 	}
 	switch p.cur().Kind {
@@ -2294,8 +2212,6 @@ func (p *parser) parsePrimary(allowStructLit bool) ast.Expr {
 		return p.parseBlock()
 	case lexer.TokenIf:
 		return p.parseIfExpr()
-	case lexer.TokenSwitch:
-		return p.parseSwitchExpr()
 	case lexer.TokenUnsafe:
 		p.advance()
 		var body *ast.BlockExpr
@@ -2561,41 +2477,12 @@ func (p *parser) looksLikeBranchArmsBlock() bool {
 	if next.Kind == lexer.TokenCase {
 		return true
 	}
-	isElse := next.Kind == lexer.TokenElse || (next.Kind == lexer.TokenIdent && next.Text == "default")
-	return isElse && p.peek(2).Kind == lexer.TokenColon
+	return next.Kind == lexer.TokenElse && p.peek(2).Kind == lexer.TokenColon
 }
 
 func (p *parser) parseIfExpr() ast.Expr {
 	start := p.cur().Span
 	p.advance() // consume `if`
-
-	if p.at(lexer.TokenLet) {
-		p.errorAtCur("`if let` has been removed; use `let x = ...; if x != none { ... }` or `if x { case ... }`")
-		for !p.at(lexer.TokenLBrace) && !p.at(lexer.TokenEOF) {
-			p.advance()
-		}
-		var thenBlock *ast.BlockExpr
-		if p.at(lexer.TokenLBrace) {
-			thenBlock = p.parseBlock()
-		}
-		var elseExpr ast.Expr
-		if p.at(lexer.TokenElse) && p.peek(1).Kind != lexer.TokenColon {
-			p.advance()
-			if p.at(lexer.TokenIf) {
-				elseExpr = p.parseIfExpr()
-			} else if p.at(lexer.TokenLBrace) {
-				elseExpr = p.parseBlock()
-			} else {
-				p.errorAtCur("expected `{` or `if` after `else`")
-			}
-		}
-		return &ast.IfExpr{
-			Cond: &ast.BoolLitExpr{Value: false, Span: start},
-			Then: thenBlock,
-			Else: elseExpr,
-			Span: p.spanFrom(start),
-		}
-	}
 
 	// Tagless conditional branching: `if { case cond1: ... else: ... }`
 	if p.looksLikeBranchArmsBlock() {
@@ -2634,19 +2521,6 @@ func (p *parser) parseIfExpr() ast.Expr {
 	}
 }
 
-func (p *parser) parseSwitchExpr() ast.Expr {
-	start := p.cur().Span
-	p.deprecated(start, "`switch`", "`if`")
-	p.rewrite(p.pos, "if")
-	p.advance() // consume `switch`
-
-	var scrutinee ast.Expr
-	if !p.at(lexer.TokenLBrace) {
-		scrutinee = p.parseExpr(false)
-	}
-	return p.parseSwitchBody(start, scrutinee)
-}
-
 func (p *parser) parseSwitchBody(start span.Span, scrutinee ast.Expr) ast.Expr {
 	p.mark(p.pos, armsOpen)
 	p.expect(lexer.TokenLBrace, "`{`")
@@ -2655,11 +2529,7 @@ func (p *parser) parseSwitchBody(start span.Span, scrutinee ast.Expr) ast.Expr {
 	for !p.at(lexer.TokenRBrace) && !p.at(lexer.TokenEOF) {
 		aStart := p.cur().Span
 		p.mark(p.pos, lineStart|armStart)
-		if p.atDefaultArm() {
-			p.deprecated(aStart, "`default:`", "`else:`")
-			p.rewrite(p.pos, "else")
-		}
-		if p.atDefaultArm() || p.at(lexer.TokenElse) {
+		if p.at(lexer.TokenElse) {
 			p.advance()
 			p.expect(lexer.TokenColon, "`:`")
 			body := p.parseSwitchArmBody()
@@ -2732,7 +2602,7 @@ func (p *parser) parseSwitchArmBody() *ast.BlockExpr {
 
 func (p *parser) synchronizeSwitchArm() {
 	for !p.at(lexer.TokenEOF) {
-		if p.atAny(lexer.TokenCase, lexer.TokenElse, lexer.TokenRBrace) || p.atDefaultArm() {
+		if p.atAny(lexer.TokenCase, lexer.TokenElse, lexer.TokenRBrace) {
 			return
 		}
 		p.advance()
@@ -2759,7 +2629,7 @@ func (p *parser) parsePattern() ast.Pattern {
 			Bindings:    p.parseEnumPatternBindings(),
 			Span:        p.spanFrom(start),
 		}
-	case lexer.TokenLBracket, lexer.TokenMut, lexer.TokenStar, lexer.TokenLParen, lexer.TokenQuestion:
+	case lexer.TokenLBracket, lexer.TokenMut, lexer.TokenStar, lexer.TokenLParen:
 		typ := p.parseTypeAtom()
 		return &ast.TypePattern{
 			Type: typ,
@@ -2860,7 +2730,7 @@ func (p *parser) parsePattern() ast.Pattern {
 					Span:    p.spanFrom(start),
 				}
 			}
-		case lexer.TokenIdent, lexer.TokenStar, lexer.TokenMut, lexer.TokenQuestion, lexer.TokenLParen:
+		case lexer.TokenIdent, lexer.TokenStar, lexer.TokenMut, lexer.TokenLParen:
 			if !p1.AfterNL {
 				tok := p.advance()
 				typ := p.parseTypeAtom()

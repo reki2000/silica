@@ -216,7 +216,7 @@ func captureStdout(t *testing.T, fn func()) string {
 
 func TestFmtCommand(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "a.slc")
-	if err := os.WriteFile(path, []byte("package a\nfn f(a ?u32) { while true {} }\n"), 0o644); err != nil {
+	if err := os.WriteFile(path, []byte("package a\nfn  f( a u32|None ){ for{} }\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	for i := 0; i < 2; i++ {

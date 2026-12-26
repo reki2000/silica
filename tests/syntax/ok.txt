@@ -20,7 +20,7 @@ extern "C" { fn puts(p *const u8) i32 }
 fn id[T](x T) T = x
 === contextual_keywords
 package a
-struct S { of u32, as u32, view u32, default u32, error u32, is u32, bits u32, some u32, in u32 }
+struct S { while u32, switch u32, of u32, as u32, view u32, default u32, error u32, is u32, bits u32, some u32, in u32 }
 fn f(view u32, of u32, as u32, error u32) u32 {
     let default = view + of
     let not = as
@@ -162,16 +162,4 @@ fn f() u32 {
     t.0.1 + 1.u32 + 1.5e3
     let (m, _) = t
     become f()
-}
-=== deprecated
-package a
-fn f(a ?u32, b List[?u32]) {
-    while true { break }
-    switch a {
-    case 1: 2
-    default: 3
-    }
-    let x = xs[1:2]
-    let y = xs[:2]
-    let z = xs[1:]
 }

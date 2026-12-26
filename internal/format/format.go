@@ -1,8 +1,8 @@
 // Package format implements the canonical Silica source layout used by `slc fmt`.
 //
 // The formatter keeps the author's line breaks and decides everything else: indentation,
-// spacing, blank lines, trailing-comment alignment, and optional semicolons. It also rewrites
-// deprecated syntax to its current form. There are no options.
+// spacing, blank lines, trailing-comment alignment, and optional semicolons. There are
+// no options.
 package format
 
 import (
@@ -52,50 +52,19 @@ func Source(file span.FileID, src string, diags *span.DiagBag) (string, error) {
 	return out, nil
 }
 
-// buildItems merges tokens, comments, and the parser's rewrites into one list.
+// buildItems merges tokens and comments into one list.
 func buildItems(src string, tokens []lexer.Token, layout *parser.Layout) []item {
 	var items []item
-	pendingNL := 0
-	prefix := ""
-	var carried parser.Role
 	end := 0
 	for i, tok := range tokens {
 		comments, nl := scanGap(src[end:tok.Span.Start])
 		end = int(tok.Span.End)
-		for _, c := range comments {
-			c.nl = max(c.nl, pendingNL)
-			pendingNL = 0
-			items = append(items, c)
-		}
-		nl = max(nl, pendingNL)
-		pendingNL = 0
+		items = append(items, comments...)
 		if tok.Kind == lexer.TokenEOF {
 			items = append(items, item{kind: tok.Kind, nl: nl})
 			break
 		}
-		it := item{text: tok.Text, kind: tok.Kind, roles: layout.Roles[i] | carried, nl: nl}
-		carried = 0
-		text, rewritten := layout.Rewrite[i]
-		if rewritten && text == "" {
-			pendingNL = nl
-			prefix += layout.Prefix[i]
-			carried = it.roles & parser.LineStart
-			continue
-		}
-		if rewritten {
-			it.text = text
-			switch text {
-			case "..<":
-				it.kind = lexer.TokenDotDotLT
-			case "else":
-				it.kind = lexer.TokenElse
-			default:
-				it.kind = lexer.TokenIf
-			}
-		}
-		it.text = prefix + layout.Prefix[i] + it.text + layout.Suffix[i]
-		prefix = ""
-		items = append(items, it)
+		items = append(items, item{text: tok.Text, kind: tok.Kind, roles: layout.Roles[i], nl: nl})
 	}
 	return dropSemicolons(items)
 }

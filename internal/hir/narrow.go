@@ -292,7 +292,7 @@ func (c *checker) extractConditionFacts(cond Expr) []narrowFact {
 
 // checkRawUnionPlace returns the un-narrowed IdentExpr if e is a bare local
 // identifier whose declared type is a union, avoiding UnionSubsetExpr copies
-// during `is`, `== none`, `!= none`, and `switch`.
+// during `is`, `== none`, `!= none`, and `case`.
 func (c *checker) checkRawUnionPlace(e ast.Expr) (base Expr, physType, activeType *Type, ve *varEntry, ok bool) {
 	id, isID := e.(*ast.IdentExpr)
 	if !isID {
