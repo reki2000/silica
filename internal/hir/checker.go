@@ -98,6 +98,7 @@ type checker struct {
 	diags *span.DiagBag
 
 	astConsts     []*ast.ConstDecl
+	astConstMap   map[string]*ast.ConstDecl
 	astStructs    []*ast.StructDecl
 	astEnums      []*ast.EnumDecl
 	astBitStructs []*ast.BitStructDecl
@@ -173,6 +174,7 @@ func CheckFiles(files []*ast.File, diags *span.DiagBag) *Program {
 		genericMethods:       make(map[string]map[string]*funcTemplate),
 		monoCache:            make(map[string]*FuncDef),
 		importedPkgs:         make(map[string]string),
+		astConstMap:          make(map[string]*ast.ConstDecl),
 	}
 	for _, f := range files {
 		if f == nil {
@@ -244,6 +246,10 @@ func convertAssignOp(op ast.AssignOp) AssignOp {
 		return AssignAmpEq
 	case ast.AssignCaretEq:
 		return AssignCaretEq
+	case ast.AssignShlEq:
+		return AssignShlEq
+	case ast.AssignShrEq:
+		return AssignShrEq
 	default:
 		return AssignEq
 	}
@@ -376,6 +382,67 @@ func parseCC(attrs []Attr) string {
 	return "c"
 }
 
+func parseInlineMode(attrs []Attr) string {
+	for _, a := range attrs {
+		if a.Name != "inline" {
+			continue
+		}
+		if len(a.Args) == 0 {
+			return "always"
+		}
+		switch strings.ToLower(a.Args[0]) {
+		case "always":
+			return "always"
+		case "never":
+			return "never"
+		}
+	}
+	return ""
+}
+
+func (c *checker) validateAttrs(attrs []Attr, kind string) {
+	for _, a := range attrs {
+		switch kind {
+		case "struct":
+			switch a.Name {
+			case "repr", "savestate", "noncopy", "gpu_layout", "gpu_pod", "drop":
+			default:
+				c.errorf("E0201", a.Span, fmt.Sprintf("unknown or unsupported attribute `@%s` on struct", a.Name))
+			}
+		case "fn":
+			switch a.Name {
+			case "interp", "cc", "export":
+			case "inline":
+				if len(a.Args) > 1 {
+					c.errorf("E0201", a.Span, "`@inline` takes at most 1 argument (`always` or `never`)")
+				} else if len(a.Args) == 1 {
+					switch strings.ToLower(a.Args[0]) {
+					case "always", "never":
+					default:
+						c.errorf("E0201", a.Span, fmt.Sprintf("invalid `@inline(%s)` argument (expected `always` or `never`)", a.Args[0]))
+					}
+				}
+			default:
+				c.errorf("E0201", a.Span, fmt.Sprintf("unknown or unsupported attribute `@%s` on function", a.Name))
+			}
+		case "enum":
+			switch a.Name {
+			case "repr", "savestate", "noncopy":
+			default:
+				c.errorf("E0201", a.Span, fmt.Sprintf("unknown or unsupported attribute `@%s` on enum", a.Name))
+			}
+		case "bitstruct":
+			switch a.Name {
+			case "savestate":
+			default:
+				c.errorf("E0201", a.Span, fmt.Sprintf("unknown or unsupported attribute `@%s` on bitstruct", a.Name))
+			}
+		default:
+			c.errorf("E0201", a.Span, fmt.Sprintf("unknown or unsupported attribute `@%s` on %s", a.Name, kind))
+		}
+	}
+}
+
 func hasExport(attrs []Attr, target string) bool {
 	want := strings.ToLower(target)
 	for _, a := range attrs {
@@ -404,9 +471,13 @@ func (c *checker) collectDecls(file *ast.File) {
 		switch d := decl.(type) {
 		case *ast.ConstDecl:
 			c.astConsts = append(c.astConsts, d)
+			if _, dup := c.astConstMap[d.Name]; !dup {
+				c.astConstMap[d.Name] = d
+			}
 
 		case *ast.StructDecl:
 			if len(d.TypeParams) > 0 {
+				c.validateAttrs(convertAttrs(d.Attrs), "struct")
 				if _, exists := c.genericStructs[d.Name]; exists || c.prog.Structs[d.Name] != nil {
 					c.errorf("E0201", d.Span, fmt.Sprintf("duplicate struct declaration `%s`", d.Name))
 					continue
@@ -420,6 +491,7 @@ func (c *checker) collectDecls(file *ast.File) {
 				continue
 			}
 			attrs := convertAttrs(d.Attrs)
+			c.validateAttrs(attrs, "struct")
 			gpuLayout, _ := attrArg(attrs, "gpu_layout")
 			gpuPodMode := ""
 			if hasAttr(attrs, "gpu_pod") {
@@ -450,10 +522,12 @@ func (c *checker) collectDecls(file *ast.File) {
 				c.errorf("E0201", d.Span, fmt.Sprintf("duplicate enum declaration `%s`", d.Name))
 				continue
 			}
+			eAttrs := convertAttrs(d.Attrs)
+			c.validateAttrs(eAttrs, "enum")
 			c.prog.Enums[d.Name] = &EnumDef{
 				Name:       d.Name,
 				VariantMap: make(map[string]*EnumVariantDef),
-				Attrs:      convertAttrs(d.Attrs),
+				Attrs:      eAttrs,
 				Pub:        d.Pub,
 				Span:       d.Span,
 			}
@@ -465,10 +539,12 @@ func (c *checker) collectDecls(file *ast.File) {
 				c.errorf("E0205", d.Span, fmt.Sprintf("duplicate bitstruct declaration `%s`", d.Name))
 				continue
 			}
+			bsAttrs := convertAttrs(d.Attrs)
+			c.validateAttrs(bsAttrs, "bitstruct")
 			c.prog.BitStructs[d.Name] = &BitStructDef{
 				Name:   d.Name,
 				Fields: make(map[string]*BitFieldDef),
-				Attrs:  convertAttrs(d.Attrs),
+				Attrs:  bsAttrs,
 				Pub:    d.Pub,
 				Span:   d.Span,
 			}
@@ -480,11 +556,13 @@ func (c *checker) collectDecls(file *ast.File) {
 				c.errorf("E0206", d.Span, fmt.Sprintf("duplicate view declaration `%s`", d.Name))
 				continue
 			}
+			vAttrs := convertAttrs(d.Attrs)
+			c.validateAttrs(vAttrs, "view")
 			c.prog.Views[d.Name] = &ViewDef{
 				Name:   d.Name,
 				Target: d.Target,
 				Fields: make(map[string]*ViewFieldDef),
-				Attrs:  convertAttrs(d.Attrs),
+				Attrs:  vAttrs,
 				Pub:    d.Pub,
 				Span:   d.Span,
 			}
@@ -496,10 +574,12 @@ func (c *checker) collectDecls(file *ast.File) {
 				c.errorf("E0201", d.Span, fmt.Sprintf("duplicate interface declaration `%s`", d.Name))
 				continue
 			}
+			iAttrs := convertAttrs(d.Attrs)
+			c.validateAttrs(iAttrs, "interface")
 			c.prog.Interfaces[d.Name] = &InterfaceDef{
 				Name:    d.Name,
 				Methods: make(map[string]*FuncSig),
-				Attrs:   convertAttrs(d.Attrs),
+				Attrs:   iAttrs,
 				Pub:     d.Pub,
 				Span:    d.Span,
 			}
@@ -614,6 +694,18 @@ func (c *checker) resolveType(te ast.TypeExpr) *Type {
 
 	case *ast.ArrayType:
 		elem := c.resolveType(t.Elem)
+		if t.LenExpr != nil {
+			n, ok := c.evalConstInt(t.LenExpr)
+			if !ok {
+				c.errorf("E0201", t.Span, "array length must be a compile-time constant integer expression")
+				return ErrorType()
+			}
+			if n < 0 {
+				c.errorf("E0201", t.Span, fmt.Sprintf("array length cannot be negative (%d)", n))
+				return ErrorType()
+			}
+			return ArrayType(elem, uint64(n))
+		}
 		n, err := parseUintLit(t.Len)
 		if err != nil {
 			c.errorf("E0201", t.Span, fmt.Sprintf("invalid array length `%s`", t.Len))
@@ -714,6 +806,13 @@ func (c *checker) resolveEnums() {
 }
 
 func (c *checker) evalConstInt(e ast.Expr) (int64, bool) {
+	return c.evalConstIntRec(e, map[string]bool{})
+}
+
+func (c *checker) evalConstIntRec(e ast.Expr, visiting map[string]bool) (int64, bool) {
+	if e == nil {
+		return 0, false
+	}
 	switch x := e.(type) {
 	case *ast.IntLitExpr:
 		mag, err := parseUintLit(x.Raw)
@@ -721,15 +820,67 @@ func (c *checker) evalConstInt(e ast.Expr) (int64, bool) {
 			return 0, false
 		}
 		return int64(mag), true
+	case *ast.IdentExpr:
+		if c.scope != nil && c.scope.lookup(x.Name) != nil {
+			return 0, false
+		}
+		cd := c.astConstMap[x.Name]
+		if cd == nil || visiting[x.Name] {
+			return 0, false
+		}
+		visiting[x.Name] = true
+		defer delete(visiting, x.Name)
+		return c.evalConstIntRec(cd.Value, visiting)
 	case *ast.UnaryExpr:
-		if x.Op == ast.UnaryNeg {
-			if lit, ok := x.Operand.(*ast.IntLitExpr); ok {
-				mag, err := parseUintLit(lit.Raw)
-				if err != nil {
-					return 0, false
-				}
-				return -int64(mag), true
+		v, ok := c.evalConstIntRec(x.Operand, visiting)
+		if !ok {
+			return 0, false
+		}
+		switch x.Op {
+		case ast.UnaryNeg:
+			return -v, true
+		case ast.UnaryBitNot:
+			return ^v, true
+		}
+	case *ast.BinaryExpr:
+		lv, lok := c.evalConstIntRec(x.Left, visiting)
+		rv, rok := c.evalConstIntRec(x.Right, visiting)
+		if !lok || !rok {
+			return 0, false
+		}
+		switch x.Op {
+		case ast.BinAdd:
+			return lv + rv, true
+		case ast.BinSub:
+			return lv - rv, true
+		case ast.BinMul:
+			return lv * rv, true
+		case ast.BinDiv:
+			if rv == 0 {
+				return 0, false
 			}
+			return lv / rv, true
+		case ast.BinMod:
+			if rv == 0 {
+				return 0, false
+			}
+			return lv % rv, true
+		case ast.BinShl:
+			if rv < 0 {
+				return 0, false
+			}
+			return lv << uint(rv), true
+		case ast.BinShr:
+			if rv < 0 {
+				return 0, false
+			}
+			return lv >> uint(rv), true
+		case ast.BinBitAnd:
+			return lv & rv, true
+		case ast.BinBitOr:
+			return lv | rv, true
+		case ast.BinBitXor:
+			return lv ^ rv, true
 		}
 	}
 	return 0, false
@@ -1076,6 +1227,7 @@ func (c *checker) registerFuncsAndImpls() {
 	// Free functions.
 	for _, d := range c.astFuncs {
 		attrs := convertAttrs(d.Attrs)
+		c.validateAttrs(attrs, "fn")
 		if tpl := c.synthesizeTemplate(d, "", "", "", false, nil, attrs); tpl != nil {
 			if _, dup := c.genericFuncs[d.Name]; dup {
 				c.errorf("E0201", d.Span, fmt.Sprintf("duplicate function `%s`", d.Name))
@@ -1113,6 +1265,7 @@ func (c *checker) registerFuncsAndImpls() {
 			}
 			for _, md := range imp.Methods {
 				attrs := convertAttrs(md.Attrs)
+				c.validateAttrs(attrs, "fn")
 				tpl := c.synthesizeTemplate(md, "", imp.TargetName, imp.InterfaceName, true, tps, attrs)
 				if _, dup := c.genericStructMethods[imp.TargetName][md.Name]; dup {
 					c.errorf("E0201", md.Span, fmt.Sprintf("duplicate method `%s` on `%s`", md.Name, imp.TargetName))
@@ -1152,6 +1305,7 @@ func (c *checker) registerFuncsAndImpls() {
 
 		for _, md := range imp.Methods {
 			attrs := convertAttrs(md.Attrs)
+			c.validateAttrs(attrs, "fn")
 			if tpl := c.synthesizeTemplate(md, imp.TargetName, "", imp.InterfaceName, true, nil, attrs); tpl != nil {
 				if c.genericMethods[imp.TargetName] == nil {
 					c.genericMethods[imp.TargetName] = make(map[string]*funcTemplate)
@@ -1329,6 +1483,7 @@ func (c *checker) buildConcreteFunc(d *ast.FnDecl, owner, iface string, isMethod
 		IsExportFlutter: hasExport(attrs, "flutter"),
 		IsExportWasm:    hasExport(attrs, "wasm"),
 		CC:              parseCC(attrs),
+		InlineMode:      parseInlineMode(attrs),
 		Pub:             d.Pub,
 		Attrs:           attrs,
 		Params:          params,
@@ -1616,7 +1771,11 @@ func (c *checker) checkStmt(st ast.Stmt) (Stmt, bool) {
 		op := convertAssignOp(s.Op)
 		lhsType := lhs.ExprType()
 		c.checkAssignTargetMutability(lhs, s.Span)
-		rhs := c.checkExprVal(s.RHS, lhsType, true)
+		exp := lhsType
+		if op == AssignShlEq || op == AssignShrEq {
+			exp = nil
+		}
+		rhs := c.checkExprVal(s.RHS, exp, true)
 		if op == AssignEq {
 			rhs = c.unifyAssign(lhsType, rhs, s.RHS.NodeSpan())
 		} else {
@@ -1774,6 +1933,17 @@ func (c *checker) checkCompoundAssign(op AssignOp, lhsType *Type, rhs Expr, sp s
 		return rhs
 	}
 	switch op {
+	case AssignShlEq, AssignShrEq:
+		if !lhsType.IsInt() {
+			c.errorf("E0201", sp, fmt.Sprintf("operator `%s` requires an integer operand, got `%s`", op.String(), lhsType.String()))
+			return rhs
+		}
+		if !rhsType.IsInt() {
+			c.errorf("E0201", rhs.ExprSpan(), fmt.Sprintf("operator `%s` requires an integer shift count, got `%s`", op.String(), rhsType.String()))
+		} else if rhsType.Untyped {
+			coerceUntyped(rhs, lhsType)
+		}
+		return rhs
 	case AssignPipeEq, AssignAmpEq, AssignCaretEq:
 		if !lhsType.IsInt() {
 			c.errorf("E0201", sp, fmt.Sprintf("operator `%s` requires an integer operand, got `%s`", op.String(), lhsType.String()))
@@ -2016,6 +2186,22 @@ func (c *checker) checkExpr(expr ast.Expr, expected *Type) Expr {
 	case *ast.SizeOfExpr:
 		tt := c.resolveType(e.Type)
 		return &SizeOfExpr{TargetType: tt, Type: UsizeType(), Span: e.Span}
+
+	case *ast.OffsetOfExpr:
+		tt := c.resolveType(e.Type)
+		if tt.Kind == TypeError {
+			return &ErrorExpr{Type: ErrorType(), Span: e.Span}
+		}
+		if tt.Kind != TypeStruct {
+			c.errorf("E0201", e.Type.NodeSpan(), fmt.Sprintf("`offset_of` expects a struct type, got `%s`", tt.String()))
+			return &ErrorExpr{Type: ErrorType(), Span: e.Span}
+		}
+		sd := c.prog.Structs[tt.Name]
+		if sd == nil || sd.Fields[e.Field] == nil {
+			c.errorf("E0201", e.Span, fmt.Sprintf("struct `%s` has no field `%s`", tt.Name, e.Field))
+			return &ErrorExpr{Type: ErrorType(), Span: e.Span}
+		}
+		return &OffsetOfExpr{TargetType: tt, Field: e.Field, Type: UsizeType(), Span: e.Span}
 
 	default:
 		c.errorf("E0201", expr.NodeSpan(), "unsupported expression")
@@ -4458,6 +4644,10 @@ func (c *checker) checkIndex(e *ast.IndexExpr) Expr {
 		it := idx.ExprType()
 		if it.Kind != TypeError && !it.IsUnsignedInt() {
 			c.errorf("E0201", e.Index.NodeSpan(), fmt.Sprintf("index must be an unsigned integer, got `%s`", it.String()))
+		} else if tt.Kind == TypeArray {
+			if v, ok := c.evalConstInt(e.Index); ok && (v < 0 || uint64(v) >= tt.Len) {
+				c.errorf("E0201", e.Index.NodeSpan(), fmt.Sprintf("array index %d out of bounds for array of length %d", v, tt.Len))
+			}
 		}
 		return &IndexExpr{Target: target, Index: idx, IsList: tt.Kind == TypeList, Type: tt.Elem, Span: e.Span}
 
@@ -4483,17 +4673,34 @@ func (c *checker) checkSlice(e *ast.SliceExpr, expected *Type) Expr {
 	}
 	if tt.Kind == TypeArray || tt.Kind == TypeSlice {
 		var lo, hi Expr
+		var loVal, hiVal int64
+		var loOk, hiOk bool
 		if e.Lo != nil {
 			lo = c.checkExprVal(e.Lo, UsizeType(), true)
 			if lt := lo.ExprType(); lt.Kind != TypeError && !lt.IsUnsignedInt() {
 				c.errorf("E0201", e.Lo.NodeSpan(), fmt.Sprintf("slice start bound must be an unsigned integer, got `%s`", lt.String()))
+			} else {
+				loVal, loOk = c.evalConstInt(e.Lo)
 			}
 		}
 		if e.Hi != nil {
 			hi = c.checkExprVal(e.Hi, UsizeType(), true)
 			if ht := hi.ExprType(); ht.Kind != TypeError && !ht.IsUnsignedInt() {
 				c.errorf("E0201", e.Hi.NodeSpan(), fmt.Sprintf("slice end bound must be an unsigned integer, got `%s`", ht.String()))
+			} else {
+				hiVal, hiOk = c.evalConstInt(e.Hi)
 			}
+		}
+		if tt.Kind == TypeArray {
+			if loOk && (loVal < 0 || uint64(loVal) > tt.Len) {
+				c.errorf("E0201", e.Lo.NodeSpan(), fmt.Sprintf("slice start bound %d out of range for array of length %d", loVal, tt.Len))
+			}
+			if hiOk && (hiVal < 0 || uint64(hiVal) > tt.Len) {
+				c.errorf("E0201", e.Hi.NodeSpan(), fmt.Sprintf("slice end bound %d out of range for array of length %d", hiVal, tt.Len))
+			}
+		}
+		if loOk && hiOk && loVal > hiVal {
+			c.errorf("E0201", e.Span, fmt.Sprintf("slice start bound %d exceeds end bound %d", loVal, hiVal))
 		}
 		isMut := (tt.Kind == TypeSlice && tt.Mutable) || (tt.Kind == TypeArray && expected != nil && expected.Kind == TypeSlice && expected.Mutable && c.isMutableLValue(target))
 		return &SliceRangeExpr{
@@ -4574,7 +4781,11 @@ func (c *checker) checkCascade(e *ast.CascadeExpr) Expr {
 				c.errorf("E0201", st.Span, fmt.Sprintf("cannot mutate read-only view field `%s` in cascade", st.Name))
 			}
 			op := convertAssignOp(st.Op)
-			val := c.checkExprVal(st.Value, fe.Type, true)
+			exp := fe.Type
+			if op == AssignShlEq || op == AssignShrEq {
+				exp = nil
+			}
+			val := c.checkExprVal(st.Value, exp, true)
 			if op == AssignEq {
 				val = c.unifyAssign(fe.Type, val, st.Value.NodeSpan())
 			} else {
@@ -4604,10 +4815,18 @@ func (c *checker) checkCascade(e *ast.CascadeExpr) Expr {
 			idx := c.checkExprVal(st.Index, nil, true)
 			if it := idx.ExprType(); it.Kind != TypeError && !it.IsUnsignedInt() {
 				c.errorf("E0201", st.Index.NodeSpan(), fmt.Sprintf("index must be an unsigned integer, got `%s`", it.String()))
+			} else if tt.Kind == TypeArray {
+				if v, ok := c.evalConstInt(st.Index); ok && (v < 0 || uint64(v) >= tt.Len) {
+					c.errorf("E0201", st.Index.NodeSpan(), fmt.Sprintf("array index %d out of bounds for array of length %d", v, tt.Len))
+				}
 			}
 			ie := &IndexExpr{Target: target, Index: idx, IsList: tt.Kind == TypeList, Type: tt.Elem, Span: st.Span}
 			op := convertAssignOp(st.Op)
-			val := c.checkExprVal(st.Value, tt.Elem, true)
+			exp := tt.Elem
+			if op == AssignShlEq || op == AssignShrEq {
+				exp = nil
+			}
+			val := c.checkExprVal(st.Value, exp, true)
 			if op == AssignEq {
 				val = c.unifyAssign(tt.Elem, val, st.Value.NodeSpan())
 			} else {

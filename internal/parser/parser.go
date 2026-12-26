@@ -920,15 +920,24 @@ func (p *parser) parseType() ast.TypeExpr {
 			}
 		}
 		var lenStr string
-		if tok, ok := p.expect(lexer.TokenIntLit, "array length integer literal"); ok {
+		var lenExpr ast.Expr
+		if p.at(lexer.TokenIntLit) && p.peek(1).Kind == lexer.TokenRBracket {
+			tok := p.advance()
 			lenStr = tok.Text
+			lenExpr = &ast.IntLitExpr{Raw: tok.Text, Span: tok.Span}
+		} else {
+			lenExpr = p.parseExpr(false)
+			if id, ok := lenExpr.(*ast.IdentExpr); ok {
+				lenStr = id.Name
+			}
 		}
 		p.expect(lexer.TokenRBracket, "`]`")
 		elem := p.parseType()
 		return &ast.ArrayType{
-			Len:  lenStr,
-			Elem: elem,
-			Span: p.spanFrom(start),
+			Len:     lenStr,
+			LenExpr: lenExpr,
+			Elem:    elem,
+			Span:    p.spanFrom(start),
 		}
 	case lexer.TokenStar:
 		p.advance()
@@ -1407,6 +1416,10 @@ func parseAssignOp(k lexer.Kind) (ast.AssignOp, bool) {
 		return ast.AssignAmpEq, true
 	case lexer.TokenCaretEq:
 		return ast.AssignCaretEq, true
+	case lexer.TokenShlEq:
+		return ast.AssignShlEq, true
+	case lexer.TokenShrEq:
+		return ast.AssignShrEq, true
 	default:
 		return 0, false
 	}
@@ -2019,6 +2032,20 @@ func (p *parser) parsePrimary(allowStructLit bool) ast.Expr {
 				Span: p.spanFrom(start),
 			}
 		}
+		if tok.Text == "offset_of" && p.at(lexer.TokenLParen) && !p.cur().AfterNL {
+			p.advance() // consume `(`
+			p.parenDepth++
+			t := p.parseType()
+			p.expect(lexer.TokenComma, "`,`")
+			fieldTok, _ := p.expect(lexer.TokenIdent, "field name")
+			p.expect(lexer.TokenRParen, "`)`")
+			p.parenDepth--
+			return &ast.OffsetOfExpr{
+				Type:  t,
+				Field: fieldTok.Text,
+				Span:  p.spanFrom(start),
+			}
+		}
 
 		// Check `pkg.Type[TypeArgs].member(...)` or `pkg.Type[TypeArgs].member`.
 		if p.at(lexer.TokenDot) && !p.cur().AfterNL && p.peek(1).Kind == lexer.TokenIdent {
@@ -2212,7 +2239,7 @@ func (p *parser) scanExprTypeArgAt(idx *int) bool {
 			*idx++
 			return p.scanExprTypeArgAt(idx)
 		}
-		if *idx >= len(p.tokens) || p.tokens[*idx].Kind != lexer.TokenIntLit {
+		if *idx >= len(p.tokens) || (p.tokens[*idx].Kind != lexer.TokenIntLit && p.tokens[*idx].Kind != lexer.TokenIdent) {
 			return false
 		}
 		*idx++

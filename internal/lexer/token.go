@@ -83,6 +83,8 @@ const (
 	TokenPipeEq  // |=
 	TokenAmpEq   // &=
 	TokenCaretEq // ^=
+	TokenShlEq   // <<=
+	TokenShrEq   // >>=
 
 	// Arithmetic, bitwise, logical, and comparison operators
 	TokenPlus   // +
@@ -183,6 +185,8 @@ var kindNames = [...]string{
 	TokenPipeEq:     "|=",
 	TokenAmpEq:      "&=",
 	TokenCaretEq:    "^=",
+	TokenShlEq:      "<<=",
+	TokenShrEq:      ">>=",
 	TokenPlus:       "+",
 	TokenMinus:      "-",
 	TokenStar:       "*",

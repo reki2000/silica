@@ -1182,8 +1182,8 @@ func (fc *fnChecker) checkExpr(expr hir.Expr, isConsume bool) {
 		fc.checkBlockValue(e.Body, isConsume)
 		fc.inUnsafe = prev
 
-	case *hir.SizeOfExpr:
-		// Compile-time type query; no runtime borrows or moves.
+	case *hir.SizeOfExpr, *hir.OffsetOfExpr:
+		// Compile-time type/layout query; no runtime borrows or moves.
 
 	case *hir.SliceFromRawExpr:
 		if !fc.inUnsafe {

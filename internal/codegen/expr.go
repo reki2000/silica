@@ -323,6 +323,8 @@ func (e *emitter) emitExpr(ex hir.Expr) string {
 		return e.emitSwitchExprVal(x)
 	case *hir.SizeOfExpr:
 		return fmt.Sprintf("sizeof(%s)", e.cType(x.TargetType))
+	case *hir.OffsetOfExpr:
+		return fmt.Sprintf("offsetof(%s, %s)", e.cType(x.TargetType), cIdent(x.Field))
 	case *hir.SliceFromRawExpr:
 		return fmt.Sprintf("((%s){ .ptr = (%s), .len = (size_t)(%s) })", sliceTypeName(x.Type), e.emitExpr(x.Ptr), e.emitExpr(x.Count))
 	case *hir.AsmExpr:

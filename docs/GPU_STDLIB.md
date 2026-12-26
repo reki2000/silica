@@ -6,6 +6,29 @@
 
 ---
 
+## 0. レイヤ境界とビルド要件（2026-12 更新）
+
+外部ネイティブ GPU SDK・OS フレームワーク・UI プラグインへのリンク要否を基準に、責務を 3 層に分離する。
+
+1. **言語コア（外部依存ゼロ）**:
+   - `@repr(c)`, `@gpu_layout(storage | uniform)` + コンパイル時検証 (`E0501`)、`bitstruct`、SIMD、`size_of(T)`、`offset_of(T, field)`
+   - 第2級スライス (`[]T` / `mut []T`)、`unsafe { slice_from_raw(ptr, count) }`、`@drop(c_fn)`、`@inline(always | never)`
+   - `slc bindgen --wgsl` / `--flutter`
+2. **`std.gpu`（標準ライブラリ・外部ネイティブ依存ゼロ）**:
+   - バックエンド非依存のメモリ引き渡し部品：`gpu.MappedRing[T]` / `gpu.MappedLease[T]` / `gpu.MappedParamRing[T]`（Vulkan `vkMapMemory`・Metal `[MTLBuffer contents]`・Wasm 線形メモリ・Dart FFI の生ポインタをそのまま借用検査付きでラップ）、`gpu.DirtyPages`、`gpu.CmdTape`、および共通値型。
+   - ブラウザ向け `--target=wasm32-webgpu` の薄いコマンドテープ＋ゼロアロケーション `.webgpu.mjs` ブリッジ（外部バイナリ依存ゼロ）。
+   - ※ 既存の `Device` / `Buffer` / `Ring` / `ParamRing` / `ReadbackRing` / `--gpu=wgpu` フックは検証・互換用に残すが、ネイティブ側の実 GPU API 層は外部パッケージ側で実装する方針とする。
+3. **外部ライブラリ / ホスト・プラグイン層**:
+   - ネイティブ GPU バインディング：`silica-vulkan`、`silica-metal`、`silica-d3d12`、必要に応じ `silica-wgpu`
+   - Flutter 外部テクスチャ連携（`TextureRegistry`: `IOSurface`/`MTLTexture`, `AHardwareBuffer`/`VkImage`, D3D12 共有テクスチャ）、SwapChain / ウィンドウ / 入力
+
+### ビルド・ツールチェイン要件（CI / `mp-build-tools` 向け）
+
+- **ネイティブビルド（Linux / macOS / Windows）**: 標準の C23 ツールチェイン（`clang`）のみで完結し、`wgpu-native` の事前導入は**不要**（外部 `wgpu` ラッパを明示的に使う場合のみ `--gpu=wgpu` + `WGPU_NATIVE_DIR` を指定）。
+- **Wasm WebGPU ビルド（`--target=wasm32-webgpu`）**: `.wasm` リンクには `clang --target=wasm32` と `wasm-ld`（`lld`）が必要。`--emit-c` / `--emit-asm` および `.webgpu.mjs` 出力は `clang` 単体で動作する。
+
+---
+
 ## 目次
 
 1. [背景と現状分析: `fnesemu/packages/mp_compute` の解剖](#1-背景と現状分析-fnesemupackagesmp_compute-の解剖)

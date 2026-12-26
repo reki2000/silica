@@ -1254,3 +1254,83 @@ pub fn main() { let _ = my_sqrt(4.0); }
 		t.Errorf("expected -fno-math-errno to eliminate sqrtf@PLT branch:\n%s", string(sqrtAsmBytes))
 	}
 }
+
+func TestNativeTargetCPUFlag(t *testing.T) {
+	if got := nativeTargetCPUFlag("arm64", "apple-m1"); got != "-mcpu=apple-m1" {
+		t.Fatalf("arm64 flag = %q, want -mcpu=apple-m1", got)
+	}
+	if got := nativeTargetCPUFlag("arm", "cortex-a76"); got != "-mcpu=cortex-a76" {
+		t.Fatalf("arm flag = %q, want -mcpu=cortex-a76", got)
+	}
+	if got := nativeTargetCPUFlag("amd64", "x86-64-v2"); got != "-march=x86-64-v2" {
+		t.Fatalf("amd64 flag = %q, want -march=x86-64-v2", got)
+	}
+}
+
+func TestShiftAssignInlineConstArrayAndOffsetOf(t *testing.T) {
+	prog := parseAndCheckSource(t, "ma_run.slc", `package marun
+const N usize = 2
+const M usize = N * 2
+
+@repr(c)
+struct Pair {
+    tag u8
+    _pad [3]u8
+    vals [M]u32
+}
+
+@inline(always)
+fn fast_sh(mut x u32, amt u8) u32 {
+    x <<= amt
+    x >>= 1
+    x
+}
+
+@inline(never)
+fn slow_sh(mut x i32) i32 {
+    x >>= 33
+    x
+}
+
+pub fn main() {
+    var a u32 = 3
+    a = fast_sh(mut a, 2)
+    assert_eq(a.u64, 6)
+    var s i32 = -16
+    s = slow_sh(mut s)
+    assert_true(s == -8)
+    assert_eq(offset_of(Pair, vals).u64, 4)
+    assert_eq(size_of(Pair).u64, 20)
+    os.println("MA_OK")
+}
+`)
+	csrc, err := EmitC(prog, EmitOptions{})
+	if err != nil {
+		t.Fatalf("EmitC: %v", err)
+	}
+	if !strings.Contains(csrc, "SLC_ALWAYS_INLINE") || !strings.Contains(csrc, "SLC_NOINLINE") {
+		t.Fatalf("expected SLC_ALWAYS_INLINE and SLC_NOINLINE in emitted C")
+	}
+	tmp := t.TempDir()
+	for _, debug := range []bool{false, true} {
+		mode := "rel"
+		if debug {
+			mode = "dbg"
+		}
+		bin := filepath.Join(tmp, "ma_"+mode)
+		cs, err := EmitC(prog, EmitOptions{Debug: debug})
+		if err != nil {
+			t.Fatalf("EmitC(%s): %v", mode, err)
+		}
+		if err := CompileC23(cs, BuildOptions{OutputPath: bin, Debug: debug}); err != nil {
+			t.Fatalf("CompileC23(%s): %v", mode, err)
+		}
+		out, err := exec.Command(bin).CombinedOutput()
+		if err != nil {
+			t.Fatalf("run %s failed: %v\n%s", mode, err, string(out))
+		}
+		if !strings.Contains(string(out), "MA_OK") {
+			t.Fatalf("unexpected output (%s): %s", mode, string(out))
+		}
+	}
+}

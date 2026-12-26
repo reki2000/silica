@@ -657,3 +657,15 @@ func TestNilDiagBagAndRepeatedEOF(t *testing.T) {
 		t.Fatalf("unexpected EOF span: %+v", eof1.Span)
 	}
 }
+
+func TestShiftAssignTokens(t *testing.T) {
+	bTrue := true
+	assertTokens(t, "x <<= 2\ny >>= 3", []wantTok{
+		{kind: TokenIdent, text: "x"},
+		{kind: TokenShlEq, text: "<<="},
+		{kind: TokenIntLit, text: "2"},
+		{kind: TokenIdent, text: "y", afterNL: &bTrue},
+		{kind: TokenShrEq, text: ">>="},
+		{kind: TokenIntLit, text: "3"},
+	})
+}

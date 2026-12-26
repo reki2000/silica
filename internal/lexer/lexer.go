@@ -445,6 +445,9 @@ func (l *Lexer) scanPunct() Token {
 		return l.makeToken(TokenPercent, start)
 	case '<':
 		switch {
+		case l.hasPrefix("<<="):
+			l.pos += 3
+			return l.makeToken(TokenShlEq, start)
 		case l.hasPrefix("<<"):
 			l.pos += 2
 			return l.makeToken(TokenShl, start)
@@ -457,6 +460,9 @@ func (l *Lexer) scanPunct() Token {
 		}
 	case '>':
 		switch {
+		case l.hasPrefix(">>="):
+			l.pos += 3
+			return l.makeToken(TokenShrEq, start)
 		case l.hasPrefix(">>"):
 			l.pos += 2
 			return l.makeToken(TokenShr, start)

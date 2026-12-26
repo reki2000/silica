@@ -304,9 +304,10 @@ func (t *NamedType) typeNode()           {}
 
 // ArrayType represents a fixed-size array `[N]T`.
 type ArrayType struct {
-	Len  string
-	Elem TypeExpr
-	Span span.Span
+	Len     string
+	LenExpr Expr
+	Elem    TypeExpr
+	Span    span.Span
 }
 
 func (t *ArrayType) NodeSpan() span.Span { return t.Span }
@@ -463,6 +464,8 @@ const (
 	AssignPipeEq
 	AssignAmpEq
 	AssignCaretEq
+	AssignShlEq
+	AssignShrEq
 )
 
 // String returns the operator text.
@@ -480,6 +483,10 @@ func (op AssignOp) String() string {
 		return "&="
 	case AssignCaretEq:
 		return "^="
+	case AssignShlEq:
+		return "<<="
+	case AssignShrEq:
+		return ">>="
 	default:
 		return "="
 	}
@@ -1017,6 +1024,16 @@ type SizeOfExpr struct {
 
 func (e *SizeOfExpr) NodeSpan() span.Span { return e.Span }
 func (e *SizeOfExpr) exprNode()           {}
+
+// OffsetOfExpr represents `offset_of(Type, field)`.
+type OffsetOfExpr struct {
+	Type  TypeExpr
+	Field string
+	Span  span.Span
+}
+
+func (e *OffsetOfExpr) NodeSpan() span.Span { return e.Span }
+func (e *OffsetOfExpr) exprNode()           {}
 
 // --- Switch Patterns ---
 

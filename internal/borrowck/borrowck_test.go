@@ -974,6 +974,22 @@ pub fn bad(p *const u32) []u32 = slice_from_raw(p, 4)
 		_, diags, sm := checkSource(t, "gpu_slice_from_raw.slc", src)
 		assertOnlyCode(t, diags, sm, "E0308")
 	})
+
+	t.Run("mapped_lease_slice_aliasing_conflict", func(t *testing.T) {
+		src := `package test
+import std.gpu
+pub fn bad(raw *mut u8) {
+    var ring = gpu.MappedRing[u32].from_raw(raw, 8, 2)
+    var lease = ring.alloc(2)
+    let s1 = lease.slice
+    let s2 = lease.slice
+    s1[0] = 1
+    s2[0] = 2
+}
+`
+		_, diags, sm := checkSource(t, "gpu_mapped_lease_alias.slc", src)
+		assertOnlyCode(t, diags, sm, "E0302")
+	})
 }
 
 func TestOsSafeAndReadBorrows(t *testing.T) {

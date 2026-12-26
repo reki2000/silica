@@ -640,6 +640,7 @@ func (c *checker) monomorphizeFunc(tpl *funcTemplate, ownerOverride string, type
 		IsMethod:      tpl.isMethod,
 		IsUnsafe:      tpl.decl.Unsafe,
 		CC:            cc,
+		InlineMode:    parseInlineMode(tpl.attrs),
 		Pub:           tpl.decl.Pub,
 		Attrs:         tpl.attrs,
 		TypeParams:    tpl.typeParams,

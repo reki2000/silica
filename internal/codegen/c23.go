@@ -307,6 +307,8 @@ func (e *emitter) emitPreamble() {
 #define SLC_NORETURN __attribute__((noreturn))
 #define SLC_UNLIKELY(x) __builtin_expect(!!(x), 0)
 #define SLC_COLD __attribute__((noinline, cold, noreturn))
+#define SLC_ALWAYS_INLINE __attribute__((always_inline))
+#define SLC_NOINLINE __attribute__((noinline))
 #define SLC_UNREACHABLE() __builtin_trap()
 #define SLC_PRESERVE_NONE
 #define SLC_EXPORT __attribute__((visibility("default")))
@@ -622,6 +624,8 @@ static SLC_UNUSED SLC_COLD void slc_argv_oob_fail(size_t i, size_t argc) {
 #define SLC_NORETURN __attribute__((noreturn))
 #define SLC_UNLIKELY(x) __builtin_expect(!!(x), 0)
 #define SLC_COLD __attribute__((noinline, cold, noreturn))
+#define SLC_ALWAYS_INLINE __attribute__((always_inline))
+#define SLC_NOINLINE __attribute__((noinline))
 #define SLC_UNREACHABLE() __builtin_unreachable()
 #define SLC_BSWAP16(x) __builtin_bswap16(x)
 #define SLC_BSWAP32(x) __builtin_bswap32(x)
@@ -631,6 +635,8 @@ static SLC_UNUSED SLC_COLD void slc_argv_oob_fail(size_t i, size_t argc) {
 #define SLC_NORETURN _Noreturn
 #define SLC_UNLIKELY(x) (x)
 #define SLC_COLD _Noreturn
+#define SLC_ALWAYS_INLINE
+#define SLC_NOINLINE
 #define SLC_UNREACHABLE() abort()
 static inline uint16_t SLC_BSWAP16(uint16_t x) { return (uint16_t)((x << 8) | (x >> 8)); }
 static inline uint32_t SLC_BSWAP32(uint32_t x) {
@@ -2766,7 +2772,16 @@ func (e *emitter) funcSignature(fn *hir.FuncDef) string {
 		fmt.Fprintf(&b, "SLC_EXPORT_WASM(%s) ", escapeCString(fn.Name))
 	}
 	if fn.IsExportC || fn.IsExportFlutter || fn.IsExportWasm {
+		if fn.InlineMode == "never" {
+			b.WriteString("SLC_NOINLINE ")
+		} else if fn.InlineMode == "always" && fn.CC != "interp" {
+			b.WriteString("SLC_ALWAYS_INLINE ")
+		}
 		b.WriteString("SLC_EXPORT ")
+	} else if fn.InlineMode == "always" && fn.CC != "interp" {
+		b.WriteString("static inline SLC_ALWAYS_INLINE ")
+	} else if fn.InlineMode == "never" {
+		b.WriteString("SLC_NOINLINE static ")
 	} else {
 		b.WriteString("static ")
 	}
@@ -3603,6 +3618,10 @@ func assignToBinary(op hir.AssignOp) hir.BinaryOp {
 		return hir.BinBitAnd
 	case hir.AssignCaretEq:
 		return hir.BinBitXor
+	case hir.AssignShlEq:
+		return hir.BinShl
+	case hir.AssignShrEq:
+		return hir.BinShr
 	default:
 		return hir.BinAdd
 	}

@@ -750,3 +750,33 @@ func TestMalformedParamListNoHang(t *testing.T) {
 		t.Fatalf("expected E0101, got %+v", diags.Items)
 	}
 }
+
+func TestShiftAssignConstArrayAndOffsetOfParse(t *testing.T) {
+	f := parseOK(t, `package p
+const N usize = 4
+struct S {
+    a [N * 2]u32
+    b u32
+}
+fn f(mut x u32) usize {
+    x <<= 2
+    x >>= 1
+    offset_of(S, b)
+}
+`)
+	sd := f.Decls[1].(*ast.StructDecl)
+	arr := sd.Fields[0].Type.(*ast.ArrayType)
+	if arr.LenExpr == nil {
+		t.Fatalf("expected LenExpr on [N * 2]u32")
+	}
+	fn := f.Decls[2].(*ast.FnDecl)
+	if fn.Body.Stmts[0].(*ast.AssignStmt).Op != ast.AssignShlEq {
+		t.Fatalf("expected AssignShlEq")
+	}
+	if fn.Body.Stmts[1].(*ast.AssignStmt).Op != ast.AssignShrEq {
+		t.Fatalf("expected AssignShrEq")
+	}
+	if _, ok := fn.Body.TailExpr.(*ast.OffsetOfExpr); !ok {
+		t.Fatalf("expected OffsetOfExpr tail, got %T", fn.Body.TailExpr)
+	}
+}

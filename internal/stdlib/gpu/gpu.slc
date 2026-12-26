@@ -1021,3 +1021,155 @@ pub fn gpu__bind_sampler(binding u32, samp gpu__Sampler) gpu__BindEntry = gpu__B
     offset: 0,
     size: 0,
 }
+
+// --- Backend-independent zero-dependency host-mapped adapters ---
+// Usable directly over Vulkan vkMapMemory, Metal [MTLBuffer contents],
+// Wasm linear memory, or Dart FFI buffers without linking any GPU SDK.
+
+@noncopy
+pub struct gpu__MappedLease[T] {
+    ptr usize
+    count usize
+    elem_offset u32
+    byte_offset usize
+}
+
+impl gpu__MappedLease[T] {
+    pub fn make(ptr usize, count usize, elem_offset u32, byte_offset usize) gpu__MappedLease[T] = gpu__MappedLease{
+        ptr: ptr,
+        count: count,
+        elem_offset: elem_offset,
+        byte_offset: byte_offset,
+    }
+
+    pub fn slice(mut self) mut []T = unsafe { slice_from_raw(bitcast(*mut T, self.ptr), self.count) }
+}
+
+@gpu_pod
+pub struct gpu__MappedRing[T] {
+    base usize
+    cap_bytes usize
+    stride usize
+    frames u32
+    cur_frame u32
+    cursor usize
+}
+
+impl gpu__MappedRing[T] {
+    pub fn from_raw(base *mut u8, cap_elems usize, frames u32) gpu__MappedRing[T] {
+        let f = if frames == 0 { 1.u32 } else { frames }
+        let esz = size_of(T)
+        gpu__MappedRing{
+            base: bitcast(usize, base),
+            cap_bytes: cap_elems * esz,
+            stride: esz,
+            frames: f,
+            cur_frame: 0,
+            cursor: 0,
+        }
+    }
+
+    pub fn next_frame(mut self) {
+        self.cur_frame = (self.cur_frame + 1.u32) % self.frames
+        self.cursor = 0
+    }
+
+    pub fn reset(mut self) {
+        self.cursor = 0
+    }
+
+    pub fn alloc(mut self, count usize) gpu__MappedLease[T] {
+        let bytes = count * self.stride
+        assert_true(self.cursor + bytes <= self.cap_bytes)
+        let frame_off = self.cur_frame.usize * self.cap_bytes
+        let off = self.cursor
+        self.cursor += bytes
+        let eoff = if self.stride == 0 { 0.u32 } else { (off / self.stride).u32 }
+        gpu__MappedLease[T].make(self.base + frame_off + off, count, eoff, off)
+    }
+
+    pub fn used_bytes(self) usize = self.cursor
+    pub fn frame_byte_offset(self) usize = self.cur_frame.usize * self.cap_bytes
+    pub fn current_frame(self) u32 = self.cur_frame
+}
+
+@gpu_pod(uniform)
+pub struct gpu__MappedParamRing[T] {
+    base usize
+    cap_bytes usize
+    stride usize
+    frames u32
+    cur_frame u32
+    cursor usize
+}
+
+impl gpu__MappedParamRing[T] {
+    pub fn from_raw(base *mut u8, max_slots usize, frames u32) gpu__MappedParamRing[T] {
+        let f = if frames == 0 { 1.u32 } else { frames }
+        let esz = size_of(T)
+        let stride = (esz + 255.usize) & (~255.usize)
+        gpu__MappedParamRing{
+            base: bitcast(usize, base),
+            cap_bytes: max_slots * stride,
+            stride: stride,
+            frames: f,
+            cur_frame: 0,
+            cursor: 0,
+        }
+    }
+
+    pub fn next_frame(mut self) {
+        self.cur_frame = (self.cur_frame + 1.u32) % self.frames
+        self.cursor = 0
+    }
+
+    pub fn push(mut self, val T) u32 {
+        assert_true(self.cursor + self.stride <= self.cap_bytes)
+        let frame_off = self.cur_frame.usize * self.cap_bytes
+        let off = self.cursor
+        let dst = bitcast(*mut T, self.base + frame_off + off)
+        unsafe { *dst = val }
+        self.cursor += self.stride
+        off.u32
+    }
+
+    pub fn used_bytes(self) usize = self.cursor
+    pub fn frame_byte_offset(self) usize = self.cur_frame.usize * self.cap_bytes
+}
+
+pub struct gpu__CmdTape {
+    buf List[u32]
+}
+
+impl gpu__CmdTape {
+    pub fn new(cap usize) gpu__CmdTape = gpu__CmdTape{buf: List[u32].with_cap(cap)}
+
+    pub fn clear(mut self) {
+        self.buf.clear
+    }
+
+    pub fn push(mut self, w u32) {
+        self.buf.push(w)
+    }
+
+    pub fn push2(mut self, w0 u32, w1 u32) {
+        self.buf.push(w0)
+        self.buf.push(w1)
+    }
+
+    pub fn push3(mut self, w0 u32, w1 u32, w2 u32) {
+        self.buf.push(w0)
+        self.buf.push(w1)
+        self.buf.push(w2)
+    }
+
+    pub fn push4(mut self, w0 u32, w1 u32, w2 u32, w3 u32) {
+        self.buf.push(w0)
+        self.buf.push(w1)
+        self.buf.push(w2)
+        self.buf.push(w3)
+    }
+
+    pub fn words(self) []u32 = self.buf.as_slice
+    pub fn len(self) usize = self.buf.len
+}

@@ -208,3 +208,75 @@ assert.equal(u32[4088 / 4], 1);
 		}
 	})
 }
+
+func TestGpuMappedRingAndCmdTape(t *testing.T) {
+	src := `package gpu_mapped_test
+import std.gpu
+
+@repr(c)
+@gpu_layout(uniform)
+pub struct DrawParams {
+    prim_count u32
+    stride u32
+    _pad0 u32
+    _pad1 u32
+}
+
+pub fn main() {
+    var backing [1024]u8
+    var pbacking [1024]u8
+    var ring = gpu.MappedRing[u32].from_raw(&mut backing[0], 16, 2)
+    var pr = gpu.MappedParamRing[DrawParams].from_raw(&mut pbacking[0], 2, 2)
+
+    var lease = ring.alloc(3)
+    let dst = lease.slice
+    dst[0] = 0x11112222
+    dst[1] = 0x33334444
+    dst[2] = 0x55556666
+    assert_eq(lease.elem_offset.u64, 0)
+    assert_eq(lease.byte_offset.u64, 0)
+    assert_eq(ring.used_bytes.u64, 12)
+
+    let off0 = pr.push(DrawParams{prim_count: 3, stride: 4, _pad0: 0, _pad1: 0})
+    let off1 = pr.push(DrawParams{prim_count: 7, stride: 4, _pad0: 0, _pad1: 0})
+    assert_eq(off0.u64, 0)
+    assert_eq(off1.u64, 256)
+
+    ring.next_frame
+    assert_eq(ring.current_frame.u64, 1)
+    assert_eq(ring.frame_byte_offset.u64, 64)
+
+    var tape = gpu.CmdTape.new(8)
+    tape.push4(1, 0, off1, 3)
+    let w = tape.words
+    assert_eq(w.len.u64, 4)
+    assert_eq(w[2].u64, 256)
+    os.println("MAPPED_RING_OK")
+}
+`
+	prog := checkGpuProg(t, src)
+	tmp := t.TempDir()
+	for _, debug := range []bool{false, true} {
+		mode := "release"
+		if debug {
+			mode = "debug"
+		}
+		t.Run(mode, func(t *testing.T) {
+			csrc, err := EmitC(prog, EmitOptions{Debug: debug})
+			if err != nil {
+				t.Fatalf("EmitC: %v", err)
+			}
+			bin := filepath.Join(tmp, "mapped_"+mode)
+			if err := CompileC23(csrc, BuildOptions{OutputPath: bin, Debug: debug}); err != nil {
+				t.Fatalf("CompileC23(%s): %v", mode, err)
+			}
+			out, err := exec.Command(bin).CombinedOutput()
+			if err != nil {
+				t.Fatalf("run %s failed: %v\n%s", mode, err, string(out))
+			}
+			if !strings.Contains(string(out), "MAPPED_RING_OK") {
+				t.Fatalf("unexpected output: %s", string(out))
+			}
+		})
+	}
+}

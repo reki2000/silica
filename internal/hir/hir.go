@@ -38,6 +38,8 @@ const (
 	AssignPipeEq
 	AssignAmpEq
 	AssignCaretEq
+	AssignShlEq
+	AssignShrEq
 )
 
 // String returns the operator text.
@@ -55,6 +57,10 @@ func (op AssignOp) String() string {
 		return "&="
 	case AssignCaretEq:
 		return "^="
+	case AssignShlEq:
+		return "<<="
+	case AssignShrEq:
+		return ">>="
 	default:
 		return "="
 	}
@@ -462,6 +468,7 @@ type FuncDef struct {
 	IsExportFlutter bool
 	IsExportWasm    bool
 	CC              string // "c" or "interp"
+	InlineMode      string // "", "always", or "never"
 	Pub             bool
 	Attrs           []Attr
 	TypeParams      []TypeParamDef
@@ -1400,6 +1407,18 @@ type SizeOfExpr struct {
 func (e *SizeOfExpr) ExprType() *Type     { return e.Type }
 func (e *SizeOfExpr) ExprSpan() span.Span { return e.Span }
 func (e *SizeOfExpr) exprNode()           {}
+
+// OffsetOfExpr represents `offset_of(T, field)`.
+type OffsetOfExpr struct {
+	TargetType *Type
+	Field      string
+	Type       *Type
+	Span       span.Span
+}
+
+func (e *OffsetOfExpr) ExprType() *Type     { return e.Type }
+func (e *OffsetOfExpr) ExprSpan() span.Span { return e.Span }
+func (e *OffsetOfExpr) exprNode()           {}
 
 // SliceFromRawExpr represents `slice_from_raw(ptr, count)`.
 type SliceFromRawExpr struct {

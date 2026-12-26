@@ -42,6 +42,15 @@ type BuildOptions struct {
 	ClangPath  string
 }
 
+// nativeTargetCPUFlag returns the Clang CPU selection flag for the host arch.
+// x86 targets take -march=<cpu>, while ARM/ARM64 targets take -mcpu=<cpu>.
+func nativeTargetCPUFlag(goarch, cpu string) string {
+	if goarch == "arm64" || goarch == "arm" {
+		return "-mcpu=" + cpu
+	}
+	return "-march=" + cpu
+}
+
 // CompileC23 writes cSource to a temporary .c file and invokes Clang 21 with
 // `-std=c23 -Wall -Wextra` to produce a native executable, shared library,
 // WebAssembly module, or assembly file.
@@ -168,7 +177,7 @@ func CompileC23(cSource string, opts BuildOptions) error {
 			"-Wno-unused-parameter",
 		}
 		if opts.TargetCPU != "" {
-			args = append(args, "-march="+opts.TargetCPU)
+			args = append(args, nativeTargetCPUFlag(runtime.GOARCH, opts.TargetCPU))
 		}
 		if opts.GpuBackend == "wgpu" {
 			args = append(args, "-DSLC_GPU_WGPU=1")
@@ -180,7 +189,7 @@ func CompileC23(cSource string, opts BuildOptions) error {
 		}
 		if opts.Debug {
 			args = append(args, "-DSLC_DEBUG", "-g", "-fno-omit-frame-pointer")
-			if !opts.EmitAsm && !opts.Shared {
+			if !opts.EmitAsm && !opts.Shared && runtime.GOOS != "windows" {
 				args = append(args, "-fsanitize=address,undefined", "-fno-sanitize-recover=all")
 			}
 		}

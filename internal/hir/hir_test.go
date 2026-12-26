@@ -862,3 +862,115 @@ pub fn f(x u8) u32 =
 		t.Errorf("expected 0 errors for exhaustive u8 range switch, got %+v", diags.Items)
 	}
 }
+
+func TestMilestoneAFeatures(t *testing.T) {
+	t.Run("shift_assign_inline_const_array_offset_of_ok", func(t *testing.T) {
+		prog, diags := checkSource(t, "ma_ok.slc", `package test
+const BASE usize = 4
+const SIZE usize = BASE * 2
+
+@repr(c)
+struct Buf {
+    head u32
+    data [SIZE]u32
+}
+
+@inline
+fn helper1(mut x u32) u32 {
+    x <<= 2
+    x >>= 1
+    x
+}
+
+@inline(always)
+fn helper2(x u32) u32 = x + 1
+
+@inline(never)
+fn helper3(x u32) u32 = x + 2
+
+pub fn run(mut x u32) usize {
+    let shift u8 = 3
+    x <<= shift
+    x >>= shift
+    let _ = helper1(mut x) + helper2(x) + helper3(x)
+    var b = Buf{head: 0, data: [0, 0, 0, 0, 0, 0, 0, 0]}
+    let _ = b.data[0]
+    offset_of(Buf, data)
+}
+`)
+		if diags.HasErrors() {
+			t.Fatalf("expected 0 errors, got %+v", diags.Items)
+		}
+		if prog.LookupFunc("helper1").InlineMode != "always" ||
+			prog.LookupFunc("helper2").InlineMode != "always" ||
+			prog.LookupFunc("helper3").InlineMode != "never" {
+			t.Fatalf("unexpected InlineMode values")
+		}
+		if got := prog.Structs["Buf"].Fields["data"].Type.Len; got != 8 {
+			t.Fatalf("Buf.data len = %d, want 8", got)
+		}
+	})
+
+	t.Run("forward_const_array_len_ok", func(t *testing.T) {
+		prog, diags := checkSource(t, "fwd_const.slc", `package test
+struct Box { items [M]u32 }
+const M usize = N + 1
+const N usize = 3
+`)
+		if diags.HasErrors() {
+			t.Fatalf("expected 0 errors, got %+v", diags.Items)
+		}
+		if got := prog.Structs["Box"].Fields["items"].Type.Len; got != 4 {
+			t.Fatalf("Box.items len = %d, want 4", got)
+		}
+	})
+
+	t.Run("const_oob_array_and_slice", func(t *testing.T) {
+		badCases := []struct {
+			name string
+			src  string
+		}{
+			{"index_oob", "package t\npub fn f() u32 { let a [4]u32 = [1, 2, 3, 4]; a[4] }\n"},
+			{"index_const_oob", "package t\nconst IDX usize = 9\npub fn f() u32 { let a [4]u32 = [1, 2, 3, 4]; a[IDX] }\n"},
+			{"slice_hi_oob", "package t\npub fn f() []u32 { let a [4]u32 = [1, 2, 3, 4]; a[2:9] }\n"},
+			{"slice_lo_gt_hi", "package t\npub fn f() []u32 { let a [4]u32 = [1, 2, 3, 4]; a[3:1] }\n"},
+			{"dynamic_ok_check", "package t\npub fn f() u32 { let a [4]u32 = [1, 2, 3, 4]; let i usize = 4; a[i] }\n"},
+		}
+		for _, tc := range badCases {
+			_, d := checkSource(t, tc.name+".slc", tc.src)
+			if tc.name == "dynamic_ok_check" {
+				if d.HasErrors() {
+					t.Errorf("%s: dynamic index should compile cleanly, got %+v", tc.name, d.Items)
+				}
+			} else if !hasDiagCode(d, "E0201") {
+				t.Errorf("%s: expected E0201, got %+v", tc.name, d.Items)
+			}
+		}
+	})
+
+	t.Run("unknown_attr_and_bad_inline", func(t *testing.T) {
+		badAttrs := []struct {
+			name string
+			src  string
+		}{
+			{"struct_nonsense", "package t\n@nonsense\nstruct S { x u32 }\n"},
+			{"fn_nonsense", "package t\n@nonsense\npub fn f() {}\n"},
+			{"enum_nonsense", "package t\n@nonsense\nenum E { A = 0 }\n"},
+			{"inline_bogus", "package t\n@inline(bogus)\npub fn f() {}\n"},
+			{"offset_of_bad_field", "package t\nstruct S { x u32 }\npub fn f() usize = offset_of(S, nope)\n"},
+			{"offset_of_non_struct", "package t\npub fn f() usize = offset_of(u32, x)\n"},
+		}
+		for _, tc := range badAttrs {
+			_, d := checkSource(t, tc.name+".slc", tc.src)
+			if !hasDiagCode(d, "E0201") {
+				t.Errorf("%s: expected E0201, got %+v", tc.name, d.Items)
+			}
+		}
+		// `@attr` on `const` is already rejected during parsing with E0101.
+		pDiags := &span.DiagBag{}
+		_ = parser.Parse(span.FileID(1), "package t\n@nonsense\nconst C u32 = 1\n", pDiags)
+		if !hasDiagCode(pDiags, "E0101") {
+			t.Errorf("const_nonsense: expected E0101, got %+v", pDiags.Items)
+		}
+	})
+}
