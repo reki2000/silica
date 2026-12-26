@@ -1844,84 +1844,51 @@ impl ParserState {
             return target
         }
 
+        var hidden = mk_empty_expr(ExprKind.Ident, ast.exprs[target].sp)
+        hidden.text_id = ast.intern_str(move String.from(CASCADE_TARGET))
+        let recv = ast.add_expr(hidden)
         var steps = List[u32].new
         for self.at(toks, TokKind.DotDot) {
             let sstart = tok_span(self.advance(toks)) // ..
-            if self.match_tok(toks, TokKind.LBracket) {
+            var place = mk_empty_expr(ExprKind.Field, sstart)
+            place.lhs_id = recv
+            let is_index = self.match_tok(toks, TokKind.LBracket)
+            if is_index {
                 self.paren_depth += 1
-                let idx = self.parse_expr(sm, toks, mut ast, mut diags, true)
+                place.kind = ExprKind.Index
+                place.rhs_id = self.parse_expr(sm, toks, mut ast, mut diags, true)
                 self.expect(sm, toks, mut diags, TokKind.RBracket, "`]`")
                 self.paren_depth -= 1
-                var op = AssignOp.Eq
-                if parse_assign_op_kind(self.cur(toks).kind) {
-                case aop AssignOp:
-                    op = aop
-                    self.advance(toks)
-                case none:
-                    self.err_cur_plain(toks, mut diags, "expected assignment operator after cascade index")
-                }
-                let val = self.parse_coalesce(sm, toks, mut ast, mut diags, true)
-                steps.push(ast.add_cascade_step(CascadeStepNode{
-                    kind: CascadeStepKind.IndexAssign,
-                    name: NO_ID,
-                    assign_op: op,
-                    has_parens: false,
-                    index_id: idx,
-                    rhs_id: val,
-                    args_start: 0,
-                    args_len: 0,
-                    sp: self.span_from(toks, sstart),
-                }))
             } else {
                 let mr = self.expect_member_name(sm, toks, mut diags, "expected cascade field or method name")
                 if !mr.1 {
                     break
                 }
-                let mname = ast.intern_str(move tok_text(sm, mr.0))
-                if parse_assign_op_kind(self.cur(toks).kind) {
-                case aop AssignOp:
-                    self.advance(toks)
-                    let val = self.parse_coalesce(sm, toks, mut ast, mut diags, true)
-                    steps.push(ast.add_cascade_step(CascadeStepNode{
-                        kind: CascadeStepKind.FieldAssign,
-                        name: mname,
-                        assign_op: aop,
-                        has_parens: false,
-                        index_id: NO_ID,
-                        rhs_id: val,
-                        args_start: 0,
-                        args_len: 0,
-                        sp: self.span_from(toks, sstart),
-                    }))
-                case none:
-                    if self.at(toks, TokKind.LParen) && !self.cur(toks).after_nl {
-                        let arg_sl = self.parse_call_args(sm, toks, mut ast, mut diags)
-                        steps.push(ast.add_cascade_step(CascadeStepNode{
-                            kind: CascadeStepKind.MethodCall,
-                            name: mname,
-                            assign_op: AssignOp.Eq,
-                            has_parens: true,
-                            index_id: NO_ID,
-                            rhs_id: NO_ID,
-                            args_start: arg_sl.0,
-                            args_len: arg_sl.1,
-                            sp: self.span_from(toks, sstart),
-                        }))
-                    } else {
-                        steps.push(ast.add_cascade_step(CascadeStepNode{
-                            kind: CascadeStepKind.MethodCall,
-                            name: mname,
-                            assign_op: AssignOp.Eq,
-                            has_parens: false,
-                            index_id: NO_ID,
-                            rhs_id: NO_ID,
-                            args_start: 0,
-                            args_len: 0,
-                            sp: self.span_from(toks, sstart),
-                        }))
-                    }
-                }
+                place.text_id = ast.intern_str(move tok_text(sm, mr.0))
             }
+            var step = CascadeStepNode{kind: CascadeStepKind.Call, assign_op: AssignOp.Eq, expr_id: NO_ID, rhs_id: NO_ID, sp: sstart}
+            if parse_assign_op_kind(self.cur(toks).kind) {
+            case aop AssignOp:
+                self.advance(toks)
+                place.sp = self.span_from(toks, sstart)
+                step.kind = CascadeStepKind.Assign
+                step.assign_op = aop
+                step.rhs_id = self.parse_coalesce(sm, toks, mut ast, mut diags, true)
+            case none:
+                if is_index {
+                    self.err_cur_plain(toks, mut diags, "expected assignment operator after cascade index")
+                } else if self.at(toks, TokKind.LParen) && !self.cur(toks).after_nl {
+                    let arg_sl = self.parse_call_args(sm, toks, mut ast, mut diags)
+                    place.kind = ExprKind.MethodCall
+                    place.items_start = arg_sl.0
+                    place.items_len = arg_sl.1
+                    place.has_parens = true
+                }
+                place.sp = self.span_from(toks, sstart)
+            }
+            step.expr_id = ast.add_expr(place)
+            step.sp = self.span_from(toks, sstart)
+            steps.push(ast.add_cascade_step(step))
         }
         let st_sl = ast.commit_u32s(steps)
         let sp = make_span(self.file_id, ast.exprs[target].sp.start, self.prev(toks).end)

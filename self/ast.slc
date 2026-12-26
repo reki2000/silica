@@ -140,10 +140,12 @@ enum BitSegKind {
 }
 
 enum CascadeStepKind {
-    FieldAssign
-    IndexAssign
-    MethodCall
+    Assign
+    Call
 }
+
+// No source text can give this name.
+const CASCADE_TARGET Str = "cascade target"
 
 // All *_start / *_len slices refer to contiguous ID lists stored in Ast.u32_pool.
 
@@ -309,15 +311,12 @@ struct BitSegNode {
     sp Span
 }
 
+// One step of a cascade. The target of the cascade is the hidden variable CASCADE_TARGET in `expr_id`.
 struct CascadeStepNode {
     kind CascadeStepKind
-    name u32
     assign_op AssignOp
-    has_parens bool
-    index_id u32
+    expr_id u32 // the place of an assignment, or the call
     rhs_id u32
-    args_start u32 // CallArgNode IDs in u32_pool
-    args_len u32
     sp Span
 }
 

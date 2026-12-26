@@ -84,14 +84,14 @@ func TestCopy(t *testing.T) {
 	}
 }
 
-// TestArrays runs arrays as arguments, results, elements, payloads, values of flow expressions,
+// TestArrays runs arrays as arguments, results, elements, payloads, values of flow expressions and cascades,
 // and owners of memory with both compilers. The debug mode has the sanitizers, and
 // GCC accepts less C than Clang.
 func TestArrays(t *testing.T) {
 	slc := buildSlc(t)
 	slc1 := filepath.Join(t.TempDir(), "slc1")
 	runSLC(t, slc, "build", filepath.Join("..", "self"), "-o", slc1)
-	for _, src := range []string{"arrays.slc", "array_values.slc"} {
+	for _, src := range []string{"arrays.slc", "array_values.slc", "cascade.slc"} {
 		for _, bin := range []string{slc, slc1} {
 			checkArrays(t, bin, filepath.Join("run", src))
 		}

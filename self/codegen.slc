@@ -2244,6 +2244,14 @@ impl Codegen {
     fn is_array(self, prog CheckedProg, tid u32) bool =
         tid != NO_ID && tid.usize < prog.types.infos.len && prog.types.infos[tid].kind == TyKind.Array
 
+    // Reports whether an expression has a block of its own in C.
+    fn is_flow(self, ast Ast, eid u32) bool {
+        if ast.exprs[eid].kind {
+        case ExprKind.If, ExprKind.Switch, ExprKind.Block, ExprKind.Unsafe, ExprKind.Cascade: true
+        else: false
+        }
+    }
+
     // Reports whether an expression gives a new array. C has no array values, so the array
     // needs a variable of the enclosing scope.
     fn is_new_array(self, ast Ast, prog CheckedProg, eid u32) bool {
@@ -2251,7 +2259,7 @@ impl Codegen {
             return false
         }
         if ast.exprs[eid].kind {
-        case ExprKind.ArrayLit, ExprKind.If, ExprKind.Switch, ExprKind.Block, ExprKind.Unsafe, ExprKind.Coalesce: true
+        case ExprKind.ArrayLit, ExprKind.If, ExprKind.Switch, ExprKind.Block, ExprKind.Unsafe, ExprKind.Coalesce, ExprKind.Cascade: true
         else: self.is_clone(prog, eid) || self.is_call(ast, prog, eid) || (prog.is_part(ast, eid) && prog.is_temporary(ast, eid))
         }
     }
@@ -2292,7 +2300,7 @@ impl Codegen {
             return
         }
         if ex.kind {
-        case ExprKind.If, ExprKind.Switch, ExprKind.Block, ExprKind.Unsafe:
+        case ExprKind.If, ExprKind.Switch, ExprKind.Block, ExprKind.Unsafe, ExprKind.Cascade:
             self.emit_assign_val(ast, prog, dst, eid, mut out, ind)
             return
         else:
@@ -2763,68 +2771,65 @@ impl Codegen {
         out.push_str(";\n")
     }
 
+    // Runs a cascade on its hidden variable: a pointer to the target when that is a place, or
+    // the value itself when it is new. The value goes to `dst_var`, or nowhere.
     fn emit_cascade_stmt(mut self, ast Ast, prog CheckedProg, eid u32, dst_var String, mut out String, ind u32) {
-        let tid = prog.expr_types[ast.exprs[eid].lhs_id]
+        let target = ast.exprs[eid].lhs_id
+        let tid = prog.expr_types[target]
+        let is_arr = self.is_array(prog, tid)
+        let is_new = prog.is_temporary(ast, target)
         let tname = self.next_temp("cas")
+        self.push_scope(false)
         write_indent(mut out, ind)
-        out.push_string(c_type_str(prog, tid))
-        out.push_str("* ")
-        out.push_string(tname)
-        out.push_str(" = ")
-        out.push_string(self.emit_addr_impl(ast, prog, ast.exprs[eid].lhs_id, true))
-        out.push_str(";\n")
+        if is_new && is_arr {
+            self.emit_array_decl(ast, prog, tid, tname.clone, target, mut out, ind)
+        } else if is_new {
+            out.push_string(c_decl_str(prog, tid, tname.clone))
+            out.push_str(" = ")
+            out.push_string(c_zero_init(prog, tid))
+            out.push_str(";\n")
+            self.emit_assign_val(ast, prog, tname.clone, target, mut out, ind)
+        } else {
+            var decl = String.from("(*")
+            decl.push_string(tname)
+            decl.push_byte(')')
+            out.push_string(c_decl_str(prog, if is_arr { prog.types.infos[tid].elem } else { tid }, decl))
+            out.push_str(" = ")
+            out.push_string(self.emit_addr_impl(ast, prog, target, true))
+            out.push_str(";\n")
+        }
+        self.bind_local(move String.from(CASCADE_TARGET), move tname.clone, tid, !is_new && !is_arr, !is_new && is_arr, is_new && self.needs_drop(tid), false)
         let st_start = ast.exprs[eid].items_start
         let st_len = ast.exprs[eid].items_len
         for i in 0..<st_len {
-            let sid = ast.u32_pool[(st_start + i).usize]
-            let st = ast.cascade_steps[sid]
-            let sname = if st.name != NO_ID { ast.strs[st.name].clone } else { String.new }
+            let st = ast.cascade_steps[ast.u32_pool[(st_start + i).usize]]
             if st.kind {
-            case CascadeStepKind.FieldAssign:
-                let st_t = prog.expr_types[st.rhs_id]
-                if self.is_array(prog, st_t) {
-                    var dst = tname.clone
-                    dst.push_str("->")
-                    dst.push_string(c_ident(sname))
-                    self.emit_array_into(ast, prog, st_t, dst, st.rhs_id, mut out, ind)
-                    continue
-                }
-                write_indent(mut out, ind)
-                out.push_string(tname)
-                out.push_str("->")
-                out.push_string(c_ident(sname))
-                out.push_str(" = ")
-                out.push_string(self.emit_init_val(ast, prog, prog.expr_types[st.rhs_id], st.rhs_id))
-                out.push_str(";\n")
-            case CascadeStepKind.IndexAssign:
-                write_indent(mut out, ind)
-                out.push_string(tname)
-                out.push_byte('[')
-                out.push_string(self.emit_expr(ast, prog, st.index_id))
-                out.push_str("] = ")
-                out.push_string(self.emit_expr(ast, prog, st.rhs_id))
-                out.push_str(";\n")
-            case CascadeStepKind.MethodCall:
-                if prog.types.infos[tid].kind == TyKind.List && sname == "push" && st.args_len >= 1 {
-                    let aid = ast.call_args[ast.u32_pool[st.args_start]].expr_id
-                    let elem = prog.types.infos[tid].elem
-                    write_indent(mut out, ind)
-                    out.push_string(list_cname(prog, tid))
-                    out.push_str("_push(")
-                    out.push_string(tname)
-                    out.push_str(", ")
-                    out.push_string(self.emit_init_val(ast, prog, elem, aid))
-                    out.push_str(");\n")
-                }
+            case CascadeStepKind.Assign:
+                self.emit_assign_stmt(ast, prog, st.expr_id, st.assign_op, st.rhs_id, mut out, ind)
+            case CascadeStepKind.Call:
+                self.emit_expr_stmt(ast, prog, st.expr_id, mut out, ind)
             }
         }
         if dst_var.len > 0 {
             write_indent(mut out, ind)
-            out.push_string(dst_var)
-            out.push_str(" = *")
-            out.push_string(tname)
-            out.push_str(";\n")
+            if is_arr {
+                out.push_str("memcpy(")
+                out.push_string(dst_var)
+                out.push_str(", ")
+                out.push_string(tname)
+                out.push_str(", sizeof(")
+                out.push_string(c_decl_str(prog, tid, String.new))
+                out.push_str("));\n")
+            } else {
+                out.push_string(dst_var)
+                out.push_str(if is_new { " = " } else { " = *" })
+                out.push_string(tname)
+                out.push_str(";\n")
+            }
+        } else {
+            self.emit_drop_current_scope(prog, mut out, ind)
         }
+        self.pop_scope_no_emit()
     }
 
     fn emit_if_stmt(mut self, ast Ast, prog CheckedProg, eid u32, dst_var String, is_ret bool, mut out String, ind u32) {
@@ -3422,7 +3427,7 @@ impl Codegen {
             return r
         }
         let k = ast.exprs[eid].kind
-        if self.is_array(prog, prog.expr_types[eid]) && (k == ExprKind.Coalesce || self.is_call(ast, prog, eid)) {
+        if self.is_array(prog, prog.expr_types[eid]) && (k == ExprKind.Coalesce || self.is_flow(ast, eid) || self.is_call(ast, prog, eid)) {
             return self.emit_expr(ast, prog, eid)
         }
         if k {
@@ -3933,6 +3938,17 @@ impl Codegen {
         }
     }
 
+    // Reads a number from a collection, which can be a value without a variable.
+    fn emit_recv_read(mut self, ast Ast, prog CheckedProg, cname String, op Str, rt u32, recv_id u32) String {
+        var decls = String.new
+        var temps = List[TempDrop].new
+        var s = cname.clone
+        s.push_str(op)
+        s.push_string(self.emit_ptr_for_read(ast, prog, recv_id, mut decls, mut temps))
+        s.push_byte(')')
+        self.wrap_temps_with_decls(rt, prog, decls, s, temps)
+    }
+
     fn emit_list_op(mut self, ast Ast, prog CheckedProg, op u32, ltid u32, recv_id u32, args_start u32, args_len u32) String {
         let ln = list_cname(prog, ltid)
         let elem = prog.types.infos[ltid].elem
@@ -3948,9 +3964,9 @@ impl Codegen {
         case 3:
             var s = ln; s.push_str("_pop("); s.push_string(self.emit_addr_impl(ast, prog, recv_id, true)); s.push_byte(')'); s
         case 4:
-            var s = ln; s.push_str("_len("); s.push_string(self.emit_addr_impl(ast, prog, recv_id, false)); s.push_byte(')'); s
+            self.emit_recv_read(ast, prog, ln, "_len(", TY_USIZE, recv_id)
         case 5:
-            var s = ln; s.push_str("_is_empty("); s.push_string(self.emit_addr_impl(ast, prog, recv_id, false)); s.push_byte(')'); s
+            self.emit_recv_read(ast, prog, ln, "_is_empty(", TY_BOOL, recv_id)
         case 6:
             var s = ln; s.push_str("_clear("); s.push_string(self.emit_addr_impl(ast, prog, recv_id, true)); s.push_byte(')'); s
         else:
@@ -3976,10 +3992,11 @@ impl Codegen {
             let fn_suf = if op == 2 { "_get(" } else if op == 3 { "_has(" } else { "_remove(" }
             let mut_r = op == 4
             let k_expr = if ti.key == TY_STRING { self.emit_as_str(ast, prog, a0, mut decls, mut temps) } else { self.emit_expr(ast, prog, a0) }
-            var s = mn; s.push_str(fn_suf); s.push_string(self.emit_addr_impl(ast, prog, recv_id, mut_r)); s.push_str(", "); s.push_string(k_expr); s.push_byte(')')
+            let recv = if mut_r { self.emit_addr_impl(ast, prog, recv_id, true) } else { self.emit_ptr_for_read(ast, prog, recv_id, mut decls, mut temps) }
+            var s = mn; s.push_str(fn_suf); s.push_string(recv); s.push_str(", "); s.push_string(k_expr); s.push_byte(')')
             self.wrap_temps_with_decls(rt, prog, decls, s, temps)
         case 5:
-            var s = mn; s.push_str("_len("); s.push_string(self.emit_addr_impl(ast, prog, recv_id, false)); s.push_byte(')'); s
+            self.emit_recv_read(ast, prog, mn, "_len(", TY_USIZE, recv_id)
         else:
             var s = mn; s.push_str("_clear("); s.push_string(self.emit_addr_impl(ast, prog, recv_id, true)); s.push_byte(')'); s
         }
@@ -4126,6 +4143,13 @@ impl Codegen {
         let k = ast.exprs[eid].kind
         let tid = prog.expr_types[eid]
         let er = prog.expr_res[eid]
+        if self.is_flow(ast, eid) && self.is_array(prog, tid) {
+            // the value is a member of a structure, as a pointer into the block would outlive it
+            var s = String.from("(")
+            s.push_string(self.emit_array_val(ast, prog, tid, eid))
+            s.push_str(".v)")
+            return s
+        }
         if k {
         case ExprKind.IntLit:
             let v = parse_int_lit_u64(ast.strs[ast.exprs[eid].text_id])
