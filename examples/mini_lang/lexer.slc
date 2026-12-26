@@ -28,34 +28,34 @@ impl Parser {
                 val = val * 10 + (self.src.byte_at(self.pos) - 48).u64
                 self.pos += 1
             }
-            return some(arena.add(move Expr.IntLit(val)))
+            return arena.add(move Expr.IntLit(val))
         } else if is_alpha(b) {
             let start = self.pos
             for self.pos < self.src.len && (is_alpha(self.src.byte_at(self.pos)) || is_digit(self.src.byte_at(self.pos))) {
                 self.pos += 1
             }
             let name = String.from_slice(self.src, start, self.pos)
-            return some(arena.add(move Expr.Var(move name)))
+            return arena.add(move Expr.Var(move name))
         }
         none
     }
 
     fn parse_term(mut self, mut arena Arena) u32 | None {
         if self.parse_factor(mut arena) {
-        case some(first):
+        case first u32:
             var left = first
             self.skip_ws()
             for self.pos < self.src.len && self.src.byte_at(self.pos) == 42 { // '*'
                 self.pos += 1
                 if self.parse_factor(mut arena) {
-                case some(right):
+                case right u32:
                     left = arena.add(move Expr.Mul(left, right))
                 case none:
                     return none
                 }
                 self.skip_ws()
             }
-            return some(left)
+            return left
         case none:
         }
         none
@@ -63,20 +63,20 @@ impl Parser {
 
     fn parse_expr(mut self, mut arena Arena) u32 | None {
         if self.parse_term(mut arena) {
-        case some(first):
+        case first u32:
             var left = first
             self.skip_ws()
             for self.pos < self.src.len && self.src.byte_at(self.pos) == 43 { // '+'
                 self.pos += 1
                 if self.parse_term(mut arena) {
-                case some(right):
+                case right u32:
                     left = arena.add(move Expr.Add(left, right))
                 case none:
                     return none
                 }
                 self.skip_ws()
             }
-            return some(left)
+            return left
         case none:
         }
         none

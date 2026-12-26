@@ -18,7 +18,7 @@ Comment   := "//" ... newline | "/*" ... "*/"  // block comments nest
 
 - A decimal literal has no leading zero: `010` is an error, and octal is `0o10`.
 - **Keywords**: `package` `import` `pub` `struct` `enum` `bitstruct` `interface` `impl` `for` `fn` `unsafe` `extern` `let` `var` `return` `become` `if` `else` `case` `break` `continue` `defer` `move` `mut` `const` `self` `true` `false` `none`.
-- **Contextual words** are ordinary identifiers elsewhere: `view` `of` `as` `error` `in` `is` `not` `bits` `some` `asm` `bitcast` `size_of` `offset_of`.
+- **Contextual words** are ordinary identifiers elsewhere: `view` `of` `as` `error` `in` `is` `not` `bits` `asm` `bitcast` `size_of` `offset_of`.
 - A **member name** may be any identifier or keyword: `x.if`, `S{for: 1}`.
 
 ```ebnf
@@ -164,7 +164,7 @@ If        := "if" Cond Block ( "else" ( If | Block ) )?
            | "if" "{" ( "case" Expr % "," ":" Stmt* )* ElseArm? "}"
 ElseArm   := "else" ":" Stmt*
 
-Pattern   := "_" | "none" | "some" "(" Name ")"
+Pattern   := "_" | "none"
            | Bound ( ( "..=" | "..<" ) Bound )?
            | ( Ident ( "." Ident )? )? "." Member ( "(" Name % "," ")" )?   // `E.V(x)`, `.V(x)`
            | Ident? TypeAtom                                       // `T` or `v T`

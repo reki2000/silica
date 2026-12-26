@@ -50,14 +50,14 @@ fn is_top_decl_start(k TokKind) bool {
 
 fn parse_assign_op_kind(k TokKind) AssignOp | None {
     if k {
-    case TokKind.Eq: some(AssignOp.Eq)
-    case TokKind.PlusEq: some(AssignOp.PlusEq)
-    case TokKind.MinusEq: some(AssignOp.MinusEq)
-    case TokKind.PipeEq: some(AssignOp.PipeEq)
-    case TokKind.AmpEq: some(AssignOp.AmpEq)
-    case TokKind.CaretEq: some(AssignOp.CaretEq)
-    case TokKind.ShlEq: some(AssignOp.ShlEq)
-    case TokKind.ShrEq: some(AssignOp.ShrEq)
+    case TokKind.Eq: AssignOp.Eq
+    case TokKind.PlusEq: AssignOp.PlusEq
+    case TokKind.MinusEq: AssignOp.MinusEq
+    case TokKind.PipeEq: AssignOp.PipeEq
+    case TokKind.AmpEq: AssignOp.AmpEq
+    case TokKind.CaretEq: AssignOp.CaretEq
+    case TokKind.ShlEq: AssignOp.ShlEq
+    case TokKind.ShrEq: AssignOp.ShrEq
     else: none
     }
 }
@@ -88,9 +88,9 @@ fn bin_op_info(k TokKind) (BinOp, u32, bool) {
 
 fn hex_val_u8(b u8) u8 | None {
     if {
-    case b >= '0' && b <= '9': some(b - '0')
-    case b >= 'a' && b <= 'f': some(b - 'a' + 10)
-    case b >= 'A' && b <= 'F': some(b - 'A' + 10)
+    case b >= '0' && b <= '9': b - '0'
+    case b >= 'a' && b <= 'f': b - 'a' + 10
+    case b >= 'A' && b <= 'F': b - 'A' + 10
     else: none
     }
 }
@@ -120,9 +120,9 @@ fn unquote_string(raw String) String {
             case e == '0': out.push_byte(0)
             case e == 'x' && i + 2 < end:
                 if hex_val_u8(raw.byte_at(i + 1)) {
-                case some(h1):
+                case h1 u8:
                     if hex_val_u8(raw.byte_at(i + 2)) {
-                    case some(h2):
+                    case h2 u8:
                         out.push_byte((h1 << 4) | h2)
                         i += 2
                     case none:
@@ -309,6 +309,7 @@ fn mk_case_item(kind CaseItemKind, sp Span) CaseItemNode {
         segs_start: 0,
         segs_len: 0,
         expr_id: NO_ID,
+        type_id: NO_ID,
         sp: sp,
     }
 }
@@ -1771,7 +1772,7 @@ impl ParserState {
         let start = tok_span(self.cur(toks))
         let lhs = self.parse_expr(sm, toks, mut ast, mut diags, false)
         if parse_assign_op_kind(self.cur(toks).kind) {
-        case some(op):
+        case op AssignOp:
             self.advance(toks)
             let rhs = self.parse_expr(sm, toks, mut ast, mut diags, false)
             var s = mk_empty_stmt(StmtKind.Assign, self.span_from(toks, start))
@@ -1791,7 +1792,7 @@ impl ParserState {
         let lhs = self.parse_expr(sm, toks, mut ast, mut diags, true)
 
         if parse_assign_op_kind(self.cur(toks).kind) {
-        case some(op):
+        case op AssignOp:
             self.advance(toks)
             let rhs = self.parse_expr(sm, toks, mut ast, mut diags, true)
             self.consume_stmt_term(sm, toks, mut diags, stop_mode)
@@ -1846,7 +1847,7 @@ impl ParserState {
                 self.paren_depth -= 1
                 var op = AssignOp.Eq
                 if parse_assign_op_kind(self.cur(toks).kind) {
-                case some(aop):
+                case aop AssignOp:
                     op = aop
                     self.advance(toks)
                 case none:
@@ -1871,7 +1872,7 @@ impl ParserState {
                 }
                 let mname = ast.intern_str(move tok_text(sm, mr.0))
                 if parse_assign_op_kind(self.cur(toks).kind) {
-                case some(aop):
+                case aop AssignOp:
                     self.advance(toks)
                     let val = self.parse_coalesce(sm, toks, mut ast, mut diags, true)
                     steps.push(ast.add_cascade_step(CascadeStepNode{
@@ -2747,17 +2748,37 @@ impl ParserState {
     // Parses `case T:` or `case x T:`.
     fn parse_type_pattern(mut self, sm SourceMap, toks List[Token], mut ast Ast, mut diags DiagBag) u32 {
         let start = tok_span(self.cur(toks))
-        let next = self.peek(toks, 1)
-        if self.at(toks, TokKind.Ident) && !next.after_nl && next.kind != TokKind.LBracket && next.kind != TokKind.Dot {
-            self.advance(toks) // binding
+        var item = mk_case_item(CaseItemKind.TypePat, start)
+        if self.at(toks, TokKind.Ident) && !self.is_generic_type_pattern(toks) {
+            item.text_id = ast.intern_str(move tok_text(sm, self.advance(toks)))
         }
-        let _ = self.parse_type_atom(sm, toks, mut ast, mut diags)
-        if !self.at(toks, TokKind.Colon) && !self.at(toks, TokKind.Comma) { // `x []T`
-            let _ = self.parse_type_atom(sm, toks, mut ast, mut diags)
+        item.type_id = self.parse_type_atom(sm, toks, mut ast, mut diags)
+        item.sp = self.span_from(toks, start)
+        ast.add_case_item(item)
+    }
+
+    // Reports whether the pattern is `Name[...]:` (a type) and not `x []T:` (a binding).
+    fn is_generic_type_pattern(self, toks List[Token]) bool {
+        if self.peek(toks, 1).kind != TokKind.LBracket || self.peek(toks, 1).after_nl {
+            return false
         }
-        let sp = self.span_from(toks, start)
-        self.unsupported(mut diags, sp, "type patterns are")
-        ast.add_case_item(mk_case_item(CaseItemKind.Wildcard, sp))
+        var depth u32 = 0
+        var off usize = 1
+        for {
+            let k = self.peek(toks, off).kind
+            if k {
+            case TokKind.EOF: return false
+            case TokKind.LBracket: depth += 1
+            case TokKind.RBracket: depth -= 1
+            else:
+            }
+            off += 1
+            if depth == 0 {
+                break
+            }
+        }
+        let end = self.peek(toks, off).kind
+        end == TokKind.Colon || end == TokKind.Comma
     }
 
     fn is_bit_lit_tok(self, sm SourceMap, tok Token) bool {
@@ -2868,25 +2889,16 @@ impl ParserState {
             if self.at_word(sm, toks, "bits") && next.kind == TokKind.LParen && !next.after_nl {
                 return self.parse_bit_pattern(sm, toks, mut ast, mut diags)
             }
-            if self.at_word(sm, toks, "some") && next.kind == TokKind.LParen && !next.after_nl {
-                self.advance(toks) // some
-                self.advance(toks) // (
-                var item = mk_case_item(CaseItemKind.SomePat, start)
-                if self.match_tok(toks, TokKind.Underscore) {
-                    item.text_id = ast.intern_str(move String.from("_"))
-                } else {
-                    let br = self.expect(sm, toks, mut diags, TokKind.Ident, "binding identifier")
-                    if br.1 {
-                        item.text_id = ast.intern_str(move tok_text(sm, br.0))
-                    }
-                }
-                self.expect(sm, toks, mut diags, TokKind.RParen, "`)`")
-                item.sp = self.span_from(toks, start)
-                return ast.add_case_item(item)
-            }
             if next.kind {
-            case TokKind.Colon, TokKind.Comma, TokKind.DotDotEq, TokKind.DotDotLT:
+            case TokKind.DotDotEq, TokKind.DotDotLT:
                 self.parse_value_pattern(sm, toks, mut ast, mut diags)
+            case TokKind.Colon, TokKind.Comma: // a constant or a type
+                var tn = mk_empty_type(TypeKind.Named, start)
+                tn.name = ast.intern_str(move tok_text(sm, self.advance(toks)))
+                var item = mk_case_item(CaseItemKind.Int, start)
+                item.text_id = tn.name
+                item.type_id = ast.add_type(tn)
+                ast.add_case_item(item)
             case TokKind.LBracket, TokKind.Ident, TokKind.Star, TokKind.Mut, TokKind.LParen:
                 self.parse_type_pattern(sm, toks, mut ast, mut diags)
             else:

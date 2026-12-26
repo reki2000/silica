@@ -134,7 +134,7 @@ fn run_self_test() {
 
     // 6. Directory listing check on self/
     if os.list_dir("self") {
-    case some(entries):
+    case entries List[String]:
         assert_true(entries.len >= 5)
     case none:
         assert_true(false)
@@ -144,7 +144,7 @@ fn run_self_test() {
 
     // 7. Wave 2 Parser self-test covering rich v0.2+v0.3 constructs + error recovery
     var psm = new_source_map()
-    let psrc = String.from("package testpkg\nconst LIM u32 = 16\nstruct Pair { a u64\n b u32 }\nenum Expr { Num(u64), None }\nbitstruct Flags : u8 { z u1\n _ u7 = 0 }\nview Bus of Pair { mut b }\ninterface Step { fn tick(mut self) }\nimpl Step for Pair { fn tick(mut self) { self.b += 1 } }\npub fn demo(op u8, p *const u8) u32 {\n    var list = List[u32].new\n    let tup = (1, 2)\n    let _x = tup.0\n    for i in 0..<4 { list.push(i.u32) }\n    let _y = list[0] ?? 9\n    list..push(5)\n    if list.pop() {\n    case some(v): let _z = v\n    case none:\n    }\n    if op {\n    case bits(01??, lo u4): lo.u32\n    else: unsafe { (*p).u32 }\n    }\n}\n")
+    let psrc = String.from("package testpkg\nconst LIM u32 = 16\nstruct Pair { a u64\n b u32 }\nenum Expr { Num(u64), None }\nbitstruct Flags : u8 { z u1\n _ u7 = 0 }\nview Bus of Pair { mut b }\ninterface Step { fn tick(mut self) }\nimpl Step for Pair { fn tick(mut self) { self.b += 1 } }\npub fn demo(op u8, p *const u8) u32 {\n    var list = List[u32].new\n    let tup = (1, 2)\n    let _x = tup.0\n    for i in 0..<4 { list.push(i.u32) }\n    let _y = list[0] ?? 9\n    list..push(5)\n    if list.pop() {\n    case v u32: let _z = v\n    case none:\n    }\n    if op {\n    case bits(01??, lo u4): lo.u32\n    else: unsafe { (*p).u32 }\n    }\n}\n")
     let pfid = psm.add_file(move String.from("parser_test.slc"), move psrc.clone)
     var ptoks = List[Token].new
     var pdiags = new_diag_bag()
@@ -175,7 +175,7 @@ fn run_self_test() {
 
     // 8. Wave 3 Checker self-test: positive multi-feature + E0201 + E0410
     var csm = new_source_map()
-    let csrc = String.from("package chktest\nconst MAX_N u32 = 4\nenum Val { Num(u64), Empty }\nstruct Box { items List[u32]\n map Map[String, u64]\n count u32 }\nimpl Box {\n    fn total(self) u64 { self.count.u64 }\n}\nfn helper(x u32) u32 = x + 1\npub fn main() {\n    var b = Box{items: List[u32].new, map: Map[String, u64].new, count: MAX_N}\n    b.items.push(7)\n    b.map.set(String.from(\"k\"), 99)\n    let _t = (b.total, b.items[0].helper)\n    let _v = b.map.get(\"k\") ?? 0\n    if b.items.pop() {\n    case some(top): assert_eq(top.u64, 7)\n    case none:\n    }\n    let e Val = .Num(42)\n    let _n = if e {\n    case .Num(n): n\n    case Val.Empty: 0\n    }\n    for i in 0..<MAX_N { let _k = i }\n}\n")
+    let csrc = String.from("package chktest\nconst MAX_N u32 = 4\nenum Val { Num(u64), Empty }\nstruct Box { items List[u32]\n map Map[String, u64]\n count u32 }\nimpl Box {\n    fn total(self) u64 { self.count.u64 }\n}\nfn helper(x u32) u32 = x + 1\npub fn main() {\n    var b = Box{items: List[u32].new, map: Map[String, u64].new, count: MAX_N}\n    b.items.push(7)\n    b.map.set(String.from(\"k\"), 99)\n    let _t = (b.total, b.items[0].helper)\n    let _v = b.map.get(\"k\") ?? 0\n    if b.items.pop() {\n    case top u32: assert_eq(top.u64, 7)\n    case none:\n    }\n    let e Val = .Num(42)\n    let _n = if e {\n    case .Num(n): n\n    case Val.Empty: 0\n    }\n    for i in 0..<MAX_N { let _k = i }\n}\n")
     let cfid = csm.add_file(move String.from("chktest.slc"), move csrc.clone)
     var ctoks = List[Token].new
     var cdiags = new_diag_bag()
@@ -233,12 +233,12 @@ fn lex_target(target String) {
 
     if os.is_dir(target) {
         if os.list_dir(target) {
-        case some(entries):
+        case entries List[String]:
             for i in 0..<entries.len {
                 if ends_with_slc(entries[i]) {
                     let full = join_path(target, entries[i])
                     if os.read_file(full) {
-                    case some(content):
+                    case content String:
                         let fid = sm.add_file(move full, move content.clone)
                         var toks = List[Token].new
                         tokenize_file(fid, content, mut toks, mut diags)
@@ -258,7 +258,7 @@ fn lex_target(target String) {
         }
     } else {
         if os.read_file(target) {
-        case some(content):
+        case content String:
             let fid = sm.add_file(move target.clone, move content.clone)
             var toks = List[Token].new
             tokenize_file(fid, content, mut toks, mut diags)
@@ -303,12 +303,12 @@ fn parse_target(target String) {
 
     if os.is_dir(target) {
         if os.list_dir(target) {
-        case some(entries):
+        case entries List[String]:
             for i in 0..<entries.len {
                 if ends_with_slc(entries[i]) {
                     let full = join_path(target, entries[i])
                     if os.read_file(full) {
-                    case some(content):
+                    case content String:
                         let fid = sm.add_file(move full, move content.clone)
                         var toks = List[Token].new
                         tokenize_file(fid, content, mut toks, mut diags)
@@ -327,7 +327,7 @@ fn parse_target(target String) {
         }
     } else {
         if os.read_file(target) {
-        case some(content):
+        case content String:
             let fid = sm.add_file(move target.clone, move content.clone)
             var toks = List[Token].new
             tokenize_file(fid, content, mut toks, mut diags)
@@ -358,12 +358,12 @@ fn check_target(target String) {
 
     if os.is_dir(target) {
         if os.list_dir(target) {
-        case some(entries):
+        case entries List[String]:
             for i in 0..<entries.len {
                 if ends_with_slc(entries[i]) {
                     let full = join_path(target, entries[i])
                     if os.read_file(full) {
-                    case some(content):
+                    case content String:
                         let fid = sm.add_file(move full, move content.clone)
                         var toks = List[Token].new
                         tokenize_file(fid, content, mut toks, mut diags)
@@ -382,7 +382,7 @@ fn check_target(target String) {
         }
     } else {
         if os.read_file(target) {
-        case some(content):
+        case content String:
             let fid = sm.add_file(move target.clone, move content.clone)
             var toks = List[Token].new
             tokenize_file(fid, content, mut toks, mut diags)
@@ -414,12 +414,12 @@ fn check_target(target String) {
 fn load_and_parse(target String, mut sm SourceMap, mut ast Ast, mut diags DiagBag) {
     if os.is_dir(target) {
         if os.list_dir(target) {
-        case some(entries):
+        case entries List[String]:
             for i in 0..<entries.len {
                 if ends_with_slc(entries[i]) {
                     let full = join_path(target, entries[i])
                     if os.read_file(full) {
-                    case some(content):
+                    case content String:
                         let fid = sm.add_file(move full, move content.clone)
                         var toks = List[Token].new
                         tokenize_file(fid, content, mut toks, mut diags)
@@ -438,7 +438,7 @@ fn load_and_parse(target String, mut sm SourceMap, mut ast Ast, mut diags DiagBa
         }
     } else {
         if os.read_file(target) {
-        case some(content):
+        case content String:
             let fid = sm.add_file(move target.clone, move content.clone)
             var toks = List[Token].new
             tokenize_file(fid, content, mut toks, mut diags)

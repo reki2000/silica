@@ -94,7 +94,6 @@ enum ResKind {
     EnumCtor
     Convert
     Bitcast
-    OptionSome
     OptionOp
     ListOp
     MapOp
@@ -153,6 +152,7 @@ struct CheckedProg {
     strs List[String]
 
     expr_types List[u32]
+    expr_wrap List[u32] // `T | None` type that the value is wrapped into, or NO_ID
     expr_res List[ExprRes]
     stmt_types List[u32]
     stmt_aux List[u32]
@@ -536,9 +536,11 @@ struct CheckerState {
 
 fn new_checked_prog(ast Ast) CheckedProg {
     var expr_types = List[u32].with_cap(ast.exprs.len)
+    var expr_wrap = List[u32].with_cap(ast.exprs.len)
     var expr_res = List[ExprRes].with_cap(ast.exprs.len)
     for _i in 0..<ast.exprs.len {
         expr_types.push(TY_ERROR)
+        expr_wrap.push(NO_ID)
         expr_res.push(mk_expr_res(ResKind.None, NO_ID, NO_ID, false))
     }
     var stmt_types = List[u32].with_cap(ast.stmts.len)
@@ -572,6 +574,7 @@ fn new_checked_prog(ast Ast) CheckedProg {
         u32_pool: List[u32].new,
         strs: List[String].new,
         expr_types: move expr_types,
+        expr_wrap: move expr_wrap,
         expr_res: move expr_res,
         stmt_types: move stmt_types,
         stmt_aux: move stmt_aux,
@@ -594,7 +597,7 @@ impl CheckerState {
 
     fn pop_scope(mut self) {
         if self.scope_marks.pop() {
-        case some(mark):
+        case mark u32:
             for self.vars.len > mark.usize {
                 let _ = self.vars.pop()
             }
@@ -708,17 +711,17 @@ impl CheckerState {
                 return builtin
             }
             if self.prog.struct_map.get(name) {
-            case some(sid):
+            case sid u32:
                 return self.prog.structs[sid].type_id
             case none:
             }
             if self.prog.enum_map.get(name) {
-            case some(eid):
+            case eid u32:
                 return self.prog.enums[eid].type_id
             case none:
             }
             if self.prog.bitstruct_map.get(name) {
-            case some(bid):
+            case bid u32:
                 return self.prog.bitstructs[bid].type_id
             case none:
             }
@@ -947,15 +950,15 @@ impl CheckerState {
                         let tname = ast.strs[ast.decls[did].target_name].clone
                         var owner_tid = NO_ID
                         if self.prog.struct_map.get(tname) {
-                        case some(sid):
+                        case sid u32:
                             owner_tid = self.prog.structs[sid].type_id
                         case none:
                             if self.prog.enum_map.get(tname) {
-                            case some(eid):
+                            case eid u32:
                                 owner_tid = self.prog.enums[eid].type_id
                             case none:
                                 if self.prog.bitstruct_map.get(tname) {
-                                case some(bid):
+                                case bid u32:
                                     owner_tid = self.prog.bitstructs[bid].type_id
                                 case none:
                                     let bt = self.prog.types.resolve_builtin_name(tname)
@@ -1126,25 +1129,110 @@ impl CheckerState {
         if expected == TY_ERROR || got == TY_ERROR {
             return true
         }
+        if self.prog.types.kind_of(expected) == TyKind.Option && got != TY_VOID {
+            return self.unify_option(ast, expected, eid, sp, mut diags)
+        }
         if expected == got {
             return true
         }
         if self.prog.types.is_untyped(got) {
             let ek = self.prog.types.kind_of(expected)
             if (got == TY_UNTYPED_INT && ek == TyKind.Int) ||
-                (got == TY_UNTYPED_FLOAT && ek == TyKind.Float) ||
-                (got == TY_UNTYPED_OPT && ek == TyKind.Option) {
+                (got == TY_UNTYPED_FLOAT && ek == TyKind.Float) {
                 self.coerce_expr(ast, eid, expected)
                 return true
             }
         }
+        self.type_mismatch(expected, got, sp, mut diags)
+        false
+    }
+
+    fn type_mismatch(self, expected u32, got u32, sp Span, mut diags DiagBag) {
         var msg = String.from("type mismatch: expected `")
         msg.push_string(self.prog.types.mangle_of(expected))
         msg.push_str("`, got `")
         msg.push_string(self.prog.types.mangle_of(got))
         msg.push_byte('`')
         self.err(mut diags, sp, move msg)
+    }
+
+    // Unifies an expression with the `T | None` type `opt`. Every value that the expression can
+    // produce must be `none`, a `T | None`, or a `T`. The code generator wraps a `T`.
+    fn unify_option(mut self, ast Ast, opt u32, eid u32, sp Span, mut diags DiagBag) bool {
+        let ex = ast.exprs[eid]
+        if ex.kind {
+        case ExprKind.Block:
+            var ok = true
+            if ex.rhs_id != NO_ID {
+                ok = self.unify_option(ast, opt, ex.rhs_id, ast.exprs[ex.rhs_id].sp, mut diags)
+            }
+            self.prog.expr_types[eid] = opt
+            return ok
+        case ExprKind.Unsafe:
+            let ok = self.unify_option(ast, opt, ex.lhs_id, sp, mut diags)
+            self.prog.expr_types[eid] = opt
+            return ok
+        case ExprKind.If:
+            if ex.extra_id != NO_ID {
+                let ok1 = self.unify_option(ast, opt, ex.rhs_id, sp, mut diags)
+                let ok2 = self.unify_option(ast, opt, ex.extra_id, sp, mut diags)
+                self.prog.expr_types[eid] = opt
+                return ok1 && ok2
+            }
+        case ExprKind.Switch:
+            var ok = true
+            for i in 0..<ex.items_len {
+                let arm = ast.arms[ast.u32_pool[(ex.items_start + i).usize]]
+                if !self.unify_option(ast, opt, arm.body_id, arm.sp, mut diags) {
+                    ok = false
+                }
+            }
+            self.prog.expr_types[eid] = opt
+            return ok
+        else:
+        }
+        let got = self.prog.expr_types[eid]
+        if got == opt || got == TY_ERROR || got == TY_VOID || self.prog.expr_wrap[eid] == opt {
+            return true
+        }
+        if got == TY_UNTYPED_OPT {
+            self.coerce_expr(ast, eid, opt)
+            return true
+        }
+        let elem = self.prog.types.infos[opt].elem
+        self.coerce_expr(ast, eid, elem)
+        if self.prog.expr_types[eid] == elem {
+            self.prog.expr_wrap[eid] = opt
+            return true
+        }
+        self.type_mismatch(opt, got, sp, mut diags)
         false
+    }
+
+    // Returns the common type of two branches. `T` and `none` give `T | None`.
+    fn join_types(mut self, a u32, b u32) u32 {
+        if a == b || a == TY_ERROR || a == TY_VOID || b == TY_ERROR || b == TY_VOID {
+            return a
+        }
+        let ak = self.prog.types.kind_of(a)
+        let bk = self.prog.types.kind_of(b)
+        if {
+        case ak == TyKind.Option: a
+        case bk == TyKind.Option: b
+        case a == TY_UNTYPED_OPT: self.option_of(b)
+        case b == TY_UNTYPED_OPT: self.option_of(a)
+        case a == TY_UNTYPED_INT && bk == TyKind.Int: b
+        else: a
+        }
+    }
+
+    fn option_of(mut self, t u32) u32 {
+        let elem = if t {
+        case TY_UNTYPED_INT: TY_U64
+        case TY_UNTYPED_FLOAT: TY_F64
+        else: t
+        }
+        self.prog.types.make_option(elem)
     }
 
     fn unify_pair(mut self, ast Ast, lid u32, rid u32) (u32, bool) {
@@ -1430,6 +1518,15 @@ impl CheckerState {
             return TY_ERROR
         }
         let ex = ast.exprs[eid]
+        self.prog.expr_wrap[eid] = NO_ID
+        if expected != NO_ID && self.prog.types.kind_of(expected) == TyKind.Option {
+            if ex.kind {
+            case ExprKind.NoneLit, ExprKind.Block, ExprKind.Unsafe, ExprKind.If, ExprKind.Switch:
+            else:
+                let elem = self.prog.types.infos[expected].elem
+                return self.check_expr(ast, eid, elem, mut diags)
+            }
+        }
         var res = TY_ERROR
         if ex.kind {
         case ExprKind.IntLit, ExprKind.CharLit:
@@ -1573,7 +1670,7 @@ impl CheckerState {
         case ExprKind.StructLit:
             let sname = ast.strs[ex.text_id].clone
             if self.prog.struct_map.get(sname) {
-            case some(sid):
+            case sid u32:
                 res = self.prog.structs[sid].type_id
                 for i in 0..<ex.items_len {
                     let siid = ast.u32_pool[(ex.items_start + i).usize]
@@ -1595,7 +1692,7 @@ impl CheckerState {
                 }
             case none:
                 if self.prog.bitstruct_map.get(sname) {
-                case some(bid):
+                case bid u32:
                     res = self.prog.bitstructs[bid].type_id
                     for i in 0..<ex.items_len {
                         let siid = ast.u32_pool[(ex.items_start + i).usize]
@@ -1667,20 +1764,20 @@ impl CheckerState {
                 } else if et == TY_UNTYPED_INT && self.prog.types.kind_of(tt) == TyKind.Int {
                     self.coerce_expr(ast, ex.extra_id, tt)
                     res = tt
-                } else if tt == TY_UNTYPED_OPT && self.prog.types.kind_of(et) == TyKind.Option {
-                    self.coerce_expr(ast, ex.rhs_id, et)
-                    res = et
-                } else if et == TY_UNTYPED_OPT && self.prog.types.kind_of(tt) == TyKind.Option {
-                    self.coerce_expr(ast, ex.extra_id, tt)
-                    res = tt
                 } else {
-                    res = tt
+                    res = self.join_types(tt, et)
+                    if self.prog.types.kind_of(res) == TyKind.Option {
+                        let _ = self.unify_option(ast, res, eid, ex.sp, mut diags)
+                    }
                 }
             } else {
                 res = TY_VOID
             }
         case ExprKind.Switch:
             res = self.check_switch(ast, ex, expected, mut diags)
+            if self.prog.types.kind_of(res) == TyKind.Option {
+                let _ = self.unify_option(ast, res, eid, ex.sp, mut diags)
+            }
         case ExprKind.Unsafe:
             res = self.check_block(ast, ex.lhs_id, expected, mut diags)
         case ExprKind.Cascade:
@@ -1715,13 +1812,13 @@ impl CheckerState {
             return lv.0
         }
         if self.prog.const_map.get(name) {
-        case some(cid):
+        case cid u32:
             self.prog.expr_res[eid] = mk_expr_res(ResKind.Const, cid, NO_ID, false)
             return self.prog.consts[cid].type_id
         case none:
         }
         if self.prog.fn_map.get(name) {
-        case some(fid):
+        case fid u32:
             self.require_parens(mut diags, ex.sp, name)
             self.prog.expr_res[eid] = mk_expr_res(ResKind.Func, fid, NO_ID, false)
             return self.prog.funcs[fid].ret_type
@@ -1863,6 +1960,9 @@ impl CheckerState {
             let p = self.prog.func_params[(fi.params_start + p_off + i).usize]
             let _ = self.check_expr(ast, ca.expr_id, p.type_id, mut diags)
             let _ = self.unify_assign(ast, p.type_id, ca.expr_id, ca.sp, mut diags)
+            if p.mode == ParamMode.Mut && self.prog.expr_wrap[ca.expr_id] != NO_ID {
+                self.type_mismatch(p.type_id, self.prog.expr_types[ca.expr_id], ca.sp, mut diags)
+            }
         }
     }
 
@@ -1870,24 +1970,6 @@ impl CheckerState {
         let callee = ast.exprs[ex.lhs_id]
         if callee.kind == ExprKind.Ident {
             let name = ast.strs[callee.text_id].clone
-            if name == "some" {
-                if ex.items_len != 1 {
-                    self.err(mut diags, ex.sp, move String.from("`some` expects 1 argument"))
-                    return TY_ERROR
-                }
-                let aid = ast.call_args[ast.u32_pool[ex.items_start]].expr_id
-                var exp_inner = NO_ID
-                if expected != NO_ID && self.prog.types.kind_of(expected) == TyKind.Option {
-                    exp_inner = self.prog.types.infos[expected].elem
-                }
-                var vt = self.check_expr(ast, aid, exp_inner, mut diags)
-                if exp_inner == NO_ID && self.prog.types.is_untyped(vt) {
-                    vt = self.materialize_untyped(ast, aid)
-                }
-                let opt_t = self.prog.types.make_option(vt)
-                self.prog.expr_res[eid] = mk_expr_res(ResKind.OptionSome, opt_t, NO_ID, false)
-                return opt_t
-            }
             let rt = runtime_op_code(name)
             if rt.1 {
                 return self.check_runtime_call(ast, eid, rt.0, NO_ID, ex.items_start, ex.items_len, ex.sp, mut diags)
@@ -1900,7 +1982,7 @@ impl CheckerState {
                 return dst
             }
             if self.prog.fn_map.get(name) {
-            case some(fid):
+            case fid u32:
                 self.prog.expr_res[eid] = mk_expr_res(ResKind.Func, fid, NO_ID, false)
                 self.check_call_args_against(ast, fid, false, ex.items_start, ex.items_len, ex.sp, mut diags)
                 return self.prog.funcs[fid].ret_type
@@ -2140,7 +2222,7 @@ impl CheckerState {
                     }
                 }
                 if self.prog.enum_map.get(rname) {
-                case some(enum_id):
+                case enum_id u32:
                     let vr = self.prog.find_enum_variant(enum_id, method)
                     if vr.1 {
                         return self.check_enum_ctor(ast, eid, enum_id, vr.0, ex, mut diags)
@@ -2159,7 +2241,7 @@ impl CheckerState {
         mkey.push_byte('.')
         mkey.push_string(method)
         if self.prog.method_map.get(mkey) {
-        case some(fid):
+        case fid u32:
             self.prog.expr_res[eid] = mk_expr_res(ResKind.Method, fid, NO_ID, false)
             self.check_call_args_against(ast, fid, false, ex.items_start, ex.items_len, ex.sp, mut diags)
             return self.prog.funcs[fid].ret_type
@@ -2177,7 +2259,7 @@ impl CheckerState {
         }
         // Free function UFCS
         if self.prog.fn_map.get(method) {
-        case some(fid):
+        case fid u32:
             self.prog.expr_res[eid] = mk_expr_res(ResKind.Func, fid, NO_ID, true)
             self.check_call_args_against(ast, fid, true, ex.items_start, ex.items_len, ex.sp, mut diags)
             return self.prog.funcs[fid].ret_type
@@ -2281,6 +2363,44 @@ impl CheckerState {
         }
     }
 
+    // Checks `case T:` or `case x T:` and defines `x`. Returns whether the pattern is valid.
+    fn check_type_pattern(mut self, ast Ast, cid u32, multi bool, scrut u32, mut diags DiagBag) bool {
+        let ci = ast.case_items[cid]
+        let binds = ci.kind == CaseItemKind.TypePat && ci.text_id != NO_ID
+        var elem = TY_ERROR
+        if scrut != TY_ERROR {
+            if self.prog.types.kind_of(scrut) != TyKind.Option {
+                self.err(mut diags, ci.sp, move String.from("a type pattern requires a union value"))
+            } else if ci.type_id == NO_ID {
+                self.err(mut diags, ci.sp, move String.from("expected a type pattern, `none`, or `_` for a union value"))
+            } else {
+                let t = self.resolve_type(ast, ci.type_id, mut diags)
+                if t == self.prog.types.infos[scrut].elem {
+                    elem = t
+                } else if t != TY_ERROR {
+                    var msg = String.from("type `")
+                    msg.push_string(self.prog.types.mangle_of(t))
+                    msg.push_str("` is not a member of union `")
+                    msg.push_string(self.prog.types.mangle_of(scrut))
+                    msg.push_byte('`')
+                    self.err(mut diags, ci.sp, move msg)
+                }
+            }
+        }
+        if binds {
+            if multi {
+                self.err(mut diags, ci.sp, move String.from("multi-pattern `case` cannot introduce pattern bindings"))
+            }
+            self.define_var(move ast.strs[ci.text_id].clone, elem, false, false)
+        }
+        if elem == TY_ERROR {
+            return false
+        }
+        let bstart = self.prog.push_u32(elem)
+        self.prog.case_res[cid] = CaseRes{enum_id: NO_ID, variant_id: NO_ID, binds_start: bstart, binds_len: 1}
+        true
+    }
+
     // Checks one bound of a value pattern: a literal or the name of an integer constant.
     fn check_case_bound(self, ast Ast, sid u32, sp Span, mut diags DiagBag) {
         let name = ast.strs[sid].clone
@@ -2289,14 +2409,14 @@ impl CheckerState {
             return
         }
         if self.prog.const_map.get(name) {
-        case some(_):
+        case u32:
             if case_bound_value(ast, sid).1 {
                 return
             }
             self.err(mut diags, sp, move String.from("a `case` constant must be an integer constant expression"))
         case none:
             if self.prog.struct_map.has(name) || self.prog.enum_map.has(name) || self.prog.bitstruct_map.has(name) || is_builtin_type_name(name) {
-                diags.error_str("E0199", sp, "type patterns are not supported by the self-hosted compiler yet")
+                self.err(mut diags, sp, move String.from("a type pattern requires a union value"))
                 return
             }
             var msg = String.from("undefined constant `")
@@ -2372,7 +2492,7 @@ impl CheckerState {
                     return TY_U64
                 }
                 if self.prog.enum_map.get(tname) {
-                case some(enum_id):
+                case enum_id u32:
                     let vr = self.prog.find_enum_variant(enum_id, field)
                     if vr.1 {
                         let gidx = vr.0
@@ -2437,7 +2557,7 @@ impl CheckerState {
         mkey.push_byte('.')
         mkey.push_string(field)
         if self.prog.method_map.get(mkey) {
-        case some(fid):
+        case fid u32:
             self.prog.expr_res[eid] = mk_expr_res(ResKind.Method, fid, NO_ID, false)
             self.check_dropped_parens(fid, ex.sp, field, mut diags)
             return self.prog.funcs[fid].ret_type
@@ -2458,7 +2578,7 @@ impl CheckerState {
             return TY_VOID
         }
         if self.prog.fn_map.get(field) {
-        case some(fid):
+        case fid u32:
             self.prog.expr_res[eid] = mk_expr_res(ResKind.Func, fid, NO_ID, true)
             self.check_dropped_parens(fid, ex.sp, field, mut diags)
             return self.prog.funcs[fid].ret_type
@@ -2496,10 +2616,8 @@ impl CheckerState {
                     if !set_res {
                         res = bt
                         set_res = true
-                    } else if res == TY_UNTYPED_INT && self.prog.types.kind_of(bt) == TyKind.Int {
-                        res = bt
-                    } else if res == TY_UNTYPED_OPT && self.prog.types.kind_of(bt) == TyKind.Option {
-                        res = bt
+                    } else {
+                        res = self.join_types(res, bt)
                     }
                 }
             }
@@ -2512,7 +2630,7 @@ impl CheckerState {
         let st = self.check_expr(ast, ex.lhs_id, NO_ID, mut diags)
         let sti = self.prog.types.infos[st]
         var has_default = false
-        var covered_some = false
+        var covered_value = false
         var covered_none = false
         var covered_variants = List[bool].new
         if sti.kind == TyKind.Enum && sti.decl_id != NO_ID {
@@ -2534,22 +2652,15 @@ impl CheckerState {
                 if ci.kind {
                 case CaseItemKind.Wildcard:
                     has_default = true
-                case CaseItemKind.SomePat:
-                    covered_some = true
-                    var inner = TY_ERROR
-                    if sti.kind == TyKind.Option {
-                        inner = sti.elem
-                    }
-                    let bstart = self.prog.push_u32(inner)
-                    self.prog.case_res[cid] = CaseRes{enum_id: NO_ID, variant_id: NO_ID, binds_start: bstart, binds_len: 1}
-                    if ci.text_id != NO_ID {
-                        let bn = ast.strs[ci.text_id].clone
-                        if bn != "_" {
-                            self.define_var(move bn, inner, false, false)
-                        }
+                case CaseItemKind.TypePat:
+                    if self.check_type_pattern(ast, cid, arm.items_len > 1, st, mut diags) {
+                        covered_value = true
                     }
                 case CaseItemKind.NonePat:
                     covered_none = true
+                    if sti.kind != TyKind.Option && st != TY_ERROR {
+                        self.err(mut diags, ci.sp, move String.from("`none` requires a union value"))
+                    }
                 case CaseItemKind.EnumPat:
                     if sti.kind == TyKind.Enum {
                         let eid = sti.decl_id
@@ -2584,9 +2695,15 @@ impl CheckerState {
                             }
                             self.prog.case_res[cid] = CaseRes{enum_id: eid, variant_id: gidx, binds_start: bstart, binds_len: ci.segs_len}
                         }
+                    } else if st != TY_ERROR {
+                        self.err(mut diags, ci.sp, move String.from("an enum pattern requires an enum value"))
                     }
                 case CaseItemKind.Int:
-                    self.check_case_bound(ast, ci.text_id, ci.sp, mut diags)
+                    if sti.kind != TyKind.Option {
+                        self.check_case_bound(ast, ci.text_id, ci.sp, mut diags)
+                    } else if self.check_type_pattern(ast, cid, false, st, mut diags) {
+                        covered_value = true
+                    }
                 case CaseItemKind.IntRange:
                     self.check_case_bound(ast, ci.text_id, ci.sp, mut diags)
                     self.check_case_bound(ast, ci.aux_text_id, ci.sp, mut diags)
@@ -2608,17 +2725,15 @@ impl CheckerState {
                 if !set_res {
                     res = bt
                     set_res = true
-                } else if res == TY_UNTYPED_INT && self.prog.types.kind_of(bt) == TyKind.Int {
-                    res = bt
-                } else if res == TY_UNTYPED_OPT && self.prog.types.kind_of(bt) == TyKind.Option {
-                    res = bt
+                } else {
+                    res = self.join_types(res, bt)
                 }
             }
         }
 
         if !has_default {
-            if sti.kind == TyKind.Option && !(covered_some && covered_none) {
-                self.err_code(mut diags, "E0410", ex.sp, move String.from("non-exhaustive `if` on `T | None`; add `none` and `some(...)` arms or `else:`"))
+            if sti.kind == TyKind.Option && !(covered_value && covered_none) {
+                self.err_code(mut diags, "E0410", ex.sp, move String.from("non-exhaustive `if` on `T | None`; cover the value type and `none`, or add `else:`"))
             } else if sti.kind == TyKind.Enum {
                 for vi in 0..<covered_variants.len {
                     if !covered_variants[vi] {
@@ -2642,7 +2757,17 @@ impl CheckerState {
             let st = ast.cascade_steps[sid]
             if st.kind {
             case CascadeStepKind.FieldAssign:
-                let _ = self.check_expr(ast, st.rhs_id, NO_ID, mut diags)
+                var ft = NO_ID
+                if self.prog.types.kind_of(tt) == TyKind.Struct {
+                    let fr = self.prog.find_struct_field(self.prog.types.infos[tt].decl_id, ast.strs[st.name])
+                    if fr.2 {
+                        ft = fr.1
+                    }
+                }
+                let _ = self.check_expr(ast, st.rhs_id, ft, mut diags)
+                if ft != NO_ID {
+                    let _ = self.unify_assign(ast, ft, st.rhs_id, ast.exprs[st.rhs_id].sp, mut diags)
+                }
             case CascadeStepKind.IndexAssign:
                 let _ = self.check_expr(ast, st.index_id, TY_USIZE, mut diags)
                 let _ = self.check_expr(ast, st.rhs_id, NO_ID, mut diags)

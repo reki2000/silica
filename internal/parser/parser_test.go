@@ -514,7 +514,7 @@ fn loops_and_switches(op u8, opt u32 | None, e Expr, cond1 bool, cond2 bool, arr
     }
 
     if opt {
-    case some(v): v
+    case v u8: v
     case none: 0
     }
 
@@ -578,8 +578,8 @@ fn loops_and_switches(op u8, opt u32 | None, e Expr, cond1 bool, cond2 bool, arr
 	}
 
 	swOpt := stmts[9].(*ast.ExprStmt).Expr.(*ast.SwitchExpr)
-	if sp, ok := swOpt.Arms[0].Patterns[0].(*ast.SomePattern); !ok || sp.Binding != "v" {
-		t.Fatalf("swOpt some = %#v", swOpt.Arms[0].Patterns[0])
+	if sp, ok := swOpt.Arms[0].Patterns[0].(*ast.TypePattern); !ok || sp.Binding != "v" {
+		t.Fatalf("swOpt value = %#v", swOpt.Arms[0].Patterns[0])
 	}
 	if _, ok := swOpt.Arms[1].Patterns[0].(*ast.NonePattern); !ok {
 		t.Fatalf("swOpt none = %#v", swOpt.Arms[1].Patterns[0])

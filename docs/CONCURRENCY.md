@@ -28,7 +28,7 @@ Go では `chan<- T`, `<-chan T`, `ch <- v`, `v := <-ch` の 4 箇所に `<-` �
 1. **視覚的ノイズの排除と `<` 比較演算子との非干渉**: Silica は `<...>` を文法から排除している。`<-` を導入すると `a <- b` と `a < -b` の字句的紛らわしさが生じるが、`tx.send(v)` と `rx.recv` には記号の曖昧さが一切ない。
 2. **Silica の `move` 引数モードとの完全な統一**: Silica では所有権移転を呼び出し側で `list.push(move item)` のように明示する。メソッド構文 `tx.send(move frame)` は既存の関数・メソッド呼び出しの引数モード規則と完全に一致し、新しい演算子優先順位や特殊構文を必要としない。
 3. **0 引数呼び出し括弧省略による Go 以上の簡潔さ**: Silica では 0 引数メソッドの `()` を省略できるため、受信は `let msg = rx.recv`、クローズは `tx.close`、複製は `tx.clone`、タスク待機は `h.join` と記述でき、`<-rx` よりも自然言語に近い高い可読性を実現する。
-4. **`T | None` 型との自然な統合**: `rx.recv` が `T | None`（オープン中の受信で `some(v)`、クローズ済みかつ空で `none`）を返すことで、`if v != none { ... }` による絞り込み、`rx.recv ?? fallback`、`if rx.recv { case some(v): ... case none: ... }` といった Silica 既存のオプショナルイディオムがそのまま機能する。
+4. **`T | None` 型との自然な統合**: `rx.recv` が `T | None`（オープン中の受信で `T` の値、クローズ済みかつ空で `none`）を返すことで、`if v != none { ... }` による絞り込み、`rx.recv ?? fallback`、`if rx.recv { case v T: ... case none: ... }` といった Silica 既存のオプショナルイディオムがそのまま機能する。
 
 ### 1.2 なぜ単一 `Chan[T]` ハンドルではなく `(Sender[T], Receiver[T])` 分離 + `.clone`（MPMC）なのか
 
@@ -93,7 +93,7 @@ let (job_tx, job_rx) = Chan[Job].with_cap(64)
 
 | シグネチャ | 説明 |
 | :--- | :--- |
-| `fn recv(self) T \| None` | ブロッキング受信。バッファ内要素または待機中の送信者から要素を 1 つ取り出し `some(val)` として所有権を返す。空かつ未クローズ（`tx_count > 0 && !explicitly_closed`）の間はブロックする。**クローズ済みかつバッファが空（drained）になった時点で `none` を返す。** |
+| `fn recv(self) T \| None` | ブロッキング受信。バッファ内要素または待機中の送信者から要素を 1 つ取り出し `T` の値として所有権を返す。空かつ未クローズ（`tx_count > 0 && !explicitly_closed`）の間はブロックする。**クローズ済みかつバッファが空（drained）になった時点で `none` を返す。** |
 | `fn try_recv(self) TryRecv[T]` | 非ブロッキング受信。即座に要素を取得できれば `TryRecv.Item(val)`、未クローズだが現在要素がなければ `TryRecv.Empty`、クローズ済みかつバッファが空なら `TryRecv.Closed` を返す。 |
 | `fn clone(self) Receiver[T]` | 受信参照カウント `rx_count` をアトミックに +1 し、同一チャネルを指す新しい `Receiver[T]` ハンドルを返す（MPMC ワーカープール用）。複数の受信者が同時に待機する場合、各メッセージはいずれか **1 つの受信者のみ**に FIFO 順で配信される。 |
 | `fn is_closed(self) bool` | 明示クローズ済みまたは `tx_count == 0` **かつ** バッファが空（今後 `recv` が永久に `none` のみを返す状態）であれば `true` を返す。 |
@@ -150,7 +150,7 @@ for idx, msg in rx {
 }
 ```
 
-- **終了条件**: 各反復の先頭で `rx.recv` を実行し、`some(val)` の間は `msg` に束縛して本体ブロックを実行する。チャネルがクローズされバッファが完全に空になって `none` が返った時点でループを正常終了する。
+- **終了条件**: 各反復の先頭で `rx.recv` を実行し、値が返る間は `msg` に束縛して本体ブロックを実行する。チャネルがクローズされバッファが完全に空になって `none` が返った時点でループを正常終了する。
 - **要素の所有権移転**: `List[T]` に対する `for x in list`（要素の借用）とは異なり、チャネルからの受信は要素をデキューするため、**ループ変数 `msg` は `T` の完全な所有権を持つ**。`T` が `Move` 型であってもループ内で `move msg` として他関数や別チャネルへ移転でき、移転されなかった場合は各反復の終端（および `continue` / `break` / `return` 時）に逆順スコープ規則に従って自動的に `slc_drop_<T>` される。
 - **ループ中の `rx` 借用保護**: ループ実行中、`rx` 自体は読み取り借用中（`activeBorrow`）として扱われるため、ループ本体内で `move rx` して消費しようとすると借用チェッカが `E0305` / `E0302` でコンパイル時に拒否する。
 
@@ -309,8 +309,8 @@ case after_ms(16):
 各アーム（`SelectArm`）は以下の 4 種類のいずれかをとる（アーム数 0 の空 `select {}` は永久デッドロックとなるためコンパイルエラー `E0315`）。
 
 1. **受信アーム**:
-   - 束縛あり: `case ident = rx_expr.recv:` — `rx_expr` は `Receiver[T]` 型。`ident` はそのアームのブロックスコープ内で **`T | None` 型**に不変束縛される（要素受信時は `some(v)`、チャネルがクローズ済みかつ空なら `none`）。
-   - 束縛なし（破棄）: `case _ = rx_expr.recv:` または `case rx_expr.recv:` — 受信した `T | None` を即座に破棄（`some(v)` で `T` が `NeedsDrop` なら自動 `drop`）してアーム本体を実行する。`Chan[void]` による完了通知チャネルに最適。
+   - 束縛あり: `case ident = rx_expr.recv:` — `rx_expr` は `Receiver[T]` 型。`ident` はそのアームのブロックスコープ内で **`T | None` 型**に不変束縛される（要素受信時は `T` の値、チャネルがクローズ済みかつ空なら `none`）。
+   - 束縛なし（破棄）: `case _ = rx_expr.recv:` または `case rx_expr.recv:` — 受信した `T | None` を即座に破棄（値があり `T` が `NeedsDrop` なら自動 `drop`）してアーム本体を実行する。`Chan[void]` による完了通知チャネルに最適。
    - **閉じたチャネルの安全性**: Go では閉じたチャネルからゼロ値が返るため `ok` の確認漏れによる無限スピンバグが多発するが、Silica では `ident` が常に `T | None` 型となるため、`!= none` や `case` で絞り込まない限り `T` として誤用できない。
 2. **送信アーム**:
    - 束縛あり: `case ok = tx_expr.send(val_expr):` — `tx_expr` は `Sender[T]` 型。`ok` は `bool` 型（送信成功で `true`、`rx_count == 0` の下流切断で `false`）。
@@ -804,7 +804,7 @@ pub fn emu_host_destroy(host *mut EmuFfiHost) {
 
 ### 7.1 文法拡張 (EBNF) と ASI / LL(1) パーサ整合性
 
-既存の `docs/CONTRACTS.md` の EBNF に対し、キーワード `spawn`, `select`, `scope`（既存コードベース `self/`, `examples/`, `tests/` との識別子衝突は 0 件であることを検証済み）と以下の生成規則を追加する。`after_ms`, `after_us`, `after_ns` は `bits`, `asm`, `in`, `some` と同じく文脈依存識別子（`TokenIdent` / `TokKind.Ident`）として扱い、一般変数名を汚染しない。
+既存の `docs/CONTRACTS.md` の EBNF に対し、キーワード `spawn`, `select`, `scope`（既存コードベース `self/`, `examples/`, `tests/` との識別子衝突は 0 件であることを検証済み）と以下の生成規則を追加する。`after_ms`, `after_us`, `after_ns` は `bits`, `asm`, `in` と同じく文脈依存識別子（`TokenIdent` / `TokKind.Ident`）として扱い、一般変数名を汚染しない。
 
 ```ebnf
 // 型構文 (NamedType の組み込み解決として処理するため Type 構文自体の曖昧性はゼロ)

@@ -71,7 +71,7 @@ fn val(v Val) u64 {
 
 fn find(xs []u32, k u32) usize | None {
     for i, x in xs {
-        if x == k { return some(i) }
+        if x == k { return i }
     }
     none
 }

@@ -26,7 +26,7 @@ pub fn main() {
 
     // Optional / union: ??, switch some/none
     if cpu.read_reg(3) {
-    case some(val):
+    case val u32:
         val.u64.assert_eq(25)
     case none:
         assert_true(false)
@@ -34,7 +34,7 @@ pub fn main() {
     cpu.read_or_default(0, 99).u64.assert_eq(99)
     cpu.read_or_default(2, 99).u64.assert_eq(15)
     if cpu.read_reg(0) {
-    case some(v):
+    case v u32:
         v.u64.assert_eq(0)
         assert_true(false)
     case none:

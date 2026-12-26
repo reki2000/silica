@@ -188,7 +188,6 @@ func TestASTNodeInterfacesAndSpans(t *testing.T) {
 		&BitPattern{Span: sp},
 		&IntPattern{Val: "0", Span: sp},
 		&EnumPattern{EnumName: "E", VariantName: "V", Bindings: []string{"x"}, Span: sp},
-		&SomePattern{Binding: "v", Span: sp},
 		&NonePattern{Span: sp},
 		&TypePattern{Span: sp},
 		&WildcardPattern{Span: sp},

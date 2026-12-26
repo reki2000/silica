@@ -12,7 +12,7 @@ enum TokKind {
     FStringLit
     CharLit
 
-    // Reserved words. `view`, `of`, `as`, `error`, `in`, `is`, `some`, `bits`, and
+    // Reserved words. `view`, `of`, `as`, `error`, `in`, `is`, `bits`, and
     // `asm` are contextual and lex as Ident.
     Package
     Import

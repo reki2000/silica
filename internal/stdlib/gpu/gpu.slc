@@ -388,7 +388,7 @@ impl gpu__DirtyPages {
                 } else if found {
                     let off = start_p.usize << self.page_shift.usize
                     let len = (end_p - start_p).usize << self.page_shift.usize
-                    return some(gpu__PageSpan{byte_offset: off, byte_len: len})
+                    return gpu__PageSpan{byte_offset: off, byte_len: len}
                 }
             }
         }
@@ -397,7 +397,7 @@ impl gpu__DirtyPages {
         }
         let off = start_p.usize << self.page_shift.usize
         let len = (end_p - start_p).usize << self.page_shift.usize
-        some(gpu__PageSpan{byte_offset: off, byte_len: len})
+        gpu__PageSpan{byte_offset: off, byte_len: len}
     }
 
     pub fn pop_next_gpu_newer(mut self, first_page u32, last_page u32) gpu__PageSpan | None {
@@ -438,7 +438,7 @@ impl gpu__DirtyPages {
         }
         let off = start_p.usize << self.page_shift.usize
         let len = (end_p - start_p).usize << self.page_shift.usize
-        some(gpu__PageSpan{byte_offset: off, byte_len: len})
+        gpu__PageSpan{byte_offset: off, byte_len: len}
     }
 
     pub fn reset_all(mut self, state gpu__PageState) {
@@ -484,7 +484,7 @@ impl gpu__Poll[T] {
     pub fn is_failed(self) bool = self.state == gpu__PollState.Failed
     pub fn take(move self) T | None {
         if self.state == gpu__PollState.Ready {
-            some(move self.val)
+            move self.val
         } else {
             none
         }
@@ -608,7 +608,7 @@ pub fn gpu__open(cfg gpu__DeviceConfig) gpu__Device | None {
     if !ok {
         return none
     }
-    some(gpu__Device{h_idx: idx, h_gen: gen})
+    gpu__Device{h_idx: idx, h_gen: gen}
 }
 
 impl gpu__Device {
@@ -686,7 +686,7 @@ impl gpu__Device {
         if !ok {
             return none
         }
-        some(gpu__Surface{h_idx: idx, h_gen: gen})
+        gpu__Surface{h_idx: idx, h_gen: gen}
     }
 
     pub fn kernel_set(mut self, wgsl Str, entries []Str, bindings []gpu__BindEntry, label Str) gpu__KernelSet | None {
@@ -708,7 +708,7 @@ impl gpu__Device {
         if !unsafe { slc_gpu_rt_ks_finish(idx, gen) } {
             return none
         }
-        some(gpu__KernelSet{h_idx: idx, h_gen: gen})
+        gpu__KernelSet{h_idx: idx, h_gen: gen}
     }
 }
 
@@ -763,7 +763,7 @@ impl gpu__Ring[T] {
         if !ok {
             return none
         }
-        some(gpu__Lease[T].make(lidx, lgen, ptr, count, off))
+        gpu__Lease[T].make(lidx, lgen, ptr, count, off)
     }
 
     pub fn commit(mut self, move lease gpu__Lease[T]) gpu__Span[T] {
@@ -813,7 +813,7 @@ impl gpu__ParamRing[T] {
         if !ok {
             return none
         }
-        some(off)
+        off
     }
 }
 
@@ -1102,7 +1102,7 @@ impl gpu__MappedRing[T] {
         let off = self.cursor
         self.cursor += bytes
         let eoff = if self.stride == 0 { 0.u32 } else { (off / self.stride).u32 }
-        some(gpu__MappedLease[T].make(self.base + frame_off + off, count, eoff, off))
+        gpu__MappedLease[T].make(self.base + frame_off + off, count, eoff, off)
     }
 
     pub fn used_bytes(self) usize = self.cursor
@@ -1149,7 +1149,7 @@ impl gpu__MappedParamRing[T] {
         let dst = bitcast(*mut T, self.base + frame_off + off)
         unsafe { *dst = val }
         self.cursor += self.stride
-        some(off.u32)
+        off.u32
     }
 
     pub fn used_bytes(self) usize = self.cursor

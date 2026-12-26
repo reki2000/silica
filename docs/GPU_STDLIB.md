@@ -700,7 +700,7 @@ impl ReadbackRing[T] {
 Web ブラウザ上の Wasm はシングルスレッドのイベントループ上で動作するため、`requestAdapter` / `requestDevice` / `mapAsync` の JS Promise をスピンループで待つことはできない（イベントループがデッドロックする）。`std.gpu` は Silica に複雑な `async`/`await` 関数カラーリングを持ち込むことなく、以下の 3 つの仕組みで Native と Wasm のコードを統一する。
 
 1. **起動時の Promise 事前解決による同期 `gpu.open(cfg)`**:
-   `slc build --target=wasm32-webgpu` が生成する軽量 JS ブートストラップ (`<out>.webgpu.mjs`) が、Wasm エントリポイント (`@export(wasm)` の `init` / `main`) を呼ぶ**前**に `await navigator.gpu.requestAdapter()` と `await adapter.requestDevice()` を解決し、ハンドルテーブルの既定デバイススロットへ登録する。そのため Silica コード内の `gpu.open(cfg)` は Wasm でも**同期関数のまま即座に `some(dev)` を返す**。
+   `slc build --target=wasm32-webgpu` が生成する軽量 JS ブートストラップ (`<out>.webgpu.mjs`) が、Wasm エントリポイント (`@export(wasm)` の `init` / `main`) を呼ぶ**前**に `await navigator.gpu.requestAdapter()` と `await adapter.requestDevice()` を解決し、ハンドルテーブルの既定デバイススロットへ登録する。そのため Silica コード内の `gpu.open(cfg)` は Wasm でも**同期関数のまま即座に `dev` を返す**。
 2. **通常フレーム描画ではそもそもリードバック待機が不要**:
    `enc.present_buffer` / `enc.present_texture` により画面提示が GPU 内で完結するため、60fps の `requestAnimationFrame` ループ (`@export(wasm) pub fn on_frame(...)`) は一度も `mapAsync` を待たずにノンブロッキングで走り続ける。
 3. **ゲスト `LOCAL -> HOST` VRAM 同期時の `Poll.Pending` ステートマシン（＋JSPI オプション）**:
@@ -883,7 +883,7 @@ impl GsRenderer {
         let surf = if headless { none } else { dev.surface_from_canvas("#screen") }
 
         // 途中で none 返却した場合も、既に生成された Move バッファ群は逆順 slc_drop_* で自動解放される
-        some(GsRenderer{
+        GsRenderer{
             dev: move dev,
             vram_buf: move vram_buf,
             bins_buf: move bins_buf,
@@ -894,7 +894,7 @@ impl GsRenderer {
             kernels: move kernels,
             pages: gpu.DirtyPages.new(VRAM_WORDS * 4, 13), // 8 KiB pages (1 << 13)
             surface: move surf,
-        })
+        }
     }
 
     // 1 フレーム分の描画とゼロリードバック画面提示（またはヘッドレス検証チケット発行）
@@ -957,7 +957,7 @@ impl GsRenderer {
                 mut surf,
                 gpu.PresentConfig.pixel_perfect,
             )
-            self.surface = some(move surf)
+            self.surface = move surf
             let _sub = self.dev.submit(move enc)
             return none
         }
@@ -965,7 +965,7 @@ impl GsRenderer {
         // 4B. ヘッドレス検証モード: 同一 Encoder 内にリードバック予約を統合して単一 Submit
         let ticket = enc.copy_to_readback(self.scan_buf, 0, (FB_W * FB_H).usize, mut self.readback)
         let _sub = self.dev.submit(move enc)
-        some(ticket)
+        ticket
     }
 
     // ヘッドレス E2E テスト用: マップ済みバッファを []u32 として追加 memcpy なしで直接 CRC 計算
@@ -978,7 +978,7 @@ impl GsRenderer {
                 hash = (hash ^ px[i]) * 0x01000193
             }
             // スコープ終了時に guard が自動 drop -> wgpuBufferUnmap & スロット返却
-            some(hash)
+            hash
         case .Pending:
             none
         case .Failed(_err):
@@ -1080,12 +1080,12 @@ pub fn app_init() bool {
 pub fn app_frame(prim_ptr *const emugpu.GpuPrim, prim_count usize) {
     if move g_renderer {
     case none:
-    case some(r):
+    case r GsRenderer:
         var renderer = move r
         var stage = renderer.dev.ring[u32](65536, 3, "vram_stage")
         let prims = unsafe { gpu.slice_from_raw(prim_ptr, prim_count) }
         let _ticket = renderer.render_frame(g_vram[..<], prims, mut stage)
-        g_renderer = some(move renderer)
+        g_renderer = move renderer
     }
 }
 ```

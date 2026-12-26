@@ -79,7 +79,7 @@ fn f(x u32, e E) u32 {
     case E.C: 3
     case E.D(y): 4
     case none: 5
-    case some(v): 6
+    case v u8: 6
     }
     if u {
     case u32: 1

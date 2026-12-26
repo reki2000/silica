@@ -127,7 +127,7 @@ enum CaseItemKind {
     Int
     IntRange
     EnumPat
-    SomePat
+    TypePat
     NonePat
     Cond
     Wildcard
@@ -292,12 +292,13 @@ struct SwitchArmNode {
 
 struct CaseItemNode {
     kind CaseItemKind
-    text_id u32     // enum name (NO_ID for `.Variant`) / some binding / lo bound text
+    text_id u32     // enum name (NO_ID for `.Variant`) / type pattern binding / lo bound text
     aux_text_id u32 // variant name / hi bound text
     half_open bool  // IntRange `lo..<hi`
     segs_start u32  // BitSegNode IDs or EnumPat binding str IDs in u32_pool
     segs_len u32
     expr_id u32 // tagless cond expr
+    type_id u32 // TypePat type, or a bare name that can be a type
     sp Span
 }
 

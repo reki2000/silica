@@ -577,7 +577,7 @@ impl Codegen {
 
     fn pop_scope_no_emit(mut self) {
         if self.scopes.pop() {
-        case some(fr):
+        case fr ScopeFrame:
             for self.owned_stack.len > fr.owned_mark.usize {
                 let _ = self.owned_stack.pop()
             }
@@ -1810,7 +1810,7 @@ impl Codegen {
             s.push_str(" }")
             return s
         }
-        self.emit_expr(ast, prog, eid)
+        self.emit_init_val(ast, prog, tid, eid)
     }
 
     fn emit_consts(mut self, ast Ast, prog CheckedProg, mut out String) {
@@ -2044,6 +2044,19 @@ impl Codegen {
     }
 
     fn emit_init_val(mut self, ast Ast, prog CheckedProg, dst_tid u32, eid u32) String {
+        let wrap = prog.expr_wrap[eid]
+        if wrap == NO_ID {
+            return self.emit_unwrapped_val(ast, prog, dst_tid, eid)
+        }
+        var s = String.from("((")
+        s.push_string(opt_cname(prog, wrap))
+        s.push_str("){ .has = true, .val = ")
+        s.push_string(self.emit_unwrapped_val(ast, prog, prog.types.infos[wrap].elem, eid))
+        s.push_str(" })")
+        s
+    }
+
+    fn emit_unwrapped_val(mut self, ast Ast, prog CheckedProg, dst_tid u32, eid u32) String {
         if dst_tid != NO_ID && self.needs_drop(dst_tid) && prog.types.infos[dst_tid].kind != TyKind.Array {
             if self.is_owned_local_lvalue(ast, prog, eid) {
                 let inner = if ast.exprs[eid].kind == ExprKind.Unary && ast.exprs[eid].u_op == UnaryOp.Move { ast.exprs[eid].lhs_id } else { eid }
@@ -2141,7 +2154,7 @@ impl Codegen {
             out.push_str("}\n")
             return
         }
-        if k == ExprKind.Cascade {
+        if k == ExprKind.Cascade && prog.expr_wrap[eid] == NO_ID {
             self.emit_cascade_stmt(ast, prog, eid, dst_var, mut out, ind)
             return
         }
@@ -2540,7 +2553,7 @@ impl Codegen {
                 out.push_str("->")
                 out.push_string(c_ident(sname))
                 out.push_str(" = ")
-                out.push_string(self.emit_expr(ast, prog, st.rhs_id))
+                out.push_string(self.emit_init_val(ast, prog, prog.expr_types[st.rhs_id], st.rhs_id))
                 out.push_str(";\n")
             case CascadeStepKind.IndexAssign:
                 write_indent(mut out, ind)
@@ -2672,9 +2685,10 @@ impl Codegen {
                 var is_def = arm.is_default
                 var cond = String.new
                 for j in 0..<arm.items_len {
-                    let ci = ast.case_items[ast.u32_pool[(arm.items_start + j).usize]]
+                    let cid = ast.u32_pool[(arm.items_start + j).usize]
+                    let ci = ast.case_items[cid]
                     if ci.kind == CaseItemKind.Wildcard { is_def = true }
-                    else if ci.kind == CaseItemKind.SomePat {
+                    else if prog.case_res[cid].binds_len == 1 {
                         if cond.len > 0 { cond.push_str(" || ") }
                         cond.push_string(sc_v); cond.push_str(".has")
                     } else if ci.kind == CaseItemKind.NonePat {
@@ -2694,7 +2708,7 @@ impl Codegen {
                 self.push_scope(false)
                 if arm.items_len == 1 {
                     let ci = ast.case_items[ast.u32_pool[arm.items_start]]
-                    if ci.kind == CaseItemKind.SomePat && ci.text_id != NO_ID {
+                    if ci.kind == CaseItemKind.TypePat && ci.text_id != NO_ID {
                         let braw = ast.strs[ci.text_id].clone
                         var bcn = if braw == "_" { self.next_temp("sw") } else { c_ident(braw.clone) }
                         if braw != "_" { bcn.push_byte('_'); self.temp_id += 1; bcn.push_u64(self.temp_id.u64) }
@@ -3392,6 +3406,16 @@ impl Codegen {
             return self.emit_init_val(ast, prog, ptid, aid)
         }
         if pass_by_ref_read(prog, ptid) {
+            if prog.expr_wrap[aid] != NO_ID {
+                let tv = self.next_temp("st")
+                decls.push_string(c_decl_str(prog, ptid, tv.clone)); decls.push_str(" = "); decls.push_string(self.emit_init_val(ast, prog, ptid, aid)); decls.push_str("; ")
+                if self.needs_drop(ptid) {
+                    let id = self.intern_str(move tv.clone)
+                    temps.push(TempDrop{c_name_id: id, type_id: ptid})
+                }
+                var r = String.from("(&"); r.push_string(tv); r.push_byte(')')
+                return r
+            }
             if ptid == TY_STRING && prog.expr_types[aid] == TY_STR {
                 let tv = self.next_temp("st")
                 decls.push_str("slc_string "); decls.push_string(tv.clone); decls.push_str(" = slc_string_from_str("); decls.push_string(self.emit_expr(ast, prog, aid)); decls.push_str("); ")
@@ -3871,10 +3895,6 @@ impl Codegen {
             let a_start = ast.exprs[eid].items_start
             let a_len = ast.exprs[eid].items_len
             if er.kind {
-            case ResKind.OptionSome:
-                let aid = ast.call_args[ast.u32_pool[a_start]].expr_id
-                let inner = prog.types.infos[er.target_id].elem
-                var s = String.from("(("); s.push_string(opt_cname(prog, er.target_id)); s.push_str("){ .has = true, .val = "); s.push_string(self.emit_init_val(ast, prog, inner, aid)); s.push_str(" })"); s
             case ResKind.RuntimeOp:
                 self.emit_runtime_op(ast, prog, er.target_id, NO_ID, a_start, a_len, ast.exprs[eid].sp)
             case ResKind.Convert:
@@ -4026,7 +4046,7 @@ impl Codegen {
             let len = ast.exprs[eid].items_len
             for i in 0..<len {
                 if i > 0 { s.push_str(", ") }
-                s.push_string(self.emit_expr(ast, prog, ast.u32_pool[(start + i).usize]))
+                s.push_string(self.emit_init_val(ast, prog, prog.types.infos[tid].elem, ast.u32_pool[(start + i).usize]))
             }
             s.push_str(" })"); s
         case ExprKind.TupleLit:

@@ -65,7 +65,7 @@ All compiler modules live in `self/` and share `package slc`:
   - `pub fn new_diag_bag() DiagBag`
   - `impl DiagBag`: `error(mut self, code Str, sp Span, move msg String)`, `error_str(mut self, code Str, sp Span, msg Str)`, `warn(mut self, code Str, sp Span, move msg String)`, `has_errors(self) bool`, `render_all(self, sm SourceMap) String`
 - `self/token.slc`:
-  - `enum TokKind` (all literals, keywords, delimiters, operators; contextual words such as `view`, `of`, `as`, `in`, `some` remain `TokKind.Ident`)
+  - `enum TokKind` (all literals, keywords, delimiters, operators; contextual words such as `view`, `of`, `as`, `in` remain `TokKind.Ident`)
   - `struct Token { kind TokKind, file_id u32, start u32, end u32, after_nl bool }`
   - `pub fn tok_span(tok Token) Span`
   - `pub fn tok_text(sm SourceMap, tok Token) String`
@@ -132,8 +132,8 @@ Wave 3 lowers `Ast` into an interned `TypeArena` and deterministic declaration/s
 The Stage 1 parser accepts the whole grammar. For syntax that the checker or code generator does not implement, it reports `E0199` ("not supported by the self-hosted compiler yet"):
 
 - user-defined generics, constant generic parameters, and explicit type arguments
-- unions other than `T | None`, `error` declarations, `is`, postfix `?`, and type patterns
+- unions other than `T | None`, `error` declarations, `is`, and postfix `?`
 - `defer`, f-strings, and `return`/`break`/`continue` as expressions
 - `size_of`, `offset_of`, array lengths other than a literal, and qualified type names
 
-`self/*.slc` therefore uses the rest of the language only. `tests/syntax/` holds programs that both parsers accept or reject, and `tests/run/syntax_core.slc` must print the same result with both compilers.
+`self/*.slc` therefore uses the rest of the language only. `tests/syntax/` holds programs that both parsers accept or reject, and `syntax_core.slc` and `optional.slc` in `tests/run/` must print the same result with both compilers.

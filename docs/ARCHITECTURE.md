@@ -9,7 +9,7 @@ This document describes the layout, compilation pipeline, determinism guarantees
 | `cmd/slc/` | CLI entry point for the Stage 0 Go compiler (`slc`) |
 | `internal/` | Stage 0 Go compiler packages (`span`, `lexer`, `ast`, `parser`, `pat`, `hir`, `borrowck`, `codegen`, `bindgen`, `driver`, `format`) — standard library only, zero external dependencies |
 | `self/` | Stage 1 self-hosted compiler written in Silica v0.3.1 (`package slc`, 9 files) |
-| `bootstrap/slc_boot.c` | Frozen portable C snapshot emitted from the verified fixed-point compiler (~1.6 MB / 23,202 lines) |
+| `bootstrap/slc_boot.c` | Frozen portable C snapshot emitted from the verified fixed-point compiler (~1.6 MB / 23,449 lines) |
 | `examples/` | Reference programs (`sm83` + Dart FFI host, `mini_psp`, `mini_lang`, `interp/threaded.slc`) |
 | `tests/` | End-to-end Go test suite including `TestSelfHostFixedPoint` |
 | `docs/` | Language guide, grammar, architecture guide, and compiler contracts |

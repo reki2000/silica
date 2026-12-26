@@ -103,7 +103,7 @@ impl TypeArena {
 
     fn intern_type(mut self, info TypeInfo, move mangle String) u32 {
         if self.intern.get(mangle) {
-        case some(existing):
+        case existing u32:
             return existing
         case none:
         }
@@ -215,7 +215,7 @@ impl TypeArena {
             m.push_string(self.mangles[elems[i]])
         }
         if self.intern.get(m) {
-        case some(existing):
+        case existing u32:
             return existing
         case none:
         }

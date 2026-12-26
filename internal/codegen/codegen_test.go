@@ -376,7 +376,7 @@ fn sign_ext_rel(rel u8, pc u16) u16 = (pc.i16 + rel.i8.i16).u16
 
 fn make_opt(flag bool) u32 | None {
     if flag {
-        some(77)
+        77
     } else {
         none
     }
@@ -384,7 +384,7 @@ fn make_opt(flag bool) u32 | None {
 
 fn make_str_opt(flag bool) String | None {
     if flag {
-        some(String.from("owned"))
+        String.from("owned")
     } else {
         none
     }
@@ -1205,7 +1205,7 @@ pub fn main() {
 	optProg := parseAndCheckSource(t, "opt_t.slc", `package optt
 @export(c)
 pub fn read_opt_or(flag bool, v u32) u32 {
-    let o u32 | None = if flag { some(v) } else { none }
+    let o u32 | None = if flag { v } else { none }
     o ?? 99
 }
 pub fn main() {

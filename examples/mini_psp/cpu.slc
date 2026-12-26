@@ -29,7 +29,7 @@ impl Allegrex {
         if id == 0 {
             none
         } else {
-            some(self.r[id])
+            self.r[id]
         }
     }
 

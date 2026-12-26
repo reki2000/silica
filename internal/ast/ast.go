@@ -1154,15 +1154,6 @@ type EnumPattern struct {
 func (p *EnumPattern) NodeSpan() span.Span { return p.Span }
 func (p *EnumPattern) patternNode()        {}
 
-// SomePattern represents `some(binding)`.
-type SomePattern struct {
-	Binding string
-	Span    span.Span
-}
-
-func (p *SomePattern) NodeSpan() span.Span { return p.Span }
-func (p *SomePattern) patternNode()        {}
-
 // NonePattern represents `none`.
 type NonePattern struct {
 	Span span.Span

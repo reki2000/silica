@@ -3077,22 +3077,6 @@ func (c *checker) tryWrapUnion(expected *Type, expr Expr, sp span.Span) (Expr, b
 		}
 		return expr, false
 	}
-	// Untyped `some(lit)` wrapping into matching `T | None`.
-	if uw, ok := expr.(*UnionWrapExpr); ok && uw.Value != nil {
-		vt := uw.Value.ExprType()
-		if vt != nil && vt.Untyped {
-			if elem, isOpt := expected.OptionElem(); isOpt {
-				if (vt.IsInt() && elem.IsInt()) || (vt.IsFloat() && elem.IsFloat()) {
-					if !coerceUntyped(uw.Value, elem) {
-						c.errorf("E0201", sp, fmt.Sprintf("value does not fit in type `%s`", elem.String()))
-					}
-					uw.Type = expected
-					uw.MemberIdx = expected.UnionIndex(elem)
-					return uw, true
-				}
-			}
-		}
-	}
 	return expr, false
 }
 
@@ -3257,16 +3241,6 @@ func materializeUntypedExpr(expr Expr) *Type {
 		mat := materializeUntyped(t)
 		coerceUntyped(expr, mat)
 		return mat
-	}
-	if uw, ok := expr.(*UnionWrapExpr); ok && uw.Value != nil {
-		if vt := uw.Value.ExprType(); vt != nil && vt.Untyped {
-			matElem := materializeUntyped(vt)
-			coerceUntyped(uw.Value, matElem)
-			ut := OptionType(matElem)
-			uw.Type = ut
-			uw.MemberIdx = ut.UnionIndex(matElem)
-			return ut
-		}
 	}
 	return t
 }
@@ -3446,9 +3420,6 @@ func (c *checker) checkCall(e *ast.CallExpr, expected *Type) Expr {
 	name := ident.Name
 
 	// If local variable exists with function pointer type, support indirect call? No, check local first.
-	if name == "some" {
-		return c.checkSomeCall(e.Args, expected, e.Span)
-	}
 	if name == "bitcast" {
 		return c.checkBitcastCall(e.Args, e.Span)
 	}
@@ -3503,28 +3474,6 @@ func (c *checker) checkCall(e *ast.CallExpr, expected *Type) Expr {
 
 	c.errorf("E0201", e.Callee.NodeSpan(), fmt.Sprintf("undefined function `%s`", name))
 	return &ErrorExpr{Type: ErrorType(), Span: e.Span}
-}
-
-func (c *checker) checkSomeCall(args []ast.CallArg, expected *Type, sp span.Span) Expr {
-	if len(args) != 1 {
-		c.errorf("E0201", sp, "`some(value)` expects exactly 1 argument")
-		return &ErrorExpr{Type: ErrorType(), Span: sp}
-	}
-	var elemExp *Type
-	if expected != nil {
-		if elem, ok := expected.OptionElem(); ok {
-			elemExp = elem
-		}
-	}
-	val := c.checkExprVal(args[0].Value, elemExp, true)
-	vt := val.ExprType()
-	if elemExp != nil {
-		val = c.unifyAssign(elemExp, val, args[0].Span)
-		vt = elemExp
-		return &UnionWrapExpr{Value: val, MemberIdx: expected.UnionIndex(vt), Type: expected, Span: sp}
-	}
-	ut := OptionType(vt)
-	return &UnionWrapExpr{Value: val, MemberIdx: ut.UnionIndex(vt), Type: ut, Span: sp}
 }
 
 func (c *checker) checkEnumCtor(ed *EnumDef, variantName string, args []ast.CallArg, sp span.Span) Expr {
@@ -6146,7 +6095,7 @@ func (c *checker) checkIntSwitchPattern(p ast.Pattern, width uint8, st *Type, ar
 		c.errorf("E0201", x.Span, fmt.Sprintf("enum pattern `%s.%s` cannot match a value of type `%s`", x.EnumName, x.VariantName, st.String()))
 		return SwitchItem{Kind: ArmInt, Span: x.Span}, nil, nil, false
 
-	case *ast.SomePattern, *ast.NonePattern, *ast.TypePattern:
+	case *ast.NonePattern, *ast.TypePattern:
 		c.errorf("E0201", p.NodeSpan(), fmt.Sprintf("type/optional pattern cannot match a value of type `%s`", st.String()))
 		return SwitchItem{Kind: ArmInt, Span: p.NodeSpan()}, nil, nil, false
 
@@ -6216,7 +6165,7 @@ func (c *checker) checkUnionSwitch(e *ast.SwitchExpr, scrut Expr, physType, acti
 				}
 			}
 		} else {
-			for pi, p := range arm.Patterns {
+			for _, p := range arm.Patterns {
 				switch x := p.(type) {
 				case *ast.WildcardPattern:
 					if hasWild {
@@ -6249,36 +6198,6 @@ func (c *checker) checkUnionSwitch(e *ast.SwitchExpr, scrut Expr, physType, acti
 						Span:      x.Span,
 					})
 
-				case *ast.SomePattern:
-					elem, ok := activeType.OptionElem()
-					if !ok {
-						c.errorf("E0201", x.Span, fmt.Sprintf("`some(...)` pattern requires a `T | None` union, got `%s`", activeType.String()))
-						continue
-					}
-					activeIdx := activeType.UnionIndex(elem)
-					if hasWild || covered[activeIdx] {
-						c.errorf("E0409", x.Span, "unreachable `some(...)` arm")
-					}
-					covered[activeIdx] = true
-					physIdx := physType.UnionIndex(elem)
-					armMatched = append(armMatched, elem)
-					var binds []SwitchBinding
-					if x.Binding != "" && x.Binding != "_" {
-						binds = append(binds, SwitchBinding{Name: x.Binding, Type: elem, Index: physIdx, Span: x.Span})
-					}
-					if pi == 0 {
-						armBindings = binds
-					} else if len(binds) > 0 || len(armBindings) > 0 {
-						c.errorf("E0201", x.Span, "multi-pattern `case` cannot introduce pattern bindings")
-					}
-					sa.Items = append(sa.Items, SwitchItem{
-						Kind:      ArmType,
-						MatchType: elem,
-						MemberIdx: physIdx,
-						Bindings:  binds,
-						Span:      x.Span,
-					})
-
 				case *ast.TypePattern:
 					if isErrorCategoryAST(x.Type) {
 						errMembers := c.unionErrorMembers(activeType)
@@ -6307,9 +6226,8 @@ func (c *checker) checkUnionSwitch(e *ast.SwitchExpr, scrut Expr, physType, acti
 							}
 							binds = append(binds, SwitchBinding{Name: x.Binding, Type: bindT, Index: bindIdx, Span: x.Span})
 						}
-						if pi == 0 {
-							armBindings = binds
-						} else if len(binds) > 0 || len(armBindings) > 0 {
+						armBindings = append(armBindings, binds...)
+						if len(arm.Patterns) > 1 && len(binds) > 0 {
 							c.errorf("E0201", x.Span, "multi-pattern `case` cannot introduce pattern bindings")
 						}
 						for ui, em := range unmatched {
@@ -6348,9 +6266,8 @@ func (c *checker) checkUnionSwitch(e *ast.SwitchExpr, scrut Expr, physType, acti
 					if x.Binding != "" && x.Binding != "_" {
 						binds = append(binds, SwitchBinding{Name: x.Binding, Type: mt, Index: physIdx, Span: x.Span})
 					}
-					if pi == 0 {
-						armBindings = binds
-					} else if len(binds) > 0 || len(armBindings) > 0 {
+					armBindings = append(armBindings, binds...)
+					if len(arm.Patterns) > 1 && len(binds) > 0 {
 						c.errorf("E0201", x.Span, "multi-pattern `case` cannot introduce pattern bindings")
 					}
 					sa.Items = append(sa.Items, SwitchItem{
@@ -6477,7 +6394,7 @@ func (c *checker) checkEnumSwitch(e *ast.SwitchExpr, scrut Expr, st *Type, expec
 			hasWildcard = true
 			sa.Items = []SwitchItem{{Kind: ArmWildcard, Span: arm.Span}}
 		} else {
-			for pi, p := range arm.Patterns {
+			for _, p := range arm.Patterns {
 				switch x := p.(type) {
 				case *ast.WildcardPattern:
 					if hasWildcard {
@@ -6516,9 +6433,8 @@ func (c *checker) checkEnumSwitch(e *ast.SwitchExpr, scrut Expr, st *Type, expec
 							Span:  x.Span,
 						})
 					}
-					if pi == 0 {
-						armBindings = binds
-					} else if len(binds) > 0 || len(armBindings) > 0 {
+					armBindings = append(armBindings, binds...)
+					if len(arm.Patterns) > 1 && len(binds) > 0 {
 						c.errorf("E0201", x.Span, "multi-pattern `case` cannot introduce pattern bindings")
 					}
 					sa.Items = append(sa.Items, SwitchItem{

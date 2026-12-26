@@ -745,11 +745,31 @@ pub fn f() {
 package test
 pub fn f(o u32 | None) u32 =
     if o {
-    case some(v): v
+    case v u32: v
     }
 `)
 	if !hasDiagCode(diags, "E0410") {
 		t.Errorf("expected E0410 for non-exhaustive optional switch, got %+v", diags.Items)
+	}
+
+	// A pattern list cannot bind: the name has no value when another pattern matches.
+	for _, arm := range []string{"case v u32, none: 1", "case none, v u32: 1"} {
+		_, diags = checkSource(t, "multi_bind.slc", "package test\npub fn f(o u32 | None) u32 { if o { "+arm+" } }\n")
+		if !hasDiagCode(diags, "E0201") {
+			t.Errorf("%s: expected E0201 for a binding in a pattern list, got %+v", arm, diags.Items)
+		}
+	}
+
+	// `some(v)` is not a pattern: it reads as the name `some` with the type `(v)`.
+	_, diags = checkSource(t, "some_pattern.slc", "package test\npub fn f(o u32 | None) u32 { if o { case some(v): v; case none: 0 } }\n")
+	if !hasDiagCode(diags, "E0201") {
+		t.Errorf("expected E0201 for `case some(v)`, got %+v", diags.Items)
+	}
+
+	// `some` is an ordinary name.
+	_, diags = checkSource(t, "some_name.slc", "package test\nfn some(v u32) u32 = v\npub fn f() u32 = some(1)\n")
+	if diags.HasErrors() {
+		t.Errorf("`some` as a function name: %+v", diags.Items)
 	}
 
 	// Non-exhaustive tagged enum switch -> E0410

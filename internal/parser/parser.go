@@ -2639,22 +2639,6 @@ func (p *parser) parsePattern() ast.Pattern {
 		if p.cur().Text == "bits" && p.peek(1).Kind == lexer.TokenLParen && !p.peek(1).AfterNL {
 			return p.parseBitPattern()
 		}
-		if p.cur().Text == "some" && p.peek(1).Kind == lexer.TokenLParen && !p.peek(1).AfterNL {
-			p.advance() // consume `some`
-			p.mark(p.pos, tightBefore)
-			p.advance() // consume `(`
-			var binding string
-			if p.match(lexer.TokenUnderscore) {
-				binding = "_"
-			} else if tok, ok := p.expect(lexer.TokenIdent, "binding identifier"); ok {
-				binding = tok.Text
-			}
-			p.expect(lexer.TokenRParen, "`)`")
-			return &ast.SomePattern{
-				Binding: binding,
-				Span:    p.spanFrom(start),
-			}
-		}
 		p1 := p.peek(1)
 		switch p1.Kind {
 		case lexer.TokenDotDotEq, lexer.TokenDotDotLT:
