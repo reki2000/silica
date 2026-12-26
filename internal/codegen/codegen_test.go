@@ -1651,3 +1651,106 @@ pub fn main() {
 		t.Fatalf("unexpected output: %s", string(out))
 	}
 }
+
+func TestForUnificationStructShorthandAndNicheOwn(t *testing.T) {
+	src := `package nichetest
+
+struct Point {
+    x u32
+    y u32
+}
+
+struct Node {
+    val u32
+    next Own[Node] | None
+}
+
+fn make_opt_own(v u32, some_flag bool) Own[u64] | None {
+    if some_flag {
+        return Own[u64].new(v.u64)
+    }
+    none
+}
+
+pub fn main() {
+    // 1. Unified for cond / infinite for + struct field shorthand
+    var x u32 = 0
+    for x < 4 {
+        x += 1
+    }
+    var y u32 = 0
+    for {
+        y += 2
+        if y == 6 {
+            break
+        }
+    }
+    let pt = Point{x, y}
+    assert_eq(pt.x.u64, 4)
+    assert_eq(pt.y.u64, 6)
+
+    // 2. Own[T] | None 8-byte niche layout (0 tag bytes, NULL == None)
+    assert_eq(size_of(Own[u64] | None).u64, 8)
+    assert_eq(size_of(Own[Node] | None).u64, 8)
+
+    let o1 = make_opt_own(77, true)
+    assert_true(o1 != none)
+    assert_true(o1.is_some)
+    if o1 != none {
+        assert_eq(*o1, 77)
+    } else {
+        assert_true(false)
+    }
+
+    let o2 = make_opt_own(0, false)
+    assert_true(o2 == none)
+    assert_true(o2.is_none)
+    let fb = o2 ?? Own[u64].new(99)
+    assert_eq(*fb, 99)
+
+    // 3. Recursive Own[Node] | None linked list with automatic recursive drop
+    let tail = Own[Node].new(Node{val: 20, next: none})
+    let head = Node{val: 10, next: move tail}
+    assert_eq(head.val.u64, 10)
+    if head.next != none {
+        // verify non-null via ?? / switch
+    }
+    let n2 = head.next
+    if n2 {
+    case Own[Node]:
+        assert_eq(n2.val.u64, 20)
+    else:
+        assert_true(false)
+    }
+
+    os.println("NICHE_FOR_SHORTHAND_OK")
+}
+`
+	prog := parseAndCheckSource(t, "nichetest.slc", src)
+	cDbg, err := EmitC(prog, EmitOptions{Debug: true})
+	if err != nil {
+		t.Fatalf("EmitC debug failed: %v", err)
+	}
+	// Verify Own[T] | None is typedef'd directly to T* (8-byte nullable pointer, not a struct).
+	if !strings.Contains(cDbg, "typedef uint64_t *slc_union_Lown_Lu64_R_CNone_R;") {
+		t.Errorf("expected 8-byte pointer typedef for Own[u64] | None in generated C")
+	}
+	if !strings.Contains(cDbg, "typedef Node *slc_union_Lown_LNode_R_CNone_R;") {
+		t.Errorf("expected 8-byte pointer typedef for Own[Node] | None in generated C")
+	}
+
+	tmp := t.TempDir()
+	bin := filepath.Join(tmp, "nichetest_dbg")
+	if err := CompileC23(cDbg, BuildOptions{OutputPath: bin, Debug: true}); err != nil {
+		t.Fatalf("CompileC23 debug failed: %v", err)
+	}
+	cmd := exec.Command(bin)
+	cmd.Env = append(os.Environ(), "ASAN_OPTIONS=detect_leaks=1")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("run nichetest_dbg (ASan+LSan) failed: %v\n%s", err, string(out))
+	}
+	if !strings.Contains(string(out), "NICHE_FOR_SHORTHAND_OK") {
+		t.Fatalf("unexpected output: %s", string(out))
+	}
+}

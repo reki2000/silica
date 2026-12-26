@@ -956,3 +956,39 @@ fn f(x u32 | IoErr, op u8, a i32) u32 {
 		t.Fatalf("tail else: expected SwitchExpr, got %#v", tailIf.Else)
 	}
 }
+
+func TestUnifiedForAndStructShorthand(t *testing.T) {
+	f := parseOK(t, `package p
+struct Point { x u32; y u32 }
+fn f(x u32, y u32) Point {
+    var i u32 = 0
+    for i < 3 {
+        i += 1
+    }
+    for {
+        break
+    }
+    let _p1 = Point{x, y: 10}
+    Point{x, y}
+}
+`)
+	fn := f.Decls[1].(*ast.FnDecl)
+	w1, ok := fn.Body.Stmts[1].(*ast.WhileStmt)
+	if !ok || w1.Cond == nil {
+		t.Fatalf("stmt 1: expected WhileStmt for `for i < 3`, got %#v", fn.Body.Stmts[1])
+	}
+	w2, ok := fn.Body.Stmts[2].(*ast.WhileStmt)
+	if !ok {
+		t.Fatalf("stmt 2: expected WhileStmt for `for { ... }`, got %#v", fn.Body.Stmts[2])
+	}
+	if bl, ok := w2.Cond.(*ast.BoolLitExpr); !ok || !bl.Value {
+		t.Fatalf("stmt 2: expected BoolLitExpr(true), got %#v", w2.Cond)
+	}
+	sl, ok := fn.Body.TailExpr.(*ast.StructLitExpr)
+	if !ok || len(sl.Fields) != 2 || sl.Fields[0].Name != "x" || sl.Fields[1].Name != "y" {
+		t.Fatalf("tail: expected shorthand StructLitExpr, got %#v", fn.Body.TailExpr)
+	}
+	if id, ok := sl.Fields[0].Value.(*ast.IdentExpr); !ok || id.Name != "x" {
+		t.Fatalf("field 0 value = %#v, want IdentExpr(x)", sl.Fields[0].Value)
+	}
+}

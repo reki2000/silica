@@ -1273,6 +1273,16 @@ func (p *parser) parseForStmt() ast.Stmt {
 	start := p.cur().Span
 	p.advance() // consume `for`
 
+	// Infinite loop `for { ... }`
+	if p.at(lexer.TokenLBrace) {
+		body := p.parseBlock()
+		return &ast.WhileStmt{
+			Cond: &ast.BoolLitExpr{Value: true, Span: start},
+			Body: body,
+			Span: p.spanFrom(start),
+		}
+	}
+
 	// 1-var `for x in iter { ... }`
 	if (p.at(lexer.TokenIdent) || p.at(lexer.TokenUnderscore)) &&
 		p.peek(1).Kind == lexer.TokenIdent && p.peek(1).Text == "in" {
@@ -1318,7 +1328,7 @@ func (p *parser) parseForStmt() ast.Stmt {
 		}
 	}
 
-	// 3-clause `for init; cond; post { ... }`
+	// 3-clause `for init; cond; post { ... }` or condition-only `for cond { ... }`
 	var initStmt ast.Stmt
 	if !p.at(lexer.TokenSemicolon) {
 		switch p.cur().Kind {
@@ -1328,6 +1338,16 @@ func (p *parser) parseForStmt() ast.Stmt {
 			initStmt = p.parseLetStmt(false)
 		default:
 			initStmt = p.parseSimpleAssignOrExprStmt()
+			if p.at(lexer.TokenLBrace) {
+				if es, ok := initStmt.(*ast.ExprStmt); ok {
+					body := p.parseBlock()
+					return &ast.WhileStmt{
+						Cond: es.Expr,
+						Body: body,
+						Span: p.spanFrom(start),
+					}
+				}
+			}
 		}
 	}
 	p.expect(lexer.TokenSemicolon, "`;`")
@@ -2407,8 +2427,15 @@ func (p *parser) parseStructLit(nameTok lexer.Token) ast.Expr {
 			p.match(lexer.TokenComma)
 			continue
 		}
-		p.expect(lexer.TokenColon, "`:`")
-		val := p.parseExpr(true)
+		var val ast.Expr
+		if p.match(lexer.TokenColon) {
+			val = p.parseExpr(true)
+		} else if p.at(lexer.TokenComma) || p.at(lexer.TokenRBrace) || p.cur().AfterNL {
+			val = &ast.IdentExpr{Name: fTok.Text, Span: fTok.Span}
+		} else {
+			p.expect(lexer.TokenColon, "`:`")
+			val = p.parseExpr(true)
+		}
 		fields = append(fields, ast.StructLitField{
 			Name:  fTok.Text,
 			Value: val,

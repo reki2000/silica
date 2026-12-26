@@ -62,12 +62,12 @@ Top-level constants (`const NAME Type = expr`) support scalars and fixed arrays 
 | Slice | `[]T`, `mut []T` | Second-class borrow (cannot be stored in `struct`/`enum`) |
 | Raw pointer | `*const T`, `*mut T` | Copy (`unsafe` required to dereference/index/`->`) |
 | Tuple | `(T1, T2, ...)` | Move if any element is Move; second-class if any element is second-class |
-| Tagged union | `T \| E`, `T \| E1 \| E2` | Canonical flattened sum type (`None` last); Move if any member is Move; second-class if any member is second-class |
+| Tagged union | `T \| E`, `T \| E1 \| E2` | Canonical flattened sum type (`None` last); `Own[T] \| None` uses an 8-byte nullable pointer niche (`NULL == None`, 0 tag bytes); Move if any member is Move; second-class if any member is second-class |
 | Unit absence | `None` (value `none`) | Copy, 0-byte member inside unions |
 | Optional alias | `?T` | Transition alias for `T \| None` |
 | String literal view | `Str` | Copy, immutable |
 | Owned string | `String` | Move, heap-allocated, NUL-terminated internally |
-| Unique heap pointer | `Own[T]` | Move, auto-dropped |
+| Unique heap pointer | `Own[T]` | Move, auto-dropped (`Own[T].new(val)`, safe `*o` deref, auto-deref `o.field`) |
 | Dynamic array | `List[T]` | Move, heap-backed, recursive `drop` |
 | Hash map | `Map[K, V]` | Move, open-addressing (integer or `String` keys), recursive `drop` |
 
@@ -133,6 +133,8 @@ bitstruct Flags : u8 {
 
 In a `bitstruct`, omitting `[msb:lsb]` packs fields automatically from MSB down to LSB. Explicit bit ranges (`field u3 [7:5]`) are also supported. Total width must cover the backing integer completely with no gaps or overlaps (`E0205`). Fixed literals (such as `_ u4 = 0`) normalize padding bits.
 
+Struct literals support field shorthand when the variable name matches the field name: `Point{x, y}` (equivalent to `Point{x: x, y: y}`), and can be mixed with explicit values (`Point{x, y: 10}`).
+
 ### `enum` (C-Style & Tagged Sum Types)
 
 ```silica
@@ -182,12 +184,14 @@ impl Bus for CpuBus {
   }
   ```
   Direct reassignment (`x = ...`) or passing `mut x` with the full union type invalidates narrowing; loop bodies pre-invalidate variables mutated inside the loop.
-- **`for` loops**:
+- **`for` loops** (unified loop syntax; `while cond { ... }` remains as a transition alias):
+  - Condition-only: `for cond { ... }`
+  - Infinite: `for { ... }`
   - Half-open range: `for i in 0..<n { ... }`
   - Inclusive range: `for i in 0..=n { ... }`
   - Collection: `for x in coll { ... }` or `for i, x in coll { ... }` (`[N]T`, `[]T`, `mut []T`, `List[T]`, `String`)
   - 3-clause: `for var i = 0; i < n; i += 1 { ... }`
-- **`while` loops**: `while cond { ... }` with `break` and `continue`.
+  - Supports `break` and `continue`.
 - **Tuples & Unions / Optionals**:
   - Destructuring: `let (hi, lo) = cpu.mul_u32(a, b)` and indexing `t.0`, `t.1`.
   - Unions: `T | E` (implicit member-to-union wrapping only; no implicit union-to-union widening), `x is Type` / `x is A | B`, `None` type / `none` value, and `??` coalescing on any union containing `None` (`A | B | None ?? fallback` yields `A | B`).

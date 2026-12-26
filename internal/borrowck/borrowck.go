@@ -1119,8 +1119,9 @@ func (fc *fnChecker) checkExpr(expr hir.Expr, isConsume bool) {
 		fc.checkEnumCtor(e)
 
 	case *hir.BuiltinExpr:
+		consume := e.Name == "own_new"
 		for _, arg := range e.Args {
-			fc.checkExpr(arg, false)
+			fc.checkExpr(arg, consume)
 		}
 
 	case *hir.ConvertExpr:

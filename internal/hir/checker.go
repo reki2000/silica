@@ -2095,8 +2095,11 @@ func (c *checker) checkAssignTargetMutability(lhs Expr, sp span.Span) {
 		}
 	case *UnaryExpr:
 		if e.Op == UnaryDeref {
-			if pt := e.Operand.ExprType(); pt.Kind == TypePtr && !pt.Mutable {
+			pt := e.Operand.ExprType()
+			if pt.Kind == TypePtr && !pt.Mutable {
 				c.errorf("E0201", sp, "cannot assign through `*const` pointer")
+			} else if pt.Kind == TypeOwn {
+				c.checkAssignTargetMutability(e.Operand, sp)
 			}
 		}
 	}
@@ -2149,6 +2152,9 @@ func (c *checker) isMutableLValue(expr Expr) bool {
 	case *UnaryExpr:
 		if e.Op == UnaryDeref {
 			pt := e.Operand.ExprType()
+			if pt.Kind == TypeOwn {
+				return c.isMutableLValue(e.Operand)
+			}
 			return pt.Kind == TypePtr && pt.Mutable
 		}
 		return false
@@ -2466,7 +2472,7 @@ func (c *checker) checkUnary(e *ast.UnaryExpr, expected *Type) Expr {
 		if ot.Kind == TypeError {
 			return &ErrorExpr{Type: ErrorType(), Span: e.Span}
 		}
-		if ot.Kind != TypePtr {
+		if ot.Kind != TypePtr && ot.Kind != TypeOwn {
 			c.errorf("E0201", e.Span, fmt.Sprintf("cannot dereference non-pointer type `%s`", ot.String()))
 			return &ErrorExpr{Type: ErrorType(), Span: e.Span}
 		}
@@ -4863,6 +4869,16 @@ func (c *checker) checkTypeAssoc(e *ast.TypeAssocExpr) Expr {
 			}
 			return &VecOpExpr{Op: VecLoad, Args: []Expr{src}, ArgModes: []ParamMode{convertParamMode(e.Args[0].Mode)}, Type: t, Span: e.Span}
 		}
+	case TypeOwn:
+		if e.Member == "new" {
+			if len(e.Args) != 1 {
+				c.errorf("E0201", e.Span, "`Own[T].new(val)` expects 1 argument")
+				return &ErrorExpr{Type: ErrorType(), Span: e.Span}
+			}
+			val := c.checkExprVal(e.Args[0].Value, t.Elem, true)
+			val = c.unifyAssign(t.Elem, val, e.Args[0].Span)
+			return &BuiltinExpr{Name: "own_new", Args: []Expr{val}, Type: t, Span: e.Span}
+		}
 	case TypeList:
 		switch e.Member {
 		case "new":
@@ -5075,6 +5091,12 @@ func (c *checker) lookupDirectField(target Expr, field string, sp span.Span) *Fi
 			return nil
 		}
 		return &FieldExpr{Target: target, Field: field, IsViewField: true, ViewField: vf, Type: vf.AccessType(), Span: sp}
+	case TypeOwn:
+		if tt.Elem != nil && (tt.Elem.Kind == TypeStruct || tt.Elem.Kind == TypeBitStruct) {
+			deref := &UnaryExpr{Op: UnaryDeref, Operand: target, Type: tt.Elem, Span: sp}
+			return c.lookupDirectField(deref, field, sp)
+		}
+		return nil
 	default:
 		return nil
 	}

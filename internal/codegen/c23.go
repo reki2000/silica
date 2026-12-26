@@ -1309,6 +1309,9 @@ func (e *emitter) emitTypeForwardDecls() {
 	sort.Strings(e.unionOrder)
 	for _, k := range e.unionOrder {
 		uk := e.usedUnions[k]
+		if _, isNiche := uk.typ.IsNicheOwnNone(); isNiche {
+			continue
+		}
 		e.writef("typedef struct %s %s;\n", uk.mangle, uk.mangle)
 		wrote = true
 	}
@@ -1323,6 +1326,13 @@ func (e *emitter) emitTypeForwardDecls() {
 		mk := e.usedMaps[k]
 		e.writef("typedef struct %s %s;\n", mk.mangle, mk.mangle)
 		wrote = true
+	}
+	for _, k := range e.unionOrder {
+		uk := e.usedUnions[k]
+		if ownT, isNiche := uk.typ.IsNicheOwnNone(); isNiche {
+			e.writef("typedef %s;\n", e.cDecl(ownT, uk.mangle))
+			wrote = true
+		}
 	}
 	if wrote {
 		e.buf.WriteByte('\n')
@@ -1777,6 +1787,9 @@ func (e *emitter) emitValueTypeDefs() error {
 			if !exists {
 				continue
 			}
+			if _, isNiche := uk.typ.IsNicheOwnNone(); isNiche {
+				continue
+			}
 			e.writef("struct %s {\n", uk.mangle)
 			hasPayload := false
 			for _, m := range uk.typ.Members {
@@ -1829,6 +1842,9 @@ func (e *emitter) emitDropAndTakeForwardDecls() {
 		e.writef("static inline __attribute__((unused)) void slc_drop_%s(%s);\n", dk.mangle, e.cDeclarator(dk.typ, "*p", ""))
 		if dk.typ.Kind != hir.TypeArray {
 			e.writef("static inline __attribute__((unused)) %s slc_take_%s(%s);\n", e.cType(dk.typ), dk.mangle, e.cDeclarator(dk.typ, "*p", ""))
+		}
+		if dk.typ.Kind == hir.TypeOwn {
+			e.writef("static inline __attribute__((unused)) %s slc_own_new_%s(%s);\n", e.cType(dk.typ), dk.mangle, e.cDecl(dk.typ.Elem, "v"))
 		}
 	}
 	if len(e.dropOrder) > 0 {
@@ -2065,6 +2081,13 @@ func (e *emitter) emitDropAndTakeDefs() {
 			e.writef("    memset(p, 0, sizeof(*p));\n")
 
 		case hir.TypeUnion:
+			if ownT, isNiche := t.IsNicheOwnNone(); isNiche {
+				e.writef("    if (*p != NULL) {\n")
+				e.writef("        %s(p);\n", e.dropFuncName(ownT))
+				e.writef("    }\n")
+				e.writef("    *p = NULL;\n")
+				break
+			}
 			anyDrop := false
 			for _, m := range t.Members {
 				if m.Kind != hir.TypeNone && e.prog.NeedsDrop(m) {
@@ -2151,10 +2174,17 @@ func (e *emitter) emitDropAndTakeDefs() {
 			e.writef("    %s v = *p;\n", e.cType(t))
 			e.writef("    memset(p, 0, sizeof(*p));\n")
 			e.writef("    return v;\n")
-			e.writef("}\n\n")
-		} else {
-			e.buf.WriteByte('\n')
+			e.writef("}\n")
 		}
+		if t.Kind == hir.TypeOwn {
+			e.writef("static inline __attribute__((unused)) %s slc_own_new_%s(%s) {\n", e.cType(t), dk.mangle, e.cDecl(t.Elem, "v"))
+			e.writef("    %s p = (%s)malloc(sizeof(%s));\n", e.cType(t), e.cType(t), e.cType(t.Elem))
+			e.writef("    if (p == NULL) { abort(); }\n")
+			e.writef("    *p = v;\n")
+			e.writef("    return p;\n")
+			e.writef("}\n")
+		}
+		e.buf.WriteByte('\n')
 	}
 }
 
@@ -2162,6 +2192,14 @@ func (e *emitter) emitUnionUnwrapHelpers() {
 	// Per-member take helpers for drop-bearing unions (emitted after all slc_take_<m>).
 	for _, k := range e.unionOrder {
 		uk := e.usedUnions[k]
+		if ownT, isNiche := uk.typ.IsNicheOwnNone(); isNiche {
+			e.writef("static inline SLC_UNUSED %s %s_take_0(%s* p) {\n", e.cType(ownT), uk.mangle, uk.mangle)
+			e.writef("    %s v = *p;\n", e.cType(ownT))
+			e.writef("    *p = NULL;\n")
+			e.writef("    return v;\n")
+			e.writef("}\n\n")
+			continue
+		}
 		for i, m := range uk.typ.Members {
 			if m.Kind == hir.TypeNone || !e.prog.NeedsDrop(m) || m.Kind == hir.TypeArray {
 				continue
@@ -2181,6 +2219,20 @@ func (e *emitter) emitUnionUnwrapHelpers() {
 	sort.Strings(keys)
 	for _, k := range keys {
 		uk := e.usedUnionUnwrap[k]
+		if ownT, isNiche := uk.typ.IsNicheOwnNone(); isNiche {
+			et := e.cType(ownT)
+			e.writef("static inline __attribute__((unused)) %s %s_unwrap(%s o) {\n", et, uk.mangle, uk.mangle)
+			e.writef("    if (SLC_UNLIKELY(o == NULL)) slc_unwrap_none_fail();\n")
+			e.writef("    return o;\n")
+			e.writef("}\n\n")
+			if e.debug {
+				e.writef("static inline SLC_UNUSED %s %s_unwrap_loc(%s o, const char* file, int line) {\n", et, uk.mangle, uk.mangle)
+				e.writef("    if (SLC_UNLIKELY(o == NULL)) slc_unwrap_none_fail_loc(file, line);\n")
+				e.writef("    return o;\n")
+				e.writef("}\n\n")
+			}
+			continue
+		}
 		elem, ok := uk.typ.OptionElem()
 		if !ok {
 			continue
@@ -2204,6 +2256,9 @@ func (e *emitter) emitUnionUnwrapHelpers() {
 func (e *emitter) emitWrapOptionVal(elem, optType *hir.Type, valExpr string) string {
 	if elem.Kind == hir.TypeNone {
 		return "((uint8_t)0U)"
+	}
+	if _, isNiche := optType.IsNicheOwnNone(); isNiche {
+		return valExpr
 	}
 	optName := unionTypeName(optType)
 	if elem.Kind == hir.TypeUnion && elem.UnionHasNone() {
@@ -2229,6 +2284,9 @@ func (e *emitter) emitWrapOptionVal(elem, optType *hir.Type, valExpr string) str
 func (e *emitter) emitOptionNoneVal(elem, optType *hir.Type) string {
 	if elem.Kind == hir.TypeNone {
 		return "((uint8_t)0U)"
+	}
+	if _, isNiche := optType.IsNicheOwnNone(); isNiche {
+		return fmt.Sprintf("((%s)NULL)", unionTypeName(optType))
 	}
 	return fmt.Sprintf("(%s){ .tag = 0U }", unionTypeName(optType))
 }
@@ -4803,8 +4861,13 @@ func (e *emitter) zeroInit(t *hir.Type) string {
 		return "0.0"
 	case hir.TypePtr, hir.TypeOwn, hir.TypeView, hir.TypeFn:
 		return "NULL"
+	case hir.TypeUnion:
+		if _, isNiche := t.IsNicheOwnNone(); isNiche {
+			return "NULL"
+		}
+		return "{0}"
 	case hir.TypeStruct, hir.TypeBitStruct, hir.TypeEndian, hir.TypeSlice, hir.TypeArray,
-		hir.TypeTuple, hir.TypeUnion, hir.TypeList, hir.TypeMap, hir.TypeString, hir.TypeStr:
+		hir.TypeTuple, hir.TypeList, hir.TypeMap, hir.TypeString, hir.TypeStr:
 		return "{0}"
 	case hir.TypeVec:
 		return fmt.Sprintf("(%s)(0)", e.cType(t))

@@ -243,6 +243,12 @@ func (e *emitter) emitExpr(ex hir.Expr) string {
 	case *hir.UnionWrapExpr:
 		uName := unionTypeName(x.Type)
 		mt := x.Type.Members[x.MemberIdx]
+		if _, isNiche := x.Type.IsNicheOwnNone(); isNiche {
+			if mt.Kind == hir.TypeNone {
+				return fmt.Sprintf("((%s)NULL)", uName)
+			}
+			return e.emitInitVal(mt, x.Value)
+		}
 		tag := hir.UnionMemberTag(x.Type, x.MemberIdx)
 		if mt.Kind == hir.TypeNone {
 			return fmt.Sprintf("((%s){ .tag = 0U })", uName)
@@ -261,6 +267,9 @@ func (e *emitter) emitExpr(ex hir.Expr) string {
 	case *hir.NarrowMemberExpr:
 		if x.Type != nil && x.Type.Kind == hir.TypeNone {
 			return "((uint8_t)0U)"
+		}
+		if _, isNiche := x.Base.ExprType().IsNicheOwnNone(); isNiche {
+			return e.emitExpr(x.Base)
 		}
 		return fmt.Sprintf("(%s).u._%d", e.emitExpr(x.Base), x.MemberIdx)
 	case *hir.UnionSubsetExpr:
@@ -378,6 +387,12 @@ func (e *emitter) emitConstInitExpr(ex hir.Expr, dst *hir.Type) string {
 		return "0U"
 	case *hir.UnionWrapExpr:
 		mt := x.Type.Members[x.MemberIdx]
+		if _, isNiche := x.Type.IsNicheOwnNone(); isNiche {
+			if mt.Kind == hir.TypeNone {
+				return "NULL"
+			}
+			return e.emitConstInitExpr(x.Value, mt)
+		}
 		if mt.Kind == hir.TypeNone {
 			return "{ .tag = 0U }"
 		}
@@ -400,6 +415,16 @@ func (e *emitter) emitTypeTest(x *hir.TypeTestExpr) string {
 	}
 	owned := e.isOwnedRValue(x.Value) && e.prog.NeedsDrop(vt)
 	buildCond := func(targetExpr string) string {
+		if _, isNiche := vt.IsNicheOwnNone(); isNiche && len(x.TargetIndices) == 1 {
+			isNoneTest := hir.UnionMemberTag(vt, x.TargetIndices[0]) == 0
+			if x.Negated {
+				isNoneTest = !isNoneTest
+			}
+			if isNoneTest {
+				return fmt.Sprintf("((%s) == NULL)", targetExpr)
+			}
+			return fmt.Sprintf("((%s) != NULL)", targetExpr)
+		}
 		if len(x.TargetIndices) == 1 {
 			tag := hir.UnionMemberTag(vt, x.TargetIndices[0])
 			if x.Negated {
@@ -511,6 +536,26 @@ func (e *emitter) emitCoalesce(x *hir.CoalesceExpr) string {
 	b.WriteString("({ ")
 
 	if elem, ok := leftType.OptionElem(); ok {
+		if _, isNiche := leftType.IsNicheOwnNone(); isNiche {
+			if ownedLocal {
+				ptrVar := e.nextTemp("optp")
+				resVar := e.nextTemp("co")
+				fmt.Fprintf(&b, "%s* %s = %s; ", unionTypeName(leftType), ptrVar, e.emitMutAddr(x.Left))
+				fmt.Fprintf(&b, "%s; ", e.cDecl(resType, resVar))
+				fmt.Fprintf(&b, "if (*%s != NULL) { %s = %s_take_0(%s); } else { %s = %s; } ",
+					ptrVar, resVar, unionTypeName(leftType), ptrVar, resVar, e.emitInitVal(resType, x.Right))
+				fmt.Fprintf(&b, "%s; })", resVar)
+				return b.String()
+			}
+			optVar := e.nextTemp("opt")
+			fmt.Fprintf(&b, "__attribute__((unused)) %s = %s; ", e.cDecl(leftType, optVar), e.emitExpr(x.Left))
+			resVar := e.nextTemp("co")
+			fmt.Fprintf(&b, "%s; ", e.cDecl(resType, resVar))
+			fmt.Fprintf(&b, "if (%s != NULL) { %s = %s; } else { %s = %s; } ",
+				optVar, resVar, optVar, resVar, e.emitInitVal(resType, x.Right))
+			fmt.Fprintf(&b, "%s; })", resVar)
+			return b.String()
+		}
 		idx := leftType.UnionIndex(elem)
 		tag := hir.UnionMemberTag(leftType, idx)
 		if ownedLocal && e.prog.NeedsDrop(elem) && elem.Kind != hir.TypeArray {
@@ -683,6 +728,9 @@ func (e *emitter) emitAddrImpl(ex hir.Expr, mutable bool) string {
 			return e.emitExpr(x.Operand)
 		}
 	case *hir.NarrowMemberExpr:
+		if _, isNiche := x.Base.ExprType().IsNicheOwnNone(); isNiche {
+			return e.emitAddrImpl(x.Base, mutable)
+		}
 		if x.Type != nil && x.Type.Kind == hir.TypeArray {
 			return fmt.Sprintf("((%s).u._%d)", e.emitExpr(x.Base), x.MemberIdx)
 		}
@@ -732,6 +780,9 @@ func (e *emitter) emitMutLValue(ex hir.Expr) string {
 	case *hir.IndexExpr:
 		return e.emitIndex(x, true)
 	case *hir.NarrowMemberExpr:
+		if _, isNiche := x.Base.ExprType().IsNicheOwnNone(); isNiche {
+			return e.emitMutLValue(x.Base)
+		}
 		return fmt.Sprintf("(%s).u._%d", e.emitMutLValue(x.Base), x.MemberIdx)
 	case *hir.FieldExpr:
 		return e.emitFieldImpl(x, true)
@@ -1101,6 +1152,10 @@ func (e *emitter) emitExternCall(x *hir.CallExpr) string {
 
 func (e *emitter) emitBuiltin(x *hir.BuiltinExpr) string {
 	switch x.Name {
+	case "own_new":
+		e.registerDrop(x.Type)
+		return fmt.Sprintf("slc_own_new_%s(%s)", typeMangle(x.Type), e.emitInitVal(x.Type.Elem, x.Args[0]))
+
 	case "bitcast":
 		src := x.Args[0]
 		st := src.ExprType()
@@ -1383,6 +1438,7 @@ func (e *emitter) emitOptionOp(x *hir.OptionOpExpr) string {
 	owned := e.isOwnedRValue(x.Receiver) && e.prog.NeedsDrop(ot)
 	switch x.Op {
 	case hir.OptIsSome:
+		_, isNiche := ot.IsNicheOwnNone()
 		if owned {
 			var temps []tempDrop
 			tv := e.nextTemp("opt")
@@ -1390,10 +1446,17 @@ func (e *emitter) emitOptionOp(x *hir.OptionOpExpr) string {
 				decl: fmt.Sprintf("%s = %s", e.cDecl(ot, tv), e.emitExpr(x.Receiver)),
 				name: tv, typ: ot, drop: true,
 			})
+			if isNiche {
+				return e.wrapTempExpr(hir.BoolType(), temps, fmt.Sprintf("(%s != NULL)", tv))
+			}
 			return e.wrapTempExpr(hir.BoolType(), temps, fmt.Sprintf("(%s.tag != 0U)", tv))
+		}
+		if isNiche {
+			return fmt.Sprintf("((%s) != NULL)", e.emitExpr(x.Receiver))
 		}
 		return fmt.Sprintf("((%s).tag != 0U)", e.emitExpr(x.Receiver))
 	case hir.OptIsNone:
+		_, isNiche := ot.IsNicheOwnNone()
 		if owned {
 			var temps []tempDrop
 			tv := e.nextTemp("opt")
@@ -1401,7 +1464,13 @@ func (e *emitter) emitOptionOp(x *hir.OptionOpExpr) string {
 				decl: fmt.Sprintf("%s = %s", e.cDecl(ot, tv), e.emitExpr(x.Receiver)),
 				name: tv, typ: ot, drop: true,
 			})
+			if isNiche {
+				return e.wrapTempExpr(hir.BoolType(), temps, fmt.Sprintf("(%s == NULL)", tv))
+			}
 			return e.wrapTempExpr(hir.BoolType(), temps, fmt.Sprintf("(%s.tag == 0U)", tv))
+		}
+		if isNiche {
+			return fmt.Sprintf("((%s) == NULL)", e.emitExpr(x.Receiver))
 		}
 		return fmt.Sprintf("((%s).tag == 0U)", e.emitExpr(x.Receiver))
 	case hir.OptUnwrap:

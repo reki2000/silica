@@ -153,11 +153,20 @@ func (e *emitter) emitUnionSwitch(me *hir.SwitchExpr, scType *hir.Type, scIsOwne
 			e.linef("}")
 			break
 		}
+		_, isNiche := scType.IsNicheOwnNone()
 		var conds []string
 		for _, it := range arm.Items {
 			if it.Kind == hir.ArmType {
 				tag := hir.UnionMemberTag(scType, it.MemberIdx)
-				conds = append(conds, fmt.Sprintf("%s.tag == %dU", scExpr, tag))
+				if isNiche {
+					if tag == 0 {
+						conds = append(conds, fmt.Sprintf("%s == NULL", scExpr))
+					} else {
+						conds = append(conds, fmt.Sprintf("%s != NULL", scExpr))
+					}
+				} else {
+					conds = append(conds, fmt.Sprintf("%s.tag == %dU", scExpr, tag))
+				}
 			}
 		}
 		if len(conds) == 0 {
@@ -202,6 +211,9 @@ func (e *emitter) emitUnionArmBody(arm *hir.SwitchArm, scType *hir.Type, scExpr 
 			} else if scIsOwned && e.prog.NeedsDrop(bt) && bt.Kind != hir.TypeArray {
 				e.linef("__attribute__((unused)) %s = %s_take_%d(&%s);", e.cDecl(bt, cn), unionTypeName(scType), it.MemberIdx, scExpr)
 				e.bindLocal(&localInfo{name: b.Name, cName: cn, typ: bt, isOwned: true})
+			} else if _, isNiche := scType.IsNicheOwnNone(); isNiche {
+				e.linef("__attribute__((unused)) %s = %s;", e.cDecl(bt, cn), scExpr)
+				e.bindLocal(&localInfo{name: b.Name, cName: cn, typ: bt})
 			} else if bt.Kind == hir.TypeArray {
 				e.linef("__attribute__((unused)) %s = {0};", e.cDecl(bt, cn))
 				e.linef("memcpy(%s, %s.u._%d, sizeof(%s));", cn, scExpr, it.MemberIdx, cn)

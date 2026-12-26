@@ -266,6 +266,15 @@ func (t *Type) OptionElem() (*Type, bool) {
 	return nil, false
 }
 
+// IsNicheOwnNone reports whether t is `Own[T] | None`, which is represented in C
+// as a single nullable pointer (`T*`, NULL == None) with 0 tag bytes (8 bytes total).
+func (t *Type) IsNicheOwnNone() (*Type, bool) {
+	if elem, ok := t.OptionElem(); ok && elem.Kind == TypeOwn {
+		return elem, true
+	}
+	return nil, false
+}
+
 // UnionWithout returns the union (or single member) obtained by removing removed from t.
 func (t *Type) UnionWithout(removed ...*Type) *Type {
 	if t == nil || t.Kind != TypeUnion {
@@ -968,6 +977,9 @@ func sizeOfRec(t *Type, prog *Program, visiting map[string]bool) uint64 {
 		sz, _ := seqLayout(t.Elems, prog, visiting)
 		return sz
 	case TypeUnion:
+		if _, ok := t.IsNicheOwnNone(); ok {
+			return 8
+		}
 		maxPayload := uint64(0)
 		maxA := alignOfRec(t, prog, visiting)
 		for _, m := range t.Members {
