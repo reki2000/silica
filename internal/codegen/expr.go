@@ -276,6 +276,10 @@ func (e *emitter) emitExpr(ex hir.Expr) string {
 		return e.emitUnionSubset(x)
 	case *hir.CoalesceExpr:
 		return e.emitCoalesce(x)
+	case *hir.TryExpr:
+		return e.emitTry(x)
+	case *hir.DivergeExpr:
+		return "({ " + e.captureStmts(func() { e.emitStmt(x.Stmt) }) + " 0; })"
 	case *hir.IdentExpr:
 		return e.emitIdent(x)
 	case *hir.FnRefExpr:
@@ -524,10 +528,118 @@ func (e *emitter) emitUnionSubset(x *hir.UnionSubsetExpr) string {
 	return b.String()
 }
 
+func (e *emitter) captureStmts(fn func()) string {
+	savedBuf := e.buf
+	savedIndent := e.indent
+	e.buf = strings.Builder{}
+	e.indent = 0
+	fn()
+	out := strings.TrimSpace(e.buf.String())
+	e.buf = savedBuf
+	e.indent = savedIndent
+	return strings.ReplaceAll(out, "\n", " ")
+}
+
+func (e *emitter) emitTry(x *hir.TryExpr) string {
+	srcVar := e.nextTemp("try")
+	dropAll := e.captureStmts(func() { e.emitDropAllScopes() })
+	var b strings.Builder
+	b.WriteString("({ ")
+	fmt.Fprintf(&b, "__attribute__((unused)) %s = %s; ", e.cDecl(x.OrigType, srcVar), e.emitInitVal(x.OrigType, x.Expr))
+
+	if _, isNiche := x.OrigType.IsNicheOwnNone(); isNiche {
+		retVal := "0U"
+		if x.ReturnType != nil {
+			if _, retNiche := x.ReturnType.IsNicheOwnNone(); retNiche {
+				retVal = "NULL"
+			} else if x.ReturnType.Kind == hir.TypeUnion {
+				retVal = fmt.Sprintf("(%s){.tag = 0U}", e.cType(x.ReturnType))
+			}
+		}
+		fmt.Fprintf(&b, "if (%s == NULL) { %s return %s; } %s; })", srcVar, dropAll, retVal, srcVar)
+		return b.String()
+	}
+
+	resVar := e.nextTemp("ok")
+	fmt.Fprintf(&b, "%s = %s; ", e.cDecl(x.Type, resVar), e.zeroInit(x.Type))
+	fmt.Fprintf(&b, "switch (%s.tag) {", srcVar)
+	for _, ei := range x.ErrIndices {
+		em := x.OrigType.Members[ei]
+		srcTag := hir.UnionMemberTag(x.OrigType, ei)
+		retTmp := e.nextTemp("err")
+		fmt.Fprintf(&b, " case %dU: { ", srcTag)
+		if x.ReturnType != nil && x.ReturnType.Kind == hir.TypeUnion {
+			if _, retNiche := x.ReturnType.IsNicheOwnNone(); retNiche {
+				if em.Kind == hir.TypeNone {
+					fmt.Fprintf(&b, "%s = NULL; ", e.cDecl(x.ReturnType, retTmp))
+				} else {
+					fmt.Fprintf(&b, "%s = %s.u._%d; ", e.cDecl(x.ReturnType, retTmp), srcVar, ei)
+				}
+			} else {
+				retIdx := x.ReturnType.UnionIndex(em)
+				retTag := hir.UnionMemberTag(x.ReturnType, retIdx)
+				if em.Kind == hir.TypeNone {
+					fmt.Fprintf(&b, "%s = (%s){.tag = 0U}; ", e.cDecl(x.ReturnType, retTmp), e.cType(x.ReturnType))
+				} else if em.Kind == hir.TypeArray {
+					fmt.Fprintf(&b, "%s = %s; memcpy(%s.u._%d, %s.u._%d, sizeof(%s.u._%d)); %s.tag = %dU; ",
+						e.cDecl(x.ReturnType, retTmp), e.zeroInit(x.ReturnType), retTmp, retIdx, srcVar, ei, retTmp, retIdx, retTmp, retTag)
+				} else {
+					fmt.Fprintf(&b, "%s = (%s){.u = {._%d = %s.u._%d}, .tag = %dU}; ",
+						e.cDecl(x.ReturnType, retTmp), e.cType(x.ReturnType), retIdx, srcVar, ei, retTag)
+				}
+			}
+		} else {
+			if em.Kind == hir.TypeNone {
+				fmt.Fprintf(&b, "%s = 0U; ", e.cDecl(x.ReturnType, retTmp))
+			} else if em.Kind == hir.TypeArray {
+				fmt.Fprintf(&b, "%s = {0}; memcpy(%s, %s.u._%d, sizeof(%s)); ", e.cDecl(x.ReturnType, retTmp), retTmp, srcVar, ei, retTmp)
+			} else {
+				fmt.Fprintf(&b, "%s = %s.u._%d; ", e.cDecl(x.ReturnType, retTmp), srcVar, ei)
+			}
+		}
+		fmt.Fprintf(&b, "%s return %s; }", dropAll, retTmp)
+	}
+	fmt.Fprintf(&b, " default: { ")
+	if x.Type.Kind == hir.TypeUnion {
+		fmt.Fprintf(&b, "switch (%s.tag) {", srcVar)
+		for i, m := range x.Type.Members {
+			srcIdx := x.OrigType.UnionIndex(m)
+			srcTag := hir.UnionMemberTag(x.OrigType, srcIdx)
+			dstTag := hir.UnionMemberTag(x.Type, i)
+			if m.Kind == hir.TypeArray {
+				fmt.Fprintf(&b, " case %dU: memcpy(%s.u._%d, %s.u._%d, sizeof(%s.u._%d)); %s.tag = %dU; break;",
+					srcTag, resVar, i, srcVar, srcIdx, resVar, i, resVar, dstTag)
+			} else {
+				fmt.Fprintf(&b, " case %dU: %s.u._%d = %s.u._%d; %s.tag = %dU; break;",
+					srcTag, resVar, i, srcVar, srcIdx, resVar, dstTag)
+			}
+		}
+		fmt.Fprintf(&b, " default: break; }")
+	} else {
+		okIdx := x.OrigType.UnionIndex(x.Type)
+		if x.Type.Kind == hir.TypeArray {
+			fmt.Fprintf(&b, "memcpy(%s, %s.u._%d, sizeof(%s));", resVar, srcVar, okIdx, resVar)
+		} else {
+			fmt.Fprintf(&b, "%s = %s.u._%d;", resVar, srcVar, okIdx)
+		}
+	}
+	fmt.Fprintf(&b, " break; } } %s; })", resVar)
+	return b.String()
+}
+
 func (e *emitter) emitCoalesce(x *hir.CoalesceExpr) string {
 	leftType := x.Left.ExprType()
 	resType := x.Type
+	rhsElse := func(resVar string) string {
+		if de, ok := x.Right.(*hir.DivergeExpr); ok {
+			return e.captureStmts(func() { e.emitStmt(de.Stmt) })
+		}
+		return fmt.Sprintf("%s = %s;", resVar, e.emitInitVal(resType, x.Right))
+	}
 	if leftType == nil || leftType.Kind == hir.TypeNone {
+		if de, ok := x.Right.(*hir.DivergeExpr); ok {
+			return "({ " + e.captureStmts(func() { e.emitStmt(de.Stmt) }) + " 0; })"
+		}
 		return e.emitInitVal(resType, x.Right)
 	}
 	ownedRVal := e.isOwnedRValue(x.Left) && e.prog.NeedsDrop(leftType)
@@ -542,8 +654,8 @@ func (e *emitter) emitCoalesce(x *hir.CoalesceExpr) string {
 				resVar := e.nextTemp("co")
 				fmt.Fprintf(&b, "%s* %s = %s; ", unionTypeName(leftType), ptrVar, e.emitMutAddr(x.Left))
 				fmt.Fprintf(&b, "%s; ", e.cDecl(resType, resVar))
-				fmt.Fprintf(&b, "if (*%s != NULL) { %s = %s_take_0(%s); } else { %s = %s; } ",
-					ptrVar, resVar, unionTypeName(leftType), ptrVar, resVar, e.emitInitVal(resType, x.Right))
+				fmt.Fprintf(&b, "if (*%s != NULL) { %s = %s_take_0(%s); } else { %s } ",
+					ptrVar, resVar, unionTypeName(leftType), ptrVar, rhsElse(resVar))
 				fmt.Fprintf(&b, "%s; })", resVar)
 				return b.String()
 			}
@@ -551,8 +663,8 @@ func (e *emitter) emitCoalesce(x *hir.CoalesceExpr) string {
 			fmt.Fprintf(&b, "__attribute__((unused)) %s = %s; ", e.cDecl(leftType, optVar), e.emitExpr(x.Left))
 			resVar := e.nextTemp("co")
 			fmt.Fprintf(&b, "%s; ", e.cDecl(resType, resVar))
-			fmt.Fprintf(&b, "if (%s != NULL) { %s = %s; } else { %s = %s; } ",
-				optVar, resVar, optVar, resVar, e.emitInitVal(resType, x.Right))
+			fmt.Fprintf(&b, "if (%s != NULL) { %s = %s; } else { %s } ",
+				optVar, resVar, optVar, rhsElse(resVar))
 			fmt.Fprintf(&b, "%s; })", resVar)
 			return b.String()
 		}
@@ -563,13 +675,26 @@ func (e *emitter) emitCoalesce(x *hir.CoalesceExpr) string {
 			resVar := e.nextTemp("co")
 			fmt.Fprintf(&b, "%s* %s = %s; ", unionTypeName(leftType), ptrVar, e.emitMutAddr(x.Left))
 			fmt.Fprintf(&b, "%s; ", e.cDecl(resType, resVar))
-			fmt.Fprintf(&b, "if (%s->tag == %dU) { %s = %s_take_%d(%s); } else { %s = %s; } ",
-				ptrVar, tag, resVar, unionTypeName(leftType), idx, ptrVar, resVar, e.emitInitVal(resType, x.Right))
+			fmt.Fprintf(&b, "if (%s->tag == %dU) { %s = %s_take_%d(%s); } else { %s } ",
+				ptrVar, tag, resVar, unionTypeName(leftType), idx, ptrVar, rhsElse(resVar))
 			fmt.Fprintf(&b, "%s; })", resVar)
 			return b.String()
 		}
 		optVar := e.nextTemp("opt")
 		fmt.Fprintf(&b, "__attribute__((unused)) %s = %s; ", e.cDecl(leftType, optVar), e.emitExpr(x.Left))
+		if _, isDiv := x.Right.(*hir.DivergeExpr); isDiv {
+			resVar := e.nextTemp("co")
+			fmt.Fprintf(&b, "%s; ", e.cDecl(resType, resVar))
+			if ownedRVal && e.prog.NeedsDrop(elem) && elem.Kind != hir.TypeArray {
+				fmt.Fprintf(&b, "if (%s.tag == %dU) { %s = %s_take_%d(&%s); } else { %s } ",
+					optVar, tag, resVar, unionTypeName(leftType), idx, optVar, rhsElse(resVar))
+			} else {
+				fmt.Fprintf(&b, "if (%s.tag == %dU) { %s = %s.u._%d; } else { %s } ",
+					optVar, tag, resVar, optVar, idx, rhsElse(resVar))
+			}
+			fmt.Fprintf(&b, "%s; })", resVar)
+			return b.String()
+		}
 		if ownedRVal && e.prog.NeedsDrop(elem) && elem.Kind != hir.TypeArray {
 			resVar := e.nextTemp("co")
 			fmt.Fprintf(&b, "%s; ", e.cDecl(resType, resVar))
@@ -604,7 +729,7 @@ func (e *emitter) emitCoalesce(x *hir.CoalesceExpr) string {
 					srcTag, resVar, i, ptrVar, srcIdx, resVar, dstTag, ptrVar)
 			}
 		}
-		fmt.Fprintf(&b, " default: break; } } else { %s = %s; } %s; })", resVar, e.emitInitVal(resType, x.Right), resVar)
+		fmt.Fprintf(&b, " default: break; } } else { %s } %s; })", rhsElse(resVar), resVar)
 		return b.String()
 	}
 	optVar := e.nextTemp("opt")
@@ -626,7 +751,7 @@ func (e *emitter) emitCoalesce(x *hir.CoalesceExpr) string {
 				srcTag, resVar, i, optVar, srcIdx, resVar, dstTag)
 		}
 	}
-	fmt.Fprintf(&b, " default: break; } } else { %s = %s; } %s; })", resVar, e.emitInitVal(resType, x.Right), resVar)
+	fmt.Fprintf(&b, " default: break; } } else { %s } %s; })", rhsElse(resVar), resVar)
 	return b.String()
 }
 

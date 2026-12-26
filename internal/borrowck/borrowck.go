@@ -983,6 +983,15 @@ func (fc *fnChecker) checkExpr(expr hir.Expr, isConsume bool) {
 		} else {
 			fc.restore(afterLeft)
 		}
+
+	case *hir.TryExpr:
+		fc.checkExpr(e.Expr, true)
+
+	case *hir.DivergeExpr:
+		if rs, ok := e.Stmt.(*hir.ReturnStmt); ok && rs.Value != nil {
+			fc.checkExpr(rs.Value, true)
+		}
+		fc.diverged = true
 		fc.diverged = false
 
 	case *hir.MoveExpr:
@@ -2371,6 +2380,12 @@ func (fc *fnChecker) exprLocalEscapeOrigin(expr hir.Expr) (span.Span, bool) {
 		}
 		return fc.exprLocalEscapeOrigin(e.Right)
 
+	case *hir.TryExpr:
+		return fc.exprLocalEscapeOrigin(e.Expr)
+
+	case *hir.DivergeExpr:
+		return span.Span{}, false
+
 	case *hir.BuiltinExpr:
 		if e.Name == "bitcast" {
 			for _, arg := range e.Args {
@@ -2561,6 +2576,13 @@ func exprUsesIdent(expr hir.Expr, name string) bool {
 		return exprUsesIdent(e.Base, name)
 	case *hir.CoalesceExpr:
 		return exprUsesIdent(e.Left, name) || exprUsesIdent(e.Right, name)
+	case *hir.TryExpr:
+		return exprUsesIdent(e.Expr, name)
+	case *hir.DivergeExpr:
+		if rs, ok := e.Stmt.(*hir.ReturnStmt); ok && rs.Value != nil {
+			return exprUsesIdent(rs.Value, name)
+		}
+		return false
 	case *hir.UnaryExpr:
 		return exprUsesIdent(e.Operand, name)
 	case *hir.BinaryExpr:

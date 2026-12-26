@@ -337,10 +337,11 @@ type FieldDef struct {
 	Span  span.Span
 }
 
-// EnumDef describes a resolved enum declaration (C-style or tagged sum type with payloads).
+// EnumDef describes a resolved enum declaration (C-style, tagged sum type, or `error` type).
 type EnumDef struct {
 	Name        string
 	HasPayloads bool
+	IsError     bool
 	Variants    []*EnumVariantDef
 	VariantMap  map[string]*EnumVariantDef
 	Attrs       []Attr
@@ -767,6 +768,32 @@ type CoalesceExpr struct {
 func (e *CoalesceExpr) ExprType() *Type     { return e.Type }
 func (e *CoalesceExpr) ExprSpan() span.Span { return e.Span }
 func (e *CoalesceExpr) exprNode()           {}
+
+// TryExpr represents `expr?` (early-return propagation of Error / None union members).
+type TryExpr struct {
+	Expr       Expr
+	OrigType   *Type
+	ErrIndices []int
+	ErrMembers []*Type
+	ReturnType *Type
+	Type       *Type
+	Span       span.Span
+}
+
+func (e *TryExpr) ExprType() *Type     { return e.Type }
+func (e *TryExpr) ExprSpan() span.Span { return e.Span }
+func (e *TryExpr) exprNode()           {}
+
+// DivergeExpr represents `return [expr]`, `break`, or `continue` in expression position.
+type DivergeExpr struct {
+	Stmt Stmt // *ReturnStmt, *BreakStmt, or *ContinueStmt
+	Type *Type
+	Span span.Span
+}
+
+func (e *DivergeExpr) ExprType() *Type     { return e.Type }
+func (e *DivergeExpr) ExprSpan() span.Span { return e.Span }
+func (e *DivergeExpr) exprNode()           {}
 
 // IdentExpr represents a variable, constant, or `self` reference.
 type IdentExpr struct {

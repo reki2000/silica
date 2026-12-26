@@ -1754,3 +1754,163 @@ pub fn main() {
 		t.Fatalf("unexpected output: %s", string(out))
 	}
 }
+
+func TestErrorTypeTryAndDivergingCoalesce(t *testing.T) {
+	src := `
+package errtest
+
+error IoErr {
+    NotFound
+    Denied
+}
+
+error ParseErr {
+    BadLine(u32)
+}
+
+error AppErr {
+    Io(IoErr)
+    Parse(ParseErr)
+}
+
+fn read_text(ok bool) String | IoErr {
+    if !ok {
+        return IoErr.NotFound
+    }
+    String.from("42")
+}
+
+fn parse_num(s String, ok bool) u64 | ParseErr {
+    if !ok {
+        return ParseErr.BadLine(7)
+    }
+    42 + s.len.u64 - s.len.u64
+}
+
+fn load_chained(io_ok bool, parse_ok bool) u64 | IoErr | ParseErr {
+    // Own a heap String before ? so ASan+LSan verifies automatic drop on early return!
+    let scratch = String.from("temp-buffer-dropped-on-try")
+    let text = read_text(io_ok)?
+    let n = parse_num(text, parse_ok)?
+    n + scratch.len.u64 - scratch.len.u64
+}
+
+fn load_wrapped(io_ok bool, parse_ok bool) u64 | AppErr {
+    let text = read_text(io_ok)
+    if text is IoErr { return AppErr.Io(text) }
+    let n = parse_num(text, parse_ok)
+    if n is ParseErr { return AppErr.Parse(n) }
+    n
+}
+
+fn try_niche_own(has bool) u64 | None {
+    let scratch = Own[u64].new(123)
+    let opt Own[u64] | None = if has { Own[u64].new(88) } else { none }
+    let v = opt?
+    *v + *scratch - *scratch
+}
+
+fn coalesce_return(opt u64 | None) u64 | None {
+    let scratch = String.from("dropped-on-coalesce-return")
+    let x = opt ?? return none
+    x + scratch.len.u64 - scratch.len.u64
+}
+
+fn sum_until_none(arr [4](u64 | None)) u64 {
+    var total u64 = 0
+    var i usize = 0
+    for i < 4 {
+        let item = arr[i] ?? break
+        total += item
+        i += 1
+    }
+    total
+}
+
+fn sum_skip_none(arr [4](u64 | None)) u64 {
+    var total u64 = 0
+    var i usize = 0
+    for i < 4 {
+        let cur = arr[i]
+        i += 1
+        let item = cur ?? continue
+        total += item
+    }
+    total
+}
+
+pub fn main() {
+    // 1. ? propagation (success, IoErr, ParseErr) + is Error flow narrowing
+    let r1 = load_chained(true, true)
+    if r1 is Error {
+        assert_true(false)
+    } else {
+        assert_eq(r1, 42)
+    }
+
+    let r2 = load_chained(false, true)
+    assert_true(r2 is Error)
+    if r2 {
+    case v u64: assert_true(false)
+    case e Error:
+        assert_true(e is IoErr)
+    }
+
+    let r3 = load_chained(true, false)
+    assert_true(r3 is Error)
+    if r3 {
+    case v u64: assert_true(false)
+    case e Error:
+        if e {
+        case IoErr: assert_true(false)
+        case pe ParseErr:
+            if pe {
+            case ParseErr.BadLine(line): assert_eq(line.u64, 7)
+            }
+        }
+    }
+
+    // 2. Explicit wrapping via flow narrowing
+    let w1 = load_wrapped(true, true)
+    assert_true(!(w1 is Error))
+    let w2 = load_wrapped(false, true)
+    assert_true(w2 is AppErr)
+    assert_true(w2 is Error)
+
+    // 3. ? on Own[T] | None niche with active heap local drop
+    let n1 = try_niche_own(true)
+    assert_eq(n1 ?? 0, 88)
+    let n2 = try_niche_own(false)
+    assert_true(n2 == none)
+
+    // 4. Diverging ?? return / ?? break / ?? continue
+    assert_eq(coalesce_return(15) ?? 0, 15)
+    assert_true(coalesce_return(none) == none)
+
+    let a [4](u64 | None) = [10, 20, none, 40]
+    assert_eq(sum_until_none(a), 30)
+    assert_eq(sum_skip_none(a), 70)
+
+    os.println("ERROR_TRY_DIVERGE_OK")
+}
+`
+	prog := parseAndCheckSource(t, "errtest.slc", src)
+	cDbg, err := EmitC(prog, EmitOptions{Debug: true})
+	if err != nil {
+		t.Fatalf("EmitC debug failed: %v", err)
+	}
+	tmp := t.TempDir()
+	bin := filepath.Join(tmp, "errtest_dbg")
+	if err := CompileC23(cDbg, BuildOptions{OutputPath: bin, Debug: true}); err != nil {
+		t.Fatalf("CompileC23 debug failed: %v", err)
+	}
+	cmd := exec.Command(bin)
+	cmd.Env = append(os.Environ(), "ASAN_OPTIONS=detect_leaks=1")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("run errtest_dbg (ASan+LSan) failed: %v\n%s", err, string(out))
+	}
+	if !strings.Contains(string(out), "ERROR_TRY_DIVERGE_OK") {
+		t.Fatalf("unexpected output: %s", string(out))
+	}
+}

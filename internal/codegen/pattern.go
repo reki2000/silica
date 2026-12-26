@@ -200,12 +200,36 @@ func (e *emitter) emitUnionSwitch(me *hir.SwitchExpr, scType *hir.Type, scIsOwne
 
 func (e *emitter) emitUnionArmBody(arm *hir.SwitchArm, scType *hir.Type, scExpr string, scIsOwned bool, dstVar string, isReturn bool) {
 	e.pushScope(false)
-	if len(arm.Items) == 1 && arm.Items[0].Kind == hir.ArmType {
+	if len(arm.Items) >= 1 && arm.Items[0].Kind == hir.ArmType && len(arm.Items[0].Bindings) > 0 {
 		it := arm.Items[0]
 		for _, b := range it.Bindings {
 			bt := b.Type
 			cn := cIdent(b.Name)
-			if bt.Kind == hir.TypeNone {
+			if b.Index < 0 && bt.Kind == hir.TypeUnion {
+				e.linef("__attribute__((unused)) %s = %s;", e.cDecl(bt, cn), e.zeroInit(bt))
+				e.linef("switch (%s.tag) {", scExpr)
+				for _, mit := range arm.Items {
+					if mit.Kind != hir.ArmType {
+						continue
+					}
+					srcTag := hir.UnionMemberTag(scType, mit.MemberIdx)
+					dstIdx := bt.UnionIndex(mit.MatchType)
+					dstTag := hir.UnionMemberTag(bt, dstIdx)
+					if mit.MatchType.Kind == hir.TypeArray {
+						e.linef("case %dU: memcpy(%s.u._%d, %s.u._%d, sizeof(%s.u._%d)); %s.tag = %dU; break;",
+							srcTag, cn, dstIdx, scExpr, mit.MemberIdx, cn, dstIdx, cn, dstTag)
+					} else if scIsOwned && e.prog.NeedsDrop(mit.MatchType) {
+						e.linef("case %dU: %s.u._%d = %s_take_%d(&%s); %s.tag = %dU; break;",
+							srcTag, cn, dstIdx, unionTypeName(scType), mit.MemberIdx, scExpr, cn, dstTag)
+					} else {
+						e.linef("case %dU: %s.u._%d = %s.u._%d; %s.tag = %dU; break;",
+							srcTag, cn, dstIdx, scExpr, mit.MemberIdx, cn, dstTag)
+					}
+				}
+				e.linef("default: break;")
+				e.linef("}")
+				e.bindLocal(&localInfo{name: b.Name, cName: cn, typ: bt, isOwned: scIsOwned && e.prog.NeedsDrop(bt)})
+			} else if bt.Kind == hir.TypeNone {
 				e.linef("__attribute__((unused)) uint8_t %s = 0U;", cn)
 				e.bindLocal(&localInfo{name: b.Name, cName: cn, typ: bt})
 			} else if scIsOwned && e.prog.NeedsDrop(bt) && bt.Kind != hir.TypeArray {

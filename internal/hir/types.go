@@ -36,6 +36,7 @@ const (
 	TypeBitStruct
 	TypeView
 	TypeTypeParam
+	TypeNever
 	TypeError
 )
 
@@ -73,6 +74,7 @@ var (
 	stringType     = &Type{Kind: TypeString}
 	strType    = &Type{Kind: TypeStr}
 	noneType   = &Type{Kind: TypeNone}
+	neverType  = &Type{Kind: TypeNever}
 )
 
 // VoidType returns the `void` type.
@@ -98,6 +100,9 @@ func StrType() *Type { return strType }
 
 // NoneType returns the built-in `None` unit type.
 func NoneType() *Type { return noneType }
+
+// NeverType returns the diverging bottom type (`return`, `break`, `continue`).
+func NeverType() *Type { return neverType }
 
 // IntType returns an arbitrary-width integer type (`u1`..`u64` or `i2`..`i64`).
 func IntType(width uint8, signed bool) *Type {
@@ -370,6 +375,8 @@ func (t *Type) String() string {
 	switch t.Kind {
 	case TypeVoid:
 		return "void"
+	case TypeNever:
+		return "never"
 	case TypeBool:
 		return "bool"
 	case TypeString:

@@ -242,7 +242,14 @@ func (p *parser) parseTopDecl() ast.Decl {
 	case lexer.TokenStruct:
 		return p.parseStructDecl(start, attrs, pub)
 	case lexer.TokenEnum:
-		return p.parseEnumDecl(start, attrs, pub)
+		return p.parseEnumDecl(start, attrs, pub, false)
+	case lexer.TokenIdent:
+		if p.cur().Text == "error" && p.peek(1).Kind == lexer.TokenIdent {
+			return p.parseEnumDecl(start, attrs, pub, true)
+		}
+		p.errorAtCur(fmt.Sprintf("expected top-level declaration, found %s", tokenDesc(p.cur())))
+		p.synchronizeTopLevel()
+		return nil
 	case lexer.TokenBitStruct:
 		return p.parseBitStructDecl(start, attrs, pub)
 	case lexer.TokenView:
@@ -400,8 +407,8 @@ func (p *parser) parseStructDecl(start span.Span, attrs []ast.Attr, pub bool) *a
 	}
 }
 
-func (p *parser) parseEnumDecl(start span.Span, attrs []ast.Attr, pub bool) *ast.EnumDecl {
-	p.advance() // consume `enum`
+func (p *parser) parseEnumDecl(start span.Span, attrs []ast.Attr, pub bool, isError bool) *ast.EnumDecl {
+	p.advance() // consume `enum` or `error`
 	var name string
 	if tok, ok := p.expect(lexer.TokenIdent, "enum name"); ok {
 		name = tok.Text
@@ -452,6 +459,7 @@ func (p *parser) parseEnumDecl(start span.Span, attrs []ast.Attr, pub bool) *ast
 	return &ast.EnumDecl{
 		Attrs:    attrs,
 		Pub:      pub,
+		IsError:  isError,
 		Name:     name,
 		Variants: variants,
 		Span:     p.spanFrom(start),
@@ -1942,6 +1950,19 @@ func (p *parser) parsePostfix(allowStructLit bool) ast.Expr {
 					},
 				}
 			}
+		case lexer.TokenQuestion:
+			if p.cur().AfterNL {
+				return expr
+			}
+			q := p.advance()
+			expr = &ast.TryExpr{
+				Expr: expr,
+				Span: span.Span{
+					File:  p.file,
+					Start: expr.NodeSpan().Start,
+					End:   q.Span.End,
+				},
+			}
 		case lexer.TokenLBrace:
 			if allowStructLit && !p.cur().AfterNL {
 				if fe, ok := expr.(*ast.FieldExpr); ok {
@@ -2065,6 +2086,22 @@ func (p *parser) parsePrimary(allowStructLit bool) ast.Expr {
 			Body: body,
 			Span: p.spanFrom(start),
 		}
+	case lexer.TokenReturn:
+		p.advance()
+		var val ast.Expr
+		if !p.cur().AfterNL && !p.atAny(lexer.TokenSemicolon, lexer.TokenRBrace, lexer.TokenRParen, lexer.TokenRBracket, lexer.TokenComma, lexer.TokenEOF) {
+			val = p.parseExpr(allowStructLit)
+		}
+		sp := p.spanFrom(start)
+		return &ast.DivergeExpr{Stmt: &ast.ReturnStmt{Value: val, Span: sp}, Span: sp}
+	case lexer.TokenBreak:
+		p.advance()
+		sp := p.spanFrom(start)
+		return &ast.DivergeExpr{Stmt: &ast.BreakStmt{Span: sp}, Span: sp}
+	case lexer.TokenContinue:
+		p.advance()
+		sp := p.spanFrom(start)
+		return &ast.DivergeExpr{Stmt: &ast.ContinueStmt{Span: sp}, Span: sp}
 	case lexer.TokenIdent:
 		// Check `asm(...)`.
 		if p.cur().Text == "asm" && p.peek(1).Kind == lexer.TokenLParen && !p.peek(1).AfterNL {

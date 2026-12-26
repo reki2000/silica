@@ -4356,6 +4356,15 @@ func (e *emitter) collectExpr(ex hir.Expr) {
 	case *hir.CoalesceExpr:
 		e.collectExpr(x.Left)
 		e.collectExpr(x.Right)
+	case *hir.TryExpr:
+		e.registerType(x.Type)
+		e.registerType(x.OrigType)
+		e.registerType(x.ReturnType)
+		e.collectExpr(x.Expr)
+	case *hir.DivergeExpr:
+		if x.Stmt != nil {
+			e.collectStmt(x.Stmt)
+		}
 	case *hir.MoveExpr:
 		e.collectExpr(x.Value)
 	case *hir.EnumCtorExpr:
@@ -4946,7 +4955,7 @@ func typeMangle(t *hir.Type) string {
 		return "void"
 	}
 	switch t.Kind {
-	case hir.TypeVoid:
+	case hir.TypeVoid, hir.TypeNever:
 		return "void"
 	case hir.TypeBool:
 		return "bool"

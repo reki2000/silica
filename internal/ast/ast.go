@@ -125,10 +125,11 @@ type FieldDecl struct {
 
 func (f *FieldDecl) NodeSpan() span.Span { return f.Span }
 
-// EnumDecl represents `enum Name { ... }`.
+// EnumDecl represents `enum Name { ... }` or `error Name { ... }`.
 type EnumDecl struct {
 	Attrs    []Attr
 	Pub      bool
+	IsError  bool
 	Name     string
 	Variants []EnumVariant
 	Span     span.Span
@@ -966,6 +967,24 @@ type SwitchArm struct {
 }
 
 func (a *SwitchArm) NodeSpan() span.Span { return a.Span }
+
+// TryExpr represents `expr?` (early-return propagation of Error / None union members).
+type TryExpr struct {
+	Expr Expr
+	Span span.Span
+}
+
+func (e *TryExpr) NodeSpan() span.Span { return e.Span }
+func (e *TryExpr) exprNode()           {}
+
+// DivergeExpr represents `return [expr]`, `break`, or `continue` in expression position.
+type DivergeExpr struct {
+	Stmt Stmt // *ReturnStmt, *BreakStmt, or *ContinueStmt
+	Span span.Span
+}
+
+func (e *DivergeExpr) NodeSpan() span.Span { return e.Span }
+func (e *DivergeExpr) exprNode()           {}
 
 // UnsafeExpr represents `unsafe { ... }`.
 type UnsafeExpr struct {

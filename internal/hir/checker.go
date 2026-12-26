@@ -527,6 +527,7 @@ func (c *checker) collectDecls(file *ast.File) {
 			c.validateAttrs(eAttrs, "enum")
 			c.prog.Enums[d.Name] = &EnumDef{
 				Name:       d.Name,
+				IsError:    d.IsError,
 				VariantMap: make(map[string]*EnumVariantDef),
 				Attrs:      eAttrs,
 				Pub:        d.Pub,
@@ -1701,6 +1702,8 @@ func exprDiverges(e Expr) bool {
 		return x.Diverges
 	case *OsOpExpr:
 		return x.Diverges
+	case *DivergeExpr:
+		return true
 	default:
 		return false
 	}
@@ -2232,6 +2235,12 @@ func (c *checker) checkExpr(expr ast.Expr, expected *Type) Expr {
 	case *ast.TypeTestExpr:
 		return c.checkTypeTest(e)
 
+	case *ast.TryExpr:
+		return c.checkTry(e)
+
+	case *ast.DivergeExpr:
+		return c.checkDiverge(e)
+
 	case *ast.CallExpr:
 		return c.checkCall(e, expected)
 
@@ -2690,8 +2699,33 @@ func (c *checker) checkNoneComparison(op BinaryOp, leftAST, rightAST ast.Expr, s
 	}
 }
 
+func (c *checker) isErrorType(t *Type) bool {
+	if t == nil || t.Kind != TypeEnum {
+		return false
+	}
+	ed := c.prog.Enums[t.Name]
+	return ed != nil && ed.IsError
+}
+
+func isErrorCategoryAST(te ast.TypeExpr) bool {
+	nt, ok := te.(*ast.NamedType)
+	return ok && nt.Name == "Error" && len(nt.TypeArgs) == 0
+}
+
+func (c *checker) unionErrorMembers(u *Type) []*Type {
+	if u == nil || u.Kind != TypeUnion {
+		return nil
+	}
+	var out []*Type
+	for _, m := range u.Members {
+		if c.isErrorType(m) {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
 func (c *checker) checkTypeTest(e *ast.TypeTestExpr) Expr {
-	target := c.resolveType(e.Target)
 	var base Expr
 	var physType, activeType *Type
 	if b, pt, at, _, ok := c.checkRawUnionPlace(e.Value); ok {
@@ -2701,11 +2735,37 @@ func (c *checker) checkTypeTest(e *ast.TypeTestExpr) Expr {
 		physType = base.ExprType()
 		activeType = physType
 	}
-	if target.Kind == TypeError || activeType.Kind == TypeError {
-		return &TypeTestExpr{Value: base, TargetType: target, Type: BoolType(), Span: e.Span}
+	if activeType.Kind == TypeError {
+		return &TypeTestExpr{Value: base, TargetType: ErrorType(), Type: BoolType(), Span: e.Span}
 	}
 	if activeType.Kind != TypeUnion {
 		c.errorf("E0201", e.Span, fmt.Sprintf("`is` operator requires a union type on the left-hand side, got `%s`", activeType.String()))
+		return &TypeTestExpr{Value: base, TargetType: ErrorType(), Type: BoolType(), Span: e.Span}
+	}
+	if isErrorCategoryAST(e.Target) {
+		errMembers := c.unionErrorMembers(activeType)
+		if len(errMembers) == 0 {
+			c.errorf("E0201", e.Target.NodeSpan(), fmt.Sprintf("union `%s` contains no `error` types", activeType.String()))
+			return &TypeTestExpr{Value: base, TargetType: ErrorType(), Type: BoolType(), Span: e.Span}
+		}
+		target := UnionType(errMembers...)
+		indices := make([]int, 0, len(errMembers))
+		for _, em := range errMembers {
+			if idx := physType.UnionIndex(em); idx >= 0 {
+				indices = append(indices, idx)
+			}
+		}
+		return &TypeTestExpr{
+			Value:         base,
+			TargetType:    target,
+			TargetIndices: indices,
+			Negated:       false,
+			Type:          BoolType(),
+			Span:          e.Span,
+		}
+	}
+	target := c.resolveType(e.Target)
+	if target.Kind == TypeError {
 		return &TypeTestExpr{Value: base, TargetType: target, Type: BoolType(), Span: e.Span}
 	}
 	targets := []*Type{target}
@@ -2729,6 +2789,73 @@ func (c *checker) checkTypeTest(e *ast.TypeTestExpr) Expr {
 		Negated:       false,
 		Type:          BoolType(),
 		Span:          e.Span,
+	}
+}
+
+func (c *checker) checkTry(e *ast.TryExpr) Expr {
+	inner := c.checkExprVal(e.Expr, nil, true)
+	et := inner.ExprType()
+	if et.Kind == TypeError {
+		return &ErrorExpr{Type: ErrorType(), Span: e.Span}
+	}
+	if c.curFunc == nil {
+		c.errorf("E0201", e.Span, "`?` operator can only be used inside a function")
+		return &ErrorExpr{Type: ErrorType(), Span: e.Span}
+	}
+	if et.Kind != TypeUnion {
+		c.errorf("E0201", e.Span, fmt.Sprintf("`?` operator requires a union containing an `error` type or `None`, got `%s`", et.String()))
+		return &ErrorExpr{Type: ErrorType(), Span: e.Span}
+	}
+	var errMembers, okMembers []*Type
+	var errIndices []int
+	for i, m := range et.Members {
+		if c.isErrorType(m) || m.Kind == TypeNone {
+			errMembers = append(errMembers, m)
+			errIndices = append(errIndices, i)
+		} else {
+			okMembers = append(okMembers, m)
+		}
+	}
+	if len(errMembers) == 0 {
+		c.errorf("E0201", e.Span, fmt.Sprintf("`?` operator requires a union containing an `error` type or `None`, got `%s`", et.String()))
+		return &ErrorExpr{Type: ErrorType(), Span: e.Span}
+	}
+	if len(okMembers) == 0 {
+		c.errorf("E0201", e.Span, fmt.Sprintf("`?` operator requires at least one non-error member in `%s`", et.String()))
+		return &ErrorExpr{Type: ErrorType(), Span: e.Span}
+	}
+	retT := c.curFunc.ReturnType
+	for _, em := range errMembers {
+		ok := false
+		if retT != nil && retT.Kind != TypeError {
+			if retT.Equal(em) {
+				ok = true
+			} else if retT.Kind == TypeUnion && retT.UnionIndex(em) >= 0 {
+				ok = true
+			}
+		}
+		if !ok {
+			c.errorf("E0201", e.Span, fmt.Sprintf("`?` cannot propagate `%s` in function returning `%s`", em.String(), retT.String()))
+		}
+	}
+	okType := UnionType(okMembers...)
+	return &TryExpr{
+		Expr:       inner,
+		OrigType:   et,
+		ErrIndices: errIndices,
+		ErrMembers: errMembers,
+		ReturnType: retT,
+		Type:       okType,
+		Span:       e.Span,
+	}
+}
+
+func (c *checker) checkDiverge(e *ast.DivergeExpr) Expr {
+	hs, _ := c.checkStmt(e.Stmt)
+	return &DivergeExpr{
+		Stmt: hs,
+		Type: NeverType(),
+		Span: e.Span,
 	}
 }
 
@@ -2874,7 +3001,7 @@ func (c *checker) unifyAssign(expected *Type, expr Expr, sp span.Span) Expr {
 		return expr
 	}
 	actual := expr.ExprType()
-	if actual == nil || actual.Kind == TypeError {
+	if actual == nil || actual.Kind == TypeError || actual.Kind == TypeNever {
 		return expr
 	}
 	if expected.Equal(actual) {
@@ -5992,6 +6119,55 @@ func (c *checker) checkUnionSwitch(e *ast.SwitchExpr, scrut Expr, physType, acti
 					})
 
 				case *ast.TypePattern:
+					if isErrorCategoryAST(x.Type) {
+						errMembers := c.unionErrorMembers(activeType)
+						if len(errMembers) == 0 {
+							c.errorf("E0201", x.Span, fmt.Sprintf("union `%s` contains no `error` types", activeType.String()))
+							continue
+						}
+						var unmatched []*Type
+						for _, em := range errMembers {
+							ai := activeType.UnionIndex(em)
+							if ai >= 0 && !covered[ai] && !hasWild {
+								covered[ai] = true
+								unmatched = append(unmatched, em)
+							}
+						}
+						if len(unmatched) == 0 {
+							c.errorf("E0409", x.Span, "unreachable `Error` arm")
+							continue
+						}
+						bindT := UnionType(unmatched...)
+						var binds []SwitchBinding
+						if x.Binding != "" && x.Binding != "_" {
+							bindIdx := -1
+							if len(unmatched) == 1 {
+								bindIdx = physType.UnionIndex(unmatched[0])
+							}
+							binds = append(binds, SwitchBinding{Name: x.Binding, Type: bindT, Index: bindIdx, Span: x.Span})
+						}
+						if pi == 0 {
+							armBindings = binds
+						} else if len(binds) > 0 || len(armBindings) > 0 {
+							c.errorf("E0201", x.Span, "multi-pattern switch arm cannot introduce pattern bindings")
+						}
+						for ui, em := range unmatched {
+							physIdx := physType.UnionIndex(em)
+							armMatched = append(armMatched, em)
+							var itemBinds []SwitchBinding
+							if ui == 0 {
+								itemBinds = binds
+							}
+							sa.Items = append(sa.Items, SwitchItem{
+								Kind:      ArmType,
+								MatchType: em,
+								MemberIdx: physIdx,
+								Bindings:  itemBinds,
+								Span:      x.Span,
+							})
+						}
+						continue
+					}
 					mt := c.resolveType(x.Type)
 					if mt.Kind == TypeError {
 						continue
