@@ -64,7 +64,7 @@ impl Bus for CpuBus {
 
 impl Sm83 {
     fn get_reg8(self, id u3, bus Bus) u8 =
-        switch id {
+        if id {
         case 0: self.bc.hi
         case 1: self.bc.lo
         case 2: self.de.hi
@@ -76,7 +76,7 @@ impl Sm83 {
         }
 
     fn set_reg8(mut self, id u3, val u8, mut bus Bus) {
-        switch id {
+        if id {
         case 0: self.bc.hi = val
         case 1: self.bc.lo = val
         case 2: self.de.hi = val
@@ -91,7 +91,7 @@ impl Sm83 {
     fn step_one(mut self, mut bus Bus) u32 {
         let op = bus.read8(self.pc)
         self.pc += 1
-        switch op {
+        if op {
         case 0x00: 4
         case 0x76:
             self.halted = true
@@ -140,7 +140,7 @@ impl Sm83 {
         case bits(00_1, cond u2, 000):
             let rel = bus.read8(self.pc)
             self.pc += 1
-            let take = switch cond {
+            let take = if cond {
             case 0: self.f.z == 0
             case 1: self.f.z == 1
             case 2: self.f.c == 0
@@ -152,7 +152,7 @@ impl Sm83 {
             } else {
                 8
             }
-        default: 4
+        else: 4
         }
     }
 }
@@ -183,7 +183,7 @@ pub fn gb_destroy(gb *mut GameBoy) {
 pub fn gb_load_rom(gb *mut GameBoy, data *const u8, len usize) {
     unsafe {
         var i usize = 0
-        while i < len && i < 65536 {
+        for i < len && i < 65536 {
             gb->ram[i] = data[i]
             i += 1
         }
@@ -208,7 +208,7 @@ pub fn gb_colorize_row(indices *const u8, palette *const u32, out_rgba *mut u32)
     var masked [16]u8 = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
     unsafe {
         var i usize = 0
-        while i < 16 {
+        for i < 16 {
             raw_idx[i] = indices[i]
             i += 1
         }
@@ -216,7 +216,7 @@ pub fn gb_colorize_row(indices *const u8, palette *const u32, out_rgba *mut u32)
     mask_indices_simd(raw_idx, mut masked)
     unsafe {
         var j usize = 0
-        while j < 16 {
+        for j < 16 {
             let color_idx = masked[j].usize
             out_rgba[j] = palette[color_idx]
             j += 1
@@ -225,7 +225,7 @@ pub fn gb_colorize_row(indices *const u8, palette *const u32, out_rgba *mut u32)
 }
 
 pub fn main() {
-    let gb = gb_create
+    let gb = gb_create()
     let rom [6]u8 = [
         0x3E, 0x0F,
         0x06, 0x01,
@@ -242,7 +242,7 @@ pub fn main() {
     assert_eq(unsafe { gb->ram[11].u64 }, 0xAA)
 
     var steps u32 = 0
-    while steps < 5 {
+    for steps < 5 {
         let halted = unsafe { gb->cpu.halted }
         if halted { break }
         gb_step(gb)

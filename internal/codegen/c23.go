@@ -126,7 +126,6 @@ type emitter struct {
 	usedDrops    map[string]dropKey
 	dropOrder    []string
 
-	usedUnionUnwrap map[string]unionKey
 	usedOsRead    bool
 	usedOsExecArg bool
 	usedOsListDir bool
@@ -136,6 +135,7 @@ type emitter struct {
 	target   string
 	sm       *span.SourceMap
 	hasMain  bool
+	mainCode bool // `main` returns the exit code
 }
 
 // standardLibcSkip lists C standard library functions already declared by the
@@ -197,7 +197,6 @@ func EmitC(prog *hir.Program, opts EmitOptions) (string, error) {
 		usedSwizzle:   make(map[string]vecKey),
 		usedVecOps:    make(map[string]vecKey),
 		usedDrops:     make(map[string]dropKey),
-		usedUnionUnwrap: make(map[string]unionKey),
 		portable:      opts.PortableC,
 		debug:         opts.Debug,
 		target:        opts.Target,
@@ -207,6 +206,7 @@ func EmitC(prog *hir.Program, opts EmitOptions) (string, error) {
 	for _, fn := range prog.Funcs {
 		if !fn.IsMethod && fn.MangledName == "main" {
 			e.hasMain = true
+			e.mainCode = fn.ReturnType != nil && fn.ReturnType.IsInt()
 			break
 		}
 	}
@@ -230,7 +230,7 @@ func EmitC(prog *hir.Program, opts EmitOptions) (string, error) {
 		e.emitGpuDropForwardDecls()
 	}
 	e.emitDropAndTakeDefs()
-	e.emitUnionUnwrapHelpers()
+	e.emitUnionTakeHelpers()
 	e.emitListAndMapHelpers()
 	e.emitOsRuntime()
 	if e.prog.UsesGpu {
@@ -585,10 +585,6 @@ static SLC_UNUSED SLC_COLD void slc_list_oob_fail(size_t i, size_t len) {
     slc_wasm_err_cstr("\n");
     __builtin_trap();
 }
-static SLC_UNUSED SLC_COLD void slc_unwrap_none_fail(void) {
-    slc_wasm_err_cstr("unwrap called on none\n");
-    __builtin_trap();
-}
 static SLC_UNUSED SLC_COLD void slc_argv_oob_fail(size_t i, size_t argc) {
     slc_wasm_err_cstr("os.argv index out of bounds: "); slc_wasm_err_u64((uint64_t)i);
     slc_wasm_err_cstr(" >= "); slc_wasm_err_u64((uint64_t)argc);
@@ -743,10 +739,6 @@ static SLC_UNUSED SLC_COLD void slc_list_oob_fail(size_t i, size_t len) {
     exit(1);
 }
 
-static SLC_UNUSED SLC_COLD void slc_unwrap_none_fail(void) {
-    fprintf(stderr, "unwrap called on none\n");
-    exit(1);
-}
 
 static SLC_UNUSED SLC_COLD void slc_argv_oob_fail(size_t i, size_t argc) {
     fprintf(stderr, "os.argv index out of bounds: %zu >= %zu\n", i, argc);
@@ -963,9 +955,6 @@ static SLC_UNUSED SLC_COLD void slc_str_slice_fail_loc(size_t lo, size_t hi, siz
     slc_wasm_err_u64((uint64_t)lo); slc_wasm_err_cstr(".."); slc_wasm_err_u64((uint64_t)hi);
     slc_wasm_err_cstr(" (len "); slc_wasm_err_u64((uint64_t)len); slc_wasm_err_cstr(")\n"); __builtin_trap();
 }
-static SLC_UNUSED SLC_COLD void slc_unwrap_none_fail_loc(const char* file, int line) {
-    slc_wasm_err_loc(file, line); slc_wasm_err_cstr("unwrap called on none\n"); __builtin_trap();
-}
 static SLC_UNUSED SLC_COLD void slc_argv_oob_fail_loc(size_t i, size_t argc, const char* file, int line) {
     slc_wasm_err_loc(file, line); slc_wasm_err_cstr("os.argv index out of bounds: ");
     slc_wasm_err_u64((uint64_t)i); slc_wasm_err_cstr(" >= "); slc_wasm_err_u64((uint64_t)argc);
@@ -1039,10 +1028,6 @@ static SLC_UNUSED SLC_COLD void slc_str_oob_fail_loc(size_t i, size_t len, const
 }
 static SLC_UNUSED SLC_COLD void slc_str_slice_fail_loc(size_t lo, size_t hi, size_t len, const char* file, int line) {
     fprintf(stderr, "%s:%d: string slice bounds out of range: %zu..%zu (len %zu)\n", file, line, lo, hi, len);
-    slc_trap_exit();
-}
-static SLC_UNUSED SLC_COLD void slc_unwrap_none_fail_loc(const char* file, int line) {
-    fprintf(stderr, "%s:%d: unwrap called on none\n", file, line);
     slc_trap_exit();
 }
 static SLC_UNUSED SLC_COLD void slc_argv_oob_fail_loc(size_t i, size_t argc, const char* file, int line) {
@@ -1727,12 +1712,12 @@ func (e *emitter) emitValueTypeDefs() error {
 					fd := sd.Fields[fname]
 					if i == 0 && sd.GpuLayout == "uniform" {
 						if e.portable {
-							e.writef("    _Alignas(16) %s;\n", e.cDecl(fd.Type, fd.Name))
+							e.writef("    _Alignas(16) %s;\n", e.cDecl(fd.Type, cIdent(fd.Name)))
 						} else {
-							e.writef("    alignas(16) %s;\n", e.cDecl(fd.Type, fd.Name))
+							e.writef("    alignas(16) %s;\n", e.cDecl(fd.Type, cIdent(fd.Name)))
 						}
 					} else {
-						e.writef("    %s;\n", e.cDecl(fd.Type, fd.Name))
+						e.writef("    %s;\n", e.cDecl(fd.Type, cIdent(fd.Name)))
 					}
 				}
 			}
@@ -2247,7 +2232,7 @@ func (e *emitter) emitDropAndTakeDefs() {
 				for _, fname := range sd.Order {
 					ft := sd.Fields[fname].Type
 					if e.prog.NeedsDrop(ft) {
-						e.writef("    %s(&p->%s);\n", e.dropFuncName(ft), fname)
+						e.writef("    %s(&p->%s);\n", e.dropFuncName(ft), cIdent(fname))
 					}
 				}
 			}
@@ -2301,7 +2286,7 @@ func (e *emitter) emitDropAndTakeDefs() {
 	}
 }
 
-func (e *emitter) emitUnionUnwrapHelpers() {
+func (e *emitter) emitUnionTakeHelpers() {
 	// Per-member take helpers for drop-bearing unions (emitted after all slc_take_<m>).
 	for _, k := range e.unionOrder {
 		uk := e.usedUnions[k]
@@ -2321,46 +2306,6 @@ func (e *emitter) emitUnionUnwrapHelpers() {
 			e.writef("    %s v = %s(&p->u._%d);\n", e.cType(m), e.takeFuncName(m), i)
 			e.writef("    p->tag = 0U;\n")
 			e.writef("    return v;\n")
-			e.writef("}\n\n")
-		}
-	}
-
-	var keys []string
-	for k := range e.usedUnionUnwrap {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	for _, k := range keys {
-		uk := e.usedUnionUnwrap[k]
-		if ownT, isNiche := uk.typ.IsNicheOwnNone(); isNiche {
-			et := e.cType(ownT)
-			e.writef("static inline __attribute__((unused)) %s %s_unwrap(%s o) {\n", et, uk.mangle, uk.mangle)
-			e.writef("    if (SLC_UNLIKELY(o == NULL)) slc_unwrap_none_fail();\n")
-			e.writef("    return o;\n")
-			e.writef("}\n\n")
-			if e.debug {
-				e.writef("static inline SLC_UNUSED %s %s_unwrap_loc(%s o, const char* file, int line) {\n", et, uk.mangle, uk.mangle)
-				e.writef("    if (SLC_UNLIKELY(o == NULL)) slc_unwrap_none_fail_loc(file, line);\n")
-				e.writef("    return o;\n")
-				e.writef("}\n\n")
-			}
-			continue
-		}
-		elem, ok := uk.typ.OptionElem()
-		if !ok {
-			continue
-		}
-		idx := uk.typ.UnionIndex(elem)
-		tag := hir.UnionMemberTag(uk.typ, idx)
-		et := e.cType(elem)
-		e.writef("static inline __attribute__((unused)) %s %s_unwrap(%s o) {\n", et, uk.mangle, uk.mangle)
-		e.writef("    if (SLC_UNLIKELY(o.tag != %dU)) slc_unwrap_none_fail();\n", tag)
-		e.writef("    return o.u._%d;\n", idx)
-		e.writef("}\n\n")
-		if e.debug {
-			e.writef("static inline SLC_UNUSED %s %s_unwrap_loc(%s o, const char* file, int line) {\n", et, uk.mangle, uk.mangle)
-			e.writef("    if (SLC_UNLIKELY(o.tag != %dU)) slc_unwrap_none_fail_loc(file, line);\n", tag)
-			e.writef("    return o.u._%d;\n", idx)
 			e.writef("}\n\n")
 		}
 	}
@@ -3301,8 +3246,12 @@ func (e *emitter) emitMainWrapper() {
 	e.buf.WriteString("int main(int argc, char** argv) {\n")
 	e.buf.WriteString("    slc_g_argc = argc;\n")
 	e.buf.WriteString("    slc_g_argv = argv;\n")
-	e.buf.WriteString("    slc_main();\n")
-	e.buf.WriteString("    return 0;\n")
+	if e.mainCode {
+		e.buf.WriteString("    return (int)slc_main();\n")
+	} else {
+		e.buf.WriteString("    slc_main();\n")
+		e.buf.WriteString("    return 0;\n")
+	}
 	e.buf.WriteString("}\n")
 	e.buf.WriteString("#endif\n")
 }
@@ -4606,17 +4555,6 @@ func (e *emitter) collectExpr(ex hir.Expr) {
 		case hir.VecWidenLo, hir.VecWidenHi:
 			if x.Receiver != nil {
 				regOp("widen", x.Receiver.ExprType())
-			}
-		}
-	case *hir.OptionOpExpr:
-		e.collectExpr(x.Receiver)
-		if x.Op == hir.OptUnwrap && x.Receiver != nil {
-			ot := x.Receiver.ExprType()
-			if ot != nil && ot.Kind == hir.TypeUnion {
-				if _, ok := ot.OptionElem(); ok {
-					m := unionTypeName(ot)
-					e.usedUnionUnwrap[m] = unionKey{mangle: m, typ: ot}
-				}
 			}
 		}
 	case *hir.CollOpExpr:

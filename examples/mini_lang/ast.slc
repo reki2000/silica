@@ -21,7 +21,7 @@ impl Arena {
     }
 
     fn eval(self, id u32, env Map[String, u64]) u64 {
-        switch self.exprs[id] {
+        if self.exprs[id] {
         case Expr.IntLit(v):
             v
         case Expr.Var(name):
@@ -34,7 +34,7 @@ impl Arena {
     }
 
     fn emit_c(self, id u32, mut out String) {
-        switch self.exprs[id] {
+        if self.exprs[id] {
         case Expr.IntLit(v):
             out.push_u64(v)
             out.push_str("ULL")

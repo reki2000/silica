@@ -444,9 +444,10 @@ type ImplDef struct {
 
 // TypeParamDef describes a generic type parameter (`[T]` or synthesized `__T0` with interface bound).
 type TypeParamDef struct {
-	Name  string
-	Bound string
-	Span  span.Span
+	Name      string
+	Bound     string
+	ConstType *Type // integer type of a constant parameter such as `N usize`; nil for a type parameter
+	Span      span.Span
 }
 
 // ParamDef describes a function or method parameter.
@@ -559,7 +560,7 @@ type DeferStmt struct {
 func (s *DeferStmt) StmtSpan() span.Span { return s.Span }
 func (s *DeferStmt) stmtNode()           {}
 
-// WhileStmt represents `while cond { body }`.
+// WhileStmt represents `for cond { body }` and `for { body }`.
 type WhileStmt struct {
 	Cond Expr
 	Body *Block
@@ -814,7 +815,7 @@ func (e *TryExpr) ExprType() *Type     { return e.Type }
 func (e *TryExpr) ExprSpan() span.Span { return e.Span }
 func (e *TryExpr) exprNode()           {}
 
-// DivergeExpr represents `return [expr]`, `break`, or `continue` in expression position.
+// DivergeExpr represents `return [expr]`, `break`, `continue`, or `os.exit(code)` in expression position.
 type DivergeExpr struct {
 	Stmt Stmt // *ReturnStmt, *BreakStmt, or *ContinueStmt
 	Type *Type
@@ -1033,27 +1034,6 @@ type VecOpExpr struct {
 func (e *VecOpExpr) ExprType() *Type     { return e.Type }
 func (e *VecOpExpr) ExprSpan() span.Span { return e.Span }
 func (e *VecOpExpr) exprNode()           {}
-
-// OptionOpKind identifies optional helper methods.
-type OptionOpKind uint8
-
-const (
-	OptIsSome OptionOpKind = iota
-	OptIsNone
-	OptUnwrap
-)
-
-// OptionOpExpr represents `opt.is_some`, `opt.is_none`, or `opt.unwrap`.
-type OptionOpExpr struct {
-	Op       OptionOpKind
-	Receiver Expr
-	Type     *Type
-	Span     span.Span
-}
-
-func (e *OptionOpExpr) ExprType() *Type     { return e.Type }
-func (e *OptionOpExpr) ExprSpan() span.Span { return e.Span }
-func (e *OptionOpExpr) exprNode()           {}
 
 // CollOpKind identifies built-in `List[T]` and `Map[K, V]` operations.
 type CollOpKind uint8
@@ -1435,7 +1415,7 @@ type SwitchItem struct {
 	Span        span.Span
 }
 
-// SwitchArm describes a single typed switch arm (`case a, b: ...` or `default: ...`).
+// SwitchArm describes a single typed arm (`case a, b: ...` or `else: ...`).
 type SwitchArm struct {
 	Index     int
 	IsDefault bool
@@ -1444,9 +1424,9 @@ type SwitchArm struct {
 	Span      span.Span
 }
 
-// SwitchExpr represents a typed tagged or tagless switch expression.
+// SwitchExpr represents a typed `if x { case ... }` or `if { case ... }` expression.
 type SwitchExpr struct {
-	Scrutinee          Expr      // nil for tagless switch
+	Scrutinee          Expr // nil for tagless switch
 	Tagless            bool
 	PatPlan            *pat.Plan // populated for int / bitstruct switches
 	UnionScrutOrigType *Type     // physical union type when switching on a narrowed union

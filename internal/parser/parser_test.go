@@ -45,8 +45,8 @@ func TestParseAllRepoSLCFiles(t *testing.T) {
 		}
 	}
 	sort.Strings(files)
-	if len(files) != 16 {
-		t.Fatalf("expected 16 .slc files across examples/ and tests/ui/, found %d: %v", len(files), files)
+	if len(files) != 18 {
+		t.Fatalf("expected 18 .slc files across examples/ and tests/ui/, found %d: %v", len(files), files)
 	}
 
 	for _, path := range files {
@@ -69,7 +69,7 @@ func TestParseAllRepoSLCFiles(t *testing.T) {
 func TestTopLevelDeclsAndTypesV2V3(t *testing.T) {
 	src := `package sm83
 import std.io
-import cpu.alu;
+import cpu.alu
 
 pub const MAX_RAM u32 = 0x10000
 const LUT [4]u8 = [1, 2, 3, 4]
@@ -90,8 +90,8 @@ pub struct Regs[T, U] {
     pc_ptr *const u16
     mut_ptr *mut u8
     pair (u8, u16)
-    opt ?T
-    extra U;
+    opt T | None
+    extra U
 }
 
 pub enum Expr {
@@ -115,9 +115,9 @@ pub bitstruct Flags : u8 {
 }
 
 pub bitstruct ExplicitFlags : u8 {
-    z u1[7]
-    n u1[6],
-    _ u6[5:0] = 0
+    z u1 [7]
+    n u1 [6],
+    _ u6 [5:0] = 0
 }
 
 view AluView of GameBoy {
@@ -129,7 +129,7 @@ view AluView of GameBoy {
 
 interface Stepper {
     fn step(mut self) u32
-    fn reset(self, val u8);
+    fn reset(self, val u8)
 }
 
 impl Stepper for GameBoy {
@@ -148,7 +148,7 @@ impl Arena[u8] {
 
 extern "C" {
     fn malloc(sz usize) *mut void
-    fn free(p *mut void);
+    fn free(p *mut void)
 }
 
 pub unsafe fn raw_peek(p *const u8) u8 {
@@ -210,7 +210,7 @@ pub unsafe fn raw_peek(p *const u8) u8 {
 	if tup, ok := sd.Fields[9].Type.(*ast.TupleType); !ok || len(tup.Elems) != 2 {
 		t.Fatalf("field[9] = %#v", sd.Fields[9].Type)
 	}
-	if opt, ok := sd.Fields[10].Type.(*ast.OptionType); !ok || opt.Elem.(*ast.NamedType).Name != "T" {
+	if opt, ok := sd.Fields[10].Type.(*ast.UnionType); !ok || opt.Members[0].(*ast.NamedType).Name != "T" {
 		t.Fatalf("field[10] = %#v", sd.Fields[10].Type)
 	}
 
@@ -276,7 +276,7 @@ pub unsafe fn raw_peek(p *const u8) u8 {
 func TestExpressionsPrecedenceASIAndGenerics(t *testing.T) {
 	src := `package exprs
 
-fn test_all(gb *mut GameBoy, Tokens []Token, i usize, opt1 ?u32, opt2 ?u32, a u32, b u32) u32 {
+fn test_all(gb *mut GameBoy, Tokens []Token, i usize, opt1 u32 | None, opt2 u32 | None, a u32, b u32) u32 {
     let list1 = List[Expr].new
     let map1 = Map[String, u64].new
     let list2 = List[u8].with_cap(16)
@@ -285,9 +285,9 @@ fn test_all(gb *mut GameBoy, Tokens []Token, i usize, opt1 ?u32, opt2 ?u32, a u3
     let s2 = String.from("hi")
     let bc = bitcast(*mut GameBoy, gb)
     let ptr_f = gb->cpu.a
-    let sl1 = Tokens[1:3]
-    let sl2 = Tokens[:2]
-    let sl3 = Tokens[1:]
+    let sl1 = Tokens[1..<3]
+    let sl2 = Tokens[..<2]
+    let sl3 = Tokens[1..<]
     let tup = (1, 2, 3)
     let t0 = tup.0
     let nested_tup = ((10, 20), 30)
@@ -338,18 +338,18 @@ fn expr_body(x u32) u32 =
 	stmts := fn.Body.Stmts
 
 	// List[Expr].new
-	ta0 := stmts[0].(*ast.LetStmt).Init.(*ast.TypeAssocExpr)
-	if ta0.Type.(*ast.NamedType).Name != "List" || ta0.Type.(*ast.NamedType).TypeArgs[0].Type.(*ast.NamedType).Name != "Expr" || ta0.Member != "new" || ta0.HasParens {
+	ta0 := stmts[0].(*ast.LetStmt).Init.(*ast.FieldExpr)
+	if ix := ta0.Target.(*ast.IndexExpr); ix.Target.(*ast.IdentExpr).Name != "List" || ix.Index.(*ast.IdentExpr).Name != "Expr" || ta0.Field != "new" {
 		t.Fatalf("ta0 = %+v", ta0)
 	}
 	// Map[String, u64].new
-	ta1 := stmts[1].(*ast.LetStmt).Init.(*ast.TypeAssocExpr)
-	if ta1.Type.(*ast.NamedType).Name != "Map" || len(ta1.Type.(*ast.NamedType).TypeArgs) != 2 || ta1.Member != "new" || ta1.HasParens {
+	ta1 := stmts[1].(*ast.LetStmt).Init.(*ast.FieldExpr)
+	if gi := ta1.Target.(*ast.GenericInstExpr); gi.Target.(*ast.IdentExpr).Name != "Map" || len(gi.Args) != 2 || ta1.Field != "new" {
 		t.Fatalf("ta1 = %+v", ta1)
 	}
 	// List[u8].with_cap(16)
-	ta2 := stmts[2].(*ast.LetStmt).Init.(*ast.TypeAssocExpr)
-	if ta2.Member != "with_cap" || !ta2.HasParens || len(ta2.Args) != 1 {
+	ta2 := stmts[2].(*ast.LetStmt).Init.(*ast.MethodCallExpr)
+	if ta2.Receiver.(*ast.IndexExpr).Target.(*ast.IdentExpr).Name != "List" || ta2.Method != "with_cap" || len(ta2.Args) != 1 {
 		t.Fatalf("ta2 = %+v", ta2)
 	}
 	// Tokens[i].kind MUST stay IndexExpr + FieldExpr
@@ -486,7 +486,7 @@ fn expr_body(x u32) u32 =
 func TestForLoopsSwitchAndPatterns(t *testing.T) {
 	src := `package ctrl
 
-fn loops_and_switches(op u8, opt ?u32, e Expr, cond1 bool, cond2 bool, arr [4]u8) u32 {
+fn loops_and_switches(op u8, opt u32 | None, e Expr, cond1 bool, cond2 bool, arr [4]u8) u32 {
     for i in 0..<4 {
         continue
     }
@@ -505,28 +505,28 @@ fn loops_and_switches(op u8, opt ?u32, e Expr, cond1 bool, cond2 bool, arr [4]u8
     for j = 0; j < 3; j += 1 {
     }
 
-    switch {
+    if {
     case cond1,
-         cond2:
+            cond2:
         1
-    default:
+    else:
         0
     }
 
-    switch opt {
-    case some(v): v
+    if opt {
+    case v u8: v
     case none: 0
     }
 
-    switch e {
+    if e {
     case Expr.IntLit(v): v
     case Expr.Binary(op_b, l, r): l + r
     case Expr.Empty: 0
     }
 
-    switch op {
+    if op {
     case 0x00, // zero
-         0x01: // one
+            0x01: // one
         1
     case -128..=-1:
         2
@@ -534,7 +534,7 @@ fn loops_and_switches(op u8, opt ?u32, e Expr, cond1 bool, cond2 bool, arr [4]u8
         dst.u32
     case bits(_01, _ u5):
         3
-    default:
+    else:
         4
     }
 }
@@ -578,8 +578,8 @@ fn loops_and_switches(op u8, opt ?u32, e Expr, cond1 bool, cond2 bool, arr [4]u8
 	}
 
 	swOpt := stmts[9].(*ast.ExprStmt).Expr.(*ast.SwitchExpr)
-	if sp, ok := swOpt.Arms[0].Patterns[0].(*ast.SomePattern); !ok || sp.Binding != "v" {
-		t.Fatalf("swOpt some = %#v", swOpt.Arms[0].Patterns[0])
+	if sp, ok := swOpt.Arms[0].Patterns[0].(*ast.TypePattern); !ok || sp.Binding != "v" {
+		t.Fatalf("swOpt value = %#v", swOpt.Arms[0].Patterns[0])
 	}
 	if _, ok := swOpt.Arms[1].Patterns[0].(*ast.NonePattern); !ok {
 		t.Fatalf("swOpt none = %#v", swOpt.Arms[1].Patterns[0])
@@ -785,14 +785,14 @@ func TestUnionAndTypeTestParsing(t *testing.T) {
 	f := parseOK(t, `package p
 struct IoErr { code u32 }
 struct ParseErr { line u32 }
-fn f(a u32 | None, b []u8 | IoErr, c List[u32 | None], d ?u32 | IoErr) u32 | IoErr {
+fn f(a u32 | None, b []u8 | IoErr, c List[u32 | None], d (u32 | None) | IoErr) u32 | IoErr {
     if a is IoErr && b is []u8 {
         return 1
     }
     if a is IoErr | ParseErr {
         return 2
     }
-    switch a {
+    if a {
     case IoErr: 1
     case v u32: v
     case IoErr, ParseErr: 3
@@ -801,7 +801,7 @@ fn f(a u32 | None, b []u8 | IoErr, c List[u32 | None], d ?u32 | IoErr) u32 | IoE
     case buf [4]u8: 6
     case l gpu.Lease[u32]: 7
     case gpu.Err[u32]: 8
-    default: 0
+    else: 0
     }
 }
 `)
@@ -819,13 +819,13 @@ fn f(a u32 | None, b []u8 | IoErr, c List[u32 | None], d ?u32 | IoErr) u32 | IoE
 	if _, ok := cNamed.TypeArgs[0].Type.(*ast.UnionType); !ok {
 		t.Fatalf("expected UnionType inside List[...], got %#v", cNamed.TypeArgs[0].Type)
 	}
-	// ?u32 | IoErr => UnionType{OptionType{u32}, NamedType{IoErr}}
+	// (u32 | None) | IoErr => UnionType{UnionType{u32, None}, NamedType{IoErr}}
 	dUnion, ok := fn.Params[3].Type.(*ast.UnionType)
 	if !ok || len(dUnion.Members) != 2 {
-		t.Fatalf("expected UnionType for ?u32 | IoErr, got %#v", fn.Params[3].Type)
+		t.Fatalf("expected UnionType for (u32 | None) | IoErr, got %#v", fn.Params[3].Type)
 	}
-	if _, ok := dUnion.Members[0].(*ast.OptionType); !ok {
-		t.Fatalf("expected OptionType first member, got %#v", dUnion.Members[0])
+	if _, ok := dUnion.Members[0].(*ast.UnionType); !ok {
+		t.Fatalf("expected UnionType first member, got %#v", dUnion.Members[0])
 	}
 	// `is` precedence: (a is IoErr) && (b is []u8)
 	if1 := fn.Body.Stmts[0].(*ast.ExprStmt).Expr.(*ast.IfExpr)
@@ -870,24 +870,6 @@ fn f(a u32 | None, b []u8 | IoErr, c List[u32 | None], d ?u32 | IoErr) u32 | IoE
 	}
 	if tp, ok := sw.Arms[7].Patterns[0].(*ast.TypePattern); !ok || tp.Binding != "" {
 		t.Fatalf("arm 7: expected bare gpu.Err[u32] TypePattern, got %#v", sw.Arms[7].Patterns[0])
-	}
-
-	// `if let` must be rejected with clear error.
-	badSrc := `package p
-fn bad(x ?u32) u32 {
-    if let v = x {
-        v
-    } else {
-        0
-    }
-}
-`
-	sm := span.NewSourceMap()
-	sf := sm.AddFile("bad_if_let.slc", badSrc)
-	diags := &span.DiagBag{}
-	Parse(sf, badSrc, diags)
-	if !diags.HasErrors() || !strings.Contains(diags.Items[0].Message, "if let") {
-		t.Fatalf("expected `if let` removal error, got %+v", diags.Items)
 	}
 }
 
@@ -991,4 +973,30 @@ fn f(x u32, y u32) Point {
 	if id, ok := sl.Fields[0].Value.(*ast.IdentExpr); !ok || id.Name != "x" {
 		t.Fatalf("field 0 value = %#v, want IdentExpr(x)", sl.Fields[0].Value)
 	}
+}
+
+func TestRemovedSyntax(t *testing.T) {
+	for _, body := range []string{
+		"while a == b {}",
+		"while true {}",
+		"switch a { case 1: 2 }",
+		"if a { case 1: 2; default: 3 }",
+		"let x ?u32 = none",
+		"let x = List[?u32].new",
+		"let x = y[1:2]",
+		"let x = y[:]",
+		"if let x = y {}",
+	} {
+		src := "package a\nfn f(a u32, b u32) {\n    " + body + "\n}\nfn g() {}\n"
+		sm := span.NewSourceMap()
+		diags := &span.DiagBag{}
+		file := Parse(sm.AddFile("t.slc", src), src, diags)
+		if !diags.HasErrors() {
+			t.Errorf("%q was accepted", body)
+		}
+		if n := len(file.Decls); n < 2 {
+			t.Errorf("%q: parser did not recover, got %d declarations", body, n)
+		}
+	}
+	parseOK(t, "package a\nfn f(while u32, default u32) u32 {\n    let switch = while + default\n    switch\n}\n")
 }

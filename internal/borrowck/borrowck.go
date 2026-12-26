@@ -977,6 +977,7 @@ func (fc *fnChecker) checkExpr(expr hir.Expr, isConsume bool) {
 	case *hir.CoalesceExpr:
 		fc.checkExpr(e.Left, isConsume)
 		afterLeft := fc.snapshot()
+		leftDiv := fc.diverged
 		fc.diverged = false
 		fc.checkExpr(e.Right, isConsume)
 		rightDiv := fc.diverged
@@ -986,6 +987,8 @@ func (fc *fnChecker) checkExpr(expr hir.Expr, isConsume bool) {
 		} else {
 			fc.restore(afterLeft)
 		}
+		// The code after `??` runs whenever the left side has a value.
+		fc.diverged = leftDiv
 
 	case *hir.TryExpr:
 		fc.checkExpr(e.Expr, true)
@@ -993,6 +996,8 @@ func (fc *fnChecker) checkExpr(expr hir.Expr, isConsume bool) {
 	case *hir.DivergeExpr:
 		if rs, ok := e.Stmt.(*hir.ReturnStmt); ok && rs.Value != nil {
 			fc.checkExpr(rs.Value, true)
+		} else if es, ok := e.Stmt.(*hir.ExprStmt); ok {
+			fc.checkExpr(es.Expr, false)
 		}
 		fc.diverged = true
 
@@ -1148,13 +1153,6 @@ func (fc *fnChecker) checkExpr(expr hir.Expr, isConsume bool) {
 
 	case *hir.VecOpExpr:
 		fc.checkVecOpWithRecv(e, false, true)
-
-	case *hir.OptionOpExpr:
-		if e.Op == hir.OptUnwrap {
-			fc.checkExpr(e.Receiver, isConsume)
-		} else {
-			fc.checkExpr(e.Receiver, false)
-		}
 
 	case *hir.CollOpExpr:
 		fc.checkCollOpWithRecv(e, false, true)
@@ -1596,16 +1594,6 @@ func (fc *fnChecker) checkCascade(e *hir.CascadeExpr, isConsume bool) {
 				fc.checkStringOpWithRecv(call, true, e.InPlace)
 			case *hir.EndianMemOpExpr:
 				fc.checkEndianMemOpWithRecv(call, true, e.InPlace)
-			case *hir.OptionOpExpr:
-				if e.InPlace && call.Receiver != nil {
-					if p, ok := exprToPath(call.Receiver); ok {
-						if isDirectPlace(call.Receiver) {
-							fc.checkPathNotMoved(call.Receiver, p)
-						}
-						bp := fc.makeBorrowPath(call.Receiver, p)
-						fc.checkAccessAgainstActiveBorrows([]borrowPath{bp}, nil, call.Span)
-					}
-				}
 			case *hir.BuiltinExpr:
 				for i, arg := range call.Args {
 					if i == 0 && arg == e.Target {
@@ -2595,6 +2583,9 @@ func exprUsesIdent(expr hir.Expr, name string) bool {
 		if rs, ok := e.Stmt.(*hir.ReturnStmt); ok && rs.Value != nil {
 			return exprUsesIdent(rs.Value, name)
 		}
+		if es, ok := e.Stmt.(*hir.ExprStmt); ok {
+			return exprUsesIdent(es.Expr, name)
+		}
 		return false
 	case *hir.FStringExpr:
 		for _, p := range e.Parts {
@@ -2643,8 +2634,6 @@ func exprUsesIdent(expr hir.Expr, name string) bool {
 			}
 		}
 		return false
-	case *hir.OptionOpExpr:
-		return exprUsesIdent(e.Receiver, name)
 	case *hir.CollOpExpr:
 		if exprUsesIdent(e.Receiver, name) {
 			return true

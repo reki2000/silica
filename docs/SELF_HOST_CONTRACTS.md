@@ -10,11 +10,11 @@ All compiler modules live in `self/` and share `package slc`:
 | :--- | :---: | :---: | :--- |
 | `self/span.slc` | 1 | Implemented | `NO_ID`, `Span`, `SourceFile`, `SourceMap`, `Diag`, `DiagBag`, multi-span diagnostic renderer |
 | `self/token.slc` | 1 | Implemented | `TokKind` (mirrors `internal/lexer/token.go`), `Token` (Copy, zero heap alloc), `lookup_keyword`, `tok_text` |
-| `self/lexer.slc` | 1 | Implemented | Full Silica v0.2+v0.3 lexer (`after_nl` ASI, nested `/* */`, radices, float vs `..`/`..<`/`..=`, escapes, UTF-8, `E0101`) |
+| `self/lexer.slc` | 1 | Implemented | Full Silica lexer (`after_nl` ASI, nested `/* */`, radices, float vs `..`/`..<`/`..=`, escapes, UTF-8, `E0101`) |
 | `self/ast.slc` | 1 | Implemented | Flat-Arena AST (`Ast`, `DeclNode`, `StmtNode`, `ExprNode`, `TypeNode`, auxiliary nodes, `u32_pool`, `strs`) |
-| `self/parser.slc` | 1 | Implemented | Recursive-descent + Pratt parser matching v0.2+v0.3 EBNF |
+| `self/parser.slc` | 1 | Implemented | Recursive-descent + Pratt parser for [GRAMMAR.md](GRAMMAR.md) |
 | `self/types.slc` | 1 | Implemented | Type representation, interning, layout, `NeedsDrop`, `IsCopy`, `IsSecondClass` |
-| `self/checker.slc` | 1 | Implemented | Multi-file HIR lowering, split `impl`, generics `[T]`, UFCS, type checking |
+| `self/checker.slc` | 1 | Implemented | Multi-file HIR lowering, split `impl`, built-in generics (`List`, `Map`, `Own`), UFCS, type checking |
 | `self/codegen.slc` | 1 | Implemented | Deterministic C23 and `--portable-c` backend |
 | `self/main.slc` | 1 | Implemented | CLI entry point (`--self-test`, `lex`, `parse`, `check`, `build`, `run`) |
 | `self/pat.slc` | 2 | Planned | 64-bit ternary hypercube solver (`E0401`/`E0409`/`E0410`), dense table & decision tree planner (currently in Stage 0 Go compiler) |
@@ -47,7 +47,7 @@ All compiler modules live in `self/` and share `package slc`:
 ## 4. Stage 0 Compatibility Notes
 
 - Avoid `for x in list` over non-Copy element types (`String`, structs containing `List`/`String`); use `for i in 0..<list.len` and index `list[i]` directly.
-- Every `switch` over an `enum` must be exhaustive (cover all variants or include `default:`).
+- Every `if x { case ... }` over an `enum` must be exhaustive (cover all variants or include `else:`).
 - Pass `mut` at call sites for mutable non-`self` parameters, and `move` when transferring owned locals into `move` parameters or `List.push`.
 - Bootstrap artifact target (later waves): `slc1 build --emit-c --portable-c self -o bootstrap/slc_boot.c` must compile cleanly under both `clang` and `gcc`.
 
@@ -65,7 +65,7 @@ All compiler modules live in `self/` and share `package slc`:
   - `pub fn new_diag_bag() DiagBag`
   - `impl DiagBag`: `error(mut self, code Str, sp Span, move msg String)`, `error_str(mut self, code Str, sp Span, msg Str)`, `warn(mut self, code Str, sp Span, move msg String)`, `has_errors(self) bool`, `render_all(self, sm SourceMap) String`
 - `self/token.slc`:
-  - `enum TokKind` (all literals, 34 keywords, delimiters, operators; `asm`, `bits`, `in`, `some` remain `TokKind.Ident`)
+  - `enum TokKind` (all literals, keywords, delimiters, operators; contextual words such as `view`, `of`, `as`, `in` remain `TokKind.Ident`)
   - `struct Token { kind TokKind, file_id u32, start u32, end u32, after_nl bool }`
   - `pub fn tok_span(tok Token) Span`
   - `pub fn tok_text(sm SourceMap, tok Token) String`
@@ -100,7 +100,6 @@ Wave 3 lowers `Ast` into an interned `TypeArena` and deterministic declaration/s
     - `stmt_types List[u32]`, `stmt_aux List[u32]` (`ForIn` iter kind `0=range_excl, 1=range_incl, 2=array, 3=slice, 4=list, 5=string`; `LetTuple` elem `TypeId` list start in `CheckedProg.u32_pool`).
     - `case_res List[CaseRes]` (`enum_id`, `variant_id`, binding `TypeId` slice in `CheckedProg.u32_pool`).
   - `ResKind` op codes:
-    - `OptionOp`: `0=is_some, 1=is_none, 2=unwrap` (`aux_id = opt_tid`)
     - `ListOp`: `0=new, 1=with_cap, 2=push, 3=pop, 4=len, 5=is_empty, 6=clear, 7=as_slice` (`aux_id = list_tid`)
     - `MapOp`: `0=new, 1=set, 2=get, 3=has, 4=remove, 5=len, 6=clear` (`aux_id = map_tid`)
     - `StringOp`: `0=new, 1=from, 2=to_string, 3=from_slice, 4=clone, 5=push_byte, 6=push_str, 7=push_string, 8=push_u64, 9=push_i64, 10=push_hex, 11=len, 12=is_empty, 13=byte_at, 14=as_bytes, 15=cstr, 16=eq, 17=eq_str, 18=clear`
@@ -126,3 +125,14 @@ Wave 3 lowers `Ast` into an interned `TypeArena` and deterministic declaration/s
 - Zero-Go Bootstrap (`bootstrap/slc_boot.c` + `Makefile`):
   - `bootstrap/slc_boot.c` is frozen from the verified fixed-point `--portable-c` output (`slc1 == slc2`).
   - `make bootstrap` (with default `CC=clang` or `CC=gcc`) compiles `bin/slc0` directly from `bootstrap/slc_boot.c`, builds `bin/slc1` and `bin/slc2`, and verifies byte-for-byte convergence without Go.
+
+## 8. Language Coverage
+
+The Stage 1 parser accepts the whole grammar. For syntax that the checker or code generator does not implement, it reports `E0199` ("not supported by the self-hosted compiler yet"):
+
+- user-defined generics, constant generic parameters, and explicit type arguments
+- unions other than `T | None`, `pop`/`get`/`remove` on a collection of `T | None`, `error` declarations, `is`, and postfix `?`
+- `defer`, f-strings, and `return`/`break`/`continue` as expressions
+- `size_of`, `offset_of`, array lengths other than a literal, and qualified type names
+
+`self/*.slc` therefore uses the rest of the language only. `tests/syntax/` holds programs that both parsers accept or reject, and `syntax_core.slc` and `optional.slc` in `tests/run/` must print the same result with both compilers.

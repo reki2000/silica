@@ -46,7 +46,7 @@ impl SourceMap {
         }
         var lo usize = 0
         var hi usize = n
-        while lo + 1 < hi {
+        for lo + 1 < hi {
             let mid = lo + (hi - lo) / 2
             if self.files[file_id].line_starts[mid] <= offset {
                 lo = mid

@@ -37,6 +37,7 @@ const (
 	TypeView
 	TypeTypeParam
 	TypeNever
+	TypeConst // value of a constant generic parameter: Len holds the value, Elem its integer type
 	TypeError
 )
 
@@ -57,6 +58,7 @@ type Type struct {
 	FnParams  []*Type // parameter types for Fn
 	FnReturn  *Type   // return type for Fn
 	Len       uint64  // length/lane count for Array, Vec
+	LenParam  *Type   // array length that is still an unbound constant parameter
 	Mutable   bool    // true for `mut []T` and `*mut T`
 	Name      string  // name for Struct, Enum, BitStruct, View, TypeParam
 	Bound     string  // interface bound for TypeParam (may be empty)
@@ -64,14 +66,14 @@ type Type struct {
 }
 
 var (
-	voidType       = &Type{Kind: TypeVoid}
-	boolType       = &Type{Kind: TypeBool, Width: 1}
-	errorType      = &Type{Kind: TypeError}
-	usizeType      = &Type{Kind: TypeInt, Width: 64, Signed: false, IsUsize: true}
-	isizeType      = &Type{Kind: TypeInt, Width: 64, Signed: true, IsIsize: true}
-	f32Type        = &Type{Kind: TypeFloat, Width: 32}
-	f64Type        = &Type{Kind: TypeFloat, Width: 64}
-	stringType     = &Type{Kind: TypeString}
+	voidType   = &Type{Kind: TypeVoid}
+	boolType   = &Type{Kind: TypeBool, Width: 1}
+	errorType  = &Type{Kind: TypeError}
+	usizeType  = &Type{Kind: TypeInt, Width: 64, Signed: false, IsUsize: true}
+	isizeType  = &Type{Kind: TypeInt, Width: 64, Signed: true, IsIsize: true}
+	f32Type    = &Type{Kind: TypeFloat, Width: 32}
+	f64Type    = &Type{Kind: TypeFloat, Width: 64}
+	stringType = &Type{Kind: TypeString}
 	strType    = &Type{Kind: TypeStr}
 	noneType   = &Type{Kind: TypeNone}
 	neverType  = &Type{Kind: TypeNever}
@@ -415,7 +417,12 @@ func (t *Type) String() string {
 			order = "be"
 		}
 		return fmt.Sprintf("%s%d%s", prefix, t.Width, order)
+	case TypeConst:
+		return constArgText(t)
 	case TypeArray:
+		if t.LenParam != nil {
+			return fmt.Sprintf("[%s]%s", t.LenParam.String(), t.Elem.String())
+		}
 		return fmt.Sprintf("[%d]%s", t.Len, t.Elem.String())
 	case TypeSlice:
 		if t.Mutable {
@@ -500,8 +507,10 @@ func (t *Type) Equal(other *Type) bool {
 		return t.Width == other.Width && t.Untyped == other.Untyped
 	case TypeEndian:
 		return t.Width == other.Width && t.Signed == other.Signed && t.BigEndian == other.BigEndian
+	case TypeConst:
+		return t.Len == other.Len
 	case TypeArray, TypeVec:
-		return t.Len == other.Len && t.Elem.Equal(other.Elem)
+		return t.LenParam == nil && other.LenParam == nil && t.Len == other.Len && t.Elem.Equal(other.Elem)
 	case TypeSlice, TypePtr:
 		return t.Mutable == other.Mutable && t.Elem.Equal(other.Elem)
 	case TypeOwn, TypeList:

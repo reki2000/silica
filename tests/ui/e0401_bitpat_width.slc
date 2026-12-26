@@ -2,9 +2,9 @@
 package test
 
 pub fn foo(x u8) u32 =
-    switch x {
+    if x {
     case bits(01, dst u3): 1
-    default: 0
+    else: 0
     }
 
 pub fn main() {}

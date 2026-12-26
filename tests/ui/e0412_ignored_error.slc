@@ -1,0 +1,12 @@
+// expect-error: E0412
+package ui
+
+error IoError {
+    NotFound
+}
+
+fn load() u32 | IoError = 1
+
+pub fn main() {
+    load()
+}

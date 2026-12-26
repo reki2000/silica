@@ -211,38 +211,6 @@ func (c *checker) extractConditionFacts(cond Expr) []narrowFact {
 			elseType: elseT,
 		}}
 
-	case *OptionOpExpr:
-		if x.Op != OptIsSome && x.Op != OptIsNone {
-			return nil
-		}
-		recv := x.Receiver
-		if sub, ok := recv.(*UnionSubsetExpr); ok {
-			recv = sub.Base
-		}
-		id, ok := recv.(*IdentExpr)
-		if !ok || !id.IsLocal || id.IsConst {
-			return nil
-		}
-		v := c.scope.lookup(id.Name)
-		if v == nil || !v.isLocal || v.typ == nil || v.typ.Kind != TypeUnion {
-			return nil
-		}
-		active := c.activeVarType(v)
-		elem, ok := active.OptionElem()
-		if !ok {
-			return nil
-		}
-		thenT, elseT := elem, NoneType()
-		if x.Op == OptIsNone {
-			thenT, elseT = NoneType(), elem
-		}
-		return []narrowFact{{
-			entry:    v,
-			origType: v.typ,
-			thenType: thenT,
-			elseType: elseT,
-		}}
-
 	case *UnaryExpr:
 		if x.Op != UnaryNot {
 			return nil
@@ -292,7 +260,7 @@ func (c *checker) extractConditionFacts(cond Expr) []narrowFact {
 
 // checkRawUnionPlace returns the un-narrowed IdentExpr if e is a bare local
 // identifier whose declared type is a union, avoiding UnionSubsetExpr copies
-// during `is`, `== none`, `!= none`, and `switch`.
+// during `is`, `== none`, `!= none`, and `case`.
 func (c *checker) checkRawUnionPlace(e ast.Expr) (base Expr, physType, activeType *Type, ve *varEntry, ok bool) {
 	id, isID := e.(*ast.IdentExpr)
 	if !isID {
@@ -389,6 +357,10 @@ func collectMutatedVarsAST(node ast.Node, out map[string]bool) {
 					out[id.Name] = true
 				}
 			}
+			collectMutatedVarsAST(a.Value, out)
+		}
+	case *ast.EnumShorthandExpr:
+		for _, a := range n.Args {
 			collectMutatedVarsAST(a.Value, out)
 		}
 	case *ast.TypeAssocExpr:

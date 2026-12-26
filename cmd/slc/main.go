@@ -8,6 +8,7 @@ import (
 
 	"silica/internal/codegen"
 	"silica/internal/driver"
+	"silica/internal/format"
 	"silica/internal/span"
 )
 
@@ -34,6 +35,8 @@ func runCLI(args []string) int {
 		return cmdRun(args[1:])
 	case "bindgen":
 		return cmdBindgen(args[1:])
+	case "fmt":
+		return cmdFmt(args[1:])
 	default:
 		fmt.Fprintf(os.Stderr, "error: unknown subcommand %q\n\n", sub)
 		printUsage()
@@ -48,6 +51,7 @@ Usage:
   slc check <file.slc | dir>
   slc build <file.slc | dir> [-o out] [--target native|wasm32|wasm32-webgpu|wasm32-wasi] [--target-cpu <cpu>] [--gpu wgpu] [--shared] [--emit-c] [--emit-asm] [--portable-c] [--debug] [-O0|-O2]
   slc run <file.slc | dir> [--target-cpu <cpu>] [--gpu wgpu] [--debug] [-O0|-O2] [-- args...]
+  slc fmt <file.slc | dir>...
   slc bindgen --flutter <file.slc | dir> -o <outdir>
   slc bindgen --wgsl <file.slc | dir> -o <out.wgsl>
 
@@ -55,6 +59,7 @@ Subcommands:
   check      Parse, type-check, and borrow-check a Silica source file or directory
   build      Compile a Silica source file or directory to binary, shared library, C23, or assembly
   run        Compile and execute a Silica program
+  fmt        Rewrite Silica source files in the canonical format
   bindgen    Generate C header, Dart FFI bindings, and Flutter Native Assets hook
   help       Show this help message
 `)
@@ -424,4 +429,31 @@ func reportError(res *driver.Result, err error) {
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
 	}
+}
+
+// cmdFmt formats files in place. Directories are searched recursively. It takes no options.
+func cmdFmt(args []string) int {
+	if len(args) == 1 && (args[0] == "-h" || args[0] == "--help") {
+		printUsage()
+		return 0
+	}
+	if len(args) == 0 {
+		fmt.Fprintln(os.Stderr, "error: fmt: missing input file or directory")
+		return 1
+	}
+	for _, a := range args {
+		if strings.HasPrefix(a, "-") {
+			fmt.Fprintf(os.Stderr, "error: fmt: unknown argument %q; fmt takes no options\n", a)
+			return 1
+		}
+	}
+	changed, err := format.Paths(args, os.Stderr)
+	for _, path := range changed {
+		fmt.Println(path)
+	}
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "error: fmt: %v\n", err)
+		return 1
+	}
+	return 0
 }

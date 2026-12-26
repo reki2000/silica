@@ -4,6 +4,16 @@ These proposals come from a port of a graphics chip of a game console emulator t
 
 Each item was reproduced with a small program on commit `78d3fb3`. The syntax in the examples is a suggestion.
 
+## Status
+
+The items below were checked against the current compiler. The text of each item describes the state at the time of the port.
+
+| State | Items |
+| :--- | :--- |
+| Done | A1, A2 (constant indexes at compile time, other indexes with `--debug`), A3, A4, B1, B2, B3 (`fn texel[PSM u32]`, called as `texel[T4](c, u, v)`), C1, C3 (`slice_from_raw`) |
+| Partly done | B4 (`--target-cpu` exists, but no compile-time test for a CPU feature), C2 (`size_of` and `offset_of` exist, but no `Own[T].zeroed`) |
+| Open | A5 to A7, C4 to C8, D1 to D7 |
+
 ## Suggested Order
 
 1. A1 to A4: small changes with a large effect.
@@ -16,7 +26,7 @@ Each item was reproduced with a small program on commit `78d3fb3`. The syntax in
 | ID | Observed | Proposal |
 | :--- | :--- | :--- |
 | A1 | `>>=` and `<<=` are syntax errors, while `+=` and `\|=` work. | Add both tokens. |
-| A2 | Array and slice indexes have no bounds check. `T[9]` on an array of 4 elements and the slice `a[2:9]` compile and run. `List` and `read_u32le` have checks. | See [A2](#a2-bounds-checks). |
+| A2 | Array and slice indexes have no bounds check. `T[9]` on an array of 4 elements and the slice `a[2..<9]` compile and run. `List` and `read_u32le` have checks. | See [A2](#a2-bounds-checks). |
 | A3 | Unknown attributes such as `@nonsense` are accepted and do nothing. A programmer who writes `@inline` believes that it works. | Report an error. |
 | A4 | A function that is not exported keeps its name in C. `fn pow` clashes with `math.h`, and the user sees an error of Clang. | Add a prefix to functions without `@export`. |
 | A5 | `ptr->method()` reports "indirect function calls are not supported". The correct form is `(*ptr).method()`. | Accept `ptr->method()`, or name the correct form in the error. |
@@ -72,7 +82,7 @@ self.texel[T4](c, u, v)
 | :--- | :--- | :--- |
 | C1 | An array length must be a literal. `[N]u32` with a constant `N` is a syntax error. | Accept constant expressions. |
 | C2 | There is no `sizeof`. The size passed to `calloc` is counted by hand, and a new field makes it wrong without an error. | Add `size_of(T)`, `offset_of(T, field)` and an allocation of zeroed memory such as `Own[T].zeroed`. |
-| C3 | A slice cannot be made from a raw pointer. `p[0:n]` is a type error, so all code behind an FFI argument stays in `unsafe`. | Add `unsafe { slice(p, n) }`, or accept `[]u8` in exported functions and pass it as a pointer and a length. |
+| C3 | A slice cannot be made from a raw pointer. `p[0..<n]` is a type error, so all code behind an FFI argument stays in `unsafe`. | Add `unsafe { slice(p, n) }`, or accept `[]u8` in exported functions and pass it as a pointer and a length. |
 | C4 | The same memory cannot be read as 8, 16 and 32 bits. `bitcast(*mut u16, p)` compiles, but the C code breaks the aliasing rules. | Add views of a slice such as `.as_u16le`, and use `may_alias` in the generated C. |
 | C5 | Integers have no `min`, `max`, `clamp` and `abs`. There is no `read_u64le`. | Add them. |
 | C6 | Conversions that never lose a value need a cast, such as `u8` to `u32`. Drawing code is hard to read because of them. | Convert implicitly when the new type holds every value. Keep the cast for narrowing and for a change of sign. |

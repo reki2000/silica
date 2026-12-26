@@ -56,6 +56,8 @@ func typeMangleName(t *Type) string {
 		return fmt.Sprintf("f%d", t.Width)
 	case TypeEndian:
 		return t.String()
+	case TypeConst:
+		return "c" + strings.ReplaceAll(constArgText(t), "-", "m")
 	case TypeArray:
 		return fmt.Sprintf("arr_%s_%d", typeMangleName(t.Elem), t.Len)
 	case TypeSlice:
@@ -150,6 +152,13 @@ func (c *checker) substType(t *Type, subst map[string]*Type) *Type {
 		return t
 	case TypeArray:
 		elem := c.substType(t.Elem, subst)
+		if t.LenParam != nil {
+			n := c.substType(t.LenParam, subst)
+			if n.Kind != TypeConst {
+				return &Type{Kind: TypeArray, Elem: elem, LenParam: n}
+			}
+			return ArrayType(elem, n.Len)
+		}
 		if elem == t.Elem {
 			return t
 		}
@@ -272,7 +281,7 @@ func typeContainsTypeParam(t *Type) bool {
 	case TypeTypeParam:
 		return true
 	case TypeArray, TypeSlice, TypePtr, TypeOwn, TypeVec, TypeList:
-		return typeContainsTypeParam(t.Elem)
+		return t.LenParam != nil || typeContainsTypeParam(t.Elem)
 	case TypeUnion:
 		for _, m := range t.Members {
 			if typeContainsTypeParam(m) {
@@ -394,7 +403,7 @@ func (c *checker) instantiateStruct(templateName string, typeArgs []*Type, sp sp
 	}
 	c.typeSubst = savedSubst
 	c.curSelfType = savedSelf
-	if sd.GpuPodMode != "" && len(typeArgs) == 1 {
+	if sd.GpuPodMode != "" && len(typeArgs) == 1 && typeArgs[0].Kind != TypeConst {
 		c.verifyGpuPod(typeArgs[0], sd.GpuPodMode == "uniform", sp)
 	}
 	return StructType(mangled)
@@ -452,6 +461,9 @@ func (c *checker) matchTypePattern(paramType, argType *Type, subst map[string]*T
 		return false, "", true
 	}
 
+	if paramType.Kind == TypeTypeParam && paramType.Name == "" {
+		return false, "", true // computed length; checked once every parameter is known
+	}
 	if paramType.Kind == TypeTypeParam {
 		bound := tpBounds[paramType.Name]
 		if existing, exists := subst[paramType.Name]; exists {
@@ -500,7 +512,12 @@ func (c *checker) matchTypePattern(paramType, argType *Type, subst map[string]*T
 
 	switch paramType.Kind {
 	case TypeArray:
-		if argType.Kind == TypeArray && argType.Len == paramType.Len {
+		if argType.Kind == TypeArray && (paramType.LenParam != nil || argType.Len == paramType.Len) {
+			if n := paramType.LenParam; n != nil && n.Name != "" {
+				if _, _, ok := c.matchTypePattern(n, &Type{Kind: TypeConst, Len: argType.Len, Elem: UsizeType()}, subst, tpBounds, sp); !ok {
+					return false, "", false
+				}
+			}
 			_, _, ok := c.matchTypePattern(paramType.Elem, argType.Elem, subst, tpBounds, sp)
 			return false, "", ok
 		}
@@ -746,6 +763,20 @@ func (c *checker) checkGenericCall(
 	args []ast.CallArg,
 	callSpan span.Span,
 ) *CallExpr {
+	return c.checkGenericCallWith(tpl, receiver, receiverMode, ownerOverride, presetSubst, nil, args, callSpan)
+}
+
+// checkGenericCallWith is checkGenericCall with explicit type arguments (`id[u64](5)`).
+func (c *checker) checkGenericCallWith(
+	tpl *funcTemplate,
+	receiver Expr,
+	receiverMode ParamMode,
+	ownerOverride string,
+	presetSubst map[string]*Type,
+	explicit []ast.TypeArg,
+	args []ast.CallArg,
+	callSpan span.Span,
+) *CallExpr {
 	paramOffset := 0
 	if tpl.isMethod && len(tpl.rawParams) > 0 && tpl.rawParams[0].IsSelf {
 		paramOffset = 1
@@ -772,6 +803,19 @@ func (c *checker) checkGenericCall(
 	subst := make(map[string]*Type, len(tpl.typeParams))
 	for k, v := range presetSubst {
 		subst[k] = v
+	}
+	if explicit != nil {
+		targs := c.resolveTypeArgs(explicit, tpl.decl.TypeParams, tpl.decl.TypeParamTypes)
+		if len(targs) != len(tpl.decl.TypeParams) {
+			if targs != nil {
+				c.errorf("E0201", callSpan, fmt.Sprintf("function `%s` expects %d type argument(s), got %d",
+					tpl.decl.Name, len(tpl.decl.TypeParams), len(targs)))
+			}
+			return &CallExpr{CalleeName: tpl.decl.Name, Type: ErrorType(), Span: callSpan}
+		}
+		for i, name := range tpl.decl.TypeParams {
+			subst[name] = targs[i]
+		}
 	}
 
 	// Build raw parameter pattern types with type params in scope.
@@ -837,6 +881,10 @@ func (c *checker) checkGenericCall(
 			} else {
 				expected = nil
 			}
+			// Only the length is unknown: the element type still guides literals.
+			if pt := paramPatterns[i]; expected == nil && pt.Kind == TypeArray && !typeContainsTypeParam(c.substType(pt.Elem, subst)) {
+				expected = &Type{Kind: TypeArray, Elem: c.substType(pt.Elem, subst), LenParam: pt.LenParam}
+			}
 		}
 
 		if am == ModeMut && expected != nil {
@@ -894,6 +942,15 @@ func (c *checker) checkGenericCall(
 				Span:             callSpan,
 			}
 		}
+		if (rt.Kind == TypeConst) != (tp.ConstType != nil) {
+			c.errorf("E0201", callSpan, fmt.Sprintf("generic parameter `%s` of `%s` cannot be `%s`", tp.Name, tpl.decl.Name, rt.String()))
+			return &CallExpr{CalleeName: tpl.decl.Name, Type: ErrorType(), Span: callSpan}
+		}
+		if rt.Kind == TypeConst {
+			rt = &Type{Kind: TypeConst, Len: rt.Len, Elem: tp.ConstType}
+			subst[tp.Name] = rt
+			c.checkConstArgFits(rt, callSpan)
+		}
 		if rt.Kind == TypeInt && rt.Untyped {
 			rt = materializeUntyped(rt)
 			subst[tp.Name] = rt
@@ -909,6 +966,11 @@ func (c *checker) checkGenericCall(
 			continue
 		}
 		concrete := c.substType(paramPatterns[i], subst)
+		if typeContainsTypeParam(concrete) { // a length computed from constant parameters
+			c.typeSubst = subst
+			concrete = c.resolveType(tpl.rawParams[i+paramOffset].Type)
+			c.typeSubst = savedSubst
+		}
 		if !isViewProj[i] {
 			hirArgs[i], isViewProj[i], viewNames[i] = c.coerceCallArg(concrete, hirArgs[i], argModes[i], args[i].Span)
 		}

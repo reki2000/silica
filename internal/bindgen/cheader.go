@@ -35,7 +35,7 @@ func GenerateCHeader(mod ExportModule) string {
 			}
 			fmt.Fprintf(&b, "typedef struct %s {\n", st.Name)
 			for _, f := range st.Fields {
-				fmt.Fprintf(&b, "    %s %s;\n", formatCType(f.CType), f.Name)
+				fmt.Fprintf(&b, "    %s %s;\n", formatCType(f.CType), CIdent(f.Name))
 			}
 			fmt.Fprintf(&b, "} %s;\n", st.Name)
 		}
