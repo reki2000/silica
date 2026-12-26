@@ -1,0 +1,1023 @@
+package gpu
+
+extern "C" {
+    fn slc_gpu_rt_open(backends u32, power u32, timestamps bool, metrics bool, async_submit bool, debug_val bool, filter Str, label Str, out_idx *mut u32, out_gen *mut u32) bool
+    fn slc_gpu_rt_dev_is_uma(idx u32, gen u32) bool
+    fn slc_gpu_rt_dev_can_block(idx u32, gen u32) bool
+    fn slc_gpu_rt_dev_has_ts(idx u32, gen u32) bool
+    fn slc_gpu_rt_dev_poll(idx u32, gen u32, wait bool) bool
+    fn slc_gpu_rt_dev_wait_sub(idx u32, gen u32, seq u64) bool
+    fn slc_gpu_rt_dev_set_metrics(idx u32, gen u32, enabled bool)
+    fn slc_gpu_rt_dev_take_metrics(
+        idx u32,
+        gen u32,
+        out_submits *mut u64,
+        out_upload_calls *mut u64,
+        out_upload_bytes *mut u64,
+        out_rb_calls *mut u64,
+        out_rb_bytes *mut u64,
+        out_ring_direct *mut u64,
+        out_dispatches *mut u64,
+    )
+
+    fn slc_gpu_rt_create_buffer(dev_idx u32, dev_gen u32, byte_size usize, usage u32, label Str, out_idx *mut u32, out_gen *mut u32)
+    fn slc_gpu_rt_create_ring(dev_idx u32, dev_gen u32, cap_bytes usize, stride usize, frames u32, is_uniform bool, label Str, out_idx *mut u32, out_gen *mut u32)
+    fn slc_gpu_rt_ring_next_frame(idx u32, gen u32)
+    fn slc_gpu_rt_ring_alloc(idx u32, gen u32, elem_count usize, elem_size usize, out_lease_idx *mut u32, out_lease_gen *mut u32, out_ptr *mut usize, out_elem_off *mut u32)
+    fn slc_gpu_rt_ring_commit(ring_idx u32, ring_gen u32, lease_idx u32, lease_gen u32, out_elem_off *mut u32, out_count *mut u32, out_buf_idx *mut u32, out_buf_gen *mut u32)
+    fn slc_gpu_rt_param_push(ring_idx u32, ring_gen u32, src *const u8, byte_len usize) u32
+
+    fn slc_gpu_rt_create_readback(dev_idx u32, dev_gen u32, max_bytes usize, slots u32, label Str, out_idx *mut u32, out_gen *mut u32)
+    fn slc_gpu_rt_readback_poll(rb_idx u32, rb_gen u32, dev_idx u32, dev_gen u32, slot u32, seq u64, count usize, elem_size usize, wait bool, out_map_idx *mut u32, out_map_gen *mut u32, out_ptr *mut usize) u32
+
+    fn slc_gpu_rt_create_texture(dev_idx u32, dev_gen u32, w u32, h u32, mip u32, fmt u32, usage u32, label Str, out_idx *mut u32, out_gen *mut u32)
+    fn slc_gpu_rt_create_sampler(dev_idx u32, dev_gen u32, filter u32, out_idx *mut u32, out_gen *mut u32)
+    fn slc_gpu_rt_surface_canvas(dev_idx u32, dev_gen u32, selector Str, out_idx *mut u32, out_gen *mut u32) bool
+    fn slc_gpu_rt_surface_resize(idx u32, gen u32, w u32, h u32)
+    fn slc_gpu_rt_surface_flutter_id(idx u32, gen u32) i64
+
+    fn slc_gpu_rt_ks_begin(dev_idx u32, dev_gen u32, wgsl Str, label Str, out_idx *mut u32, out_gen *mut u32) bool
+    fn slc_gpu_rt_ks_add_entry(idx u32, gen u32, name Str)
+    fn slc_gpu_rt_ks_add_bind(idx u32, gen u32, binding u32, access u32, res_kind u32, r_idx u32, r_gen u32, offset u64, size u64)
+    fn slc_gpu_rt_ks_finish(idx u32, gen u32) bool
+
+    fn slc_gpu_rt_encoder_new(dev_idx u32, dev_gen u32, out_idx *mut u32, out_gen *mut u32)
+    fn slc_gpu_rt_submit(dev_idx u32, dev_gen u32, enc_idx u32, enc_gen u32) u64
+    fn slc_gpu_rt_enc_begin_compute(enc_idx u32, enc_gen u32, label Str, out_idx *mut u32, out_gen *mut u32)
+    fn slc_gpu_rt_enc_copy_span_to_buf(enc_idx u32, enc_gen u32, src_buf_idx u32, src_buf_gen u32, src_byte_off u64, dst_idx u32, dst_gen u32, dst_byte_off u64, byte_len u64)
+    fn slc_gpu_rt_enc_present_tex(enc_idx u32, enc_gen u32, tex_idx u32, tex_gen u32, surf_idx u32, surf_gen u32, filter u32, preserve_aspect bool, swap_rb bool, clear_rgba u32)
+    fn slc_gpu_rt_enc_present_buf(enc_idx u32, enc_gen u32, buf_idx u32, buf_gen u32, elem_off u32, w u32, h u32, stride_px u32, surf_idx u32, surf_gen u32, filter u32, preserve_aspect bool, swap_rb bool, clear_rgba u32)
+    fn slc_gpu_rt_enc_copy_to_readback(enc_idx u32, enc_gen u32, src_idx u32, src_gen u32, src_byte_off u64, byte_len u64, rb_idx u32, rb_gen u32, out_slot *mut u32, out_seq *mut u64)
+
+    fn slc_gpu_rt_pass_kernel(pass_idx u32, pass_gen u32, ks_idx u32, ks_gen u32, kidx u32, has_dyn bool, dyn_off u32)
+    fn slc_gpu_rt_pass_dispatch(pass_idx u32, pass_gen u32, x u32, y u32, z u32)
+    fn slc_gpu_rt_pass_end(pass_idx u32, pass_gen u32)
+}
+
+pub enum gpu__BackendMask {
+    Default = 0
+    Vulkan = 1
+    Metal = 4
+    Dx12 = 8
+}
+
+pub enum gpu__Power {
+    HighPerf = 0
+    LowPower = 1
+}
+
+pub enum gpu__AdapterKind {
+    Discrete = 0
+    Integrated = 1
+    Cpu = 2
+    Unknown = 3
+}
+
+pub enum gpu__TextureFormat {
+    Rgba8Unorm = 0
+    Bgra8Unorm = 1
+    Rgba8Uint = 2
+    Rgba16Float = 3
+    R32Uint = 4
+    R32Float = 5
+    Depth24Plus = 6
+    Depth32Float = 7
+}
+
+pub enum gpu__Filter {
+    Nearest = 0
+    Linear = 1
+}
+
+pub enum gpu__BindingAccess {
+    StorageRW = 0
+    StorageRO = 1
+    Uniform = 2
+    DynamicUniform = 3
+    StorageTexWrite = 4
+    SampledTex = 5
+    SamplerBind = 6
+}
+
+pub enum gpu__PageState {
+    Synced = 0
+    CpuDirty = 1
+    GpuNewer = 2
+}
+
+pub enum gpu__PollState {
+    Ready = 0
+    Pending = 1
+    Failed = 2
+}
+
+pub bitstruct gpu__TextureUsage : u32 {
+    sampled u1
+    storage_write u1
+    storage_read u1
+    render_target u1
+    copy_src u1
+    copy_dst u1
+    _ u26 = 0
+}
+
+pub struct gpu__DeviceConfig {
+    adapter_filter Str
+    backends gpu__BackendMask
+    power gpu__Power
+    timestamps bool
+    metrics bool
+    async_submit bool
+    debug_validation bool
+    label Str
+}
+
+impl gpu__DeviceConfig {
+    pub fn defaults() gpu__DeviceConfig = gpu__DeviceConfig{
+        adapter_filter: "",
+        backends: gpu__BackendMask.Default,
+        power: gpu__Power.HighPerf,
+        timestamps: false,
+        metrics: false,
+        async_submit: false,
+        debug_validation: false,
+        label: "silica_gpu",
+    }
+}
+
+pub struct gpu__TextureConfig {
+    width u32
+    height u32
+    mip_levels u32
+    format gpu__TextureFormat
+    usage gpu__TextureUsage
+    label Str
+}
+
+impl gpu__TextureConfig {
+    pub fn storage_rgba8(width u32, height u32) gpu__TextureConfig = gpu__TextureConfig{
+        width: width,
+        height: height,
+        mip_levels: 1,
+        format: gpu__TextureFormat.Rgba8Unorm,
+        usage: gpu__TextureUsage{sampled: 1, storage_write: 1, storage_read: 0, render_target: 0, copy_src: 1, copy_dst: 1},
+        label: "storage_rgba8",
+    }
+
+    pub fn sampled_rgba8(width u32, height u32) gpu__TextureConfig = gpu__TextureConfig{
+        width: width,
+        height: height,
+        mip_levels: 1,
+        format: gpu__TextureFormat.Rgba8Unorm,
+        usage: gpu__TextureUsage{sampled: 1, storage_write: 0, storage_read: 0, render_target: 0, copy_src: 0, copy_dst: 1},
+        label: "sampled_rgba8",
+    }
+}
+
+pub struct gpu__PresentConfig {
+    filter gpu__Filter
+    preserve_aspect bool
+    swap_rb bool
+    clear_rgba u32
+}
+
+impl gpu__PresentConfig {
+    pub fn pixel_perfect() gpu__PresentConfig = gpu__PresentConfig{
+        filter: gpu__Filter.Nearest,
+        preserve_aspect: true,
+        swap_rb: false,
+        clear_rgba: 0x000000FF,
+    }
+
+    pub fn smooth() gpu__PresentConfig = gpu__PresentConfig{
+        filter: gpu__Filter.Linear,
+        preserve_aspect: true,
+        swap_rb: false,
+        clear_rgba: 0x000000FF,
+    }
+}
+
+pub struct gpu__BindEntry {
+    binding u32
+    access gpu__BindingAccess
+    res_kind u32
+    res_idx u32
+    res_gen u32
+    offset u64
+    size u64
+}
+
+@repr(c)
+pub struct gpu__DispatchStep {
+    kernel_idx u32
+    wg_x u32
+    wg_y u32
+    wg_z u32
+    dyn_param_offset u32
+}
+
+pub struct gpu__Submission {
+    seq u64
+}
+
+pub struct gpu__Metrics {
+    submits u64
+    upload_calls u64
+    upload_bytes u64
+    readback_calls u64
+    readback_bytes u64
+    ring_direct_bytes u64
+    dispatches u64
+}
+
+pub struct gpu__PageSpan {
+    byte_offset usize
+    byte_len usize
+}
+
+pub struct gpu__DirtyPages {
+    page_shift u8
+    page_count u32
+    cpu_bits List[u64]
+    gpu_bits List[u64]
+}
+
+impl gpu__DirtyPages {
+    pub fn new(total_bytes usize, page_shift u8) gpu__DirtyPages {
+        let psize = (1.usize << page_shift.usize)
+        let pages = if total_bytes == 0 { 0.u32 } else { ((total_bytes + psize - 1) >> page_shift.usize).u32 }
+        let words = ((pages + 63) >> 6).usize
+        var cpu = List[u64].with_cap(words)
+        var gpu = List[u64].with_cap(words)
+        for _i in 0..<words {
+            cpu.push(0)
+            gpu.push(0)
+        }
+        gpu__DirtyPages{
+            page_shift: page_shift,
+            page_count: pages,
+            cpu_bits: move cpu,
+            gpu_bits: move gpu,
+        }
+    }
+
+    pub fn state_of(self, page u32) gpu__PageState {
+        if page >= self.page_count {
+            return gpu__PageState.Synced
+        }
+        let w = (page >> 6).usize
+        let b = (page & 63).u64
+        let mask = 1.u64 << b
+        if (self.cpu_bits[w] & mask) != 0 {
+            return gpu__PageState.CpuDirty
+        }
+        if (self.gpu_bits[w] & mask) != 0 {
+            return gpu__PageState.GpuNewer
+        }
+        gpu__PageState.Synced
+    }
+
+    pub fn mark_cpu_dirty(mut self, byte_offset usize, byte_len usize) {
+        if byte_len == 0 || self.page_count == 0 {
+            return
+        }
+        let first = (byte_offset >> self.page_shift.usize).u32
+        var last = ((byte_offset + byte_len - 1) >> self.page_shift.usize).u32
+        if last >= self.page_count {
+            last = self.page_count - 1
+        }
+        if first > last {
+            return
+        }
+        var p = first
+        while p <= last {
+            let w = (p >> 6).usize
+            let mask = 1.u64 << (p & 63).u64
+            self.cpu_bits[w] = self.cpu_bits[w] | mask
+            self.gpu_bits[w] = self.gpu_bits[w] & (~mask)
+            if p == last {
+                break
+            }
+            p += 1
+        }
+    }
+
+    pub fn mark_gpu_newer(mut self, byte_offset usize, byte_len usize) {
+        if byte_len == 0 || self.page_count == 0 {
+            return
+        }
+        let first = (byte_offset >> self.page_shift.usize).u32
+        var last = ((byte_offset + byte_len - 1) >> self.page_shift.usize).u32
+        if last >= self.page_count {
+            last = self.page_count - 1
+        }
+        if first > last {
+            return
+        }
+        var p = first
+        while p <= last {
+            let w = (p >> 6).usize
+            let mask = 1.u64 << (p & 63).u64
+            self.gpu_bits[w] = self.gpu_bits[w] | mask
+            self.cpu_bits[w] = self.cpu_bits[w] & (~mask)
+            if p == last {
+                break
+            }
+            p += 1
+        }
+    }
+
+    pub fn has_cpu_dirty(self) bool {
+        for i in 0..<self.cpu_bits.len {
+            if self.cpu_bits[i] != 0 {
+                return true
+            }
+        }
+        false
+    }
+
+    pub fn has_gpu_newer_in(self, byte_offset usize, byte_len usize) bool {
+        if byte_len == 0 || self.page_count == 0 {
+            return false
+        }
+        let first = (byte_offset >> self.page_shift.usize).u32
+        var last = ((byte_offset + byte_len - 1) >> self.page_shift.usize).u32
+        if last >= self.page_count {
+            last = self.page_count - 1
+        }
+        var p = first
+        while p <= last {
+            let w = (p >> 6).usize
+            let mask = 1.u64 << (p & 63).u64
+            if (self.gpu_bits[w] & mask) != 0 {
+                return true
+            }
+            if p == last {
+                break
+            }
+            p += 1
+        }
+        false
+    }
+
+    pub fn pop_next_cpu_dirty(mut self) ?gpu__PageSpan {
+        var found = false
+        var start_p u32 = 0
+        var end_p u32 = 0
+        for wi in 0..<self.cpu_bits.len {
+            if self.cpu_bits[wi] == 0 {
+                if found {
+                    break
+                }
+                continue
+            }
+            let base = (wi.u32) << 6
+            for bi in 0..<64 {
+                let p = base + bi.u32
+                if p >= self.page_count {
+                    break
+                }
+                let mask = 1.u64 << bi.u64
+                if (self.cpu_bits[wi] & mask) != 0 {
+                    if !found {
+                        found = true
+                        start_p = p
+                    }
+                    end_p = p + 1
+                    self.cpu_bits[wi] = self.cpu_bits[wi] & (~mask)
+                } else if found {
+                    let off = start_p.usize << self.page_shift.usize
+                    let len = (end_p - start_p).usize << self.page_shift.usize
+                    return some(gpu__PageSpan{byte_offset: off, byte_len: len})
+                }
+            }
+        }
+        if !found {
+            return none
+        }
+        let off = start_p.usize << self.page_shift.usize
+        let len = (end_p - start_p).usize << self.page_shift.usize
+        some(gpu__PageSpan{byte_offset: off, byte_len: len})
+    }
+
+    pub fn pop_next_gpu_newer(mut self, first_page u32, last_page u32) ?gpu__PageSpan {
+        if self.page_count == 0 || first_page >= self.page_count {
+            return none
+        }
+        var lim = last_page
+        if lim >= self.page_count {
+            lim = self.page_count - 1
+        }
+        if first_page > lim {
+            return none
+        }
+        var found = false
+        var start_p u32 = 0
+        var end_p u32 = 0
+        var p = first_page
+        while p <= lim {
+            let w = (p >> 6).usize
+            let mask = 1.u64 << (p & 63).u64
+            if (self.gpu_bits[w] & mask) != 0 {
+                if !found {
+                    found = true
+                    start_p = p
+                }
+                end_p = p + 1
+                self.gpu_bits[w] = self.gpu_bits[w] & (~mask)
+            } else if found {
+                break
+            }
+            if p == lim {
+                break
+            }
+            p += 1
+        }
+        if !found {
+            return none
+        }
+        let off = start_p.usize << self.page_shift.usize
+        let len = (end_p - start_p).usize << self.page_shift.usize
+        some(gpu__PageSpan{byte_offset: off, byte_len: len})
+    }
+
+    pub fn reset_all(mut self, state gpu__PageState) {
+        let cpu_fill u64 = if state == gpu__PageState.CpuDirty { 0xFFFFFFFFFFFFFFFF } else { 0 }
+        let gpu_fill u64 = if state == gpu__PageState.GpuNewer { 0xFFFFFFFFFFFFFFFF } else { 0 }
+        for i in 0..<self.cpu_bits.len {
+            self.cpu_bits[i] = cpu_fill
+            self.gpu_bits[i] = gpu_fill
+        }
+    }
+}
+
+pub struct gpu__Span[T] {
+    elem_offset u32
+    count u32
+    buf_idx u32
+    buf_gen u32
+}
+
+impl gpu__Span[T] {
+    pub fn make(elem_offset u32, count u32, buf_idx u32, buf_gen u32) gpu__Span[T] = gpu__Span{elem_offset: elem_offset, count: count, buf_idx: buf_idx, buf_gen: buf_gen}
+}
+
+pub struct gpu__ReadTicket[T] {
+    slot u32
+    seq u64
+    count usize
+}
+
+impl gpu__ReadTicket[T] {
+    pub fn make(slot u32, seq u64, count usize) gpu__ReadTicket[T] = gpu__ReadTicket{slot: slot, seq: seq, count: count}
+}
+
+pub struct gpu__Poll[T] {
+    state gpu__PollState
+    val T
+}
+
+impl gpu__Poll[T] {
+    pub fn make(state gpu__PollState, move val T) gpu__Poll[T] = gpu__Poll{state: state, val: move val}
+    pub fn is_ready(self) bool = self.state == gpu__PollState.Ready
+    pub fn is_pending(self) bool = self.state == gpu__PollState.Pending
+    pub fn is_failed(self) bool = self.state == gpu__PollState.Failed
+    pub fn take(move self) ?T {
+        if self.state == gpu__PollState.Ready {
+            some(move self.val)
+        } else {
+            none
+        }
+    }
+}
+
+@drop(slc_gpu_drop_device)
+pub struct gpu__Device {
+    h_idx u32
+    h_gen u32
+}
+
+@gpu_pod
+@drop(slc_gpu_drop_buffer)
+pub struct gpu__Buffer[T] {
+    h_idx u32
+    h_gen u32
+    count usize
+    stride usize
+}
+
+@gpu_pod
+@drop(slc_gpu_drop_ring)
+pub struct gpu__Ring[T] {
+    h_idx u32
+    h_gen u32
+    cap_elems usize
+    stride usize
+}
+
+@drop(slc_gpu_drop_lease)
+pub struct gpu__Lease[T] {
+    h_idx u32
+    h_gen u32
+    ptr usize
+    count usize
+    elem_offset u32
+}
+
+@gpu_pod(uniform)
+@drop(slc_gpu_drop_ring)
+pub struct gpu__ParamRing[T] {
+    h_idx u32
+    h_gen u32
+    max_slots usize
+    stride usize
+}
+
+@gpu_pod
+@drop(slc_gpu_drop_readback)
+pub struct gpu__ReadbackRing[T] {
+    h_idx u32
+    h_gen u32
+    max_elems usize
+    stride usize
+}
+
+@drop(slc_gpu_drop_mapped)
+pub struct gpu__MappedRead[T] {
+    h_idx u32
+    h_gen u32
+    ptr usize
+    count usize
+}
+
+@drop(slc_gpu_drop_texture)
+pub struct gpu__Texture {
+    h_idx u32
+    h_gen u32
+    width u32
+    height u32
+}
+
+@drop(slc_gpu_drop_sampler)
+pub struct gpu__Sampler {
+    h_idx u32
+    h_gen u32
+}
+
+@drop(slc_gpu_drop_surface)
+pub struct gpu__Surface {
+    h_idx u32
+    h_gen u32
+}
+
+@drop(slc_gpu_drop_kernel_set)
+pub struct gpu__KernelSet {
+    h_idx u32
+    h_gen u32
+}
+
+@drop(slc_gpu_drop_encoder)
+pub struct gpu__Encoder {
+    h_idx u32
+    h_gen u32
+}
+
+@drop(slc_gpu_drop_pass)
+pub struct gpu__ComputePass {
+    h_idx u32
+    h_gen u32
+}
+
+pub fn gpu__open(cfg gpu__DeviceConfig) ?gpu__Device {
+    var idx u32 = 0
+    var gen u32 = 0
+    let ok = unsafe {
+        slc_gpu_rt_open(
+            cfg.backends.u32,
+            cfg.power.u32,
+            cfg.timestamps,
+            cfg.metrics,
+            cfg.async_submit,
+            cfg.debug_validation,
+            cfg.adapter_filter,
+            cfg.label,
+            &mut idx,
+            &mut gen,
+        )
+    }
+    if !ok {
+        return none
+    }
+    some(gpu__Device{h_idx: idx, h_gen: gen})
+}
+
+impl gpu__Device {
+    pub fn is_uma(self) bool = unsafe { slc_gpu_rt_dev_is_uma(self.h_idx, self.h_gen) }
+    pub fn can_block(self) bool = unsafe { slc_gpu_rt_dev_can_block(self.h_idx, self.h_gen) }
+    pub fn has_timestamps(self) bool = unsafe { slc_gpu_rt_dev_has_ts(self.h_idx, self.h_gen) }
+    pub fn poll(mut self, wait bool) bool = unsafe { slc_gpu_rt_dev_poll(self.h_idx, self.h_gen, wait) }
+    pub fn wait_submission(mut self, sub gpu__Submission) bool = unsafe { slc_gpu_rt_dev_wait_sub(self.h_idx, self.h_gen, sub.seq) }
+    pub fn set_metrics(mut self, enabled bool) { unsafe { slc_gpu_rt_dev_set_metrics(self.h_idx, self.h_gen, enabled) } }
+
+    pub fn take_metrics(mut self) gpu__Metrics {
+        var submits u64 = 0
+        var upload_calls u64 = 0
+        var upload_bytes u64 = 0
+        var rb_calls u64 = 0
+        var rb_bytes u64 = 0
+        var ring_direct u64 = 0
+        var dispatches u64 = 0
+        unsafe {
+            slc_gpu_rt_dev_take_metrics(
+                self.h_idx,
+                self.h_gen,
+                &mut submits,
+                &mut upload_calls,
+                &mut upload_bytes,
+                &mut rb_calls,
+                &mut rb_bytes,
+                &mut ring_direct,
+                &mut dispatches,
+            )
+        }
+        gpu__Metrics{
+            submits: submits,
+            upload_calls: upload_calls,
+            upload_bytes: upload_bytes,
+            readback_calls: rb_calls,
+            readback_bytes: rb_bytes,
+            ring_direct_bytes: ring_direct,
+            dispatches: dispatches,
+        }
+    }
+
+    pub fn encoder(mut self) gpu__Encoder {
+        var idx u32 = 0
+        var gen u32 = 0
+        unsafe { slc_gpu_rt_encoder_new(self.h_idx, self.h_gen, &mut idx, &mut gen) }
+        gpu__Encoder{h_idx: idx, h_gen: gen}
+    }
+
+    pub fn submit(mut self, move enc gpu__Encoder) gpu__Submission {
+        let seq = unsafe { slc_gpu_rt_submit(self.h_idx, self.h_gen, enc.h_idx, enc.h_gen) }
+        gpu__Submission{seq: seq}
+    }
+
+    pub fn texture(mut self, cfg gpu__TextureConfig) gpu__Texture {
+        var idx u32 = 0
+        var gen u32 = 0
+        unsafe {
+            slc_gpu_rt_create_texture(self.h_idx, self.h_gen, cfg.width, cfg.height, cfg.mip_levels, cfg.format.u32, cfg.usage.raw, cfg.label, &mut idx, &mut gen)
+        }
+        gpu__Texture{h_idx: idx, h_gen: gen, width: cfg.width, height: cfg.height}
+    }
+
+    pub fn sampler(mut self, filter gpu__Filter) gpu__Sampler {
+        var idx u32 = 0
+        var gen u32 = 0
+        unsafe { slc_gpu_rt_create_sampler(self.h_idx, self.h_gen, filter.u32, &mut idx, &mut gen) }
+        gpu__Sampler{h_idx: idx, h_gen: gen}
+    }
+
+    pub fn surface_from_canvas(mut self, selector Str) ?gpu__Surface {
+        var idx u32 = 0
+        var gen u32 = 0
+        let ok = unsafe { slc_gpu_rt_surface_canvas(self.h_idx, self.h_gen, selector, &mut idx, &mut gen) }
+        if !ok {
+            return none
+        }
+        some(gpu__Surface{h_idx: idx, h_gen: gen})
+    }
+
+    pub fn kernel_set(mut self, wgsl Str, entries []Str, bindings []gpu__BindEntry, label Str) ?gpu__KernelSet {
+        var idx u32 = 0
+        var gen u32 = 0
+        let ok = unsafe { slc_gpu_rt_ks_begin(self.h_idx, self.h_gen, wgsl, label, &mut idx, &mut gen) }
+        if !ok {
+            return none
+        }
+        for i in 0..<entries.len {
+            unsafe { slc_gpu_rt_ks_add_entry(idx, gen, entries[i]) }
+        }
+        for i in 0..<bindings.len {
+            let b = bindings[i]
+            unsafe {
+                slc_gpu_rt_ks_add_bind(idx, gen, b.binding, b.access.u32, b.res_kind, b.res_idx, b.res_gen, b.offset, b.size)
+            }
+        }
+        if !unsafe { slc_gpu_rt_ks_finish(idx, gen) } {
+            return none
+        }
+        some(gpu__KernelSet{h_idx: idx, h_gen: gen})
+    }
+}
+
+impl gpu__Buffer[T] {
+    pub fn storage_rw(mut dev gpu__Device, count usize, label Str) gpu__Buffer[T] {
+        var idx u32 = 0
+        var gen u32 = 0
+        let esz = size_of(T)
+        unsafe { slc_gpu_rt_create_buffer(dev.h_idx, dev.h_gen, count * esz, 1, label, &mut idx, &mut gen) }
+        gpu__Buffer{h_idx: idx, h_gen: gen, count: count, stride: esz}
+    }
+
+    pub fn storage_ro(mut dev gpu__Device, count usize, label Str) gpu__Buffer[T] {
+        var idx u32 = 0
+        var gen u32 = 0
+        let esz = size_of(T)
+        unsafe { slc_gpu_rt_create_buffer(dev.h_idx, dev.h_gen, count * esz, 2, label, &mut idx, &mut gen) }
+        gpu__Buffer{h_idx: idx, h_gen: gen, count: count, stride: esz}
+    }
+
+    pub fn uniform(mut dev gpu__Device, label Str) gpu__Buffer[T] {
+        var idx u32 = 0
+        var gen u32 = 0
+        let esz = size_of(T)
+        unsafe { slc_gpu_rt_create_buffer(dev.h_idx, dev.h_gen, esz, 3, label, &mut idx, &mut gen) }
+        gpu__Buffer{h_idx: idx, h_gen: gen, count: 1, stride: esz}
+    }
+
+    pub fn len(self) usize = self.count
+    pub fn byte_size(self) usize = self.count * self.stride
+}
+
+impl gpu__Ring[T] {
+    pub fn new(mut dev gpu__Device, cap_elems usize, frames u32, label Str) gpu__Ring[T] {
+        var idx u32 = 0
+        var gen u32 = 0
+        let esz = size_of(T)
+        unsafe { slc_gpu_rt_create_ring(dev.h_idx, dev.h_gen, cap_elems * esz, esz, frames, false, label, &mut idx, &mut gen) }
+        gpu__Ring{h_idx: idx, h_gen: gen, cap_elems: cap_elems, stride: esz}
+    }
+
+    pub fn next_frame(mut self) {
+        unsafe { slc_gpu_rt_ring_next_frame(self.h_idx, self.h_gen) }
+    }
+
+    pub fn alloc(mut self, count usize) gpu__Lease[T] {
+        var lidx u32 = 0
+        var lgen u32 = 0
+        var ptr usize = 0
+        var off u32 = 0
+        unsafe { slc_gpu_rt_ring_alloc(self.h_idx, self.h_gen, count, self.stride, &mut lidx, &mut lgen, &mut ptr, &mut off) }
+        gpu__Lease[T].make(lidx, lgen, ptr, count, off)
+    }
+
+    pub fn commit(mut self, move lease gpu__Lease[T]) gpu__Span[T] {
+        var eoff u32 = 0
+        var cnt u32 = 0
+        var bidx u32 = 0
+        var bgen u32 = 0
+        unsafe { slc_gpu_rt_ring_commit(self.h_idx, self.h_gen, lease.h_idx, lease.h_gen, &mut eoff, &mut cnt, &mut bidx, &mut bgen) }
+        gpu__Span[T].make(eoff, cnt, bidx, bgen)
+    }
+
+    pub fn push_slice(mut self, src []T) gpu__Span[T] {
+        var lease = self.alloc(src.len)
+        let dst = lease.slice
+        for i in 0..<src.len {
+            dst[i] = src[i]
+        }
+        self.commit(move lease)
+    }
+}
+
+impl gpu__Lease[T] {
+    pub fn make(h_idx u32, h_gen u32, ptr usize, count usize, elem_offset u32) gpu__Lease[T] = gpu__Lease{h_idx: h_idx, h_gen: h_gen, ptr: ptr, count: count, elem_offset: elem_offset}
+    pub fn slice(mut self) mut []T = unsafe { slice_from_raw(bitcast(*mut T, self.ptr), self.count) }
+}
+
+impl gpu__ParamRing[T] {
+    pub fn new(mut dev gpu__Device, max_slots usize, frames u32, label Str) gpu__ParamRing[T] {
+        var idx u32 = 0
+        var gen u32 = 0
+        let esz = size_of(T)
+        let stride = (esz + 255) & (~255.usize)
+        unsafe { slc_gpu_rt_create_ring(dev.h_idx, dev.h_gen, max_slots * stride, stride, frames, true, label, &mut idx, &mut gen) }
+        gpu__ParamRing{h_idx: idx, h_gen: gen, max_slots: max_slots, stride: stride}
+    }
+
+    pub fn next_frame(mut self) {
+        unsafe { slc_gpu_rt_ring_next_frame(self.h_idx, self.h_gen) }
+    }
+
+    pub fn push(mut self, val T) u32 {
+        unsafe { slc_gpu_rt_param_push(self.h_idx, self.h_gen, bitcast(*const u8, &val), size_of(T)) }
+    }
+}
+
+impl gpu__ReadbackRing[T] {
+    pub fn new(mut dev gpu__Device, max_elems usize, slots u32, label Str) gpu__ReadbackRing[T] {
+        var idx u32 = 0
+        var gen u32 = 0
+        let esz = size_of(T)
+        unsafe { slc_gpu_rt_create_readback(dev.h_idx, dev.h_gen, max_elems * esz, slots, label, &mut idx, &mut gen) }
+        gpu__ReadbackRing{h_idx: idx, h_gen: gen, max_elems: max_elems, stride: esz}
+    }
+
+    pub fn poll(mut self, mut dev gpu__Device, ticket gpu__ReadTicket[T]) gpu__Poll[gpu__MappedRead[T]] {
+        var midx u32 = 0
+        var mgen u32 = 0
+        var ptr usize = 0
+        let st = unsafe {
+            slc_gpu_rt_readback_poll(self.h_idx, self.h_gen, dev.h_idx, dev.h_gen, ticket.slot, ticket.seq, ticket.count, self.stride, false, &mut midx, &mut mgen, &mut ptr)
+        }
+        let state = if st == 0 { gpu__PollState.Ready } else if st == 1 { gpu__PollState.Pending } else { gpu__PollState.Failed }
+        let mapped = gpu__MappedRead[T].make(midx, mgen, ptr, ticket.count)
+        gpu__Poll[gpu__MappedRead[T]].make(state, move mapped)
+    }
+
+    pub fn wait(mut self, mut dev gpu__Device, ticket gpu__ReadTicket[T]) gpu__Poll[gpu__MappedRead[T]] {
+        var midx u32 = 0
+        var mgen u32 = 0
+        var ptr usize = 0
+        let st = unsafe {
+            slc_gpu_rt_readback_poll(self.h_idx, self.h_gen, dev.h_idx, dev.h_gen, ticket.slot, ticket.seq, ticket.count, self.stride, true, &mut midx, &mut mgen, &mut ptr)
+        }
+        let state = if st == 0 { gpu__PollState.Ready } else if st == 1 { gpu__PollState.Pending } else { gpu__PollState.Failed }
+        let mapped = gpu__MappedRead[T].make(midx, mgen, ptr, ticket.count)
+        gpu__Poll[gpu__MappedRead[T]].make(state, move mapped)
+    }
+}
+
+impl gpu__MappedRead[T] {
+    pub fn make(h_idx u32, h_gen u32, ptr usize, count usize) gpu__MappedRead[T] = gpu__MappedRead{h_idx: h_idx, h_gen: h_gen, ptr: ptr, count: count}
+    pub fn slice(self) []T = unsafe { slice_from_raw(bitcast(*const T, self.ptr), self.count) }
+}
+
+impl gpu__Surface {
+    pub fn resize(mut self, width u32, height u32) {
+        unsafe { slc_gpu_rt_surface_resize(self.h_idx, self.h_gen, width, height) }
+    }
+
+    pub fn flutter_texture_id(self) i64 = unsafe { slc_gpu_rt_surface_flutter_id(self.h_idx, self.h_gen) }
+}
+
+impl gpu__Encoder {
+    pub fn begin_compute(mut self, label Str) gpu__ComputePass {
+        var idx u32 = 0
+        var gen u32 = 0
+        unsafe { slc_gpu_rt_enc_begin_compute(self.h_idx, self.h_gen, label, &mut idx, &mut gen) }
+        gpu__ComputePass{h_idx: idx, h_gen: gen}
+    }
+
+    pub fn run_kernels(mut self, ks gpu__KernelSet, steps []gpu__DispatchStep) {
+        var pass = self.begin_compute("run_kernels")
+        for i in 0..<steps.len {
+            let st = steps[i]
+            pass.kernel_dyn(ks, st.kernel_idx, st.dyn_param_offset)
+            pass.dispatch(st.wg_x, st.wg_y, st.wg_z)
+        }
+        pass.end
+    }
+
+    pub fn copy_buffer[T](mut self, src gpu__Span[T], mut dst gpu__Buffer[T], dst_elem_offset usize) {
+        let esz = size_of(T)
+        unsafe {
+            slc_gpu_rt_enc_copy_span_to_buf(
+                self.h_idx,
+                self.h_gen,
+                src.buf_idx,
+                src.buf_gen,
+                (src.elem_offset.usize * esz).u64,
+                dst.h_idx,
+                dst.h_gen,
+                (dst_elem_offset * esz).u64,
+                (src.count.usize * esz).u64,
+            )
+        }
+    }
+
+    pub fn copy_bytes[T](mut self, src gpu__Buffer[T], src_byte_off u64, mut dst gpu__Buffer[T], dst_byte_off u64, byte_len u64) {
+        unsafe {
+            slc_gpu_rt_enc_copy_span_to_buf(self.h_idx, self.h_gen, src.h_idx, src.h_gen, src_byte_off, dst.h_idx, dst.h_gen, dst_byte_off, byte_len)
+        }
+    }
+
+    pub fn present_texture(mut self, src gpu__Texture, mut surf gpu__Surface, cfg gpu__PresentConfig) {
+        unsafe {
+            slc_gpu_rt_enc_present_tex(self.h_idx, self.h_gen, src.h_idx, src.h_gen, surf.h_idx, surf.h_gen, cfg.filter.u32, cfg.preserve_aspect, cfg.swap_rb, cfg.clear_rgba)
+        }
+    }
+
+    pub fn present_buffer(mut self, src gpu__Buffer[u32], elem_offset u32, width u32, height u32, stride_pixels u32, mut surf gpu__Surface, cfg gpu__PresentConfig) {
+        unsafe {
+            slc_gpu_rt_enc_present_buf(self.h_idx, self.h_gen, src.h_idx, src.h_gen, elem_offset, width, height, stride_pixels, surf.h_idx, surf.h_gen, cfg.filter.u32, cfg.preserve_aspect, cfg.swap_rb, cfg.clear_rgba)
+        }
+    }
+
+    pub fn copy_to_readback[T](mut self, src gpu__Buffer[T], elem_offset usize, count usize, mut ring gpu__ReadbackRing[T]) gpu__ReadTicket[T] {
+        var slot u32 = 0
+        var seq u64 = 0
+        let esz = size_of(T)
+        unsafe {
+            slc_gpu_rt_enc_copy_to_readback(self.h_idx, self.h_gen, src.h_idx, src.h_gen, (elem_offset * esz).u64, (count * esz).u64, ring.h_idx, ring.h_gen, &mut slot, &mut seq)
+        }
+        gpu__ReadTicket[T].make(slot, seq, count)
+    }
+}
+
+impl gpu__ComputePass {
+    pub fn kernel(mut self, ks gpu__KernelSet, kernel_idx u32) {
+        unsafe { slc_gpu_rt_pass_kernel(self.h_idx, self.h_gen, ks.h_idx, ks.h_gen, kernel_idx, false, 0) }
+    }
+
+    pub fn kernel_dyn(mut self, ks gpu__KernelSet, kernel_idx u32, dyn_offset u32) {
+        unsafe { slc_gpu_rt_pass_kernel(self.h_idx, self.h_gen, ks.h_idx, ks.h_gen, kernel_idx, true, dyn_offset) }
+    }
+
+    pub fn dispatch(mut self, wg_x u32, wg_y u32, wg_z u32) {
+        unsafe { slc_gpu_rt_pass_dispatch(self.h_idx, self.h_gen, wg_x, wg_y, wg_z) }
+    }
+
+    pub fn dispatch_1d(mut self, total_invocations u32, wg_size u32) {
+        if total_invocations == 0 || wg_size == 0 {
+            return
+        }
+        let wg_x = (total_invocations + wg_size - 1) / wg_size
+        self.dispatch(wg_x, 1, 1)
+    }
+
+    pub fn dispatch_2d(mut self, width u32, height u32, wg_x u32, wg_y u32) {
+        if width == 0 || height == 0 || wg_x == 0 || wg_y == 0 {
+            return
+        }
+        let gx = (width + wg_x - 1) / wg_x
+        let gy = (height + wg_y - 1) / wg_y
+        self.dispatch(gx, gy, 1)
+    }
+
+    pub fn end(move self) {
+        unsafe { slc_gpu_rt_pass_end(self.h_idx, self.h_gen) }
+    }
+}
+
+pub fn gpu__bind_rw[T](binding u32, buf gpu__Buffer[T]) gpu__BindEntry = gpu__BindEntry{
+    binding: binding,
+    access: gpu__BindingAccess.StorageRW,
+    res_kind: 0,
+    res_idx: buf.h_idx,
+    res_gen: buf.h_gen,
+    offset: 0,
+    size: buf.byte_size.u64,
+}
+
+pub fn gpu__bind_ro[T](binding u32, buf gpu__Buffer[T]) gpu__BindEntry = gpu__BindEntry{
+    binding: binding,
+    access: gpu__BindingAccess.StorageRO,
+    res_kind: 0,
+    res_idx: buf.h_idx,
+    res_gen: buf.h_gen,
+    offset: 0,
+    size: buf.byte_size.u64,
+}
+
+pub fn gpu__bind_ring_ro[T](binding u32, ring gpu__Ring[T]) gpu__BindEntry = gpu__BindEntry{
+    binding: binding,
+    access: gpu__BindingAccess.StorageRO,
+    res_kind: 1,
+    res_idx: ring.h_idx,
+    res_gen: ring.h_gen,
+    offset: 0,
+    size: (ring.cap_elems * ring.stride).u64,
+}
+
+pub fn gpu__bind_dyn_param[T](binding u32, ring gpu__ParamRing[T]) gpu__BindEntry = gpu__BindEntry{
+    binding: binding,
+    access: gpu__BindingAccess.DynamicUniform,
+    res_kind: 1,
+    res_idx: ring.h_idx,
+    res_gen: ring.h_gen,
+    offset: 0,
+    size: size_of(T).u64,
+}
+
+pub fn gpu__bind_storage_tex(binding u32, tex gpu__Texture) gpu__BindEntry = gpu__BindEntry{
+    binding: binding,
+    access: gpu__BindingAccess.StorageTexWrite,
+    res_kind: 2,
+    res_idx: tex.h_idx,
+    res_gen: tex.h_gen,
+    offset: 0,
+    size: 0,
+}
+
+pub fn gpu__bind_sampled_tex(binding u32, tex gpu__Texture) gpu__BindEntry = gpu__BindEntry{
+    binding: binding,
+    access: gpu__BindingAccess.SampledTex,
+    res_kind: 2,
+    res_idx: tex.h_idx,
+    res_gen: tex.h_gen,
+    offset: 0,
+    size: 0,
+}
+
+pub fn gpu__bind_sampler(binding u32, samp gpu__Sampler) gpu__BindEntry = gpu__BindEntry{
+    binding: binding,
+    access: gpu__BindingAccess.SamplerBind,
+    res_kind: 3,
+    res_idx: samp.h_idx,
+    res_gen: samp.h_gen,
+    offset: 0,
+    size: 0,
+}

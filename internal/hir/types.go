@@ -500,6 +500,9 @@ func needsDropRec(t *Type, prog *Program, visiting map[string]bool) bool {
 		if sd == nil {
 			return false
 		}
+		if sd.DropFunc != "" {
+			return true
+		}
 		key := "s:" + t.Name
 		if visiting[key] {
 			return false
@@ -602,7 +605,7 @@ func isCopyRec(t *Type, prog *Program, visiting map[string]bool) bool {
 			return false
 		}
 		sd := prog.Structs[t.Name]
-		if sd == nil || sd.IsNonCopy {
+		if sd == nil || sd.IsNonCopy || sd.DropFunc != "" {
 			return false
 		}
 		key := "s:" + t.Name

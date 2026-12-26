@@ -196,6 +196,7 @@ type Attr struct {
 // Program is the root typed HIR container consumed by borrowck and codegen.
 type Program struct {
 	Package        string
+	UsesGpu        bool
 	Consts         map[string]*ConstDef
 	ConstOrder     []string
 	Structs        map[string]*StructDef
@@ -315,6 +316,9 @@ type StructDef struct {
 	IsNonCopy   bool
 	IsSynthetic bool
 	OrigGeneric bool
+	GpuLayout   string
+	GpuPodMode  string
+	DropFunc    string
 	Pub         bool
 	Span        span.Span
 }
@@ -1385,3 +1389,26 @@ type ErrorExpr struct {
 func (e *ErrorExpr) ExprType() *Type     { return e.Type }
 func (e *ErrorExpr) ExprSpan() span.Span { return e.Span }
 func (e *ErrorExpr) exprNode()           {}
+
+// SizeOfExpr represents `size_of(T)`.
+type SizeOfExpr struct {
+	TargetType *Type
+	Type       *Type
+	Span       span.Span
+}
+
+func (e *SizeOfExpr) ExprType() *Type     { return e.Type }
+func (e *SizeOfExpr) ExprSpan() span.Span { return e.Span }
+func (e *SizeOfExpr) exprNode()           {}
+
+// SliceFromRawExpr represents `slice_from_raw(ptr, count)`.
+type SliceFromRawExpr struct {
+	Ptr   Expr
+	Count Expr
+	Type  *Type
+	Span  span.Span
+}
+
+func (e *SliceFromRawExpr) ExprType() *Type     { return e.Type }
+func (e *SliceFromRawExpr) ExprSpan() span.Span { return e.Span }
+func (e *SliceFromRawExpr) exprNode()           {}

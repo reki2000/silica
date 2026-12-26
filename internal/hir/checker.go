@@ -6,8 +6,10 @@ import (
 	"strings"
 
 	"silica/internal/ast"
+	"silica/internal/parser"
 	"silica/internal/pat"
 	"silica/internal/span"
+	"silica/internal/stdlib"
 )
 
 type varEntry struct {
@@ -116,13 +118,14 @@ type checker struct {
 	concreteFuncDecls   []pendingFunc
 	concreteMethodDecls []pendingFunc
 
-	typeSubst   map[string]*Type
-	curSelfType *Type
-	curFunc     *FuncDef
-	scope       *scope
-	loopDepth   int
-	inUnsafe    bool
-	valuePos    bool
+	typeSubst    map[string]*Type
+	curSelfType  *Type
+	curFunc      *FuncDef
+	scope        *scope
+	loopDepth    int
+	inUnsafe     bool
+	valuePos     bool
+	importedPkgs map[string]string
 }
 
 type pendingFunc struct {
@@ -169,6 +172,25 @@ func CheckFiles(files []*ast.File, diags *span.DiagBag) *Program {
 		genericFuncs:         make(map[string]*funcTemplate),
 		genericMethods:       make(map[string]map[string]*funcTemplate),
 		monoCache:            make(map[string]*FuncDef),
+		importedPkgs:         make(map[string]string),
+	}
+	for _, f := range files {
+		if f == nil {
+			continue
+		}
+		for _, imp := range f.Imports {
+			path := strings.Join(imp.Path, ".")
+			if alias, prefix, src, ok := stdlib.Lookup(path); ok {
+				if _, loaded := c.importedPkgs[alias]; !loaded {
+					c.importedPkgs[alias] = prefix
+					if path == "std.gpu" {
+						c.prog.UsesGpu = true
+					}
+					stdAST := parser.Parse(span.FileID(0), src, diags)
+					c.collectDecls(stdAST)
+				}
+			}
+		}
 	}
 	for _, f := range files {
 		if f != nil {
@@ -179,6 +201,7 @@ func CheckFiles(files []*ast.File, diags *span.DiagBag) *Program {
 	c.resolveStructs()
 	c.resolveEnums()
 	c.resolveBitStructs()
+	c.checkGpuLayoutStructs()
 	c.resolveViews()
 	c.resolveInterfaces()
 	c.resolveExterns()
@@ -397,6 +420,15 @@ func (c *checker) collectDecls(file *ast.File) {
 				continue
 			}
 			attrs := convertAttrs(d.Attrs)
+			gpuLayout, _ := attrArg(attrs, "gpu_layout")
+			gpuPodMode := ""
+			if hasAttr(attrs, "gpu_pod") {
+				gpuPodMode = "storage"
+				if v, ok := attrArg(attrs, "gpu_pod"); ok && v != "" {
+					gpuPodMode = strings.ToLower(v)
+				}
+			}
+			dropFunc, _ := attrArg(attrs, "drop")
 			c.prog.Structs[d.Name] = &StructDef{
 				Name:        d.Name,
 				Fields:      make(map[string]*FieldDef),
@@ -404,6 +436,9 @@ func (c *checker) collectDecls(file *ast.File) {
 				IsReprC:     hasAttr(attrs, "repr"),
 				IsSaveState: hasAttr(attrs, "savestate"),
 				IsNonCopy:   hasAttr(attrs, "noncopy"),
+				GpuLayout:   strings.ToLower(gpuLayout),
+				GpuPodMode:  gpuPodMode,
+				DropFunc:    dropFunc,
 				Pub:         d.Pub,
 				Span:        d.Span,
 			}
@@ -483,7 +518,20 @@ func (c *checker) collectDecls(file *ast.File) {
 
 // --- Type Expression Resolution ---
 
+func (c *checker) resolvePkgSymbol(name string) string {
+	dot := strings.IndexByte(name, '.')
+	if dot <= 0 || dot >= len(name)-1 {
+		return name
+	}
+	pkg := name[:dot]
+	if prefix, ok := c.importedPkgs[pkg]; ok {
+		return prefix + name[dot+1:]
+	}
+	return name
+}
+
 func (c *checker) resolveNominalType(name string, sp span.Span) *Type {
+	name = c.resolvePkgSymbol(name)
 	if name == "Self" && c.curSelfType != nil {
 		return c.curSelfType
 	}
@@ -550,12 +598,13 @@ func (c *checker) resolveType(te ast.TypeExpr) *Type {
 
 		default:
 			if len(t.TypeArgs) > 0 {
-				if c.genericStructs[t.Name] != nil {
+				tname := c.resolvePkgSymbol(t.Name)
+				if c.genericStructs[tname] != nil {
 					args := make([]*Type, len(t.TypeArgs))
 					for i, ta := range t.TypeArgs {
 						args[i] = c.resolveType(ta.Type)
 					}
-					return c.instantiateStruct(t.Name, args, t.Span)
+					return c.instantiateStruct(tname, args, t.Span)
 				}
 				c.errorf("E0201", t.Span, fmt.Sprintf("type `%s` does not take type arguments", t.Name))
 				return ErrorType()
@@ -1964,6 +2013,10 @@ func (c *checker) checkExpr(expr ast.Expr, expected *Type) Expr {
 	case *ast.AsmExpr:
 		return c.checkAsm(e)
 
+	case *ast.SizeOfExpr:
+		tt := c.resolveType(e.Type)
+		return &SizeOfExpr{TargetType: tt, Type: UsizeType(), Span: e.Span}
+
 	default:
 		c.errorf("E0201", expr.NodeSpan(), "unsupported expression")
 		return &ErrorExpr{Type: ErrorType(), Span: expr.NodeSpan()}
@@ -2635,7 +2688,7 @@ func (c *checker) checkConcreteCall(
 }
 
 func (c *checker) checkCall(e *ast.CallExpr, expected *Type) Expr {
-	// Handle `Enum.Variant(args...)`.
+	// Handle `Enum.Variant(args...)` and `pkg.fn(args...)` / `pkg.Enum.Variant`.
 	if fe, ok := e.Callee.(*ast.FieldExpr); ok {
 		if id, ok := fe.Target.(*ast.IdentExpr); ok && c.scope.lookup(id.Name) == nil {
 			if ed := c.prog.Enums[id.Name]; ed != nil {
@@ -2644,6 +2697,18 @@ func (c *checker) checkCall(e *ast.CallExpr, expected *Type) Expr {
 			if id.Name == "os" || id.Name == "alu" || id.Name == "bits" || id.Name == "math" {
 				if res := c.checkNamespaceCall(id.Name, fe.Field, e.Args, e.Span); res != nil {
 					return res
+				}
+			}
+			if id.Name == "gpu" && fe.Field == "slice_from_raw" && c.importedPkgs["gpu"] != "" {
+				return c.checkSliceFromRaw(e.Args, e.Span)
+			}
+			qname := c.resolvePkgSymbol(id.Name + "." + fe.Field)
+			if qname != id.Name+"."+fe.Field {
+				if tpl, ok := c.genericFuncs[qname]; ok {
+					return c.checkGenericCall(tpl, nil, ModeRead, "", nil, e.Args, e.Span)
+				}
+				if fn := c.prog.FuncByMangled[qname]; fn != nil && !fn.IsMethod {
+					return c.checkConcreteCall(fn.Name, fn.MangledName, fn.Params, fn.ReturnType, nil, ModeRead, false, false, false, e.Args, e.Span)
 				}
 			}
 		}
@@ -2665,6 +2730,9 @@ func (c *checker) checkCall(e *ast.CallExpr, expected *Type) Expr {
 	}
 	if name == "sat_add" || name == "sat_sub" {
 		return c.checkSatArithCall(name, nil, e.Args, e.Span)
+	}
+	if name == "slice_from_raw" {
+		return c.checkSliceFromRaw(e.Args, e.Span)
 	}
 	// Prefix numeric/endian conversion: `u8(x)`, `i16(x)`, `u16be(x)`, `f32(x)`, etc.
 	if pt, isPrim := parsePrimitiveType(name); isPrim && (pt.IsInt() || pt.IsFloat() || pt.IsEndian()) {
@@ -3384,6 +3452,12 @@ func (c *checker) buildConvert(src Expr, dst *Type, sp span.Span) Expr {
 	if st.Kind == TypeBool && dst.IsInt() {
 		return &ConvertExpr{Kind: ConvertZX, TargetType: dst, Src: src, Type: dst, Span: sp}
 	}
+	// Payload-free enum -> Int.
+	if st.Kind == TypeEnum && dst.IsInt() {
+		if ed := c.prog.Enums[st.Name]; ed != nil && !ed.HasPayloads {
+			return &ConvertExpr{Kind: ConvertZX, TargetType: dst, Src: src, Type: dst, Span: sp}
+		}
+	}
 	// Int -> Int.
 	if st.IsInt() && dst.IsInt() {
 		var kind ConvertKind
@@ -3403,8 +3477,59 @@ func (c *checker) buildConvert(src Expr, dst *Type, sp span.Span) Expr {
 	return &ErrorExpr{Type: ErrorType(), Span: sp}
 }
 
+func (c *checker) checkSliceFromRaw(args []ast.CallArg, sp span.Span) Expr {
+	if len(args) != 2 {
+		c.errorf("E0201", sp, "`slice_from_raw(ptr, count)` expects 2 arguments")
+		return &ErrorExpr{Type: ErrorType(), Span: sp}
+	}
+	ptr := c.checkExprVal(args[0].Value, nil, true)
+	pt := ptr.ExprType()
+	if pt.Kind != TypeError && pt.Kind != TypePtr {
+		c.errorf("E0201", args[0].Span, fmt.Sprintf("`slice_from_raw` expects raw pointer `*const T` or `*mut T`, got `%s`", pt.String()))
+		return &ErrorExpr{Type: ErrorType(), Span: sp}
+	}
+	cnt := c.checkExprVal(args[1].Value, UsizeType(), true)
+	if ct := cnt.ExprType(); ct.Kind != TypeError && !ct.IsUnsignedInt() {
+		c.errorf("E0201", args[1].Span, fmt.Sprintf("`slice_from_raw` count must be unsigned integer, got `%s`", ct.String()))
+	}
+	if pt.Kind == TypeError {
+		return &ErrorExpr{Type: ErrorType(), Span: sp}
+	}
+	return &SliceFromRawExpr{
+		Ptr:   ptr,
+		Count: cnt,
+		Type:  SliceType(pt.Elem, pt.Mutable),
+		Span:  sp,
+	}
+}
+
 func (c *checker) checkMethodCall(e *ast.MethodCallExpr, expected *Type) Expr {
+	if fe, ok := e.Receiver.(*ast.FieldExpr); ok {
+		if id, ok2 := fe.Target.(*ast.IdentExpr); ok2 && c.scope.lookup(id.Name) == nil {
+			qname := c.resolvePkgSymbol(id.Name + "." + fe.Field)
+			if qname != id.Name+"."+fe.Field {
+				if ed := c.prog.Enums[qname]; ed != nil {
+					return c.checkEnumCtor(ed, e.Method, e.Args, e.Span)
+				}
+				if fn := c.prog.LookupMethod(qname, e.Method); fn != nil {
+					return c.checkConcreteCall(fn.Name, fn.MangledName, fn.Params, fn.ReturnType, nil, ModeRead, false, false, false, e.Args, e.Span)
+				}
+			}
+		}
+	}
 	if id, ok := e.Receiver.(*ast.IdentExpr); ok && c.scope.lookup(id.Name) == nil {
+		if id.Name == "gpu" && e.Method == "slice_from_raw" && c.importedPkgs["gpu"] != "" {
+			return c.checkSliceFromRaw(e.Args, e.Span)
+		}
+		qname := c.resolvePkgSymbol(id.Name + "." + e.Method)
+		if qname != id.Name+"."+e.Method {
+			if tpl, ok := c.genericFuncs[qname]; ok {
+				return c.checkGenericCall(tpl, nil, ModeRead, "", nil, e.Args, e.Span)
+			}
+			if fn := c.prog.FuncByMangled[qname]; fn != nil && !fn.IsMethod {
+				return c.checkConcreteCall(fn.Name, fn.MangledName, fn.Params, fn.ReturnType, nil, ModeRead, false, false, false, e.Args, e.Span)
+			}
+		}
 		if ed := c.prog.Enums[id.Name]; ed != nil {
 			return c.checkEnumCtor(ed, e.Method, e.Args, e.Span)
 		}
@@ -3433,7 +3558,8 @@ func (c *checker) resolveUFCSCall(recv Expr, method string, args []ast.CallArg, 
 			return &ConvertExpr{Kind: ConvertEndianNative, TargetType: nat, Src: recv, Type: nat, Span: sp}
 		}
 		if pt, isPrim := parsePrimitiveType(method); isPrim && (pt.IsInt() || pt.IsFloat() || pt.IsEndian()) {
-			if rt.IsInt() || rt.IsFloat() || rt.IsEndian() || rt.Kind == TypeBool {
+			if rt.IsInt() || rt.IsFloat() || rt.IsEndian() || rt.Kind == TypeBool ||
+				(rt.Kind == TypeEnum && c.prog.Enums[rt.Name] != nil && !c.prog.Enums[rt.Name].HasPayloads) {
 				return c.buildConvert(recv, pt, sp)
 			}
 		}
@@ -3996,9 +4122,11 @@ func (c *checker) checkEndianMemMethod(recv Expr, method string, args []ast.Call
 }
 
 func (c *checker) checkTypeAssoc(e *ast.TypeAssocExpr) Expr {
-	// Generic struct associated call: e.g. `Arena[u32].new`.
-	if nt, ok := e.Type.(*ast.NamedType); ok && len(nt.TypeArgs) > 0 && c.genericStructs[nt.Name] != nil {
-		t := c.resolveType(nt)
+	// Generic struct associated call: e.g. `Arena[u32].new` or `gpu.Ring[GpuPrim].new`.
+	if nt, ok := e.Type.(*ast.NamedType); ok && len(nt.TypeArgs) > 0 && c.genericStructs[c.resolvePkgSymbol(nt.Name)] != nil {
+		ntCopy := *nt
+		ntCopy.Name = c.resolvePkgSymbol(nt.Name)
+		t := c.resolveType(&ntCopy)
 		if t.Kind == TypeError {
 			return &ErrorExpr{Type: ErrorType(), Span: e.Span}
 		}
@@ -4135,7 +4263,34 @@ func (c *checker) checkEndianFrom(endianType *Type, args []ast.CallArg, sp span.
 // --- Fields, Pointer Fields, Indexing, Slicing, Tuples, Cascade ---
 
 func (c *checker) checkField(e *ast.FieldExpr) Expr {
+	if fe, ok := e.Target.(*ast.FieldExpr); ok {
+		if id, ok2 := fe.Target.(*ast.IdentExpr); ok2 && c.scope.lookup(id.Name) == nil && c.prog.Consts[id.Name] == nil {
+			qname := c.resolvePkgSymbol(id.Name + "." + fe.Field)
+			if qname != id.Name+"."+fe.Field {
+				if ed := c.prog.Enums[qname]; ed != nil {
+					vd := ed.VariantMap[e.Field]
+					if vd == nil {
+						c.errorf("E0201", e.Span, fmt.Sprintf("enum `%s` has no variant `%s`", ed.Name, e.Field))
+						return &ErrorExpr{Type: ErrorType(), Span: e.Span}
+					}
+					if ed.HasPayloads {
+						return &EnumCtorExpr{EnumName: ed.Name, VariantName: vd.Name, Tag: vd.Tag, Type: EnumType(ed.Name), Span: e.Span}
+					}
+					return &EnumLitExpr{EnumName: ed.Name, VariantName: vd.Name, Value: vd.Value, Type: EnumType(ed.Name), Span: e.Span}
+				}
+				if fn := c.prog.LookupMethod(qname, e.Field); fn != nil {
+					return c.checkConcreteCall(fn.Name, fn.MangledName, fn.Params, fn.ReturnType, nil, ModeRead, false, false, false, nil, e.Span)
+				}
+			}
+		}
+	}
 	if id, ok := e.Target.(*ast.IdentExpr); ok && c.scope.lookup(id.Name) == nil && c.prog.Consts[id.Name] == nil {
+		qname := c.resolvePkgSymbol(id.Name + "." + e.Field)
+		if qname != id.Name+"."+e.Field {
+			if fn := c.prog.FuncByMangled[qname]; fn != nil && !fn.IsMethod && len(fn.Params) == 0 {
+				return c.checkConcreteCall(fn.Name, fn.MangledName, fn.Params, fn.ReturnType, nil, ModeRead, false, false, false, nil, e.Span)
+			}
+		}
 		if ed := c.prog.Enums[id.Name]; ed != nil {
 			vd := ed.VariantMap[e.Field]
 			if vd == nil {
@@ -4180,6 +4335,12 @@ func (c *checker) checkField(e *ast.FieldExpr) Expr {
 	// Step 1: Direct struct/bitstruct/view field (`bitstruct.raw` included).
 	if fe := c.lookupDirectField(target, e.Field, e.Span); fe != nil {
 		return fe
+	}
+	if tt.Kind == TypeSlice && e.Field == "len" {
+		return &BuiltinExpr{Name: "slice_len", Args: []Expr{target}, Type: UsizeType(), Span: e.Span}
+	}
+	if tt.Kind == TypeArray && e.Field == "len" {
+		return &IntLitExpr{Value: tt.Len, Type: UsizeType(), Span: e.Span}
 	}
 
 	// Raw pointer field access via `.` is forbidden; suggest `->`.
@@ -4508,7 +4669,7 @@ func cascadeCallMutates(call Expr) bool {
 // --- Literals, Control Flow, Switch, Inline Asm ---
 
 func (c *checker) checkStructLit(e *ast.StructLitExpr) Expr {
-	name := e.Name
+	name := c.resolvePkgSymbol(e.Name)
 	// Inside generic struct impl (e.g. `impl Arena[T]`), `Arena{...}` refers to current instantiated Self.
 	if c.curSelfType != nil && c.curSelfType.Kind == TypeStruct {
 		if meta := c.structInstMeta[c.curSelfType.Name]; meta != nil && meta.templateName == name {
@@ -5069,7 +5230,7 @@ func (c *checker) checkEnumSwitch(e *ast.SwitchExpr, scrut Expr, st *Type, expec
 					sa.Items = append(sa.Items, SwitchItem{Kind: ArmWildcard, Span: x.Span})
 
 				case *ast.EnumPattern:
-					if x.EnumName != ed.Name {
+					if c.resolvePkgSymbol(x.EnumName) != ed.Name {
 						c.errorf("E0201", x.Span, fmt.Sprintf("enum pattern `%s.%s` does not match scrutinee enum `%s`", x.EnumName, x.VariantName, ed.Name))
 						continue
 					}

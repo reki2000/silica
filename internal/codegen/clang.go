@@ -19,10 +19,12 @@ func NormalizeTarget(target string) (string, error) {
 		return "", nil
 	case "wasm32", "wasm32-unknown-unknown":
 		return "wasm32", nil
+	case "wasm32-webgpu":
+		return "wasm32-webgpu", nil
 	case "wasm32-wasi", "wasm32-wasip1":
 		return "wasm32-wasi", nil
 	default:
-		return "", fmt.Errorf("unknown target %q (expected native, wasm32, wasm32-unknown-unknown, wasm32-wasi, or wasm32-wasip1)", target)
+		return "", fmt.Errorf("unknown target %q (expected native, wasm32, wasm32-unknown-unknown, wasm32-webgpu, wasm32-wasi, or wasm32-wasip1)", target)
 	}
 }
 
@@ -35,6 +37,7 @@ type BuildOptions struct {
 	OptLevel   string
 	Target     string
 	TargetCPU  string
+	GpuBackend string
 	ExtraFlags []string
 	ClangPath  string
 }
@@ -87,7 +90,7 @@ func CompileC23(cSource string, opts BuildOptions) error {
 
 	var args []string
 	switch normTarget {
-	case "wasm32":
+	case "wasm32", "wasm32-webgpu":
 		args = []string{
 			"--target=wasm32",
 			"-std=c23",
@@ -103,6 +106,9 @@ func CompileC23(cSource string, opts BuildOptions) error {
 			"-Wno-unused-function",
 			"-DSLC_WASM_FREESTANDING",
 			"-DSLC_WASM_REACTOR",
+		}
+		if normTarget == "wasm32-webgpu" {
+			args = append(args, "-DSLC_GPU_WASM=1")
 		}
 		if opts.TargetCPU != "" {
 			args = append(args, "-mcpu="+opts.TargetCPU)
@@ -163,6 +169,14 @@ func CompileC23(cSource string, opts BuildOptions) error {
 		}
 		if opts.TargetCPU != "" {
 			args = append(args, "-march="+opts.TargetCPU)
+		}
+		if opts.GpuBackend == "wgpu" {
+			args = append(args, "-DSLC_GPU_WGPU=1")
+			if dir := os.Getenv("WGPU_NATIVE_DIR"); dir != "" {
+				args = append(args, "-I"+filepath.Join(dir, "include"), "-L"+filepath.Join(dir, "lib"), "-lwgpu_native")
+			} else {
+				args = append(args, "-lwgpu_native")
+			}
 		}
 		if opts.Debug {
 			args = append(args, "-DSLC_DEBUG", "-g", "-fno-omit-frame-pointer")

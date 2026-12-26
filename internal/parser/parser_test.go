@@ -45,8 +45,8 @@ func TestParseAllRepoSLCFiles(t *testing.T) {
 		}
 	}
 	sort.Strings(files)
-	if len(files) != 15 {
-		t.Fatalf("expected 15 .slc files across examples/ and tests/ui/, found %d: %v", len(files), files)
+	if len(files) != 16 {
+		t.Fatalf("expected 16 .slc files across examples/ and tests/ui/, found %d: %v", len(files), files)
 	}
 
 	for _, path := range files {
@@ -730,5 +730,23 @@ fn step(ins Insn, mut h Holder, move s String) u64 {
 	bec := fn.Body.Stmts[5].(*ast.BecomeStmt)
 	if _, ok := bec.Call.(*ast.CallExpr); !ok {
 		t.Fatalf("become call = %#v", bec.Call)
+	}
+}
+
+func TestMalformedParamListNoHang(t *testing.T) {
+	diags := &span.DiagBag{}
+	_ = Parse(span.FileID(1), "package p\nfn bad(@builtin(x) a u32) {}\n", diags)
+	if !diags.HasErrors() {
+		t.Fatal("expected E0101 diagnostic for malformed parameter list")
+	}
+	found := false
+	for _, d := range diags.Items {
+		if d.Code == "E0101" {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("expected E0101, got %+v", diags.Items)
 	}
 }

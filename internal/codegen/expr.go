@@ -321,6 +321,10 @@ func (e *emitter) emitExpr(ex hir.Expr) string {
 		return e.emitIfLetExprVal(x)
 	case *hir.SwitchExpr:
 		return e.emitSwitchExprVal(x)
+	case *hir.SizeOfExpr:
+		return fmt.Sprintf("sizeof(%s)", e.cType(x.TargetType))
+	case *hir.SliceFromRawExpr:
+		return fmt.Sprintf("((%s){ .ptr = (%s), .len = (size_t)(%s) })", sliceTypeName(x.Type), e.emitExpr(x.Ptr), e.emitExpr(x.Count))
 	case *hir.AsmExpr:
 		e.emitAsmStmt(x)
 		return ""
@@ -961,6 +965,9 @@ func (e *emitter) emitBuiltin(x *hir.BuiltinExpr) string {
 	case "clz", "popcnt", "rev":
 		fn := e.registerBitOp(x.Name, x.Args[0].ExprType())
 		return fmt.Sprintf("%s(%s)", fn, e.emitExpr(x.Args[0]))
+
+	case "slice_len":
+		return fmt.Sprintf("(%s).len", e.emitExpr(x.Args[0]))
 
 	case "bit":
 		at := x.Args[0].ExprType()

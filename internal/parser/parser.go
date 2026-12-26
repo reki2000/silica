@@ -816,7 +816,9 @@ func (p *parser) parseTypeParams() []string {
 		tok, ok := p.expect(lexer.TokenIdent, "type parameter name")
 		if !ok {
 			p.synchronizeDelim(lexer.TokenComma, lexer.TokenRBracket)
-			p.match(lexer.TokenComma)
+			if !p.match(lexer.TokenComma) {
+				break
+			}
 			continue
 		}
 		params = append(params, tok.Text)
@@ -861,7 +863,9 @@ func (p *parser) parseParamList() []ast.Param {
 			tok, ok := p.expect(lexer.TokenIdent, "parameter name")
 			if !ok {
 				p.synchronizeDelim(lexer.TokenComma, lexer.TokenRParen)
-				p.match(lexer.TokenComma)
+				if !p.match(lexer.TokenComma) {
+					break
+				}
 				continue
 			}
 			typ := p.parseType()
@@ -966,12 +970,18 @@ func (p *parser) parseType() ast.TypeExpr {
 		}
 	case lexer.TokenIdent:
 		tok := p.advance()
+		name := tok.Text
+		if p.at(lexer.TokenDot) && !p.cur().AfterNL && p.peek(1).Kind == lexer.TokenIdent {
+			p.advance() // consume `.`
+			symTok := p.advance()
+			name = name + "." + symTok.Text
+		}
 		var typeArgs []ast.TypeArg
 		if p.at(lexer.TokenLBracket) && !p.cur().AfterNL {
 			typeArgs = p.parseTypeArgs()
 		}
 		return &ast.NamedType{
-			Name:     tok.Text,
+			Name:     name,
 			TypeArgs: typeArgs,
 			Span:     p.spanFrom(start),
 		}
@@ -1148,7 +1158,9 @@ func (p *parser) parseLetTupleStmt(start span.Span, mutable bool, consumeTerm bo
 			names = append(names, tok.Text)
 		} else {
 			p.synchronizeDelim(lexer.TokenComma, lexer.TokenRParen)
-			p.match(lexer.TokenComma)
+			if !p.match(lexer.TokenComma) {
+				break
+			}
 			continue
 		}
 		if !p.match(lexer.TokenComma) {
@@ -1859,6 +1871,16 @@ func (p *parser) parsePostfix(allowStructLit bool) ast.Expr {
 					},
 				}
 			}
+		case lexer.TokenLBrace:
+			if allowStructLit && !p.cur().AfterNL {
+				if fe, ok := expr.(*ast.FieldExpr); ok {
+					if id, ok2 := fe.Target.(*ast.IdentExpr); ok2 && len(fe.Field) > 0 && fe.Field[0] >= 'A' && fe.Field[0] <= 'Z' {
+						expr = p.parseStructLit(lexer.Token{Text: id.Name + "." + fe.Field, Span: fe.Span})
+						continue
+					}
+				}
+			}
+			return expr
 		default:
 			return expr
 		}
@@ -1985,8 +2007,52 @@ func (p *parser) parsePrimary(allowStructLit bool) ast.Expr {
 			return p.parseBitcastCall(tok)
 		}
 
+		// Check `size_of(Type)`.
+		if tok.Text == "size_of" && p.at(lexer.TokenLParen) && !p.cur().AfterNL {
+			p.advance() // consume `(`
+			p.parenDepth++
+			t := p.parseType()
+			p.expect(lexer.TokenRParen, "`)`")
+			p.parenDepth--
+			return &ast.SizeOfExpr{
+				Type: t,
+				Span: p.spanFrom(start),
+			}
+		}
+
+		// Check `pkg.Type[TypeArgs].member(...)` or `pkg.Type[TypeArgs].member`.
+		if p.at(lexer.TokenDot) && !p.cur().AfterNL && p.peek(1).Kind == lexer.TokenIdent {
+			symTok := p.peek(1)
+			if len(symTok.Text) > 0 && symTok.Text[0] >= 'A' && symTok.Text[0] <= 'Z' &&
+				p.peek(2).Kind == lexer.TokenLBracket && !p.peek(2).AfterNL && p.looksLikeGenericTypeAssocAt(p.pos+2) {
+				p.advance() // consume `.`
+				p.advance() // consume sym
+				typeArgs := p.parseTypeArgs()
+				typeSpan := p.spanFrom(start)
+				p.expect(lexer.TokenDot, "`.`")
+				memberTok, _ := p.expect(lexer.TokenIdent, "associated member name")
+				hasParens := false
+				var args []ast.CallArg
+				if p.at(lexer.TokenLParen) && !p.cur().AfterNL {
+					hasParens = true
+					args = p.parseCallArgs()
+				}
+				return &ast.TypeAssocExpr{
+					Type: &ast.NamedType{
+						Name:     tok.Text + "." + symTok.Text,
+						TypeArgs: typeArgs,
+						Span:     typeSpan,
+					},
+					Member:    memberTok.Text,
+					HasParens: hasParens,
+					Args:      args,
+					Span:      p.spanFrom(start),
+				}
+			}
+		}
+
 		// Check `Ident[TypeArgs].member(...)` or `Ident[TypeArgs].member`.
-		if len(tok.Text) > 0 && tok.Text[0] >= 'A' && tok.Text[0] <= 'Z' &&
+		if isTypeLikeName(tok.Text) &&
 			p.at(lexer.TokenLBracket) && !p.cur().AfterNL && p.looksLikeGenericTypeAssoc() {
 			typeArgs := p.parseTypeArgs()
 			typeSpan := p.spanFrom(start)
@@ -2093,7 +2159,11 @@ func (p *parser) parseBitcastCall(tok lexer.Token) ast.Expr {
 // followed immediately by `].`. Every type argument must be a builtin type name,
 // uppercase-starting identifier, `?T`, `[]T`, `mut []T`, `[N]T`, `*const`/`*mut`, or tuple.
 func (p *parser) looksLikeGenericTypeAssoc() bool {
-	idx := p.pos
+	return p.looksLikeGenericTypeAssocAt(p.pos)
+}
+
+func (p *parser) looksLikeGenericTypeAssocAt(start int) bool {
+	idx := start
 	if !p.scanExprTypeArgListAt(&idx) {
 		return false
 	}
@@ -2179,7 +2249,17 @@ func (p *parser) scanExprTypeArgAt(idx *int) bool {
 		return true
 	case lexer.TokenIdent:
 		name := p.tokens[*idx].Text
-		if !isBuiltinTypeName(name) && !(len(name) > 0 && name[0] >= 'A' && name[0] <= 'Z') {
+		if *idx+2 < len(p.tokens) && p.tokens[*idx+1].Kind == lexer.TokenDot && p.tokens[*idx+2].Kind == lexer.TokenIdent {
+			sym := p.tokens[*idx+2].Text
+			if len(sym) > 0 && sym[0] >= 'A' && sym[0] <= 'Z' {
+				*idx += 3
+				if *idx < len(p.tokens) && p.tokens[*idx].Kind == lexer.TokenLBracket {
+					return p.scanExprTypeArgListAt(idx)
+				}
+				return true
+			}
+		}
+		if !isBuiltinTypeName(name) && !isTypeLikeName(name) {
 			return false
 		}
 		*idx++
@@ -2468,10 +2548,18 @@ func (p *parser) parsePattern() ast.Pattern {
 			}
 		}
 		enumTok := p.advance()
+		enumName := enumTok.Text
 		p.expect(lexer.TokenDot, "`.`")
 		var varName string
 		if varTok, ok := p.expect(lexer.TokenIdent, "enum variant name"); ok {
 			varName = varTok.Text
+		}
+		if p.at(lexer.TokenDot) && !p.cur().AfterNL {
+			p.advance()
+			enumName = enumName + "." + varName
+			if varTok2, ok := p.expect(lexer.TokenIdent, "enum variant name"); ok {
+				varName = varTok2.Text
+			}
 		}
 		var bindings []string
 		if p.at(lexer.TokenLParen) && !p.cur().AfterNL {
@@ -2493,7 +2581,7 @@ func (p *parser) parsePattern() ast.Pattern {
 			p.expect(lexer.TokenRParen, "`)`")
 		}
 		return &ast.EnumPattern{
-			EnumName:    enumTok.Text,
+			EnumName:    enumName,
 			VariantName: varName,
 			Bindings:    bindings,
 			Span:        p.spanFrom(start),
@@ -2610,6 +2698,16 @@ func isBitLitHead(cur, next lexer.Token) bool {
 	default:
 		return false
 	}
+}
+
+func isTypeLikeName(name string) bool {
+	if len(name) > 0 && name[0] >= 'A' && name[0] <= 'Z' {
+		return true
+	}
+	if idx := strings.Index(name, "__"); idx >= 0 && idx+2 < len(name) && name[idx+2] >= 'A' && name[idx+2] <= 'Z' {
+		return true
+	}
+	return false
 }
 
 func isBitsOnlyIdent(s string) bool {

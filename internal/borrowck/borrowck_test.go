@@ -881,6 +881,101 @@ pub fn ok_endian() u32 {
 	})
 }
 
+func TestGpuSliceBorrowAndUnsafe(t *testing.T) {
+	t.Run("move_lease_while_slice_borrowed", func(t *testing.T) {
+		src := `package test
+import std.gpu
+pub fn bad() {
+    var cfg = gpu.DeviceConfig.defaults
+    var dev = gpu.open(cfg).unwrap
+    var ring = gpu.Ring[u32].new(mut dev, 8, 2, "r")
+    var lease = ring.alloc(2)
+    let s = lease.slice
+    let _span = ring.commit(move lease)
+    s[0] = 42
+}
+`
+		_, diags, sm := checkSource(t, "gpu_lease_move.slc", src)
+		assertOnlyCode(t, diags, sm, "E0302")
+	})
+
+	t.Run("aliasing_mut_slice_on_lease", func(t *testing.T) {
+		src := `package test
+import std.gpu
+pub fn bad() {
+    var cfg = gpu.DeviceConfig.defaults
+    var dev = gpu.open(cfg).unwrap
+    var ring = gpu.Ring[u32].new(mut dev, 8, 2, "r")
+    var lease = ring.alloc(2)
+    let s = lease.slice
+    let s2 = lease.slice
+    s[0] = 1
+    s2[0] = 2
+}
+`
+		_, diags, sm := checkSource(t, "gpu_lease_alias.slc", src)
+		assertOnlyCode(t, diags, sm, "E0302")
+	})
+
+	t.Run("move_mapped_read_while_slice_borrowed", func(t *testing.T) {
+		src := `package test
+import std.gpu
+fn drop_guard(move g gpu.MappedRead[u32]) {}
+pub fn bad() {
+    var cfg = gpu.DeviceConfig.defaults
+    var dev = gpu.open(cfg).unwrap
+    var buf = gpu.Buffer[u32].storage_rw(mut dev, 4, "b")
+    var rb = gpu.ReadbackRing[u32].new(mut dev, 4, 2, "rb")
+    var enc = dev.encoder
+    let ticket = enc.copy_to_readback(buf, 0, 4, mut rb)
+    let _sub = dev.submit(move enc)
+    let poll = rb.wait(mut dev, ticket)
+    if let guard = poll.take {
+        let px = guard.slice
+        drop_guard(move guard)
+        let _x = px[0]
+    }
+}
+`
+		_, diags, sm := checkSource(t, "gpu_mapped_move.slc", src)
+		assertOnlyCode(t, diags, sm, "E0302")
+	})
+
+	t.Run("use_lease_after_commit", func(t *testing.T) {
+		src := `package test
+import std.gpu
+pub fn bad() {
+    var cfg = gpu.DeviceConfig.defaults
+    var dev = gpu.open(cfg).unwrap
+    var ring = gpu.Ring[u32].new(mut dev, 8, 2, "r")
+    var lease = ring.alloc(2)
+    let _span = ring.commit(move lease)
+    let _s = lease.slice
+}
+`
+		_, diags, sm := checkSource(t, "gpu_lease_after_commit.slc", src)
+		assertOnlyCode(t, diags, sm, "E0305")
+	})
+
+	t.Run("slice_field_in_struct", func(t *testing.T) {
+		src := `package test
+pub struct Holder {
+    data []u32
+}
+`
+		_, diags, sm := checkSource(t, "gpu_slice_struct.slc", src)
+		assertOnlyCode(t, diags, sm, "E0301")
+	})
+
+	t.Run("slice_from_raw_requires_unsafe", func(t *testing.T) {
+		src := `package test
+pub fn bad(p *const u32) []u32 = slice_from_raw(p, 4)
+`
+		_, diags, sm := checkSource(t, "gpu_slice_from_raw.slc", src)
+		assertOnlyCode(t, diags, sm, "E0308")
+	})
+}
+
 func TestOsSafeAndReadBorrows(t *testing.T) {
 	src := `package test
 

@@ -323,6 +323,15 @@ func (c *checker) instantiateStruct(templateName string, typeArgs []*Type, sp sp
 		subst[tp] = typeArgs[i]
 	}
 	attrs := convertAttrs(decl.Attrs)
+	gpuLayout, _ := attrArg(attrs, "gpu_layout")
+	gpuPodMode := ""
+	if hasAttr(attrs, "gpu_pod") {
+		gpuPodMode = "storage"
+		if v, ok := attrArg(attrs, "gpu_pod"); ok && v != "" {
+			gpuPodMode = strings.ToLower(v)
+		}
+	}
+	dropFunc, _ := attrArg(attrs, "drop")
 	sd := &StructDef{
 		Name:        mangled,
 		TypeArgs:    append([]*Type(nil), typeArgs...),
@@ -331,6 +340,9 @@ func (c *checker) instantiateStruct(templateName string, typeArgs []*Type, sp sp
 		IsReprC:     hasAttr(attrs, "repr"),
 		IsSaveState: hasAttr(attrs, "savestate"),
 		IsNonCopy:   hasAttr(attrs, "noncopy"),
+		GpuLayout:   strings.ToLower(gpuLayout),
+		GpuPodMode:  gpuPodMode,
+		DropFunc:    dropFunc,
 		OrigGeneric: true,
 		Pub:         decl.Pub,
 		Span:        decl.Span,
@@ -364,6 +376,9 @@ func (c *checker) instantiateStruct(templateName string, typeArgs []*Type, sp sp
 	}
 	c.typeSubst = savedSubst
 	c.curSelfType = savedSelf
+	if sd.GpuPodMode != "" && len(typeArgs) == 1 {
+		c.verifyGpuPod(typeArgs[0], sd.GpuPodMode == "uniform", sp)
+	}
 	return StructType(mangled)
 }
 

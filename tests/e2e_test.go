@@ -869,3 +869,41 @@ pub fn main() {
 		})
 	}
 }
+
+func TestGpuComputeExampleE2E(t *testing.T) {
+	slc := buildSlc(t)
+	tmp := t.TempDir()
+	exampleDir := filepath.Join("..", "examples", "gpu_compute")
+
+	out, err := exec.Command(slc, "run", exampleDir).CombinedOutput()
+	if err != nil {
+		t.Fatalf("slc run examples/gpu_compute failed: %v\n%s", err, string(out))
+	}
+	if !strings.Contains(string(out), "GPU_COMPUTE_OK") {
+		t.Fatalf("expected GPU_COMPUTE_OK, got:\n%s", string(out))
+	}
+
+	dbgOut, err := exec.Command(slc, "run", "--debug", exampleDir).CombinedOutput()
+	if err != nil {
+		t.Fatalf("slc run --debug examples/gpu_compute failed: %v\n%s", err, string(dbgOut))
+	}
+	if !strings.Contains(string(dbgOut), "GPU_COMPUTE_OK") {
+		t.Fatalf("expected GPU_COMPUTE_OK (--debug), got:\n%s", string(dbgOut))
+	}
+
+	wgslPath := filepath.Join(tmp, "gpu_compute.wgsl")
+	bgOut, err := exec.Command(slc, "bindgen", "--wgsl", exampleDir, "-o", wgslPath).CombinedOutput()
+	if err != nil {
+		t.Fatalf("slc bindgen --wgsl failed: %v\n%s", err, string(bgOut))
+	}
+	wgslBytes, err := os.ReadFile(wgslPath)
+	if err != nil {
+		t.Fatalf("read wgsl: %v", err)
+	}
+	wgsl := string(wgslBytes)
+	for _, want := range []string{"struct GpuPrim", "struct BatchParams", "fn PrimFlags_get_textured"} {
+		if !strings.Contains(wgsl, want) {
+			t.Errorf("generated WGSL missing %q:\n%s", want, wgsl)
+		}
+	}
+}

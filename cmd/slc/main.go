@@ -46,9 +46,10 @@ func printUsage() {
 
 Usage:
   slc check <file.slc | dir>
-  slc build <file.slc | dir> [-o out] [--target native|wasm32|wasm32-wasi] [--target-cpu <cpu>] [--shared] [--emit-c] [--emit-asm] [--portable-c] [--debug] [-O0|-O2]
-  slc run <file.slc | dir> [--target-cpu <cpu>] [--debug] [-O0|-O2] [-- args...]
+  slc build <file.slc | dir> [-o out] [--target native|wasm32|wasm32-webgpu|wasm32-wasi] [--target-cpu <cpu>] [--gpu wgpu] [--shared] [--emit-c] [--emit-asm] [--portable-c] [--debug] [-O0|-O2]
+  slc run <file.slc | dir> [--target-cpu <cpu>] [--gpu wgpu] [--debug] [-O0|-O2] [-- args...]
   slc bindgen --flutter <file.slc | dir> -o <outdir>
+  slc bindgen --wgsl <file.slc | dir> -o <out.wgsl>
 
 Subcommands:
   check      Parse, type-check, and borrow-check a Silica source file or directory
@@ -68,9 +69,11 @@ type parsedFlags struct {
 	portableC  bool
 	debug      bool
 	flutter    bool
+	wgsl       bool
 	optLevel   string
 	target     string
 	targetCPU  string
+	gpuBackend string
 	help       bool
 }
 
@@ -82,9 +85,11 @@ type flagSpec struct {
 	allowPortableC bool
 	allowDebug     bool
 	allowFlutter   bool
+	allowWGSL      bool
 	allowOpt       bool
 	allowTarget    bool
 	allowTargetCPU bool
+	allowGPU       bool
 }
 
 func parseArgs(sub string, args []string, spec flagSpec) (parsedFlags, error) {
@@ -167,6 +172,25 @@ func parseArgs(sub string, args []string, spec flagSpec) (parsedFlags, error) {
 				pf.targetCPU = val
 				continue
 			}
+			if spec.allowGPU && arg == "--gpu" {
+				if i+1 >= len(args) {
+					return pf, fmt.Errorf("%s: flag %s requires a value", sub, arg)
+				}
+				i++
+				if args[i] != "wgpu" && args[i] != "" {
+					return pf, fmt.Errorf("%s: unknown --gpu backend %q (expected wgpu)", sub, args[i])
+				}
+				pf.gpuBackend = args[i]
+				continue
+			}
+			if spec.allowGPU && strings.HasPrefix(arg, "--gpu=") {
+				val := arg[strings.IndexByte(arg, '=')+1:]
+				if val != "wgpu" {
+					return pf, fmt.Errorf("%s: unknown --gpu backend %q (expected wgpu)", sub, val)
+				}
+				pf.gpuBackend = val
+				continue
+			}
 
 			switch arg {
 			case "--shared", "-shared":
@@ -199,6 +223,11 @@ func parseArgs(sub string, args []string, spec flagSpec) (parsedFlags, error) {
 					return pf, fmt.Errorf("%s: unknown flag %s", sub, arg)
 				}
 				pf.flutter = true
+			case "--wgsl", "-wgsl":
+				if !spec.allowWGSL {
+					return pf, fmt.Errorf("%s: unknown flag %s", sub, arg)
+				}
+				pf.wgsl = true
 			case "-O0", "-O1", "-O2", "-O3", "-Os", "-Oz":
 				if !spec.allowOpt {
 					return pf, fmt.Errorf("%s: unknown flag %s", sub, arg)
@@ -254,13 +283,14 @@ func cmdBuild(args []string) int {
 		allowOpt:       true,
 		allowTarget:    true,
 		allowTargetCPU: true,
+		allowGPU:       true,
 	})
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
 		return 1
 	}
 	if pf.help {
-		fmt.Fprintln(os.Stderr, "Usage: slc build <file.slc | dir> [-o out] [--target native|wasm32|wasm32-wasi] [--target-cpu <cpu>] [--shared] [--emit-c] [--emit-asm] [--portable-c] [--debug] [-O0|-O2]")
+		fmt.Fprintln(os.Stderr, "Usage: slc build <file.slc | dir> [-o out] [--target native|wasm32|wasm32-webgpu|wasm32-wasi] [--target-cpu <cpu>] [--gpu wgpu] [--shared] [--emit-c] [--emit-asm] [--portable-c] [--debug] [-O0|-O2]")
 		return 0
 	}
 
@@ -274,6 +304,7 @@ func cmdBuild(args []string) int {
 		OptLevel:   pf.optLevel,
 		Target:     pf.target,
 		TargetCPU:  pf.targetCPU,
+		GpuBackend: pf.gpuBackend,
 	})
 	if err != nil {
 		reportError(res, err)
@@ -298,21 +329,23 @@ func cmdRun(args []string) int {
 		allowDebug:     true,
 		allowOpt:       true,
 		allowTargetCPU: true,
+		allowGPU:       true,
 	})
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
 		return 1
 	}
 	if pf.help {
-		fmt.Fprintln(os.Stderr, "Usage: slc run <file.slc | dir> [--target-cpu <cpu>] [--debug] [-O0|-O2] [-- args...]")
+		fmt.Fprintln(os.Stderr, "Usage: slc run <file.slc | dir> [--target-cpu <cpu>] [--gpu wgpu] [--debug] [-O0|-O2] [-- args...]")
 		return 0
 	}
 
 	res, code, err := driver.RunFileWithOptions(pf.file, driver.RunOptions{
-		OptLevel:  pf.optLevel,
-		Debug:     pf.debug,
-		TargetCPU: pf.targetCPU,
-		Args:      runArgs,
+		OptLevel:   pf.optLevel,
+		Debug:      pf.debug,
+		TargetCPU:  pf.targetCPU,
+		GpuBackend: pf.gpuBackend,
+		Args:       runArgs,
 	}, os.Stdout, os.Stderr)
 	if err != nil {
 		reportError(res, err)
@@ -326,6 +359,7 @@ func cmdBindgen(args []string) int {
 	pf, err := parseArgs("bindgen", args, flagSpec{
 		allowOutput:  true,
 		allowFlutter: true,
+		allowWGSL:    true,
 	})
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
@@ -333,18 +367,30 @@ func cmdBindgen(args []string) int {
 	}
 	if pf.help {
 		fmt.Fprintln(os.Stderr, "Usage: slc bindgen --flutter <file.slc | dir> -o <outdir>")
+		fmt.Fprintln(os.Stderr, "       slc bindgen --wgsl <file.slc | dir> -o <out.wgsl>")
 		return 0
 	}
-	if !pf.flutter {
-		fmt.Fprintln(os.Stderr, "error: bindgen: missing required --flutter flag")
+	if !pf.flutter && !pf.wgsl {
+		fmt.Fprintln(os.Stderr, "error: bindgen: missing required --flutter or --wgsl flag")
+		return 1
+	}
+	if pf.flutter && pf.wgsl {
+		fmt.Fprintln(os.Stderr, "error: bindgen: specify only one of --flutter or --wgsl")
 		return 1
 	}
 	if pf.outputPath == "" {
-		fmt.Fprintln(os.Stderr, "error: bindgen: missing required -o <outdir> flag")
+		fmt.Fprintln(os.Stderr, "error: bindgen: missing required -o <path> flag")
 		return 1
 	}
 
-	res, err := driver.BindgenFlutter(pf.file, pf.outputPath)
+	var (
+		res *driver.Result
+	)
+	if pf.wgsl {
+		res, err = driver.BindgenWGSL(pf.file, pf.outputPath)
+	} else {
+		res, err = driver.BindgenFlutter(pf.file, pf.outputPath)
+	}
 	if err != nil {
 		reportError(res, err)
 		return 1

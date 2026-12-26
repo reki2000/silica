@@ -1182,6 +1182,23 @@ func (fc *fnChecker) checkExpr(expr hir.Expr, isConsume bool) {
 		fc.checkBlockValue(e.Body, isConsume)
 		fc.inUnsafe = prev
 
+	case *hir.SizeOfExpr:
+		// Compile-time type query; no runtime borrows or moves.
+
+	case *hir.SliceFromRawExpr:
+		if !fc.inUnsafe {
+			fc.emit(span.Diagnostic{
+				Code:     "E0308",
+				Severity: span.SeverityError,
+				Message:  "`slice_from_raw(...)` requires an `unsafe` block",
+				Labels: []span.Label{
+					{Span: e.Span, Message: "unsafe slice construction outside `unsafe`", Primary: true},
+				},
+			})
+		}
+		fc.checkExpr(e.Ptr, false)
+		fc.checkExpr(e.Count, false)
+
 	case *hir.AsmExpr:
 		if !fc.inUnsafe {
 			fc.emit(span.Diagnostic{
@@ -2250,6 +2267,24 @@ func (fc *fnChecker) extractLocalBorrow(init hir.Expr) (reads []borrowPath, writ
 				return []borrowPath{fc.makeBorrowPath(e.Receiver, p)}, nil, true
 			}
 		}
+	case *hir.CallExpr:
+		if e.Type != nil && e.Type.Kind == hir.TypeSlice {
+			var src hir.Expr
+			if e.IsMethod && e.Receiver != nil {
+				src = e.Receiver
+			} else if len(e.Args) >= 1 {
+				src = e.Args[0]
+			}
+			if src != nil {
+				if p, pok := exprToPath(src); pok {
+					bp := fc.makeBorrowPath(src, p)
+					if e.Type.Mutable || (e.IsMethod && e.ReceiverMode == hir.ModeMut) {
+						return nil, []borrowPath{bp}, true
+					}
+					return []borrowPath{bp}, nil, true
+				}
+			}
+		}
 	case *hir.IdentExpr:
 		if e.IsConst {
 			return nil, nil, false
@@ -2620,7 +2655,7 @@ func exprUsesIdent(expr hir.Expr, name string) bool {
 		}
 		return false
 	case *hir.FieldExpr:
-		return exprUsesIdent(e.Target, name)
+		return e != nil && exprUsesIdent(e.Target, name)
 	case *hir.PtrFieldExpr:
 		return exprUsesIdent(e.Ptr, name)
 	case *hir.TupleIndexExpr:
@@ -2634,7 +2669,10 @@ func exprUsesIdent(expr hir.Expr, name string) bool {
 			return true
 		}
 		for _, st := range e.Steps {
-			if exprUsesIdent(st.Field, name) || exprUsesIdent(st.Index, name) || exprUsesIdent(st.Call, name) || exprUsesIdent(st.Value, name) {
+			if (st.Field != nil && exprUsesIdent(st.Field, name)) ||
+				(st.Index != nil && exprUsesIdent(st.Index, name)) ||
+				(st.Call != nil && exprUsesIdent(st.Call, name)) ||
+				(st.Value != nil && exprUsesIdent(st.Value, name)) {
 				return true
 			}
 		}
@@ -2698,6 +2736,8 @@ func exprUsesIdent(expr hir.Expr, name string) bool {
 		return false
 	case *hir.UnsafeExpr:
 		return blockUsesIdent(e.Body, name)
+	case *hir.SliceFromRawExpr:
+		return exprUsesIdent(e.Ptr, name) || exprUsesIdent(e.Count, name)
 	case *hir.AsmExpr:
 		for _, op := range e.Operands {
 			if exprUsesIdent(op.Expr, name) {

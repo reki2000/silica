@@ -3,6 +3,11 @@ package bindgen
 import (
 	"strings"
 	"testing"
+
+	"silica/internal/ast"
+	"silica/internal/hir"
+	"silica/internal/parser"
+	"silica/internal/span"
 )
 
 func sm83TestModule() ExportModule {
@@ -289,5 +294,60 @@ func TestBindgenEdgeCases(t *testing.T) {
 	if !strings.Contains(hook, "const String _moduleName = 'audio_dsp';") ||
 		!strings.Contains(hook, "const String _libName = 'dsp';") {
 		t.Errorf("unexpected module/lib names in hook:\n%s", hook)
+	}
+}
+
+func TestGenerateWGSL(t *testing.T) {
+	src := `package wgsl_test
+bitstruct Flags : u32 {
+    textured u1
+    blend u3
+    _ u28 = 0
+}
+
+@repr(c)
+@gpu_layout(storage)
+pub struct Vertex {
+    rgba [4]f32
+    idx [4]u32
+    xy [2]f32
+    flags Flags
+    _pad u32
+}
+
+@repr(c)
+@gpu_layout(uniform)
+pub struct Params {
+    count u32
+    _pad0 u32
+    _pad1 u32
+    _pad2 u32
+}
+`
+	diags := &span.DiagBag{}
+	f := parser.Parse(span.FileID(1), src, diags)
+	prog := hir.CheckFiles([]*ast.File{f}, diags)
+	if diags.HasErrors() {
+		t.Fatalf("HIR check failed: %+v", diags.Items)
+	}
+	wgsl := GenerateWGSL(prog)
+	checks := []string{
+		"// bitstruct Flags : u32",
+		"fn Flags_get_textured(raw: u32) -> u32 { return (raw >> 31u) & 0x1u; }",
+		"fn Flags_get_blend(raw: u32) -> u32 { return (raw >> 28u) & 0x7u; }",
+		"// @gpu_layout(storage)",
+		"struct Vertex {",
+		"xy: vec2<f32>,",
+		"rgba: vec4<f32>,",
+		"idx: vec4<u32>,",
+		"flags: u32,",
+		"// @gpu_layout(uniform)",
+		"struct Params {",
+		"count: u32,",
+	}
+	for _, want := range checks {
+		if !strings.Contains(wgsl, want) {
+			t.Errorf("WGSL missing %q\n--- wgsl ---\n%s", want, wgsl)
+		}
 	}
 }

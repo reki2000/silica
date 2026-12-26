@@ -86,13 +86,15 @@ make test     # go test -p 1 ./...
 
 ```sh
 slc check <file.slc | dir>
-slc build <file.slc | dir> [-o out] [--target native|wasm32|wasm32-wasi] [--target-cpu <cpu>] [--shared] [--emit-c] [--emit-asm] [--portable-c] [--debug] [-O0|-O1|-O2|-O3]
-slc run <file.slc | dir> [--target-cpu <cpu>] [--debug] [-O0|-O2] [-- args...]
+slc build <file.slc | dir> [-o out] [--target native|wasm32|wasm32-webgpu|wasm32-wasi] [--target-cpu <cpu>] [--gpu=wgpu] [--shared] [--emit-c] [--emit-asm] [--portable-c] [--debug] [-O0|-O1|-O2|-O3]
+slc run <file.slc | dir> [--target-cpu <cpu>] [--gpu=wgpu] [--debug] [-O0|-O2] [-- args...]
 slc bindgen --flutter <file.slc | dir> -o <outdir>
+slc bindgen --wgsl <file.slc | dir> -o <out.wgsl>
 ```
 
 - `--debug`: builds with `-O0 -g` by default, enables runtime safety checks with `file:line` diagnostics (array/slice/SIMD bounds, `/` & `%` zero-div and signed overflow, `NULL` pointer checks, `debug_assert` / `debug_assert_eq`, unreachable traps), and enables ASan/UBSan on native executable builds.
-- `--target wasm32` (freestanding reactor with 16B free-list linear-memory allocator, SIMD128, tail-call, and `@export(wasm)` exports) and `--target wasm32-wasi` (requires WASI sysroot for linking; `--emit-c`/`--emit-asm` work with Clang alone).
+- `--target wasm32` (freestanding reactor with 16B free-list linear-memory allocator, SIMD128, tail-call, and `@export(wasm)` exports), `--target wasm32-webgpu` (adds `std.gpu` command-tape encoder and emits a sibling zero-allocation `.webgpu.mjs` ES module bridge), and `--target wasm32-wasi` (requires WASI sysroot for linking; `--emit-c`/`--emit-asm` work with Clang alone).
+- `--gpu=wgpu`: enables the `#ifdef SLC_GPU_WGPU` `webgpu.h` backend hook instead of the default native verification backend for programs importing `std.gpu`.
 - `--target-cpu <cpu>`: forwards `-march=<cpu>` (native) or `-mcpu=<cpu>` (`wasm32*`).
 
 > Note: The Stage 1 self-hosted compiler (`bin/slc2`) implements `check`, `build`, `run`, `lex`, `parse`, and `--self-test`. The Stage 0 Go compiler (`bin/slc`) additionally provides `bindgen --flutter` and full `pat`/`borrowck` diagnostics (planned for Stage 2 in `self/`).
@@ -105,6 +107,7 @@ slc bindgen --flutter <file.slc | dir> -o <outdir>
 | [`examples/mini_psp/`](examples/mini_psp/) | Multi-file Allegrex/VFPU subset using split `impl`, tuples, optionals, `bit(n)`, unaligned endian ops, and `math.*` |
 | [`examples/mini_lang/`](examples/mini_lang/) | Multi-file mini language lexer/AST/evaluator using tagged `enum`s, `List[T]`, `Map[K, V]`, and `String` |
 | [`examples/interp/threaded.slc`](examples/interp/threaded.slc) | Direct-threaded bytecode interpreter using `@interp` and `become` tail calls |
+| [`examples/gpu_compute/`](examples/gpu_compute/) | `std.gpu` compute demo with `@gpu_layout`, `DirtyPages`, `Ring`/`ParamRing`/`ReadbackRing`, and `bindgen --wgsl` |
 
 Run examples with either `bin/slc` or bootstrapped `bin/slc2`:
 
@@ -112,6 +115,7 @@ Run examples with either `bin/slc` or bootstrapped `bin/slc2`:
 ./bin/slc2 run examples/mini_lang
 ./bin/slc2 run examples/mini_psp
 ./bin/slc run examples/interp/threaded.slc
+./bin/slc run examples/gpu_compute
 ./bin/slc build --shared examples/sm83/sm83.slc -o libsm83.so
 ```
 

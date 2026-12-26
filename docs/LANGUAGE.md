@@ -207,6 +207,7 @@ fn append(mut dst List[String], move item String) {
 - **C / Flutter / Wasm exports**: `@repr(c)`, `@export(C)`, `@export(flutter)`, `@export(wasm)`, and `extern "C" { fn ... }`.
 - **WebAssembly targets**: `--target=wasm32` (`wasm32-unknown-unknown`) emits freestanding reactor C with `SLC_WASM_FREESTANDING`, SIMD128, tail calls (`return_call`), and exported `slc_alloc`/`slc_free`. `--target=wasm32-wasi` (`wasm32-wasip1`) targets WASI. Use `--target-cpu <cpu>` to pass `-march=<cpu>` (native) or `-mcpu=<cpu>` (`wasm32*`).
 - **Debug runtime checks (`--debug`)**: Enables `-O0 -g` by default, `file:line` diagnostics, bounds checks (fixed array, slice, slice range, SIMD `load`/`store` on slices), integer `/` & `%` zero-division and signed overflow checks (while `+`, `-`, `*`, `<<`, `>>` remain wrapping), `NULL` checks on raw pointer operations in `unsafe`, unreachable traps, `debug_assert` / `debug_assert_eq`, and ASan+UBSan on native non-shared executables.
+- **GPU & WebGPU (`std.gpu`)**: Import `std.gpu` to access `gpu.*` handles (`Device`, `Buffer[T]`, `Ring[T]`, `Lease[T]`, `ParamRing[T]`, `ReadbackRing[T]`, `MappedRead[T]`, `Texture`, `Sampler`, `Surface`, `KernelSet`, `Encoder`, `ComputePass`, `DirtyPages`). Structs annotated with `@repr(c) @gpu_layout(storage | uniform)` are verified byte-for-byte against WGSL layout (`E0501`). Built-ins `size_of(T)` and `unsafe { slice_from_raw(ptr, count) }` support zero-copy staging buffers, and `slc bindgen --wgsl` emits matching WGSL structs and `bitstruct : u32` accessors. Use `--target=wasm32-webgpu` to emit the command-tape backend with a sibling `.webgpu.mjs` bridge, or `--gpu=wgpu` to enable the native `webgpu.h` hook.
 
 ## 9. Built-in Helpers & Diagnostic Codes
 
@@ -236,3 +237,4 @@ fn append(mut dst List[String], move item String) {
 | `E0401` | `bits(...)` pattern width mismatch vs scrutinee width |
 | `E0409` | Unreachable `bits(...)` arm (shadowed by preceding arms) |
 | `E0410` | Non-exhaustive `switch` (missing concrete value or missing `default:` on tagless value `switch`) |
+| `E0501` | `@gpu_layout(storage|uniform)` or `@gpu_pod` host/WGSL layout mismatch or disallowed field type |

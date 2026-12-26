@@ -1009,6 +1009,15 @@ type AsmExpr struct {
 func (e *AsmExpr) NodeSpan() span.Span { return e.Span }
 func (e *AsmExpr) exprNode()           {}
 
+// SizeOfExpr represents `size_of(Type)`.
+type SizeOfExpr struct {
+	Type TypeExpr
+	Span span.Span
+}
+
+func (e *SizeOfExpr) NodeSpan() span.Span { return e.Span }
+func (e *SizeOfExpr) exprNode()           {}
+
 // --- Switch Patterns ---
 
 // BitSegKind classifies a segment inside a `bits(...)` bit pattern.

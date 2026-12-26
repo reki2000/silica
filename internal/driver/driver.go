@@ -52,14 +52,16 @@ type BuildOptions struct {
 	OptLevel   string
 	Target     string
 	TargetCPU  string
+	GpuBackend string
 }
 
 // RunOptions controls compilation and execution for RunFileWithOptions.
 type RunOptions struct {
-	OptLevel  string
-	Debug     bool
-	TargetCPU string
-	Args      []string
+	OptLevel   string
+	Debug      bool
+	TargetCPU  string
+	GpuBackend string
+	Args       []string
 }
 
 func collectSLCFiles(path string) (paths []string, isDir bool, err error) {
@@ -181,6 +183,12 @@ func BuildFile(path string, opts BuildOptions) (*Result, error) {
 		if err := os.WriteFile(outPath, []byte(cSrc), 0o644); err != nil {
 			return res, fmt.Errorf("write C output %s: %w", outPath, err)
 		}
+		if normTarget == "wasm32-webgpu" {
+			jsPath := strings.TrimSuffix(outPath, filepath.Ext(outPath)) + ".webgpu.mjs"
+			if err := os.WriteFile(jsPath, []byte(codegen.EmitWebGpuJS()), 0o644); err != nil {
+				return res, fmt.Errorf("write WebGPU JS bridge %s: %w", jsPath, err)
+			}
+		}
 		return res, nil
 	}
 
@@ -192,8 +200,15 @@ func BuildFile(path string, opts BuildOptions) (*Result, error) {
 		OptLevel:   opts.OptLevel,
 		Target:     normTarget,
 		TargetCPU:  opts.TargetCPU,
+		GpuBackend: opts.GpuBackend,
 	}); err != nil {
 		return res, err
+	}
+	if normTarget == "wasm32-webgpu" && !opts.EmitAsm {
+		jsPath := strings.TrimSuffix(outPath, filepath.Ext(outPath)) + ".webgpu.mjs"
+		if err := os.WriteFile(jsPath, []byte(codegen.EmitWebGpuJS()), 0o644); err != nil {
+			return res, fmt.Errorf("write WebGPU JS bridge %s: %w", jsPath, err)
+		}
 	}
 	return res, nil
 }
@@ -230,6 +245,7 @@ func RunFileWithOptions(path string, opts RunOptions, stdout, stderr io.Writer) 
 		Debug:      opts.Debug,
 		OptLevel:   opts.OptLevel,
 		TargetCPU:  opts.TargetCPU,
+		GpuBackend: opts.GpuBackend,
 	})
 	if err != nil {
 		return res, 1, err
@@ -292,6 +308,28 @@ func BindgenFlutter(path string, outDir string) (*Result, error) {
 		return res, fmt.Errorf("write Native Assets hook %s: %w", hookPath, err)
 	}
 
+	return res, nil
+}
+
+// BindgenWGSL checks path (file or directory) and emits WGSL definitions for
+// all `@gpu_layout` structs and `bitstruct : u32` types into outPath.
+func BindgenWGSL(path string, outPath string) (*Result, error) {
+	res, err := CheckFile(path)
+	if err != nil {
+		return res, err
+	}
+	if res == nil || res.Diags.HasErrors() {
+		if res != nil {
+			return res, diagError(res)
+		}
+		return nil, fmt.Errorf("check failed for %s", path)
+	}
+	if err := os.MkdirAll(filepath.Dir(outPath), 0o755); err != nil {
+		return res, fmt.Errorf("create output directory for %s: %w", outPath, err)
+	}
+	if err := os.WriteFile(outPath, []byte(bindgen.GenerateWGSL(res.Program)), 0o644); err != nil {
+		return res, fmt.Errorf("write WGSL output %s: %w", outPath, err)
+	}
 	return res, nil
 }
 
