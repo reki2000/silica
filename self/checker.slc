@@ -173,6 +173,28 @@ impl CheckedProg {
     }
 
     // Reports whether the expression is `os.exit(code)`, which does not return.
+    // Reports whether an expression reads a part of another value.
+    fn is_part(self, ast Ast, eid u32) bool {
+        let rk = self.expr_res[eid].kind
+        if ast.exprs[eid].kind {
+        case ExprKind.TupleIndex, ExprKind.Index: true
+        case ExprKind.Field: rk == ResKind.Field || rk == ResKind.None
+        else: false
+        }
+    }
+
+    // Reports whether an expression, or the value that it is a part of, has no variable.
+    fn is_temporary(self, ast Ast, eid u32) bool {
+        let ex = ast.exprs[eid]
+        if ex.kind == ExprKind.Ident || ex.kind == ExprKind.SelfRef || ex.kind == ExprKind.PtrField { return false }
+        if ex.kind == ExprKind.Unary { return ex.u_op != UnaryOp.Deref }
+        if !self.is_part(ast, eid) { return true }
+        if self.types.kind_of(self.expr_types[ex.lhs_id]) {
+        case TyKind.Slice, TyKind.Ptr, TyKind.Own, TyKind.Str: false
+        else: self.is_temporary(ast, ex.lhs_id)
+        }
+    }
+
     fn is_exit_call(self, eid u32) bool {
         self.expr_res[eid].kind == ResKind.OsOp && self.expr_res[eid].target_id == 10
     }
@@ -1814,6 +1836,7 @@ impl CheckerState {
             res = dst
         }
         self.prog.expr_types[eid] = res
+        self.reject_temporary_read(ast, eid, mut diags)
         res
     }
 
@@ -2254,6 +2277,23 @@ impl CheckerState {
             self.err(mut diags, sp, move String.from("`.copy_from` needs equal lengths"))
         }
         TY_VOID
+    }
+
+    // Reports a read that a temporary value does not outlive: a part of a temporary that owns
+    // memory, which nothing would drop, and a slice of a temporary.
+    fn reject_temporary_read(mut self, ast Ast, eid u32, mut diags DiagBag) {
+        let ex = ast.exprs[eid]
+        let er = self.prog.expr_res[eid]
+        let is_slice = ex.kind == ExprKind.SliceRange || (er.kind == ResKind.ListOp && er.target_id == 7)
+        if !is_slice && !self.prog.is_part(ast, eid) { return }
+        let bt = self.prog.expr_types[ex.lhs_id]
+        if bt == TY_ERROR || bt == NO_ID || !self.prog.is_temporary(ast, ex.lhs_id) { return }
+        let kind = self.prog.types.kind_of(bt)
+        if is_slice && (kind == TyKind.Array || kind == TyKind.List) {
+            self.err(mut diags, ex.sp, move String.from("cannot take a slice of a temporary value; give the value a name first"))
+        } else if !self.prog.is_part(ast, ex.lhs_id) && self.prog.needs_drop(bt) {
+            self.err(mut diags, ex.sp, move String.from("cannot read a part of a temporary value that owns memory; give the value a name first"))
+        }
     }
 
     fn check_method_call(mut self, ast Ast, eid u32, ex ExprNode, expected u32, mut diags DiagBag) u32 {

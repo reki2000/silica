@@ -3934,6 +3934,9 @@ func isArrayFlowExpr(ex hir.Expr) bool {
 	if ex == nil || ex.ExprType() == nil || ex.ExprType().Kind != hir.TypeArray {
 		return false
 	}
+	if hir.PlaceParent(ex) != nil {
+		return hir.IsTemporary(ex)
+	}
 	switch x := ex.(type) {
 	case *hir.IfExpr, *hir.SwitchExpr, *hir.BlockExpr, *hir.UnsafeExpr:
 		return true

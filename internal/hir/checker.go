@@ -2232,6 +2232,77 @@ func (c *checker) checkExpr(expr ast.Expr, expected *Type) Expr {
 	if expr == nil {
 		return &ErrorExpr{Type: ErrorType()}
 	}
+	res := c.checkExprKind(expr, expected)
+	c.rejectTemporaryRead(res)
+	return res
+}
+
+// PlaceParent returns the value that ex reads a part of, or nil.
+func PlaceParent(ex Expr) Expr {
+	switch x := ex.(type) {
+	case *FieldExpr:
+		return x.Target
+	case *TupleIndexExpr:
+		return x.Target
+	case *IndexExpr:
+		return x.Target
+	}
+	return nil
+}
+
+// IsTemporary reports whether ex, or the value that it is a part of, has no variable.
+func IsTemporary(ex Expr) bool {
+	switch x := ex.(type) {
+	case *IdentExpr, *PtrFieldExpr, *NarrowMemberExpr, *ErrorExpr:
+		return false
+	case *UnaryExpr:
+		return x.Op != UnaryDeref
+	}
+	parent := PlaceParent(ex)
+	if parent == nil {
+		return true
+	}
+	switch parent.ExprType().Kind {
+	case TypeSlice, TypePtr, TypeOwn, TypeView, TypeStr:
+		return false
+	}
+	return IsTemporary(parent)
+}
+
+// rejectTemporaryRead reports a read that a temporary value does not outlive: a part of a
+// temporary that owns memory, which nothing would drop, and a slice of a temporary.
+func (c *checker) rejectTemporaryRead(ex Expr) {
+	base, isSlice := PlaceParent(ex), false
+	switch x := ex.(type) {
+	case *SliceRangeExpr:
+		base, isSlice = x.Target, true
+	case *CollOpExpr:
+		if x.Op == ListAsSlice {
+			base, isSlice = x.Receiver, true
+		}
+	}
+	if base == nil || base.ExprType() == nil || !IsTemporary(base) {
+		return
+	}
+	t := base.ExprType()
+	msg := ""
+	if isSlice && (t.Kind == TypeArray || t.Kind == TypeList) {
+		msg = "cannot take a slice of a temporary value"
+	} else if PlaceParent(base) == nil && c.prog.NeedsDrop(t) {
+		msg = fmt.Sprintf("cannot read a part of a temporary `%s`, which owns memory", t.String())
+	} else {
+		return
+	}
+	c.diags.Add(span.Diagnostic{
+		Severity: span.SeverityError,
+		Code:     "E0305",
+		Message:  msg,
+		Labels:   []span.Label{{Span: base.ExprSpan(), Message: "temporary value", Primary: true}},
+		Help:     "give the value a name first, as in `let v = ...`",
+	})
+}
+
+func (c *checker) checkExprKind(expr ast.Expr, expected *Type) Expr {
 	switch e := expr.(type) {
 	case *ast.IntLitExpr:
 		return c.checkIntLit(e, false, expected)

@@ -250,6 +250,7 @@ fn append(mut dst List[String], move item String) {
 
 - Any type transitively owning `Own[T]`, `List[T]`, `Map[K, V]`, or `String` is Move and receives a generated `slc_drop_*` function called automatically in reverse scope order on block exit, `return`, `?`, `break`, and `continue`.
 - **`defer`**: `defer expr` or `defer { ... }` schedules arbitrary cleanup at the end of the enclosing block in exact LIFO order interleaved with automatic `drop`s (runs on normal exit, `return`, `?`, `break`, and `continue`; `return` is forbidden inside `defer`).
+- **Temporary values**: A value that owns memory needs a name before a part of it is read. Write `let a = f()` and then `a[0].len`, as `f()[0].len` is `E0305`. A slice of a temporary value is `E0305` too. Methods and arguments take a temporary value as it is, as in `f().len`, and parts of plain data are fine, as in `position().x`.
 - **Explicit copies**: Arrays and structs over 64 bytes move on assignment, so a large copy always shows in the source. These methods copy plain data, which owns no memory and is not `@noncopy`:
   - `value.clone` copies an array or a struct: `self.saved = self.regs.clone`.
   - `dst.copy_from(src)` copies an array or a slice over another: `b[0..<n].copy_from(a[4..<4 + n])`. The lengths must be equal. This is checked at compile time for two arrays and otherwise at run time, in release builds too.

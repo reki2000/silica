@@ -115,6 +115,50 @@ func checkArrays(t *testing.T, bin, src string) {
 	}
 }
 
+// TestTemporaryParts checks that both compilers reject a part or a slice of a temporary
+// value that is gone, or that nothing drops, after the read.
+func TestTemporaryParts(t *testing.T) {
+	slc := buildSlc(t)
+	slc1 := filepath.Join(t.TempDir(), "slc1")
+	runSLC(t, slc, "build", filepath.Join("..", "self"), "-o", slc1)
+	const decls = `package main
+
+struct S {
+    name String
+    n u32
+    a [2]String
+}
+
+fn arr() [2]String = ["x".to_string, "yz".to_string]
+fn mk() S = S{name: "abc".to_string, n: 5, a: arr()}
+fn plain() [3]u32 = [1, 2, 3]
+fn tup() (String, u32) = ("abc".to_string, 4)
+fn list() List[u32] = List[u32].new
+
+pub fn main() {
+    `
+	for _, body := range []string{
+		"arr()[1].len.u64.assert_eq(2)",
+		"mk().name.len.u64.assert_eq(3)",
+		"mk().n.u64.assert_eq(5)",
+		"mk().a[1].len.u64.assert_eq(2)",
+		"tup().1.u64.assert_eq(4)",
+		"let s = plain()[0..<2]\n    s[1].u64.assert_eq(2)",
+		"let s = list().as_slice\n    s.len.u64.assert_eq(0)",
+	} {
+		src := filepath.Join(t.TempDir(), "temp.slc")
+		if err := os.WriteFile(src, []byte(decls+body+"\n}\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		for _, bin := range []string{slc, slc1} {
+			out, err := exec.Command(bin, "check", src).CombinedOutput()
+			if err == nil || !strings.Contains(string(out), "temporary") {
+				t.Errorf("%s: %q was accepted:\n%s", filepath.Base(bin), body, out)
+			}
+		}
+	}
+}
+
 // TestSelfParserMakesProgress checks that a separator where a member is expected does not
 // stall the parser of the self-hosted compiler.
 func TestSelfParserMakesProgress(t *testing.T) {

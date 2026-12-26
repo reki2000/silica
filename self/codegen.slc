@@ -2252,7 +2252,7 @@ impl Codegen {
         }
         if ast.exprs[eid].kind {
         case ExprKind.ArrayLit, ExprKind.If, ExprKind.Switch, ExprKind.Block, ExprKind.Unsafe, ExprKind.Coalesce: true
-        else: self.is_clone(prog, eid) || self.is_call(ast, prog, eid)
+        else: self.is_clone(prog, eid) || self.is_call(ast, prog, eid) || (prog.is_part(ast, eid) && prog.is_temporary(ast, eid))
         }
     }
 

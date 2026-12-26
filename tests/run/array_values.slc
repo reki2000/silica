@@ -175,6 +175,30 @@ fn test_co() {
     s.a[0].u64.assert_eq(8)
 }
 
+// An array in a temporary struct.
+struct Part {
+    a [3]u32
+    m [2][2]u32
+}
+
+fn part_mk() Part = Part{a: [1, 2, 3], m: [[1, 2], [3, 4]]}
+fn part_sum(a [3]u32) u32 = a[0] + a[1] + a[2]
+
+fn test_part() {
+    part_mk().a[1].u64.assert_eq(2)
+    part_mk().m[1][0].u64.assert_eq(3)
+    part_sum(part_mk().a).u64.assert_eq(6)
+    var n u32 = 0
+    for x in part_mk().a { n += x }
+    n.u64.assert_eq(6)
+    let b = part_mk().a
+    b[2].u64.assert_eq(3)
+    var c [3]u32 = [0, 0, 0]
+    c = part_mk().a
+    c.copy_from(part_mk().a)
+    c[0].u64.assert_eq(1)
+}
+
 // Owned arrays leave a list, a map, an optional and a branch once.
 fn owned_pair(s Str) [2]String {
     let a = [s.to_string, "z".to_string]
@@ -220,5 +244,6 @@ pub fn main() {
     test_ptr()
     test_mv()
     test_co()
+    test_part()
     test_owned()
 }
