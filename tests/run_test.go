@@ -1,6 +1,7 @@
 package tests
 
 import (
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -51,5 +52,47 @@ func TestRunSyntax(t *testing.T) {
 	}
 	if got := runSLC(t, slc1, "run", core); got != syntaxCoreOut {
 		t.Errorf("stage 1 = %q, want %q", got, syntaxCoreOut)
+	}
+}
+
+// TestMainExitCode checks that the result of `main` is the exit code, also after drops.
+func TestMainExitCode(t *testing.T) {
+	slc := buildSlc(t)
+	slc1 := filepath.Join(t.TempDir(), "slc1")
+	runSLC(t, slc, "build", filepath.Join("..", "self"), "-o", slc1)
+	cases := []struct {
+		name, main string
+		code       int
+	}{
+		{"value", "fn main() i32 { 3 }", 3},
+		{"zero", "fn main() i32 { 0 }", 0},
+		{"none", "fn main() { let _ = 3 }", 0},
+		{"return", "fn main() i32 {\n    let s = String.from(\"x\")\n    if s.len == 1 { return 4 }\n    0\n}", 4},
+		{"exit", "fn main() i32 { os.exit(5) }", 5},
+	}
+	for _, tc := range cases {
+		src := filepath.Join(t.TempDir(), tc.name+".slc")
+		if err := os.WriteFile(src, []byte("package main\n"+tc.main+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		for _, bin := range []string{slc, slc1} {
+			cmd := exec.Command(bin, "run", src)
+			out, _ := cmd.CombinedOutput()
+			if got := cmd.ProcessState.ExitCode(); got != tc.code {
+				t.Errorf("%s with %s: exit code %d, want %d\n%s", tc.name, filepath.Base(bin), got, tc.code, out)
+			}
+		}
+	}
+	for _, bad := range []string{"fn main() u32 { 3 }", "fn main(x i32) { let _ = x }"} {
+		src := filepath.Join(t.TempDir(), "bad.slc")
+		if err := os.WriteFile(src, []byte("package main\n"+bad+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		for _, bin := range []string{slc, slc1} {
+			out, err := exec.Command(bin, "check", src).CombinedOutput()
+			if err == nil || !strings.Contains(string(out), "E0201") {
+				t.Errorf("%s: %q should be E0201, got:\n%s", filepath.Base(bin), bad, out)
+			}
+		}
 	}
 }

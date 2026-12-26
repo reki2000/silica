@@ -1025,6 +1025,9 @@ impl CheckerState {
         if d_type_id != NO_ID {
             ret_tid = self.resolve_type(ast, d_type_id, mut diags)
         }
+        if !is_method && nm == "main" && (d_items_len != 0 || (ret_tid != TY_VOID && ret_tid != TY_I32 && ret_tid != TY_ERROR)) {
+            self.err(mut diags, ast.decls[did].sp, move String.from("`main` takes no parameters and returns nothing or `i32`, the exit code"))
+        }
         var mangled = nm.clone
         if is_method {
             mangled = owner_name.clone

@@ -38,6 +38,8 @@ pub fn main() {
 }
 ```
 
+The program starts at `main`, which takes no parameters. `fn main()` ends with exit code 0, and `fn main() i32` returns the exit code. The system keeps only the low 8 bits on Linux and macOS.
+
 Top-level constants (`const NAME Type = expr`) support scalars and fixed arrays `[N]T`. They are read-only and never moved.
 
 ## 3. Type System

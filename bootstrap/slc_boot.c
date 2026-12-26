@@ -1082,6 +1082,7 @@ struct Codegen {
     bool used_os_exec_args;
     bool used_os_list_dir;
     bool has_main;
+    bool main_code;
     uint32_t cur_ret;
     slc_list_List_u8 drop_flags;
     slc_list_List_u8 type_seen;
@@ -4622,6 +4623,9 @@ static SLC_UNUSED void CheckerState__register_func(CheckerState* self, const Ast
     ret_tid_387 = TY_VOID;
     if ((d_type_id_373) != (NO_ID)) {
         ret_tid_387 = CheckerState__resolve_type(self, ast, d_type_id_373, diags);
+    }
+    if ((((((!(is_method))) && (slc_str_eq(slc_string_as_str((&nm_376)), ((slc_str){ .ptr = (const uint8_t*)"main", .len = 4ULL }))))) && ((((d_items_len_372) != (((uint32_t)0ULL))) || ((((((ret_tid_387) != (TY_VOID)) && ((ret_tid_387) != (TY_I32)))) && ((ret_tid_387) != (TY_ERROR)))))))) {
+        CheckerState__err(self, diags, (&(*slc_list_List_DeclNode_at_const((&ast->decls), (size_t)(did))).sp), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"`main` takes no parameters and returns nothing or `i32`, the exit code", .len = 70ULL })));
     }
     SLC_UNUSED slc_string mangled_388 = ((slc_string){0});
     mangled_388 = slc_string_from_str(slc_string_as_str((&nm_376)));
@@ -8718,6 +8722,7 @@ static SLC_UNUSED void Codegen__prepare(Codegen* self, const Ast* ast, CheckedPr
             SLC_UNUSED size_t fi_1163 = __cur_1166;
             if ((((!((*slc_list_List_FuncInfo_at_const((&prog->funcs), (size_t)(fi_1163))).is_method))) && (slc_str_eq(slc_string_as_str(slc_list_List_String_at_const((&prog->strs), (size_t)((*slc_list_List_FuncInfo_at_const((&prog->funcs), (size_t)(fi_1163))).mangled_id))), ((slc_str){ .ptr = (const uint8_t*)"main", .len = 4ULL }))))) {
                 self->has_main = true;
+                self->main_code = ((*slc_list_List_FuncInfo_at_const((&prog->funcs), (size_t)(fi_1163))).ret_type) == (TY_I32);
                 break;
             }
         }
@@ -16230,7 +16235,17 @@ static SLC_UNUSED void Codegen__emit_main_wrapper(const Codegen* self, slc_strin
     if ((!(self->has_main))) {
         return;
     }
-    slc_string_push_str(out, ((slc_str){ .ptr = (const uint8_t*)"#if !defined(SLC_SHARED_LIB) && !defined(SLC_WASM_REACTOR)\nint main(int argc, char** argv) {\n    slc_g_argc = argc;\n    slc_g_argv = argv;\n    slc_main();\n    return 0;\n}\n#endif\n", .len = 178ULL }));
+    slc_string_push_str(out, ((slc_str){ .ptr = (const uint8_t*)"#if !defined(SLC_SHARED_LIB) && !defined(SLC_WASM_REACTOR)\nint main(int argc, char** argv) {\n    slc_g_argc = argc;\n    slc_g_argv = argv;\n", .len = 139ULL }));
+    slc_string_push_str(out, ({
+    SLC_UNUSED slc_str __if_2797 = ((slc_str){0});
+    if (self->main_code) {
+        __if_2797 = ((slc_str){ .ptr = (const uint8_t*)"    return (int)slc_main();\n", .len = 28ULL });
+    } else {
+        __if_2797 = ((slc_str){ .ptr = (const uint8_t*)"    slc_main();\n    return 0;\n", .len = 30ULL });
+    }
+    __if_2797;
+}));
+    slc_string_push_str(out, ((slc_str){ .ptr = (const uint8_t*)"}\n#endif\n", .len = 9ULL }));
 }
 
 static SLC_UNUSED slc_string slc_fn_emit_c(const SourceMap* sm, const Ast* ast, CheckedProg* prog, bool portable) {
@@ -16238,58 +16253,58 @@ static SLC_UNUSED slc_string slc_fn_emit_c(const SourceMap* sm, const Ast* ast, 
 }
 
 static SLC_UNUSED slc_string slc_fn_emit_c_ex(const SourceMap* sm, const Ast* ast, CheckedProg* prog, bool portable, bool debug) {
-    return ({ slc_string __rd_2797 = slc_string_new(); slc_string __tr_2798 = slc_fn_emit_c_opts(sm, ast, prog, portable, debug, (&__rd_2797)); slc_drop_String(&__rd_2797); __tr_2798; });
+    return ({ slc_string __rd_2798 = slc_string_new(); slc_string __tr_2799 = slc_fn_emit_c_opts(sm, ast, prog, portable, debug, (&__rd_2798)); slc_drop_String(&__rd_2798); __tr_2799; });
 }
 
 static SLC_UNUSED slc_string slc_fn_emit_c_opts(const SourceMap* sm, const Ast* ast, CheckedProg* prog, bool portable, bool debug, const slc_string* target) {
-    SLC_UNUSED Codegen cg_2799 = ((Codegen){0});
-    cg_2799 = ((Codegen){ .portable = portable, .debug = debug, .target = slc_string_from_str(slc_string_as_str(target)), .temp_id = ((uint32_t)0ULL), .used_os_read = false, .used_os_exec_args = false, .used_os_list_dir = false, .has_main = false, .cur_ret = TY_VOID, .drop_flags = slc_list_List_u8_new(), .type_seen = slc_list_List_u8_new(), .slice_tids = slc_list_List_u32_new(), .list_tids = slc_list_List_u32_new(), .map_tids = slc_list_List_u32_new(), .drop_tids = slc_list_List_u32_new(), .value_order = slc_list_List_u32_new(), .locals = slc_list_List_LocalSlot_new(), .owned_stack = slc_list_List_u32_new(), .scopes = slc_list_List_ScopeFrame_new(), .strs = slc_list_List_String_new(), .loc_files = slc_list_List_LocFile_new() });
+    SLC_UNUSED Codegen cg_2800 = ((Codegen){0});
+    cg_2800 = ((Codegen){ .portable = portable, .debug = debug, .target = slc_string_from_str(slc_string_as_str(target)), .temp_id = ((uint32_t)0ULL), .used_os_read = false, .used_os_exec_args = false, .used_os_list_dir = false, .has_main = false, .main_code = false, .cur_ret = TY_VOID, .drop_flags = slc_list_List_u8_new(), .type_seen = slc_list_List_u8_new(), .slice_tids = slc_list_List_u32_new(), .list_tids = slc_list_List_u32_new(), .map_tids = slc_list_List_u32_new(), .drop_tids = slc_list_List_u32_new(), .value_order = slc_list_List_u32_new(), .locals = slc_list_List_LocalSlot_new(), .owned_stack = slc_list_List_u32_new(), .scopes = slc_list_List_ScopeFrame_new(), .strs = slc_list_List_String_new(), .loc_files = slc_list_List_LocFile_new() });
     if (debug) {
         {
-            size_t __lo_2801 = (size_t)(((size_t)0ULL));
-            size_t __hi_2802 = (size_t)(slc_list_List_SourceFile_len((&sm->files)));
-            bool __step_2804 = false;
-            for (size_t __cur_2803 = __lo_2801; ; ) {
-                if (__step_2804) { __cur_2803 = (size_t)((uint64_t)(__cur_2803) + 1ULL); }
-                __step_2804 = true;
-                if (__cur_2803 >= __hi_2802) break;
-                SLC_UNUSED size_t i_2800 = __cur_2803;
-                SLC_UNUSED slc_list_List_u32 ls_2805 = ((slc_list_List_u32){0});
-                ls_2805 = slc_list_List_u32_new();
+            size_t __lo_2802 = (size_t)(((size_t)0ULL));
+            size_t __hi_2803 = (size_t)(slc_list_List_SourceFile_len((&sm->files)));
+            bool __step_2805 = false;
+            for (size_t __cur_2804 = __lo_2802; ; ) {
+                if (__step_2805) { __cur_2804 = (size_t)((uint64_t)(__cur_2804) + 1ULL); }
+                __step_2805 = true;
+                if (__cur_2804 >= __hi_2803) break;
+                SLC_UNUSED size_t i_2801 = __cur_2804;
+                SLC_UNUSED slc_list_List_u32 ls_2806 = ((slc_list_List_u32){0});
+                ls_2806 = slc_list_List_u32_new();
                 {
-                    size_t __lo_2807 = (size_t)(((size_t)0ULL));
-                    size_t __hi_2808 = (size_t)(slc_list_List_u32_len((&(*slc_list_List_SourceFile_at_const((&sm->files), (size_t)(i_2800))).line_starts)));
-                    bool __step_2810 = false;
-                    for (size_t __cur_2809 = __lo_2807; ; ) {
-                        if (__step_2810) { __cur_2809 = (size_t)((uint64_t)(__cur_2809) + 1ULL); }
-                        __step_2810 = true;
-                        if (__cur_2809 >= __hi_2808) break;
-                        SLC_UNUSED size_t j_2806 = __cur_2809;
-                        slc_list_List_u32_push((&ls_2805), (*slc_list_List_u32_at_const((&(*slc_list_List_SourceFile_at_const((&sm->files), (size_t)(i_2800))).line_starts), (size_t)(j_2806))));
+                    size_t __lo_2808 = (size_t)(((size_t)0ULL));
+                    size_t __hi_2809 = (size_t)(slc_list_List_u32_len((&(*slc_list_List_SourceFile_at_const((&sm->files), (size_t)(i_2801))).line_starts)));
+                    bool __step_2811 = false;
+                    for (size_t __cur_2810 = __lo_2808; ; ) {
+                        if (__step_2811) { __cur_2810 = (size_t)((uint64_t)(__cur_2810) + 1ULL); }
+                        __step_2811 = true;
+                        if (__cur_2810 >= __hi_2809) break;
+                        SLC_UNUSED size_t j_2807 = __cur_2810;
+                        slc_list_List_u32_push((&ls_2806), (*slc_list_List_u32_at_const((&(*slc_list_List_SourceFile_at_const((&sm->files), (size_t)(i_2801))).line_starts), (size_t)(j_2807))));
                     }
                 }
-                slc_list_List_LocFile_push((&cg_2799.loc_files), ((LocFile){ .path = slc_string_from_str(slc_string_as_str((&(*slc_list_List_SourceFile_at_const((&sm->files), (size_t)(i_2800))).path))), .line_starts = slc_take_List_u32((&ls_2805)) }));
-                slc_drop_List_u32(&ls_2805);
+                slc_list_List_LocFile_push((&cg_2800.loc_files), ((LocFile){ .path = slc_string_from_str(slc_string_as_str((&(*slc_list_List_SourceFile_at_const((&sm->files), (size_t)(i_2801))).path))), .line_starts = slc_take_List_u32((&ls_2806)) }));
+                slc_drop_List_u32(&ls_2806);
             }
         }
     }
-    Codegen__prepare((&cg_2799), ast, prog);
-    SLC_UNUSED slc_string out_2811 = ((slc_string){0});
-    out_2811 = slc_string_new();
-    Codegen__emit_preamble((&cg_2799), (&out_2811));
-    Codegen__emit_types((&cg_2799), prog, (&out_2811));
-    Codegen__emit_drop_take_forward_decls((&cg_2799), prog, (&out_2811));
-    Codegen__emit_string_runtime((&cg_2799), prog, (&out_2811));
-    Codegen__emit_drop_take_defs((&cg_2799), prog, (&out_2811));
-    Codegen__emit_opt_list_map_helpers((&cg_2799), prog, (&out_2811));
-    Codegen__emit_os_runtime((&cg_2799), prog, (&out_2811));
-    Codegen__emit_consts((&cg_2799), ast, prog, (&out_2811));
-    Codegen__emit_funcs((&cg_2799), ast, prog, (&out_2811));
-    Codegen__emit_main_wrapper((&cg_2799), (&out_2811));
-    slc_string __ret_2812 = slc_take_String((&out_2811));
-    slc_drop_String(&out_2811);
-    slc_drop_Codegen(&cg_2799);
-    return __ret_2812;
+    Codegen__prepare((&cg_2800), ast, prog);
+    SLC_UNUSED slc_string out_2812 = ((slc_string){0});
+    out_2812 = slc_string_new();
+    Codegen__emit_preamble((&cg_2800), (&out_2812));
+    Codegen__emit_types((&cg_2800), prog, (&out_2812));
+    Codegen__emit_drop_take_forward_decls((&cg_2800), prog, (&out_2812));
+    Codegen__emit_string_runtime((&cg_2800), prog, (&out_2812));
+    Codegen__emit_drop_take_defs((&cg_2800), prog, (&out_2812));
+    Codegen__emit_opt_list_map_helpers((&cg_2800), prog, (&out_2812));
+    Codegen__emit_os_runtime((&cg_2800), prog, (&out_2812));
+    Codegen__emit_consts((&cg_2800), ast, prog, (&out_2812));
+    Codegen__emit_funcs((&cg_2800), ast, prog, (&out_2812));
+    Codegen__emit_main_wrapper((&cg_2800), (&out_2812));
+    slc_string __ret_2813 = slc_take_String((&out_2812));
+    slc_drop_String(&out_2812);
+    slc_drop_Codegen(&cg_2800);
+    return __ret_2813;
 }
 
 static SLC_UNUSED bool slc_fn_is_ident_start(uint8_t c) {
@@ -16350,49 +16365,49 @@ static SLC_UNUSED Token LexerState__make_tok(const LexerState* self, TokKind kin
 }
 
 static SLC_UNUSED void LexerState__err(const LexerState* self, DiagBag* diags, size_t start, slc_str msg) {
-    ({ Span __rd_2813 = slc_fn_make_span(self->file_id, ((uint32_t)((uint64_t)(start) & 4294967295ULL)), ((uint32_t)((uint64_t)(self->pos) & 4294967295ULL))); DiagBag__error_str(diags, ((slc_str){ .ptr = (const uint8_t*)"E0101", .len = 5ULL }), (&__rd_2813), msg); });
+    ({ Span __rd_2814 = slc_fn_make_span(self->file_id, ((uint32_t)((uint64_t)(start) & 4294967295ULL)), ((uint32_t)((uint64_t)(self->pos) & 4294967295ULL))); DiagBag__error_str(diags, ((slc_str){ .ptr = (const uint8_t*)"E0101", .len = 5ULL }), (&__rd_2814), msg); });
 }
 
 static SLC_UNUSED bool LexerState__skip_block_comment(LexerState* self, const slc_string* src, DiagBag* diags) {
-    SLC_UNUSED size_t start_2814 = ((size_t)0);
-    start_2814 = self->pos;
+    SLC_UNUSED size_t start_2815 = ((size_t)0);
+    start_2815 = self->pos;
     self->pos = ((size_t)(((uint64_t)(self->pos) + (uint64_t)(((size_t)2ULL))) & 18446744073709551615ULL));
-    SLC_UNUSED uint32_t depth_2815 = ((uint32_t)0);
-    depth_2815 = ((uint32_t)1ULL);
-    SLC_UNUSED bool has_nl_2816 = false;
-    has_nl_2816 = false;
-    while ((((self->pos) < (self->len)) && ((depth_2815) > (((uint32_t)0ULL))))) {
+    SLC_UNUSED uint32_t depth_2816 = ((uint32_t)0);
+    depth_2816 = ((uint32_t)1ULL);
+    SLC_UNUSED bool has_nl_2817 = false;
+    has_nl_2817 = false;
+    while ((((self->pos) < (self->len)) && ((depth_2816) > (((uint32_t)0ULL))))) {
         if (LexerState__has2(self, src, ((uint8_t)47U), ((uint8_t)42U))) {
-            depth_2815 = ((uint32_t)(((uint64_t)(depth_2815) + (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL));
+            depth_2816 = ((uint32_t)(((uint64_t)(depth_2816) + (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL));
             self->pos = ((size_t)(((uint64_t)(self->pos) + (uint64_t)(((size_t)2ULL))) & 18446744073709551615ULL));
         } else if (LexerState__has2(self, src, ((uint8_t)42U), ((uint8_t)47U))) {
-            depth_2815 = ((uint32_t)(((uint64_t)(depth_2815) - (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL));
+            depth_2816 = ((uint32_t)(((uint64_t)(depth_2816) - (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL));
             self->pos = ((size_t)(((uint64_t)(self->pos) + (uint64_t)(((size_t)2ULL))) & 18446744073709551615ULL));
         } else {
             if ((LexerState__at(self, src)) == (((uint8_t)10U))) {
-                has_nl_2816 = true;
+                has_nl_2817 = true;
             }
             self->pos = ((size_t)(((uint64_t)(self->pos) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL));
         }
     }
-    if ((depth_2815) > (((uint32_t)0ULL))) {
-        LexerState__err(self, diags, start_2814, ((slc_str){ .ptr = (const uint8_t*)"unterminated block comment", .len = 26ULL }));
+    if ((depth_2816) > (((uint32_t)0ULL))) {
+        LexerState__err(self, diags, start_2815, ((slc_str){ .ptr = (const uint8_t*)"unterminated block comment", .len = 26ULL }));
     }
-    return has_nl_2816;
+    return has_nl_2817;
 }
 
 static SLC_UNUSED bool LexerState__skip_ws_and_comments(LexerState* self, const slc_string* src, DiagBag* diags) {
-    SLC_UNUSED bool after_nl_2817 = false;
-    after_nl_2817 = false;
+    SLC_UNUSED bool after_nl_2818 = false;
+    after_nl_2818 = false;
     while ((self->pos) < (self->len)) {
-        SLC_UNUSED uint8_t c_2818 = ((uint8_t)0);
-        c_2818 = LexerState__at(self, src);
-        if ((((((c_2818) == (((uint8_t)32U))) || ((c_2818) == (((uint8_t)9U))))) || ((c_2818) == (((uint8_t)13U))))) {
+        SLC_UNUSED uint8_t c_2819 = ((uint8_t)0);
+        c_2819 = LexerState__at(self, src);
+        if ((((((c_2819) == (((uint8_t)32U))) || ((c_2819) == (((uint8_t)9U))))) || ((c_2819) == (((uint8_t)13U))))) {
             self->pos = ((size_t)(((uint64_t)(self->pos) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL));
-        } else if ((c_2818) == (((uint8_t)10U))) {
-            after_nl_2817 = true;
+        } else if ((c_2819) == (((uint8_t)10U))) {
+            after_nl_2818 = true;
             self->pos = ((size_t)(((uint64_t)(self->pos) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL));
-        } else if ((c_2818) == (((uint8_t)47U))) {
+        } else if ((c_2819) == (((uint8_t)47U))) {
             if (LexerState__has2(self, src, ((uint8_t)47U), ((uint8_t)47U))) {
                 self->pos = ((size_t)(((uint64_t)(self->pos) + (uint64_t)(((size_t)2ULL))) & 18446744073709551615ULL));
                 while ((((self->pos) < (self->len)) && ((LexerState__at(self, src)) != (((uint8_t)10U))))) {
@@ -16400,23 +16415,23 @@ static SLC_UNUSED bool LexerState__skip_ws_and_comments(LexerState* self, const 
                 }
             } else if (LexerState__has2(self, src, ((uint8_t)47U), ((uint8_t)42U))) {
                 if (LexerState__skip_block_comment(self, src, diags)) {
-                    after_nl_2817 = true;
+                    after_nl_2818 = true;
                 }
             } else {
-                return after_nl_2817;
+                return after_nl_2818;
             }
         } else {
-            return after_nl_2817;
+            return after_nl_2818;
         }
     }
-    return after_nl_2817;
+    return after_nl_2818;
 }
 
 static SLC_UNUSED void LexerState__scan_utf8_step(LexerState* self, const slc_string* src) {
-    SLC_UNUSED size_t w_2819 = ((size_t)0);
-    w_2819 = slc_fn_utf8_char_width(LexerState__at(self, src));
-    if ((((size_t)(((uint64_t)(self->pos) + (uint64_t)(w_2819)) & 18446744073709551615ULL))) <= (self->len)) {
-        self->pos = ((size_t)(((uint64_t)(self->pos) + (uint64_t)(w_2819)) & 18446744073709551615ULL));
+    SLC_UNUSED size_t w_2820 = ((size_t)0);
+    w_2820 = slc_fn_utf8_char_width(LexerState__at(self, src));
+    if ((((size_t)(((uint64_t)(self->pos) + (uint64_t)(w_2820)) & 18446744073709551615ULL))) <= (self->len)) {
+        self->pos = ((size_t)(((uint64_t)(self->pos) + (uint64_t)(w_2820)) & 18446744073709551615ULL));
     } else {
         self->pos = self->len;
     }
@@ -16429,242 +16444,242 @@ static SLC_UNUSED void LexerState__scan_dec_digits(LexerState* self, const slc_s
 }
 
 static SLC_UNUSED Token LexerState__scan_ident(LexerState* self, const slc_string* src, bool after_nl) {
-    SLC_UNUSED size_t start_2820 = ((size_t)0);
-    start_2820 = self->pos;
+    SLC_UNUSED size_t start_2821 = ((size_t)0);
+    start_2821 = self->pos;
     self->pos = ((size_t)(((uint64_t)(self->pos) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL));
     while ((((self->pos) < (self->len)) && (slc_fn_is_ident_cont(LexerState__at(self, src))))) {
         self->pos = ((size_t)(((uint64_t)(self->pos) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL));
     }
-    SLC_UNUSED slc_string text_2821 = ((slc_string){0});
-    text_2821 = slc_string_from_slice_str(slc_string_as_str(src), (size_t)(start_2820), (size_t)(self->pos));
-    SLC_UNUSED TokKind kind_2822 = ((TokKind)0);
-    kind_2822 = slc_fn_lookup_keyword((&text_2821));
-    Token __ret_2823 = LexerState__make_tok(self, kind_2822, start_2820, after_nl);
-    slc_drop_String(&text_2821);
-    return __ret_2823;
+    SLC_UNUSED slc_string text_2822 = ((slc_string){0});
+    text_2822 = slc_string_from_slice_str(slc_string_as_str(src), (size_t)(start_2821), (size_t)(self->pos));
+    SLC_UNUSED TokKind kind_2823 = ((TokKind)0);
+    kind_2823 = slc_fn_lookup_keyword((&text_2822));
+    Token __ret_2824 = LexerState__make_tok(self, kind_2823, start_2821, after_nl);
+    slc_drop_String(&text_2822);
+    return __ret_2824;
 }
 
 static SLC_UNUSED Token LexerState__scan_number(LexerState* self, const slc_string* src, DiagBag* diags, bool after_nl) {
-    SLC_UNUSED size_t start_2824 = ((size_t)0);
-    start_2824 = self->pos;
+    SLC_UNUSED size_t start_2825 = ((size_t)0);
+    start_2825 = self->pos;
     if (((LexerState__has2(self, src, ((uint8_t)48U), ((uint8_t)120U))) || (LexerState__has2(self, src, ((uint8_t)48U), ((uint8_t)88U))))) {
-        self->pos = ((size_t)(((uint64_t)(self->pos) + (uint64_t)(((size_t)2ULL))) & 18446744073709551615ULL));
-        SLC_UNUSED bool has_digit_2825 = false;
-        has_digit_2825 = false;
-        while ((((self->pos) < (self->len)) && (((slc_fn_is_hex_digit(LexerState__at(self, src))) || ((LexerState__at(self, src)) == (((uint8_t)95U))))))) {
-            if ((LexerState__at(self, src)) != (((uint8_t)95U))) {
-                has_digit_2825 = true;
-            }
-            self->pos = ((size_t)(((uint64_t)(self->pos) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL));
-        }
-        if ((!(has_digit_2825))) {
-            LexerState__err(self, diags, start_2824, ((slc_str){ .ptr = (const uint8_t*)"invalid hexadecimal literal", .len = 27ULL }));
-            return LexerState__make_tok(self, TokKind_Invalid, start_2824, after_nl);
-        }
-        return LexerState__make_tok(self, TokKind_IntLit, start_2824, after_nl);
-    }
-    if (((LexerState__has2(self, src, ((uint8_t)48U), ((uint8_t)98U))) || (LexerState__has2(self, src, ((uint8_t)48U), ((uint8_t)66U))))) {
         self->pos = ((size_t)(((uint64_t)(self->pos) + (uint64_t)(((size_t)2ULL))) & 18446744073709551615ULL));
         SLC_UNUSED bool has_digit_2826 = false;
         has_digit_2826 = false;
-        SLC_UNUSED bool bad_digit_2827 = false;
-        bad_digit_2827 = false;
-        while ((((self->pos) < (self->len)) && (((slc_fn_is_digit(LexerState__at(self, src))) || ((LexerState__at(self, src)) == (((uint8_t)95U))))))) {
-            SLC_UNUSED uint8_t ch_2828 = ((uint8_t)0);
-            ch_2828 = LexerState__at(self, src);
-            if ((((ch_2828) == (((uint8_t)48U))) || ((ch_2828) == (((uint8_t)49U))))) {
+        while ((((self->pos) < (self->len)) && (((slc_fn_is_hex_digit(LexerState__at(self, src))) || ((LexerState__at(self, src)) == (((uint8_t)95U))))))) {
+            if ((LexerState__at(self, src)) != (((uint8_t)95U))) {
                 has_digit_2826 = true;
-            } else if ((ch_2828) != (((uint8_t)95U))) {
-                bad_digit_2827 = true;
             }
             self->pos = ((size_t)(((uint64_t)(self->pos) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL));
         }
-        if ((((!(has_digit_2826))) || (bad_digit_2827))) {
-            LexerState__err(self, diags, start_2824, ((slc_str){ .ptr = (const uint8_t*)"invalid binary literal", .len = 22ULL }));
-            return LexerState__make_tok(self, TokKind_Invalid, start_2824, after_nl);
+        if ((!(has_digit_2826))) {
+            LexerState__err(self, diags, start_2825, ((slc_str){ .ptr = (const uint8_t*)"invalid hexadecimal literal", .len = 27ULL }));
+            return LexerState__make_tok(self, TokKind_Invalid, start_2825, after_nl);
         }
-        return LexerState__make_tok(self, TokKind_IntLit, start_2824, after_nl);
+        return LexerState__make_tok(self, TokKind_IntLit, start_2825, after_nl);
+    }
+    if (((LexerState__has2(self, src, ((uint8_t)48U), ((uint8_t)98U))) || (LexerState__has2(self, src, ((uint8_t)48U), ((uint8_t)66U))))) {
+        self->pos = ((size_t)(((uint64_t)(self->pos) + (uint64_t)(((size_t)2ULL))) & 18446744073709551615ULL));
+        SLC_UNUSED bool has_digit_2827 = false;
+        has_digit_2827 = false;
+        SLC_UNUSED bool bad_digit_2828 = false;
+        bad_digit_2828 = false;
+        while ((((self->pos) < (self->len)) && (((slc_fn_is_digit(LexerState__at(self, src))) || ((LexerState__at(self, src)) == (((uint8_t)95U))))))) {
+            SLC_UNUSED uint8_t ch_2829 = ((uint8_t)0);
+            ch_2829 = LexerState__at(self, src);
+            if ((((ch_2829) == (((uint8_t)48U))) || ((ch_2829) == (((uint8_t)49U))))) {
+                has_digit_2827 = true;
+            } else if ((ch_2829) != (((uint8_t)95U))) {
+                bad_digit_2828 = true;
+            }
+            self->pos = ((size_t)(((uint64_t)(self->pos) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL));
+        }
+        if ((((!(has_digit_2827))) || (bad_digit_2828))) {
+            LexerState__err(self, diags, start_2825, ((slc_str){ .ptr = (const uint8_t*)"invalid binary literal", .len = 22ULL }));
+            return LexerState__make_tok(self, TokKind_Invalid, start_2825, after_nl);
+        }
+        return LexerState__make_tok(self, TokKind_IntLit, start_2825, after_nl);
     }
     if (((LexerState__has2(self, src, ((uint8_t)48U), ((uint8_t)111U))) || (LexerState__has2(self, src, ((uint8_t)48U), ((uint8_t)79U))))) {
         self->pos = ((size_t)(((uint64_t)(self->pos) + (uint64_t)(((size_t)2ULL))) & 18446744073709551615ULL));
-        SLC_UNUSED bool has_digit_2829 = false;
-        has_digit_2829 = false;
-        SLC_UNUSED bool bad_digit_2830 = false;
-        bad_digit_2830 = false;
+        SLC_UNUSED bool has_digit_2830 = false;
+        has_digit_2830 = false;
+        SLC_UNUSED bool bad_digit_2831 = false;
+        bad_digit_2831 = false;
         while ((((self->pos) < (self->len)) && (((slc_fn_is_digit(LexerState__at(self, src))) || ((LexerState__at(self, src)) == (((uint8_t)95U))))))) {
-            SLC_UNUSED uint8_t ch_2831 = ((uint8_t)0);
-            ch_2831 = LexerState__at(self, src);
-            if (slc_fn_is_oct_digit(ch_2831)) {
-                has_digit_2829 = true;
-            } else if ((ch_2831) != (((uint8_t)95U))) {
-                bad_digit_2830 = true;
+            SLC_UNUSED uint8_t ch_2832 = ((uint8_t)0);
+            ch_2832 = LexerState__at(self, src);
+            if (slc_fn_is_oct_digit(ch_2832)) {
+                has_digit_2830 = true;
+            } else if ((ch_2832) != (((uint8_t)95U))) {
+                bad_digit_2831 = true;
             }
             self->pos = ((size_t)(((uint64_t)(self->pos) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL));
         }
-        if ((((!(has_digit_2829))) || (bad_digit_2830))) {
-            LexerState__err(self, diags, start_2824, ((slc_str){ .ptr = (const uint8_t*)"invalid octal literal", .len = 21ULL }));
-            return LexerState__make_tok(self, TokKind_Invalid, start_2824, after_nl);
+        if ((((!(has_digit_2830))) || (bad_digit_2831))) {
+            LexerState__err(self, diags, start_2825, ((slc_str){ .ptr = (const uint8_t*)"invalid octal literal", .len = 21ULL }));
+            return LexerState__make_tok(self, TokKind_Invalid, start_2825, after_nl);
         }
-        return LexerState__make_tok(self, TokKind_IntLit, start_2824, after_nl);
+        return LexerState__make_tok(self, TokKind_IntLit, start_2825, after_nl);
     }
     LexerState__scan_dec_digits(self, src);
-    SLC_UNUSED bool is_float_2832 = false;
-    is_float_2832 = false;
+    SLC_UNUSED bool is_float_2833 = false;
+    is_float_2833 = false;
     if ((((((((size_t)(((uint64_t)(self->pos) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL))) < (self->len)) && ((LexerState__at(self, src)) == (((uint8_t)46U))))) && (slc_fn_is_digit(LexerState__peek_at(self, src, ((size_t)1ULL)))))) {
-        is_float_2832 = true;
+        is_float_2833 = true;
         self->pos = ((size_t)(((uint64_t)(self->pos) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL));
         LexerState__scan_dec_digits(self, src);
     }
     if ((((self->pos) < (self->len)) && ((((LexerState__at(self, src)) == (((uint8_t)101U))) || ((LexerState__at(self, src)) == (((uint8_t)69U))))))) {
-        SLC_UNUSED size_t exp_pos_2833 = ((size_t)0);
-        exp_pos_2833 = ((size_t)(((uint64_t)(self->pos) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL));
-        if ((((exp_pos_2833) < (self->len)) && ((((slc_str_byte_at(slc_string_as_str(src), (size_t)(exp_pos_2833))) == (((uint8_t)43U))) || ((slc_str_byte_at(slc_string_as_str(src), (size_t)(exp_pos_2833))) == (((uint8_t)45U))))))) {
-            exp_pos_2833 = ((size_t)(((uint64_t)(exp_pos_2833) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL));
+        SLC_UNUSED size_t exp_pos_2834 = ((size_t)0);
+        exp_pos_2834 = ((size_t)(((uint64_t)(self->pos) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL));
+        if ((((exp_pos_2834) < (self->len)) && ((((slc_str_byte_at(slc_string_as_str(src), (size_t)(exp_pos_2834))) == (((uint8_t)43U))) || ((slc_str_byte_at(slc_string_as_str(src), (size_t)(exp_pos_2834))) == (((uint8_t)45U))))))) {
+            exp_pos_2834 = ((size_t)(((uint64_t)(exp_pos_2834) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL));
         }
-        if ((((exp_pos_2833) < (self->len)) && (slc_fn_is_digit(slc_str_byte_at(slc_string_as_str(src), (size_t)(exp_pos_2833)))))) {
-            is_float_2832 = true;
-            self->pos = exp_pos_2833;
+        if ((((exp_pos_2834) < (self->len)) && (slc_fn_is_digit(slc_str_byte_at(slc_string_as_str(src), (size_t)(exp_pos_2834)))))) {
+            is_float_2833 = true;
+            self->pos = exp_pos_2834;
             LexerState__scan_dec_digits(self, src);
         }
     }
-    if (is_float_2832) {
-        return LexerState__make_tok(self, TokKind_FloatLit, start_2824, after_nl);
+    if (is_float_2833) {
+        return LexerState__make_tok(self, TokKind_FloatLit, start_2825, after_nl);
     }
-    return LexerState__make_tok(self, TokKind_IntLit, start_2824, after_nl);
+    return LexerState__make_tok(self, TokKind_IntLit, start_2825, after_nl);
 }
 
 static SLC_UNUSED bool LexerState__scan_escape(LexerState* self, const slc_string* src, DiagBag* diags) {
-    SLC_UNUSED size_t esc_start_2834 = ((size_t)0);
-    esc_start_2834 = self->pos;
+    SLC_UNUSED size_t esc_start_2835 = ((size_t)0);
+    esc_start_2835 = self->pos;
     self->pos = ((size_t)(((uint64_t)(self->pos) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL));
     if ((((((self->pos) >= (self->len)) || ((LexerState__at(self, src)) == (((uint8_t)10U))))) || ((LexerState__at(self, src)) == (((uint8_t)13U))))) {
         return false;
     }
-    SLC_UNUSED uint8_t c_2835 = ((uint8_t)0);
-    c_2835 = LexerState__at(self, src);
-    if ((((((((((((((c_2835) == (((uint8_t)110U))) || ((c_2835) == (((uint8_t)114U))))) || ((c_2835) == (((uint8_t)116U))))) || ((c_2835) == (((uint8_t)92U))))) || ((c_2835) == (((uint8_t)34U))))) || ((c_2835) == (((uint8_t)39U))))) || ((c_2835) == (((uint8_t)48U))))) {
+    SLC_UNUSED uint8_t c_2836 = ((uint8_t)0);
+    c_2836 = LexerState__at(self, src);
+    if ((((((((((((((c_2836) == (((uint8_t)110U))) || ((c_2836) == (((uint8_t)114U))))) || ((c_2836) == (((uint8_t)116U))))) || ((c_2836) == (((uint8_t)92U))))) || ((c_2836) == (((uint8_t)34U))))) || ((c_2836) == (((uint8_t)39U))))) || ((c_2836) == (((uint8_t)48U))))) {
         self->pos = ((size_t)(((uint64_t)(self->pos) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL));
         return true;
     }
-    if ((c_2835) == (((uint8_t)120U))) {
+    if ((c_2836) == (((uint8_t)120U))) {
         self->pos = ((size_t)(((uint64_t)(self->pos) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL));
         if ((((((((size_t)(((uint64_t)(self->pos) + (uint64_t)(((size_t)2ULL))) & 18446744073709551615ULL))) <= (self->len)) && (slc_fn_is_hex_digit(slc_str_byte_at(slc_string_as_str(src), (size_t)(self->pos)))))) && (slc_fn_is_hex_digit(slc_str_byte_at(slc_string_as_str(src), (size_t)(((size_t)(((uint64_t)(self->pos) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL)))))))) {
             self->pos = ((size_t)(((uint64_t)(self->pos) + (uint64_t)(((size_t)2ULL))) & 18446744073709551615ULL));
             return true;
         }
-        LexerState__err(self, diags, esc_start_2834, ((slc_str){ .ptr = (const uint8_t*)"invalid \\xNN escape sequence", .len = 28ULL }));
+        LexerState__err(self, diags, esc_start_2835, ((slc_str){ .ptr = (const uint8_t*)"invalid \\xNN escape sequence", .len = 28ULL }));
         return false;
     }
     LexerState__scan_utf8_step(self, src);
-    SLC_UNUSED slc_string msg_2836 = ((slc_string){0});
-    msg_2836 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"unknown escape sequence ", .len = 24ULL }));
-    ({ slc_string __rd_2837 = slc_string_from_slice_str(slc_string_as_str(src), (size_t)(esc_start_2834), (size_t)(self->pos)); slc_string_push_str((&msg_2836), slc_string_as_str((&__rd_2837))); slc_drop_String(&__rd_2837); });
-    ({ Span __rd_2838 = slc_fn_make_span(self->file_id, ((uint32_t)((uint64_t)(esc_start_2834) & 4294967295ULL)), ((uint32_t)((uint64_t)(self->pos) & 4294967295ULL))); DiagBag__error(diags, ((slc_str){ .ptr = (const uint8_t*)"E0101", .len = 5ULL }), (&__rd_2838), slc_take_String((&msg_2836))); });
-    bool __ret_2839 = false;
-    slc_drop_String(&msg_2836);
-    return __ret_2839;
+    SLC_UNUSED slc_string msg_2837 = ((slc_string){0});
+    msg_2837 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"unknown escape sequence ", .len = 24ULL }));
+    ({ slc_string __rd_2838 = slc_string_from_slice_str(slc_string_as_str(src), (size_t)(esc_start_2835), (size_t)(self->pos)); slc_string_push_str((&msg_2837), slc_string_as_str((&__rd_2838))); slc_drop_String(&__rd_2838); });
+    ({ Span __rd_2839 = slc_fn_make_span(self->file_id, ((uint32_t)((uint64_t)(esc_start_2835) & 4294967295ULL)), ((uint32_t)((uint64_t)(self->pos) & 4294967295ULL))); DiagBag__error(diags, ((slc_str){ .ptr = (const uint8_t*)"E0101", .len = 5ULL }), (&__rd_2839), slc_take_String((&msg_2837))); });
+    bool __ret_2840 = false;
+    slc_drop_String(&msg_2837);
+    return __ret_2840;
 }
 
 static SLC_UNUSED Token LexerState__scan_string(LexerState* self, const slc_string* src, DiagBag* diags, bool after_nl) {
-    SLC_UNUSED size_t start_2840 = ((size_t)0);
-    start_2840 = self->pos;
+    SLC_UNUSED size_t start_2841 = ((size_t)0);
+    start_2841 = self->pos;
     self->pos = ((size_t)(((uint64_t)(self->pos) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL));
-    SLC_UNUSED bool has_err_2841 = false;
-    has_err_2841 = false;
+    SLC_UNUSED bool has_err_2842 = false;
+    has_err_2842 = false;
     while ((self->pos) < (self->len)) {
-        SLC_UNUSED uint8_t c_2842 = ((uint8_t)0);
-        c_2842 = LexerState__at(self, src);
-        if ((c_2842) == (((uint8_t)34U))) {
+        SLC_UNUSED uint8_t c_2843 = ((uint8_t)0);
+        c_2843 = LexerState__at(self, src);
+        if ((c_2843) == (((uint8_t)34U))) {
             self->pos = ((size_t)(((uint64_t)(self->pos) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL));
-            if (has_err_2841) {
-                return LexerState__make_tok(self, TokKind_Invalid, start_2840, after_nl);
+            if (has_err_2842) {
+                return LexerState__make_tok(self, TokKind_Invalid, start_2841, after_nl);
             }
-            return LexerState__make_tok(self, TokKind_StringLit, start_2840, after_nl);
+            return LexerState__make_tok(self, TokKind_StringLit, start_2841, after_nl);
         }
-        if ((((c_2842) == (((uint8_t)10U))) || ((c_2842) == (((uint8_t)13U))))) {
-            LexerState__err(self, diags, start_2840, ((slc_str){ .ptr = (const uint8_t*)"unterminated string literal", .len = 27ULL }));
-            return LexerState__make_tok(self, TokKind_Invalid, start_2840, after_nl);
+        if ((((c_2843) == (((uint8_t)10U))) || ((c_2843) == (((uint8_t)13U))))) {
+            LexerState__err(self, diags, start_2841, ((slc_str){ .ptr = (const uint8_t*)"unterminated string literal", .len = 27ULL }));
+            return LexerState__make_tok(self, TokKind_Invalid, start_2841, after_nl);
         }
-        if ((c_2842) == (((uint8_t)92U))) {
+        if ((c_2843) == (((uint8_t)92U))) {
             if ((!(LexerState__scan_escape(self, src, diags)))) {
-                has_err_2841 = true;
+                has_err_2842 = true;
             }
         } else {
             LexerState__scan_utf8_step(self, src);
         }
     }
-    LexerState__err(self, diags, start_2840, ((slc_str){ .ptr = (const uint8_t*)"unterminated string literal", .len = 27ULL }));
-    return LexerState__make_tok(self, TokKind_Invalid, start_2840, after_nl);
+    LexerState__err(self, diags, start_2841, ((slc_str){ .ptr = (const uint8_t*)"unterminated string literal", .len = 27ULL }));
+    return LexerState__make_tok(self, TokKind_Invalid, start_2841, after_nl);
 }
 
 static SLC_UNUSED Token LexerState__scan_fstring(LexerState* self, const slc_string* src, DiagBag* diags, bool after_nl) {
-    SLC_UNUSED size_t start_2843 = ((size_t)0);
-    start_2843 = self->pos;
+    SLC_UNUSED size_t start_2844 = ((size_t)0);
+    start_2844 = self->pos;
     self->pos = ((size_t)(((uint64_t)(self->pos) + (uint64_t)(((size_t)2ULL))) & 18446744073709551615ULL));
-    SLC_UNUSED uint32_t depth_2844 = ((uint32_t)0);
-    depth_2844 = ((uint32_t)0ULL);
+    SLC_UNUSED uint32_t depth_2845 = ((uint32_t)0);
+    depth_2845 = ((uint32_t)0ULL);
     while ((self->pos) < (self->len)) {
-        SLC_UNUSED uint8_t c_2845 = ((uint8_t)0);
-        c_2845 = LexerState__at(self, src);
-        if ((((c_2845) == (((uint8_t)10U))) || ((c_2845) == (((uint8_t)13U))))) {
+        SLC_UNUSED uint8_t c_2846 = ((uint8_t)0);
+        c_2846 = LexerState__at(self, src);
+        if ((((c_2846) == (((uint8_t)10U))) || ((c_2846) == (((uint8_t)13U))))) {
             break;
-        } else if ((((depth_2844) == (((uint32_t)0ULL))) && ((c_2845) == (((uint8_t)34U))))) {
+        } else if ((((depth_2845) == (((uint32_t)0ULL))) && ((c_2846) == (((uint8_t)34U))))) {
             self->pos = ((size_t)(((uint64_t)(self->pos) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL));
-            return LexerState__make_tok(self, TokKind_FStringLit, start_2843, after_nl);
-        } else if ((((depth_2844) == (((uint32_t)0ULL))) && ((c_2845) == (((uint8_t)92U))))) {
-            SLC_UNUSED bool __discard_2846 = false;
-            __discard_2846 = LexerState__scan_escape(self, src, diags);
-        } else if ((((depth_2844) == (((uint32_t)0ULL))) && (((LexerState__has2(self, src, ((uint8_t)123U), ((uint8_t)123U))) || (LexerState__has2(self, src, ((uint8_t)125U), ((uint8_t)125U))))))) {
+            return LexerState__make_tok(self, TokKind_FStringLit, start_2844, after_nl);
+        } else if ((((depth_2845) == (((uint32_t)0ULL))) && ((c_2846) == (((uint8_t)92U))))) {
+            SLC_UNUSED bool __discard_2847 = false;
+            __discard_2847 = LexerState__scan_escape(self, src, diags);
+        } else if ((((depth_2845) == (((uint32_t)0ULL))) && (((LexerState__has2(self, src, ((uint8_t)123U), ((uint8_t)123U))) || (LexerState__has2(self, src, ((uint8_t)125U), ((uint8_t)125U))))))) {
             self->pos = ((size_t)(((uint64_t)(self->pos) + (uint64_t)(((size_t)2ULL))) & 18446744073709551615ULL));
-        } else if ((((depth_2844) > (((uint32_t)0ULL))) && ((c_2845) == (((uint8_t)34U))))) {
-            SLC_UNUSED Token __discard_2847 = ((Token){0});
-            __discard_2847 = LexerState__scan_string(self, src, diags, false);
-        } else if ((((depth_2844) > (((uint32_t)0ULL))) && ((c_2845) == (((uint8_t)39U))))) {
+        } else if ((((depth_2845) > (((uint32_t)0ULL))) && ((c_2846) == (((uint8_t)34U))))) {
             SLC_UNUSED Token __discard_2848 = ((Token){0});
-            __discard_2848 = LexerState__scan_char(self, src, diags, false);
-        } else if ((c_2845) == (((uint8_t)123U))) {
-            depth_2844 = ((uint32_t)(((uint64_t)(depth_2844) + (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL));
+            __discard_2848 = LexerState__scan_string(self, src, diags, false);
+        } else if ((((depth_2845) > (((uint32_t)0ULL))) && ((c_2846) == (((uint8_t)39U))))) {
+            SLC_UNUSED Token __discard_2849 = ((Token){0});
+            __discard_2849 = LexerState__scan_char(self, src, diags, false);
+        } else if ((c_2846) == (((uint8_t)123U))) {
+            depth_2845 = ((uint32_t)(((uint64_t)(depth_2845) + (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL));
             self->pos = ((size_t)(((uint64_t)(self->pos) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL));
-        } else if ((((c_2845) == (((uint8_t)125U))) && ((depth_2844) > (((uint32_t)0ULL))))) {
-            depth_2844 = ((uint32_t)(((uint64_t)(depth_2844) - (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL));
+        } else if ((((c_2846) == (((uint8_t)125U))) && ((depth_2845) > (((uint32_t)0ULL))))) {
+            depth_2845 = ((uint32_t)(((uint64_t)(depth_2845) - (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL));
             self->pos = ((size_t)(((uint64_t)(self->pos) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL));
-        } else if ((c_2845) == (((uint8_t)125U))) {
+        } else if ((c_2846) == (((uint8_t)125U))) {
             self->pos = ((size_t)(((uint64_t)(self->pos) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL));
-            LexerState__err(self, diags, start_2843, ((slc_str){ .ptr = (const uint8_t*)"unmatched `}` in f-string literal", .len = 33ULL }));
+            LexerState__err(self, diags, start_2844, ((slc_str){ .ptr = (const uint8_t*)"unmatched `}` in f-string literal", .len = 33ULL }));
         } else {
             LexerState__scan_utf8_step(self, src);
         }
     }
-    LexerState__err(self, diags, start_2843, ((slc_str){ .ptr = (const uint8_t*)"unterminated f-string literal", .len = 29ULL }));
-    return LexerState__make_tok(self, TokKind_Invalid, start_2843, after_nl);
+    LexerState__err(self, diags, start_2844, ((slc_str){ .ptr = (const uint8_t*)"unterminated f-string literal", .len = 29ULL }));
+    return LexerState__make_tok(self, TokKind_Invalid, start_2844, after_nl);
 }
 
 static SLC_UNUSED Token LexerState__scan_char(LexerState* self, const slc_string* src, DiagBag* diags, bool after_nl) {
-    SLC_UNUSED size_t start_2849 = ((size_t)0);
-    start_2849 = self->pos;
+    SLC_UNUSED size_t start_2850 = ((size_t)0);
+    start_2850 = self->pos;
     self->pos = ((size_t)(((uint64_t)(self->pos) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL));
     if ((((((self->pos) >= (self->len)) || ((LexerState__at(self, src)) == (((uint8_t)10U))))) || ((LexerState__at(self, src)) == (((uint8_t)13U))))) {
-        LexerState__err(self, diags, start_2849, ((slc_str){ .ptr = (const uint8_t*)"unterminated character literal", .len = 30ULL }));
-        return LexerState__make_tok(self, TokKind_Invalid, start_2849, after_nl);
+        LexerState__err(self, diags, start_2850, ((slc_str){ .ptr = (const uint8_t*)"unterminated character literal", .len = 30ULL }));
+        return LexerState__make_tok(self, TokKind_Invalid, start_2850, after_nl);
     }
     if ((LexerState__at(self, src)) == (((uint8_t)39U))) {
         self->pos = ((size_t)(((uint64_t)(self->pos) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL));
-        LexerState__err(self, diags, start_2849, ((slc_str){ .ptr = (const uint8_t*)"empty character literal", .len = 23ULL }));
-        return LexerState__make_tok(self, TokKind_Invalid, start_2849, after_nl);
+        LexerState__err(self, diags, start_2850, ((slc_str){ .ptr = (const uint8_t*)"empty character literal", .len = 23ULL }));
+        return LexerState__make_tok(self, TokKind_Invalid, start_2850, after_nl);
     }
-    SLC_UNUSED bool valid_2850 = false;
-    valid_2850 = true;
+    SLC_UNUSED bool valid_2851 = false;
+    valid_2851 = true;
     if ((LexerState__at(self, src)) == (((uint8_t)92U))) {
-        valid_2850 = LexerState__scan_escape(self, src, diags);
+        valid_2851 = LexerState__scan_escape(self, src, diags);
     } else {
         LexerState__scan_utf8_step(self, src);
     }
     if ((((self->pos) < (self->len)) && ((LexerState__at(self, src)) == (((uint8_t)39U))))) {
         self->pos = ((size_t)(((uint64_t)(self->pos) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL));
-        if ((!(valid_2850))) {
-            return LexerState__make_tok(self, TokKind_Invalid, start_2849, after_nl);
+        if ((!(valid_2851))) {
+            return LexerState__make_tok(self, TokKind_Invalid, start_2850, after_nl);
         }
-        return LexerState__make_tok(self, TokKind_CharLit, start_2849, after_nl);
+        return LexerState__make_tok(self, TokKind_CharLit, start_2850, after_nl);
     }
     while ((((((((self->pos) < (self->len)) && ((LexerState__at(self, src)) != (((uint8_t)39U))))) && ((LexerState__at(self, src)) != (((uint8_t)10U))))) && ((LexerState__at(self, src)) != (((uint8_t)13U))))) {
         if ((((((((LexerState__at(self, src)) == (((uint8_t)92U))) && ((((size_t)(((uint64_t)(self->pos) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL))) < (self->len)))) && ((LexerState__peek_at(self, src, ((size_t)1ULL))) != (((uint8_t)10U))))) && ((LexerState__peek_at(self, src, ((size_t)1ULL))) != (((uint8_t)13U))))) {
@@ -16675,221 +16690,221 @@ static SLC_UNUSED Token LexerState__scan_char(LexerState* self, const slc_string
     }
     if ((((self->pos) < (self->len)) && ((LexerState__at(self, src)) == (((uint8_t)39U))))) {
         self->pos = ((size_t)(((uint64_t)(self->pos) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL));
-        LexerState__err(self, diags, start_2849, ((slc_str){ .ptr = (const uint8_t*)"character literal may only contain one character", .len = 48ULL }));
-        return LexerState__make_tok(self, TokKind_Invalid, start_2849, after_nl);
+        LexerState__err(self, diags, start_2850, ((slc_str){ .ptr = (const uint8_t*)"character literal may only contain one character", .len = 48ULL }));
+        return LexerState__make_tok(self, TokKind_Invalid, start_2850, after_nl);
     }
-    LexerState__err(self, diags, start_2849, ((slc_str){ .ptr = (const uint8_t*)"unterminated character literal", .len = 30ULL }));
-    return LexerState__make_tok(self, TokKind_Invalid, start_2849, after_nl);
+    LexerState__err(self, diags, start_2850, ((slc_str){ .ptr = (const uint8_t*)"unterminated character literal", .len = 30ULL }));
+    return LexerState__make_tok(self, TokKind_Invalid, start_2850, after_nl);
 }
 
 static SLC_UNUSED Token LexerState__scan_punct(LexerState* self, const slc_string* src, DiagBag* diags, bool after_nl) {
-    SLC_UNUSED size_t start_2851 = ((size_t)0);
-    start_2851 = self->pos;
-    SLC_UNUSED uint8_t c_2852 = ((uint8_t)0);
-    c_2852 = LexerState__at(self, src);
-    if ((c_2852) == (((uint8_t)40U))) {
+    SLC_UNUSED size_t start_2852 = ((size_t)0);
+    start_2852 = self->pos;
+    SLC_UNUSED uint8_t c_2853 = ((uint8_t)0);
+    c_2853 = LexerState__at(self, src);
+    if ((c_2853) == (((uint8_t)40U))) {
         self->pos = ((size_t)(((uint64_t)(self->pos) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL));
-        return LexerState__make_tok(self, TokKind_LParen, start_2851, after_nl);
-    } else if ((c_2852) == (((uint8_t)41U))) {
+        return LexerState__make_tok(self, TokKind_LParen, start_2852, after_nl);
+    } else if ((c_2853) == (((uint8_t)41U))) {
         self->pos = ((size_t)(((uint64_t)(self->pos) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL));
-        return LexerState__make_tok(self, TokKind_RParen, start_2851, after_nl);
-    } else if ((c_2852) == (((uint8_t)123U))) {
+        return LexerState__make_tok(self, TokKind_RParen, start_2852, after_nl);
+    } else if ((c_2853) == (((uint8_t)123U))) {
         self->pos = ((size_t)(((uint64_t)(self->pos) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL));
-        return LexerState__make_tok(self, TokKind_LBrace, start_2851, after_nl);
-    } else if ((c_2852) == (((uint8_t)125U))) {
+        return LexerState__make_tok(self, TokKind_LBrace, start_2852, after_nl);
+    } else if ((c_2853) == (((uint8_t)125U))) {
         self->pos = ((size_t)(((uint64_t)(self->pos) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL));
-        return LexerState__make_tok(self, TokKind_RBrace, start_2851, after_nl);
-    } else if ((c_2852) == (((uint8_t)91U))) {
+        return LexerState__make_tok(self, TokKind_RBrace, start_2852, after_nl);
+    } else if ((c_2853) == (((uint8_t)91U))) {
         self->pos = ((size_t)(((uint64_t)(self->pos) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL));
-        return LexerState__make_tok(self, TokKind_LBracket, start_2851, after_nl);
-    } else if ((c_2852) == (((uint8_t)93U))) {
+        return LexerState__make_tok(self, TokKind_LBracket, start_2852, after_nl);
+    } else if ((c_2853) == (((uint8_t)93U))) {
         self->pos = ((size_t)(((uint64_t)(self->pos) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL));
-        return LexerState__make_tok(self, TokKind_RBracket, start_2851, after_nl);
-    } else if ((c_2852) == (((uint8_t)44U))) {
+        return LexerState__make_tok(self, TokKind_RBracket, start_2852, after_nl);
+    } else if ((c_2853) == (((uint8_t)44U))) {
         self->pos = ((size_t)(((uint64_t)(self->pos) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL));
-        return LexerState__make_tok(self, TokKind_Comma, start_2851, after_nl);
-    } else if ((c_2852) == (((uint8_t)58U))) {
+        return LexerState__make_tok(self, TokKind_Comma, start_2852, after_nl);
+    } else if ((c_2853) == (((uint8_t)58U))) {
         self->pos = ((size_t)(((uint64_t)(self->pos) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL));
-        return LexerState__make_tok(self, TokKind_Colon, start_2851, after_nl);
-    } else if ((c_2852) == (((uint8_t)59U))) {
+        return LexerState__make_tok(self, TokKind_Colon, start_2852, after_nl);
+    } else if ((c_2853) == (((uint8_t)59U))) {
         self->pos = ((size_t)(((uint64_t)(self->pos) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL));
-        return LexerState__make_tok(self, TokKind_Semicolon, start_2851, after_nl);
-    } else if ((c_2852) == (((uint8_t)64U))) {
+        return LexerState__make_tok(self, TokKind_Semicolon, start_2852, after_nl);
+    } else if ((c_2853) == (((uint8_t)64U))) {
         self->pos = ((size_t)(((uint64_t)(self->pos) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL));
-        return LexerState__make_tok(self, TokKind_At, start_2851, after_nl);
-    } else if ((c_2852) == (((uint8_t)126U))) {
+        return LexerState__make_tok(self, TokKind_At, start_2852, after_nl);
+    } else if ((c_2853) == (((uint8_t)126U))) {
         self->pos = ((size_t)(((uint64_t)(self->pos) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL));
-        return LexerState__make_tok(self, TokKind_Tilde, start_2851, after_nl);
-    } else if ((c_2852) == (((uint8_t)63U))) {
+        return LexerState__make_tok(self, TokKind_Tilde, start_2852, after_nl);
+    } else if ((c_2853) == (((uint8_t)63U))) {
         if (LexerState__has2(self, src, ((uint8_t)63U), ((uint8_t)63U))) {
             self->pos = ((size_t)(((uint64_t)(self->pos) + (uint64_t)(((size_t)2ULL))) & 18446744073709551615ULL));
-            return LexerState__make_tok(self, TokKind_QuestionQuestion, start_2851, after_nl);
+            return LexerState__make_tok(self, TokKind_QuestionQuestion, start_2852, after_nl);
         } else {
             self->pos = ((size_t)(((uint64_t)(self->pos) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL));
-            return LexerState__make_tok(self, TokKind_Question, start_2851, after_nl);
+            return LexerState__make_tok(self, TokKind_Question, start_2852, after_nl);
         }
-    } else if ((c_2852) == (((uint8_t)46U))) {
+    } else if ((c_2853) == (((uint8_t)46U))) {
         if (LexerState__has3(self, src, ((uint8_t)46U), ((uint8_t)46U), ((uint8_t)61U))) {
             self->pos = ((size_t)(((uint64_t)(self->pos) + (uint64_t)(((size_t)3ULL))) & 18446744073709551615ULL));
-            return LexerState__make_tok(self, TokKind_DotDotEq, start_2851, after_nl);
+            return LexerState__make_tok(self, TokKind_DotDotEq, start_2852, after_nl);
         } else if (LexerState__has3(self, src, ((uint8_t)46U), ((uint8_t)46U), ((uint8_t)60U))) {
             self->pos = ((size_t)(((uint64_t)(self->pos) + (uint64_t)(((size_t)3ULL))) & 18446744073709551615ULL));
-            return LexerState__make_tok(self, TokKind_DotDotLT, start_2851, after_nl);
+            return LexerState__make_tok(self, TokKind_DotDotLT, start_2852, after_nl);
         } else if (LexerState__has2(self, src, ((uint8_t)46U), ((uint8_t)46U))) {
             self->pos = ((size_t)(((uint64_t)(self->pos) + (uint64_t)(((size_t)2ULL))) & 18446744073709551615ULL));
-            return LexerState__make_tok(self, TokKind_DotDot, start_2851, after_nl);
+            return LexerState__make_tok(self, TokKind_DotDot, start_2852, after_nl);
         } else {
             self->pos = ((size_t)(((uint64_t)(self->pos) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL));
-            return LexerState__make_tok(self, TokKind_Dot, start_2851, after_nl);
+            return LexerState__make_tok(self, TokKind_Dot, start_2852, after_nl);
         }
-    } else if ((c_2852) == (((uint8_t)61U))) {
+    } else if ((c_2853) == (((uint8_t)61U))) {
         if (LexerState__has2(self, src, ((uint8_t)61U), ((uint8_t)61U))) {
             self->pos = ((size_t)(((uint64_t)(self->pos) + (uint64_t)(((size_t)2ULL))) & 18446744073709551615ULL));
-            return LexerState__make_tok(self, TokKind_EqEq, start_2851, after_nl);
+            return LexerState__make_tok(self, TokKind_EqEq, start_2852, after_nl);
         } else {
             self->pos = ((size_t)(((uint64_t)(self->pos) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL));
-            return LexerState__make_tok(self, TokKind_Eq, start_2851, after_nl);
+            return LexerState__make_tok(self, TokKind_Eq, start_2852, after_nl);
         }
-    } else if ((c_2852) == (((uint8_t)43U))) {
+    } else if ((c_2853) == (((uint8_t)43U))) {
         if (LexerState__has2(self, src, ((uint8_t)43U), ((uint8_t)61U))) {
             self->pos = ((size_t)(((uint64_t)(self->pos) + (uint64_t)(((size_t)2ULL))) & 18446744073709551615ULL));
-            return LexerState__make_tok(self, TokKind_PlusEq, start_2851, after_nl);
+            return LexerState__make_tok(self, TokKind_PlusEq, start_2852, after_nl);
         } else {
             self->pos = ((size_t)(((uint64_t)(self->pos) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL));
-            return LexerState__make_tok(self, TokKind_Plus, start_2851, after_nl);
+            return LexerState__make_tok(self, TokKind_Plus, start_2852, after_nl);
         }
-    } else if ((c_2852) == (((uint8_t)45U))) {
+    } else if ((c_2853) == (((uint8_t)45U))) {
         if (LexerState__has2(self, src, ((uint8_t)45U), ((uint8_t)61U))) {
             self->pos = ((size_t)(((uint64_t)(self->pos) + (uint64_t)(((size_t)2ULL))) & 18446744073709551615ULL));
-            return LexerState__make_tok(self, TokKind_MinusEq, start_2851, after_nl);
+            return LexerState__make_tok(self, TokKind_MinusEq, start_2852, after_nl);
         } else if (LexerState__has2(self, src, ((uint8_t)45U), ((uint8_t)62U))) {
             self->pos = ((size_t)(((uint64_t)(self->pos) + (uint64_t)(((size_t)2ULL))) & 18446744073709551615ULL));
-            return LexerState__make_tok(self, TokKind_Arrow, start_2851, after_nl);
+            return LexerState__make_tok(self, TokKind_Arrow, start_2852, after_nl);
         } else {
             self->pos = ((size_t)(((uint64_t)(self->pos) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL));
-            return LexerState__make_tok(self, TokKind_Minus, start_2851, after_nl);
+            return LexerState__make_tok(self, TokKind_Minus, start_2852, after_nl);
         }
-    } else if ((c_2852) == (((uint8_t)42U))) {
+    } else if ((c_2853) == (((uint8_t)42U))) {
         self->pos = ((size_t)(((uint64_t)(self->pos) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL));
-        return LexerState__make_tok(self, TokKind_Star, start_2851, after_nl);
-    } else if ((c_2852) == (((uint8_t)47U))) {
+        return LexerState__make_tok(self, TokKind_Star, start_2852, after_nl);
+    } else if ((c_2853) == (((uint8_t)47U))) {
         self->pos = ((size_t)(((uint64_t)(self->pos) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL));
-        return LexerState__make_tok(self, TokKind_Slash, start_2851, after_nl);
-    } else if ((c_2852) == (((uint8_t)37U))) {
+        return LexerState__make_tok(self, TokKind_Slash, start_2852, after_nl);
+    } else if ((c_2853) == (((uint8_t)37U))) {
         self->pos = ((size_t)(((uint64_t)(self->pos) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL));
-        return LexerState__make_tok(self, TokKind_Percent, start_2851, after_nl);
-    } else if ((c_2852) == (((uint8_t)60U))) {
+        return LexerState__make_tok(self, TokKind_Percent, start_2852, after_nl);
+    } else if ((c_2853) == (((uint8_t)60U))) {
         if (LexerState__has3(self, src, ((uint8_t)60U), ((uint8_t)60U), ((uint8_t)61U))) {
             self->pos = ((size_t)(((uint64_t)(self->pos) + (uint64_t)(((size_t)3ULL))) & 18446744073709551615ULL));
-            return LexerState__make_tok(self, TokKind_ShlEq, start_2851, after_nl);
+            return LexerState__make_tok(self, TokKind_ShlEq, start_2852, after_nl);
         } else if (LexerState__has2(self, src, ((uint8_t)60U), ((uint8_t)60U))) {
             self->pos = ((size_t)(((uint64_t)(self->pos) + (uint64_t)(((size_t)2ULL))) & 18446744073709551615ULL));
-            return LexerState__make_tok(self, TokKind_Shl, start_2851, after_nl);
+            return LexerState__make_tok(self, TokKind_Shl, start_2852, after_nl);
         } else if (LexerState__has2(self, src, ((uint8_t)60U), ((uint8_t)61U))) {
             self->pos = ((size_t)(((uint64_t)(self->pos) + (uint64_t)(((size_t)2ULL))) & 18446744073709551615ULL));
-            return LexerState__make_tok(self, TokKind_LE, start_2851, after_nl);
+            return LexerState__make_tok(self, TokKind_LE, start_2852, after_nl);
         } else {
             self->pos = ((size_t)(((uint64_t)(self->pos) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL));
-            return LexerState__make_tok(self, TokKind_LT, start_2851, after_nl);
+            return LexerState__make_tok(self, TokKind_LT, start_2852, after_nl);
         }
-    } else if ((c_2852) == (((uint8_t)62U))) {
+    } else if ((c_2853) == (((uint8_t)62U))) {
         if (LexerState__has3(self, src, ((uint8_t)62U), ((uint8_t)62U), ((uint8_t)61U))) {
             self->pos = ((size_t)(((uint64_t)(self->pos) + (uint64_t)(((size_t)3ULL))) & 18446744073709551615ULL));
-            return LexerState__make_tok(self, TokKind_ShrEq, start_2851, after_nl);
+            return LexerState__make_tok(self, TokKind_ShrEq, start_2852, after_nl);
         } else if (LexerState__has2(self, src, ((uint8_t)62U), ((uint8_t)62U))) {
             self->pos = ((size_t)(((uint64_t)(self->pos) + (uint64_t)(((size_t)2ULL))) & 18446744073709551615ULL));
-            return LexerState__make_tok(self, TokKind_Shr, start_2851, after_nl);
+            return LexerState__make_tok(self, TokKind_Shr, start_2852, after_nl);
         } else if (LexerState__has2(self, src, ((uint8_t)62U), ((uint8_t)61U))) {
             self->pos = ((size_t)(((uint64_t)(self->pos) + (uint64_t)(((size_t)2ULL))) & 18446744073709551615ULL));
-            return LexerState__make_tok(self, TokKind_GE, start_2851, after_nl);
+            return LexerState__make_tok(self, TokKind_GE, start_2852, after_nl);
         } else {
             self->pos = ((size_t)(((uint64_t)(self->pos) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL));
-            return LexerState__make_tok(self, TokKind_GT, start_2851, after_nl);
+            return LexerState__make_tok(self, TokKind_GT, start_2852, after_nl);
         }
-    } else if ((c_2852) == (((uint8_t)38U))) {
+    } else if ((c_2853) == (((uint8_t)38U))) {
         if (LexerState__has2(self, src, ((uint8_t)38U), ((uint8_t)38U))) {
             self->pos = ((size_t)(((uint64_t)(self->pos) + (uint64_t)(((size_t)2ULL))) & 18446744073709551615ULL));
-            return LexerState__make_tok(self, TokKind_AndAnd, start_2851, after_nl);
+            return LexerState__make_tok(self, TokKind_AndAnd, start_2852, after_nl);
         } else if (LexerState__has2(self, src, ((uint8_t)38U), ((uint8_t)61U))) {
             self->pos = ((size_t)(((uint64_t)(self->pos) + (uint64_t)(((size_t)2ULL))) & 18446744073709551615ULL));
-            return LexerState__make_tok(self, TokKind_AmpEq, start_2851, after_nl);
+            return LexerState__make_tok(self, TokKind_AmpEq, start_2852, after_nl);
         } else {
             self->pos = ((size_t)(((uint64_t)(self->pos) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL));
-            return LexerState__make_tok(self, TokKind_Amp, start_2851, after_nl);
+            return LexerState__make_tok(self, TokKind_Amp, start_2852, after_nl);
         }
-    } else if ((c_2852) == (((uint8_t)124U))) {
+    } else if ((c_2853) == (((uint8_t)124U))) {
         if (LexerState__has2(self, src, ((uint8_t)124U), ((uint8_t)124U))) {
             self->pos = ((size_t)(((uint64_t)(self->pos) + (uint64_t)(((size_t)2ULL))) & 18446744073709551615ULL));
-            return LexerState__make_tok(self, TokKind_OrOr, start_2851, after_nl);
+            return LexerState__make_tok(self, TokKind_OrOr, start_2852, after_nl);
         } else if (LexerState__has2(self, src, ((uint8_t)124U), ((uint8_t)61U))) {
             self->pos = ((size_t)(((uint64_t)(self->pos) + (uint64_t)(((size_t)2ULL))) & 18446744073709551615ULL));
-            return LexerState__make_tok(self, TokKind_PipeEq, start_2851, after_nl);
+            return LexerState__make_tok(self, TokKind_PipeEq, start_2852, after_nl);
         } else {
             self->pos = ((size_t)(((uint64_t)(self->pos) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL));
-            return LexerState__make_tok(self, TokKind_Pipe, start_2851, after_nl);
+            return LexerState__make_tok(self, TokKind_Pipe, start_2852, after_nl);
         }
-    } else if ((c_2852) == (((uint8_t)94U))) {
+    } else if ((c_2853) == (((uint8_t)94U))) {
         if (LexerState__has2(self, src, ((uint8_t)94U), ((uint8_t)61U))) {
             self->pos = ((size_t)(((uint64_t)(self->pos) + (uint64_t)(((size_t)2ULL))) & 18446744073709551615ULL));
-            return LexerState__make_tok(self, TokKind_CaretEq, start_2851, after_nl);
+            return LexerState__make_tok(self, TokKind_CaretEq, start_2852, after_nl);
         } else {
             self->pos = ((size_t)(((uint64_t)(self->pos) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL));
-            return LexerState__make_tok(self, TokKind_Caret, start_2851, after_nl);
+            return LexerState__make_tok(self, TokKind_Caret, start_2852, after_nl);
         }
-    } else if ((c_2852) == (((uint8_t)33U))) {
+    } else if ((c_2853) == (((uint8_t)33U))) {
         if (LexerState__has2(self, src, ((uint8_t)33U), ((uint8_t)61U))) {
             self->pos = ((size_t)(((uint64_t)(self->pos) + (uint64_t)(((size_t)2ULL))) & 18446744073709551615ULL));
-            return LexerState__make_tok(self, TokKind_BangEq, start_2851, after_nl);
+            return LexerState__make_tok(self, TokKind_BangEq, start_2852, after_nl);
         } else {
             self->pos = ((size_t)(((uint64_t)(self->pos) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL));
-            return LexerState__make_tok(self, TokKind_Bang, start_2851, after_nl);
+            return LexerState__make_tok(self, TokKind_Bang, start_2852, after_nl);
         }
     } else {
         LexerState__scan_utf8_step(self, src);
-        SLC_UNUSED slc_string msg_2853 = ((slc_string){0});
-        msg_2853 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"unexpected character '", .len = 22ULL }));
-        ({ slc_string __rd_2854 = slc_string_from_slice_str(slc_string_as_str(src), (size_t)(start_2851), (size_t)(self->pos)); slc_string_push_str((&msg_2853), slc_string_as_str((&__rd_2854))); slc_drop_String(&__rd_2854); });
-        slc_string_push_byte((&msg_2853), (uint8_t)(((uint8_t)39U)));
-        ({ Span __rd_2855 = slc_fn_make_span(self->file_id, ((uint32_t)((uint64_t)(start_2851) & 4294967295ULL)), ((uint32_t)((uint64_t)(self->pos) & 4294967295ULL))); DiagBag__error(diags, ((slc_str){ .ptr = (const uint8_t*)"E0101", .len = 5ULL }), (&__rd_2855), slc_take_String((&msg_2853))); });
-        Token __ret_2856 = LexerState__make_tok(self, TokKind_Invalid, start_2851, after_nl);
-        slc_drop_String(&msg_2853);
-        return __ret_2856;
+        SLC_UNUSED slc_string msg_2854 = ((slc_string){0});
+        msg_2854 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"unexpected character '", .len = 22ULL }));
+        ({ slc_string __rd_2855 = slc_string_from_slice_str(slc_string_as_str(src), (size_t)(start_2852), (size_t)(self->pos)); slc_string_push_str((&msg_2854), slc_string_as_str((&__rd_2855))); slc_drop_String(&__rd_2855); });
+        slc_string_push_byte((&msg_2854), (uint8_t)(((uint8_t)39U)));
+        ({ Span __rd_2856 = slc_fn_make_span(self->file_id, ((uint32_t)((uint64_t)(start_2852) & 4294967295ULL)), ((uint32_t)((uint64_t)(self->pos) & 4294967295ULL))); DiagBag__error(diags, ((slc_str){ .ptr = (const uint8_t*)"E0101", .len = 5ULL }), (&__rd_2856), slc_take_String((&msg_2854))); });
+        Token __ret_2857 = LexerState__make_tok(self, TokKind_Invalid, start_2852, after_nl);
+        slc_drop_String(&msg_2854);
+        return __ret_2857;
     }
 }
 
 static SLC_UNUSED void slc_fn_tokenize_file(uint32_t file_id, const slc_string* src, slc_list_List_Token* toks, DiagBag* diags) {
-    SLC_UNUSED LexerState lx_2857 = ((LexerState){0});
-    lx_2857 = ((LexerState){ .file_id = file_id, .pos = ((size_t)0ULL), .len = slc_str_len(slc_string_as_str(src)) });
+    SLC_UNUSED LexerState lx_2858 = ((LexerState){0});
+    lx_2858 = ((LexerState){ .file_id = file_id, .pos = ((size_t)0ULL), .len = slc_str_len(slc_string_as_str(src)) });
     while (true) {
-        SLC_UNUSED bool after_nl_2858 = false;
-        after_nl_2858 = LexerState__skip_ws_and_comments((&lx_2857), src, diags);
-        if ((lx_2857.pos) >= (lx_2857.len)) {
-            slc_list_List_Token_push(toks, LexerState__make_tok((&lx_2857), TokKind_EOF, lx_2857.pos, after_nl_2858));
+        SLC_UNUSED bool after_nl_2859 = false;
+        after_nl_2859 = LexerState__skip_ws_and_comments((&lx_2858), src, diags);
+        if ((lx_2858.pos) >= (lx_2858.len)) {
+            slc_list_List_Token_push(toks, LexerState__make_tok((&lx_2858), TokKind_EOF, lx_2858.pos, after_nl_2859));
             return;
         }
-        SLC_UNUSED uint8_t c_2859 = ((uint8_t)0);
-        c_2859 = LexerState__at((&lx_2857), src);
-        if ((c_2859) == (((uint8_t)95U))) {
-            if ((((((size_t)(((uint64_t)(lx_2857.pos) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL))) >= (lx_2857.len)) || ((!(slc_fn_is_ident_cont(LexerState__peek_at((&lx_2857), src, ((size_t)1ULL)))))))) {
-                SLC_UNUSED size_t start_2860 = ((size_t)0);
-                start_2860 = lx_2857.pos;
-                lx_2857.pos = ((size_t)(((uint64_t)(lx_2857.pos) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL));
-                slc_list_List_Token_push(toks, LexerState__make_tok((&lx_2857), TokKind_Underscore, start_2860, after_nl_2858));
+        SLC_UNUSED uint8_t c_2860 = ((uint8_t)0);
+        c_2860 = LexerState__at((&lx_2858), src);
+        if ((c_2860) == (((uint8_t)95U))) {
+            if ((((((size_t)(((uint64_t)(lx_2858.pos) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL))) >= (lx_2858.len)) || ((!(slc_fn_is_ident_cont(LexerState__peek_at((&lx_2858), src, ((size_t)1ULL)))))))) {
+                SLC_UNUSED size_t start_2861 = ((size_t)0);
+                start_2861 = lx_2858.pos;
+                lx_2858.pos = ((size_t)(((uint64_t)(lx_2858.pos) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL));
+                slc_list_List_Token_push(toks, LexerState__make_tok((&lx_2858), TokKind_Underscore, start_2861, after_nl_2859));
             } else {
-                slc_list_List_Token_push(toks, LexerState__scan_ident((&lx_2857), src, after_nl_2858));
+                slc_list_List_Token_push(toks, LexerState__scan_ident((&lx_2858), src, after_nl_2859));
             }
-        } else if (LexerState__has2((&lx_2857), src, ((uint8_t)102U), ((uint8_t)34U))) {
-            slc_list_List_Token_push(toks, LexerState__scan_fstring((&lx_2857), src, diags, after_nl_2858));
-        } else if (slc_fn_is_ident_start(c_2859)) {
-            slc_list_List_Token_push(toks, LexerState__scan_ident((&lx_2857), src, after_nl_2858));
-        } else if (slc_fn_is_digit(c_2859)) {
-            slc_list_List_Token_push(toks, LexerState__scan_number((&lx_2857), src, diags, after_nl_2858));
-        } else if ((c_2859) == (((uint8_t)34U))) {
-            slc_list_List_Token_push(toks, LexerState__scan_string((&lx_2857), src, diags, after_nl_2858));
-        } else if ((c_2859) == (((uint8_t)39U))) {
-            slc_list_List_Token_push(toks, LexerState__scan_char((&lx_2857), src, diags, after_nl_2858));
+        } else if (LexerState__has2((&lx_2858), src, ((uint8_t)102U), ((uint8_t)34U))) {
+            slc_list_List_Token_push(toks, LexerState__scan_fstring((&lx_2858), src, diags, after_nl_2859));
+        } else if (slc_fn_is_ident_start(c_2860)) {
+            slc_list_List_Token_push(toks, LexerState__scan_ident((&lx_2858), src, after_nl_2859));
+        } else if (slc_fn_is_digit(c_2860)) {
+            slc_list_List_Token_push(toks, LexerState__scan_number((&lx_2858), src, diags, after_nl_2859));
+        } else if ((c_2860) == (((uint8_t)34U))) {
+            slc_list_List_Token_push(toks, LexerState__scan_string((&lx_2858), src, diags, after_nl_2859));
+        } else if ((c_2860) == (((uint8_t)39U))) {
+            slc_list_List_Token_push(toks, LexerState__scan_char((&lx_2858), src, diags, after_nl_2859));
         } else {
-            slc_list_List_Token_push(toks, LexerState__scan_punct((&lx_2857), src, diags, after_nl_2858));
+            slc_list_List_Token_push(toks, LexerState__scan_punct((&lx_2858), src, diags, after_nl_2859));
         }
     }
 }
@@ -16898,382 +16913,382 @@ static SLC_UNUSED bool slc_fn_ends_with_slc(const slc_string* s) {
     if ((slc_str_len(slc_string_as_str(s))) < (((size_t)4ULL))) {
         return false;
     }
-    SLC_UNUSED size_t n_2861 = ((size_t)0);
-    n_2861 = slc_str_len(slc_string_as_str(s));
-    return (((((((slc_str_byte_at(slc_string_as_str(s), (size_t)(((size_t)(((uint64_t)(n_2861) - (uint64_t)(((size_t)4ULL))) & 18446744073709551615ULL))))) == (((uint8_t)46U))) && ((slc_str_byte_at(slc_string_as_str(s), (size_t)(((size_t)(((uint64_t)(n_2861) - (uint64_t)(((size_t)3ULL))) & 18446744073709551615ULL))))) == (((uint8_t)115U))))) && ((slc_str_byte_at(slc_string_as_str(s), (size_t)(((size_t)(((uint64_t)(n_2861) - (uint64_t)(((size_t)2ULL))) & 18446744073709551615ULL))))) == (((uint8_t)108U))))) && ((slc_str_byte_at(slc_string_as_str(s), (size_t)(((size_t)(((uint64_t)(n_2861) - (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL))))) == (((uint8_t)99U))));
+    SLC_UNUSED size_t n_2862 = ((size_t)0);
+    n_2862 = slc_str_len(slc_string_as_str(s));
+    return (((((((slc_str_byte_at(slc_string_as_str(s), (size_t)(((size_t)(((uint64_t)(n_2862) - (uint64_t)(((size_t)4ULL))) & 18446744073709551615ULL))))) == (((uint8_t)46U))) && ((slc_str_byte_at(slc_string_as_str(s), (size_t)(((size_t)(((uint64_t)(n_2862) - (uint64_t)(((size_t)3ULL))) & 18446744073709551615ULL))))) == (((uint8_t)115U))))) && ((slc_str_byte_at(slc_string_as_str(s), (size_t)(((size_t)(((uint64_t)(n_2862) - (uint64_t)(((size_t)2ULL))) & 18446744073709551615ULL))))) == (((uint8_t)108U))))) && ((slc_str_byte_at(slc_string_as_str(s), (size_t)(((size_t)(((uint64_t)(n_2862) - (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL))))) == (((uint8_t)99U))));
 }
 
 static SLC_UNUSED slc_string slc_fn_join_path(const slc_string* dir, const slc_string* name) {
-    SLC_UNUSED slc_string out_2862 = ((slc_string){0});
-    out_2862 = slc_string_from_str(slc_string_as_str(dir));
-    if ((((slc_str_len(slc_string_as_str((&out_2862)))) > (((size_t)0ULL))) && ((slc_str_byte_at(slc_string_as_str((&out_2862)), (size_t)(((size_t)(((uint64_t)(slc_str_len(slc_string_as_str((&out_2862)))) - (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL))))) != (((uint8_t)47U))))) {
-        slc_string_push_byte((&out_2862), (uint8_t)(((uint8_t)47U)));
+    SLC_UNUSED slc_string out_2863 = ((slc_string){0});
+    out_2863 = slc_string_from_str(slc_string_as_str(dir));
+    if ((((slc_str_len(slc_string_as_str((&out_2863)))) > (((size_t)0ULL))) && ((slc_str_byte_at(slc_string_as_str((&out_2863)), (size_t)(((size_t)(((uint64_t)(slc_str_len(slc_string_as_str((&out_2863)))) - (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL))))) != (((uint8_t)47U))))) {
+        slc_string_push_byte((&out_2863), (uint8_t)(((uint8_t)47U)));
     }
-    slc_string_push_str((&out_2862), slc_string_as_str(name));
-    slc_string __ret_2863 = slc_take_String((&out_2862));
-    slc_drop_String(&out_2862);
-    return __ret_2863;
+    slc_string_push_str((&out_2863), slc_string_as_str(name));
+    slc_string __ret_2864 = slc_take_String((&out_2863));
+    slc_drop_String(&out_2863);
+    return __ret_2864;
 }
 
 static SLC_UNUSED void slc_fn_run_self_test(void) {
-    SLC_UNUSED SourceMap sm_2864 = ((SourceMap){0});
-    sm_2864 = slc_fn_new_source_map();
-    SLC_UNUSED slc_string sample_2865 = ((slc_string){0});
-    sample_2865 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"package demo\n// comment\nlet x = 0..<10\nlet f = 3.14\nlet y = a ?? b->c\nlet z = 1.u32\nlet t = p.0\n", .len = 96ULL }));
-    SLC_UNUSED uint32_t fid_2866 = ((uint32_t)0);
-    fid_2866 = SourceMap__add_file((&sm_2864), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"demo.slc", .len = 8ULL })), slc_string_from_str(slc_string_as_str((&sample_2865))));
-    SLC_UNUSED slc_tup_Tup_u32_u32 lc1_2867 = ((slc_tup_Tup_u32_u32){0});
-    lc1_2867 = SourceMap__line_col((&sm_2864), fid_2866, ((uint32_t)0ULL));
-    slc_assert_eq((uint64_t)(((uint64_t)((uint64_t)((lc1_2867)._0) & 18446744073709551615ULL))), (uint64_t)(((uint64_t)1ULL)));
-    slc_assert_eq((uint64_t)(((uint64_t)((uint64_t)((lc1_2867)._1) & 18446744073709551615ULL))), (uint64_t)(((uint64_t)1ULL)));
-    SLC_UNUSED slc_tup_Tup_u32_u32 lc2_2868 = ((slc_tup_Tup_u32_u32){0});
-    lc2_2868 = SourceMap__line_col((&sm_2864), fid_2866, ((uint32_t)13ULL));
-    slc_assert_eq((uint64_t)(((uint64_t)((uint64_t)((lc2_2868)._0) & 18446744073709551615ULL))), (uint64_t)(((uint64_t)2ULL)));
-    slc_assert_eq((uint64_t)(((uint64_t)((uint64_t)((lc2_2868)._1) & 18446744073709551615ULL))), (uint64_t)(((uint64_t)1ULL)));
-    slc_assert_true(({ slc_string __rd_2869 = SourceMap__line_text((&sm_2864), fid_2866, ((uint32_t)1ULL)); bool __tr_2870 = slc_str_eq(slc_string_as_str((&__rd_2869)), ((slc_str){ .ptr = (const uint8_t*)"package demo", .len = 12ULL })); slc_drop_String(&__rd_2869); __tr_2870; }));
-    slc_assert_true(({ slc_string __rd_2871 = SourceMap__line_text((&sm_2864), fid_2866, ((uint32_t)2ULL)); bool __tr_2872 = slc_str_eq(slc_string_as_str((&__rd_2871)), ((slc_str){ .ptr = (const uint8_t*)"// comment", .len = 10ULL })); slc_drop_String(&__rd_2871); __tr_2872; }));
-    SLC_UNUSED slc_list_List_Token toks_2873 = ((slc_list_List_Token){0});
-    toks_2873 = slc_list_List_Token_new();
-    SLC_UNUSED DiagBag diags_2874 = ((DiagBag){0});
-    diags_2874 = slc_fn_new_diag_bag();
-    slc_fn_tokenize_file(fid_2866, (&sample_2865), (&toks_2873), (&diags_2874));
-    slc_assert_true((!(DiagBag__has_errors((&diags_2874)))));
-    slc_assert_eq((uint64_t)(((uint64_t)((uint64_t)(slc_list_List_Token_len((&toks_2873))) & 18446744073709551615ULL))), (uint64_t)(((uint64_t)33ULL)));
-    slc_assert_true(((*slc_list_List_Token_at_const((&toks_2873), (size_t)(((size_t)0ULL)))).kind) == (TokKind_Package));
-    slc_assert_true((!((*slc_list_List_Token_at_const((&toks_2873), (size_t)(((size_t)0ULL)))).after_nl)));
-    slc_assert_true(((*slc_list_List_Token_at_const((&toks_2873), (size_t)(((size_t)1ULL)))).kind) == (TokKind_Ident));
-    slc_assert_true(({ slc_string __rd_2875 = slc_fn_tok_text((&sm_2864), slc_list_List_Token_at_const((&toks_2873), (size_t)(((size_t)1ULL)))); bool __tr_2876 = slc_str_eq(slc_string_as_str((&__rd_2875)), ((slc_str){ .ptr = (const uint8_t*)"demo", .len = 4ULL })); slc_drop_String(&__rd_2875); __tr_2876; }));
-    slc_assert_true(((*slc_list_List_Token_at_const((&toks_2873), (size_t)(((size_t)2ULL)))).kind) == (TokKind_Let));
-    slc_assert_true((*slc_list_List_Token_at_const((&toks_2873), (size_t)(((size_t)2ULL)))).after_nl);
-    slc_assert_true(((*slc_list_List_Token_at_const((&toks_2873), (size_t)(((size_t)5ULL)))).kind) == (TokKind_IntLit));
-    slc_assert_true(({ slc_string __rd_2877 = slc_fn_tok_text((&sm_2864), slc_list_List_Token_at_const((&toks_2873), (size_t)(((size_t)5ULL)))); bool __tr_2878 = slc_str_eq(slc_string_as_str((&__rd_2877)), ((slc_str){ .ptr = (const uint8_t*)"0", .len = 1ULL })); slc_drop_String(&__rd_2877); __tr_2878; }));
-    slc_assert_true(((*slc_list_List_Token_at_const((&toks_2873), (size_t)(((size_t)6ULL)))).kind) == (TokKind_DotDotLT));
-    slc_assert_true(((*slc_list_List_Token_at_const((&toks_2873), (size_t)(((size_t)7ULL)))).kind) == (TokKind_IntLit));
-    slc_assert_true(({ slc_string __rd_2879 = slc_fn_tok_text((&sm_2864), slc_list_List_Token_at_const((&toks_2873), (size_t)(((size_t)7ULL)))); bool __tr_2880 = slc_str_eq(slc_string_as_str((&__rd_2879)), ((slc_str){ .ptr = (const uint8_t*)"10", .len = 2ULL })); slc_drop_String(&__rd_2879); __tr_2880; }));
-    slc_assert_true(((*slc_list_List_Token_at_const((&toks_2873), (size_t)(((size_t)11ULL)))).kind) == (TokKind_FloatLit));
-    slc_assert_true(({ slc_string __rd_2881 = slc_fn_tok_text((&sm_2864), slc_list_List_Token_at_const((&toks_2873), (size_t)(((size_t)11ULL)))); bool __tr_2882 = slc_str_eq(slc_string_as_str((&__rd_2881)), ((slc_str){ .ptr = (const uint8_t*)"3.14", .len = 4ULL })); slc_drop_String(&__rd_2881); __tr_2882; }));
-    slc_assert_true(((*slc_list_List_Token_at_const((&toks_2873), (size_t)(((size_t)16ULL)))).kind) == (TokKind_QuestionQuestion));
-    slc_assert_true(((*slc_list_List_Token_at_const((&toks_2873), (size_t)(((size_t)18ULL)))).kind) == (TokKind_Arrow));
-    slc_assert_true(((*slc_list_List_Token_at_const((&toks_2873), (size_t)(((size_t)23ULL)))).kind) == (TokKind_IntLit));
-    slc_assert_true(({ slc_string __rd_2883 = slc_fn_tok_text((&sm_2864), slc_list_List_Token_at_const((&toks_2873), (size_t)(((size_t)23ULL)))); bool __tr_2884 = slc_str_eq(slc_string_as_str((&__rd_2883)), ((slc_str){ .ptr = (const uint8_t*)"1", .len = 1ULL })); slc_drop_String(&__rd_2883); __tr_2884; }));
-    slc_assert_true(((*slc_list_List_Token_at_const((&toks_2873), (size_t)(((size_t)24ULL)))).kind) == (TokKind_Dot));
-    slc_assert_true(({ slc_string __rd_2885 = slc_fn_tok_text((&sm_2864), slc_list_List_Token_at_const((&toks_2873), (size_t)(((size_t)25ULL)))); bool __tr_2886 = slc_str_eq(slc_string_as_str((&__rd_2885)), ((slc_str){ .ptr = (const uint8_t*)"u32", .len = 3ULL })); slc_drop_String(&__rd_2885); __tr_2886; }));
-    slc_assert_true(((*slc_list_List_Token_at_const((&toks_2873), (size_t)(((size_t)30ULL)))).kind) == (TokKind_Dot));
-    slc_assert_true(((*slc_list_List_Token_at_const((&toks_2873), (size_t)(((size_t)31ULL)))).kind) == (TokKind_IntLit));
-    slc_assert_true(({ slc_string __rd_2887 = slc_fn_tok_text((&sm_2864), slc_list_List_Token_at_const((&toks_2873), (size_t)(((size_t)31ULL)))); bool __tr_2888 = slc_str_eq(slc_string_as_str((&__rd_2887)), ((slc_str){ .ptr = (const uint8_t*)"0", .len = 1ULL })); slc_drop_String(&__rd_2887); __tr_2888; }));
-    slc_assert_true(((*slc_list_List_Token_at_const((&toks_2873), (size_t)(((size_t)32ULL)))).kind) == (TokKind_EOF));
-    SLC_UNUSED slc_string extra_2889 = ((slc_string){0});
-    extra_2889 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"/* outer /* inner */ end */\n0xFF_00 0b1010 0o77 1..=5 .. \"hi\\n\" 'a' '\\'' in is bits asm _ _x", .len = 92ULL }));
-    SLC_UNUSED SourceMap sm2_2890 = ((SourceMap){0});
-    sm2_2890 = slc_fn_new_source_map();
-    SLC_UNUSED uint32_t fid2_2891 = ((uint32_t)0);
-    fid2_2891 = SourceMap__add_file((&sm2_2890), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"extra.slc", .len = 9ULL })), slc_string_from_str(slc_string_as_str((&extra_2889))));
-    SLC_UNUSED slc_list_List_Token toks2_2892 = ((slc_list_List_Token){0});
-    toks2_2892 = slc_list_List_Token_new();
-    SLC_UNUSED DiagBag diags2_2893 = ((DiagBag){0});
-    diags2_2893 = slc_fn_new_diag_bag();
-    slc_fn_tokenize_file(fid2_2891, (&extra_2889), (&toks2_2892), (&diags2_2893));
-    slc_assert_true((!(DiagBag__has_errors((&diags2_2893)))));
-    slc_assert_true(((((*slc_list_List_Token_at_const((&toks2_2892), (size_t)(((size_t)0ULL)))).kind) == (TokKind_IntLit)) && ((*slc_list_List_Token_at_const((&toks2_2892), (size_t)(((size_t)0ULL)))).after_nl)));
-    slc_assert_true(((*slc_list_List_Token_at_const((&toks2_2892), (size_t)(((size_t)1ULL)))).kind) == (TokKind_IntLit));
-    slc_assert_true(((*slc_list_List_Token_at_const((&toks2_2892), (size_t)(((size_t)2ULL)))).kind) == (TokKind_IntLit));
-    slc_assert_true(((*slc_list_List_Token_at_const((&toks2_2892), (size_t)(((size_t)3ULL)))).kind) == (TokKind_IntLit));
-    slc_assert_true(((*slc_list_List_Token_at_const((&toks2_2892), (size_t)(((size_t)4ULL)))).kind) == (TokKind_DotDotEq));
-    slc_assert_true(((*slc_list_List_Token_at_const((&toks2_2892), (size_t)(((size_t)5ULL)))).kind) == (TokKind_IntLit));
-    slc_assert_true(((*slc_list_List_Token_at_const((&toks2_2892), (size_t)(((size_t)6ULL)))).kind) == (TokKind_DotDot));
-    slc_assert_true(((*slc_list_List_Token_at_const((&toks2_2892), (size_t)(((size_t)7ULL)))).kind) == (TokKind_StringLit));
-    slc_assert_true(((*slc_list_List_Token_at_const((&toks2_2892), (size_t)(((size_t)8ULL)))).kind) == (TokKind_CharLit));
-    slc_assert_true(((*slc_list_List_Token_at_const((&toks2_2892), (size_t)(((size_t)9ULL)))).kind) == (TokKind_CharLit));
-    slc_assert_true(((*slc_list_List_Token_at_const((&toks2_2892), (size_t)(((size_t)10ULL)))).kind) == (TokKind_Ident));
-    slc_assert_true(((*slc_list_List_Token_at_const((&toks2_2892), (size_t)(((size_t)11ULL)))).kind) == (TokKind_Ident));
-    slc_assert_true(((*slc_list_List_Token_at_const((&toks2_2892), (size_t)(((size_t)12ULL)))).kind) == (TokKind_Ident));
-    slc_assert_true(((*slc_list_List_Token_at_const((&toks2_2892), (size_t)(((size_t)13ULL)))).kind) == (TokKind_Ident));
-    slc_assert_true(((*slc_list_List_Token_at_const((&toks2_2892), (size_t)(((size_t)14ULL)))).kind) == (TokKind_Underscore));
-    slc_assert_true(((*slc_list_List_Token_at_const((&toks2_2892), (size_t)(((size_t)15ULL)))).kind) == (TokKind_Ident));
-    slc_assert_true(((*slc_list_List_Token_at_const((&toks2_2892), (size_t)(((size_t)16ULL)))).kind) == (TokKind_EOF));
-    SLC_UNUSED SourceMap sm3_2894 = ((SourceMap){0});
-    sm3_2894 = slc_fn_new_source_map();
-    SLC_UNUSED slc_string bad_2895 = ((slc_string){0});
-    bad_2895 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"let a = 0x\nlet b = $", .len = 20ULL }));
-    SLC_UNUSED uint32_t fid3_2896 = ((uint32_t)0);
-    fid3_2896 = SourceMap__add_file((&sm3_2894), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"bad.slc", .len = 7ULL })), slc_string_from_str(slc_string_as_str((&bad_2895))));
-    SLC_UNUSED slc_list_List_Token toks3_2897 = ((slc_list_List_Token){0});
-    toks3_2897 = slc_list_List_Token_new();
-    SLC_UNUSED DiagBag diags3_2898 = ((DiagBag){0});
-    diags3_2898 = slc_fn_new_diag_bag();
-    slc_fn_tokenize_file(fid3_2896, (&bad_2895), (&toks3_2897), (&diags3_2898));
-    slc_assert_true(DiagBag__has_errors((&diags3_2898)));
-    slc_assert_eq((uint64_t)(((uint64_t)((uint64_t)(diags3_2898.err_count) & 18446744073709551615ULL))), (uint64_t)(((uint64_t)2ULL)));
-    SLC_UNUSED slc_string rendered_2899 = ((slc_string){0});
-    rendered_2899 = DiagBag__render_all((&diags3_2898), (&sm3_2894));
-    slc_assert_true((slc_str_len(slc_string_as_str((&rendered_2899)))) > (((size_t)0ULL)));
-    SLC_UNUSED Ast ast_2900 = ((Ast){0});
-    ast_2900 = slc_fn_new_ast();
-    SLC_UNUSED uint32_t s_name_2901 = ((uint32_t)0);
-    s_name_2901 = Ast__intern_str((&ast_2900), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"main", .len = 4ULL })));
-    SLC_UNUSED uint32_t p_id_2902 = ((uint32_t)0);
-    p_id_2902 = Ast__push_u32((&ast_2900), s_name_2901);
-    slc_assert_eq((uint64_t)(((uint64_t)((uint64_t)(p_id_2902) & 18446744073709551615ULL))), (uint64_t)(((uint64_t)0ULL)));
-    SLC_UNUSED uint32_t e_id_2903 = ((uint32_t)0);
-    e_id_2903 = ({ ExprNode __rd_2904 = ((ExprNode){ .kind = ExprKind_IntLit, .text_id = s_name_2901, .aux_text_id = NO_ID, .u_op = UnaryOp_Neg, .b_op = BinOp_Add, .bool_val = false, .has_parens = false, .lhs_id = NO_ID, .rhs_id = NO_ID, .extra_id = NO_ID, .items_start = ((uint32_t)0ULL), .items_len = ((uint32_t)0ULL), .tagless = false, .inclusive = false, .sp = slc_fn_make_span(fid_2866, ((uint32_t)0ULL), ((uint32_t)1ULL)) }); uint32_t __tr_2905 = Ast__add_expr((&ast_2900), (&__rd_2904)); __tr_2905; });
-    slc_assert_eq((uint64_t)(((uint64_t)((uint64_t)(e_id_2903) & 18446744073709551615ULL))), (uint64_t)(((uint64_t)0ULL)));
-    slc_assert_true(slc_str_eq(slc_string_as_str(slc_list_List_String_at_const((&ast_2900.strs), (size_t)(((size_t)0ULL)))), ((slc_str){ .ptr = (const uint8_t*)"main", .len = 4ULL })));
-    SLC_UNUSED slc_opt_Opt_List_String __sc_2906 = slc_os_list_dir(((slc_str){ .ptr = (const uint8_t*)"self", .len = 4ULL }));
-    if (__sc_2906.has) {
-        SLC_UNUSED slc_list_List_String entries_2907 = slc_take_List_String(&__sc_2906.val);
-        __sc_2906.has = false;
-        slc_assert_true((slc_list_List_String_len((&entries_2907))) >= (((size_t)5ULL)));
-        slc_drop_List_String(&entries_2907);
-    } else if (!__sc_2906.has) {
+    SLC_UNUSED SourceMap sm_2865 = ((SourceMap){0});
+    sm_2865 = slc_fn_new_source_map();
+    SLC_UNUSED slc_string sample_2866 = ((slc_string){0});
+    sample_2866 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"package demo\n// comment\nlet x = 0..<10\nlet f = 3.14\nlet y = a ?? b->c\nlet z = 1.u32\nlet t = p.0\n", .len = 96ULL }));
+    SLC_UNUSED uint32_t fid_2867 = ((uint32_t)0);
+    fid_2867 = SourceMap__add_file((&sm_2865), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"demo.slc", .len = 8ULL })), slc_string_from_str(slc_string_as_str((&sample_2866))));
+    SLC_UNUSED slc_tup_Tup_u32_u32 lc1_2868 = ((slc_tup_Tup_u32_u32){0});
+    lc1_2868 = SourceMap__line_col((&sm_2865), fid_2867, ((uint32_t)0ULL));
+    slc_assert_eq((uint64_t)(((uint64_t)((uint64_t)((lc1_2868)._0) & 18446744073709551615ULL))), (uint64_t)(((uint64_t)1ULL)));
+    slc_assert_eq((uint64_t)(((uint64_t)((uint64_t)((lc1_2868)._1) & 18446744073709551615ULL))), (uint64_t)(((uint64_t)1ULL)));
+    SLC_UNUSED slc_tup_Tup_u32_u32 lc2_2869 = ((slc_tup_Tup_u32_u32){0});
+    lc2_2869 = SourceMap__line_col((&sm_2865), fid_2867, ((uint32_t)13ULL));
+    slc_assert_eq((uint64_t)(((uint64_t)((uint64_t)((lc2_2869)._0) & 18446744073709551615ULL))), (uint64_t)(((uint64_t)2ULL)));
+    slc_assert_eq((uint64_t)(((uint64_t)((uint64_t)((lc2_2869)._1) & 18446744073709551615ULL))), (uint64_t)(((uint64_t)1ULL)));
+    slc_assert_true(({ slc_string __rd_2870 = SourceMap__line_text((&sm_2865), fid_2867, ((uint32_t)1ULL)); bool __tr_2871 = slc_str_eq(slc_string_as_str((&__rd_2870)), ((slc_str){ .ptr = (const uint8_t*)"package demo", .len = 12ULL })); slc_drop_String(&__rd_2870); __tr_2871; }));
+    slc_assert_true(({ slc_string __rd_2872 = SourceMap__line_text((&sm_2865), fid_2867, ((uint32_t)2ULL)); bool __tr_2873 = slc_str_eq(slc_string_as_str((&__rd_2872)), ((slc_str){ .ptr = (const uint8_t*)"// comment", .len = 10ULL })); slc_drop_String(&__rd_2872); __tr_2873; }));
+    SLC_UNUSED slc_list_List_Token toks_2874 = ((slc_list_List_Token){0});
+    toks_2874 = slc_list_List_Token_new();
+    SLC_UNUSED DiagBag diags_2875 = ((DiagBag){0});
+    diags_2875 = slc_fn_new_diag_bag();
+    slc_fn_tokenize_file(fid_2867, (&sample_2866), (&toks_2874), (&diags_2875));
+    slc_assert_true((!(DiagBag__has_errors((&diags_2875)))));
+    slc_assert_eq((uint64_t)(((uint64_t)((uint64_t)(slc_list_List_Token_len((&toks_2874))) & 18446744073709551615ULL))), (uint64_t)(((uint64_t)33ULL)));
+    slc_assert_true(((*slc_list_List_Token_at_const((&toks_2874), (size_t)(((size_t)0ULL)))).kind) == (TokKind_Package));
+    slc_assert_true((!((*slc_list_List_Token_at_const((&toks_2874), (size_t)(((size_t)0ULL)))).after_nl)));
+    slc_assert_true(((*slc_list_List_Token_at_const((&toks_2874), (size_t)(((size_t)1ULL)))).kind) == (TokKind_Ident));
+    slc_assert_true(({ slc_string __rd_2876 = slc_fn_tok_text((&sm_2865), slc_list_List_Token_at_const((&toks_2874), (size_t)(((size_t)1ULL)))); bool __tr_2877 = slc_str_eq(slc_string_as_str((&__rd_2876)), ((slc_str){ .ptr = (const uint8_t*)"demo", .len = 4ULL })); slc_drop_String(&__rd_2876); __tr_2877; }));
+    slc_assert_true(((*slc_list_List_Token_at_const((&toks_2874), (size_t)(((size_t)2ULL)))).kind) == (TokKind_Let));
+    slc_assert_true((*slc_list_List_Token_at_const((&toks_2874), (size_t)(((size_t)2ULL)))).after_nl);
+    slc_assert_true(((*slc_list_List_Token_at_const((&toks_2874), (size_t)(((size_t)5ULL)))).kind) == (TokKind_IntLit));
+    slc_assert_true(({ slc_string __rd_2878 = slc_fn_tok_text((&sm_2865), slc_list_List_Token_at_const((&toks_2874), (size_t)(((size_t)5ULL)))); bool __tr_2879 = slc_str_eq(slc_string_as_str((&__rd_2878)), ((slc_str){ .ptr = (const uint8_t*)"0", .len = 1ULL })); slc_drop_String(&__rd_2878); __tr_2879; }));
+    slc_assert_true(((*slc_list_List_Token_at_const((&toks_2874), (size_t)(((size_t)6ULL)))).kind) == (TokKind_DotDotLT));
+    slc_assert_true(((*slc_list_List_Token_at_const((&toks_2874), (size_t)(((size_t)7ULL)))).kind) == (TokKind_IntLit));
+    slc_assert_true(({ slc_string __rd_2880 = slc_fn_tok_text((&sm_2865), slc_list_List_Token_at_const((&toks_2874), (size_t)(((size_t)7ULL)))); bool __tr_2881 = slc_str_eq(slc_string_as_str((&__rd_2880)), ((slc_str){ .ptr = (const uint8_t*)"10", .len = 2ULL })); slc_drop_String(&__rd_2880); __tr_2881; }));
+    slc_assert_true(((*slc_list_List_Token_at_const((&toks_2874), (size_t)(((size_t)11ULL)))).kind) == (TokKind_FloatLit));
+    slc_assert_true(({ slc_string __rd_2882 = slc_fn_tok_text((&sm_2865), slc_list_List_Token_at_const((&toks_2874), (size_t)(((size_t)11ULL)))); bool __tr_2883 = slc_str_eq(slc_string_as_str((&__rd_2882)), ((slc_str){ .ptr = (const uint8_t*)"3.14", .len = 4ULL })); slc_drop_String(&__rd_2882); __tr_2883; }));
+    slc_assert_true(((*slc_list_List_Token_at_const((&toks_2874), (size_t)(((size_t)16ULL)))).kind) == (TokKind_QuestionQuestion));
+    slc_assert_true(((*slc_list_List_Token_at_const((&toks_2874), (size_t)(((size_t)18ULL)))).kind) == (TokKind_Arrow));
+    slc_assert_true(((*slc_list_List_Token_at_const((&toks_2874), (size_t)(((size_t)23ULL)))).kind) == (TokKind_IntLit));
+    slc_assert_true(({ slc_string __rd_2884 = slc_fn_tok_text((&sm_2865), slc_list_List_Token_at_const((&toks_2874), (size_t)(((size_t)23ULL)))); bool __tr_2885 = slc_str_eq(slc_string_as_str((&__rd_2884)), ((slc_str){ .ptr = (const uint8_t*)"1", .len = 1ULL })); slc_drop_String(&__rd_2884); __tr_2885; }));
+    slc_assert_true(((*slc_list_List_Token_at_const((&toks_2874), (size_t)(((size_t)24ULL)))).kind) == (TokKind_Dot));
+    slc_assert_true(({ slc_string __rd_2886 = slc_fn_tok_text((&sm_2865), slc_list_List_Token_at_const((&toks_2874), (size_t)(((size_t)25ULL)))); bool __tr_2887 = slc_str_eq(slc_string_as_str((&__rd_2886)), ((slc_str){ .ptr = (const uint8_t*)"u32", .len = 3ULL })); slc_drop_String(&__rd_2886); __tr_2887; }));
+    slc_assert_true(((*slc_list_List_Token_at_const((&toks_2874), (size_t)(((size_t)30ULL)))).kind) == (TokKind_Dot));
+    slc_assert_true(((*slc_list_List_Token_at_const((&toks_2874), (size_t)(((size_t)31ULL)))).kind) == (TokKind_IntLit));
+    slc_assert_true(({ slc_string __rd_2888 = slc_fn_tok_text((&sm_2865), slc_list_List_Token_at_const((&toks_2874), (size_t)(((size_t)31ULL)))); bool __tr_2889 = slc_str_eq(slc_string_as_str((&__rd_2888)), ((slc_str){ .ptr = (const uint8_t*)"0", .len = 1ULL })); slc_drop_String(&__rd_2888); __tr_2889; }));
+    slc_assert_true(((*slc_list_List_Token_at_const((&toks_2874), (size_t)(((size_t)32ULL)))).kind) == (TokKind_EOF));
+    SLC_UNUSED slc_string extra_2890 = ((slc_string){0});
+    extra_2890 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"/* outer /* inner */ end */\n0xFF_00 0b1010 0o77 1..=5 .. \"hi\\n\" 'a' '\\'' in is bits asm _ _x", .len = 92ULL }));
+    SLC_UNUSED SourceMap sm2_2891 = ((SourceMap){0});
+    sm2_2891 = slc_fn_new_source_map();
+    SLC_UNUSED uint32_t fid2_2892 = ((uint32_t)0);
+    fid2_2892 = SourceMap__add_file((&sm2_2891), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"extra.slc", .len = 9ULL })), slc_string_from_str(slc_string_as_str((&extra_2890))));
+    SLC_UNUSED slc_list_List_Token toks2_2893 = ((slc_list_List_Token){0});
+    toks2_2893 = slc_list_List_Token_new();
+    SLC_UNUSED DiagBag diags2_2894 = ((DiagBag){0});
+    diags2_2894 = slc_fn_new_diag_bag();
+    slc_fn_tokenize_file(fid2_2892, (&extra_2890), (&toks2_2893), (&diags2_2894));
+    slc_assert_true((!(DiagBag__has_errors((&diags2_2894)))));
+    slc_assert_true(((((*slc_list_List_Token_at_const((&toks2_2893), (size_t)(((size_t)0ULL)))).kind) == (TokKind_IntLit)) && ((*slc_list_List_Token_at_const((&toks2_2893), (size_t)(((size_t)0ULL)))).after_nl)));
+    slc_assert_true(((*slc_list_List_Token_at_const((&toks2_2893), (size_t)(((size_t)1ULL)))).kind) == (TokKind_IntLit));
+    slc_assert_true(((*slc_list_List_Token_at_const((&toks2_2893), (size_t)(((size_t)2ULL)))).kind) == (TokKind_IntLit));
+    slc_assert_true(((*slc_list_List_Token_at_const((&toks2_2893), (size_t)(((size_t)3ULL)))).kind) == (TokKind_IntLit));
+    slc_assert_true(((*slc_list_List_Token_at_const((&toks2_2893), (size_t)(((size_t)4ULL)))).kind) == (TokKind_DotDotEq));
+    slc_assert_true(((*slc_list_List_Token_at_const((&toks2_2893), (size_t)(((size_t)5ULL)))).kind) == (TokKind_IntLit));
+    slc_assert_true(((*slc_list_List_Token_at_const((&toks2_2893), (size_t)(((size_t)6ULL)))).kind) == (TokKind_DotDot));
+    slc_assert_true(((*slc_list_List_Token_at_const((&toks2_2893), (size_t)(((size_t)7ULL)))).kind) == (TokKind_StringLit));
+    slc_assert_true(((*slc_list_List_Token_at_const((&toks2_2893), (size_t)(((size_t)8ULL)))).kind) == (TokKind_CharLit));
+    slc_assert_true(((*slc_list_List_Token_at_const((&toks2_2893), (size_t)(((size_t)9ULL)))).kind) == (TokKind_CharLit));
+    slc_assert_true(((*slc_list_List_Token_at_const((&toks2_2893), (size_t)(((size_t)10ULL)))).kind) == (TokKind_Ident));
+    slc_assert_true(((*slc_list_List_Token_at_const((&toks2_2893), (size_t)(((size_t)11ULL)))).kind) == (TokKind_Ident));
+    slc_assert_true(((*slc_list_List_Token_at_const((&toks2_2893), (size_t)(((size_t)12ULL)))).kind) == (TokKind_Ident));
+    slc_assert_true(((*slc_list_List_Token_at_const((&toks2_2893), (size_t)(((size_t)13ULL)))).kind) == (TokKind_Ident));
+    slc_assert_true(((*slc_list_List_Token_at_const((&toks2_2893), (size_t)(((size_t)14ULL)))).kind) == (TokKind_Underscore));
+    slc_assert_true(((*slc_list_List_Token_at_const((&toks2_2893), (size_t)(((size_t)15ULL)))).kind) == (TokKind_Ident));
+    slc_assert_true(((*slc_list_List_Token_at_const((&toks2_2893), (size_t)(((size_t)16ULL)))).kind) == (TokKind_EOF));
+    SLC_UNUSED SourceMap sm3_2895 = ((SourceMap){0});
+    sm3_2895 = slc_fn_new_source_map();
+    SLC_UNUSED slc_string bad_2896 = ((slc_string){0});
+    bad_2896 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"let a = 0x\nlet b = $", .len = 20ULL }));
+    SLC_UNUSED uint32_t fid3_2897 = ((uint32_t)0);
+    fid3_2897 = SourceMap__add_file((&sm3_2895), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"bad.slc", .len = 7ULL })), slc_string_from_str(slc_string_as_str((&bad_2896))));
+    SLC_UNUSED slc_list_List_Token toks3_2898 = ((slc_list_List_Token){0});
+    toks3_2898 = slc_list_List_Token_new();
+    SLC_UNUSED DiagBag diags3_2899 = ((DiagBag){0});
+    diags3_2899 = slc_fn_new_diag_bag();
+    slc_fn_tokenize_file(fid3_2897, (&bad_2896), (&toks3_2898), (&diags3_2899));
+    slc_assert_true(DiagBag__has_errors((&diags3_2899)));
+    slc_assert_eq((uint64_t)(((uint64_t)((uint64_t)(diags3_2899.err_count) & 18446744073709551615ULL))), (uint64_t)(((uint64_t)2ULL)));
+    SLC_UNUSED slc_string rendered_2900 = ((slc_string){0});
+    rendered_2900 = DiagBag__render_all((&diags3_2899), (&sm3_2895));
+    slc_assert_true((slc_str_len(slc_string_as_str((&rendered_2900)))) > (((size_t)0ULL)));
+    SLC_UNUSED Ast ast_2901 = ((Ast){0});
+    ast_2901 = slc_fn_new_ast();
+    SLC_UNUSED uint32_t s_name_2902 = ((uint32_t)0);
+    s_name_2902 = Ast__intern_str((&ast_2901), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"main", .len = 4ULL })));
+    SLC_UNUSED uint32_t p_id_2903 = ((uint32_t)0);
+    p_id_2903 = Ast__push_u32((&ast_2901), s_name_2902);
+    slc_assert_eq((uint64_t)(((uint64_t)((uint64_t)(p_id_2903) & 18446744073709551615ULL))), (uint64_t)(((uint64_t)0ULL)));
+    SLC_UNUSED uint32_t e_id_2904 = ((uint32_t)0);
+    e_id_2904 = ({ ExprNode __rd_2905 = ((ExprNode){ .kind = ExprKind_IntLit, .text_id = s_name_2902, .aux_text_id = NO_ID, .u_op = UnaryOp_Neg, .b_op = BinOp_Add, .bool_val = false, .has_parens = false, .lhs_id = NO_ID, .rhs_id = NO_ID, .extra_id = NO_ID, .items_start = ((uint32_t)0ULL), .items_len = ((uint32_t)0ULL), .tagless = false, .inclusive = false, .sp = slc_fn_make_span(fid_2867, ((uint32_t)0ULL), ((uint32_t)1ULL)) }); uint32_t __tr_2906 = Ast__add_expr((&ast_2901), (&__rd_2905)); __tr_2906; });
+    slc_assert_eq((uint64_t)(((uint64_t)((uint64_t)(e_id_2904) & 18446744073709551615ULL))), (uint64_t)(((uint64_t)0ULL)));
+    slc_assert_true(slc_str_eq(slc_string_as_str(slc_list_List_String_at_const((&ast_2901.strs), (size_t)(((size_t)0ULL)))), ((slc_str){ .ptr = (const uint8_t*)"main", .len = 4ULL })));
+    SLC_UNUSED slc_opt_Opt_List_String __sc_2907 = slc_os_list_dir(((slc_str){ .ptr = (const uint8_t*)"self", .len = 4ULL }));
+    if (__sc_2907.has) {
+        SLC_UNUSED slc_list_List_String entries_2908 = slc_take_List_String(&__sc_2907.val);
+        __sc_2907.has = false;
+        slc_assert_true((slc_list_List_String_len((&entries_2908))) >= (((size_t)5ULL)));
+        slc_drop_List_String(&entries_2908);
+    } else if (!__sc_2907.has) {
         slc_assert_true(false);
     }
-    slc_drop_Opt_List_String(&__sc_2906);
+    slc_drop_Opt_List_String(&__sc_2907);
     slc_os_println(((slc_str){ .ptr = (const uint8_t*)"SLC1_WAVE1_SELF_TEST_OK", .len = 23ULL }));
-    SLC_UNUSED SourceMap psm_2908 = ((SourceMap){0});
-    psm_2908 = slc_fn_new_source_map();
-    SLC_UNUSED slc_string psrc_2909 = ((slc_string){0});
-    psrc_2909 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"package testpkg\nconst LIM u32 = 16\nstruct Pair { a u64\n b u32 }\nenum Expr { Num(u64), None }\nbitstruct Flags : u8 { z u1\n _ u7 = 0 }\nview Bus of Pair { mut b }\ninterface Step { fn tick(mut self) }\nimpl Step for Pair { fn tick(mut self) { self.b += 1 } }\npub fn demo(op u8, p *const u8) u32 {\n    var list = List[u32].new\n    let tup = (1, 2)\n    let _x = tup.0\n    for i in 0..<4 { list.push(i.u32) }\n    let _y = list[0] ?? 9\n    list..push(5)\n    if list.pop() {\n    case v u32: let _z = v\n    case none:\n    }\n    if op {\n    case bits(01??, lo u4): lo.u32\n    else: unsafe { (*p).u32 }\n    }\n}\n", .len = 598ULL }));
-    SLC_UNUSED uint32_t pfid_2910 = ((uint32_t)0);
-    pfid_2910 = SourceMap__add_file((&psm_2908), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"parser_test.slc", .len = 15ULL })), slc_string_from_str(slc_string_as_str((&psrc_2909))));
-    SLC_UNUSED slc_list_List_Token ptoks_2911 = ((slc_list_List_Token){0});
-    ptoks_2911 = slc_list_List_Token_new();
-    SLC_UNUSED DiagBag pdiags_2912 = ((DiagBag){0});
-    pdiags_2912 = slc_fn_new_diag_bag();
-    SLC_UNUSED Ast past_2913 = ((Ast){0});
-    past_2913 = slc_fn_new_ast();
-    slc_fn_tokenize_file(pfid_2910, (&psrc_2909), (&ptoks_2911), (&pdiags_2912));
-    slc_assert_true((!(DiagBag__has_errors((&pdiags_2912)))));
-    SLC_UNUSED uint32_t _af_2914 = ((uint32_t)0);
-    _af_2914 = slc_fn_parse_file((&psm_2908), pfid_2910, (&ptoks_2911), (&past_2913), (&pdiags_2912));
-    if (DiagBag__has_errors((&pdiags_2912))) {
-        ({ slc_string __rd_2915 = DiagBag__render_all((&pdiags_2912), (&psm_2908)); slc_os_eprint(slc_string_as_str((&__rd_2915))); slc_drop_String(&__rd_2915); });
+    SLC_UNUSED SourceMap psm_2909 = ((SourceMap){0});
+    psm_2909 = slc_fn_new_source_map();
+    SLC_UNUSED slc_string psrc_2910 = ((slc_string){0});
+    psrc_2910 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"package testpkg\nconst LIM u32 = 16\nstruct Pair { a u64\n b u32 }\nenum Expr { Num(u64), None }\nbitstruct Flags : u8 { z u1\n _ u7 = 0 }\nview Bus of Pair { mut b }\ninterface Step { fn tick(mut self) }\nimpl Step for Pair { fn tick(mut self) { self.b += 1 } }\npub fn demo(op u8, p *const u8) u32 {\n    var list = List[u32].new\n    let tup = (1, 2)\n    let _x = tup.0\n    for i in 0..<4 { list.push(i.u32) }\n    let _y = list[0] ?? 9\n    list..push(5)\n    if list.pop() {\n    case v u32: let _z = v\n    case none:\n    }\n    if op {\n    case bits(01??, lo u4): lo.u32\n    else: unsafe { (*p).u32 }\n    }\n}\n", .len = 598ULL }));
+    SLC_UNUSED uint32_t pfid_2911 = ((uint32_t)0);
+    pfid_2911 = SourceMap__add_file((&psm_2909), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"parser_test.slc", .len = 15ULL })), slc_string_from_str(slc_string_as_str((&psrc_2910))));
+    SLC_UNUSED slc_list_List_Token ptoks_2912 = ((slc_list_List_Token){0});
+    ptoks_2912 = slc_list_List_Token_new();
+    SLC_UNUSED DiagBag pdiags_2913 = ((DiagBag){0});
+    pdiags_2913 = slc_fn_new_diag_bag();
+    SLC_UNUSED Ast past_2914 = ((Ast){0});
+    past_2914 = slc_fn_new_ast();
+    slc_fn_tokenize_file(pfid_2911, (&psrc_2910), (&ptoks_2912), (&pdiags_2913));
+    slc_assert_true((!(DiagBag__has_errors((&pdiags_2913)))));
+    SLC_UNUSED uint32_t _af_2915 = ((uint32_t)0);
+    _af_2915 = slc_fn_parse_file((&psm_2909), pfid_2911, (&ptoks_2912), (&past_2914), (&pdiags_2913));
+    if (DiagBag__has_errors((&pdiags_2913))) {
+        ({ slc_string __rd_2916 = DiagBag__render_all((&pdiags_2913), (&psm_2909)); slc_os_eprint(slc_string_as_str((&__rd_2916))); slc_drop_String(&__rd_2916); });
         slc_os_exit((int32_t)(((int32_t)1ULL)));
     }
-    slc_assert_eq((uint64_t)(((uint64_t)((uint64_t)(slc_list_List_AstFile_len((&past_2913.files))) & 18446744073709551615ULL))), (uint64_t)(((uint64_t)1ULL)));
-    slc_assert_eq((uint64_t)(((uint64_t)((uint64_t)((*slc_list_List_AstFile_at_const((&past_2913.files), (size_t)(((size_t)0ULL)))).decls_len) & 18446744073709551615ULL))), (uint64_t)(((uint64_t)8ULL)));
-    slc_assert_true((slc_list_List_ExprNode_len((&past_2913.exprs))) > (((size_t)10ULL)));
-    SLC_UNUSED SourceMap bsm_2916 = ((SourceMap){0});
-    bsm_2916 = slc_fn_new_source_map();
-    SLC_UNUSED slc_string bsrc_2917 = ((slc_string){0});
-    bsrc_2917 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"package bad\nfn broken( { let x = }\n", .len = 35ULL }));
-    SLC_UNUSED uint32_t bfid_2918 = ((uint32_t)0);
-    bfid_2918 = SourceMap__add_file((&bsm_2916), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"broken.slc", .len = 10ULL })), slc_string_from_str(slc_string_as_str((&bsrc_2917))));
-    SLC_UNUSED slc_list_List_Token btoks_2919 = ((slc_list_List_Token){0});
-    btoks_2919 = slc_list_List_Token_new();
-    SLC_UNUSED DiagBag bdiags_2920 = ((DiagBag){0});
-    bdiags_2920 = slc_fn_new_diag_bag();
-    SLC_UNUSED Ast bast_2921 = ((Ast){0});
-    bast_2921 = slc_fn_new_ast();
-    slc_fn_tokenize_file(bfid_2918, (&bsrc_2917), (&btoks_2919), (&bdiags_2920));
-    SLC_UNUSED uint32_t _baf_2922 = ((uint32_t)0);
-    _baf_2922 = slc_fn_parse_file((&bsm_2916), bfid_2918, (&btoks_2919), (&bast_2921), (&bdiags_2920));
-    slc_assert_true(DiagBag__has_errors((&bdiags_2920)));
+    slc_assert_eq((uint64_t)(((uint64_t)((uint64_t)(slc_list_List_AstFile_len((&past_2914.files))) & 18446744073709551615ULL))), (uint64_t)(((uint64_t)1ULL)));
+    slc_assert_eq((uint64_t)(((uint64_t)((uint64_t)((*slc_list_List_AstFile_at_const((&past_2914.files), (size_t)(((size_t)0ULL)))).decls_len) & 18446744073709551615ULL))), (uint64_t)(((uint64_t)8ULL)));
+    slc_assert_true((slc_list_List_ExprNode_len((&past_2914.exprs))) > (((size_t)10ULL)));
+    SLC_UNUSED SourceMap bsm_2917 = ((SourceMap){0});
+    bsm_2917 = slc_fn_new_source_map();
+    SLC_UNUSED slc_string bsrc_2918 = ((slc_string){0});
+    bsrc_2918 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"package bad\nfn broken( { let x = }\n", .len = 35ULL }));
+    SLC_UNUSED uint32_t bfid_2919 = ((uint32_t)0);
+    bfid_2919 = SourceMap__add_file((&bsm_2917), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"broken.slc", .len = 10ULL })), slc_string_from_str(slc_string_as_str((&bsrc_2918))));
+    SLC_UNUSED slc_list_List_Token btoks_2920 = ((slc_list_List_Token){0});
+    btoks_2920 = slc_list_List_Token_new();
+    SLC_UNUSED DiagBag bdiags_2921 = ((DiagBag){0});
+    bdiags_2921 = slc_fn_new_diag_bag();
+    SLC_UNUSED Ast bast_2922 = ((Ast){0});
+    bast_2922 = slc_fn_new_ast();
+    slc_fn_tokenize_file(bfid_2919, (&bsrc_2918), (&btoks_2920), (&bdiags_2921));
+    SLC_UNUSED uint32_t _baf_2923 = ((uint32_t)0);
+    _baf_2923 = slc_fn_parse_file((&bsm_2917), bfid_2919, (&btoks_2920), (&bast_2922), (&bdiags_2921));
+    slc_assert_true(DiagBag__has_errors((&bdiags_2921)));
     slc_os_println(((slc_str){ .ptr = (const uint8_t*)"SLC1_WAVE2_SELF_TEST_OK", .len = 23ULL }));
-    SLC_UNUSED SourceMap csm_2923 = ((SourceMap){0});
-    csm_2923 = slc_fn_new_source_map();
-    SLC_UNUSED slc_string csrc_2924 = ((slc_string){0});
-    csrc_2924 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"package chktest\nconst MAX_N u32 = 4\nenum Val { Num(u64), Empty }\nstruct Box { items List[u32]\n map Map[String, u64]\n count u32 }\nimpl Box {\n    fn total(self) u64 { self.count.u64 }\n}\nfn helper(x u32) u32 = x + 1\npub fn main() {\n    var b = Box{items: List[u32].new, map: Map[String, u64].new, count: MAX_N}\n    b.items.push(7)\n    b.map.set(String.from(\"k\"), 99)\n    let _t = (b.total, b.items[0].helper)\n    let _v = b.map.get(\"k\") ?? 0\n    if b.items.pop() {\n    case top u32: assert_eq(top.u64, 7)\n    case none:\n    }\n    let e Val = .Num(42)\n    let _n = if e {\n    case .Num(n): n\n    case Val.Empty: 0\n    }\n    for i in 0..<MAX_N { let _k = i }\n}\n", .len = 656ULL }));
-    SLC_UNUSED uint32_t cfid_2925 = ((uint32_t)0);
-    cfid_2925 = SourceMap__add_file((&csm_2923), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"chktest.slc", .len = 11ULL })), slc_string_from_str(slc_string_as_str((&csrc_2924))));
-    SLC_UNUSED slc_list_List_Token ctoks_2926 = ((slc_list_List_Token){0});
-    ctoks_2926 = slc_list_List_Token_new();
-    SLC_UNUSED DiagBag cdiags_2927 = ((DiagBag){0});
-    cdiags_2927 = slc_fn_new_diag_bag();
-    SLC_UNUSED Ast cast_2928 = ((Ast){0});
-    cast_2928 = slc_fn_new_ast();
-    slc_fn_tokenize_file(cfid_2925, (&csrc_2924), (&ctoks_2926), (&cdiags_2927));
-    SLC_UNUSED uint32_t _caf_2929 = ((uint32_t)0);
-    _caf_2929 = slc_fn_parse_file((&csm_2923), cfid_2925, (&ctoks_2926), (&cast_2928), (&cdiags_2927));
-    SLC_UNUSED CheckedProg cprog_2930 = ((CheckedProg){0});
-    cprog_2930 = slc_fn_check_files((&csm_2923), (&cast_2928), (&cdiags_2927));
-    if (DiagBag__has_errors((&cdiags_2927))) {
-        ({ slc_string __rd_2931 = DiagBag__render_all((&cdiags_2927), (&csm_2923)); slc_os_eprint(slc_string_as_str((&__rd_2931))); slc_drop_String(&__rd_2931); });
+    SLC_UNUSED SourceMap csm_2924 = ((SourceMap){0});
+    csm_2924 = slc_fn_new_source_map();
+    SLC_UNUSED slc_string csrc_2925 = ((slc_string){0});
+    csrc_2925 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"package chktest\nconst MAX_N u32 = 4\nenum Val { Num(u64), Empty }\nstruct Box { items List[u32]\n map Map[String, u64]\n count u32 }\nimpl Box {\n    fn total(self) u64 { self.count.u64 }\n}\nfn helper(x u32) u32 = x + 1\npub fn main() {\n    var b = Box{items: List[u32].new, map: Map[String, u64].new, count: MAX_N}\n    b.items.push(7)\n    b.map.set(String.from(\"k\"), 99)\n    let _t = (b.total, b.items[0].helper)\n    let _v = b.map.get(\"k\") ?? 0\n    if b.items.pop() {\n    case top u32: assert_eq(top.u64, 7)\n    case none:\n    }\n    let e Val = .Num(42)\n    let _n = if e {\n    case .Num(n): n\n    case Val.Empty: 0\n    }\n    for i in 0..<MAX_N { let _k = i }\n}\n", .len = 656ULL }));
+    SLC_UNUSED uint32_t cfid_2926 = ((uint32_t)0);
+    cfid_2926 = SourceMap__add_file((&csm_2924), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"chktest.slc", .len = 11ULL })), slc_string_from_str(slc_string_as_str((&csrc_2925))));
+    SLC_UNUSED slc_list_List_Token ctoks_2927 = ((slc_list_List_Token){0});
+    ctoks_2927 = slc_list_List_Token_new();
+    SLC_UNUSED DiagBag cdiags_2928 = ((DiagBag){0});
+    cdiags_2928 = slc_fn_new_diag_bag();
+    SLC_UNUSED Ast cast_2929 = ((Ast){0});
+    cast_2929 = slc_fn_new_ast();
+    slc_fn_tokenize_file(cfid_2926, (&csrc_2925), (&ctoks_2927), (&cdiags_2928));
+    SLC_UNUSED uint32_t _caf_2930 = ((uint32_t)0);
+    _caf_2930 = slc_fn_parse_file((&csm_2924), cfid_2926, (&ctoks_2927), (&cast_2929), (&cdiags_2928));
+    SLC_UNUSED CheckedProg cprog_2931 = ((CheckedProg){0});
+    cprog_2931 = slc_fn_check_files((&csm_2924), (&cast_2929), (&cdiags_2928));
+    if (DiagBag__has_errors((&cdiags_2928))) {
+        ({ slc_string __rd_2932 = DiagBag__render_all((&cdiags_2928), (&csm_2924)); slc_os_eprint(slc_string_as_str((&__rd_2932))); slc_drop_String(&__rd_2932); });
         slc_os_exit((int32_t)(((int32_t)1ULL)));
     }
-    slc_assert_eq((uint64_t)(((uint64_t)((uint64_t)(slc_list_List_StructInfo_len((&cprog_2930.structs))) & 18446744073709551615ULL))), (uint64_t)(((uint64_t)1ULL)));
-    slc_assert_eq((uint64_t)(((uint64_t)((uint64_t)(slc_list_List_EnumInfo_len((&cprog_2930.enums))) & 18446744073709551615ULL))), (uint64_t)(((uint64_t)1ULL)));
-    slc_assert_true((slc_list_List_FuncInfo_len((&cprog_2930.funcs))) >= (((size_t)3ULL)));
-    SLC_UNUSED SourceMap esm_2932 = ((SourceMap){0});
-    esm_2932 = slc_fn_new_source_map();
-    SLC_UNUSED slc_string esrc_2933 = ((slc_string){0});
-    esrc_2933 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"package badtype\nfn f() {\n    let x u32 = true\n}\n", .len = 48ULL }));
-    SLC_UNUSED uint32_t efid_2934 = ((uint32_t)0);
-    efid_2934 = SourceMap__add_file((&esm_2932), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"badtype.slc", .len = 11ULL })), slc_string_from_str(slc_string_as_str((&esrc_2933))));
-    SLC_UNUSED slc_list_List_Token etoks_2935 = ((slc_list_List_Token){0});
-    etoks_2935 = slc_list_List_Token_new();
-    SLC_UNUSED DiagBag ediags_2936 = ((DiagBag){0});
-    ediags_2936 = slc_fn_new_diag_bag();
-    SLC_UNUSED Ast east_2937 = ((Ast){0});
-    east_2937 = slc_fn_new_ast();
-    slc_fn_tokenize_file(efid_2934, (&esrc_2933), (&etoks_2935), (&ediags_2936));
-    SLC_UNUSED uint32_t _eaf_2938 = ((uint32_t)0);
-    _eaf_2938 = slc_fn_parse_file((&esm_2932), efid_2934, (&etoks_2935), (&east_2937), (&ediags_2936));
-    SLC_UNUSED CheckedProg _eprog_2939 = ((CheckedProg){0});
-    _eprog_2939 = slc_fn_check_files((&esm_2932), (&east_2937), (&ediags_2936));
-    slc_assert_true(DiagBag__has_errors((&ediags_2936)));
-    slc_assert_true(slc_str_eq(slc_string_as_str((&(*slc_list_List_Diag_at_const((&ediags_2936.items), (size_t)(((size_t)0ULL)))).code)), ((slc_str){ .ptr = (const uint8_t*)"E0201", .len = 5ULL })));
-    SLC_UNUSED SourceMap nsm_2940 = ((SourceMap){0});
-    nsm_2940 = slc_fn_new_source_map();
-    SLC_UNUSED slc_string nsrc_2941 = ((slc_string){0});
-    nsrc_2941 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"package nonex\nenum Color { Red, Blue }\nfn g(c Color) u32 {\n    if c {\n    case .Red: 1\n    }\n}\n", .len = 95ULL }));
-    SLC_UNUSED uint32_t nfid_2942 = ((uint32_t)0);
-    nfid_2942 = SourceMap__add_file((&nsm_2940), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"nonex.slc", .len = 9ULL })), slc_string_from_str(slc_string_as_str((&nsrc_2941))));
-    SLC_UNUSED slc_list_List_Token ntoks_2943 = ((slc_list_List_Token){0});
-    ntoks_2943 = slc_list_List_Token_new();
-    SLC_UNUSED DiagBag ndiags_2944 = ((DiagBag){0});
-    ndiags_2944 = slc_fn_new_diag_bag();
-    SLC_UNUSED Ast nast_2945 = ((Ast){0});
-    nast_2945 = slc_fn_new_ast();
-    slc_fn_tokenize_file(nfid_2942, (&nsrc_2941), (&ntoks_2943), (&ndiags_2944));
-    SLC_UNUSED uint32_t _naf_2946 = ((uint32_t)0);
-    _naf_2946 = slc_fn_parse_file((&nsm_2940), nfid_2942, (&ntoks_2943), (&nast_2945), (&ndiags_2944));
-    SLC_UNUSED CheckedProg _nprog_2947 = ((CheckedProg){0});
-    _nprog_2947 = slc_fn_check_files((&nsm_2940), (&nast_2945), (&ndiags_2944));
-    slc_assert_true(DiagBag__has_errors((&ndiags_2944)));
-    slc_assert_true(slc_str_eq(slc_string_as_str((&(*slc_list_List_Diag_at_const((&ndiags_2944.items), (size_t)(((size_t)0ULL)))).code)), ((slc_str){ .ptr = (const uint8_t*)"E0410", .len = 5ULL })));
+    slc_assert_eq((uint64_t)(((uint64_t)((uint64_t)(slc_list_List_StructInfo_len((&cprog_2931.structs))) & 18446744073709551615ULL))), (uint64_t)(((uint64_t)1ULL)));
+    slc_assert_eq((uint64_t)(((uint64_t)((uint64_t)(slc_list_List_EnumInfo_len((&cprog_2931.enums))) & 18446744073709551615ULL))), (uint64_t)(((uint64_t)1ULL)));
+    slc_assert_true((slc_list_List_FuncInfo_len((&cprog_2931.funcs))) >= (((size_t)3ULL)));
+    SLC_UNUSED SourceMap esm_2933 = ((SourceMap){0});
+    esm_2933 = slc_fn_new_source_map();
+    SLC_UNUSED slc_string esrc_2934 = ((slc_string){0});
+    esrc_2934 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"package badtype\nfn f() {\n    let x u32 = true\n}\n", .len = 48ULL }));
+    SLC_UNUSED uint32_t efid_2935 = ((uint32_t)0);
+    efid_2935 = SourceMap__add_file((&esm_2933), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"badtype.slc", .len = 11ULL })), slc_string_from_str(slc_string_as_str((&esrc_2934))));
+    SLC_UNUSED slc_list_List_Token etoks_2936 = ((slc_list_List_Token){0});
+    etoks_2936 = slc_list_List_Token_new();
+    SLC_UNUSED DiagBag ediags_2937 = ((DiagBag){0});
+    ediags_2937 = slc_fn_new_diag_bag();
+    SLC_UNUSED Ast east_2938 = ((Ast){0});
+    east_2938 = slc_fn_new_ast();
+    slc_fn_tokenize_file(efid_2935, (&esrc_2934), (&etoks_2936), (&ediags_2937));
+    SLC_UNUSED uint32_t _eaf_2939 = ((uint32_t)0);
+    _eaf_2939 = slc_fn_parse_file((&esm_2933), efid_2935, (&etoks_2936), (&east_2938), (&ediags_2937));
+    SLC_UNUSED CheckedProg _eprog_2940 = ((CheckedProg){0});
+    _eprog_2940 = slc_fn_check_files((&esm_2933), (&east_2938), (&ediags_2937));
+    slc_assert_true(DiagBag__has_errors((&ediags_2937)));
+    slc_assert_true(slc_str_eq(slc_string_as_str((&(*slc_list_List_Diag_at_const((&ediags_2937.items), (size_t)(((size_t)0ULL)))).code)), ((slc_str){ .ptr = (const uint8_t*)"E0201", .len = 5ULL })));
+    SLC_UNUSED SourceMap nsm_2941 = ((SourceMap){0});
+    nsm_2941 = slc_fn_new_source_map();
+    SLC_UNUSED slc_string nsrc_2942 = ((slc_string){0});
+    nsrc_2942 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"package nonex\nenum Color { Red, Blue }\nfn g(c Color) u32 {\n    if c {\n    case .Red: 1\n    }\n}\n", .len = 95ULL }));
+    SLC_UNUSED uint32_t nfid_2943 = ((uint32_t)0);
+    nfid_2943 = SourceMap__add_file((&nsm_2941), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"nonex.slc", .len = 9ULL })), slc_string_from_str(slc_string_as_str((&nsrc_2942))));
+    SLC_UNUSED slc_list_List_Token ntoks_2944 = ((slc_list_List_Token){0});
+    ntoks_2944 = slc_list_List_Token_new();
+    SLC_UNUSED DiagBag ndiags_2945 = ((DiagBag){0});
+    ndiags_2945 = slc_fn_new_diag_bag();
+    SLC_UNUSED Ast nast_2946 = ((Ast){0});
+    nast_2946 = slc_fn_new_ast();
+    slc_fn_tokenize_file(nfid_2943, (&nsrc_2942), (&ntoks_2944), (&ndiags_2945));
+    SLC_UNUSED uint32_t _naf_2947 = ((uint32_t)0);
+    _naf_2947 = slc_fn_parse_file((&nsm_2941), nfid_2943, (&ntoks_2944), (&nast_2946), (&ndiags_2945));
+    SLC_UNUSED CheckedProg _nprog_2948 = ((CheckedProg){0});
+    _nprog_2948 = slc_fn_check_files((&nsm_2941), (&nast_2946), (&ndiags_2945));
+    slc_assert_true(DiagBag__has_errors((&ndiags_2945)));
+    slc_assert_true(slc_str_eq(slc_string_as_str((&(*slc_list_List_Diag_at_const((&ndiags_2945.items), (size_t)(((size_t)0ULL)))).code)), ((slc_str){ .ptr = (const uint8_t*)"E0410", .len = 5ULL })));
     slc_os_println(((slc_str){ .ptr = (const uint8_t*)"SLC1_WAVE3_SELF_TEST_OK", .len = 23ULL }));
-    SLC_UNUSED slc_string gen_c_2948 = ((slc_string){0});
-    gen_c_2948 = slc_fn_emit_c((&csm_2923), (&cast_2928), (&cprog_2930), true);
-    slc_assert_true((slc_str_len(slc_string_as_str((&gen_c_2948)))) > (((size_t)100ULL)));
+    SLC_UNUSED slc_string gen_c_2949 = ((slc_string){0});
+    gen_c_2949 = slc_fn_emit_c((&csm_2924), (&cast_2929), (&cprog_2931), true);
+    slc_assert_true((slc_str_len(slc_string_as_str((&gen_c_2949)))) > (((size_t)100ULL)));
     slc_os_println(((slc_str){ .ptr = (const uint8_t*)"SLC1_WAVE4_SELF_TEST_OK", .len = 23ULL }));
-    slc_drop_String(&gen_c_2948);
-    slc_drop_CheckedProg(&_nprog_2947);
-    slc_drop_Ast(&nast_2945);
-    slc_drop_DiagBag(&ndiags_2944);
-    slc_drop_List_Token(&ntoks_2943);
-    slc_drop_String(&nsrc_2941);
-    slc_drop_SourceMap(&nsm_2940);
-    slc_drop_CheckedProg(&_eprog_2939);
-    slc_drop_Ast(&east_2937);
-    slc_drop_DiagBag(&ediags_2936);
-    slc_drop_List_Token(&etoks_2935);
-    slc_drop_String(&esrc_2933);
-    slc_drop_SourceMap(&esm_2932);
-    slc_drop_CheckedProg(&cprog_2930);
-    slc_drop_Ast(&cast_2928);
-    slc_drop_DiagBag(&cdiags_2927);
-    slc_drop_List_Token(&ctoks_2926);
-    slc_drop_String(&csrc_2924);
-    slc_drop_SourceMap(&csm_2923);
-    slc_drop_Ast(&bast_2921);
-    slc_drop_DiagBag(&bdiags_2920);
-    slc_drop_List_Token(&btoks_2919);
-    slc_drop_String(&bsrc_2917);
-    slc_drop_SourceMap(&bsm_2916);
-    slc_drop_Ast(&past_2913);
-    slc_drop_DiagBag(&pdiags_2912);
-    slc_drop_List_Token(&ptoks_2911);
-    slc_drop_String(&psrc_2909);
-    slc_drop_SourceMap(&psm_2908);
-    slc_drop_Ast(&ast_2900);
-    slc_drop_String(&rendered_2899);
-    slc_drop_DiagBag(&diags3_2898);
-    slc_drop_List_Token(&toks3_2897);
-    slc_drop_String(&bad_2895);
-    slc_drop_SourceMap(&sm3_2894);
-    slc_drop_DiagBag(&diags2_2893);
-    slc_drop_List_Token(&toks2_2892);
-    slc_drop_SourceMap(&sm2_2890);
-    slc_drop_String(&extra_2889);
-    slc_drop_DiagBag(&diags_2874);
-    slc_drop_List_Token(&toks_2873);
-    slc_drop_String(&sample_2865);
-    slc_drop_SourceMap(&sm_2864);
+    slc_drop_String(&gen_c_2949);
+    slc_drop_CheckedProg(&_nprog_2948);
+    slc_drop_Ast(&nast_2946);
+    slc_drop_DiagBag(&ndiags_2945);
+    slc_drop_List_Token(&ntoks_2944);
+    slc_drop_String(&nsrc_2942);
+    slc_drop_SourceMap(&nsm_2941);
+    slc_drop_CheckedProg(&_eprog_2940);
+    slc_drop_Ast(&east_2938);
+    slc_drop_DiagBag(&ediags_2937);
+    slc_drop_List_Token(&etoks_2936);
+    slc_drop_String(&esrc_2934);
+    slc_drop_SourceMap(&esm_2933);
+    slc_drop_CheckedProg(&cprog_2931);
+    slc_drop_Ast(&cast_2929);
+    slc_drop_DiagBag(&cdiags_2928);
+    slc_drop_List_Token(&ctoks_2927);
+    slc_drop_String(&csrc_2925);
+    slc_drop_SourceMap(&csm_2924);
+    slc_drop_Ast(&bast_2922);
+    slc_drop_DiagBag(&bdiags_2921);
+    slc_drop_List_Token(&btoks_2920);
+    slc_drop_String(&bsrc_2918);
+    slc_drop_SourceMap(&bsm_2917);
+    slc_drop_Ast(&past_2914);
+    slc_drop_DiagBag(&pdiags_2913);
+    slc_drop_List_Token(&ptoks_2912);
+    slc_drop_String(&psrc_2910);
+    slc_drop_SourceMap(&psm_2909);
+    slc_drop_Ast(&ast_2901);
+    slc_drop_String(&rendered_2900);
+    slc_drop_DiagBag(&diags3_2899);
+    slc_drop_List_Token(&toks3_2898);
+    slc_drop_String(&bad_2896);
+    slc_drop_SourceMap(&sm3_2895);
+    slc_drop_DiagBag(&diags2_2894);
+    slc_drop_List_Token(&toks2_2893);
+    slc_drop_SourceMap(&sm2_2891);
+    slc_drop_String(&extra_2890);
+    slc_drop_DiagBag(&diags_2875);
+    slc_drop_List_Token(&toks_2874);
+    slc_drop_String(&sample_2866);
+    slc_drop_SourceMap(&sm_2865);
 }
 
 static SLC_UNUSED void slc_fn_lex_target(const slc_string* target) {
-    SLC_UNUSED SourceMap sm_2949 = ((SourceMap){0});
-    sm_2949 = slc_fn_new_source_map();
-    SLC_UNUSED DiagBag diags_2950 = ((DiagBag){0});
-    diags_2950 = slc_fn_new_diag_bag();
-    SLC_UNUSED uint64_t total_files_2951 = ((uint64_t)0);
-    total_files_2951 = ((uint64_t)0ULL);
-    SLC_UNUSED uint64_t total_toks_2952 = ((uint64_t)0);
-    total_toks_2952 = ((uint64_t)0ULL);
+    SLC_UNUSED SourceMap sm_2950 = ((SourceMap){0});
+    sm_2950 = slc_fn_new_source_map();
+    SLC_UNUSED DiagBag diags_2951 = ((DiagBag){0});
+    diags_2951 = slc_fn_new_diag_bag();
+    SLC_UNUSED uint64_t total_files_2952 = ((uint64_t)0);
+    total_files_2952 = ((uint64_t)0ULL);
+    SLC_UNUSED uint64_t total_toks_2953 = ((uint64_t)0);
+    total_toks_2953 = ((uint64_t)0ULL);
     if (slc_os_is_dir(slc_string_as_str(target))) {
-        SLC_UNUSED slc_opt_Opt_List_String __sc_2953 = slc_os_list_dir(slc_string_as_str(target));
-        if (__sc_2953.has) {
-            SLC_UNUSED slc_list_List_String entries_2954 = slc_take_List_String(&__sc_2953.val);
-            __sc_2953.has = false;
+        SLC_UNUSED slc_opt_Opt_List_String __sc_2954 = slc_os_list_dir(slc_string_as_str(target));
+        if (__sc_2954.has) {
+            SLC_UNUSED slc_list_List_String entries_2955 = slc_take_List_String(&__sc_2954.val);
+            __sc_2954.has = false;
             {
-                size_t __lo_2956 = (size_t)(((size_t)0ULL));
-                size_t __hi_2957 = (size_t)(slc_list_List_String_len((&entries_2954)));
-                bool __step_2959 = false;
-                for (size_t __cur_2958 = __lo_2956; ; ) {
-                    if (__step_2959) { __cur_2958 = (size_t)((uint64_t)(__cur_2958) + 1ULL); }
-                    __step_2959 = true;
-                    if (__cur_2958 >= __hi_2957) break;
-                    SLC_UNUSED size_t i_2955 = __cur_2958;
-                    if (slc_fn_ends_with_slc(slc_list_List_String_at_const((&entries_2954), (size_t)(i_2955)))) {
-                        SLC_UNUSED slc_string full_2960 = ((slc_string){0});
-                        full_2960 = slc_fn_join_path(target, slc_list_List_String_at_const((&entries_2954), (size_t)(i_2955)));
-                        SLC_UNUSED slc_opt_Opt_String __sc_2961 = slc_os_read_file(slc_string_as_str((&full_2960)));
-                        if (__sc_2961.has) {
-                            SLC_UNUSED slc_string content_2962 = slc_take_String(&__sc_2961.val);
-                            __sc_2961.has = false;
-                            SLC_UNUSED uint32_t fid_2963 = ((uint32_t)0);
-                            fid_2963 = SourceMap__add_file((&sm_2949), slc_take_String((&full_2960)), slc_string_from_str(slc_string_as_str((&content_2962))));
-                            SLC_UNUSED slc_list_List_Token toks_2964 = ((slc_list_List_Token){0});
-                            toks_2964 = slc_list_List_Token_new();
-                            slc_fn_tokenize_file(fid_2963, (&content_2962), (&toks_2964), (&diags_2950));
-                            total_files_2951 = ((uint64_t)(((uint64_t)(total_files_2951) + (uint64_t)(((uint64_t)1ULL))) & 18446744073709551615ULL));
-                            total_toks_2952 = ((uint64_t)(((uint64_t)(total_toks_2952) + (uint64_t)(((uint64_t)((uint64_t)(slc_list_List_Token_len((&toks_2964))) & 18446744073709551615ULL)))) & 18446744073709551615ULL));
-                            slc_drop_List_Token(&toks_2964);
-                            slc_drop_String(&content_2962);
-                        } else if (!__sc_2961.has) {
+                size_t __lo_2957 = (size_t)(((size_t)0ULL));
+                size_t __hi_2958 = (size_t)(slc_list_List_String_len((&entries_2955)));
+                bool __step_2960 = false;
+                for (size_t __cur_2959 = __lo_2957; ; ) {
+                    if (__step_2960) { __cur_2959 = (size_t)((uint64_t)(__cur_2959) + 1ULL); }
+                    __step_2960 = true;
+                    if (__cur_2959 >= __hi_2958) break;
+                    SLC_UNUSED size_t i_2956 = __cur_2959;
+                    if (slc_fn_ends_with_slc(slc_list_List_String_at_const((&entries_2955), (size_t)(i_2956)))) {
+                        SLC_UNUSED slc_string full_2961 = ((slc_string){0});
+                        full_2961 = slc_fn_join_path(target, slc_list_List_String_at_const((&entries_2955), (size_t)(i_2956)));
+                        SLC_UNUSED slc_opt_Opt_String __sc_2962 = slc_os_read_file(slc_string_as_str((&full_2961)));
+                        if (__sc_2962.has) {
+                            SLC_UNUSED slc_string content_2963 = slc_take_String(&__sc_2962.val);
+                            __sc_2962.has = false;
+                            SLC_UNUSED uint32_t fid_2964 = ((uint32_t)0);
+                            fid_2964 = SourceMap__add_file((&sm_2950), slc_take_String((&full_2961)), slc_string_from_str(slc_string_as_str((&content_2963))));
+                            SLC_UNUSED slc_list_List_Token toks_2965 = ((slc_list_List_Token){0});
+                            toks_2965 = slc_list_List_Token_new();
+                            slc_fn_tokenize_file(fid_2964, (&content_2963), (&toks_2965), (&diags_2951));
+                            total_files_2952 = ((uint64_t)(((uint64_t)(total_files_2952) + (uint64_t)(((uint64_t)1ULL))) & 18446744073709551615ULL));
+                            total_toks_2953 = ((uint64_t)(((uint64_t)(total_toks_2953) + (uint64_t)(((uint64_t)((uint64_t)(slc_list_List_Token_len((&toks_2965))) & 18446744073709551615ULL)))) & 18446744073709551615ULL));
+                            slc_drop_List_Token(&toks_2965);
+                            slc_drop_String(&content_2963);
+                        } else if (!__sc_2962.has) {
                             slc_os_eprint(((slc_str){ .ptr = (const uint8_t*)"error: failed to read ", .len = 22ULL }));
-                            slc_os_eprintln(slc_string_as_str((&full_2960)));
+                            slc_os_eprintln(slc_string_as_str((&full_2961)));
                             slc_os_exit((int32_t)(((int32_t)1ULL)));
                         }
-                        slc_drop_Opt_String(&__sc_2961);
-                        slc_drop_String(&full_2960);
+                        slc_drop_Opt_String(&__sc_2962);
+                        slc_drop_String(&full_2961);
                     }
                 }
             }
-            slc_drop_List_String(&entries_2954);
-        } else if (!__sc_2953.has) {
+            slc_drop_List_String(&entries_2955);
+        } else if (!__sc_2954.has) {
             slc_os_eprint(((slc_str){ .ptr = (const uint8_t*)"error: failed to list directory ", .len = 32ULL }));
             slc_os_eprintln(slc_string_as_str(target));
             slc_os_exit((int32_t)(((int32_t)1ULL)));
         }
-        slc_drop_Opt_List_String(&__sc_2953);
+        slc_drop_Opt_List_String(&__sc_2954);
     } else {
-        SLC_UNUSED slc_opt_Opt_String __sc_2965 = slc_os_read_file(slc_string_as_str(target));
-        if (__sc_2965.has) {
-            SLC_UNUSED slc_string content_2966 = slc_take_String(&__sc_2965.val);
-            __sc_2965.has = false;
-            SLC_UNUSED uint32_t fid_2967 = ((uint32_t)0);
-            fid_2967 = SourceMap__add_file((&sm_2949), slc_string_from_str(slc_string_as_str(target)), slc_string_from_str(slc_string_as_str((&content_2966))));
-            SLC_UNUSED slc_list_List_Token toks_2968 = ((slc_list_List_Token){0});
-            toks_2968 = slc_list_List_Token_new();
-            slc_fn_tokenize_file(fid_2967, (&content_2966), (&toks_2968), (&diags_2950));
-            total_files_2951 = ((uint64_t)1ULL);
-            total_toks_2952 = ((uint64_t)((uint64_t)(slc_list_List_Token_len((&toks_2968))) & 18446744073709551615ULL));
-            slc_drop_List_Token(&toks_2968);
-            slc_drop_String(&content_2966);
-        } else if (!__sc_2965.has) {
+        SLC_UNUSED slc_opt_Opt_String __sc_2966 = slc_os_read_file(slc_string_as_str(target));
+        if (__sc_2966.has) {
+            SLC_UNUSED slc_string content_2967 = slc_take_String(&__sc_2966.val);
+            __sc_2966.has = false;
+            SLC_UNUSED uint32_t fid_2968 = ((uint32_t)0);
+            fid_2968 = SourceMap__add_file((&sm_2950), slc_string_from_str(slc_string_as_str(target)), slc_string_from_str(slc_string_as_str((&content_2967))));
+            SLC_UNUSED slc_list_List_Token toks_2969 = ((slc_list_List_Token){0});
+            toks_2969 = slc_list_List_Token_new();
+            slc_fn_tokenize_file(fid_2968, (&content_2967), (&toks_2969), (&diags_2951));
+            total_files_2952 = ((uint64_t)1ULL);
+            total_toks_2953 = ((uint64_t)((uint64_t)(slc_list_List_Token_len((&toks_2969))) & 18446744073709551615ULL));
+            slc_drop_List_Token(&toks_2969);
+            slc_drop_String(&content_2967);
+        } else if (!__sc_2966.has) {
             slc_os_eprint(((slc_str){ .ptr = (const uint8_t*)"error: failed to read ", .len = 22ULL }));
             slc_os_eprintln(slc_string_as_str(target));
             slc_os_exit((int32_t)(((int32_t)1ULL)));
         }
-        slc_drop_Opt_String(&__sc_2965);
+        slc_drop_Opt_String(&__sc_2966);
     }
-    slc_fn_exit_on_errors((&sm_2949), (&diags_2950));
-    SLC_UNUSED slc_string msg_2969 = ((slc_string){0});
-    msg_2969 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"lexed ", .len = 6ULL }));
-    slc_string_push_u64((&msg_2969), (uint64_t)(total_files_2951));
-    slc_string_push_str((&msg_2969), ((slc_str){ .ptr = (const uint8_t*)" file(s), ", .len = 10ULL }));
-    slc_string_push_u64((&msg_2969), (uint64_t)(total_toks_2952));
-    slc_string_push_str((&msg_2969), ((slc_str){ .ptr = (const uint8_t*)" token(s)", .len = 9ULL }));
-    slc_os_println(slc_string_as_str((&msg_2969)));
-    slc_drop_String(&msg_2969);
-    slc_drop_DiagBag(&diags_2950);
-    slc_drop_SourceMap(&sm_2949);
+    slc_fn_exit_on_errors((&sm_2950), (&diags_2951));
+    SLC_UNUSED slc_string msg_2970 = ((slc_string){0});
+    msg_2970 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"lexed ", .len = 6ULL }));
+    slc_string_push_u64((&msg_2970), (uint64_t)(total_files_2952));
+    slc_string_push_str((&msg_2970), ((slc_str){ .ptr = (const uint8_t*)" file(s), ", .len = 10ULL }));
+    slc_string_push_u64((&msg_2970), (uint64_t)(total_toks_2953));
+    slc_string_push_str((&msg_2970), ((slc_str){ .ptr = (const uint8_t*)" token(s)", .len = 9ULL }));
+    slc_os_println(slc_string_as_str((&msg_2970)));
+    slc_drop_String(&msg_2970);
+    slc_drop_DiagBag(&diags_2951);
+    slc_drop_SourceMap(&sm_2950);
 }
 
 static SLC_UNUSED void slc_fn_exit_on_errors(const SourceMap* sm, const DiagBag* diags) {
     if (DiagBag__has_errors(diags)) {
-        ({ slc_string __rd_2970 = DiagBag__render_all(diags, sm); slc_os_eprint(slc_string_as_str((&__rd_2970))); slc_drop_String(&__rd_2970); });
+        ({ slc_string __rd_2971 = DiagBag__render_all(diags, sm); slc_os_eprint(slc_string_as_str((&__rd_2971))); slc_drop_String(&__rd_2971); });
         slc_os_exit((int32_t)(((int32_t)1ULL)));
     }
 }
@@ -17281,323 +17296,323 @@ static SLC_UNUSED void slc_fn_exit_on_errors(const SourceMap* sm, const DiagBag*
 static SLC_UNUSED void slc_fn_report_diags(const SourceMap* sm, const DiagBag* diags) {
     slc_fn_exit_on_errors(sm, diags);
     if ((!(slc_list_List_Diag_is_empty((&diags->items))))) {
-        ({ slc_string __rd_2971 = DiagBag__render_all(diags, sm); slc_os_eprint(slc_string_as_str((&__rd_2971))); slc_drop_String(&__rd_2971); });
+        ({ slc_string __rd_2972 = DiagBag__render_all(diags, sm); slc_os_eprint(slc_string_as_str((&__rd_2972))); slc_drop_String(&__rd_2972); });
     }
 }
 
 static SLC_UNUSED void slc_fn_parse_target(const slc_string* target) {
-    SLC_UNUSED SourceMap sm_2972 = ((SourceMap){0});
-    sm_2972 = slc_fn_new_source_map();
-    SLC_UNUSED DiagBag diags_2973 = ((DiagBag){0});
-    diags_2973 = slc_fn_new_diag_bag();
-    SLC_UNUSED Ast ast_2974 = ((Ast){0});
-    ast_2974 = slc_fn_new_ast();
+    SLC_UNUSED SourceMap sm_2973 = ((SourceMap){0});
+    sm_2973 = slc_fn_new_source_map();
+    SLC_UNUSED DiagBag diags_2974 = ((DiagBag){0});
+    diags_2974 = slc_fn_new_diag_bag();
+    SLC_UNUSED Ast ast_2975 = ((Ast){0});
+    ast_2975 = slc_fn_new_ast();
     if (slc_os_is_dir(slc_string_as_str(target))) {
-        SLC_UNUSED slc_opt_Opt_List_String __sc_2975 = slc_os_list_dir(slc_string_as_str(target));
-        if (__sc_2975.has) {
-            SLC_UNUSED slc_list_List_String entries_2976 = slc_take_List_String(&__sc_2975.val);
-            __sc_2975.has = false;
+        SLC_UNUSED slc_opt_Opt_List_String __sc_2976 = slc_os_list_dir(slc_string_as_str(target));
+        if (__sc_2976.has) {
+            SLC_UNUSED slc_list_List_String entries_2977 = slc_take_List_String(&__sc_2976.val);
+            __sc_2976.has = false;
             {
-                size_t __lo_2978 = (size_t)(((size_t)0ULL));
-                size_t __hi_2979 = (size_t)(slc_list_List_String_len((&entries_2976)));
-                bool __step_2981 = false;
-                for (size_t __cur_2980 = __lo_2978; ; ) {
-                    if (__step_2981) { __cur_2980 = (size_t)((uint64_t)(__cur_2980) + 1ULL); }
-                    __step_2981 = true;
-                    if (__cur_2980 >= __hi_2979) break;
-                    SLC_UNUSED size_t i_2977 = __cur_2980;
-                    if (slc_fn_ends_with_slc(slc_list_List_String_at_const((&entries_2976), (size_t)(i_2977)))) {
-                        SLC_UNUSED slc_string full_2982 = ((slc_string){0});
-                        full_2982 = slc_fn_join_path(target, slc_list_List_String_at_const((&entries_2976), (size_t)(i_2977)));
-                        SLC_UNUSED slc_opt_Opt_String __sc_2983 = slc_os_read_file(slc_string_as_str((&full_2982)));
-                        if (__sc_2983.has) {
-                            SLC_UNUSED slc_string content_2984 = slc_take_String(&__sc_2983.val);
-                            __sc_2983.has = false;
-                            SLC_UNUSED uint32_t fid_2985 = ((uint32_t)0);
-                            fid_2985 = SourceMap__add_file((&sm_2972), slc_take_String((&full_2982)), slc_string_from_str(slc_string_as_str((&content_2984))));
-                            SLC_UNUSED slc_list_List_Token toks_2986 = ((slc_list_List_Token){0});
-                            toks_2986 = slc_list_List_Token_new();
-                            slc_fn_tokenize_file(fid_2985, (&content_2984), (&toks_2986), (&diags_2973));
-                            SLC_UNUSED uint32_t _af_2987 = ((uint32_t)0);
-                            _af_2987 = slc_fn_parse_file((&sm_2972), fid_2985, (&toks_2986), (&ast_2974), (&diags_2973));
-                            slc_drop_List_Token(&toks_2986);
-                            slc_drop_String(&content_2984);
-                        } else if (!__sc_2983.has) {
+                size_t __lo_2979 = (size_t)(((size_t)0ULL));
+                size_t __hi_2980 = (size_t)(slc_list_List_String_len((&entries_2977)));
+                bool __step_2982 = false;
+                for (size_t __cur_2981 = __lo_2979; ; ) {
+                    if (__step_2982) { __cur_2981 = (size_t)((uint64_t)(__cur_2981) + 1ULL); }
+                    __step_2982 = true;
+                    if (__cur_2981 >= __hi_2980) break;
+                    SLC_UNUSED size_t i_2978 = __cur_2981;
+                    if (slc_fn_ends_with_slc(slc_list_List_String_at_const((&entries_2977), (size_t)(i_2978)))) {
+                        SLC_UNUSED slc_string full_2983 = ((slc_string){0});
+                        full_2983 = slc_fn_join_path(target, slc_list_List_String_at_const((&entries_2977), (size_t)(i_2978)));
+                        SLC_UNUSED slc_opt_Opt_String __sc_2984 = slc_os_read_file(slc_string_as_str((&full_2983)));
+                        if (__sc_2984.has) {
+                            SLC_UNUSED slc_string content_2985 = slc_take_String(&__sc_2984.val);
+                            __sc_2984.has = false;
+                            SLC_UNUSED uint32_t fid_2986 = ((uint32_t)0);
+                            fid_2986 = SourceMap__add_file((&sm_2973), slc_take_String((&full_2983)), slc_string_from_str(slc_string_as_str((&content_2985))));
+                            SLC_UNUSED slc_list_List_Token toks_2987 = ((slc_list_List_Token){0});
+                            toks_2987 = slc_list_List_Token_new();
+                            slc_fn_tokenize_file(fid_2986, (&content_2985), (&toks_2987), (&diags_2974));
+                            SLC_UNUSED uint32_t _af_2988 = ((uint32_t)0);
+                            _af_2988 = slc_fn_parse_file((&sm_2973), fid_2986, (&toks_2987), (&ast_2975), (&diags_2974));
+                            slc_drop_List_Token(&toks_2987);
+                            slc_drop_String(&content_2985);
+                        } else if (!__sc_2984.has) {
                             slc_os_eprint(((slc_str){ .ptr = (const uint8_t*)"error: failed to read ", .len = 22ULL }));
-                            slc_os_eprintln(slc_string_as_str((&full_2982)));
+                            slc_os_eprintln(slc_string_as_str((&full_2983)));
                             slc_os_exit((int32_t)(((int32_t)1ULL)));
                         }
-                        slc_drop_Opt_String(&__sc_2983);
-                        slc_drop_String(&full_2982);
+                        slc_drop_Opt_String(&__sc_2984);
+                        slc_drop_String(&full_2983);
                     }
                 }
             }
-            slc_drop_List_String(&entries_2976);
-        } else if (!__sc_2975.has) {
+            slc_drop_List_String(&entries_2977);
+        } else if (!__sc_2976.has) {
             slc_os_eprint(((slc_str){ .ptr = (const uint8_t*)"error: failed to list directory ", .len = 32ULL }));
             slc_os_eprintln(slc_string_as_str(target));
             slc_os_exit((int32_t)(((int32_t)1ULL)));
         }
-        slc_drop_Opt_List_String(&__sc_2975);
+        slc_drop_Opt_List_String(&__sc_2976);
     } else {
-        SLC_UNUSED slc_opt_Opt_String __sc_2988 = slc_os_read_file(slc_string_as_str(target));
-        if (__sc_2988.has) {
-            SLC_UNUSED slc_string content_2989 = slc_take_String(&__sc_2988.val);
-            __sc_2988.has = false;
-            SLC_UNUSED uint32_t fid_2990 = ((uint32_t)0);
-            fid_2990 = SourceMap__add_file((&sm_2972), slc_string_from_str(slc_string_as_str(target)), slc_string_from_str(slc_string_as_str((&content_2989))));
-            SLC_UNUSED slc_list_List_Token toks_2991 = ((slc_list_List_Token){0});
-            toks_2991 = slc_list_List_Token_new();
-            slc_fn_tokenize_file(fid_2990, (&content_2989), (&toks_2991), (&diags_2973));
-            SLC_UNUSED uint32_t _af_2992 = ((uint32_t)0);
-            _af_2992 = slc_fn_parse_file((&sm_2972), fid_2990, (&toks_2991), (&ast_2974), (&diags_2973));
-            slc_drop_List_Token(&toks_2991);
-            slc_drop_String(&content_2989);
-        } else if (!__sc_2988.has) {
+        SLC_UNUSED slc_opt_Opt_String __sc_2989 = slc_os_read_file(slc_string_as_str(target));
+        if (__sc_2989.has) {
+            SLC_UNUSED slc_string content_2990 = slc_take_String(&__sc_2989.val);
+            __sc_2989.has = false;
+            SLC_UNUSED uint32_t fid_2991 = ((uint32_t)0);
+            fid_2991 = SourceMap__add_file((&sm_2973), slc_string_from_str(slc_string_as_str(target)), slc_string_from_str(slc_string_as_str((&content_2990))));
+            SLC_UNUSED slc_list_List_Token toks_2992 = ((slc_list_List_Token){0});
+            toks_2992 = slc_list_List_Token_new();
+            slc_fn_tokenize_file(fid_2991, (&content_2990), (&toks_2992), (&diags_2974));
+            SLC_UNUSED uint32_t _af_2993 = ((uint32_t)0);
+            _af_2993 = slc_fn_parse_file((&sm_2973), fid_2991, (&toks_2992), (&ast_2975), (&diags_2974));
+            slc_drop_List_Token(&toks_2992);
+            slc_drop_String(&content_2990);
+        } else if (!__sc_2989.has) {
             slc_os_eprint(((slc_str){ .ptr = (const uint8_t*)"error: failed to read ", .len = 22ULL }));
             slc_os_eprintln(slc_string_as_str(target));
             slc_os_exit((int32_t)(((int32_t)1ULL)));
         }
-        slc_drop_Opt_String(&__sc_2988);
+        slc_drop_Opt_String(&__sc_2989);
     }
-    slc_fn_exit_on_errors((&sm_2972), (&diags_2973));
-    SLC_UNUSED slc_string msg_2993 = ((slc_string){0});
-    msg_2993 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"parsed ", .len = 7ULL }));
-    slc_string_push_u64((&msg_2993), (uint64_t)(((uint64_t)((uint64_t)(slc_list_List_AstFile_len((&ast_2974.files))) & 18446744073709551615ULL))));
-    slc_string_push_str((&msg_2993), ((slc_str){ .ptr = (const uint8_t*)" file(s), ", .len = 10ULL }));
-    slc_string_push_u64((&msg_2993), (uint64_t)(((uint64_t)((uint64_t)(slc_list_List_DeclNode_len((&ast_2974.decls))) & 18446744073709551615ULL))));
-    slc_string_push_str((&msg_2993), ((slc_str){ .ptr = (const uint8_t*)" decl(s), ", .len = 10ULL }));
-    slc_string_push_u64((&msg_2993), (uint64_t)(((uint64_t)((uint64_t)(slc_list_List_ExprNode_len((&ast_2974.exprs))) & 18446744073709551615ULL))));
-    slc_string_push_str((&msg_2993), ((slc_str){ .ptr = (const uint8_t*)" expr(s)", .len = 8ULL }));
-    slc_os_println(slc_string_as_str((&msg_2993)));
-    slc_drop_String(&msg_2993);
-    slc_drop_Ast(&ast_2974);
-    slc_drop_DiagBag(&diags_2973);
-    slc_drop_SourceMap(&sm_2972);
+    slc_fn_exit_on_errors((&sm_2973), (&diags_2974));
+    SLC_UNUSED slc_string msg_2994 = ((slc_string){0});
+    msg_2994 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"parsed ", .len = 7ULL }));
+    slc_string_push_u64((&msg_2994), (uint64_t)(((uint64_t)((uint64_t)(slc_list_List_AstFile_len((&ast_2975.files))) & 18446744073709551615ULL))));
+    slc_string_push_str((&msg_2994), ((slc_str){ .ptr = (const uint8_t*)" file(s), ", .len = 10ULL }));
+    slc_string_push_u64((&msg_2994), (uint64_t)(((uint64_t)((uint64_t)(slc_list_List_DeclNode_len((&ast_2975.decls))) & 18446744073709551615ULL))));
+    slc_string_push_str((&msg_2994), ((slc_str){ .ptr = (const uint8_t*)" decl(s), ", .len = 10ULL }));
+    slc_string_push_u64((&msg_2994), (uint64_t)(((uint64_t)((uint64_t)(slc_list_List_ExprNode_len((&ast_2975.exprs))) & 18446744073709551615ULL))));
+    slc_string_push_str((&msg_2994), ((slc_str){ .ptr = (const uint8_t*)" expr(s)", .len = 8ULL }));
+    slc_os_println(slc_string_as_str((&msg_2994)));
+    slc_drop_String(&msg_2994);
+    slc_drop_Ast(&ast_2975);
+    slc_drop_DiagBag(&diags_2974);
+    slc_drop_SourceMap(&sm_2973);
 }
 
 static SLC_UNUSED void slc_fn_check_target(const slc_string* target) {
-    SLC_UNUSED SourceMap sm_2994 = ((SourceMap){0});
-    sm_2994 = slc_fn_new_source_map();
-    SLC_UNUSED DiagBag diags_2995 = ((DiagBag){0});
-    diags_2995 = slc_fn_new_diag_bag();
-    SLC_UNUSED Ast ast_2996 = ((Ast){0});
-    ast_2996 = slc_fn_new_ast();
+    SLC_UNUSED SourceMap sm_2995 = ((SourceMap){0});
+    sm_2995 = slc_fn_new_source_map();
+    SLC_UNUSED DiagBag diags_2996 = ((DiagBag){0});
+    diags_2996 = slc_fn_new_diag_bag();
+    SLC_UNUSED Ast ast_2997 = ((Ast){0});
+    ast_2997 = slc_fn_new_ast();
     if (slc_os_is_dir(slc_string_as_str(target))) {
-        SLC_UNUSED slc_opt_Opt_List_String __sc_2997 = slc_os_list_dir(slc_string_as_str(target));
-        if (__sc_2997.has) {
-            SLC_UNUSED slc_list_List_String entries_2998 = slc_take_List_String(&__sc_2997.val);
-            __sc_2997.has = false;
+        SLC_UNUSED slc_opt_Opt_List_String __sc_2998 = slc_os_list_dir(slc_string_as_str(target));
+        if (__sc_2998.has) {
+            SLC_UNUSED slc_list_List_String entries_2999 = slc_take_List_String(&__sc_2998.val);
+            __sc_2998.has = false;
             {
-                size_t __lo_3000 = (size_t)(((size_t)0ULL));
-                size_t __hi_3001 = (size_t)(slc_list_List_String_len((&entries_2998)));
-                bool __step_3003 = false;
-                for (size_t __cur_3002 = __lo_3000; ; ) {
-                    if (__step_3003) { __cur_3002 = (size_t)((uint64_t)(__cur_3002) + 1ULL); }
-                    __step_3003 = true;
-                    if (__cur_3002 >= __hi_3001) break;
-                    SLC_UNUSED size_t i_2999 = __cur_3002;
-                    if (slc_fn_ends_with_slc(slc_list_List_String_at_const((&entries_2998), (size_t)(i_2999)))) {
-                        SLC_UNUSED slc_string full_3004 = ((slc_string){0});
-                        full_3004 = slc_fn_join_path(target, slc_list_List_String_at_const((&entries_2998), (size_t)(i_2999)));
-                        SLC_UNUSED slc_opt_Opt_String __sc_3005 = slc_os_read_file(slc_string_as_str((&full_3004)));
-                        if (__sc_3005.has) {
-                            SLC_UNUSED slc_string content_3006 = slc_take_String(&__sc_3005.val);
-                            __sc_3005.has = false;
-                            SLC_UNUSED uint32_t fid_3007 = ((uint32_t)0);
-                            fid_3007 = SourceMap__add_file((&sm_2994), slc_take_String((&full_3004)), slc_string_from_str(slc_string_as_str((&content_3006))));
-                            SLC_UNUSED slc_list_List_Token toks_3008 = ((slc_list_List_Token){0});
-                            toks_3008 = slc_list_List_Token_new();
-                            slc_fn_tokenize_file(fid_3007, (&content_3006), (&toks_3008), (&diags_2995));
-                            SLC_UNUSED uint32_t _af_3009 = ((uint32_t)0);
-                            _af_3009 = slc_fn_parse_file((&sm_2994), fid_3007, (&toks_3008), (&ast_2996), (&diags_2995));
-                            slc_drop_List_Token(&toks_3008);
-                            slc_drop_String(&content_3006);
-                        } else if (!__sc_3005.has) {
+                size_t __lo_3001 = (size_t)(((size_t)0ULL));
+                size_t __hi_3002 = (size_t)(slc_list_List_String_len((&entries_2999)));
+                bool __step_3004 = false;
+                for (size_t __cur_3003 = __lo_3001; ; ) {
+                    if (__step_3004) { __cur_3003 = (size_t)((uint64_t)(__cur_3003) + 1ULL); }
+                    __step_3004 = true;
+                    if (__cur_3003 >= __hi_3002) break;
+                    SLC_UNUSED size_t i_3000 = __cur_3003;
+                    if (slc_fn_ends_with_slc(slc_list_List_String_at_const((&entries_2999), (size_t)(i_3000)))) {
+                        SLC_UNUSED slc_string full_3005 = ((slc_string){0});
+                        full_3005 = slc_fn_join_path(target, slc_list_List_String_at_const((&entries_2999), (size_t)(i_3000)));
+                        SLC_UNUSED slc_opt_Opt_String __sc_3006 = slc_os_read_file(slc_string_as_str((&full_3005)));
+                        if (__sc_3006.has) {
+                            SLC_UNUSED slc_string content_3007 = slc_take_String(&__sc_3006.val);
+                            __sc_3006.has = false;
+                            SLC_UNUSED uint32_t fid_3008 = ((uint32_t)0);
+                            fid_3008 = SourceMap__add_file((&sm_2995), slc_take_String((&full_3005)), slc_string_from_str(slc_string_as_str((&content_3007))));
+                            SLC_UNUSED slc_list_List_Token toks_3009 = ((slc_list_List_Token){0});
+                            toks_3009 = slc_list_List_Token_new();
+                            slc_fn_tokenize_file(fid_3008, (&content_3007), (&toks_3009), (&diags_2996));
+                            SLC_UNUSED uint32_t _af_3010 = ((uint32_t)0);
+                            _af_3010 = slc_fn_parse_file((&sm_2995), fid_3008, (&toks_3009), (&ast_2997), (&diags_2996));
+                            slc_drop_List_Token(&toks_3009);
+                            slc_drop_String(&content_3007);
+                        } else if (!__sc_3006.has) {
                             slc_os_eprint(((slc_str){ .ptr = (const uint8_t*)"error: failed to read ", .len = 22ULL }));
-                            slc_os_eprintln(slc_string_as_str((&full_3004)));
+                            slc_os_eprintln(slc_string_as_str((&full_3005)));
                             slc_os_exit((int32_t)(((int32_t)1ULL)));
                         }
-                        slc_drop_Opt_String(&__sc_3005);
-                        slc_drop_String(&full_3004);
+                        slc_drop_Opt_String(&__sc_3006);
+                        slc_drop_String(&full_3005);
                     }
                 }
             }
-            slc_drop_List_String(&entries_2998);
-        } else if (!__sc_2997.has) {
+            slc_drop_List_String(&entries_2999);
+        } else if (!__sc_2998.has) {
             slc_os_eprint(((slc_str){ .ptr = (const uint8_t*)"error: failed to list directory ", .len = 32ULL }));
             slc_os_eprintln(slc_string_as_str(target));
             slc_os_exit((int32_t)(((int32_t)1ULL)));
         }
-        slc_drop_Opt_List_String(&__sc_2997);
+        slc_drop_Opt_List_String(&__sc_2998);
     } else {
-        SLC_UNUSED slc_opt_Opt_String __sc_3010 = slc_os_read_file(slc_string_as_str(target));
-        if (__sc_3010.has) {
-            SLC_UNUSED slc_string content_3011 = slc_take_String(&__sc_3010.val);
-            __sc_3010.has = false;
-            SLC_UNUSED uint32_t fid_3012 = ((uint32_t)0);
-            fid_3012 = SourceMap__add_file((&sm_2994), slc_string_from_str(slc_string_as_str(target)), slc_string_from_str(slc_string_as_str((&content_3011))));
-            SLC_UNUSED slc_list_List_Token toks_3013 = ((slc_list_List_Token){0});
-            toks_3013 = slc_list_List_Token_new();
-            slc_fn_tokenize_file(fid_3012, (&content_3011), (&toks_3013), (&diags_2995));
-            SLC_UNUSED uint32_t _af_3014 = ((uint32_t)0);
-            _af_3014 = slc_fn_parse_file((&sm_2994), fid_3012, (&toks_3013), (&ast_2996), (&diags_2995));
-            slc_drop_List_Token(&toks_3013);
-            slc_drop_String(&content_3011);
-        } else if (!__sc_3010.has) {
+        SLC_UNUSED slc_opt_Opt_String __sc_3011 = slc_os_read_file(slc_string_as_str(target));
+        if (__sc_3011.has) {
+            SLC_UNUSED slc_string content_3012 = slc_take_String(&__sc_3011.val);
+            __sc_3011.has = false;
+            SLC_UNUSED uint32_t fid_3013 = ((uint32_t)0);
+            fid_3013 = SourceMap__add_file((&sm_2995), slc_string_from_str(slc_string_as_str(target)), slc_string_from_str(slc_string_as_str((&content_3012))));
+            SLC_UNUSED slc_list_List_Token toks_3014 = ((slc_list_List_Token){0});
+            toks_3014 = slc_list_List_Token_new();
+            slc_fn_tokenize_file(fid_3013, (&content_3012), (&toks_3014), (&diags_2996));
+            SLC_UNUSED uint32_t _af_3015 = ((uint32_t)0);
+            _af_3015 = slc_fn_parse_file((&sm_2995), fid_3013, (&toks_3014), (&ast_2997), (&diags_2996));
+            slc_drop_List_Token(&toks_3014);
+            slc_drop_String(&content_3012);
+        } else if (!__sc_3011.has) {
             slc_os_eprint(((slc_str){ .ptr = (const uint8_t*)"error: failed to read ", .len = 22ULL }));
             slc_os_eprintln(slc_string_as_str(target));
             slc_os_exit((int32_t)(((int32_t)1ULL)));
         }
-        slc_drop_Opt_String(&__sc_3010);
+        slc_drop_Opt_String(&__sc_3011);
     }
-    slc_fn_exit_on_errors((&sm_2994), (&diags_2995));
-    SLC_UNUSED CheckedProg prog_3015 = ((CheckedProg){0});
-    prog_3015 = slc_fn_check_files((&sm_2994), (&ast_2996), (&diags_2995));
-    slc_fn_report_diags((&sm_2994), (&diags_2995));
-    SLC_UNUSED slc_string msg_3016 = ((slc_string){0});
-    msg_3016 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"checked ", .len = 8ULL }));
-    slc_string_push_u64((&msg_3016), (uint64_t)(((uint64_t)((uint64_t)(slc_list_List_AstFile_len((&ast_2996.files))) & 18446744073709551615ULL))));
-    slc_string_push_str((&msg_3016), ((slc_str){ .ptr = (const uint8_t*)" file(s), ", .len = 10ULL }));
-    slc_string_push_u64((&msg_3016), (uint64_t)(((uint64_t)((uint64_t)(slc_list_List_StructInfo_len((&prog_3015.structs))) & 18446744073709551615ULL))));
-    slc_string_push_str((&msg_3016), ((slc_str){ .ptr = (const uint8_t*)" struct(s), ", .len = 12ULL }));
-    slc_string_push_u64((&msg_3016), (uint64_t)(((uint64_t)((uint64_t)(slc_list_List_EnumInfo_len((&prog_3015.enums))) & 18446744073709551615ULL))));
-    slc_string_push_str((&msg_3016), ((slc_str){ .ptr = (const uint8_t*)" enum(s), ", .len = 10ULL }));
-    slc_string_push_u64((&msg_3016), (uint64_t)(((uint64_t)((uint64_t)(slc_list_List_FuncInfo_len((&prog_3015.funcs))) & 18446744073709551615ULL))));
-    slc_string_push_str((&msg_3016), ((slc_str){ .ptr = (const uint8_t*)" fn(s)", .len = 6ULL }));
-    slc_os_println(slc_string_as_str((&msg_3016)));
-    slc_drop_String(&msg_3016);
-    slc_drop_CheckedProg(&prog_3015);
-    slc_drop_Ast(&ast_2996);
-    slc_drop_DiagBag(&diags_2995);
-    slc_drop_SourceMap(&sm_2994);
+    slc_fn_exit_on_errors((&sm_2995), (&diags_2996));
+    SLC_UNUSED CheckedProg prog_3016 = ((CheckedProg){0});
+    prog_3016 = slc_fn_check_files((&sm_2995), (&ast_2997), (&diags_2996));
+    slc_fn_report_diags((&sm_2995), (&diags_2996));
+    SLC_UNUSED slc_string msg_3017 = ((slc_string){0});
+    msg_3017 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"checked ", .len = 8ULL }));
+    slc_string_push_u64((&msg_3017), (uint64_t)(((uint64_t)((uint64_t)(slc_list_List_AstFile_len((&ast_2997.files))) & 18446744073709551615ULL))));
+    slc_string_push_str((&msg_3017), ((slc_str){ .ptr = (const uint8_t*)" file(s), ", .len = 10ULL }));
+    slc_string_push_u64((&msg_3017), (uint64_t)(((uint64_t)((uint64_t)(slc_list_List_StructInfo_len((&prog_3016.structs))) & 18446744073709551615ULL))));
+    slc_string_push_str((&msg_3017), ((slc_str){ .ptr = (const uint8_t*)" struct(s), ", .len = 12ULL }));
+    slc_string_push_u64((&msg_3017), (uint64_t)(((uint64_t)((uint64_t)(slc_list_List_EnumInfo_len((&prog_3016.enums))) & 18446744073709551615ULL))));
+    slc_string_push_str((&msg_3017), ((slc_str){ .ptr = (const uint8_t*)" enum(s), ", .len = 10ULL }));
+    slc_string_push_u64((&msg_3017), (uint64_t)(((uint64_t)((uint64_t)(slc_list_List_FuncInfo_len((&prog_3016.funcs))) & 18446744073709551615ULL))));
+    slc_string_push_str((&msg_3017), ((slc_str){ .ptr = (const uint8_t*)" fn(s)", .len = 6ULL }));
+    slc_os_println(slc_string_as_str((&msg_3017)));
+    slc_drop_String(&msg_3017);
+    slc_drop_CheckedProg(&prog_3016);
+    slc_drop_Ast(&ast_2997);
+    slc_drop_DiagBag(&diags_2996);
+    slc_drop_SourceMap(&sm_2995);
 }
 
 static SLC_UNUSED void slc_fn_load_and_parse(const slc_string* target, SourceMap* sm, Ast* ast, DiagBag* diags) {
     if (slc_os_is_dir(slc_string_as_str(target))) {
-        SLC_UNUSED slc_opt_Opt_List_String __sc_3017 = slc_os_list_dir(slc_string_as_str(target));
-        if (__sc_3017.has) {
-            SLC_UNUSED slc_list_List_String entries_3018 = slc_take_List_String(&__sc_3017.val);
-            __sc_3017.has = false;
+        SLC_UNUSED slc_opt_Opt_List_String __sc_3018 = slc_os_list_dir(slc_string_as_str(target));
+        if (__sc_3018.has) {
+            SLC_UNUSED slc_list_List_String entries_3019 = slc_take_List_String(&__sc_3018.val);
+            __sc_3018.has = false;
             {
-                size_t __lo_3020 = (size_t)(((size_t)0ULL));
-                size_t __hi_3021 = (size_t)(slc_list_List_String_len((&entries_3018)));
-                bool __step_3023 = false;
-                for (size_t __cur_3022 = __lo_3020; ; ) {
-                    if (__step_3023) { __cur_3022 = (size_t)((uint64_t)(__cur_3022) + 1ULL); }
-                    __step_3023 = true;
-                    if (__cur_3022 >= __hi_3021) break;
-                    SLC_UNUSED size_t i_3019 = __cur_3022;
-                    if (slc_fn_ends_with_slc(slc_list_List_String_at_const((&entries_3018), (size_t)(i_3019)))) {
-                        SLC_UNUSED slc_string full_3024 = ((slc_string){0});
-                        full_3024 = slc_fn_join_path(target, slc_list_List_String_at_const((&entries_3018), (size_t)(i_3019)));
-                        SLC_UNUSED slc_opt_Opt_String __sc_3025 = slc_os_read_file(slc_string_as_str((&full_3024)));
-                        if (__sc_3025.has) {
-                            SLC_UNUSED slc_string content_3026 = slc_take_String(&__sc_3025.val);
-                            __sc_3025.has = false;
-                            SLC_UNUSED uint32_t fid_3027 = ((uint32_t)0);
-                            fid_3027 = SourceMap__add_file(sm, slc_take_String((&full_3024)), slc_string_from_str(slc_string_as_str((&content_3026))));
-                            SLC_UNUSED slc_list_List_Token toks_3028 = ((slc_list_List_Token){0});
-                            toks_3028 = slc_list_List_Token_new();
-                            slc_fn_tokenize_file(fid_3027, (&content_3026), (&toks_3028), diags);
-                            SLC_UNUSED uint32_t _af_3029 = ((uint32_t)0);
-                            _af_3029 = slc_fn_parse_file(sm, fid_3027, (&toks_3028), ast, diags);
-                            slc_drop_List_Token(&toks_3028);
-                            slc_drop_String(&content_3026);
-                        } else if (!__sc_3025.has) {
+                size_t __lo_3021 = (size_t)(((size_t)0ULL));
+                size_t __hi_3022 = (size_t)(slc_list_List_String_len((&entries_3019)));
+                bool __step_3024 = false;
+                for (size_t __cur_3023 = __lo_3021; ; ) {
+                    if (__step_3024) { __cur_3023 = (size_t)((uint64_t)(__cur_3023) + 1ULL); }
+                    __step_3024 = true;
+                    if (__cur_3023 >= __hi_3022) break;
+                    SLC_UNUSED size_t i_3020 = __cur_3023;
+                    if (slc_fn_ends_with_slc(slc_list_List_String_at_const((&entries_3019), (size_t)(i_3020)))) {
+                        SLC_UNUSED slc_string full_3025 = ((slc_string){0});
+                        full_3025 = slc_fn_join_path(target, slc_list_List_String_at_const((&entries_3019), (size_t)(i_3020)));
+                        SLC_UNUSED slc_opt_Opt_String __sc_3026 = slc_os_read_file(slc_string_as_str((&full_3025)));
+                        if (__sc_3026.has) {
+                            SLC_UNUSED slc_string content_3027 = slc_take_String(&__sc_3026.val);
+                            __sc_3026.has = false;
+                            SLC_UNUSED uint32_t fid_3028 = ((uint32_t)0);
+                            fid_3028 = SourceMap__add_file(sm, slc_take_String((&full_3025)), slc_string_from_str(slc_string_as_str((&content_3027))));
+                            SLC_UNUSED slc_list_List_Token toks_3029 = ((slc_list_List_Token){0});
+                            toks_3029 = slc_list_List_Token_new();
+                            slc_fn_tokenize_file(fid_3028, (&content_3027), (&toks_3029), diags);
+                            SLC_UNUSED uint32_t _af_3030 = ((uint32_t)0);
+                            _af_3030 = slc_fn_parse_file(sm, fid_3028, (&toks_3029), ast, diags);
+                            slc_drop_List_Token(&toks_3029);
+                            slc_drop_String(&content_3027);
+                        } else if (!__sc_3026.has) {
                             slc_os_eprint(((slc_str){ .ptr = (const uint8_t*)"error: failed to read ", .len = 22ULL }));
-                            slc_os_eprintln(slc_string_as_str((&full_3024)));
+                            slc_os_eprintln(slc_string_as_str((&full_3025)));
                             slc_os_exit((int32_t)(((int32_t)1ULL)));
                         }
-                        slc_drop_Opt_String(&__sc_3025);
-                        slc_drop_String(&full_3024);
+                        slc_drop_Opt_String(&__sc_3026);
+                        slc_drop_String(&full_3025);
                     }
                 }
             }
-            slc_drop_List_String(&entries_3018);
-        } else if (!__sc_3017.has) {
+            slc_drop_List_String(&entries_3019);
+        } else if (!__sc_3018.has) {
             slc_os_eprint(((slc_str){ .ptr = (const uint8_t*)"error: failed to list directory ", .len = 32ULL }));
             slc_os_eprintln(slc_string_as_str(target));
             slc_os_exit((int32_t)(((int32_t)1ULL)));
         }
-        slc_drop_Opt_List_String(&__sc_3017);
+        slc_drop_Opt_List_String(&__sc_3018);
     } else {
-        SLC_UNUSED slc_opt_Opt_String __sc_3030 = slc_os_read_file(slc_string_as_str(target));
-        if (__sc_3030.has) {
-            SLC_UNUSED slc_string content_3031 = slc_take_String(&__sc_3030.val);
-            __sc_3030.has = false;
-            SLC_UNUSED uint32_t fid_3032 = ((uint32_t)0);
-            fid_3032 = SourceMap__add_file(sm, slc_string_from_str(slc_string_as_str(target)), slc_string_from_str(slc_string_as_str((&content_3031))));
-            SLC_UNUSED slc_list_List_Token toks_3033 = ((slc_list_List_Token){0});
-            toks_3033 = slc_list_List_Token_new();
-            slc_fn_tokenize_file(fid_3032, (&content_3031), (&toks_3033), diags);
-            SLC_UNUSED uint32_t _af_3034 = ((uint32_t)0);
-            _af_3034 = slc_fn_parse_file(sm, fid_3032, (&toks_3033), ast, diags);
-            slc_drop_List_Token(&toks_3033);
-            slc_drop_String(&content_3031);
-        } else if (!__sc_3030.has) {
+        SLC_UNUSED slc_opt_Opt_String __sc_3031 = slc_os_read_file(slc_string_as_str(target));
+        if (__sc_3031.has) {
+            SLC_UNUSED slc_string content_3032 = slc_take_String(&__sc_3031.val);
+            __sc_3031.has = false;
+            SLC_UNUSED uint32_t fid_3033 = ((uint32_t)0);
+            fid_3033 = SourceMap__add_file(sm, slc_string_from_str(slc_string_as_str(target)), slc_string_from_str(slc_string_as_str((&content_3032))));
+            SLC_UNUSED slc_list_List_Token toks_3034 = ((slc_list_List_Token){0});
+            toks_3034 = slc_list_List_Token_new();
+            slc_fn_tokenize_file(fid_3033, (&content_3032), (&toks_3034), diags);
+            SLC_UNUSED uint32_t _af_3035 = ((uint32_t)0);
+            _af_3035 = slc_fn_parse_file(sm, fid_3033, (&toks_3034), ast, diags);
+            slc_drop_List_Token(&toks_3034);
+            slc_drop_String(&content_3032);
+        } else if (!__sc_3031.has) {
             slc_os_eprint(((slc_str){ .ptr = (const uint8_t*)"error: failed to read ", .len = 22ULL }));
             slc_os_eprintln(slc_string_as_str(target));
             slc_os_exit((int32_t)(((int32_t)1ULL)));
         }
-        slc_drop_Opt_String(&__sc_3030);
+        slc_drop_Opt_String(&__sc_3031);
     }
 }
 
 static SLC_UNUSED slc_string slc_fn_target_stem(const slc_string* target) {
-    SLC_UNUSED slc_string s_3035 = ((slc_string){0});
-    s_3035 = slc_string_from_str(slc_string_as_str(target));
-    while ((((slc_str_len(slc_string_as_str((&s_3035)))) > (((size_t)1ULL))) && ((slc_str_byte_at(slc_string_as_str((&s_3035)), (size_t)(((size_t)(((uint64_t)(slc_str_len(slc_string_as_str((&s_3035)))) - (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL))))) == (((uint8_t)47U))))) {
-        slc_string __mv_3036 = ((slc_string){0});
-        __mv_3036 = slc_string_from_slice_str(slc_string_as_str((&s_3035)), (size_t)(((uint64_t)0ULL)), (size_t)(((size_t)(((uint64_t)(slc_str_len(slc_string_as_str((&s_3035)))) - (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL))));
-        slc_string* __slot_3037 = (&s_3035);
-        slc_drop_String(__slot_3037);
-        *__slot_3037 = __mv_3036;
+    SLC_UNUSED slc_string s_3036 = ((slc_string){0});
+    s_3036 = slc_string_from_str(slc_string_as_str(target));
+    while ((((slc_str_len(slc_string_as_str((&s_3036)))) > (((size_t)1ULL))) && ((slc_str_byte_at(slc_string_as_str((&s_3036)), (size_t)(((size_t)(((uint64_t)(slc_str_len(slc_string_as_str((&s_3036)))) - (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL))))) == (((uint8_t)47U))))) {
+        slc_string __mv_3037 = ((slc_string){0});
+        __mv_3037 = slc_string_from_slice_str(slc_string_as_str((&s_3036)), (size_t)(((uint64_t)0ULL)), (size_t)(((size_t)(((uint64_t)(slc_str_len(slc_string_as_str((&s_3036)))) - (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL))));
+        slc_string* __slot_3038 = (&s_3036);
+        slc_drop_String(__slot_3038);
+        *__slot_3038 = __mv_3037;
     }
-    SLC_UNUSED size_t last_slash_3038 = ((size_t)0);
-    last_slash_3038 = ((size_t)0ULL);
-    SLC_UNUSED bool has_slash_3039 = false;
-    has_slash_3039 = false;
+    SLC_UNUSED size_t last_slash_3039 = ((size_t)0);
+    last_slash_3039 = ((size_t)0ULL);
+    SLC_UNUSED bool has_slash_3040 = false;
+    has_slash_3040 = false;
     {
-        size_t __lo_3041 = (size_t)(((size_t)0ULL));
-        size_t __hi_3042 = (size_t)(slc_str_len(slc_string_as_str((&s_3035))));
-        bool __step_3044 = false;
-        for (size_t __cur_3043 = __lo_3041; ; ) {
-            if (__step_3044) { __cur_3043 = (size_t)((uint64_t)(__cur_3043) + 1ULL); }
-            __step_3044 = true;
-            if (__cur_3043 >= __hi_3042) break;
-            SLC_UNUSED size_t i_3040 = __cur_3043;
-            if ((slc_str_byte_at(slc_string_as_str((&s_3035)), (size_t)(i_3040))) == (((uint8_t)47U))) {
-                last_slash_3038 = i_3040;
-                has_slash_3039 = true;
+        size_t __lo_3042 = (size_t)(((size_t)0ULL));
+        size_t __hi_3043 = (size_t)(slc_str_len(slc_string_as_str((&s_3036))));
+        bool __step_3045 = false;
+        for (size_t __cur_3044 = __lo_3042; ; ) {
+            if (__step_3045) { __cur_3044 = (size_t)((uint64_t)(__cur_3044) + 1ULL); }
+            __step_3045 = true;
+            if (__cur_3044 >= __hi_3043) break;
+            SLC_UNUSED size_t i_3041 = __cur_3044;
+            if ((slc_str_byte_at(slc_string_as_str((&s_3036)), (size_t)(i_3041))) == (((uint8_t)47U))) {
+                last_slash_3039 = i_3041;
+                has_slash_3040 = true;
             }
         }
     }
-    SLC_UNUSED slc_string base_3045 = ((slc_string){0});
-    base_3045 = slc_string_from_str(slc_string_as_str((&s_3035)));
-    if (((has_slash_3039) && ((((size_t)(((uint64_t)(last_slash_3038) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL))) < (slc_str_len(slc_string_as_str((&s_3035))))))) {
-        slc_string __mv_3046 = ((slc_string){0});
-        __mv_3046 = slc_string_from_slice_str(slc_string_as_str((&s_3035)), (size_t)(((size_t)(((uint64_t)(last_slash_3038) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL))), (size_t)(slc_str_len(slc_string_as_str((&s_3035)))));
-        slc_string* __slot_3047 = (&base_3045);
-        slc_drop_String(__slot_3047);
-        *__slot_3047 = __mv_3046;
+    SLC_UNUSED slc_string base_3046 = ((slc_string){0});
+    base_3046 = slc_string_from_str(slc_string_as_str((&s_3036)));
+    if (((has_slash_3040) && ((((size_t)(((uint64_t)(last_slash_3039) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL))) < (slc_str_len(slc_string_as_str((&s_3036))))))) {
+        slc_string __mv_3047 = ((slc_string){0});
+        __mv_3047 = slc_string_from_slice_str(slc_string_as_str((&s_3036)), (size_t)(((size_t)(((uint64_t)(last_slash_3039) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL))), (size_t)(slc_str_len(slc_string_as_str((&s_3036)))));
+        slc_string* __slot_3048 = (&base_3046);
+        slc_drop_String(__slot_3048);
+        *__slot_3048 = __mv_3047;
     }
-    if (slc_fn_ends_with_slc((&base_3045))) {
-        slc_string __ret_3048 = slc_string_from_slice_str(slc_string_as_str((&base_3045)), (size_t)(((uint64_t)0ULL)), (size_t)(((size_t)(((uint64_t)(slc_str_len(slc_string_as_str((&base_3045)))) - (uint64_t)(((size_t)4ULL))) & 18446744073709551615ULL))));
-        slc_drop_String(&base_3045);
-        slc_drop_String(&s_3035);
-        return __ret_3048;
-    }
-    if ((slc_str_len(slc_string_as_str((&base_3045)))) == (((size_t)0ULL))) {
-        slc_string __ret_3049 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"out", .len = 3ULL }));
-        slc_drop_String(&base_3045);
-        slc_drop_String(&s_3035);
+    if (slc_fn_ends_with_slc((&base_3046))) {
+        slc_string __ret_3049 = slc_string_from_slice_str(slc_string_as_str((&base_3046)), (size_t)(((uint64_t)0ULL)), (size_t)(((size_t)(((uint64_t)(slc_str_len(slc_string_as_str((&base_3046)))) - (uint64_t)(((size_t)4ULL))) & 18446744073709551615ULL))));
+        slc_drop_String(&base_3046);
+        slc_drop_String(&s_3036);
         return __ret_3049;
     }
-    slc_string __ret_3050 = slc_take_String((&base_3045));
-    slc_drop_String(&base_3045);
-    slc_drop_String(&s_3035);
-    return __ret_3050;
+    if ((slc_str_len(slc_string_as_str((&base_3046)))) == (((size_t)0ULL))) {
+        slc_string __ret_3050 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"out", .len = 3ULL }));
+        slc_drop_String(&base_3046);
+        slc_drop_String(&s_3036);
+        return __ret_3050;
+    }
+    slc_string __ret_3051 = slc_take_String((&base_3046));
+    slc_drop_String(&base_3046);
+    slc_drop_String(&s_3036);
+    return __ret_3051;
 }
 
 static SLC_UNUSED slc_string slc_fn_normalize_target(const slc_string* t) {
@@ -17621,15 +17636,15 @@ static SLC_UNUSED bool slc_fn_starts_with_str(const slc_string* s, slc_str pfx) 
         return false;
     }
     {
-        size_t __lo_3052 = (size_t)(((size_t)0ULL));
-        size_t __hi_3053 = (size_t)(slc_str_len(pfx));
-        bool __step_3055 = false;
-        for (size_t __cur_3054 = __lo_3052; ; ) {
-            if (__step_3055) { __cur_3054 = (size_t)((uint64_t)(__cur_3054) + 1ULL); }
-            __step_3055 = true;
-            if (__cur_3054 >= __hi_3053) break;
-            SLC_UNUSED size_t i_3051 = __cur_3054;
-            if ((slc_str_byte_at(slc_string_as_str(s), (size_t)(i_3051))) != (slc_str_byte_at(pfx, (size_t)(i_3051)))) {
+        size_t __lo_3053 = (size_t)(((size_t)0ULL));
+        size_t __hi_3054 = (size_t)(slc_str_len(pfx));
+        bool __step_3056 = false;
+        for (size_t __cur_3055 = __lo_3053; ; ) {
+            if (__step_3056) { __cur_3055 = (size_t)((uint64_t)(__cur_3055) + 1ULL); }
+            __step_3056 = true;
+            if (__cur_3055 >= __hi_3054) break;
+            SLC_UNUSED size_t i_3052 = __cur_3055;
+            if ((slc_str_byte_at(slc_string_as_str(s), (size_t)(i_3052))) != (slc_str_byte_at(pfx, (size_t)(i_3052)))) {
                 return false;
             }
         }
@@ -17642,408 +17657,408 @@ static SLC_UNUSED slc_string slc_fn_slice_after(const slc_string* s, size_t star
 }
 
 static SLC_UNUSED int32_t slc_fn_compile_c_with_clang(const slc_string* c_src, const slc_string* out_path, bool shared, bool emit_asm, const slc_string* opt, bool debug, const slc_string* target, const slc_string* target_cpu) {
-    SLC_UNUSED slc_string tmp_c_3056 = ((slc_string){0});
-    tmp_c_3056 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"/tmp/slc_build_", .len = 15ULL }));
-    slc_string_push_u64((&tmp_c_3056), (uint64_t)(slc_os_pid()));
-    slc_string_push_str((&tmp_c_3056), ((slc_str){ .ptr = (const uint8_t*)".c", .len = 2ULL }));
-    if ((!(slc_os_write_file(slc_string_as_str((&tmp_c_3056)), slc_string_as_str(c_src))))) {
+    SLC_UNUSED slc_string tmp_c_3057 = ((slc_string){0});
+    tmp_c_3057 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"/tmp/slc_build_", .len = 15ULL }));
+    slc_string_push_u64((&tmp_c_3057), (uint64_t)(slc_os_pid()));
+    slc_string_push_str((&tmp_c_3057), ((slc_str){ .ptr = (const uint8_t*)".c", .len = 2ULL }));
+    if ((!(slc_os_write_file(slc_string_as_str((&tmp_c_3057)), slc_string_as_str(c_src))))) {
         slc_os_eprint(((slc_str){ .ptr = (const uint8_t*)"error: failed to write temp C file ", .len = 35ULL }));
-        slc_os_eprintln(slc_string_as_str((&tmp_c_3056)));
-        int32_t __ret_3057 = ((int32_t)1ULL);
-        slc_drop_String(&tmp_c_3056);
-        return __ret_3057;
+        slc_os_eprintln(slc_string_as_str((&tmp_c_3057)));
+        int32_t __ret_3058 = ((int32_t)1ULL);
+        slc_drop_String(&tmp_c_3057);
+        return __ret_3058;
     }
-    SLC_UNUSED bool is_wasm_3058 = false;
-    is_wasm_3058 = slc_str_eq(slc_string_as_str(target), ((slc_str){ .ptr = (const uint8_t*)"wasm32", .len = 6ULL }));
-    SLC_UNUSED bool is_wasi_3059 = false;
-    is_wasi_3059 = slc_str_eq(slc_string_as_str(target), ((slc_str){ .ptr = (const uint8_t*)"wasm32-wasi", .len = 11ULL }));
-    SLC_UNUSED slc_list_List_String args_3060 = ((slc_list_List_String){0});
-    args_3060 = slc_list_List_String_new();
-    slc_list_List_String_push((&args_3060), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"/usr/bin/clang", .len = 14ULL })));
-    if (is_wasm_3058) {
-        slc_list_List_String_push((&args_3060), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"--target=wasm32", .len = 15ULL })));
-    } else if (is_wasi_3059) {
-        slc_list_List_String_push((&args_3060), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"--target=wasm32-wasi", .len = 20ULL })));
+    SLC_UNUSED bool is_wasm_3059 = false;
+    is_wasm_3059 = slc_str_eq(slc_string_as_str(target), ((slc_str){ .ptr = (const uint8_t*)"wasm32", .len = 6ULL }));
+    SLC_UNUSED bool is_wasi_3060 = false;
+    is_wasi_3060 = slc_str_eq(slc_string_as_str(target), ((slc_str){ .ptr = (const uint8_t*)"wasm32-wasi", .len = 11ULL }));
+    SLC_UNUSED slc_list_List_String args_3061 = ((slc_list_List_String){0});
+    args_3061 = slc_list_List_String_new();
+    slc_list_List_String_push((&args_3061), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"/usr/bin/clang", .len = 14ULL })));
+    if (is_wasm_3059) {
+        slc_list_List_String_push((&args_3061), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"--target=wasm32", .len = 15ULL })));
+    } else if (is_wasi_3060) {
+        slc_list_List_String_push((&args_3061), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"--target=wasm32-wasi", .len = 20ULL })));
     }
-    slc_list_List_String_push((&args_3060), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"-std=c23", .len = 8ULL })));
-    slc_list_List_String_push((&args_3060), slc_string_from_str(slc_string_as_str(opt)));
-    slc_list_List_String_push((&args_3060), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"-fno-math-errno", .len = 15ULL })));
+    slc_list_List_String_push((&args_3061), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"-std=c23", .len = 8ULL })));
+    slc_list_List_String_push((&args_3061), slc_string_from_str(slc_string_as_str(opt)));
+    slc_list_List_String_push((&args_3061), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"-fno-math-errno", .len = 15ULL })));
     if ((slc_str_len(slc_string_as_str(target_cpu))) > (((size_t)0ULL))) {
-        if (((is_wasm_3058) || (is_wasi_3059))) {
-            SLC_UNUSED slc_string mc_3061 = ((slc_string){0});
-            mc_3061 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"-mcpu=", .len = 6ULL }));
-            slc_string_push_str((&mc_3061), slc_string_as_str(target_cpu));
-            slc_list_List_String_push((&args_3060), slc_take_String((&mc_3061)));
-            slc_drop_String(&mc_3061);
+        if (((is_wasm_3059) || (is_wasi_3060))) {
+            SLC_UNUSED slc_string mc_3062 = ((slc_string){0});
+            mc_3062 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"-mcpu=", .len = 6ULL }));
+            slc_string_push_str((&mc_3062), slc_string_as_str(target_cpu));
+            slc_list_List_String_push((&args_3061), slc_take_String((&mc_3062)));
+            slc_drop_String(&mc_3062);
         } else {
-            SLC_UNUSED slc_string ma_3062 = ((slc_string){0});
-            ma_3062 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"-march=", .len = 7ULL }));
-            slc_string_push_str((&ma_3062), slc_string_as_str(target_cpu));
-            slc_list_List_String_push((&args_3060), slc_take_String((&ma_3062)));
-            slc_drop_String(&ma_3062);
+            SLC_UNUSED slc_string ma_3063 = ((slc_string){0});
+            ma_3063 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"-march=", .len = 7ULL }));
+            slc_string_push_str((&ma_3063), slc_string_as_str(target_cpu));
+            slc_list_List_String_push((&args_3061), slc_take_String((&ma_3063)));
+            slc_drop_String(&ma_3063);
         }
     }
-    if (((is_wasm_3058) || (is_wasi_3059))) {
-        slc_list_List_String_push((&args_3060), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"-msimd128", .len = 9ULL })));
-        slc_list_List_String_push((&args_3060), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"-mtail-call", .len = 11ULL })));
-        slc_list_List_String_push((&args_3060), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"-mbulk-memory", .len = 13ULL })));
+    if (((is_wasm_3059) || (is_wasi_3060))) {
+        slc_list_List_String_push((&args_3061), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"-msimd128", .len = 9ULL })));
+        slc_list_List_String_push((&args_3061), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"-mtail-call", .len = 11ULL })));
+        slc_list_List_String_push((&args_3061), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"-mbulk-memory", .len = 13ULL })));
     }
-    if (is_wasm_3058) {
-        slc_list_List_String_push((&args_3060), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"-nostdlib", .len = 9ULL })));
-        slc_list_List_String_push((&args_3060), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"-DSLC_WASM_FREESTANDING", .len = 23ULL })));
-        slc_list_List_String_push((&args_3060), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"-DSLC_WASM_REACTOR", .len = 18ULL })));
+    if (is_wasm_3059) {
+        slc_list_List_String_push((&args_3061), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"-nostdlib", .len = 9ULL })));
+        slc_list_List_String_push((&args_3061), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"-DSLC_WASM_FREESTANDING", .len = 23ULL })));
+        slc_list_List_String_push((&args_3061), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"-DSLC_WASM_REACTOR", .len = 18ULL })));
     }
-    slc_list_List_String_push((&args_3060), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"-Wall", .len = 5ULL })));
-    slc_list_List_String_push((&args_3060), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"-Wextra", .len = 7ULL })));
-    slc_list_List_String_push((&args_3060), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"-Wno-unused-parameter", .len = 21ULL })));
-    slc_list_List_String_push((&args_3060), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"-Wno-unused-function", .len = 20ULL })));
+    slc_list_List_String_push((&args_3061), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"-Wall", .len = 5ULL })));
+    slc_list_List_String_push((&args_3061), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"-Wextra", .len = 7ULL })));
+    slc_list_List_String_push((&args_3061), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"-Wno-unused-parameter", .len = 21ULL })));
+    slc_list_List_String_push((&args_3061), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"-Wno-unused-function", .len = 20ULL })));
     if (debug) {
-        slc_list_List_String_push((&args_3060), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"-DSLC_DEBUG", .len = 11ULL })));
-        slc_list_List_String_push((&args_3060), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"-g", .len = 2ULL })));
-        if ((((!(is_wasm_3058))) && ((!(is_wasi_3059))))) {
-            slc_list_List_String_push((&args_3060), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"-fno-omit-frame-pointer", .len = 23ULL })));
+        slc_list_List_String_push((&args_3061), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"-DSLC_DEBUG", .len = 11ULL })));
+        slc_list_List_String_push((&args_3061), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"-g", .len = 2ULL })));
+        if ((((!(is_wasm_3059))) && ((!(is_wasi_3060))))) {
+            slc_list_List_String_push((&args_3061), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"-fno-omit-frame-pointer", .len = 23ULL })));
             if ((((!(emit_asm))) && ((!(shared))))) {
-                slc_list_List_String_push((&args_3060), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"-fsanitize=address,undefined", .len = 28ULL })));
-                slc_list_List_String_push((&args_3060), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"-fno-sanitize-recover=all", .len = 25ULL })));
+                slc_list_List_String_push((&args_3061), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"-fsanitize=address,undefined", .len = 28ULL })));
+                slc_list_List_String_push((&args_3061), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"-fno-sanitize-recover=all", .len = 25ULL })));
             }
         }
     }
-    if ((((((!(is_wasm_3058))) && ((!(is_wasi_3059))))) && (shared))) {
-        slc_list_List_String_push((&args_3060), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"-shared", .len = 7ULL })));
-        slc_list_List_String_push((&args_3060), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"-fPIC", .len = 5ULL })));
-        slc_list_List_String_push((&args_3060), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"-DSLC_SHARED_LIB", .len = 16ULL })));
+    if ((((((!(is_wasm_3059))) && ((!(is_wasi_3060))))) && (shared))) {
+        slc_list_List_String_push((&args_3061), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"-shared", .len = 7ULL })));
+        slc_list_List_String_push((&args_3061), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"-fPIC", .len = 5ULL })));
+        slc_list_List_String_push((&args_3061), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"-DSLC_SHARED_LIB", .len = 16ULL })));
     }
     if (emit_asm) {
-        slc_list_List_String_push((&args_3060), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"-S", .len = 2ULL })));
-    } else if (is_wasm_3058) {
-        slc_list_List_String_push((&args_3060), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"-Wl,--no-entry", .len = 14ULL })));
-        slc_list_List_String_push((&args_3060), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"-Wl,--export-dynamic", .len = 20ULL })));
-        slc_list_List_String_push((&args_3060), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"-Wl,--allow-undefined", .len = 21ULL })));
+        slc_list_List_String_push((&args_3061), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"-S", .len = 2ULL })));
+    } else if (is_wasm_3059) {
+        slc_list_List_String_push((&args_3061), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"-Wl,--no-entry", .len = 14ULL })));
+        slc_list_List_String_push((&args_3061), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"-Wl,--export-dynamic", .len = 20ULL })));
+        slc_list_List_String_push((&args_3061), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"-Wl,--allow-undefined", .len = 21ULL })));
     }
-    slc_list_List_String_push((&args_3060), slc_string_from_str(slc_string_as_str((&tmp_c_3056))));
-    slc_list_List_String_push((&args_3060), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"-o", .len = 2ULL })));
-    slc_list_List_String_push((&args_3060), slc_string_from_str(slc_string_as_str(out_path)));
-    if ((((((!(emit_asm))) && ((!(is_wasm_3058))))) && ((!(is_wasi_3059))))) {
-        slc_list_List_String_push((&args_3060), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"-lm", .len = 3ULL })));
+    slc_list_List_String_push((&args_3061), slc_string_from_str(slc_string_as_str((&tmp_c_3057))));
+    slc_list_List_String_push((&args_3061), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"-o", .len = 2ULL })));
+    slc_list_List_String_push((&args_3061), slc_string_from_str(slc_string_as_str(out_path)));
+    if ((((((!(emit_asm))) && ((!(is_wasm_3059))))) && ((!(is_wasi_3060))))) {
+        slc_list_List_String_push((&args_3061), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"-lm", .len = 3ULL })));
     }
-    SLC_UNUSED int32_t rc_3063 = ((int32_t)0);
-    rc_3063 = slc_os_exec_args((&args_3060));
-    SLC_UNUSED bool __discard_3064 = false;
-    __discard_3064 = slc_os_remove_file(slc_string_as_str((&tmp_c_3056)));
-    int32_t __ret_3065 = rc_3063;
-    slc_drop_List_String(&args_3060);
-    slc_drop_String(&tmp_c_3056);
-    return __ret_3065;
+    SLC_UNUSED int32_t rc_3064 = ((int32_t)0);
+    rc_3064 = slc_os_exec_args((&args_3061));
+    SLC_UNUSED bool __discard_3065 = false;
+    __discard_3065 = slc_os_remove_file(slc_string_as_str((&tmp_c_3057)));
+    int32_t __ret_3066 = rc_3064;
+    slc_drop_List_String(&args_3061);
+    slc_drop_String(&tmp_c_3057);
+    return __ret_3066;
 }
 
 static SLC_UNUSED void slc_fn_build_target(void) {
-    SLC_UNUSED slc_string target_3066 = ((slc_string){0});
-    target_3066 = slc_string_new();
-    SLC_UNUSED slc_string out_path_3067 = ((slc_string){0});
-    out_path_3067 = slc_string_new();
-    SLC_UNUSED bool shared_3068 = false;
-    shared_3068 = false;
-    SLC_UNUSED bool emit_c_flag_3069 = false;
-    emit_c_flag_3069 = false;
-    SLC_UNUSED bool emit_asm_3070 = false;
-    emit_asm_3070 = false;
-    SLC_UNUSED bool portable_3071 = false;
-    portable_3071 = false;
-    SLC_UNUSED bool debug_3072 = false;
-    debug_3072 = false;
-    SLC_UNUSED bool has_opt_3073 = false;
-    has_opt_3073 = false;
-    SLC_UNUSED slc_string opt_3074 = ((slc_string){0});
-    opt_3074 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"-O2", .len = 3ULL }));
-    SLC_UNUSED slc_string triple_3075 = ((slc_string){0});
-    triple_3075 = slc_string_new();
-    SLC_UNUSED slc_string target_cpu_3076 = ((slc_string){0});
-    target_cpu_3076 = slc_string_new();
-    SLC_UNUSED size_t i_3077 = ((size_t)0);
-    i_3077 = ((size_t)2ULL);
-    while ((i_3077) < (slc_os_argc())) {
-        SLC_UNUSED slc_string arg_3078 = ((slc_string){0});
-        arg_3078 = slc_os_argv((size_t)(i_3077));
-        if (((slc_str_eq(slc_string_as_str((&arg_3078)), ((slc_str){ .ptr = (const uint8_t*)"-o", .len = 2ULL }))) || (slc_str_eq(slc_string_as_str((&arg_3078)), ((slc_str){ .ptr = (const uint8_t*)"--output", .len = 8ULL }))))) {
-            if ((((size_t)(((uint64_t)(i_3077) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL))) >= (slc_os_argc())) {
+    SLC_UNUSED slc_string target_3067 = ((slc_string){0});
+    target_3067 = slc_string_new();
+    SLC_UNUSED slc_string out_path_3068 = ((slc_string){0});
+    out_path_3068 = slc_string_new();
+    SLC_UNUSED bool shared_3069 = false;
+    shared_3069 = false;
+    SLC_UNUSED bool emit_c_flag_3070 = false;
+    emit_c_flag_3070 = false;
+    SLC_UNUSED bool emit_asm_3071 = false;
+    emit_asm_3071 = false;
+    SLC_UNUSED bool portable_3072 = false;
+    portable_3072 = false;
+    SLC_UNUSED bool debug_3073 = false;
+    debug_3073 = false;
+    SLC_UNUSED bool has_opt_3074 = false;
+    has_opt_3074 = false;
+    SLC_UNUSED slc_string opt_3075 = ((slc_string){0});
+    opt_3075 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"-O2", .len = 3ULL }));
+    SLC_UNUSED slc_string triple_3076 = ((slc_string){0});
+    triple_3076 = slc_string_new();
+    SLC_UNUSED slc_string target_cpu_3077 = ((slc_string){0});
+    target_cpu_3077 = slc_string_new();
+    SLC_UNUSED size_t i_3078 = ((size_t)0);
+    i_3078 = ((size_t)2ULL);
+    while ((i_3078) < (slc_os_argc())) {
+        SLC_UNUSED slc_string arg_3079 = ((slc_string){0});
+        arg_3079 = slc_os_argv((size_t)(i_3078));
+        if (((slc_str_eq(slc_string_as_str((&arg_3079)), ((slc_str){ .ptr = (const uint8_t*)"-o", .len = 2ULL }))) || (slc_str_eq(slc_string_as_str((&arg_3079)), ((slc_str){ .ptr = (const uint8_t*)"--output", .len = 8ULL }))))) {
+            if ((((size_t)(((uint64_t)(i_3078) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL))) >= (slc_os_argc())) {
                 slc_os_eprintln(((slc_str){ .ptr = (const uint8_t*)"error: build: -o requires a path", .len = 32ULL }));
                 slc_os_exit((int32_t)(((int32_t)1ULL)));
             }
-            i_3077 = ((size_t)(((uint64_t)(i_3077) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL));
-            slc_string __mv_3079 = ((slc_string){0});
-            __mv_3079 = slc_os_argv((size_t)(i_3077));
-            slc_string* __slot_3080 = (&out_path_3067);
-            slc_drop_String(__slot_3080);
-            *__slot_3080 = __mv_3079;
-        } else if (slc_str_eq(slc_string_as_str((&arg_3078)), ((slc_str){ .ptr = (const uint8_t*)"--target", .len = 8ULL }))) {
-            if ((((size_t)(((uint64_t)(i_3077) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL))) >= (slc_os_argc())) {
+            i_3078 = ((size_t)(((uint64_t)(i_3078) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL));
+            slc_string __mv_3080 = ((slc_string){0});
+            __mv_3080 = slc_os_argv((size_t)(i_3078));
+            slc_string* __slot_3081 = (&out_path_3068);
+            slc_drop_String(__slot_3081);
+            *__slot_3081 = __mv_3080;
+        } else if (slc_str_eq(slc_string_as_str((&arg_3079)), ((slc_str){ .ptr = (const uint8_t*)"--target", .len = 8ULL }))) {
+            if ((((size_t)(((uint64_t)(i_3078) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL))) >= (slc_os_argc())) {
                 slc_os_eprintln(((slc_str){ .ptr = (const uint8_t*)"error: build: --target requires a value", .len = 39ULL }));
                 slc_os_exit((int32_t)(((int32_t)1ULL)));
             }
-            i_3077 = ((size_t)(((uint64_t)(i_3077) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL));
-            slc_string __mv_3081 = ((slc_string){0});
-            __mv_3081 = ({ slc_string __rd_3082 = slc_os_argv((size_t)(i_3077)); slc_string __tr_3083 = slc_fn_normalize_target((&__rd_3082)); slc_drop_String(&__rd_3082); __tr_3083; });
-            slc_string* __slot_3084 = (&triple_3075);
-            slc_drop_String(__slot_3084);
-            *__slot_3084 = __mv_3081;
-        } else if (slc_fn_starts_with_str((&arg_3078), ((slc_str){ .ptr = (const uint8_t*)"--target=", .len = 9ULL }))) {
-            slc_string __mv_3085 = ((slc_string){0});
-            __mv_3085 = ({ slc_string __rd_3086 = slc_fn_slice_after((&arg_3078), ((size_t)9ULL)); slc_string __tr_3087 = slc_fn_normalize_target((&__rd_3086)); slc_drop_String(&__rd_3086); __tr_3087; });
-            slc_string* __slot_3088 = (&triple_3075);
-            slc_drop_String(__slot_3088);
-            *__slot_3088 = __mv_3085;
-        } else if (slc_str_eq(slc_string_as_str((&arg_3078)), ((slc_str){ .ptr = (const uint8_t*)"--target-cpu", .len = 12ULL }))) {
-            if ((((size_t)(((uint64_t)(i_3077) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL))) >= (slc_os_argc())) {
+            i_3078 = ((size_t)(((uint64_t)(i_3078) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL));
+            slc_string __mv_3082 = ((slc_string){0});
+            __mv_3082 = ({ slc_string __rd_3083 = slc_os_argv((size_t)(i_3078)); slc_string __tr_3084 = slc_fn_normalize_target((&__rd_3083)); slc_drop_String(&__rd_3083); __tr_3084; });
+            slc_string* __slot_3085 = (&triple_3076);
+            slc_drop_String(__slot_3085);
+            *__slot_3085 = __mv_3082;
+        } else if (slc_fn_starts_with_str((&arg_3079), ((slc_str){ .ptr = (const uint8_t*)"--target=", .len = 9ULL }))) {
+            slc_string __mv_3086 = ((slc_string){0});
+            __mv_3086 = ({ slc_string __rd_3087 = slc_fn_slice_after((&arg_3079), ((size_t)9ULL)); slc_string __tr_3088 = slc_fn_normalize_target((&__rd_3087)); slc_drop_String(&__rd_3087); __tr_3088; });
+            slc_string* __slot_3089 = (&triple_3076);
+            slc_drop_String(__slot_3089);
+            *__slot_3089 = __mv_3086;
+        } else if (slc_str_eq(slc_string_as_str((&arg_3079)), ((slc_str){ .ptr = (const uint8_t*)"--target-cpu", .len = 12ULL }))) {
+            if ((((size_t)(((uint64_t)(i_3078) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL))) >= (slc_os_argc())) {
                 slc_os_eprintln(((slc_str){ .ptr = (const uint8_t*)"error: build: --target-cpu requires a value", .len = 43ULL }));
                 slc_os_exit((int32_t)(((int32_t)1ULL)));
             }
-            i_3077 = ((size_t)(((uint64_t)(i_3077) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL));
-            slc_string __mv_3089 = ((slc_string){0});
-            __mv_3089 = slc_os_argv((size_t)(i_3077));
-            slc_string* __slot_3090 = (&target_cpu_3076);
-            slc_drop_String(__slot_3090);
-            *__slot_3090 = __mv_3089;
-        } else if (slc_fn_starts_with_str((&arg_3078), ((slc_str){ .ptr = (const uint8_t*)"--target-cpu=", .len = 13ULL }))) {
-            slc_string __mv_3091 = ((slc_string){0});
-            __mv_3091 = slc_fn_slice_after((&arg_3078), ((size_t)13ULL));
-            slc_string* __slot_3092 = (&target_cpu_3076);
-            slc_drop_String(__slot_3092);
-            *__slot_3092 = __mv_3091;
-        } else if (((slc_str_eq(slc_string_as_str((&arg_3078)), ((slc_str){ .ptr = (const uint8_t*)"--shared", .len = 8ULL }))) || (slc_str_eq(slc_string_as_str((&arg_3078)), ((slc_str){ .ptr = (const uint8_t*)"-shared", .len = 7ULL }))))) {
-            shared_3068 = true;
-        } else if (((slc_str_eq(slc_string_as_str((&arg_3078)), ((slc_str){ .ptr = (const uint8_t*)"--emit-c", .len = 8ULL }))) || (slc_str_eq(slc_string_as_str((&arg_3078)), ((slc_str){ .ptr = (const uint8_t*)"-emit-c", .len = 7ULL }))))) {
-            emit_c_flag_3069 = true;
-        } else if (((slc_str_eq(slc_string_as_str((&arg_3078)), ((slc_str){ .ptr = (const uint8_t*)"--emit-asm", .len = 10ULL }))) || (slc_str_eq(slc_string_as_str((&arg_3078)), ((slc_str){ .ptr = (const uint8_t*)"-emit-asm", .len = 9ULL }))))) {
-            emit_asm_3070 = true;
-        } else if (((slc_str_eq(slc_string_as_str((&arg_3078)), ((slc_str){ .ptr = (const uint8_t*)"--portable-c", .len = 12ULL }))) || (slc_str_eq(slc_string_as_str((&arg_3078)), ((slc_str){ .ptr = (const uint8_t*)"-portable-c", .len = 11ULL }))))) {
-            portable_3071 = true;
-        } else if (((slc_str_eq(slc_string_as_str((&arg_3078)), ((slc_str){ .ptr = (const uint8_t*)"--debug", .len = 7ULL }))) || (slc_str_eq(slc_string_as_str((&arg_3078)), ((slc_str){ .ptr = (const uint8_t*)"-debug", .len = 6ULL }))))) {
-            debug_3072 = true;
-        } else if (((((((slc_str_eq(slc_string_as_str((&arg_3078)), ((slc_str){ .ptr = (const uint8_t*)"-O0", .len = 3ULL }))) || (slc_str_eq(slc_string_as_str((&arg_3078)), ((slc_str){ .ptr = (const uint8_t*)"-O1", .len = 3ULL }))))) || (slc_str_eq(slc_string_as_str((&arg_3078)), ((slc_str){ .ptr = (const uint8_t*)"-O2", .len = 3ULL }))))) || (slc_str_eq(slc_string_as_str((&arg_3078)), ((slc_str){ .ptr = (const uint8_t*)"-O3", .len = 3ULL }))))) {
-            slc_string __mv_3093 = ((slc_string){0});
-            __mv_3093 = slc_take_String((&arg_3078));
-            slc_string* __slot_3094 = (&opt_3074);
-            slc_drop_String(__slot_3094);
-            *__slot_3094 = __mv_3093;
-            has_opt_3073 = true;
-        } else if ((slc_str_len(slc_string_as_str((&target_3066)))) == (((size_t)0ULL))) {
-            slc_string __mv_3095 = ((slc_string){0});
-            __mv_3095 = slc_take_String((&arg_3078));
-            slc_string* __slot_3096 = (&target_3066);
-            slc_drop_String(__slot_3096);
-            *__slot_3096 = __mv_3095;
+            i_3078 = ((size_t)(((uint64_t)(i_3078) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL));
+            slc_string __mv_3090 = ((slc_string){0});
+            __mv_3090 = slc_os_argv((size_t)(i_3078));
+            slc_string* __slot_3091 = (&target_cpu_3077);
+            slc_drop_String(__slot_3091);
+            *__slot_3091 = __mv_3090;
+        } else if (slc_fn_starts_with_str((&arg_3079), ((slc_str){ .ptr = (const uint8_t*)"--target-cpu=", .len = 13ULL }))) {
+            slc_string __mv_3092 = ((slc_string){0});
+            __mv_3092 = slc_fn_slice_after((&arg_3079), ((size_t)13ULL));
+            slc_string* __slot_3093 = (&target_cpu_3077);
+            slc_drop_String(__slot_3093);
+            *__slot_3093 = __mv_3092;
+        } else if (((slc_str_eq(slc_string_as_str((&arg_3079)), ((slc_str){ .ptr = (const uint8_t*)"--shared", .len = 8ULL }))) || (slc_str_eq(slc_string_as_str((&arg_3079)), ((slc_str){ .ptr = (const uint8_t*)"-shared", .len = 7ULL }))))) {
+            shared_3069 = true;
+        } else if (((slc_str_eq(slc_string_as_str((&arg_3079)), ((slc_str){ .ptr = (const uint8_t*)"--emit-c", .len = 8ULL }))) || (slc_str_eq(slc_string_as_str((&arg_3079)), ((slc_str){ .ptr = (const uint8_t*)"-emit-c", .len = 7ULL }))))) {
+            emit_c_flag_3070 = true;
+        } else if (((slc_str_eq(slc_string_as_str((&arg_3079)), ((slc_str){ .ptr = (const uint8_t*)"--emit-asm", .len = 10ULL }))) || (slc_str_eq(slc_string_as_str((&arg_3079)), ((slc_str){ .ptr = (const uint8_t*)"-emit-asm", .len = 9ULL }))))) {
+            emit_asm_3071 = true;
+        } else if (((slc_str_eq(slc_string_as_str((&arg_3079)), ((slc_str){ .ptr = (const uint8_t*)"--portable-c", .len = 12ULL }))) || (slc_str_eq(slc_string_as_str((&arg_3079)), ((slc_str){ .ptr = (const uint8_t*)"-portable-c", .len = 11ULL }))))) {
+            portable_3072 = true;
+        } else if (((slc_str_eq(slc_string_as_str((&arg_3079)), ((slc_str){ .ptr = (const uint8_t*)"--debug", .len = 7ULL }))) || (slc_str_eq(slc_string_as_str((&arg_3079)), ((slc_str){ .ptr = (const uint8_t*)"-debug", .len = 6ULL }))))) {
+            debug_3073 = true;
+        } else if (((((((slc_str_eq(slc_string_as_str((&arg_3079)), ((slc_str){ .ptr = (const uint8_t*)"-O0", .len = 3ULL }))) || (slc_str_eq(slc_string_as_str((&arg_3079)), ((slc_str){ .ptr = (const uint8_t*)"-O1", .len = 3ULL }))))) || (slc_str_eq(slc_string_as_str((&arg_3079)), ((slc_str){ .ptr = (const uint8_t*)"-O2", .len = 3ULL }))))) || (slc_str_eq(slc_string_as_str((&arg_3079)), ((slc_str){ .ptr = (const uint8_t*)"-O3", .len = 3ULL }))))) {
+            slc_string __mv_3094 = ((slc_string){0});
+            __mv_3094 = slc_take_String((&arg_3079));
+            slc_string* __slot_3095 = (&opt_3075);
+            slc_drop_String(__slot_3095);
+            *__slot_3095 = __mv_3094;
+            has_opt_3074 = true;
+        } else if ((slc_str_len(slc_string_as_str((&target_3067)))) == (((size_t)0ULL))) {
+            slc_string __mv_3096 = ((slc_string){0});
+            __mv_3096 = slc_take_String((&arg_3079));
+            slc_string* __slot_3097 = (&target_3067);
+            slc_drop_String(__slot_3097);
+            *__slot_3097 = __mv_3096;
         } else {
             slc_os_eprint(((slc_str){ .ptr = (const uint8_t*)"error: build: unexpected argument ", .len = 34ULL }));
-            slc_os_eprintln(slc_string_as_str((&arg_3078)));
+            slc_os_eprintln(slc_string_as_str((&arg_3079)));
             slc_os_exit((int32_t)(((int32_t)1ULL)));
         }
-        i_3077 = ((size_t)(((uint64_t)(i_3077) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL));
-        slc_drop_String(&arg_3078);
+        i_3078 = ((size_t)(((uint64_t)(i_3078) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL));
+        slc_drop_String(&arg_3079);
     }
-    if ((slc_str_len(slc_string_as_str((&target_3066)))) == (((size_t)0ULL))) {
+    if ((slc_str_len(slc_string_as_str((&target_3067)))) == (((size_t)0ULL))) {
         slc_os_eprintln(((slc_str){ .ptr = (const uint8_t*)"usage: slc build <file.slc | dir> [-o out] [--target native|wasm32|wasm32-wasi] [--target-cpu <cpu>] [--shared] [--emit-c] [--emit-asm] [--portable-c] [--debug] [-O0|-O2]", .len = 170ULL }));
         slc_os_exit((int32_t)(((int32_t)1ULL)));
     }
-    if ((((!(has_opt_3073))) && (debug_3072))) {
-        slc_string __mv_3097 = ((slc_string){0});
-        __mv_3097 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"-O0", .len = 3ULL }));
-        slc_string* __slot_3098 = (&opt_3074);
-        slc_drop_String(__slot_3098);
-        *__slot_3098 = __mv_3097;
+    if ((((!(has_opt_3074))) && (debug_3073))) {
+        slc_string __mv_3098 = ((slc_string){0});
+        __mv_3098 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"-O0", .len = 3ULL }));
+        slc_string* __slot_3099 = (&opt_3075);
+        slc_drop_String(__slot_3099);
+        *__slot_3099 = __mv_3098;
     }
-    if ((slc_str_len(slc_string_as_str((&out_path_3067)))) == (((size_t)0ULL))) {
-        slc_string __mv_3099 = ((slc_string){0});
-        __mv_3099 = slc_fn_target_stem((&target_3066));
-        slc_string* __slot_3100 = (&out_path_3067);
-        slc_drop_String(__slot_3100);
-        *__slot_3100 = __mv_3099;
-        if (emit_c_flag_3069) {
-            slc_string_push_str((&out_path_3067), ((slc_str){ .ptr = (const uint8_t*)".c", .len = 2ULL }));
-        } else if (shared_3068) {
-            slc_string_push_str((&out_path_3067), ((slc_str){ .ptr = (const uint8_t*)".so", .len = 3ULL }));
-        } else if (emit_asm_3070) {
-            slc_string_push_str((&out_path_3067), ((slc_str){ .ptr = (const uint8_t*)".s", .len = 2ULL }));
-        } else if (((slc_str_eq(slc_string_as_str((&triple_3075)), ((slc_str){ .ptr = (const uint8_t*)"wasm32", .len = 6ULL }))) || (slc_str_eq(slc_string_as_str((&triple_3075)), ((slc_str){ .ptr = (const uint8_t*)"wasm32-wasi", .len = 11ULL }))))) {
-            slc_string_push_str((&out_path_3067), ((slc_str){ .ptr = (const uint8_t*)".wasm", .len = 5ULL }));
+    if ((slc_str_len(slc_string_as_str((&out_path_3068)))) == (((size_t)0ULL))) {
+        slc_string __mv_3100 = ((slc_string){0});
+        __mv_3100 = slc_fn_target_stem((&target_3067));
+        slc_string* __slot_3101 = (&out_path_3068);
+        slc_drop_String(__slot_3101);
+        *__slot_3101 = __mv_3100;
+        if (emit_c_flag_3070) {
+            slc_string_push_str((&out_path_3068), ((slc_str){ .ptr = (const uint8_t*)".c", .len = 2ULL }));
+        } else if (shared_3069) {
+            slc_string_push_str((&out_path_3068), ((slc_str){ .ptr = (const uint8_t*)".so", .len = 3ULL }));
+        } else if (emit_asm_3071) {
+            slc_string_push_str((&out_path_3068), ((slc_str){ .ptr = (const uint8_t*)".s", .len = 2ULL }));
+        } else if (((slc_str_eq(slc_string_as_str((&triple_3076)), ((slc_str){ .ptr = (const uint8_t*)"wasm32", .len = 6ULL }))) || (slc_str_eq(slc_string_as_str((&triple_3076)), ((slc_str){ .ptr = (const uint8_t*)"wasm32-wasi", .len = 11ULL }))))) {
+            slc_string_push_str((&out_path_3068), ((slc_str){ .ptr = (const uint8_t*)".wasm", .len = 5ULL }));
         }
     }
-    SLC_UNUSED SourceMap sm_3101 = ((SourceMap){0});
-    sm_3101 = slc_fn_new_source_map();
-    SLC_UNUSED Ast ast_3102 = ((Ast){0});
-    ast_3102 = slc_fn_new_ast();
-    SLC_UNUSED DiagBag diags_3103 = ((DiagBag){0});
-    diags_3103 = slc_fn_new_diag_bag();
-    slc_fn_load_and_parse((&target_3066), (&sm_3101), (&ast_3102), (&diags_3103));
-    slc_fn_exit_on_errors((&sm_3101), (&diags_3103));
-    SLC_UNUSED CheckedProg prog_3104 = ((CheckedProg){0});
-    prog_3104 = slc_fn_check_files((&sm_3101), (&ast_3102), (&diags_3103));
-    slc_fn_report_diags((&sm_3101), (&diags_3103));
-    SLC_UNUSED slc_string c_src_3105 = ((slc_string){0});
-    c_src_3105 = slc_fn_emit_c_opts((&sm_3101), (&ast_3102), (&prog_3104), portable_3071, debug_3072, (&triple_3075));
-    if (emit_c_flag_3069) {
-        if ((!(slc_os_write_file(slc_string_as_str((&out_path_3067)), slc_string_as_str((&c_src_3105)))))) {
+    SLC_UNUSED SourceMap sm_3102 = ((SourceMap){0});
+    sm_3102 = slc_fn_new_source_map();
+    SLC_UNUSED Ast ast_3103 = ((Ast){0});
+    ast_3103 = slc_fn_new_ast();
+    SLC_UNUSED DiagBag diags_3104 = ((DiagBag){0});
+    diags_3104 = slc_fn_new_diag_bag();
+    slc_fn_load_and_parse((&target_3067), (&sm_3102), (&ast_3103), (&diags_3104));
+    slc_fn_exit_on_errors((&sm_3102), (&diags_3104));
+    SLC_UNUSED CheckedProg prog_3105 = ((CheckedProg){0});
+    prog_3105 = slc_fn_check_files((&sm_3102), (&ast_3103), (&diags_3104));
+    slc_fn_report_diags((&sm_3102), (&diags_3104));
+    SLC_UNUSED slc_string c_src_3106 = ((slc_string){0});
+    c_src_3106 = slc_fn_emit_c_opts((&sm_3102), (&ast_3103), (&prog_3105), portable_3072, debug_3073, (&triple_3076));
+    if (emit_c_flag_3070) {
+        if ((!(slc_os_write_file(slc_string_as_str((&out_path_3068)), slc_string_as_str((&c_src_3106)))))) {
             slc_os_eprint(((slc_str){ .ptr = (const uint8_t*)"error: failed to write ", .len = 23ULL }));
-            slc_os_eprintln(slc_string_as_str((&out_path_3067)));
+            slc_os_eprintln(slc_string_as_str((&out_path_3068)));
             slc_os_exit((int32_t)(((int32_t)1ULL)));
         }
-        slc_drop_String(&c_src_3105);
-        slc_drop_CheckedProg(&prog_3104);
-        slc_drop_DiagBag(&diags_3103);
-        slc_drop_Ast(&ast_3102);
-        slc_drop_SourceMap(&sm_3101);
-        slc_drop_String(&target_cpu_3076);
-        slc_drop_String(&triple_3075);
-        slc_drop_String(&opt_3074);
-        slc_drop_String(&out_path_3067);
-        slc_drop_String(&target_3066);
+        slc_drop_String(&c_src_3106);
+        slc_drop_CheckedProg(&prog_3105);
+        slc_drop_DiagBag(&diags_3104);
+        slc_drop_Ast(&ast_3103);
+        slc_drop_SourceMap(&sm_3102);
+        slc_drop_String(&target_cpu_3077);
+        slc_drop_String(&triple_3076);
+        slc_drop_String(&opt_3075);
+        slc_drop_String(&out_path_3068);
+        slc_drop_String(&target_3067);
         return;
     }
-    SLC_UNUSED int32_t rc_3106 = ((int32_t)0);
-    rc_3106 = slc_fn_compile_c_with_clang((&c_src_3105), (&out_path_3067), shared_3068, emit_asm_3070, (&opt_3074), debug_3072, (&triple_3075), (&target_cpu_3076));
-    if ((rc_3106) != (((int32_t)0ULL))) {
-        slc_os_exit((int32_t)(rc_3106));
+    SLC_UNUSED int32_t rc_3107 = ((int32_t)0);
+    rc_3107 = slc_fn_compile_c_with_clang((&c_src_3106), (&out_path_3068), shared_3069, emit_asm_3071, (&opt_3075), debug_3073, (&triple_3076), (&target_cpu_3077));
+    if ((rc_3107) != (((int32_t)0ULL))) {
+        slc_os_exit((int32_t)(rc_3107));
     }
-    slc_drop_String(&c_src_3105);
-    slc_drop_CheckedProg(&prog_3104);
-    slc_drop_DiagBag(&diags_3103);
-    slc_drop_Ast(&ast_3102);
-    slc_drop_SourceMap(&sm_3101);
-    slc_drop_String(&target_cpu_3076);
-    slc_drop_String(&triple_3075);
-    slc_drop_String(&opt_3074);
-    slc_drop_String(&out_path_3067);
-    slc_drop_String(&target_3066);
+    slc_drop_String(&c_src_3106);
+    slc_drop_CheckedProg(&prog_3105);
+    slc_drop_DiagBag(&diags_3104);
+    slc_drop_Ast(&ast_3103);
+    slc_drop_SourceMap(&sm_3102);
+    slc_drop_String(&target_cpu_3077);
+    slc_drop_String(&triple_3076);
+    slc_drop_String(&opt_3075);
+    slc_drop_String(&out_path_3068);
+    slc_drop_String(&target_3067);
 }
 
 static SLC_UNUSED void slc_fn_run_target(void) {
-    SLC_UNUSED slc_string target_3107 = ((slc_string){0});
-    target_3107 = slc_string_new();
-    SLC_UNUSED slc_string opt_3108 = ((slc_string){0});
-    opt_3108 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"-O2", .len = 3ULL }));
-    SLC_UNUSED bool has_opt_3109 = false;
-    has_opt_3109 = false;
-    SLC_UNUSED bool debug_3110 = false;
-    debug_3110 = false;
-    SLC_UNUSED slc_string target_cpu_3111 = ((slc_string){0});
-    target_cpu_3111 = slc_string_new();
-    SLC_UNUSED slc_list_List_String run_args_3112 = ((slc_list_List_String){0});
-    run_args_3112 = slc_list_List_String_new();
-    SLC_UNUSED bool after_dash_3113 = false;
-    after_dash_3113 = false;
-    SLC_UNUSED size_t i_3114 = ((size_t)0);
-    i_3114 = ((size_t)2ULL);
-    while ((i_3114) < (slc_os_argc())) {
-        SLC_UNUSED slc_string arg_3115 = ((slc_string){0});
-        arg_3115 = slc_os_argv((size_t)(i_3114));
-        if (after_dash_3113) {
-            slc_list_List_String_push((&run_args_3112), slc_take_String((&arg_3115)));
-        } else if (slc_str_eq(slc_string_as_str((&arg_3115)), ((slc_str){ .ptr = (const uint8_t*)"--", .len = 2ULL }))) {
-            after_dash_3113 = true;
-        } else if (slc_str_eq(slc_string_as_str((&arg_3115)), ((slc_str){ .ptr = (const uint8_t*)"--target-cpu", .len = 12ULL }))) {
-            if ((((size_t)(((uint64_t)(i_3114) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL))) >= (slc_os_argc())) {
+    SLC_UNUSED slc_string target_3108 = ((slc_string){0});
+    target_3108 = slc_string_new();
+    SLC_UNUSED slc_string opt_3109 = ((slc_string){0});
+    opt_3109 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"-O2", .len = 3ULL }));
+    SLC_UNUSED bool has_opt_3110 = false;
+    has_opt_3110 = false;
+    SLC_UNUSED bool debug_3111 = false;
+    debug_3111 = false;
+    SLC_UNUSED slc_string target_cpu_3112 = ((slc_string){0});
+    target_cpu_3112 = slc_string_new();
+    SLC_UNUSED slc_list_List_String run_args_3113 = ((slc_list_List_String){0});
+    run_args_3113 = slc_list_List_String_new();
+    SLC_UNUSED bool after_dash_3114 = false;
+    after_dash_3114 = false;
+    SLC_UNUSED size_t i_3115 = ((size_t)0);
+    i_3115 = ((size_t)2ULL);
+    while ((i_3115) < (slc_os_argc())) {
+        SLC_UNUSED slc_string arg_3116 = ((slc_string){0});
+        arg_3116 = slc_os_argv((size_t)(i_3115));
+        if (after_dash_3114) {
+            slc_list_List_String_push((&run_args_3113), slc_take_String((&arg_3116)));
+        } else if (slc_str_eq(slc_string_as_str((&arg_3116)), ((slc_str){ .ptr = (const uint8_t*)"--", .len = 2ULL }))) {
+            after_dash_3114 = true;
+        } else if (slc_str_eq(slc_string_as_str((&arg_3116)), ((slc_str){ .ptr = (const uint8_t*)"--target-cpu", .len = 12ULL }))) {
+            if ((((size_t)(((uint64_t)(i_3115) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL))) >= (slc_os_argc())) {
                 slc_os_eprintln(((slc_str){ .ptr = (const uint8_t*)"error: run: --target-cpu requires a value", .len = 41ULL }));
                 slc_os_exit((int32_t)(((int32_t)1ULL)));
             }
-            i_3114 = ((size_t)(((uint64_t)(i_3114) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL));
-            slc_string __mv_3116 = ((slc_string){0});
-            __mv_3116 = slc_os_argv((size_t)(i_3114));
-            slc_string* __slot_3117 = (&target_cpu_3111);
-            slc_drop_String(__slot_3117);
-            *__slot_3117 = __mv_3116;
-        } else if (slc_fn_starts_with_str((&arg_3115), ((slc_str){ .ptr = (const uint8_t*)"--target-cpu=", .len = 13ULL }))) {
-            slc_string __mv_3118 = ((slc_string){0});
-            __mv_3118 = slc_fn_slice_after((&arg_3115), ((size_t)13ULL));
-            slc_string* __slot_3119 = (&target_cpu_3111);
-            slc_drop_String(__slot_3119);
-            *__slot_3119 = __mv_3118;
-        } else if (((slc_str_eq(slc_string_as_str((&arg_3115)), ((slc_str){ .ptr = (const uint8_t*)"--debug", .len = 7ULL }))) || (slc_str_eq(slc_string_as_str((&arg_3115)), ((slc_str){ .ptr = (const uint8_t*)"-debug", .len = 6ULL }))))) {
-            debug_3110 = true;
-        } else if (((((((slc_str_eq(slc_string_as_str((&arg_3115)), ((slc_str){ .ptr = (const uint8_t*)"-O0", .len = 3ULL }))) || (slc_str_eq(slc_string_as_str((&arg_3115)), ((slc_str){ .ptr = (const uint8_t*)"-O1", .len = 3ULL }))))) || (slc_str_eq(slc_string_as_str((&arg_3115)), ((slc_str){ .ptr = (const uint8_t*)"-O2", .len = 3ULL }))))) || (slc_str_eq(slc_string_as_str((&arg_3115)), ((slc_str){ .ptr = (const uint8_t*)"-O3", .len = 3ULL }))))) {
-            slc_string __mv_3120 = ((slc_string){0});
-            __mv_3120 = slc_take_String((&arg_3115));
-            slc_string* __slot_3121 = (&opt_3108);
-            slc_drop_String(__slot_3121);
-            *__slot_3121 = __mv_3120;
-            has_opt_3109 = true;
-        } else if ((slc_str_len(slc_string_as_str((&target_3107)))) == (((size_t)0ULL))) {
-            slc_string __mv_3122 = ((slc_string){0});
-            __mv_3122 = slc_take_String((&arg_3115));
-            slc_string* __slot_3123 = (&target_3107);
-            slc_drop_String(__slot_3123);
-            *__slot_3123 = __mv_3122;
+            i_3115 = ((size_t)(((uint64_t)(i_3115) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL));
+            slc_string __mv_3117 = ((slc_string){0});
+            __mv_3117 = slc_os_argv((size_t)(i_3115));
+            slc_string* __slot_3118 = (&target_cpu_3112);
+            slc_drop_String(__slot_3118);
+            *__slot_3118 = __mv_3117;
+        } else if (slc_fn_starts_with_str((&arg_3116), ((slc_str){ .ptr = (const uint8_t*)"--target-cpu=", .len = 13ULL }))) {
+            slc_string __mv_3119 = ((slc_string){0});
+            __mv_3119 = slc_fn_slice_after((&arg_3116), ((size_t)13ULL));
+            slc_string* __slot_3120 = (&target_cpu_3112);
+            slc_drop_String(__slot_3120);
+            *__slot_3120 = __mv_3119;
+        } else if (((slc_str_eq(slc_string_as_str((&arg_3116)), ((slc_str){ .ptr = (const uint8_t*)"--debug", .len = 7ULL }))) || (slc_str_eq(slc_string_as_str((&arg_3116)), ((slc_str){ .ptr = (const uint8_t*)"-debug", .len = 6ULL }))))) {
+            debug_3111 = true;
+        } else if (((((((slc_str_eq(slc_string_as_str((&arg_3116)), ((slc_str){ .ptr = (const uint8_t*)"-O0", .len = 3ULL }))) || (slc_str_eq(slc_string_as_str((&arg_3116)), ((slc_str){ .ptr = (const uint8_t*)"-O1", .len = 3ULL }))))) || (slc_str_eq(slc_string_as_str((&arg_3116)), ((slc_str){ .ptr = (const uint8_t*)"-O2", .len = 3ULL }))))) || (slc_str_eq(slc_string_as_str((&arg_3116)), ((slc_str){ .ptr = (const uint8_t*)"-O3", .len = 3ULL }))))) {
+            slc_string __mv_3121 = ((slc_string){0});
+            __mv_3121 = slc_take_String((&arg_3116));
+            slc_string* __slot_3122 = (&opt_3109);
+            slc_drop_String(__slot_3122);
+            *__slot_3122 = __mv_3121;
+            has_opt_3110 = true;
+        } else if ((slc_str_len(slc_string_as_str((&target_3108)))) == (((size_t)0ULL))) {
+            slc_string __mv_3123 = ((slc_string){0});
+            __mv_3123 = slc_take_String((&arg_3116));
+            slc_string* __slot_3124 = (&target_3108);
+            slc_drop_String(__slot_3124);
+            *__slot_3124 = __mv_3123;
         } else {
             slc_os_eprint(((slc_str){ .ptr = (const uint8_t*)"error: run: unexpected argument ", .len = 32ULL }));
-            slc_os_eprintln(slc_string_as_str((&arg_3115)));
+            slc_os_eprintln(slc_string_as_str((&arg_3116)));
             slc_os_exit((int32_t)(((int32_t)1ULL)));
         }
-        i_3114 = ((size_t)(((uint64_t)(i_3114) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL));
-        slc_drop_String(&arg_3115);
+        i_3115 = ((size_t)(((uint64_t)(i_3115) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL));
+        slc_drop_String(&arg_3116);
     }
-    if ((slc_str_len(slc_string_as_str((&target_3107)))) == (((size_t)0ULL))) {
+    if ((slc_str_len(slc_string_as_str((&target_3108)))) == (((size_t)0ULL))) {
         slc_os_eprintln(((slc_str){ .ptr = (const uint8_t*)"usage: slc run <file.slc | dir> [--target-cpu <cpu>] [--debug] [-O0|-O2] [-- args...]", .len = 85ULL }));
         slc_os_exit((int32_t)(((int32_t)1ULL)));
     }
-    if ((((!(has_opt_3109))) && (debug_3110))) {
-        slc_string __mv_3124 = ((slc_string){0});
-        __mv_3124 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"-O0", .len = 3ULL }));
-        slc_string* __slot_3125 = (&opt_3108);
-        slc_drop_String(__slot_3125);
-        *__slot_3125 = __mv_3124;
+    if ((((!(has_opt_3110))) && (debug_3111))) {
+        slc_string __mv_3125 = ((slc_string){0});
+        __mv_3125 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"-O0", .len = 3ULL }));
+        slc_string* __slot_3126 = (&opt_3109);
+        slc_drop_String(__slot_3126);
+        *__slot_3126 = __mv_3125;
     }
-    SLC_UNUSED SourceMap sm_3126 = ((SourceMap){0});
-    sm_3126 = slc_fn_new_source_map();
-    SLC_UNUSED Ast ast_3127 = ((Ast){0});
-    ast_3127 = slc_fn_new_ast();
-    SLC_UNUSED DiagBag diags_3128 = ((DiagBag){0});
-    diags_3128 = slc_fn_new_diag_bag();
-    slc_fn_load_and_parse((&target_3107), (&sm_3126), (&ast_3127), (&diags_3128));
-    slc_fn_exit_on_errors((&sm_3126), (&diags_3128));
-    SLC_UNUSED CheckedProg prog_3129 = ((CheckedProg){0});
-    prog_3129 = slc_fn_check_files((&sm_3126), (&ast_3127), (&diags_3128));
-    slc_fn_report_diags((&sm_3126), (&diags_3128));
-    SLC_UNUSED slc_string c_src_3130 = ((slc_string){0});
-    c_src_3130 = slc_fn_emit_c_ex((&sm_3126), (&ast_3127), (&prog_3129), false, debug_3110);
-    SLC_UNUSED slc_string bin_path_3131 = ((slc_string){0});
-    bin_path_3131 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"/tmp/slc_run_", .len = 13ULL }));
-    slc_string_push_u64((&bin_path_3131), (uint64_t)(slc_os_pid()));
-    SLC_UNUSED int32_t crc_3132 = ((int32_t)0);
-    crc_3132 = ({ slc_string __rd_3133 = slc_string_new(); int32_t __tr_3134 = slc_fn_compile_c_with_clang((&c_src_3130), (&bin_path_3131), false, false, (&opt_3108), debug_3110, (&__rd_3133), (&target_cpu_3111)); slc_drop_String(&__rd_3133); __tr_3134; });
-    if ((crc_3132) != (((int32_t)0ULL))) {
-        slc_os_exit((int32_t)(crc_3132));
+    SLC_UNUSED SourceMap sm_3127 = ((SourceMap){0});
+    sm_3127 = slc_fn_new_source_map();
+    SLC_UNUSED Ast ast_3128 = ((Ast){0});
+    ast_3128 = slc_fn_new_ast();
+    SLC_UNUSED DiagBag diags_3129 = ((DiagBag){0});
+    diags_3129 = slc_fn_new_diag_bag();
+    slc_fn_load_and_parse((&target_3108), (&sm_3127), (&ast_3128), (&diags_3129));
+    slc_fn_exit_on_errors((&sm_3127), (&diags_3129));
+    SLC_UNUSED CheckedProg prog_3130 = ((CheckedProg){0});
+    prog_3130 = slc_fn_check_files((&sm_3127), (&ast_3128), (&diags_3129));
+    slc_fn_report_diags((&sm_3127), (&diags_3129));
+    SLC_UNUSED slc_string c_src_3131 = ((slc_string){0});
+    c_src_3131 = slc_fn_emit_c_ex((&sm_3127), (&ast_3128), (&prog_3130), false, debug_3111);
+    SLC_UNUSED slc_string bin_path_3132 = ((slc_string){0});
+    bin_path_3132 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"/tmp/slc_run_", .len = 13ULL }));
+    slc_string_push_u64((&bin_path_3132), (uint64_t)(slc_os_pid()));
+    SLC_UNUSED int32_t crc_3133 = ((int32_t)0);
+    crc_3133 = ({ slc_string __rd_3134 = slc_string_new(); int32_t __tr_3135 = slc_fn_compile_c_with_clang((&c_src_3131), (&bin_path_3132), false, false, (&opt_3109), debug_3111, (&__rd_3134), (&target_cpu_3112)); slc_drop_String(&__rd_3134); __tr_3135; });
+    if ((crc_3133) != (((int32_t)0ULL))) {
+        slc_os_exit((int32_t)(crc_3133));
     }
-    SLC_UNUSED slc_list_List_String exec_argv_3135 = ((slc_list_List_String){0});
-    exec_argv_3135 = slc_list_List_String_new();
-    slc_list_List_String_push((&exec_argv_3135), slc_string_from_str(slc_string_as_str((&bin_path_3131))));
+    SLC_UNUSED slc_list_List_String exec_argv_3136 = ((slc_list_List_String){0});
+    exec_argv_3136 = slc_list_List_String_new();
+    slc_list_List_String_push((&exec_argv_3136), slc_string_from_str(slc_string_as_str((&bin_path_3132))));
     {
-        size_t __lo_3137 = (size_t)(((size_t)0ULL));
-        size_t __hi_3138 = (size_t)(slc_list_List_String_len((&run_args_3112)));
-        bool __step_3140 = false;
-        for (size_t __cur_3139 = __lo_3137; ; ) {
-            if (__step_3140) { __cur_3139 = (size_t)((uint64_t)(__cur_3139) + 1ULL); }
-            __step_3140 = true;
-            if (__cur_3139 >= __hi_3138) break;
-            SLC_UNUSED size_t j_3136 = __cur_3139;
-            slc_list_List_String_push((&exec_argv_3135), slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&run_args_3112), (size_t)(j_3136)))));
+        size_t __lo_3138 = (size_t)(((size_t)0ULL));
+        size_t __hi_3139 = (size_t)(slc_list_List_String_len((&run_args_3113)));
+        bool __step_3141 = false;
+        for (size_t __cur_3140 = __lo_3138; ; ) {
+            if (__step_3141) { __cur_3140 = (size_t)((uint64_t)(__cur_3140) + 1ULL); }
+            __step_3141 = true;
+            if (__cur_3140 >= __hi_3139) break;
+            SLC_UNUSED size_t j_3137 = __cur_3140;
+            slc_list_List_String_push((&exec_argv_3136), slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&run_args_3113), (size_t)(j_3137)))));
         }
     }
-    SLC_UNUSED int32_t rc_3141 = ((int32_t)0);
-    rc_3141 = slc_os_exec_args((&exec_argv_3135));
-    SLC_UNUSED bool __discard_3142 = false;
-    __discard_3142 = slc_os_remove_file(slc_string_as_str((&bin_path_3131)));
-    if ((rc_3141) != (((int32_t)0ULL))) {
-        slc_os_exit((int32_t)(rc_3141));
+    SLC_UNUSED int32_t rc_3142 = ((int32_t)0);
+    rc_3142 = slc_os_exec_args((&exec_argv_3136));
+    SLC_UNUSED bool __discard_3143 = false;
+    __discard_3143 = slc_os_remove_file(slc_string_as_str((&bin_path_3132)));
+    if ((rc_3142) != (((int32_t)0ULL))) {
+        slc_os_exit((int32_t)(rc_3142));
     }
-    slc_drop_List_String(&exec_argv_3135);
-    slc_drop_String(&bin_path_3131);
-    slc_drop_String(&c_src_3130);
-    slc_drop_CheckedProg(&prog_3129);
-    slc_drop_DiagBag(&diags_3128);
-    slc_drop_Ast(&ast_3127);
-    slc_drop_SourceMap(&sm_3126);
-    slc_drop_List_String(&run_args_3112);
-    slc_drop_String(&target_cpu_3111);
-    slc_drop_String(&opt_3108);
-    slc_drop_String(&target_3107);
+    slc_drop_List_String(&exec_argv_3136);
+    slc_drop_String(&bin_path_3132);
+    slc_drop_String(&c_src_3131);
+    slc_drop_CheckedProg(&prog_3130);
+    slc_drop_DiagBag(&diags_3129);
+    slc_drop_Ast(&ast_3128);
+    slc_drop_SourceMap(&sm_3127);
+    slc_drop_List_String(&run_args_3113);
+    slc_drop_String(&target_cpu_3112);
+    slc_drop_String(&opt_3109);
+    slc_drop_String(&target_3108);
 }
 
 static SLC_UNUSED void slc_main(void) {
@@ -18051,77 +18066,77 @@ static SLC_UNUSED void slc_main(void) {
         slc_os_eprintln(((slc_str){ .ptr = (const uint8_t*)"usage: slc --self-test | lex | parse | check | build | run <file.slc | dir>", .len = 75ULL }));
         slc_os_exit((int32_t)(((int32_t)1ULL)));
     }
-    SLC_UNUSED slc_string cmd_3143 = ((slc_string){0});
-    cmd_3143 = slc_os_argv((size_t)(((size_t)1ULL)));
-    if (slc_str_eq(slc_string_as_str((&cmd_3143)), ((slc_str){ .ptr = (const uint8_t*)"--self-test", .len = 11ULL }))) {
+    SLC_UNUSED slc_string cmd_3144 = ((slc_string){0});
+    cmd_3144 = slc_os_argv((size_t)(((size_t)1ULL)));
+    if (slc_str_eq(slc_string_as_str((&cmd_3144)), ((slc_str){ .ptr = (const uint8_t*)"--self-test", .len = 11ULL }))) {
         slc_fn_run_self_test();
-        slc_drop_String(&cmd_3143);
+        slc_drop_String(&cmd_3144);
         return;
     }
-    if (slc_str_eq(slc_string_as_str((&cmd_3143)), ((slc_str){ .ptr = (const uint8_t*)"lex", .len = 3ULL }))) {
+    if (slc_str_eq(slc_string_as_str((&cmd_3144)), ((slc_str){ .ptr = (const uint8_t*)"lex", .len = 3ULL }))) {
         if ((slc_os_argc()) < (((size_t)3ULL))) {
             slc_os_eprintln(((slc_str){ .ptr = (const uint8_t*)"usage: slc lex <file.slc | dir>", .len = 31ULL }));
             slc_os_exit((int32_t)(((int32_t)1ULL)));
         }
-        ({ slc_string __rd_3144 = slc_os_argv((size_t)(((size_t)2ULL))); slc_fn_lex_target((&__rd_3144)); slc_drop_String(&__rd_3144); });
-        slc_drop_String(&cmd_3143);
+        ({ slc_string __rd_3145 = slc_os_argv((size_t)(((size_t)2ULL))); slc_fn_lex_target((&__rd_3145)); slc_drop_String(&__rd_3145); });
+        slc_drop_String(&cmd_3144);
         return;
     }
-    if (slc_str_eq(slc_string_as_str((&cmd_3143)), ((slc_str){ .ptr = (const uint8_t*)"parse", .len = 5ULL }))) {
+    if (slc_str_eq(slc_string_as_str((&cmd_3144)), ((slc_str){ .ptr = (const uint8_t*)"parse", .len = 5ULL }))) {
         if ((slc_os_argc()) < (((size_t)3ULL))) {
             slc_os_eprintln(((slc_str){ .ptr = (const uint8_t*)"usage: slc parse <file.slc | dir>", .len = 33ULL }));
             slc_os_exit((int32_t)(((int32_t)1ULL)));
         }
-        ({ slc_string __rd_3145 = slc_os_argv((size_t)(((size_t)2ULL))); slc_fn_parse_target((&__rd_3145)); slc_drop_String(&__rd_3145); });
-        slc_drop_String(&cmd_3143);
+        ({ slc_string __rd_3146 = slc_os_argv((size_t)(((size_t)2ULL))); slc_fn_parse_target((&__rd_3146)); slc_drop_String(&__rd_3146); });
+        slc_drop_String(&cmd_3144);
         return;
     }
-    if (slc_str_eq(slc_string_as_str((&cmd_3143)), ((slc_str){ .ptr = (const uint8_t*)"check", .len = 5ULL }))) {
+    if (slc_str_eq(slc_string_as_str((&cmd_3144)), ((slc_str){ .ptr = (const uint8_t*)"check", .len = 5ULL }))) {
         if ((slc_os_argc()) < (((size_t)3ULL))) {
             slc_os_eprintln(((slc_str){ .ptr = (const uint8_t*)"usage: slc check <file.slc | dir>", .len = 33ULL }));
             slc_os_exit((int32_t)(((int32_t)1ULL)));
         }
-        ({ slc_string __rd_3146 = slc_os_argv((size_t)(((size_t)2ULL))); slc_fn_check_target((&__rd_3146)); slc_drop_String(&__rd_3146); });
-        slc_drop_String(&cmd_3143);
+        ({ slc_string __rd_3147 = slc_os_argv((size_t)(((size_t)2ULL))); slc_fn_check_target((&__rd_3147)); slc_drop_String(&__rd_3147); });
+        slc_drop_String(&cmd_3144);
         return;
     }
-    if (slc_str_eq(slc_string_as_str((&cmd_3143)), ((slc_str){ .ptr = (const uint8_t*)"build", .len = 5ULL }))) {
+    if (slc_str_eq(slc_string_as_str((&cmd_3144)), ((slc_str){ .ptr = (const uint8_t*)"build", .len = 5ULL }))) {
         slc_fn_build_target();
-        slc_drop_String(&cmd_3143);
+        slc_drop_String(&cmd_3144);
         return;
     }
-    if (slc_str_eq(slc_string_as_str((&cmd_3143)), ((slc_str){ .ptr = (const uint8_t*)"run", .len = 3ULL }))) {
+    if (slc_str_eq(slc_string_as_str((&cmd_3144)), ((slc_str){ .ptr = (const uint8_t*)"run", .len = 3ULL }))) {
         slc_fn_run_target();
-        slc_drop_String(&cmd_3143);
+        slc_drop_String(&cmd_3144);
         return;
     }
     slc_os_eprint(((slc_str){ .ptr = (const uint8_t*)"error: unknown subcommand ", .len = 26ULL }));
-    slc_os_eprintln(slc_string_as_str((&cmd_3143)));
+    slc_os_eprintln(slc_string_as_str((&cmd_3144)));
     slc_os_exit((int32_t)(((int32_t)1ULL)));
-    slc_drop_String(&cmd_3143);
+    slc_drop_String(&cmd_3144);
 }
 
 static SLC_UNUSED bool slc_fn_tok_eq_str(const SourceMap* sm, const Token* tok, slc_str s) {
     if ((((tok->file_id) == (NO_ID)) || ((((size_t)((uint64_t)(tok->file_id) & 18446744073709551615ULL))) >= (slc_list_List_SourceFile_len((&sm->files)))))) {
         return false;
     }
-    SLC_UNUSED size_t tlen_3147 = ((size_t)0);
-    tlen_3147 = ((size_t)((uint64_t)(((uint32_t)(((uint64_t)(tok->end) - (uint64_t)(tok->start)) & 4294967295ULL))) & 18446744073709551615ULL));
-    if ((tlen_3147) != (slc_str_len(s))) {
+    SLC_UNUSED size_t tlen_3148 = ((size_t)0);
+    tlen_3148 = ((size_t)((uint64_t)(((uint32_t)(((uint64_t)(tok->end) - (uint64_t)(tok->start)) & 4294967295ULL))) & 18446744073709551615ULL));
+    if ((tlen_3148) != (slc_str_len(s))) {
         return false;
     }
-    SLC_UNUSED size_t base_3148 = ((size_t)0);
-    base_3148 = ((size_t)((uint64_t)(tok->start) & 18446744073709551615ULL));
+    SLC_UNUSED size_t base_3149 = ((size_t)0);
+    base_3149 = ((size_t)((uint64_t)(tok->start) & 18446744073709551615ULL));
     {
-        size_t __lo_3150 = (size_t)(((size_t)0ULL));
-        size_t __hi_3151 = (size_t)(tlen_3147);
-        bool __step_3153 = false;
-        for (size_t __cur_3152 = __lo_3150; ; ) {
-            if (__step_3153) { __cur_3152 = (size_t)((uint64_t)(__cur_3152) + 1ULL); }
-            __step_3153 = true;
-            if (__cur_3152 >= __hi_3151) break;
-            SLC_UNUSED size_t i_3149 = __cur_3152;
-            if ((slc_str_byte_at(slc_string_as_str((&(*slc_list_List_SourceFile_at_const((&sm->files), (size_t)(tok->file_id))).src)), (size_t)(((size_t)(((uint64_t)(base_3148) + (uint64_t)(i_3149)) & 18446744073709551615ULL))))) != (slc_str_byte_at(s, (size_t)(i_3149)))) {
+        size_t __lo_3151 = (size_t)(((size_t)0ULL));
+        size_t __hi_3152 = (size_t)(tlen_3148);
+        bool __step_3154 = false;
+        for (size_t __cur_3153 = __lo_3151; ; ) {
+            if (__step_3154) { __cur_3153 = (size_t)((uint64_t)(__cur_3153) + 1ULL); }
+            __step_3154 = true;
+            if (__cur_3153 >= __hi_3152) break;
+            SLC_UNUSED size_t i_3150 = __cur_3153;
+            if ((slc_str_byte_at(slc_string_as_str((&(*slc_list_List_SourceFile_at_const((&sm->files), (size_t)(tok->file_id))).src)), (size_t)(((size_t)(((uint64_t)(base_3149) + (uint64_t)(i_3150)) & 18446744073709551615ULL))))) != (slc_str_byte_at(s, (size_t)(i_3150)))) {
                 return false;
             }
         }
@@ -18130,8 +18145,8 @@ static SLC_UNUSED bool slc_fn_tok_eq_str(const SourceMap* sm, const Token* tok, 
 }
 
 static SLC_UNUSED bool slc_fn_is_keyword_kind(TokKind k) {
-    SLC_UNUSED TokKind __sc_3154 = k;
-    switch (__sc_3154) {
+    SLC_UNUSED TokKind __sc_3155 = k;
+    switch (__sc_3155) {
     case TokKind_Invalid:
     case TokKind_EOF:
     case TokKind_Ident:
@@ -18198,8 +18213,8 @@ static SLC_UNUSED bool slc_fn_is_keyword_kind(TokKind k) {
 }
 
 static SLC_UNUSED bool slc_fn_is_top_decl_start(TokKind k) {
-    SLC_UNUSED TokKind __sc_3155 = k;
-    switch (__sc_3155) {
+    SLC_UNUSED TokKind __sc_3156 = k;
+    switch (__sc_3156) {
     case TokKind_At:
     case TokKind_Pub:
     case TokKind_Const:
@@ -18223,8 +18238,8 @@ static SLC_UNUSED bool slc_fn_is_top_decl_start(TokKind k) {
 }
 
 static SLC_UNUSED slc_opt_Opt_AssignOp slc_fn_parse_assign_op_kind(TokKind k) {
-    SLC_UNUSED TokKind __sc_3156 = k;
-    switch (__sc_3156) {
+    SLC_UNUSED TokKind __sc_3157 = k;
+    switch (__sc_3157) {
     case TokKind_Eq:
     {
         return ((slc_opt_Opt_AssignOp){ .has = true, .val = AssignOp_Eq });
@@ -18273,8 +18288,8 @@ static SLC_UNUSED slc_opt_Opt_AssignOp slc_fn_parse_assign_op_kind(TokKind k) {
 }
 
 static SLC_UNUSED slc_tup_Tup_BinOp_u32_bool slc_fn_bin_op_info(TokKind k) {
-    SLC_UNUSED TokKind __sc_3157 = k;
-    switch (__sc_3157) {
+    SLC_UNUSED TokKind __sc_3158 = k;
+    switch (__sc_3158) {
     case TokKind_OrOr:
     {
         return ((slc_tup_Tup_BinOp_u32_bool){ ._0 = BinOp_LogOr, ._1 = ((uint32_t)1ULL), ._2 = true });
@@ -18388,128 +18403,128 @@ static SLC_UNUSED slc_string slc_fn_unquote_string(const slc_string* raw) {
     if ((((((slc_str_len(slc_string_as_str(raw))) < (((size_t)2ULL))) || ((slc_str_byte_at(slc_string_as_str(raw), (size_t)(((size_t)0ULL)))) != (((uint8_t)34U))))) || ((slc_str_byte_at(slc_string_as_str(raw), (size_t)(((size_t)(((uint64_t)(slc_str_len(slc_string_as_str(raw))) - (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL))))) != (((uint8_t)34U))))) {
         return slc_string_from_str(slc_string_as_str(raw));
     }
-    SLC_UNUSED slc_string out_3158 = ((slc_string){0});
-    out_3158 = slc_string_new();
-    SLC_UNUSED size_t i_3159 = ((size_t)0);
-    i_3159 = ((size_t)1ULL);
-    SLC_UNUSED size_t end_3160 = ((size_t)0);
-    end_3160 = ((size_t)(((uint64_t)(slc_str_len(slc_string_as_str(raw))) - (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL));
-    while ((i_3159) < (end_3160)) {
-        SLC_UNUSED uint8_t c_3161 = ((uint8_t)0);
-        c_3161 = slc_str_byte_at(slc_string_as_str(raw), (size_t)(i_3159));
-        if ((((c_3161) != (((uint8_t)92U))) || ((((size_t)(((uint64_t)(i_3159) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL))) >= (end_3160)))) {
-            slc_string_push_byte((&out_3158), (uint8_t)(c_3161));
-            i_3159 = ((size_t)(((uint64_t)(i_3159) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL));
+    SLC_UNUSED slc_string out_3159 = ((slc_string){0});
+    out_3159 = slc_string_new();
+    SLC_UNUSED size_t i_3160 = ((size_t)0);
+    i_3160 = ((size_t)1ULL);
+    SLC_UNUSED size_t end_3161 = ((size_t)0);
+    end_3161 = ((size_t)(((uint64_t)(slc_str_len(slc_string_as_str(raw))) - (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL));
+    while ((i_3160) < (end_3161)) {
+        SLC_UNUSED uint8_t c_3162 = ((uint8_t)0);
+        c_3162 = slc_str_byte_at(slc_string_as_str(raw), (size_t)(i_3160));
+        if ((((c_3162) != (((uint8_t)92U))) || ((((size_t)(((uint64_t)(i_3160) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL))) >= (end_3161)))) {
+            slc_string_push_byte((&out_3159), (uint8_t)(c_3162));
+            i_3160 = ((size_t)(((uint64_t)(i_3160) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL));
         } else {
-            i_3159 = ((size_t)(((uint64_t)(i_3159) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL));
-            SLC_UNUSED uint8_t e_3162 = ((uint8_t)0);
-            e_3162 = slc_str_byte_at(slc_string_as_str(raw), (size_t)(i_3159));
-            if ((e_3162) == (((uint8_t)110U))) {
-                slc_string_push_byte((&out_3158), (uint8_t)(((uint8_t)10U)));
-            } else if ((e_3162) == (((uint8_t)114U))) {
-                slc_string_push_byte((&out_3158), (uint8_t)(((uint8_t)13U)));
-            } else if ((e_3162) == (((uint8_t)116U))) {
-                slc_string_push_byte((&out_3158), (uint8_t)(((uint8_t)9U)));
-            } else if ((e_3162) == (((uint8_t)92U))) {
-                slc_string_push_byte((&out_3158), (uint8_t)(((uint8_t)92U)));
-            } else if ((e_3162) == (((uint8_t)34U))) {
-                slc_string_push_byte((&out_3158), (uint8_t)(((uint8_t)34U)));
-            } else if ((e_3162) == (((uint8_t)39U))) {
-                slc_string_push_byte((&out_3158), (uint8_t)(((uint8_t)39U)));
-            } else if ((e_3162) == (((uint8_t)48U))) {
-                slc_string_push_byte((&out_3158), (uint8_t)(((uint8_t)0ULL)));
-            } else if ((((e_3162) == (((uint8_t)120U))) && ((((size_t)(((uint64_t)(i_3159) + (uint64_t)(((size_t)2ULL))) & 18446744073709551615ULL))) < (end_3160)))) {
-                SLC_UNUSED slc_opt_Opt_u8 __sc_3163 = slc_fn_hex_val_u8(slc_str_byte_at(slc_string_as_str(raw), (size_t)(((size_t)(((uint64_t)(i_3159) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL)))));
-                if (__sc_3163.has) {
-                    SLC_UNUSED uint8_t h1_3164 = __sc_3163.val;
-                    SLC_UNUSED slc_opt_Opt_u8 __sc_3165 = slc_fn_hex_val_u8(slc_str_byte_at(slc_string_as_str(raw), (size_t)(((size_t)(((uint64_t)(i_3159) + (uint64_t)(((size_t)2ULL))) & 18446744073709551615ULL)))));
-                    if (__sc_3165.has) {
-                        SLC_UNUSED uint8_t h2_3166 = __sc_3165.val;
-                        slc_string_push_byte((&out_3158), (uint8_t)(((uint8_t)(((uint64_t)(((uint8_t)(((uint64_t)(h1_3164) << ((uint64_t)(((uint8_t)4ULL)) & 7ULL)) & 255ULL))) | (uint64_t)(h2_3166)) & 255ULL))));
-                        i_3159 = ((size_t)(((uint64_t)(i_3159) + (uint64_t)(((size_t)2ULL))) & 18446744073709551615ULL));
-                    } else if (!__sc_3165.has) {
-                        slc_string_push_str((&out_3158), ((slc_str){ .ptr = (const uint8_t*)"\\x", .len = 2ULL }));
+            i_3160 = ((size_t)(((uint64_t)(i_3160) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL));
+            SLC_UNUSED uint8_t e_3163 = ((uint8_t)0);
+            e_3163 = slc_str_byte_at(slc_string_as_str(raw), (size_t)(i_3160));
+            if ((e_3163) == (((uint8_t)110U))) {
+                slc_string_push_byte((&out_3159), (uint8_t)(((uint8_t)10U)));
+            } else if ((e_3163) == (((uint8_t)114U))) {
+                slc_string_push_byte((&out_3159), (uint8_t)(((uint8_t)13U)));
+            } else if ((e_3163) == (((uint8_t)116U))) {
+                slc_string_push_byte((&out_3159), (uint8_t)(((uint8_t)9U)));
+            } else if ((e_3163) == (((uint8_t)92U))) {
+                slc_string_push_byte((&out_3159), (uint8_t)(((uint8_t)92U)));
+            } else if ((e_3163) == (((uint8_t)34U))) {
+                slc_string_push_byte((&out_3159), (uint8_t)(((uint8_t)34U)));
+            } else if ((e_3163) == (((uint8_t)39U))) {
+                slc_string_push_byte((&out_3159), (uint8_t)(((uint8_t)39U)));
+            } else if ((e_3163) == (((uint8_t)48U))) {
+                slc_string_push_byte((&out_3159), (uint8_t)(((uint8_t)0ULL)));
+            } else if ((((e_3163) == (((uint8_t)120U))) && ((((size_t)(((uint64_t)(i_3160) + (uint64_t)(((size_t)2ULL))) & 18446744073709551615ULL))) < (end_3161)))) {
+                SLC_UNUSED slc_opt_Opt_u8 __sc_3164 = slc_fn_hex_val_u8(slc_str_byte_at(slc_string_as_str(raw), (size_t)(((size_t)(((uint64_t)(i_3160) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL)))));
+                if (__sc_3164.has) {
+                    SLC_UNUSED uint8_t h1_3165 = __sc_3164.val;
+                    SLC_UNUSED slc_opt_Opt_u8 __sc_3166 = slc_fn_hex_val_u8(slc_str_byte_at(slc_string_as_str(raw), (size_t)(((size_t)(((uint64_t)(i_3160) + (uint64_t)(((size_t)2ULL))) & 18446744073709551615ULL)))));
+                    if (__sc_3166.has) {
+                        SLC_UNUSED uint8_t h2_3167 = __sc_3166.val;
+                        slc_string_push_byte((&out_3159), (uint8_t)(((uint8_t)(((uint64_t)(((uint8_t)(((uint64_t)(h1_3165) << ((uint64_t)(((uint8_t)4ULL)) & 7ULL)) & 255ULL))) | (uint64_t)(h2_3167)) & 255ULL))));
+                        i_3160 = ((size_t)(((uint64_t)(i_3160) + (uint64_t)(((size_t)2ULL))) & 18446744073709551615ULL));
+                    } else if (!__sc_3166.has) {
+                        slc_string_push_str((&out_3159), ((slc_str){ .ptr = (const uint8_t*)"\\x", .len = 2ULL }));
                     }
-                } else if (!__sc_3163.has) {
-                    slc_string_push_str((&out_3158), ((slc_str){ .ptr = (const uint8_t*)"\\x", .len = 2ULL }));
+                } else if (!__sc_3164.has) {
+                    slc_string_push_str((&out_3159), ((slc_str){ .ptr = (const uint8_t*)"\\x", .len = 2ULL }));
                 }
             } else {
-                slc_string_push_byte((&out_3158), (uint8_t)(e_3162));
+                slc_string_push_byte((&out_3159), (uint8_t)(e_3163));
             }
-            i_3159 = ((size_t)(((uint64_t)(i_3159) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL));
+            i_3160 = ((size_t)(((uint64_t)(i_3160) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL));
         }
     }
-    slc_string __ret_3167 = slc_take_String((&out_3158));
-    slc_drop_String(&out_3158);
-    return __ret_3167;
+    slc_string __ret_3168 = slc_take_String((&out_3159));
+    slc_drop_String(&out_3159);
+    return __ret_3168;
 }
 
 static SLC_UNUSED bool slc_fn_is_dec_int_range(const SourceMap* sm, const Token* tok, size_t start_off, size_t end_off) {
     if ((end_off) <= (start_off)) {
         return false;
     }
-    SLC_UNUSED slc_string src_3168 = ((slc_string){0});
-    src_3168 = slc_string_from_str(slc_string_as_str((&(*slc_list_List_SourceFile_at_const((&sm->files), (size_t)(tok->file_id))).src)));
-    SLC_UNUSED size_t base_3169 = ((size_t)0);
-    base_3169 = ((size_t)((uint64_t)(tok->start) & 18446744073709551615ULL));
+    SLC_UNUSED slc_string src_3169 = ((slc_string){0});
+    src_3169 = slc_string_from_str(slc_string_as_str((&(*slc_list_List_SourceFile_at_const((&sm->files), (size_t)(tok->file_id))).src)));
+    SLC_UNUSED size_t base_3170 = ((size_t)0);
+    base_3170 = ((size_t)((uint64_t)(tok->start) & 18446744073709551615ULL));
     {
-        size_t __lo_3171 = (size_t)(start_off);
-        size_t __hi_3172 = (size_t)(end_off);
-        bool __step_3174 = false;
-        for (size_t __cur_3173 = __lo_3171; ; ) {
-            if (__step_3174) { __cur_3173 = (size_t)((uint64_t)(__cur_3173) + 1ULL); }
-            __step_3174 = true;
-            if (__cur_3173 >= __hi_3172) break;
-            SLC_UNUSED size_t i_3170 = __cur_3173;
-            SLC_UNUSED uint8_t b_3175 = ((uint8_t)0);
-            b_3175 = slc_str_byte_at(slc_string_as_str((&src_3168)), (size_t)(((size_t)(((uint64_t)(base_3169) + (uint64_t)(i_3170)) & 18446744073709551615ULL))));
-            if ((((b_3175) < (((uint8_t)48U))) || ((b_3175) > (((uint8_t)57U))))) {
-                bool __ret_3176 = false;
-                slc_drop_String(&src_3168);
-                return __ret_3176;
+        size_t __lo_3172 = (size_t)(start_off);
+        size_t __hi_3173 = (size_t)(end_off);
+        bool __step_3175 = false;
+        for (size_t __cur_3174 = __lo_3172; ; ) {
+            if (__step_3175) { __cur_3174 = (size_t)((uint64_t)(__cur_3174) + 1ULL); }
+            __step_3175 = true;
+            if (__cur_3174 >= __hi_3173) break;
+            SLC_UNUSED size_t i_3171 = __cur_3174;
+            SLC_UNUSED uint8_t b_3176 = ((uint8_t)0);
+            b_3176 = slc_str_byte_at(slc_string_as_str((&src_3169)), (size_t)(((size_t)(((uint64_t)(base_3170) + (uint64_t)(i_3171)) & 18446744073709551615ULL))));
+            if ((((b_3176) < (((uint8_t)48U))) || ((b_3176) > (((uint8_t)57U))))) {
+                bool __ret_3177 = false;
+                slc_drop_String(&src_3169);
+                return __ret_3177;
             }
         }
     }
-    bool __ret_3177 = true;
-    slc_drop_String(&src_3168);
-    return __ret_3177;
+    bool __ret_3178 = true;
+    slc_drop_String(&src_3169);
+    return __ret_3178;
 }
 
 static SLC_UNUSED bool slc_fn_parse_builtin_int_type(const slc_string* s) {
     if ((slc_str_len(slc_string_as_str(s))) < (((size_t)2ULL))) {
         return false;
     }
-    SLC_UNUSED uint8_t c0_3178 = ((uint8_t)0);
-    c0_3178 = slc_str_byte_at(slc_string_as_str(s), (size_t)(((size_t)0ULL)));
-    if ((((c0_3178) != (((uint8_t)117U))) && ((c0_3178) != (((uint8_t)105U))))) {
+    SLC_UNUSED uint8_t c0_3179 = ((uint8_t)0);
+    c0_3179 = slc_str_byte_at(slc_string_as_str(s), (size_t)(((size_t)0ULL)));
+    if ((((c0_3179) != (((uint8_t)117U))) && ((c0_3179) != (((uint8_t)105U))))) {
         return false;
     }
-    SLC_UNUSED uint32_t val_3179 = ((uint32_t)0);
-    val_3179 = ((uint32_t)0ULL);
+    SLC_UNUSED uint32_t val_3180 = ((uint32_t)0);
+    val_3180 = ((uint32_t)0ULL);
     {
-        size_t __lo_3181 = (size_t)(((size_t)1ULL));
-        size_t __hi_3182 = (size_t)(slc_str_len(slc_string_as_str(s)));
-        bool __step_3184 = false;
-        for (size_t __cur_3183 = __lo_3181; ; ) {
-            if (__step_3184) { __cur_3183 = (size_t)((uint64_t)(__cur_3183) + 1ULL); }
-            __step_3184 = true;
-            if (__cur_3183 >= __hi_3182) break;
-            SLC_UNUSED size_t i_3180 = __cur_3183;
-            SLC_UNUSED uint8_t b_3185 = ((uint8_t)0);
-            b_3185 = slc_str_byte_at(slc_string_as_str(s), (size_t)(i_3180));
-            if ((((b_3185) < (((uint8_t)48U))) || ((b_3185) > (((uint8_t)57U))))) {
+        size_t __lo_3182 = (size_t)(((size_t)1ULL));
+        size_t __hi_3183 = (size_t)(slc_str_len(slc_string_as_str(s)));
+        bool __step_3185 = false;
+        for (size_t __cur_3184 = __lo_3182; ; ) {
+            if (__step_3185) { __cur_3184 = (size_t)((uint64_t)(__cur_3184) + 1ULL); }
+            __step_3185 = true;
+            if (__cur_3184 >= __hi_3183) break;
+            SLC_UNUSED size_t i_3181 = __cur_3184;
+            SLC_UNUSED uint8_t b_3186 = ((uint8_t)0);
+            b_3186 = slc_str_byte_at(slc_string_as_str(s), (size_t)(i_3181));
+            if ((((b_3186) < (((uint8_t)48U))) || ((b_3186) > (((uint8_t)57U))))) {
                 return false;
             }
-            val_3179 = ((uint32_t)(((uint64_t)(((uint32_t)(((uint64_t)(val_3179) * (uint64_t)(((uint32_t)10ULL))) & 4294967295ULL))) + (uint64_t)(((uint32_t)((uint64_t)(((uint8_t)(((uint64_t)(b_3185) - (uint64_t)(((uint8_t)48U))) & 255ULL))) & 4294967295ULL)))) & 4294967295ULL));
-            if ((val_3179) > (((uint32_t)64ULL))) {
+            val_3180 = ((uint32_t)(((uint64_t)(((uint32_t)(((uint64_t)(val_3180) * (uint64_t)(((uint32_t)10ULL))) & 4294967295ULL))) + (uint64_t)(((uint32_t)((uint64_t)(((uint8_t)(((uint64_t)(b_3186) - (uint64_t)(((uint8_t)48U))) & 255ULL))) & 4294967295ULL)))) & 4294967295ULL));
+            if ((val_3180) > (((uint32_t)64ULL))) {
                 return false;
             }
         }
     }
-    if ((c0_3178) == (((uint8_t)117U))) {
-        return (((val_3179) >= (((uint32_t)1ULL))) && ((val_3179) <= (((uint32_t)64ULL))));
+    if ((c0_3179) == (((uint8_t)117U))) {
+        return (((val_3180) >= (((uint32_t)1ULL))) && ((val_3180) <= (((uint32_t)64ULL))));
     } else {
-        return (((val_3179) >= (((uint32_t)2ULL))) && ((val_3179) <= (((uint32_t)64ULL))));
+        return (((val_3180) >= (((uint32_t)2ULL))) && ((val_3180) <= (((uint32_t)64ULL))));
     }
 }
 
@@ -18539,17 +18554,17 @@ static SLC_UNUSED bool slc_fn_is_bits_only_str(const slc_string* s) {
         return false;
     }
     {
-        size_t __lo_3187 = (size_t)(((size_t)0ULL));
-        size_t __hi_3188 = (size_t)(slc_str_len(slc_string_as_str(s)));
-        bool __step_3190 = false;
-        for (size_t __cur_3189 = __lo_3187; ; ) {
-            if (__step_3190) { __cur_3189 = (size_t)((uint64_t)(__cur_3189) + 1ULL); }
-            __step_3190 = true;
-            if (__cur_3189 >= __hi_3188) break;
-            SLC_UNUSED size_t i_3186 = __cur_3189;
-            SLC_UNUSED uint8_t b_3191 = ((uint8_t)0);
-            b_3191 = slc_str_byte_at(slc_string_as_str(s), (size_t)(i_3186));
-            if ((((((b_3191) != (((uint8_t)48U))) && ((b_3191) != (((uint8_t)49U))))) && ((b_3191) != (((uint8_t)95U))))) {
+        size_t __lo_3188 = (size_t)(((size_t)0ULL));
+        size_t __hi_3189 = (size_t)(slc_str_len(slc_string_as_str(s)));
+        bool __step_3191 = false;
+        for (size_t __cur_3190 = __lo_3188; ; ) {
+            if (__step_3191) { __cur_3190 = (size_t)((uint64_t)(__cur_3190) + 1ULL); }
+            __step_3191 = true;
+            if (__cur_3190 >= __hi_3189) break;
+            SLC_UNUSED size_t i_3187 = __cur_3190;
+            SLC_UNUSED uint8_t b_3192 = ((uint8_t)0);
+            b_3192 = slc_str_byte_at(slc_string_as_str(s), (size_t)(i_3187));
+            if ((((((b_3192) != (((uint8_t)48U))) && ((b_3192) != (((uint8_t)49U))))) && ((b_3192) != (((uint8_t)95U))))) {
                 return false;
             }
         }
@@ -18593,10 +18608,10 @@ static SLC_UNUSED Token ParserState__cur(const ParserState* self, const slc_list
 }
 
 static SLC_UNUSED Token ParserState__peek(const ParserState* self, const slc_list_List_Token* toks, size_t off) {
-    SLC_UNUSED size_t idx_3192 = ((size_t)0);
-    idx_3192 = ((size_t)(((uint64_t)(self->pos) + (uint64_t)(off)) & 18446744073709551615ULL));
-    if ((idx_3192) < (self->len)) {
-        return (*slc_list_List_Token_at_const(toks, (size_t)(idx_3192)));
+    SLC_UNUSED size_t idx_3193 = ((size_t)0);
+    idx_3193 = ((size_t)(((uint64_t)(self->pos) + (uint64_t)(off)) & 18446744073709551615ULL));
+    if ((idx_3193) < (self->len)) {
+        return (*slc_list_List_Token_at_const(toks, (size_t)(idx_3193)));
     }
     return (*slc_list_List_Token_at_const(toks, (size_t)(((size_t)(((uint64_t)(self->len) - (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL)))));
 }
@@ -18609,12 +18624,12 @@ static SLC_UNUSED Token ParserState__prev(const ParserState* self, const slc_lis
 }
 
 static SLC_UNUSED Token ParserState__advance(ParserState* self, const slc_list_List_Token* toks) {
-    SLC_UNUSED Token tok_3193 = ((Token){0});
-    tok_3193 = ParserState__cur(self, toks);
+    SLC_UNUSED Token tok_3194 = ((Token){0});
+    tok_3194 = ParserState__cur(self, toks);
     if ((((size_t)(((uint64_t)(self->pos) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL))) < (self->len)) {
         self->pos = ((size_t)(((uint64_t)(self->pos) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL));
     }
-    return tok_3193;
+    return tok_3194;
 }
 
 static SLC_UNUSED bool ParserState__at(const ParserState* self, const slc_list_List_Token* toks, TokKind k) {
@@ -18630,12 +18645,12 @@ static SLC_UNUSED bool ParserState__match_tok(ParserState* self, const slc_list_
 }
 
 static SLC_UNUSED Span ParserState__span_from(const ParserState* self, const slc_list_List_Token* toks, const Span* start) {
-    SLC_UNUSED uint32_t end_3194 = ((uint32_t)0);
-    end_3194 = ParserState__prev(self, toks).end;
-    if ((end_3194) < (start->start)) {
+    SLC_UNUSED uint32_t end_3195 = ((uint32_t)0);
+    end_3195 = ParserState__prev(self, toks).end;
+    if ((end_3195) < (start->start)) {
         return (*start);
     }
-    return slc_fn_make_span(self->file_id, start->start, end_3194);
+    return slc_fn_make_span(self->file_id, start->start, end_3195);
 }
 
 static SLC_UNUSED void ParserState__err(ParserState* self, const slc_list_List_Token* toks, DiagBag* diags, const Span* sp, slc_string msg) {
@@ -18650,66 +18665,66 @@ static SLC_UNUSED void ParserState__err(ParserState* self, const slc_list_List_T
 }
 
 static SLC_UNUSED void ParserState__err_cur(ParserState* self, const SourceMap* sm, const slc_list_List_Token* toks, DiagBag* diags, slc_str msg) {
-    SLC_UNUSED Token tok_3195 = ((Token){0});
-    tok_3195 = ParserState__cur(self, toks);
-    SLC_UNUSED slc_string full_3196 = ((slc_string){0});
-    full_3196 = slc_string_from_str(msg);
-    slc_string_push_str((&full_3196), ((slc_str){ .ptr = (const uint8_t*)", found ", .len = 8ULL }));
-    if ((tok_3195.kind) == (TokKind_EOF)) {
-        slc_string_push_str((&full_3196), ((slc_str){ .ptr = (const uint8_t*)"end of file", .len = 11ULL }));
+    SLC_UNUSED Token tok_3196 = ((Token){0});
+    tok_3196 = ParserState__cur(self, toks);
+    SLC_UNUSED slc_string full_3197 = ((slc_string){0});
+    full_3197 = slc_string_from_str(msg);
+    slc_string_push_str((&full_3197), ((slc_str){ .ptr = (const uint8_t*)", found ", .len = 8ULL }));
+    if ((tok_3196.kind) == (TokKind_EOF)) {
+        slc_string_push_str((&full_3197), ((slc_str){ .ptr = (const uint8_t*)"end of file", .len = 11ULL }));
     } else {
-        slc_string_push_str((&full_3196), slc_fn_tok_kind_name(tok_3195.kind));
-        if ((((((((((tok_3195.kind) == (TokKind_Ident)) || ((tok_3195.kind) == (TokKind_IntLit)))) || ((tok_3195.kind) == (TokKind_FloatLit)))) || ((tok_3195.kind) == (TokKind_StringLit)))) || ((tok_3195.kind) == (TokKind_CharLit)))) {
-            slc_string_push_str((&full_3196), ((slc_str){ .ptr = (const uint8_t*)" \"", .len = 2ULL }));
-            ({ slc_string __rd_3197 = slc_fn_tok_text(sm, (&tok_3195)); slc_string_push_str((&full_3196), slc_string_as_str((&__rd_3197))); slc_drop_String(&__rd_3197); });
-            slc_string_push_byte((&full_3196), (uint8_t)(((uint8_t)34U)));
+        slc_string_push_str((&full_3197), slc_fn_tok_kind_name(tok_3196.kind));
+        if ((((((((((tok_3196.kind) == (TokKind_Ident)) || ((tok_3196.kind) == (TokKind_IntLit)))) || ((tok_3196.kind) == (TokKind_FloatLit)))) || ((tok_3196.kind) == (TokKind_StringLit)))) || ((tok_3196.kind) == (TokKind_CharLit)))) {
+            slc_string_push_str((&full_3197), ((slc_str){ .ptr = (const uint8_t*)" \"", .len = 2ULL }));
+            ({ slc_string __rd_3198 = slc_fn_tok_text(sm, (&tok_3196)); slc_string_push_str((&full_3197), slc_string_as_str((&__rd_3198))); slc_drop_String(&__rd_3198); });
+            slc_string_push_byte((&full_3197), (uint8_t)(((uint8_t)34U)));
         }
     }
-    ({ Span __rd_3198 = slc_fn_tok_span((&tok_3195)); ParserState__err(self, toks, diags, (&__rd_3198), slc_take_String((&full_3196))); });
-    slc_drop_String(&full_3196);
+    ({ Span __rd_3199 = slc_fn_tok_span((&tok_3196)); ParserState__err(self, toks, diags, (&__rd_3199), slc_take_String((&full_3197))); });
+    slc_drop_String(&full_3197);
 }
 
 static SLC_UNUSED void ParserState__err_cur_plain(ParserState* self, const slc_list_List_Token* toks, DiagBag* diags, slc_str msg) {
-    ({ Span __rd_3199 = ({ Token __rd_3200 = ParserState__cur(self, toks); Span __tr_3201 = slc_fn_tok_span((&__rd_3200)); __tr_3201; }); ParserState__err(self, toks, diags, (&__rd_3199), slc_string_from_str(msg)); });
+    ({ Span __rd_3200 = ({ Token __rd_3201 = ParserState__cur(self, toks); Span __tr_3202 = slc_fn_tok_span((&__rd_3201)); __tr_3202; }); ParserState__err(self, toks, diags, (&__rd_3200), slc_string_from_str(msg)); });
 }
 
 static SLC_UNUSED slc_tup_Tup_Token_bool ParserState__expect(ParserState* self, const SourceMap* sm, const slc_list_List_Token* toks, DiagBag* diags, TokKind k, slc_str what) {
     if (ParserState__at(self, toks, k)) {
         return ((slc_tup_Tup_Token_bool){ ._0 = ParserState__advance(self, toks), ._1 = true });
     }
-    SLC_UNUSED slc_string msg_3202 = ((slc_string){0});
-    msg_3202 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"expected ", .len = 9ULL }));
-    slc_string_push_str((&msg_3202), what);
-    SLC_UNUSED Token tok_3203 = ((Token){0});
-    tok_3203 = ParserState__cur(self, toks);
-    slc_string_push_str((&msg_3202), ((slc_str){ .ptr = (const uint8_t*)", found ", .len = 8ULL }));
-    if ((tok_3203.kind) == (TokKind_EOF)) {
-        slc_string_push_str((&msg_3202), ((slc_str){ .ptr = (const uint8_t*)"end of file", .len = 11ULL }));
+    SLC_UNUSED slc_string msg_3203 = ((slc_string){0});
+    msg_3203 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"expected ", .len = 9ULL }));
+    slc_string_push_str((&msg_3203), what);
+    SLC_UNUSED Token tok_3204 = ((Token){0});
+    tok_3204 = ParserState__cur(self, toks);
+    slc_string_push_str((&msg_3203), ((slc_str){ .ptr = (const uint8_t*)", found ", .len = 8ULL }));
+    if ((tok_3204.kind) == (TokKind_EOF)) {
+        slc_string_push_str((&msg_3203), ((slc_str){ .ptr = (const uint8_t*)"end of file", .len = 11ULL }));
     } else {
-        slc_string_push_str((&msg_3202), slc_fn_tok_kind_name(tok_3203.kind));
+        slc_string_push_str((&msg_3203), slc_fn_tok_kind_name(tok_3204.kind));
     }
-    ({ Span __rd_3204 = slc_fn_tok_span((&tok_3203)); ParserState__err(self, toks, diags, (&__rd_3204), slc_take_String((&msg_3202))); });
-    slc_tup_Tup_Token_bool __ret_3205 = ((slc_tup_Tup_Token_bool){ ._0 = tok_3203, ._1 = false });
-    slc_drop_String(&msg_3202);
-    return __ret_3205;
+    ({ Span __rd_3205 = slc_fn_tok_span((&tok_3204)); ParserState__err(self, toks, diags, (&__rd_3205), slc_take_String((&msg_3203))); });
+    slc_tup_Tup_Token_bool __ret_3206 = ((slc_tup_Tup_Token_bool){ ._0 = tok_3204, ._1 = false });
+    slc_drop_String(&msg_3203);
+    return __ret_3206;
 }
 
 static SLC_UNUSED void ParserState__unsupported(const ParserState* self, DiagBag* diags, const Span* sp, slc_str what) {
-    SLC_UNUSED slc_string msg_3206 = ((slc_string){0});
-    msg_3206 = slc_string_from_str(what);
-    slc_string_push_str((&msg_3206), ((slc_str){ .ptr = (const uint8_t*)" not supported by the self-hosted compiler yet", .len = 46ULL }));
-    DiagBag__error(diags, ((slc_str){ .ptr = (const uint8_t*)"E0199", .len = 5ULL }), sp, slc_take_String((&msg_3206)));
-    slc_drop_String(&msg_3206);
+    SLC_UNUSED slc_string msg_3207 = ((slc_string){0});
+    msg_3207 = slc_string_from_str(what);
+    slc_string_push_str((&msg_3207), ((slc_str){ .ptr = (const uint8_t*)" not supported by the self-hosted compiler yet", .len = 46ULL }));
+    DiagBag__error(diags, ((slc_str){ .ptr = (const uint8_t*)"E0199", .len = 5ULL }), sp, slc_take_String((&msg_3207)));
+    slc_drop_String(&msg_3207);
 }
 
 static SLC_UNUSED bool ParserState__at_word(const ParserState* self, const SourceMap* sm, const slc_list_List_Token* toks, slc_str word) {
-    return ((ParserState__at(self, toks, TokKind_Ident)) && (({ Token __rd_3207 = ParserState__cur(self, toks); bool __tr_3208 = slc_fn_tok_eq_str(sm, (&__rd_3207), word); __tr_3208; })));
+    return ((ParserState__at(self, toks, TokKind_Ident)) && (({ Token __rd_3208 = ParserState__cur(self, toks); bool __tr_3209 = slc_fn_tok_eq_str(sm, (&__rd_3208), word); __tr_3209; })));
 }
 
 static SLC_UNUSED bool ParserState__at_decl_word(const ParserState* self, const SourceMap* sm, const slc_list_List_Token* toks) {
-    SLC_UNUSED Token next_3209 = ((Token){0});
-    next_3209 = ParserState__peek(self, toks, ((size_t)1ULL));
-    return (((((next_3209.kind) == (TokKind_Ident)) && ((!(next_3209.after_nl))))) && (((ParserState__at_word(self, sm, toks, ((slc_str){ .ptr = (const uint8_t*)"view", .len = 4ULL }))) || (ParserState__at_word(self, sm, toks, ((slc_str){ .ptr = (const uint8_t*)"error", .len = 5ULL }))))));
+    SLC_UNUSED Token next_3210 = ((Token){0});
+    next_3210 = ParserState__peek(self, toks, ((size_t)1ULL));
+    return (((((next_3210.kind) == (TokKind_Ident)) && ((!(next_3210.after_nl))))) && (((ParserState__at_word(self, sm, toks, ((slc_str){ .ptr = (const uint8_t*)"view", .len = 4ULL }))) || (ParserState__at_word(self, sm, toks, ((slc_str){ .ptr = (const uint8_t*)"error", .len = 5ULL }))))));
 }
 
 static SLC_UNUSED bool ParserState__at_top_decl_start(const ParserState* self, const SourceMap* sm, const slc_list_List_Token* toks) {
@@ -18717,31 +18732,31 @@ static SLC_UNUSED bool ParserState__at_top_decl_start(const ParserState* self, c
 }
 
 static SLC_UNUSED bool ParserState__continues_line(const ParserState* self, const slc_list_List_Token* toks) {
-    SLC_UNUSED Token cur_3210 = ((Token){0});
-    cur_3210 = ParserState__cur(self, toks);
-    return (((((!(cur_3210.after_nl))) || ((self->paren_depth) > (((uint32_t)0ULL))))) || ((((((cur_3210.kind) != (TokKind_Minus)) && ((cur_3210.kind) != (TokKind_Star)))) && ((cur_3210.kind) != (TokKind_Amp)))));
+    SLC_UNUSED Token cur_3211 = ((Token){0});
+    cur_3211 = ParserState__cur(self, toks);
+    return (((((!(cur_3211.after_nl))) || ((self->paren_depth) > (((uint32_t)0ULL))))) || ((((((cur_3211.kind) != (TokKind_Minus)) && ((cur_3211.kind) != (TokKind_Star)))) && ((cur_3211.kind) != (TokKind_Amp)))));
 }
 
 static SLC_UNUSED slc_tup_Tup_Token_bool ParserState__int_lit(ParserState* self, const SourceMap* sm, const slc_list_List_Token* toks, DiagBag* diags, slc_str what) {
     if (((ParserState__at(self, toks, TokKind_IntLit)) || (ParserState__at(self, toks, TokKind_FloatLit)))) {
-        SLC_UNUSED slc_string txt_3211 = ((slc_string){0});
-        txt_3211 = ({ Token __rd_3212 = ParserState__cur(self, toks); slc_string __tr_3213 = slc_fn_tok_text(sm, (&__rd_3212)); __tr_3213; });
-        if ((((((slc_str_len(slc_string_as_str((&txt_3211)))) > (((size_t)1ULL))) && ((slc_str_byte_at(slc_string_as_str((&txt_3211)), (size_t)(((size_t)0ULL)))) == (((uint8_t)48U))))) && ((((slc_str_byte_at(slc_string_as_str((&txt_3211)), (size_t)(((size_t)1ULL)))) == (((uint8_t)95U))) || (slc_fn_is_digit(slc_str_byte_at(slc_string_as_str((&txt_3211)), (size_t)(((size_t)1ULL))))))))) {
+        SLC_UNUSED slc_string txt_3212 = ((slc_string){0});
+        txt_3212 = ({ Token __rd_3213 = ParserState__cur(self, toks); slc_string __tr_3214 = slc_fn_tok_text(sm, (&__rd_3213)); __tr_3214; });
+        if ((((((slc_str_len(slc_string_as_str((&txt_3212)))) > (((size_t)1ULL))) && ((slc_str_byte_at(slc_string_as_str((&txt_3212)), (size_t)(((size_t)0ULL)))) == (((uint8_t)48U))))) && ((((slc_str_byte_at(slc_string_as_str((&txt_3212)), (size_t)(((size_t)1ULL)))) == (((uint8_t)95U))) || (slc_fn_is_digit(slc_str_byte_at(slc_string_as_str((&txt_3212)), (size_t)(((size_t)1ULL))))))))) {
             ParserState__err_cur_plain(self, toks, diags, ((slc_str){ .ptr = (const uint8_t*)"leading zeros are not allowed; write octal literals as `0o...`", .len = 62ULL }));
         }
-        slc_drop_String(&txt_3211);
+        slc_drop_String(&txt_3212);
     }
     return ParserState__expect(self, sm, toks, diags, TokKind_IntLit, what);
 }
 
 static SLC_UNUSED slc_tup_Tup_Token_bool ParserState__expect_member_name(ParserState* self, const SourceMap* sm, const slc_list_List_Token* toks, DiagBag* diags, slc_str what) {
-    SLC_UNUSED Token tok_3214 = ((Token){0});
-    tok_3214 = ParserState__cur(self, toks);
-    if ((((tok_3214.kind) == (TokKind_Ident)) || (slc_fn_is_keyword_kind(tok_3214.kind)))) {
+    SLC_UNUSED Token tok_3215 = ((Token){0});
+    tok_3215 = ParserState__cur(self, toks);
+    if ((((tok_3215.kind) == (TokKind_Ident)) || (slc_fn_is_keyword_kind(tok_3215.kind)))) {
         return ((slc_tup_Tup_Token_bool){ ._0 = ParserState__advance(self, toks), ._1 = true });
     }
     ParserState__err_cur(self, sm, toks, diags, what);
-    return ((slc_tup_Tup_Token_bool){ ._0 = tok_3214, ._1 = false });
+    return ((slc_tup_Tup_Token_bool){ ._0 = tok_3215, ._1 = false });
 }
 
 static SLC_UNUSED void ParserState__sync_top_level(ParserState* self, const SourceMap* sm, const slc_list_List_Token* toks) {
@@ -18757,15 +18772,15 @@ static SLC_UNUSED void ParserState__sync_top_level(ParserState* self, const Sour
 }
 
 static SLC_UNUSED void ParserState__sync_member(ParserState* self, const SourceMap* sm, const slc_list_List_Token* toks, TokKind close_kind) {
-    SLC_UNUSED TokKind k_3215 = ((TokKind)0);
-    k_3215 = ParserState__cur(self, toks).kind;
-    if ((((((((k_3215) != (TokKind_Comma)) && ((k_3215) != (TokKind_Semicolon)))) && ((k_3215) != (close_kind)))) && ((k_3215) != (TokKind_EOF)))) {
+    SLC_UNUSED TokKind k_3216 = ((TokKind)0);
+    k_3216 = ParserState__cur(self, toks).kind;
+    if ((((((((k_3216) != (TokKind_Comma)) && ((k_3216) != (TokKind_Semicolon)))) && ((k_3216) != (close_kind)))) && ((k_3216) != (TokKind_EOF)))) {
         ParserState__advance(self, toks);
     }
     while ((!(ParserState__at(self, toks, TokKind_EOF)))) {
-        SLC_UNUSED TokKind ck_3216 = ((TokKind)0);
-        ck_3216 = ParserState__cur(self, toks).kind;
-        if ((((((((((ck_3216) == (TokKind_Comma)) || ((ck_3216) == (TokKind_Semicolon)))) || ((ck_3216) == (close_kind)))) || (ParserState__cur(self, toks).after_nl))) || (ParserState__at_top_decl_start(self, sm, toks)))) {
+        SLC_UNUSED TokKind ck_3217 = ((TokKind)0);
+        ck_3217 = ParserState__cur(self, toks).kind;
+        if ((((((((((ck_3217) == (TokKind_Comma)) || ((ck_3217) == (TokKind_Semicolon)))) || ((ck_3217) == (close_kind)))) || (ParserState__cur(self, toks).after_nl))) || (ParserState__at_top_decl_start(self, sm, toks)))) {
             return;
         }
         ParserState__advance(self, toks);
@@ -18791,9 +18806,9 @@ static SLC_UNUSED bool ParserState__consume_member_sep(ParserState* self, const 
 
 static SLC_UNUSED void ParserState__sync_delim(ParserState* self, const SourceMap* sm, const slc_list_List_Token* toks, TokKind comma, TokKind close_kind) {
     while ((!(ParserState__at(self, toks, TokKind_EOF)))) {
-        SLC_UNUSED TokKind ck_3217 = ((TokKind)0);
-        ck_3217 = ParserState__cur(self, toks).kind;
-        if ((((((ck_3217) == (comma)) || ((ck_3217) == (close_kind)))) || (ParserState__at_top_decl_start(self, sm, toks)))) {
+        SLC_UNUSED TokKind ck_3218 = ((TokKind)0);
+        ck_3218 = ParserState__cur(self, toks).kind;
+        if ((((((ck_3218) == (comma)) || ((ck_3218) == (close_kind)))) || (ParserState__at_top_decl_start(self, sm, toks)))) {
             return;
         }
         ParserState__advance(self, toks);
@@ -18801,13 +18816,13 @@ static SLC_UNUSED void ParserState__sync_delim(ParserState* self, const SourceMa
 }
 
 static SLC_UNUSED bool ParserState__at_stmt_stop(const ParserState* self, const SourceMap* sm, const slc_list_List_Token* toks, uint8_t stop_mode) {
-    SLC_UNUSED TokKind k_3218 = ((TokKind)0);
-    k_3218 = ParserState__cur(self, toks).kind;
-    if ((k_3218) == (TokKind_RBrace)) {
+    SLC_UNUSED TokKind k_3219 = ((TokKind)0);
+    k_3219 = ParserState__cur(self, toks).kind;
+    if ((k_3219) == (TokKind_RBrace)) {
         return true;
     }
     if ((stop_mode) == (((uint8_t)1ULL))) {
-        return (((k_3218) == (TokKind_Case)) || ((k_3218) == (TokKind_Else)));
+        return (((k_3219) == (TokKind_Case)) || ((k_3219) == (TokKind_Else)));
     }
     return false;
 }
@@ -18820,9 +18835,9 @@ static SLC_UNUSED void ParserState__sync_stmt(ParserState* self, const SourceMap
         if (((ParserState__cur(self, toks).after_nl) || (ParserState__at_stmt_stop(self, sm, toks, stop_mode)))) {
             return;
         }
-        SLC_UNUSED TokKind ck_3219 = ((TokKind)0);
-        ck_3219 = ParserState__cur(self, toks).kind;
-        if ((((((((((((((((((ck_3219) == (TokKind_Let)) || ((ck_3219) == (TokKind_Var)))) || ((ck_3219) == (TokKind_Return)))) || ((ck_3219) == (TokKind_Become)))) || ((ck_3219) == (TokKind_Break)))) || ((ck_3219) == (TokKind_Continue)))) || ((ck_3219) == (TokKind_Defer)))) || ((ck_3219) == (TokKind_For)))) || (ParserState__at_top_decl_start(self, sm, toks)))) {
+        SLC_UNUSED TokKind ck_3220 = ((TokKind)0);
+        ck_3220 = ParserState__cur(self, toks).kind;
+        if ((((((((((((((((((ck_3220) == (TokKind_Let)) || ((ck_3220) == (TokKind_Var)))) || ((ck_3220) == (TokKind_Return)))) || ((ck_3220) == (TokKind_Become)))) || ((ck_3220) == (TokKind_Break)))) || ((ck_3220) == (TokKind_Continue)))) || ((ck_3220) == (TokKind_Defer)))) || ((ck_3220) == (TokKind_For)))) || (ParserState__at_top_decl_start(self, sm, toks)))) {
             return;
         }
         ParserState__advance(self, toks);
@@ -18841,17 +18856,17 @@ static SLC_UNUSED void ParserState__consume_stmt_term(ParserState* self, const S
 }
 
 static SLC_UNUSED bool ParserState__at_return_type_omitted(const ParserState* self, const slc_list_List_Token* toks) {
-    SLC_UNUSED Token cur_3220 = ((Token){0});
-    cur_3220 = ParserState__cur(self, toks);
-    return ((((((((((cur_3220.after_nl) || ((cur_3220.kind) == (TokKind_LBrace)))) || ((cur_3220.kind) == (TokKind_Eq)))) || ((cur_3220.kind) == (TokKind_Semicolon)))) || ((cur_3220.kind) == (TokKind_RBrace)))) || ((cur_3220.kind) == (TokKind_EOF)));
+    SLC_UNUSED Token cur_3221 = ((Token){0});
+    cur_3221 = ParserState__cur(self, toks);
+    return ((((((((((cur_3221.after_nl) || ((cur_3221.kind) == (TokKind_LBrace)))) || ((cur_3221.kind) == (TokKind_Eq)))) || ((cur_3221.kind) == (TokKind_Semicolon)))) || ((cur_3221.kind) == (TokKind_RBrace)))) || ((cur_3221.kind) == (TokKind_EOF)));
 }
 
 static SLC_UNUSED bool ParserState__is_block_ending_expr(const ParserState* self, const Ast* ast, uint32_t expr_id) {
     if ((((expr_id) == (NO_ID)) || ((((size_t)((uint64_t)(expr_id) & 18446744073709551615ULL))) >= (slc_list_List_ExprNode_len((&ast->exprs)))))) {
         return false;
     }
-    SLC_UNUSED ExprKind __sc_3221 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(expr_id))).kind;
-    switch (__sc_3221) {
+    SLC_UNUSED ExprKind __sc_3222 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(expr_id))).kind;
+    switch (__sc_3222) {
     case ExprKind_If:
     case ExprKind_Switch:
     case ExprKind_Unsafe:
@@ -18868,91 +18883,91 @@ static SLC_UNUSED bool ParserState__is_block_ending_expr(const ParserState* self
 }
 
 static SLC_UNUSED uint32_t ParserState__parse_file_impl(ParserState* self, const SourceMap* sm, const slc_list_List_Token* toks, Ast* ast, DiagBag* diags) {
-    SLC_UNUSED uint32_t pkg_name_3222 = ((uint32_t)0);
-    pkg_name_3222 = NO_ID;
+    SLC_UNUSED uint32_t pkg_name_3223 = ((uint32_t)0);
+    pkg_name_3223 = NO_ID;
     if (ParserState__match_tok(self, toks, TokKind_Package)) {
-        SLC_UNUSED slc_tup_Tup_Token_bool res_3223 = ((slc_tup_Tup_Token_bool){0});
-        res_3223 = ParserState__expect(self, sm, toks, diags, TokKind_Ident, ((slc_str){ .ptr = (const uint8_t*)"package name", .len = 12ULL }));
-        if ((res_3223)._1) {
-            pkg_name_3222 = Ast__intern_str(ast, slc_fn_tok_text(sm, (&(res_3223)._0)));
+        SLC_UNUSED slc_tup_Tup_Token_bool res_3224 = ((slc_tup_Tup_Token_bool){0});
+        res_3224 = ParserState__expect(self, sm, toks, diags, TokKind_Ident, ((slc_str){ .ptr = (const uint8_t*)"package name", .len = 12ULL }));
+        if ((res_3224)._1) {
+            pkg_name_3223 = Ast__intern_str(ast, slc_fn_tok_text(sm, (&(res_3224)._0)));
         }
         ParserState__match_tok(self, toks, TokKind_Semicolon);
     } else {
         ParserState__err_cur_plain(self, toks, diags, ((slc_str){ .ptr = (const uint8_t*)"expected `package` declaration at start of file", .len = 47ULL }));
     }
-    SLC_UNUSED slc_list_List_u32 imports_3224 = ((slc_list_List_u32){0});
-    imports_3224 = slc_list_List_u32_new();
+    SLC_UNUSED slc_list_List_u32 imports_3225 = ((slc_list_List_u32){0});
+    imports_3225 = slc_list_List_u32_new();
     while (ParserState__at(self, toks, TokKind_Import)) {
-        slc_list_List_u32_push((&imports_3224), ParserState__parse_import(self, sm, toks, ast, diags));
+        slc_list_List_u32_push((&imports_3225), ParserState__parse_import(self, sm, toks, ast, diags));
     }
-    SLC_UNUSED slc_list_List_u32 decls_3225 = ((slc_list_List_u32){0});
-    decls_3225 = slc_list_List_u32_new();
+    SLC_UNUSED slc_list_List_u32 decls_3226 = ((slc_list_List_u32){0});
+    decls_3226 = slc_list_List_u32_new();
     while ((!(ParserState__at(self, toks, TokKind_EOF)))) {
-        SLC_UNUSED size_t before_3226 = ((size_t)0);
-        before_3226 = self->pos;
-        SLC_UNUSED uint32_t did_3227 = ((uint32_t)0);
-        did_3227 = ParserState__parse_top_decl(self, sm, toks, ast, diags);
-        if ((did_3227) != (NO_ID)) {
-            slc_list_List_u32_push((&decls_3225), did_3227);
+        SLC_UNUSED size_t before_3227 = ((size_t)0);
+        before_3227 = self->pos;
+        SLC_UNUSED uint32_t did_3228 = ((uint32_t)0);
+        did_3228 = ParserState__parse_top_decl(self, sm, toks, ast, diags);
+        if ((did_3228) != (NO_ID)) {
+            slc_list_List_u32_push((&decls_3226), did_3228);
         }
-        if ((self->pos) == (before_3226)) {
+        if ((self->pos) == (before_3227)) {
             ParserState__advance(self, toks);
         }
     }
-    SLC_UNUSED slc_tup_Tup_u32_u32 imp_sl_3228 = ((slc_tup_Tup_u32_u32){0});
-    imp_sl_3228 = Ast__commit_u32s(ast, (&imports_3224));
-    SLC_UNUSED slc_tup_Tup_u32_u32 decl_sl_3229 = ((slc_tup_Tup_u32_u32){0});
-    decl_sl_3229 = Ast__commit_u32s(ast, (&decls_3225));
-    uint32_t __ret_3232 = ({ AstFile __rd_3230 = ((AstFile){ .file_id = self->file_id, .pkg_name = pkg_name_3222, .imports_start = (imp_sl_3228)._0, .imports_len = (imp_sl_3228)._1, .decls_start = (decl_sl_3229)._0, .decls_len = (decl_sl_3229)._1 }); uint32_t __tr_3231 = Ast__add_file(ast, (&__rd_3230)); __tr_3231; });
-    slc_drop_List_u32(&decls_3225);
-    slc_drop_List_u32(&imports_3224);
-    return __ret_3232;
+    SLC_UNUSED slc_tup_Tup_u32_u32 imp_sl_3229 = ((slc_tup_Tup_u32_u32){0});
+    imp_sl_3229 = Ast__commit_u32s(ast, (&imports_3225));
+    SLC_UNUSED slc_tup_Tup_u32_u32 decl_sl_3230 = ((slc_tup_Tup_u32_u32){0});
+    decl_sl_3230 = Ast__commit_u32s(ast, (&decls_3226));
+    uint32_t __ret_3233 = ({ AstFile __rd_3231 = ((AstFile){ .file_id = self->file_id, .pkg_name = pkg_name_3223, .imports_start = (imp_sl_3229)._0, .imports_len = (imp_sl_3229)._1, .decls_start = (decl_sl_3230)._0, .decls_len = (decl_sl_3230)._1 }); uint32_t __tr_3232 = Ast__add_file(ast, (&__rd_3231)); __tr_3232; });
+    slc_drop_List_u32(&decls_3226);
+    slc_drop_List_u32(&imports_3225);
+    return __ret_3233;
 }
 
 static SLC_UNUSED uint32_t ParserState__parse_import(ParserState* self, const SourceMap* sm, const slc_list_List_Token* toks, Ast* ast, DiagBag* diags) {
     ParserState__advance(self, toks);
-    SLC_UNUSED slc_string path_3233 = ((slc_string){0});
-    path_3233 = slc_string_new();
-    SLC_UNUSED slc_tup_Tup_Token_bool first_3234 = ((slc_tup_Tup_Token_bool){0});
-    first_3234 = ParserState__expect(self, sm, toks, diags, TokKind_Ident, ((slc_str){ .ptr = (const uint8_t*)"import path identifier", .len = 22ULL }));
-    if ((first_3234)._1) {
-        ({ slc_string __rd_3235 = slc_fn_tok_text(sm, (&(first_3234)._0)); slc_string_push_str((&path_3233), slc_string_as_str((&__rd_3235))); slc_drop_String(&__rd_3235); });
+    SLC_UNUSED slc_string path_3234 = ((slc_string){0});
+    path_3234 = slc_string_new();
+    SLC_UNUSED slc_tup_Tup_Token_bool first_3235 = ((slc_tup_Tup_Token_bool){0});
+    first_3235 = ParserState__expect(self, sm, toks, diags, TokKind_Ident, ((slc_str){ .ptr = (const uint8_t*)"import path identifier", .len = 22ULL }));
+    if ((first_3235)._1) {
+        ({ slc_string __rd_3236 = slc_fn_tok_text(sm, (&(first_3235)._0)); slc_string_push_str((&path_3234), slc_string_as_str((&__rd_3236))); slc_drop_String(&__rd_3236); });
     }
     while (ParserState__match_tok(self, toks, TokKind_Dot)) {
-        SLC_UNUSED slc_tup_Tup_Token_bool seg_3236 = ((slc_tup_Tup_Token_bool){0});
-        seg_3236 = ParserState__expect(self, sm, toks, diags, TokKind_Ident, ((slc_str){ .ptr = (const uint8_t*)"import path identifier", .len = 22ULL }));
-        if ((!((seg_3236)._1))) {
+        SLC_UNUSED slc_tup_Tup_Token_bool seg_3237 = ((slc_tup_Tup_Token_bool){0});
+        seg_3237 = ParserState__expect(self, sm, toks, diags, TokKind_Ident, ((slc_str){ .ptr = (const uint8_t*)"import path identifier", .len = 22ULL }));
+        if ((!((seg_3237)._1))) {
             break;
         }
-        slc_string_push_byte((&path_3233), (uint8_t)(((uint8_t)46U)));
-        ({ slc_string __rd_3237 = slc_fn_tok_text(sm, (&(seg_3236)._0)); slc_string_push_str((&path_3233), slc_string_as_str((&__rd_3237))); slc_drop_String(&__rd_3237); });
+        slc_string_push_byte((&path_3234), (uint8_t)(((uint8_t)46U)));
+        ({ slc_string __rd_3238 = slc_fn_tok_text(sm, (&(seg_3237)._0)); slc_string_push_str((&path_3234), slc_string_as_str((&__rd_3238))); slc_drop_String(&__rd_3238); });
     }
     ParserState__match_tok(self, toks, TokKind_Semicolon);
-    uint32_t __ret_3238 = Ast__intern_str(ast, slc_take_String((&path_3233)));
-    slc_drop_String(&path_3233);
-    return __ret_3238;
+    uint32_t __ret_3239 = Ast__intern_str(ast, slc_take_String((&path_3234)));
+    slc_drop_String(&path_3234);
+    return __ret_3239;
 }
 
 static SLC_UNUSED slc_tup_Tup_u32_u32 ParserState__parse_attrs(ParserState* self, const SourceMap* sm, const slc_list_List_Token* toks, Ast* ast, DiagBag* diags) {
-    SLC_UNUSED slc_list_List_u32 ids_3239 = ((slc_list_List_u32){0});
-    ids_3239 = slc_list_List_u32_new();
+    SLC_UNUSED slc_list_List_u32 ids_3240 = ((slc_list_List_u32){0});
+    ids_3240 = slc_list_List_u32_new();
     while (ParserState__at(self, toks, TokKind_At)) {
-        SLC_UNUSED Span start_3240 = ((Span){0});
-        start_3240 = ({ Token __rd_3241 = ParserState__cur(self, toks); Span __tr_3242 = slc_fn_tok_span((&__rd_3241)); __tr_3242; });
+        SLC_UNUSED Span start_3241 = ((Span){0});
+        start_3241 = ({ Token __rd_3242 = ParserState__cur(self, toks); Span __tr_3243 = slc_fn_tok_span((&__rd_3242)); __tr_3243; });
         ParserState__advance(self, toks);
-        SLC_UNUSED uint32_t name_3243 = ((uint32_t)0);
-        name_3243 = NO_ID;
-        SLC_UNUSED slc_tup_Tup_Token_bool nr_3244 = ((slc_tup_Tup_Token_bool){0});
-        nr_3244 = ParserState__expect(self, sm, toks, diags, TokKind_Ident, ((slc_str){ .ptr = (const uint8_t*)"attribute name", .len = 14ULL }));
-        if ((nr_3244)._1) {
-            name_3243 = Ast__intern_str(ast, slc_fn_tok_text(sm, (&(nr_3244)._0)));
+        SLC_UNUSED uint32_t name_3244 = ((uint32_t)0);
+        name_3244 = NO_ID;
+        SLC_UNUSED slc_tup_Tup_Token_bool nr_3245 = ((slc_tup_Tup_Token_bool){0});
+        nr_3245 = ParserState__expect(self, sm, toks, diags, TokKind_Ident, ((slc_str){ .ptr = (const uint8_t*)"attribute name", .len = 14ULL }));
+        if ((nr_3245)._1) {
+            name_3244 = Ast__intern_str(ast, slc_fn_tok_text(sm, (&(nr_3245)._0)));
         }
-        SLC_UNUSED slc_list_List_u32 args_3245 = ((slc_list_List_u32){0});
-        args_3245 = slc_list_List_u32_new();
+        SLC_UNUSED slc_list_List_u32 args_3246 = ((slc_list_List_u32){0});
+        args_3246 = slc_list_List_u32_new();
         if (ParserState__match_tok(self, toks, TokKind_LParen)) {
             self->paren_depth = ((uint32_t)(((uint64_t)(self->paren_depth) + (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL));
             while ((((!(ParserState__at(self, toks, TokKind_RParen)))) && ((!(ParserState__at(self, toks, TokKind_EOF)))))) {
-                slc_list_List_u32_push((&args_3245), ParserState__parse_expr(self, sm, toks, ast, diags, true));
+                slc_list_List_u32_push((&args_3246), ParserState__parse_expr(self, sm, toks, ast, diags, true));
                 if ((!(ParserState__match_tok(self, toks, TokKind_Comma)))) {
                     break;
                 }
@@ -18960,56 +18975,56 @@ static SLC_UNUSED slc_tup_Tup_u32_u32 ParserState__parse_attrs(ParserState* self
             ParserState__expect(self, sm, toks, diags, TokKind_RParen, ((slc_str){ .ptr = (const uint8_t*)"`)`", .len = 3ULL }));
             self->paren_depth = ((uint32_t)(((uint64_t)(self->paren_depth) - (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL));
         }
-        SLC_UNUSED slc_tup_Tup_u32_u32 arg_sl_3246 = ((slc_tup_Tup_u32_u32){0});
-        arg_sl_3246 = Ast__commit_u32s(ast, (&args_3245));
-        slc_list_List_u32_push((&ids_3239), ({ AttrNode __rd_3247 = ((AttrNode){ .name = name_3243, .args_start = (arg_sl_3246)._0, .args_len = (arg_sl_3246)._1, .sp = ParserState__span_from(self, toks, (&start_3240)) }); uint32_t __tr_3248 = Ast__add_attr(ast, (&__rd_3247)); __tr_3248; }));
-        slc_drop_List_u32(&args_3245);
+        SLC_UNUSED slc_tup_Tup_u32_u32 arg_sl_3247 = ((slc_tup_Tup_u32_u32){0});
+        arg_sl_3247 = Ast__commit_u32s(ast, (&args_3246));
+        slc_list_List_u32_push((&ids_3240), ({ AttrNode __rd_3248 = ((AttrNode){ .name = name_3244, .args_start = (arg_sl_3247)._0, .args_len = (arg_sl_3247)._1, .sp = ParserState__span_from(self, toks, (&start_3241)) }); uint32_t __tr_3249 = Ast__add_attr(ast, (&__rd_3248)); __tr_3249; }));
+        slc_drop_List_u32(&args_3246);
     }
-    slc_tup_Tup_u32_u32 __ret_3249 = Ast__commit_u32s(ast, (&ids_3239));
-    slc_drop_List_u32(&ids_3239);
-    return __ret_3249;
+    slc_tup_Tup_u32_u32 __ret_3250 = Ast__commit_u32s(ast, (&ids_3240));
+    slc_drop_List_u32(&ids_3240);
+    return __ret_3250;
 }
 
 static SLC_UNUSED uint32_t ParserState__parse_top_decl(ParserState* self, const SourceMap* sm, const slc_list_List_Token* toks, Ast* ast, DiagBag* diags) {
-    SLC_UNUSED Span start_3250 = ((Span){0});
-    start_3250 = ({ Token __rd_3251 = ParserState__cur(self, toks); Span __tr_3252 = slc_fn_tok_span((&__rd_3251)); __tr_3252; });
-    SLC_UNUSED slc_tup_Tup_u32_u32 attr_sl_3253 = ((slc_tup_Tup_u32_u32){0});
-    attr_sl_3253 = ParserState__parse_attrs(self, sm, toks, ast, diags);
-    SLC_UNUSED bool is_pub_3254 = false;
-    is_pub_3254 = ParserState__match_tok(self, toks, TokKind_Pub);
-    SLC_UNUSED TokKind __sc_3255 = ParserState__cur(self, toks).kind;
-    switch (__sc_3255) {
+    SLC_UNUSED Span start_3251 = ((Span){0});
+    start_3251 = ({ Token __rd_3252 = ParserState__cur(self, toks); Span __tr_3253 = slc_fn_tok_span((&__rd_3252)); __tr_3253; });
+    SLC_UNUSED slc_tup_Tup_u32_u32 attr_sl_3254 = ((slc_tup_Tup_u32_u32){0});
+    attr_sl_3254 = ParserState__parse_attrs(self, sm, toks, ast, diags);
+    SLC_UNUSED bool is_pub_3255 = false;
+    is_pub_3255 = ParserState__match_tok(self, toks, TokKind_Pub);
+    SLC_UNUSED TokKind __sc_3256 = ParserState__cur(self, toks).kind;
+    switch (__sc_3256) {
     case TokKind_Const:
     {
-        if (((attr_sl_3253)._1) > (((uint32_t)0ULL))) {
+        if (((attr_sl_3254)._1) > (((uint32_t)0ULL))) {
             ParserState__err_cur_plain(self, toks, diags, ((slc_str){ .ptr = (const uint8_t*)"attributes are not allowed on `const` declarations", .len = 50ULL }));
         }
-        return ParserState__parse_const_decl(self, sm, toks, ast, diags, (&start_3250), is_pub_3254);
+        return ParserState__parse_const_decl(self, sm, toks, ast, diags, (&start_3251), is_pub_3255);
         SLC_UNREACHABLE();
     }
     case TokKind_Struct:
     {
-        return ParserState__parse_struct_decl(self, sm, toks, ast, diags, (&start_3250), (&attr_sl_3253), is_pub_3254);
+        return ParserState__parse_struct_decl(self, sm, toks, ast, diags, (&start_3251), (&attr_sl_3254), is_pub_3255);
         SLC_UNREACHABLE();
     }
     case TokKind_Enum:
     {
-        return ParserState__parse_enum_decl(self, sm, toks, ast, diags, (&start_3250), (&attr_sl_3253), is_pub_3254);
+        return ParserState__parse_enum_decl(self, sm, toks, ast, diags, (&start_3251), (&attr_sl_3254), is_pub_3255);
         SLC_UNREACHABLE();
     }
     case TokKind_BitStruct:
     {
-        return ParserState__parse_bitstruct_decl(self, sm, toks, ast, diags, (&start_3250), (&attr_sl_3253), is_pub_3254);
+        return ParserState__parse_bitstruct_decl(self, sm, toks, ast, diags, (&start_3251), (&attr_sl_3254), is_pub_3255);
         SLC_UNREACHABLE();
     }
     case TokKind_Interface:
     {
-        return ParserState__parse_interface_decl(self, sm, toks, ast, diags, (&start_3250), (&attr_sl_3253), is_pub_3254);
+        return ParserState__parse_interface_decl(self, sm, toks, ast, diags, (&start_3251), (&attr_sl_3254), is_pub_3255);
         SLC_UNREACHABLE();
     }
     case TokKind_Impl:
     {
-        return ParserState__parse_impl_decl(self, sm, toks, ast, diags, (&start_3250), (&attr_sl_3253), is_pub_3254);
+        return ParserState__parse_impl_decl(self, sm, toks, ast, diags, (&start_3251), (&attr_sl_3254), is_pub_3255);
         SLC_UNREACHABLE();
     }
     case TokKind_Unsafe:
@@ -19019,26 +19034,26 @@ static SLC_UNUSED uint32_t ParserState__parse_top_decl(ParserState* self, const 
             ParserState__sync_top_level(self, sm, toks);
             return NO_ID;
         }
-        return ParserState__parse_fn_decl(self, sm, toks, ast, diags, (&start_3250), (&attr_sl_3253), is_pub_3254);
+        return ParserState__parse_fn_decl(self, sm, toks, ast, diags, (&start_3251), (&attr_sl_3254), is_pub_3255);
         SLC_UNREACHABLE();
     }
     case TokKind_Fn:
     {
-        return ParserState__parse_fn_decl(self, sm, toks, ast, diags, (&start_3250), (&attr_sl_3253), is_pub_3254);
+        return ParserState__parse_fn_decl(self, sm, toks, ast, diags, (&start_3251), (&attr_sl_3254), is_pub_3255);
         SLC_UNREACHABLE();
     }
     case TokKind_Extern:
     {
-        return ParserState__parse_extern_block(self, sm, toks, ast, diags, (&start_3250), (&attr_sl_3253), is_pub_3254);
+        return ParserState__parse_extern_block(self, sm, toks, ast, diags, (&start_3251), (&attr_sl_3254), is_pub_3255);
         SLC_UNREACHABLE();
     }
     default: {
         if (ParserState__at_decl_word(self, sm, toks)) {
             if (ParserState__at_word(self, sm, toks, ((slc_str){ .ptr = (const uint8_t*)"view", .len = 4ULL }))) {
-                return ParserState__parse_view_decl(self, sm, toks, ast, diags, (&start_3250), (&attr_sl_3253), is_pub_3254);
+                return ParserState__parse_view_decl(self, sm, toks, ast, diags, (&start_3251), (&attr_sl_3254), is_pub_3255);
             }
-            ({ Span __rd_3256 = ({ Token __rd_3257 = ParserState__cur(self, toks); Span __tr_3258 = slc_fn_tok_span((&__rd_3257)); __tr_3258; }); ParserState__unsupported(self, diags, (&__rd_3256), ((slc_str){ .ptr = (const uint8_t*)"`error` declarations are", .len = 24ULL })); });
-            return ParserState__parse_enum_decl(self, sm, toks, ast, diags, (&start_3250), (&attr_sl_3253), is_pub_3254);
+            ({ Span __rd_3257 = ({ Token __rd_3258 = ParserState__cur(self, toks); Span __tr_3259 = slc_fn_tok_span((&__rd_3258)); __tr_3259; }); ParserState__unsupported(self, diags, (&__rd_3257), ((slc_str){ .ptr = (const uint8_t*)"`error` declarations are", .len = 24ULL })); });
+            return ParserState__parse_enum_decl(self, sm, toks, ast, diags, (&start_3251), (&attr_sl_3254), is_pub_3255);
         }
         ParserState__err_cur(self, sm, toks, diags, ((slc_str){ .ptr = (const uint8_t*)"expected top-level declaration", .len = 30ULL }));
         ParserState__sync_top_level(self, sm, toks);
@@ -19050,47 +19065,47 @@ static SLC_UNUSED uint32_t ParserState__parse_top_decl(ParserState* self, const 
 
 static SLC_UNUSED uint32_t ParserState__parse_const_decl(ParserState* self, const SourceMap* sm, const slc_list_List_Token* toks, Ast* ast, DiagBag* diags, const Span* start, bool is_pub) {
     ParserState__advance(self, toks);
-    SLC_UNUSED uint32_t name_3259 = ((uint32_t)0);
-    name_3259 = NO_ID;
-    SLC_UNUSED slc_tup_Tup_Token_bool nr_3260 = ((slc_tup_Tup_Token_bool){0});
-    nr_3260 = ParserState__expect(self, sm, toks, diags, TokKind_Ident, ((slc_str){ .ptr = (const uint8_t*)"constant name", .len = 13ULL }));
-    if ((nr_3260)._1) {
-        name_3259 = Ast__intern_str(ast, slc_fn_tok_text(sm, (&(nr_3260)._0)));
+    SLC_UNUSED uint32_t name_3260 = ((uint32_t)0);
+    name_3260 = NO_ID;
+    SLC_UNUSED slc_tup_Tup_Token_bool nr_3261 = ((slc_tup_Tup_Token_bool){0});
+    nr_3261 = ParserState__expect(self, sm, toks, diags, TokKind_Ident, ((slc_str){ .ptr = (const uint8_t*)"constant name", .len = 13ULL }));
+    if ((nr_3261)._1) {
+        name_3260 = Ast__intern_str(ast, slc_fn_tok_text(sm, (&(nr_3261)._0)));
     }
-    SLC_UNUSED uint32_t tid_3261 = ((uint32_t)0);
-    tid_3261 = ParserState__parse_type(self, sm, toks, ast, diags);
+    SLC_UNUSED uint32_t tid_3262 = ((uint32_t)0);
+    tid_3262 = ParserState__parse_type(self, sm, toks, ast, diags);
     ParserState__expect(self, sm, toks, diags, TokKind_Eq, ((slc_str){ .ptr = (const uint8_t*)"`=`", .len = 3ULL }));
-    SLC_UNUSED uint32_t val_3262 = ((uint32_t)0);
-    val_3262 = ParserState__parse_expr(self, sm, toks, ast, diags, true);
+    SLC_UNUSED uint32_t val_3263 = ((uint32_t)0);
+    val_3263 = ParserState__parse_expr(self, sm, toks, ast, diags, true);
     if ((((((!(ParserState__match_tok(self, toks, TokKind_Semicolon)))) && ((!(ParserState__cur(self, toks).after_nl))))) && ((!(ParserState__at(self, toks, TokKind_EOF)))))) {
         ParserState__err_cur(self, sm, toks, diags, ((slc_str){ .ptr = (const uint8_t*)"expected `;` or newline after `const` declaration", .len = 49ULL }));
         ParserState__sync_top_level(self, sm, toks);
     }
-    SLC_UNUSED DeclNode d_3263 = ((DeclNode){0});
-    d_3263 = ({ Span __rd_3264 = ParserState__span_from(self, toks, start); DeclNode __tr_3265 = slc_fn_mk_empty_decl(DeclKind_Const, (&__rd_3264)); __tr_3265; });
-    d_3263.is_pub = is_pub;
-    d_3263.name = name_3259;
-    d_3263.type_id = tid_3261;
-    d_3263.body_id = val_3262;
-    return Ast__add_decl(ast, (&d_3263));
+    SLC_UNUSED DeclNode d_3264 = ((DeclNode){0});
+    d_3264 = ({ Span __rd_3265 = ParserState__span_from(self, toks, start); DeclNode __tr_3266 = slc_fn_mk_empty_decl(DeclKind_Const, (&__rd_3265)); __tr_3266; });
+    d_3264.is_pub = is_pub;
+    d_3264.name = name_3260;
+    d_3264.type_id = tid_3262;
+    d_3264.body_id = val_3263;
+    return Ast__add_decl(ast, (&d_3264));
 }
 
 static SLC_UNUSED slc_tup_Tup_u32_u32 ParserState__parse_type_params(ParserState* self, const SourceMap* sm, const slc_list_List_Token* toks, Ast* ast, DiagBag* diags) {
     ParserState__expect(self, sm, toks, diags, TokKind_LBracket, ((slc_str){ .ptr = (const uint8_t*)"`[`", .len = 3ULL }));
-    SLC_UNUSED slc_list_List_u32 ids_3266 = ((slc_list_List_u32){0});
-    ids_3266 = slc_list_List_u32_new();
+    SLC_UNUSED slc_list_List_u32 ids_3267 = ((slc_list_List_u32){0});
+    ids_3267 = slc_list_List_u32_new();
     while ((((!(ParserState__at(self, toks, TokKind_RBracket)))) && ((!(ParserState__at(self, toks, TokKind_EOF)))))) {
-        SLC_UNUSED slc_tup_Tup_Token_bool nr_3267 = ((slc_tup_Tup_Token_bool){0});
-        nr_3267 = ParserState__expect(self, sm, toks, diags, TokKind_Ident, ((slc_str){ .ptr = (const uint8_t*)"type parameter name", .len = 19ULL }));
-        if ((!((nr_3267)._1))) {
+        SLC_UNUSED slc_tup_Tup_Token_bool nr_3268 = ((slc_tup_Tup_Token_bool){0});
+        nr_3268 = ParserState__expect(self, sm, toks, diags, TokKind_Ident, ((slc_str){ .ptr = (const uint8_t*)"type parameter name", .len = 19ULL }));
+        if ((!((nr_3268)._1))) {
             ParserState__sync_delim(self, sm, toks, TokKind_Comma, TokKind_RBracket);
             ParserState__match_tok(self, toks, TokKind_Comma);
         } else {
-            slc_list_List_u32_push((&ids_3266), Ast__intern_str(ast, slc_fn_tok_text(sm, (&(nr_3267)._0))));
-            ({ Span __rd_3268 = slc_fn_tok_span((&(nr_3267)._0)); ParserState__unsupported(self, diags, (&__rd_3268), ((slc_str){ .ptr = (const uint8_t*)"generic declarations are", .len = 24ULL })); });
+            slc_list_List_u32_push((&ids_3267), Ast__intern_str(ast, slc_fn_tok_text(sm, (&(nr_3268)._0))));
+            ({ Span __rd_3269 = slc_fn_tok_span((&(nr_3268)._0)); ParserState__unsupported(self, diags, (&__rd_3269), ((slc_str){ .ptr = (const uint8_t*)"generic declarations are", .len = 24ULL })); });
             if ((((!(ParserState__at(self, toks, TokKind_Comma)))) && ((!(ParserState__at(self, toks, TokKind_RBracket)))))) {
-                SLC_UNUSED uint32_t __discard_3269 = ((uint32_t)0);
-                __discard_3269 = ParserState__parse_type(self, sm, toks, ast, diags);
+                SLC_UNUSED uint32_t __discard_3270 = ((uint32_t)0);
+                __discard_3270 = ParserState__parse_type(self, sm, toks, ast, diags);
             }
             if ((!(ParserState__match_tok(self, toks, TokKind_Comma)))) {
                 break;
@@ -19098,154 +19113,154 @@ static SLC_UNUSED slc_tup_Tup_u32_u32 ParserState__parse_type_params(ParserState
         }
     }
     ParserState__expect(self, sm, toks, diags, TokKind_RBracket, ((slc_str){ .ptr = (const uint8_t*)"`]`", .len = 3ULL }));
-    slc_tup_Tup_u32_u32 __ret_3270 = Ast__commit_u32s(ast, (&ids_3266));
-    slc_drop_List_u32(&ids_3266);
-    return __ret_3270;
+    slc_tup_Tup_u32_u32 __ret_3271 = Ast__commit_u32s(ast, (&ids_3267));
+    slc_drop_List_u32(&ids_3267);
+    return __ret_3271;
 }
 
 static SLC_UNUSED slc_tup_Tup_u32_u32 ParserState__parse_type_args(ParserState* self, const SourceMap* sm, const slc_list_List_Token* toks, Ast* ast, DiagBag* diags) {
     ParserState__expect(self, sm, toks, diags, TokKind_LBracket, ((slc_str){ .ptr = (const uint8_t*)"`[`", .len = 3ULL }));
     self->paren_depth = ((uint32_t)(((uint64_t)(self->paren_depth) + (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL));
-    SLC_UNUSED slc_list_List_u32 ids_3271 = ((slc_list_List_u32){0});
-    ids_3271 = slc_list_List_u32_new();
+    SLC_UNUSED slc_list_List_u32 ids_3272 = ((slc_list_List_u32){0});
+    ids_3272 = slc_list_List_u32_new();
     while ((((!(ParserState__at(self, toks, TokKind_RBracket)))) && ((!(ParserState__at(self, toks, TokKind_EOF)))))) {
-        SLC_UNUSED uint32_t item_3272 = ((uint32_t)0);
-        item_3272 = ParserState__parse_bracket_item(self, sm, toks, ast, diags);
-        slc_list_List_u32_push((&ids_3271), ParserState__expr_to_type(self, ast, diags, item_3272));
+        SLC_UNUSED uint32_t item_3273 = ((uint32_t)0);
+        item_3273 = ParserState__parse_bracket_item(self, sm, toks, ast, diags);
+        slc_list_List_u32_push((&ids_3272), ParserState__expr_to_type(self, ast, diags, item_3273));
         if ((!(ParserState__match_tok(self, toks, TokKind_Comma)))) {
             break;
         }
     }
     ParserState__expect(self, sm, toks, diags, TokKind_RBracket, ((slc_str){ .ptr = (const uint8_t*)"`]`", .len = 3ULL }));
     self->paren_depth = ((uint32_t)(((uint64_t)(self->paren_depth) - (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL));
-    slc_tup_Tup_u32_u32 __ret_3273 = Ast__commit_u32s(ast, (&ids_3271));
-    slc_drop_List_u32(&ids_3271);
-    return __ret_3273;
+    slc_tup_Tup_u32_u32 __ret_3274 = Ast__commit_u32s(ast, (&ids_3272));
+    slc_drop_List_u32(&ids_3272);
+    return __ret_3274;
 }
 
 static SLC_UNUSED uint32_t ParserState__parse_bracket_item(ParserState* self, const SourceMap* sm, const slc_list_List_Token* toks, Ast* ast, DiagBag* diags) {
-    SLC_UNUSED bool saved_3274 = false;
-    saved_3274 = self->in_brackets;
+    SLC_UNUSED bool saved_3275 = false;
+    saved_3275 = self->in_brackets;
     self->in_brackets = true;
-    SLC_UNUSED uint32_t e_3275 = ((uint32_t)0);
-    e_3275 = ParserState__parse_expr(self, sm, toks, ast, diags, true);
-    self->in_brackets = saved_3274;
-    return e_3275;
+    SLC_UNUSED uint32_t e_3276 = ((uint32_t)0);
+    e_3276 = ParserState__parse_expr(self, sm, toks, ast, diags, true);
+    self->in_brackets = saved_3275;
+    return e_3276;
 }
 
 static SLC_UNUSED uint32_t ParserState__parse_bracket_type(ParserState* self, const SourceMap* sm, const slc_list_List_Token* toks, Ast* ast, DiagBag* diags) {
-    SLC_UNUSED Span start_3276 = ((Span){0});
-    start_3276 = ({ Token __rd_3277 = ParserState__cur(self, toks); Span __tr_3278 = slc_fn_tok_span((&__rd_3277)); __tr_3278; });
-    SLC_UNUSED uint32_t tid_3279 = ((uint32_t)0);
-    tid_3279 = ParserState__parse_type_atom(self, sm, toks, ast, diags);
-    SLC_UNUSED ExprNode ex_3280 = ((ExprNode){0});
-    ex_3280 = ({ Span __rd_3281 = ParserState__span_from(self, toks, (&start_3276)); ExprNode __tr_3282 = slc_fn_mk_empty_expr(ExprKind_TypeArg, (&__rd_3281)); __tr_3282; });
-    ex_3280.extra_id = tid_3279;
-    return Ast__add_expr(ast, (&ex_3280));
+    SLC_UNUSED Span start_3277 = ((Span){0});
+    start_3277 = ({ Token __rd_3278 = ParserState__cur(self, toks); Span __tr_3279 = slc_fn_tok_span((&__rd_3278)); __tr_3279; });
+    SLC_UNUSED uint32_t tid_3280 = ((uint32_t)0);
+    tid_3280 = ParserState__parse_type_atom(self, sm, toks, ast, diags);
+    SLC_UNUSED ExprNode ex_3281 = ((ExprNode){0});
+    ex_3281 = ({ Span __rd_3282 = ParserState__span_from(self, toks, (&start_3277)); ExprNode __tr_3283 = slc_fn_mk_empty_expr(ExprKind_TypeArg, (&__rd_3282)); __tr_3283; });
+    ex_3281.extra_id = tid_3280;
+    return Ast__add_expr(ast, (&ex_3281));
 }
 
 static SLC_UNUSED uint32_t ParserState__expr_to_type(ParserState* self, Ast* ast, DiagBag* diags, uint32_t eid) {
-    SLC_UNUSED ExprNode ex_3283 = ((ExprNode){0});
-    ex_3283 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(eid)));
-    SLC_UNUSED ExprKind __sc_3284 = ex_3283.kind;
-    switch (__sc_3284) {
+    SLC_UNUSED ExprNode ex_3284 = ((ExprNode){0});
+    ex_3284 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(eid)));
+    SLC_UNUSED ExprKind __sc_3285 = ex_3284.kind;
+    switch (__sc_3285) {
     case ExprKind_TypeArg:
     {
-        return ex_3283.extra_id;
+        return ex_3284.extra_id;
         break;
     }
     case ExprKind_Ident:
     {
-        SLC_UNUSED TypeNode tn_3285 = ((TypeNode){0});
-        tn_3285 = slc_fn_mk_empty_type(TypeKind_Named, (&ex_3283.sp));
-        tn_3285.name = ex_3283.text_id;
-        return Ast__add_type(ast, (&tn_3285));
+        SLC_UNUSED TypeNode tn_3286 = ((TypeNode){0});
+        tn_3286 = slc_fn_mk_empty_type(TypeKind_Named, (&ex_3284.sp));
+        tn_3286.name = ex_3284.text_id;
+        return Ast__add_type(ast, (&tn_3286));
         break;
     }
     case ExprKind_TupleLit:
     {
-        SLC_UNUSED slc_list_List_u32 elems_3286 = ((slc_list_List_u32){0});
-        elems_3286 = slc_list_List_u32_new();
+        SLC_UNUSED slc_list_List_u32 elems_3287 = ((slc_list_List_u32){0});
+        elems_3287 = slc_list_List_u32_new();
         {
-            uint32_t __lo_3288 = (uint32_t)(((uint32_t)0ULL));
-            uint32_t __hi_3289 = (uint32_t)(ex_3283.items_len);
-            bool __step_3291 = false;
-            for (uint32_t __cur_3290 = __lo_3288; ; ) {
-                if (__step_3291) { __cur_3290 = (uint32_t)((uint64_t)(__cur_3290) + 1ULL); }
-                __step_3291 = true;
-                if (__cur_3290 >= __hi_3289) break;
-                SLC_UNUSED uint32_t i_3287 = __cur_3290;
-                SLC_UNUSED uint32_t item_3292 = ((uint32_t)0);
-                item_3292 = (*slc_list_List_u32_at_const((&ast->u32_pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(ex_3283.items_start) + (uint64_t)(i_3287)) & 4294967295ULL))) & 18446744073709551615ULL)))));
-                slc_list_List_u32_push((&elems_3286), ParserState__expr_to_type(self, ast, diags, item_3292));
+            uint32_t __lo_3289 = (uint32_t)(((uint32_t)0ULL));
+            uint32_t __hi_3290 = (uint32_t)(ex_3284.items_len);
+            bool __step_3292 = false;
+            for (uint32_t __cur_3291 = __lo_3289; ; ) {
+                if (__step_3292) { __cur_3291 = (uint32_t)((uint64_t)(__cur_3291) + 1ULL); }
+                __step_3292 = true;
+                if (__cur_3291 >= __hi_3290) break;
+                SLC_UNUSED uint32_t i_3288 = __cur_3291;
+                SLC_UNUSED uint32_t item_3293 = ((uint32_t)0);
+                item_3293 = (*slc_list_List_u32_at_const((&ast->u32_pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(ex_3284.items_start) + (uint64_t)(i_3288)) & 4294967295ULL))) & 18446744073709551615ULL)))));
+                slc_list_List_u32_push((&elems_3287), ParserState__expr_to_type(self, ast, diags, item_3293));
             }
         }
-        SLC_UNUSED slc_tup_Tup_u32_u32 sl_3293 = ((slc_tup_Tup_u32_u32){0});
-        sl_3293 = Ast__commit_u32s(ast, (&elems_3286));
-        SLC_UNUSED TypeNode tn_3294 = ((TypeNode){0});
-        tn_3294 = slc_fn_mk_empty_type(TypeKind_Tuple, (&ex_3283.sp));
-        tn_3294.args_start = (sl_3293)._0;
-        tn_3294.args_len = (sl_3293)._1;
-        uint32_t __ret_3295 = Ast__add_type(ast, (&tn_3294));
-        slc_drop_List_u32(&elems_3286);
-        return __ret_3295;
-        slc_drop_List_u32(&elems_3286);
+        SLC_UNUSED slc_tup_Tup_u32_u32 sl_3294 = ((slc_tup_Tup_u32_u32){0});
+        sl_3294 = Ast__commit_u32s(ast, (&elems_3287));
+        SLC_UNUSED TypeNode tn_3295 = ((TypeNode){0});
+        tn_3295 = slc_fn_mk_empty_type(TypeKind_Tuple, (&ex_3284.sp));
+        tn_3295.args_start = (sl_3294)._0;
+        tn_3295.args_len = (sl_3294)._1;
+        uint32_t __ret_3296 = Ast__add_type(ast, (&tn_3295));
+        slc_drop_List_u32(&elems_3287);
+        return __ret_3296;
+        slc_drop_List_u32(&elems_3287);
         break;
     }
     case ExprKind_Binary:
     {
-        if ((ex_3283.b_op) == (BinOp_BitOr)) {
-            SLC_UNUSED slc_list_List_u32 members_3296 = ((slc_list_List_u32){0});
-            members_3296 = slc_list_List_u32_new();
-            slc_list_List_u32_push((&members_3296), ParserState__expr_to_type(self, ast, diags, ex_3283.lhs_id));
-            slc_list_List_u32_push((&members_3296), ParserState__expr_to_type(self, ast, diags, ex_3283.rhs_id));
-            uint32_t __ret_3297 = ParserState__union_type(self, ast, diags, (&members_3296), (&ex_3283.sp));
-            slc_drop_List_u32(&members_3296);
-            return __ret_3297;
-            slc_drop_List_u32(&members_3296);
+        if ((ex_3284.b_op) == (BinOp_BitOr)) {
+            SLC_UNUSED slc_list_List_u32 members_3297 = ((slc_list_List_u32){0});
+            members_3297 = slc_list_List_u32_new();
+            slc_list_List_u32_push((&members_3297), ParserState__expr_to_type(self, ast, diags, ex_3284.lhs_id));
+            slc_list_List_u32_push((&members_3297), ParserState__expr_to_type(self, ast, diags, ex_3284.rhs_id));
+            uint32_t __ret_3298 = ParserState__union_type(self, ast, diags, (&members_3297), (&ex_3284.sp));
+            slc_drop_List_u32(&members_3297);
+            return __ret_3298;
+            slc_drop_List_u32(&members_3297);
         }
         break;
     }
     case ExprKind_Index:
     {
-        ParserState__unsupported(self, diags, (&ex_3283.sp), ((slc_str){ .ptr = (const uint8_t*)"user-defined generic types are", .len = 30ULL }));
-        return ParserState__expr_to_type(self, ast, diags, ex_3283.lhs_id);
+        ParserState__unsupported(self, diags, (&ex_3284.sp), ((slc_str){ .ptr = (const uint8_t*)"user-defined generic types are", .len = 30ULL }));
+        return ParserState__expr_to_type(self, ast, diags, ex_3284.lhs_id);
         break;
     }
     case ExprKind_Field:
     {
-        ParserState__unsupported(self, diags, (&ex_3283.sp), ((slc_str){ .ptr = (const uint8_t*)"qualified type names are", .len = 24ULL }));
-        SLC_UNUSED TypeNode tn_3298 = ((TypeNode){0});
-        tn_3298 = slc_fn_mk_empty_type(TypeKind_Named, (&ex_3283.sp));
-        tn_3298.name = ex_3283.text_id;
-        return Ast__add_type(ast, (&tn_3298));
+        ParserState__unsupported(self, diags, (&ex_3284.sp), ((slc_str){ .ptr = (const uint8_t*)"qualified type names are", .len = 24ULL }));
+        SLC_UNUSED TypeNode tn_3299 = ((TypeNode){0});
+        tn_3299 = slc_fn_mk_empty_type(TypeKind_Named, (&ex_3284.sp));
+        tn_3299.name = ex_3284.text_id;
+        return Ast__add_type(ast, (&tn_3299));
         break;
     }
     default: {
         break;
     }
     }
-    ParserState__unsupported(self, diags, (&ex_3283.sp), ((slc_str){ .ptr = (const uint8_t*)"constant generic arguments are", .len = 30ULL }));
-    SLC_UNUSED TypeNode tn_3299 = ((TypeNode){0});
-    tn_3299 = slc_fn_mk_empty_type(TypeKind_Named, (&ex_3283.sp));
-    tn_3299.name = Ast__intern_str(ast, slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"<error>", .len = 7ULL })));
-    return Ast__add_type(ast, (&tn_3299));
+    ParserState__unsupported(self, diags, (&ex_3284.sp), ((slc_str){ .ptr = (const uint8_t*)"constant generic arguments are", .len = 30ULL }));
+    SLC_UNUSED TypeNode tn_3300 = ((TypeNode){0});
+    tn_3300 = slc_fn_mk_empty_type(TypeKind_Named, (&ex_3284.sp));
+    tn_3300.name = Ast__intern_str(ast, slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"<error>", .len = 7ULL })));
+    return Ast__add_type(ast, (&tn_3300));
 }
 
 static SLC_UNUSED uint32_t ParserState__union_type(ParserState* self, Ast* ast, DiagBag* diags, const slc_list_List_u32* members, const Span* sp) {
     if ((slc_list_List_u32_len(members)) == (((size_t)2ULL))) {
-        SLC_UNUSED uint32_t elem_3300 = ((uint32_t)0);
-        elem_3300 = NO_ID;
+        SLC_UNUSED uint32_t elem_3301 = ((uint32_t)0);
+        elem_3301 = NO_ID;
         if (slc_fn_is_none_type(ast, (*slc_list_List_u32_at_const(members, (size_t)(((size_t)1ULL)))))) {
-            elem_3300 = (*slc_list_List_u32_at_const(members, (size_t)(((size_t)0ULL))));
+            elem_3301 = (*slc_list_List_u32_at_const(members, (size_t)(((size_t)0ULL))));
         } else if (slc_fn_is_none_type(ast, (*slc_list_List_u32_at_const(members, (size_t)(((size_t)0ULL)))))) {
-            elem_3300 = (*slc_list_List_u32_at_const(members, (size_t)(((size_t)1ULL))));
+            elem_3301 = (*slc_list_List_u32_at_const(members, (size_t)(((size_t)1ULL))));
         }
-        if ((elem_3300) != (NO_ID)) {
-            SLC_UNUSED TypeNode tn_3301 = ((TypeNode){0});
-            tn_3301 = slc_fn_mk_empty_type(TypeKind_Option, sp);
-            tn_3301.elem_id = elem_3300;
-            return Ast__add_type(ast, (&tn_3301));
+        if ((elem_3301) != (NO_ID)) {
+            SLC_UNUSED TypeNode tn_3302 = ((TypeNode){0});
+            tn_3302 = slc_fn_mk_empty_type(TypeKind_Option, sp);
+            tn_3302.elem_id = elem_3301;
+            return Ast__add_type(ast, (&tn_3302));
         }
     }
     ParserState__unsupported(self, diags, sp, ((slc_str){ .ptr = (const uint8_t*)"union types other than `T | None` are", .len = 37ULL }));
@@ -19254,96 +19269,96 @@ static SLC_UNUSED uint32_t ParserState__union_type(ParserState* self, Ast* ast, 
 
 static SLC_UNUSED uint32_t ParserState__parse_struct_decl(ParserState* self, const SourceMap* sm, const slc_list_List_Token* toks, Ast* ast, DiagBag* diags, const Span* start, const slc_tup_Tup_u32_u32* attr_sl, bool is_pub) {
     ParserState__advance(self, toks);
-    SLC_UNUSED uint32_t name_3302 = ((uint32_t)0);
-    name_3302 = NO_ID;
-    SLC_UNUSED slc_tup_Tup_Token_bool nr_3303 = ((slc_tup_Tup_Token_bool){0});
-    nr_3303 = ParserState__expect(self, sm, toks, diags, TokKind_Ident, ((slc_str){ .ptr = (const uint8_t*)"struct name", .len = 11ULL }));
-    if ((nr_3303)._1) {
-        name_3302 = Ast__intern_str(ast, slc_fn_tok_text(sm, (&(nr_3303)._0)));
+    SLC_UNUSED uint32_t name_3303 = ((uint32_t)0);
+    name_3303 = NO_ID;
+    SLC_UNUSED slc_tup_Tup_Token_bool nr_3304 = ((slc_tup_Tup_Token_bool){0});
+    nr_3304 = ParserState__expect(self, sm, toks, diags, TokKind_Ident, ((slc_str){ .ptr = (const uint8_t*)"struct name", .len = 11ULL }));
+    if ((nr_3304)._1) {
+        name_3303 = Ast__intern_str(ast, slc_fn_tok_text(sm, (&(nr_3304)._0)));
     }
-    SLC_UNUSED slc_tup_Tup_u32_u32 tp_sl_3304 = ((slc_tup_Tup_u32_u32){0});
-    tp_sl_3304 = ((slc_tup_Tup_u32_u32){ ._0 = ((uint32_t)((uint64_t)(((uint64_t)0ULL)) & 4294967295ULL)), ._1 = ((uint32_t)((uint64_t)(((uint64_t)0ULL)) & 4294967295ULL)) });
+    SLC_UNUSED slc_tup_Tup_u32_u32 tp_sl_3305 = ((slc_tup_Tup_u32_u32){0});
+    tp_sl_3305 = ((slc_tup_Tup_u32_u32){ ._0 = ((uint32_t)((uint64_t)(((uint64_t)0ULL)) & 4294967295ULL)), ._1 = ((uint32_t)((uint64_t)(((uint64_t)0ULL)) & 4294967295ULL)) });
     if (((ParserState__at(self, toks, TokKind_LBracket)) && ((!(ParserState__cur(self, toks).after_nl))))) {
-        tp_sl_3304 = ParserState__parse_type_params(self, sm, toks, ast, diags);
+        tp_sl_3305 = ParserState__parse_type_params(self, sm, toks, ast, diags);
     }
     ParserState__expect(self, sm, toks, diags, TokKind_LBrace, ((slc_str){ .ptr = (const uint8_t*)"`{`", .len = 3ULL }));
-    SLC_UNUSED slc_list_List_u32 fids_3305 = ((slc_list_List_u32){0});
-    fids_3305 = slc_list_List_u32_new();
+    SLC_UNUSED slc_list_List_u32 fids_3306 = ((slc_list_List_u32){0});
+    fids_3306 = slc_list_List_u32_new();
     while ((((!(ParserState__at(self, toks, TokKind_RBrace)))) && ((!(ParserState__at(self, toks, TokKind_EOF)))))) {
-        SLC_UNUSED Span fstart_3306 = ((Span){0});
-        fstart_3306 = ({ Token __rd_3307 = ParserState__cur(self, toks); Span __tr_3308 = slc_fn_tok_span((&__rd_3307)); __tr_3308; });
-        SLC_UNUSED slc_tup_Tup_Token_bool fr_3309 = ((slc_tup_Tup_Token_bool){0});
-        fr_3309 = ParserState__expect_member_name(self, sm, toks, diags, ((slc_str){ .ptr = (const uint8_t*)"expected field name", .len = 19ULL }));
-        if ((!((fr_3309)._1))) {
+        SLC_UNUSED Span fstart_3307 = ((Span){0});
+        fstart_3307 = ({ Token __rd_3308 = ParserState__cur(self, toks); Span __tr_3309 = slc_fn_tok_span((&__rd_3308)); __tr_3309; });
+        SLC_UNUSED slc_tup_Tup_Token_bool fr_3310 = ((slc_tup_Tup_Token_bool){0});
+        fr_3310 = ParserState__expect_member_name(self, sm, toks, diags, ((slc_str){ .ptr = (const uint8_t*)"expected field name", .len = 19ULL }));
+        if ((!((fr_3310)._1))) {
             ParserState__sync_member(self, sm, toks, TokKind_RBrace);
             ParserState__match_tok(self, toks, TokKind_Comma);
             ParserState__match_tok(self, toks, TokKind_Semicolon);
         } else {
-            SLC_UNUSED uint32_t fname_3310 = ((uint32_t)0);
-            fname_3310 = Ast__intern_str(ast, slc_fn_tok_text(sm, (&(fr_3309)._0)));
-            SLC_UNUSED uint32_t ftid_3311 = ((uint32_t)0);
-            ftid_3311 = ParserState__parse_type(self, sm, toks, ast, diags);
-            slc_list_List_u32_push((&fids_3305), ({ FieldNode __rd_3312 = ((FieldNode){ .name = fname_3310, .type_id = ftid_3311, .sp = ParserState__span_from(self, toks, (&fstart_3306)) }); uint32_t __tr_3313 = Ast__add_field(ast, (&__rd_3312)); __tr_3313; }));
+            SLC_UNUSED uint32_t fname_3311 = ((uint32_t)0);
+            fname_3311 = Ast__intern_str(ast, slc_fn_tok_text(sm, (&(fr_3310)._0)));
+            SLC_UNUSED uint32_t ftid_3312 = ((uint32_t)0);
+            ftid_3312 = ParserState__parse_type(self, sm, toks, ast, diags);
+            slc_list_List_u32_push((&fids_3306), ({ FieldNode __rd_3313 = ((FieldNode){ .name = fname_3311, .type_id = ftid_3312, .sp = ParserState__span_from(self, toks, (&fstart_3307)) }); uint32_t __tr_3314 = Ast__add_field(ast, (&__rd_3313)); __tr_3314; }));
             if ((!(ParserState__consume_member_sep(self, sm, toks, diags, TokKind_RBrace)))) {
                 break;
             }
         }
     }
     ParserState__expect(self, sm, toks, diags, TokKind_RBrace, ((slc_str){ .ptr = (const uint8_t*)"`}`", .len = 3ULL }));
-    SLC_UNUSED slc_tup_Tup_u32_u32 f_sl_3314 = ((slc_tup_Tup_u32_u32){0});
-    f_sl_3314 = Ast__commit_u32s(ast, (&fids_3305));
-    SLC_UNUSED DeclNode d_3315 = ((DeclNode){0});
-    d_3315 = ({ Span __rd_3316 = ParserState__span_from(self, toks, start); DeclNode __tr_3317 = slc_fn_mk_empty_decl(DeclKind_Struct, (&__rd_3316)); __tr_3317; });
-    d_3315.is_pub = is_pub;
-    d_3315.name = name_3302;
-    d_3315.attrs_start = ((*attr_sl))._0;
-    d_3315.attrs_len = ((*attr_sl))._1;
-    d_3315.tparams_start = (tp_sl_3304)._0;
-    d_3315.tparams_len = (tp_sl_3304)._1;
-    d_3315.items_start = (f_sl_3314)._0;
-    d_3315.items_len = (f_sl_3314)._1;
-    uint32_t __ret_3318 = Ast__add_decl(ast, (&d_3315));
-    slc_drop_List_u32(&fids_3305);
-    return __ret_3318;
+    SLC_UNUSED slc_tup_Tup_u32_u32 f_sl_3315 = ((slc_tup_Tup_u32_u32){0});
+    f_sl_3315 = Ast__commit_u32s(ast, (&fids_3306));
+    SLC_UNUSED DeclNode d_3316 = ((DeclNode){0});
+    d_3316 = ({ Span __rd_3317 = ParserState__span_from(self, toks, start); DeclNode __tr_3318 = slc_fn_mk_empty_decl(DeclKind_Struct, (&__rd_3317)); __tr_3318; });
+    d_3316.is_pub = is_pub;
+    d_3316.name = name_3303;
+    d_3316.attrs_start = ((*attr_sl))._0;
+    d_3316.attrs_len = ((*attr_sl))._1;
+    d_3316.tparams_start = (tp_sl_3305)._0;
+    d_3316.tparams_len = (tp_sl_3305)._1;
+    d_3316.items_start = (f_sl_3315)._0;
+    d_3316.items_len = (f_sl_3315)._1;
+    uint32_t __ret_3319 = Ast__add_decl(ast, (&d_3316));
+    slc_drop_List_u32(&fids_3306);
+    return __ret_3319;
 }
 
 static SLC_UNUSED uint32_t ParserState__parse_enum_decl(ParserState* self, const SourceMap* sm, const slc_list_List_Token* toks, Ast* ast, DiagBag* diags, const Span* start, const slc_tup_Tup_u32_u32* attr_sl, bool is_pub) {
     ParserState__advance(self, toks);
-    SLC_UNUSED uint32_t name_3319 = ((uint32_t)0);
-    name_3319 = NO_ID;
-    SLC_UNUSED slc_tup_Tup_Token_bool nr_3320 = ((slc_tup_Tup_Token_bool){0});
-    nr_3320 = ParserState__expect(self, sm, toks, diags, TokKind_Ident, ((slc_str){ .ptr = (const uint8_t*)"enum name", .len = 9ULL }));
-    if ((nr_3320)._1) {
-        name_3319 = Ast__intern_str(ast, slc_fn_tok_text(sm, (&(nr_3320)._0)));
+    SLC_UNUSED uint32_t name_3320 = ((uint32_t)0);
+    name_3320 = NO_ID;
+    SLC_UNUSED slc_tup_Tup_Token_bool nr_3321 = ((slc_tup_Tup_Token_bool){0});
+    nr_3321 = ParserState__expect(self, sm, toks, diags, TokKind_Ident, ((slc_str){ .ptr = (const uint8_t*)"enum name", .len = 9ULL }));
+    if ((nr_3321)._1) {
+        name_3320 = Ast__intern_str(ast, slc_fn_tok_text(sm, (&(nr_3321)._0)));
     }
     ParserState__expect(self, sm, toks, diags, TokKind_LBrace, ((slc_str){ .ptr = (const uint8_t*)"`{`", .len = 3ULL }));
-    SLC_UNUSED slc_list_List_u32 vids_3321 = ((slc_list_List_u32){0});
-    vids_3321 = slc_list_List_u32_new();
+    SLC_UNUSED slc_list_List_u32 vids_3322 = ((slc_list_List_u32){0});
+    vids_3322 = slc_list_List_u32_new();
     while ((((!(ParserState__at(self, toks, TokKind_RBrace)))) && ((!(ParserState__at(self, toks, TokKind_EOF)))))) {
-        SLC_UNUSED Span vstart_3322 = ((Span){0});
-        vstart_3322 = ({ Token __rd_3323 = ParserState__cur(self, toks); Span __tr_3324 = slc_fn_tok_span((&__rd_3323)); __tr_3324; });
-        SLC_UNUSED slc_tup_Tup_Token_bool vr_3325 = ((slc_tup_Tup_Token_bool){0});
-        vr_3325 = ParserState__expect_member_name(self, sm, toks, diags, ((slc_str){ .ptr = (const uint8_t*)"expected enum variant name", .len = 26ULL }));
-        if ((!((vr_3325)._1))) {
+        SLC_UNUSED Span vstart_3323 = ((Span){0});
+        vstart_3323 = ({ Token __rd_3324 = ParserState__cur(self, toks); Span __tr_3325 = slc_fn_tok_span((&__rd_3324)); __tr_3325; });
+        SLC_UNUSED slc_tup_Tup_Token_bool vr_3326 = ((slc_tup_Tup_Token_bool){0});
+        vr_3326 = ParserState__expect_member_name(self, sm, toks, diags, ((slc_str){ .ptr = (const uint8_t*)"expected enum variant name", .len = 26ULL }));
+        if ((!((vr_3326)._1))) {
             ParserState__sync_member(self, sm, toks, TokKind_RBrace);
             ParserState__match_tok(self, toks, TokKind_Comma);
             ParserState__match_tok(self, toks, TokKind_Semicolon);
         } else {
-            SLC_UNUSED uint32_t vname_3326 = ((uint32_t)0);
-            vname_3326 = Ast__intern_str(ast, slc_fn_tok_text(sm, (&(vr_3325)._0)));
-            SLC_UNUSED slc_list_List_u32 payloads_3327 = ((slc_list_List_u32){0});
-            payloads_3327 = slc_list_List_u32_new();
-            SLC_UNUSED bool has_val_3328 = false;
-            has_val_3328 = false;
-            SLC_UNUSED bool has_neg_3329 = false;
-            has_neg_3329 = false;
-            SLC_UNUSED uint32_t val_str_id_3330 = ((uint32_t)0);
-            val_str_id_3330 = NO_ID;
+            SLC_UNUSED uint32_t vname_3327 = ((uint32_t)0);
+            vname_3327 = Ast__intern_str(ast, slc_fn_tok_text(sm, (&(vr_3326)._0)));
+            SLC_UNUSED slc_list_List_u32 payloads_3328 = ((slc_list_List_u32){0});
+            payloads_3328 = slc_list_List_u32_new();
+            SLC_UNUSED bool has_val_3329 = false;
+            has_val_3329 = false;
+            SLC_UNUSED bool has_neg_3330 = false;
+            has_neg_3330 = false;
+            SLC_UNUSED uint32_t val_str_id_3331 = ((uint32_t)0);
+            val_str_id_3331 = NO_ID;
             if (((ParserState__at(self, toks, TokKind_LParen)) && ((!(ParserState__cur(self, toks).after_nl))))) {
                 ParserState__advance(self, toks);
                 self->paren_depth = ((uint32_t)(((uint64_t)(self->paren_depth) + (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL));
                 while ((((!(ParserState__at(self, toks, TokKind_RParen)))) && ((!(ParserState__at(self, toks, TokKind_EOF)))))) {
-                    slc_list_List_u32_push((&payloads_3327), ParserState__parse_type(self, sm, toks, ast, diags));
+                    slc_list_List_u32_push((&payloads_3328), ParserState__parse_type(self, sm, toks, ast, diags));
                     if ((!(ParserState__match_tok(self, toks, TokKind_Comma)))) {
                         break;
                     }
@@ -19351,237 +19366,237 @@ static SLC_UNUSED uint32_t ParserState__parse_enum_decl(ParserState* self, const
                 ParserState__expect(self, sm, toks, diags, TokKind_RParen, ((slc_str){ .ptr = (const uint8_t*)"`)`", .len = 3ULL }));
                 self->paren_depth = ((uint32_t)(((uint64_t)(self->paren_depth) - (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL));
             } else if (ParserState__match_tok(self, toks, TokKind_Eq)) {
-                has_val_3328 = true;
-                has_neg_3329 = ParserState__match_tok(self, toks, TokKind_Minus);
-                SLC_UNUSED slc_tup_Tup_Token_bool lr_3331 = ((slc_tup_Tup_Token_bool){0});
-                lr_3331 = ParserState__int_lit(self, sm, toks, diags, ((slc_str){ .ptr = (const uint8_t*)"integer literal", .len = 15ULL }));
-                if ((lr_3331)._1) {
-                    val_str_id_3330 = Ast__intern_str(ast, slc_fn_tok_text(sm, (&(lr_3331)._0)));
+                has_val_3329 = true;
+                has_neg_3330 = ParserState__match_tok(self, toks, TokKind_Minus);
+                SLC_UNUSED slc_tup_Tup_Token_bool lr_3332 = ((slc_tup_Tup_Token_bool){0});
+                lr_3332 = ParserState__int_lit(self, sm, toks, diags, ((slc_str){ .ptr = (const uint8_t*)"integer literal", .len = 15ULL }));
+                if ((lr_3332)._1) {
+                    val_str_id_3331 = Ast__intern_str(ast, slc_fn_tok_text(sm, (&(lr_3332)._0)));
                 }
             }
-            SLC_UNUSED slc_tup_Tup_u32_u32 p_sl_3332 = ((slc_tup_Tup_u32_u32){0});
-            p_sl_3332 = Ast__commit_u32s(ast, (&payloads_3327));
-            slc_list_List_u32_push((&vids_3321), ({ VariantNode __rd_3333 = ((VariantNode){ .name = vname_3326, .has_value = has_val_3328, .has_neg = has_neg_3329, .val_str_id = val_str_id_3330, .payloads_start = (p_sl_3332)._0, .payloads_len = (p_sl_3332)._1, .sp = ParserState__span_from(self, toks, (&vstart_3322)) }); uint32_t __tr_3334 = Ast__add_variant(ast, (&__rd_3333)); __tr_3334; }));
+            SLC_UNUSED slc_tup_Tup_u32_u32 p_sl_3333 = ((slc_tup_Tup_u32_u32){0});
+            p_sl_3333 = Ast__commit_u32s(ast, (&payloads_3328));
+            slc_list_List_u32_push((&vids_3322), ({ VariantNode __rd_3334 = ((VariantNode){ .name = vname_3327, .has_value = has_val_3329, .has_neg = has_neg_3330, .val_str_id = val_str_id_3331, .payloads_start = (p_sl_3333)._0, .payloads_len = (p_sl_3333)._1, .sp = ParserState__span_from(self, toks, (&vstart_3323)) }); uint32_t __tr_3335 = Ast__add_variant(ast, (&__rd_3334)); __tr_3335; }));
             if ((!(ParserState__consume_member_sep(self, sm, toks, diags, TokKind_RBrace)))) {
-                slc_drop_List_u32(&payloads_3327);
+                slc_drop_List_u32(&payloads_3328);
                 break;
             }
-            slc_drop_List_u32(&payloads_3327);
+            slc_drop_List_u32(&payloads_3328);
         }
     }
     ParserState__expect(self, sm, toks, diags, TokKind_RBrace, ((slc_str){ .ptr = (const uint8_t*)"`}`", .len = 3ULL }));
-    SLC_UNUSED slc_tup_Tup_u32_u32 v_sl_3335 = ((slc_tup_Tup_u32_u32){0});
-    v_sl_3335 = Ast__commit_u32s(ast, (&vids_3321));
-    SLC_UNUSED DeclNode d_3336 = ((DeclNode){0});
-    d_3336 = ({ Span __rd_3337 = ParserState__span_from(self, toks, start); DeclNode __tr_3338 = slc_fn_mk_empty_decl(DeclKind_Enum, (&__rd_3337)); __tr_3338; });
-    d_3336.is_pub = is_pub;
-    d_3336.name = name_3319;
-    d_3336.attrs_start = ((*attr_sl))._0;
-    d_3336.attrs_len = ((*attr_sl))._1;
-    d_3336.items_start = (v_sl_3335)._0;
-    d_3336.items_len = (v_sl_3335)._1;
-    uint32_t __ret_3339 = Ast__add_decl(ast, (&d_3336));
-    slc_drop_List_u32(&vids_3321);
-    return __ret_3339;
+    SLC_UNUSED slc_tup_Tup_u32_u32 v_sl_3336 = ((slc_tup_Tup_u32_u32){0});
+    v_sl_3336 = Ast__commit_u32s(ast, (&vids_3322));
+    SLC_UNUSED DeclNode d_3337 = ((DeclNode){0});
+    d_3337 = ({ Span __rd_3338 = ParserState__span_from(self, toks, start); DeclNode __tr_3339 = slc_fn_mk_empty_decl(DeclKind_Enum, (&__rd_3338)); __tr_3339; });
+    d_3337.is_pub = is_pub;
+    d_3337.name = name_3320;
+    d_3337.attrs_start = ((*attr_sl))._0;
+    d_3337.attrs_len = ((*attr_sl))._1;
+    d_3337.items_start = (v_sl_3336)._0;
+    d_3337.items_len = (v_sl_3336)._1;
+    uint32_t __ret_3340 = Ast__add_decl(ast, (&d_3337));
+    slc_drop_List_u32(&vids_3322);
+    return __ret_3340;
 }
 
 static SLC_UNUSED uint32_t ParserState__parse_bitstruct_decl(ParserState* self, const SourceMap* sm, const slc_list_List_Token* toks, Ast* ast, DiagBag* diags, const Span* start, const slc_tup_Tup_u32_u32* attr_sl, bool is_pub) {
     ParserState__advance(self, toks);
-    SLC_UNUSED uint32_t name_3340 = ((uint32_t)0);
-    name_3340 = NO_ID;
-    SLC_UNUSED slc_tup_Tup_Token_bool nr_3341 = ((slc_tup_Tup_Token_bool){0});
-    nr_3341 = ParserState__expect(self, sm, toks, diags, TokKind_Ident, ((slc_str){ .ptr = (const uint8_t*)"bitstruct name", .len = 14ULL }));
-    if ((nr_3341)._1) {
-        name_3340 = Ast__intern_str(ast, slc_fn_tok_text(sm, (&(nr_3341)._0)));
+    SLC_UNUSED uint32_t name_3341 = ((uint32_t)0);
+    name_3341 = NO_ID;
+    SLC_UNUSED slc_tup_Tup_Token_bool nr_3342 = ((slc_tup_Tup_Token_bool){0});
+    nr_3342 = ParserState__expect(self, sm, toks, diags, TokKind_Ident, ((slc_str){ .ptr = (const uint8_t*)"bitstruct name", .len = 14ULL }));
+    if ((nr_3342)._1) {
+        name_3341 = Ast__intern_str(ast, slc_fn_tok_text(sm, (&(nr_3342)._0)));
     }
     ParserState__expect(self, sm, toks, diags, TokKind_Colon, ((slc_str){ .ptr = (const uint8_t*)"`:`", .len = 3ULL }));
-    SLC_UNUSED uint32_t underlying_3342 = ((uint32_t)0);
-    underlying_3342 = ParserState__parse_type(self, sm, toks, ast, diags);
+    SLC_UNUSED uint32_t underlying_3343 = ((uint32_t)0);
+    underlying_3343 = ParserState__parse_type(self, sm, toks, ast, diags);
     ParserState__expect(self, sm, toks, diags, TokKind_LBrace, ((slc_str){ .ptr = (const uint8_t*)"`{`", .len = 3ULL }));
-    SLC_UNUSED slc_list_List_u32 fids_3343 = ((slc_list_List_u32){0});
-    fids_3343 = slc_list_List_u32_new();
+    SLC_UNUSED slc_list_List_u32 fids_3344 = ((slc_list_List_u32){0});
+    fids_3344 = slc_list_List_u32_new();
     while ((((!(ParserState__at(self, toks, TokKind_RBrace)))) && ((!(ParserState__at(self, toks, TokKind_EOF)))))) {
-        SLC_UNUSED Span fstart_3344 = ((Span){0});
-        fstart_3344 = ({ Token __rd_3345 = ParserState__cur(self, toks); Span __tr_3346 = slc_fn_tok_span((&__rd_3345)); __tr_3346; });
-        SLC_UNUSED bool ok_name_3347 = false;
-        ok_name_3347 = true;
-        SLC_UNUSED bool is_wild_3348 = false;
-        is_wild_3348 = false;
-        SLC_UNUSED uint32_t fname_3349 = ((uint32_t)0);
-        fname_3349 = NO_ID;
+        SLC_UNUSED Span fstart_3345 = ((Span){0});
+        fstart_3345 = ({ Token __rd_3346 = ParserState__cur(self, toks); Span __tr_3347 = slc_fn_tok_span((&__rd_3346)); __tr_3347; });
+        SLC_UNUSED bool ok_name_3348 = false;
+        ok_name_3348 = true;
+        SLC_UNUSED bool is_wild_3349 = false;
+        is_wild_3349 = false;
+        SLC_UNUSED uint32_t fname_3350 = ((uint32_t)0);
+        fname_3350 = NO_ID;
         if (ParserState__match_tok(self, toks, TokKind_Underscore)) {
-            is_wild_3348 = true;
-            fname_3349 = Ast__intern_str(ast, slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"_", .len = 1ULL })));
+            is_wild_3349 = true;
+            fname_3350 = Ast__intern_str(ast, slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"_", .len = 1ULL })));
         } else if (((ParserState__at(self, toks, TokKind_Ident)) || (slc_fn_is_keyword_kind(ParserState__cur(self, toks).kind)))) {
-            fname_3349 = Ast__intern_str(ast, ({ Token __rd_3350 = ParserState__advance(self, toks); slc_string __tr_3351 = slc_fn_tok_text(sm, (&__rd_3350)); __tr_3351; }));
+            fname_3350 = Ast__intern_str(ast, ({ Token __rd_3351 = ParserState__advance(self, toks); slc_string __tr_3352 = slc_fn_tok_text(sm, (&__rd_3351)); __tr_3352; }));
         } else {
             ParserState__err_cur(self, sm, toks, diags, ((slc_str){ .ptr = (const uint8_t*)"expected bitfield name or `_`", .len = 29ULL }));
             ParserState__sync_member(self, sm, toks, TokKind_RBrace);
             ParserState__match_tok(self, toks, TokKind_Comma);
             ParserState__match_tok(self, toks, TokKind_Semicolon);
-            ok_name_3347 = false;
+            ok_name_3348 = false;
         }
-        if (ok_name_3347) {
-            SLC_UNUSED uint32_t ftid_3352 = ((uint32_t)0);
-            ftid_3352 = NO_ID;
+        if (ok_name_3348) {
+            SLC_UNUSED uint32_t ftid_3353 = ((uint32_t)0);
+            ftid_3353 = NO_ID;
             if (ParserState__at(self, toks, TokKind_Ident)) {
-                SLC_UNUSED Token ttok_3353 = ((Token){0});
-                ttok_3353 = ParserState__advance(self, toks);
-                SLC_UNUSED TypeNode tn_3354 = ((TypeNode){0});
-                tn_3354 = ({ Span __rd_3355 = slc_fn_tok_span((&ttok_3353)); TypeNode __tr_3356 = slc_fn_mk_empty_type(TypeKind_Named, (&__rd_3355)); __tr_3356; });
-                tn_3354.name = Ast__intern_str(ast, slc_fn_tok_text(sm, (&ttok_3353)));
-                ftid_3352 = Ast__add_type(ast, (&tn_3354));
+                SLC_UNUSED Token ttok_3354 = ((Token){0});
+                ttok_3354 = ParserState__advance(self, toks);
+                SLC_UNUSED TypeNode tn_3355 = ((TypeNode){0});
+                tn_3355 = ({ Span __rd_3356 = slc_fn_tok_span((&ttok_3354)); TypeNode __tr_3357 = slc_fn_mk_empty_type(TypeKind_Named, (&__rd_3356)); __tr_3357; });
+                tn_3355.name = Ast__intern_str(ast, slc_fn_tok_text(sm, (&ttok_3354)));
+                ftid_3353 = Ast__add_type(ast, (&tn_3355));
             } else {
-                ftid_3352 = ParserState__parse_type(self, sm, toks, ast, diags);
+                ftid_3353 = ParserState__parse_type(self, sm, toks, ast, diags);
             }
-            SLC_UNUSED bool has_range_3357 = false;
-            has_range_3357 = false;
-            SLC_UNUSED uint32_t msb_id_3358 = ((uint32_t)0);
-            msb_id_3358 = NO_ID;
-            SLC_UNUSED uint32_t lsb_id_3359 = ((uint32_t)0);
-            lsb_id_3359 = NO_ID;
+            SLC_UNUSED bool has_range_3358 = false;
+            has_range_3358 = false;
+            SLC_UNUSED uint32_t msb_id_3359 = ((uint32_t)0);
+            msb_id_3359 = NO_ID;
+            SLC_UNUSED uint32_t lsb_id_3360 = ((uint32_t)0);
+            lsb_id_3360 = NO_ID;
             if (((ParserState__at(self, toks, TokKind_LBracket)) && ((!(ParserState__cur(self, toks).after_nl))))) {
                 ParserState__advance(self, toks);
-                SLC_UNUSED slc_tup_Tup_Token_bool mr_3360 = ((slc_tup_Tup_Token_bool){0});
-                mr_3360 = ParserState__int_lit(self, sm, toks, diags, ((slc_str){ .ptr = (const uint8_t*)"bit index", .len = 9ULL }));
-                if ((mr_3360)._1) {
-                    msb_id_3358 = Ast__intern_str(ast, slc_fn_tok_text(sm, (&(mr_3360)._0)));
+                SLC_UNUSED slc_tup_Tup_Token_bool mr_3361 = ((slc_tup_Tup_Token_bool){0});
+                mr_3361 = ParserState__int_lit(self, sm, toks, diags, ((slc_str){ .ptr = (const uint8_t*)"bit index", .len = 9ULL }));
+                if ((mr_3361)._1) {
+                    msb_id_3359 = Ast__intern_str(ast, slc_fn_tok_text(sm, (&(mr_3361)._0)));
                 }
                 if (ParserState__match_tok(self, toks, TokKind_Colon)) {
-                    has_range_3357 = true;
-                    SLC_UNUSED slc_tup_Tup_Token_bool lr_3361 = ((slc_tup_Tup_Token_bool){0});
-                    lr_3361 = ParserState__int_lit(self, sm, toks, diags, ((slc_str){ .ptr = (const uint8_t*)"LSB bit index", .len = 13ULL }));
-                    if ((lr_3361)._1) {
-                        lsb_id_3359 = Ast__intern_str(ast, slc_fn_tok_text(sm, (&(lr_3361)._0)));
+                    has_range_3358 = true;
+                    SLC_UNUSED slc_tup_Tup_Token_bool lr_3362 = ((slc_tup_Tup_Token_bool){0});
+                    lr_3362 = ParserState__int_lit(self, sm, toks, diags, ((slc_str){ .ptr = (const uint8_t*)"LSB bit index", .len = 13ULL }));
+                    if ((lr_3362)._1) {
+                        lsb_id_3360 = Ast__intern_str(ast, slc_fn_tok_text(sm, (&(lr_3362)._0)));
                     }
                 }
                 ParserState__expect(self, sm, toks, diags, TokKind_RBracket, ((slc_str){ .ptr = (const uint8_t*)"`]`", .len = 3ULL }));
             }
-            SLC_UNUSED bool has_fixed_3362 = false;
-            has_fixed_3362 = false;
-            SLC_UNUSED uint32_t fixed_id_3363 = ((uint32_t)0);
-            fixed_id_3363 = NO_ID;
+            SLC_UNUSED bool has_fixed_3363 = false;
+            has_fixed_3363 = false;
+            SLC_UNUSED uint32_t fixed_id_3364 = ((uint32_t)0);
+            fixed_id_3364 = NO_ID;
             if (ParserState__match_tok(self, toks, TokKind_Eq)) {
-                has_fixed_3362 = true;
-                SLC_UNUSED slc_tup_Tup_Token_bool fxr_3364 = ((slc_tup_Tup_Token_bool){0});
-                fxr_3364 = ParserState__int_lit(self, sm, toks, diags, ((slc_str){ .ptr = (const uint8_t*)"fixed bitfield value", .len = 20ULL }));
-                if ((fxr_3364)._1) {
-                    fixed_id_3363 = Ast__intern_str(ast, slc_fn_tok_text(sm, (&(fxr_3364)._0)));
+                has_fixed_3363 = true;
+                SLC_UNUSED slc_tup_Tup_Token_bool fxr_3365 = ((slc_tup_Tup_Token_bool){0});
+                fxr_3365 = ParserState__int_lit(self, sm, toks, diags, ((slc_str){ .ptr = (const uint8_t*)"fixed bitfield value", .len = 20ULL }));
+                if ((fxr_3365)._1) {
+                    fixed_id_3364 = Ast__intern_str(ast, slc_fn_tok_text(sm, (&(fxr_3365)._0)));
                 }
             }
-            slc_list_List_u32_push((&fids_3343), ({ BitFieldNode __rd_3365 = ((BitFieldNode){ .name = fname_3349, .is_wild = is_wild_3348, .type_id = ftid_3352, .has_range = has_range_3357, .msb_id = msb_id_3358, .lsb_id = lsb_id_3359, .has_fixed = has_fixed_3362, .fixed_id = fixed_id_3363, .sp = ParserState__span_from(self, toks, (&fstart_3344)) }); uint32_t __tr_3366 = Ast__add_bit_field(ast, (&__rd_3365)); __tr_3366; }));
+            slc_list_List_u32_push((&fids_3344), ({ BitFieldNode __rd_3366 = ((BitFieldNode){ .name = fname_3350, .is_wild = is_wild_3349, .type_id = ftid_3353, .has_range = has_range_3358, .msb_id = msb_id_3359, .lsb_id = lsb_id_3360, .has_fixed = has_fixed_3363, .fixed_id = fixed_id_3364, .sp = ParserState__span_from(self, toks, (&fstart_3345)) }); uint32_t __tr_3367 = Ast__add_bit_field(ast, (&__rd_3366)); __tr_3367; }));
             if ((!(ParserState__consume_member_sep(self, sm, toks, diags, TokKind_RBrace)))) {
                 break;
             }
         }
     }
     ParserState__expect(self, sm, toks, diags, TokKind_RBrace, ((slc_str){ .ptr = (const uint8_t*)"`}`", .len = 3ULL }));
-    SLC_UNUSED slc_tup_Tup_u32_u32 f_sl_3367 = ((slc_tup_Tup_u32_u32){0});
-    f_sl_3367 = Ast__commit_u32s(ast, (&fids_3343));
-    SLC_UNUSED DeclNode d_3368 = ((DeclNode){0});
-    d_3368 = ({ Span __rd_3369 = ParserState__span_from(self, toks, start); DeclNode __tr_3370 = slc_fn_mk_empty_decl(DeclKind_BitStruct, (&__rd_3369)); __tr_3370; });
-    d_3368.is_pub = is_pub;
-    d_3368.name = name_3340;
-    d_3368.type_id = underlying_3342;
-    d_3368.attrs_start = ((*attr_sl))._0;
-    d_3368.attrs_len = ((*attr_sl))._1;
-    d_3368.items_start = (f_sl_3367)._0;
-    d_3368.items_len = (f_sl_3367)._1;
-    uint32_t __ret_3371 = Ast__add_decl(ast, (&d_3368));
-    slc_drop_List_u32(&fids_3343);
-    return __ret_3371;
+    SLC_UNUSED slc_tup_Tup_u32_u32 f_sl_3368 = ((slc_tup_Tup_u32_u32){0});
+    f_sl_3368 = Ast__commit_u32s(ast, (&fids_3344));
+    SLC_UNUSED DeclNode d_3369 = ((DeclNode){0});
+    d_3369 = ({ Span __rd_3370 = ParserState__span_from(self, toks, start); DeclNode __tr_3371 = slc_fn_mk_empty_decl(DeclKind_BitStruct, (&__rd_3370)); __tr_3371; });
+    d_3369.is_pub = is_pub;
+    d_3369.name = name_3341;
+    d_3369.type_id = underlying_3343;
+    d_3369.attrs_start = ((*attr_sl))._0;
+    d_3369.attrs_len = ((*attr_sl))._1;
+    d_3369.items_start = (f_sl_3368)._0;
+    d_3369.items_len = (f_sl_3368)._1;
+    uint32_t __ret_3372 = Ast__add_decl(ast, (&d_3369));
+    slc_drop_List_u32(&fids_3344);
+    return __ret_3372;
 }
 
 static SLC_UNUSED uint32_t ParserState__parse_view_decl(ParserState* self, const SourceMap* sm, const slc_list_List_Token* toks, Ast* ast, DiagBag* diags, const Span* start, const slc_tup_Tup_u32_u32* attr_sl, bool is_pub) {
     ParserState__advance(self, toks);
-    SLC_UNUSED uint32_t name_3372 = ((uint32_t)0);
-    name_3372 = NO_ID;
-    SLC_UNUSED slc_tup_Tup_Token_bool nr_3373 = ((slc_tup_Tup_Token_bool){0});
-    nr_3373 = ParserState__expect(self, sm, toks, diags, TokKind_Ident, ((slc_str){ .ptr = (const uint8_t*)"view name", .len = 9ULL }));
-    if ((nr_3373)._1) {
-        name_3372 = Ast__intern_str(ast, slc_fn_tok_text(sm, (&(nr_3373)._0)));
+    SLC_UNUSED uint32_t name_3373 = ((uint32_t)0);
+    name_3373 = NO_ID;
+    SLC_UNUSED slc_tup_Tup_Token_bool nr_3374 = ((slc_tup_Tup_Token_bool){0});
+    nr_3374 = ParserState__expect(self, sm, toks, diags, TokKind_Ident, ((slc_str){ .ptr = (const uint8_t*)"view name", .len = 9ULL }));
+    if ((nr_3374)._1) {
+        name_3373 = Ast__intern_str(ast, slc_fn_tok_text(sm, (&(nr_3374)._0)));
     }
     if (ParserState__at_word(self, sm, toks, ((slc_str){ .ptr = (const uint8_t*)"of", .len = 2ULL }))) {
         ParserState__advance(self, toks);
     } else {
         ParserState__err_cur(self, sm, toks, diags, ((slc_str){ .ptr = (const uint8_t*)"expected `of`", .len = 13ULL }));
     }
-    SLC_UNUSED uint32_t target_3374 = ((uint32_t)0);
-    target_3374 = NO_ID;
-    SLC_UNUSED slc_tup_Tup_Token_bool tr_3375 = ((slc_tup_Tup_Token_bool){0});
-    tr_3375 = ParserState__expect(self, sm, toks, diags, TokKind_Ident, ((slc_str){ .ptr = (const uint8_t*)"target struct name", .len = 18ULL }));
-    if ((tr_3375)._1) {
-        target_3374 = Ast__intern_str(ast, slc_fn_tok_text(sm, (&(tr_3375)._0)));
+    SLC_UNUSED uint32_t target_3375 = ((uint32_t)0);
+    target_3375 = NO_ID;
+    SLC_UNUSED slc_tup_Tup_Token_bool tr_3376 = ((slc_tup_Tup_Token_bool){0});
+    tr_3376 = ParserState__expect(self, sm, toks, diags, TokKind_Ident, ((slc_str){ .ptr = (const uint8_t*)"target struct name", .len = 18ULL }));
+    if ((tr_3376)._1) {
+        target_3375 = Ast__intern_str(ast, slc_fn_tok_text(sm, (&(tr_3376)._0)));
     }
     ParserState__expect(self, sm, toks, diags, TokKind_LBrace, ((slc_str){ .ptr = (const uint8_t*)"`{`", .len = 3ULL }));
-    SLC_UNUSED slc_list_List_u32 fids_3376 = ((slc_list_List_u32){0});
-    fids_3376 = slc_list_List_u32_new();
+    SLC_UNUSED slc_list_List_u32 fids_3377 = ((slc_list_List_u32){0});
+    fids_3377 = slc_list_List_u32_new();
     while ((((!(ParserState__at(self, toks, TokKind_RBrace)))) && ((!(ParserState__at(self, toks, TokKind_EOF)))))) {
-        SLC_UNUSED Span fstart_3377 = ((Span){0});
-        fstart_3377 = ({ Token __rd_3378 = ParserState__cur(self, toks); Span __tr_3379 = slc_fn_tok_span((&__rd_3378)); __tr_3379; });
-        SLC_UNUSED bool is_mut_3380 = false;
-        is_mut_3380 = ParserState__match_tok(self, toks, TokKind_Mut);
-        SLC_UNUSED slc_tup_Tup_Token_bool fr_3381 = ((slc_tup_Tup_Token_bool){0});
-        fr_3381 = ParserState__expect_member_name(self, sm, toks, diags, ((slc_str){ .ptr = (const uint8_t*)"expected view field name", .len = 24ULL }));
-        if ((!((fr_3381)._1))) {
+        SLC_UNUSED Span fstart_3378 = ((Span){0});
+        fstart_3378 = ({ Token __rd_3379 = ParserState__cur(self, toks); Span __tr_3380 = slc_fn_tok_span((&__rd_3379)); __tr_3380; });
+        SLC_UNUSED bool is_mut_3381 = false;
+        is_mut_3381 = ParserState__match_tok(self, toks, TokKind_Mut);
+        SLC_UNUSED slc_tup_Tup_Token_bool fr_3382 = ((slc_tup_Tup_Token_bool){0});
+        fr_3382 = ParserState__expect_member_name(self, sm, toks, diags, ((slc_str){ .ptr = (const uint8_t*)"expected view field name", .len = 24ULL }));
+        if ((!((fr_3382)._1))) {
             ParserState__sync_member(self, sm, toks, TokKind_RBrace);
             ParserState__match_tok(self, toks, TokKind_Comma);
             ParserState__match_tok(self, toks, TokKind_Semicolon);
         } else {
-            SLC_UNUSED uint32_t fname_3382 = ((uint32_t)0);
-            fname_3382 = Ast__intern_str(ast, slc_fn_tok_text(sm, (&(fr_3381)._0)));
-            SLC_UNUSED uint32_t sub_view_3383 = ((uint32_t)0);
-            sub_view_3383 = NO_ID;
+            SLC_UNUSED uint32_t fname_3383 = ((uint32_t)0);
+            fname_3383 = Ast__intern_str(ast, slc_fn_tok_text(sm, (&(fr_3382)._0)));
+            SLC_UNUSED uint32_t sub_view_3384 = ((uint32_t)0);
+            sub_view_3384 = NO_ID;
             if (ParserState__at_word(self, sm, toks, ((slc_str){ .ptr = (const uint8_t*)"as", .len = 2ULL }))) {
                 ParserState__advance(self, toks);
-                SLC_UNUSED slc_tup_Tup_Token_bool sr_3384 = ((slc_tup_Tup_Token_bool){0});
-                sr_3384 = ParserState__expect(self, sm, toks, diags, TokKind_Ident, ((slc_str){ .ptr = (const uint8_t*)"sub-view name", .len = 13ULL }));
-                if ((sr_3384)._1) {
-                    sub_view_3383 = Ast__intern_str(ast, slc_fn_tok_text(sm, (&(sr_3384)._0)));
+                SLC_UNUSED slc_tup_Tup_Token_bool sr_3385 = ((slc_tup_Tup_Token_bool){0});
+                sr_3385 = ParserState__expect(self, sm, toks, diags, TokKind_Ident, ((slc_str){ .ptr = (const uint8_t*)"sub-view name", .len = 13ULL }));
+                if ((sr_3385)._1) {
+                    sub_view_3384 = Ast__intern_str(ast, slc_fn_tok_text(sm, (&(sr_3385)._0)));
                 }
             }
-            slc_list_List_u32_push((&fids_3376), ({ ViewFieldNode __rd_3385 = ((ViewFieldNode){ .is_mut = is_mut_3380, .name = fname_3382, .sub_view = sub_view_3383, .sp = ParserState__span_from(self, toks, (&fstart_3377)) }); uint32_t __tr_3386 = Ast__add_view_field(ast, (&__rd_3385)); __tr_3386; }));
+            slc_list_List_u32_push((&fids_3377), ({ ViewFieldNode __rd_3386 = ((ViewFieldNode){ .is_mut = is_mut_3381, .name = fname_3383, .sub_view = sub_view_3384, .sp = ParserState__span_from(self, toks, (&fstart_3378)) }); uint32_t __tr_3387 = Ast__add_view_field(ast, (&__rd_3386)); __tr_3387; }));
             if ((!(ParserState__consume_member_sep(self, sm, toks, diags, TokKind_RBrace)))) {
                 break;
             }
         }
     }
     ParserState__expect(self, sm, toks, diags, TokKind_RBrace, ((slc_str){ .ptr = (const uint8_t*)"`}`", .len = 3ULL }));
-    SLC_UNUSED slc_tup_Tup_u32_u32 f_sl_3387 = ((slc_tup_Tup_u32_u32){0});
-    f_sl_3387 = Ast__commit_u32s(ast, (&fids_3376));
-    SLC_UNUSED DeclNode d_3388 = ((DeclNode){0});
-    d_3388 = ({ Span __rd_3389 = ParserState__span_from(self, toks, start); DeclNode __tr_3390 = slc_fn_mk_empty_decl(DeclKind_View, (&__rd_3389)); __tr_3390; });
-    d_3388.is_pub = is_pub;
-    d_3388.name = name_3372;
-    d_3388.target_name = target_3374;
-    d_3388.attrs_start = ((*attr_sl))._0;
-    d_3388.attrs_len = ((*attr_sl))._1;
-    d_3388.items_start = (f_sl_3387)._0;
-    d_3388.items_len = (f_sl_3387)._1;
-    uint32_t __ret_3391 = Ast__add_decl(ast, (&d_3388));
-    slc_drop_List_u32(&fids_3376);
-    return __ret_3391;
+    SLC_UNUSED slc_tup_Tup_u32_u32 f_sl_3388 = ((slc_tup_Tup_u32_u32){0});
+    f_sl_3388 = Ast__commit_u32s(ast, (&fids_3377));
+    SLC_UNUSED DeclNode d_3389 = ((DeclNode){0});
+    d_3389 = ({ Span __rd_3390 = ParserState__span_from(self, toks, start); DeclNode __tr_3391 = slc_fn_mk_empty_decl(DeclKind_View, (&__rd_3390)); __tr_3391; });
+    d_3389.is_pub = is_pub;
+    d_3389.name = name_3373;
+    d_3389.target_name = target_3375;
+    d_3389.attrs_start = ((*attr_sl))._0;
+    d_3389.attrs_len = ((*attr_sl))._1;
+    d_3389.items_start = (f_sl_3388)._0;
+    d_3389.items_len = (f_sl_3388)._1;
+    uint32_t __ret_3392 = Ast__add_decl(ast, (&d_3389));
+    slc_drop_List_u32(&fids_3377);
+    return __ret_3392;
 }
 
 static SLC_UNUSED uint32_t ParserState__parse_interface_decl(ParserState* self, const SourceMap* sm, const slc_list_List_Token* toks, Ast* ast, DiagBag* diags, const Span* start, const slc_tup_Tup_u32_u32* attr_sl, bool is_pub) {
     ParserState__advance(self, toks);
-    SLC_UNUSED uint32_t name_3392 = ((uint32_t)0);
-    name_3392 = NO_ID;
-    SLC_UNUSED slc_tup_Tup_Token_bool nr_3393 = ((slc_tup_Tup_Token_bool){0});
-    nr_3393 = ParserState__expect(self, sm, toks, diags, TokKind_Ident, ((slc_str){ .ptr = (const uint8_t*)"interface name", .len = 14ULL }));
-    if ((nr_3393)._1) {
-        name_3392 = Ast__intern_str(ast, slc_fn_tok_text(sm, (&(nr_3393)._0)));
+    SLC_UNUSED uint32_t name_3393 = ((uint32_t)0);
+    name_3393 = NO_ID;
+    SLC_UNUSED slc_tup_Tup_Token_bool nr_3394 = ((slc_tup_Tup_Token_bool){0});
+    nr_3394 = ParserState__expect(self, sm, toks, diags, TokKind_Ident, ((slc_str){ .ptr = (const uint8_t*)"interface name", .len = 14ULL }));
+    if ((nr_3394)._1) {
+        name_3393 = Ast__intern_str(ast, slc_fn_tok_text(sm, (&(nr_3394)._0)));
     }
     ParserState__expect(self, sm, toks, diags, TokKind_LBrace, ((slc_str){ .ptr = (const uint8_t*)"`{`", .len = 3ULL }));
-    SLC_UNUSED slc_list_List_u32 sigs_3394 = ((slc_list_List_u32){0});
-    sigs_3394 = slc_list_List_u32_new();
+    SLC_UNUSED slc_list_List_u32 sigs_3395 = ((slc_list_List_u32){0});
+    sigs_3395 = slc_list_List_u32_new();
     while ((((!(ParserState__at(self, toks, TokKind_RBrace)))) && ((!(ParserState__at(self, toks, TokKind_EOF)))))) {
         if ((!(ParserState__at(self, toks, TokKind_Fn)))) {
             ParserState__err_cur_plain(self, toks, diags, ((slc_str){ .ptr = (const uint8_t*)"expected `fn` signature inside interface", .len = 40ULL }));
             ParserState__sync_member(self, sm, toks, TokKind_RBrace);
             ParserState__match_tok(self, toks, TokKind_Semicolon);
         } else {
-            slc_list_List_u32_push((&sigs_3394), ParserState__parse_fn_sig(self, sm, toks, ast, diags));
+            slc_list_List_u32_push((&sigs_3395), ParserState__parse_fn_sig(self, sm, toks, ast, diags));
             if ((((((((!(ParserState__match_tok(self, toks, TokKind_Semicolon)))) && ((!(ParserState__cur(self, toks).after_nl))))) && ((!(ParserState__at(self, toks, TokKind_RBrace)))))) && ((!(ParserState__at(self, toks, TokKind_EOF)))))) {
                 ParserState__err_cur_plain(self, toks, diags, ((slc_str){ .ptr = (const uint8_t*)"expected `;` or newline after `fn` signature", .len = 44ULL }));
                 ParserState__sync_member(self, sm, toks, TokKind_RBrace);
@@ -19590,61 +19605,61 @@ static SLC_UNUSED uint32_t ParserState__parse_interface_decl(ParserState* self, 
         }
     }
     ParserState__expect(self, sm, toks, diags, TokKind_RBrace, ((slc_str){ .ptr = (const uint8_t*)"`}`", .len = 3ULL }));
-    SLC_UNUSED slc_tup_Tup_u32_u32 s_sl_3395 = ((slc_tup_Tup_u32_u32){0});
-    s_sl_3395 = Ast__commit_u32s(ast, (&sigs_3394));
-    SLC_UNUSED DeclNode d_3396 = ((DeclNode){0});
-    d_3396 = ({ Span __rd_3397 = ParserState__span_from(self, toks, start); DeclNode __tr_3398 = slc_fn_mk_empty_decl(DeclKind_Interface, (&__rd_3397)); __tr_3398; });
-    d_3396.is_pub = is_pub;
-    d_3396.name = name_3392;
-    d_3396.attrs_start = ((*attr_sl))._0;
-    d_3396.attrs_len = ((*attr_sl))._1;
-    d_3396.items_start = (s_sl_3395)._0;
-    d_3396.items_len = (s_sl_3395)._1;
-    uint32_t __ret_3399 = Ast__add_decl(ast, (&d_3396));
-    slc_drop_List_u32(&sigs_3394);
-    return __ret_3399;
+    SLC_UNUSED slc_tup_Tup_u32_u32 s_sl_3396 = ((slc_tup_Tup_u32_u32){0});
+    s_sl_3396 = Ast__commit_u32s(ast, (&sigs_3395));
+    SLC_UNUSED DeclNode d_3397 = ((DeclNode){0});
+    d_3397 = ({ Span __rd_3398 = ParserState__span_from(self, toks, start); DeclNode __tr_3399 = slc_fn_mk_empty_decl(DeclKind_Interface, (&__rd_3398)); __tr_3399; });
+    d_3397.is_pub = is_pub;
+    d_3397.name = name_3393;
+    d_3397.attrs_start = ((*attr_sl))._0;
+    d_3397.attrs_len = ((*attr_sl))._1;
+    d_3397.items_start = (s_sl_3396)._0;
+    d_3397.items_len = (s_sl_3396)._1;
+    uint32_t __ret_3400 = Ast__add_decl(ast, (&d_3397));
+    slc_drop_List_u32(&sigs_3395);
+    return __ret_3400;
 }
 
 static SLC_UNUSED uint32_t ParserState__parse_impl_decl(ParserState* self, const SourceMap* sm, const slc_list_List_Token* toks, Ast* ast, DiagBag* diags, const Span* start, const slc_tup_Tup_u32_u32* attr_sl, bool is_pub) {
     ParserState__advance(self, toks);
-    SLC_UNUSED slc_tup_Tup_u32_u32 tp_sl_3400 = ((slc_tup_Tup_u32_u32){0});
-    tp_sl_3400 = ((slc_tup_Tup_u32_u32){ ._0 = ((uint32_t)((uint64_t)(((uint64_t)0ULL)) & 4294967295ULL)), ._1 = ((uint32_t)((uint64_t)(((uint64_t)0ULL)) & 4294967295ULL)) });
+    SLC_UNUSED slc_tup_Tup_u32_u32 tp_sl_3401 = ((slc_tup_Tup_u32_u32){0});
+    tp_sl_3401 = ((slc_tup_Tup_u32_u32){ ._0 = ((uint32_t)((uint64_t)(((uint64_t)0ULL)) & 4294967295ULL)), ._1 = ((uint32_t)((uint64_t)(((uint64_t)0ULL)) & 4294967295ULL)) });
     if (((ParserState__at(self, toks, TokKind_LBracket)) && ((!(ParserState__cur(self, toks).after_nl))))) {
-        tp_sl_3400 = ParserState__parse_type_params(self, sm, toks, ast, diags);
+        tp_sl_3401 = ParserState__parse_type_params(self, sm, toks, ast, diags);
     }
-    SLC_UNUSED uint32_t iface_name_3401 = ((uint32_t)0);
-    iface_name_3401 = NO_ID;
-    SLC_UNUSED uint32_t target_name_3402 = ((uint32_t)0);
-    target_name_3402 = NO_ID;
-    SLC_UNUSED slc_tup_Tup_u32_u32 targ_sl_3403 = ((slc_tup_Tup_u32_u32){0});
-    targ_sl_3403 = ((slc_tup_Tup_u32_u32){ ._0 = ((uint32_t)((uint64_t)(((uint64_t)0ULL)) & 4294967295ULL)), ._1 = ((uint32_t)((uint64_t)(((uint64_t)0ULL)) & 4294967295ULL)) });
-    SLC_UNUSED slc_tup_Tup_Token_bool fr_3404 = ((slc_tup_Tup_Token_bool){0});
-    fr_3404 = ParserState__expect(self, sm, toks, diags, TokKind_Ident, ((slc_str){ .ptr = (const uint8_t*)"type or interface name", .len = 22ULL }));
-    if ((fr_3404)._1) {
+    SLC_UNUSED uint32_t iface_name_3402 = ((uint32_t)0);
+    iface_name_3402 = NO_ID;
+    SLC_UNUSED uint32_t target_name_3403 = ((uint32_t)0);
+    target_name_3403 = NO_ID;
+    SLC_UNUSED slc_tup_Tup_u32_u32 targ_sl_3404 = ((slc_tup_Tup_u32_u32){0});
+    targ_sl_3404 = ((slc_tup_Tup_u32_u32){ ._0 = ((uint32_t)((uint64_t)(((uint64_t)0ULL)) & 4294967295ULL)), ._1 = ((uint32_t)((uint64_t)(((uint64_t)0ULL)) & 4294967295ULL)) });
+    SLC_UNUSED slc_tup_Tup_Token_bool fr_3405 = ((slc_tup_Tup_Token_bool){0});
+    fr_3405 = ParserState__expect(self, sm, toks, diags, TokKind_Ident, ((slc_str){ .ptr = (const uint8_t*)"type or interface name", .len = 22ULL }));
+    if ((fr_3405)._1) {
         if (ParserState__match_tok(self, toks, TokKind_For)) {
-            iface_name_3401 = Ast__intern_str(ast, slc_fn_tok_text(sm, (&(fr_3404)._0)));
-            SLC_UNUSED slc_tup_Tup_Token_bool tr_3405 = ((slc_tup_Tup_Token_bool){0});
-            tr_3405 = ParserState__expect(self, sm, toks, diags, TokKind_Ident, ((slc_str){ .ptr = (const uint8_t*)"target type name", .len = 16ULL }));
-            if ((tr_3405)._1) {
-                target_name_3402 = Ast__intern_str(ast, slc_fn_tok_text(sm, (&(tr_3405)._0)));
+            iface_name_3402 = Ast__intern_str(ast, slc_fn_tok_text(sm, (&(fr_3405)._0)));
+            SLC_UNUSED slc_tup_Tup_Token_bool tr_3406 = ((slc_tup_Tup_Token_bool){0});
+            tr_3406 = ParserState__expect(self, sm, toks, diags, TokKind_Ident, ((slc_str){ .ptr = (const uint8_t*)"target type name", .len = 16ULL }));
+            if ((tr_3406)._1) {
+                target_name_3403 = Ast__intern_str(ast, slc_fn_tok_text(sm, (&(tr_3406)._0)));
             }
         } else {
-            target_name_3402 = Ast__intern_str(ast, slc_fn_tok_text(sm, (&(fr_3404)._0)));
+            target_name_3403 = Ast__intern_str(ast, slc_fn_tok_text(sm, (&(fr_3405)._0)));
         }
         if (((ParserState__at(self, toks, TokKind_LBracket)) && ((!(ParserState__cur(self, toks).after_nl))))) {
-            targ_sl_3403 = ParserState__parse_type_args(self, sm, toks, ast, diags);
+            targ_sl_3404 = ParserState__parse_type_args(self, sm, toks, ast, diags);
         }
     }
     ParserState__expect(self, sm, toks, diags, TokKind_LBrace, ((slc_str){ .ptr = (const uint8_t*)"`{`", .len = 3ULL }));
-    SLC_UNUSED slc_list_List_u32 methods_3406 = ((slc_list_List_u32){0});
-    methods_3406 = slc_list_List_u32_new();
+    SLC_UNUSED slc_list_List_u32 methods_3407 = ((slc_list_List_u32){0});
+    methods_3407 = slc_list_List_u32_new();
     while ((((!(ParserState__at(self, toks, TokKind_RBrace)))) && ((!(ParserState__at(self, toks, TokKind_EOF)))))) {
-        SLC_UNUSED Span mstart_3407 = ((Span){0});
-        mstart_3407 = ({ Token __rd_3408 = ParserState__cur(self, toks); Span __tr_3409 = slc_fn_tok_span((&__rd_3408)); __tr_3409; });
-        SLC_UNUSED slc_tup_Tup_u32_u32 mattrs_3410 = ((slc_tup_Tup_u32_u32){0});
-        mattrs_3410 = ParserState__parse_attrs(self, sm, toks, ast, diags);
-        SLC_UNUSED bool mpub_3411 = false;
-        mpub_3411 = ParserState__match_tok(self, toks, TokKind_Pub);
+        SLC_UNUSED Span mstart_3408 = ((Span){0});
+        mstart_3408 = ({ Token __rd_3409 = ParserState__cur(self, toks); Span __tr_3410 = slc_fn_tok_span((&__rd_3409)); __tr_3410; });
+        SLC_UNUSED slc_tup_Tup_u32_u32 mattrs_3411 = ((slc_tup_Tup_u32_u32){0});
+        mattrs_3411 = ParserState__parse_attrs(self, sm, toks, ast, diags);
+        SLC_UNUSED bool mpub_3412 = false;
+        mpub_3412 = ParserState__match_tok(self, toks, TokKind_Pub);
         if ((((!(ParserState__at(self, toks, TokKind_Fn)))) && ((!(ParserState__at(self, toks, TokKind_Unsafe)))))) {
             ParserState__err_cur_plain(self, toks, diags, ((slc_str){ .ptr = (const uint8_t*)"expected `fn` declaration inside `impl` block", .len = 45ULL }));
             ParserState__sync_delim(self, sm, toks, TokKind_RBrace, TokKind_RBrace);
@@ -19655,48 +19670,48 @@ static SLC_UNUSED uint32_t ParserState__parse_impl_decl(ParserState* self, const
             ParserState__sync_delim(self, sm, toks, TokKind_RBrace, TokKind_RBrace);
             break;
         }
-        slc_list_List_u32_push((&methods_3406), ParserState__parse_fn_decl(self, sm, toks, ast, diags, (&mstart_3407), (&mattrs_3410), mpub_3411));
+        slc_list_List_u32_push((&methods_3407), ParserState__parse_fn_decl(self, sm, toks, ast, diags, (&mstart_3408), (&mattrs_3411), mpub_3412));
     }
     ParserState__expect(self, sm, toks, diags, TokKind_RBrace, ((slc_str){ .ptr = (const uint8_t*)"`}`", .len = 3ULL }));
-    SLC_UNUSED slc_tup_Tup_u32_u32 m_sl_3412 = ((slc_tup_Tup_u32_u32){0});
-    m_sl_3412 = Ast__commit_u32s(ast, (&methods_3406));
-    SLC_UNUSED DeclNode d_3413 = ((DeclNode){0});
-    d_3413 = ({ Span __rd_3414 = ParserState__span_from(self, toks, start); DeclNode __tr_3415 = slc_fn_mk_empty_decl(DeclKind_Impl, (&__rd_3414)); __tr_3415; });
-    d_3413.is_pub = is_pub;
-    d_3413.name = iface_name_3401;
-    d_3413.target_name = target_name_3402;
-    d_3413.attrs_start = ((*attr_sl))._0;
-    d_3413.attrs_len = ((*attr_sl))._1;
-    d_3413.tparams_start = (tp_sl_3400)._0;
-    d_3413.tparams_len = (tp_sl_3400)._1;
-    d_3413.targs_start = (targ_sl_3403)._0;
-    d_3413.targs_len = (targ_sl_3403)._1;
-    d_3413.items_start = (m_sl_3412)._0;
-    d_3413.items_len = (m_sl_3412)._1;
-    uint32_t __ret_3416 = Ast__add_decl(ast, (&d_3413));
-    slc_drop_List_u32(&methods_3406);
-    return __ret_3416;
+    SLC_UNUSED slc_tup_Tup_u32_u32 m_sl_3413 = ((slc_tup_Tup_u32_u32){0});
+    m_sl_3413 = Ast__commit_u32s(ast, (&methods_3407));
+    SLC_UNUSED DeclNode d_3414 = ((DeclNode){0});
+    d_3414 = ({ Span __rd_3415 = ParserState__span_from(self, toks, start); DeclNode __tr_3416 = slc_fn_mk_empty_decl(DeclKind_Impl, (&__rd_3415)); __tr_3416; });
+    d_3414.is_pub = is_pub;
+    d_3414.name = iface_name_3402;
+    d_3414.target_name = target_name_3403;
+    d_3414.attrs_start = ((*attr_sl))._0;
+    d_3414.attrs_len = ((*attr_sl))._1;
+    d_3414.tparams_start = (tp_sl_3401)._0;
+    d_3414.tparams_len = (tp_sl_3401)._1;
+    d_3414.targs_start = (targ_sl_3404)._0;
+    d_3414.targs_len = (targ_sl_3404)._1;
+    d_3414.items_start = (m_sl_3413)._0;
+    d_3414.items_len = (m_sl_3413)._1;
+    uint32_t __ret_3417 = Ast__add_decl(ast, (&d_3414));
+    slc_drop_List_u32(&methods_3407);
+    return __ret_3417;
 }
 
 static SLC_UNUSED uint32_t ParserState__parse_extern_block(ParserState* self, const SourceMap* sm, const slc_list_List_Token* toks, Ast* ast, DiagBag* diags, const Span* start, const slc_tup_Tup_u32_u32* attr_sl, bool is_pub) {
     ParserState__advance(self, toks);
-    SLC_UNUSED uint32_t abi_3417 = ((uint32_t)0);
-    abi_3417 = NO_ID;
-    SLC_UNUSED slc_tup_Tup_Token_bool ar_3418 = ((slc_tup_Tup_Token_bool){0});
-    ar_3418 = ParserState__expect(self, sm, toks, diags, TokKind_StringLit, ((slc_str){ .ptr = (const uint8_t*)"ABI string literal", .len = 18ULL }));
-    if ((ar_3418)._1) {
-        abi_3417 = Ast__intern_str(ast, ({ slc_string __rd_3419 = slc_fn_tok_text(sm, (&(ar_3418)._0)); slc_string __tr_3420 = slc_fn_unquote_string((&__rd_3419)); slc_drop_String(&__rd_3419); __tr_3420; }));
+    SLC_UNUSED uint32_t abi_3418 = ((uint32_t)0);
+    abi_3418 = NO_ID;
+    SLC_UNUSED slc_tup_Tup_Token_bool ar_3419 = ((slc_tup_Tup_Token_bool){0});
+    ar_3419 = ParserState__expect(self, sm, toks, diags, TokKind_StringLit, ((slc_str){ .ptr = (const uint8_t*)"ABI string literal", .len = 18ULL }));
+    if ((ar_3419)._1) {
+        abi_3418 = Ast__intern_str(ast, ({ slc_string __rd_3420 = slc_fn_tok_text(sm, (&(ar_3419)._0)); slc_string __tr_3421 = slc_fn_unquote_string((&__rd_3420)); slc_drop_String(&__rd_3420); __tr_3421; }));
     }
     ParserState__expect(self, sm, toks, diags, TokKind_LBrace, ((slc_str){ .ptr = (const uint8_t*)"`{`", .len = 3ULL }));
-    SLC_UNUSED slc_list_List_u32 sigs_3421 = ((slc_list_List_u32){0});
-    sigs_3421 = slc_list_List_u32_new();
+    SLC_UNUSED slc_list_List_u32 sigs_3422 = ((slc_list_List_u32){0});
+    sigs_3422 = slc_list_List_u32_new();
     while ((((!(ParserState__at(self, toks, TokKind_RBrace)))) && ((!(ParserState__at(self, toks, TokKind_EOF)))))) {
         if ((!(ParserState__at(self, toks, TokKind_Fn)))) {
             ParserState__err_cur_plain(self, toks, diags, ((slc_str){ .ptr = (const uint8_t*)"expected `fn` signature inside `extern` block", .len = 45ULL }));
             ParserState__sync_member(self, sm, toks, TokKind_RBrace);
             ParserState__match_tok(self, toks, TokKind_Semicolon);
         } else {
-            slc_list_List_u32_push((&sigs_3421), ParserState__parse_fn_sig(self, sm, toks, ast, diags));
+            slc_list_List_u32_push((&sigs_3422), ParserState__parse_fn_sig(self, sm, toks, ast, diags));
             if ((((((((!(ParserState__match_tok(self, toks, TokKind_Semicolon)))) && ((!(ParserState__cur(self, toks).after_nl))))) && ((!(ParserState__at(self, toks, TokKind_RBrace)))))) && ((!(ParserState__at(self, toks, TokKind_EOF)))))) {
                 ParserState__err_cur_plain(self, toks, diags, ((slc_str){ .ptr = (const uint8_t*)"expected `;` or newline after `fn` signature", .len = 44ULL }));
                 ParserState__sync_member(self, sm, toks, TokKind_RBrace);
@@ -19705,62 +19720,62 @@ static SLC_UNUSED uint32_t ParserState__parse_extern_block(ParserState* self, co
         }
     }
     ParserState__expect(self, sm, toks, diags, TokKind_RBrace, ((slc_str){ .ptr = (const uint8_t*)"`}`", .len = 3ULL }));
-    SLC_UNUSED slc_tup_Tup_u32_u32 s_sl_3422 = ((slc_tup_Tup_u32_u32){0});
-    s_sl_3422 = Ast__commit_u32s(ast, (&sigs_3421));
-    SLC_UNUSED DeclNode d_3423 = ((DeclNode){0});
-    d_3423 = ({ Span __rd_3424 = ParserState__span_from(self, toks, start); DeclNode __tr_3425 = slc_fn_mk_empty_decl(DeclKind_ExternBlock, (&__rd_3424)); __tr_3425; });
-    d_3423.is_pub = is_pub;
-    d_3423.target_name = abi_3417;
-    d_3423.attrs_start = ((*attr_sl))._0;
-    d_3423.attrs_len = ((*attr_sl))._1;
-    d_3423.items_start = (s_sl_3422)._0;
-    d_3423.items_len = (s_sl_3422)._1;
-    uint32_t __ret_3426 = Ast__add_decl(ast, (&d_3423));
-    slc_drop_List_u32(&sigs_3421);
-    return __ret_3426;
+    SLC_UNUSED slc_tup_Tup_u32_u32 s_sl_3423 = ((slc_tup_Tup_u32_u32){0});
+    s_sl_3423 = Ast__commit_u32s(ast, (&sigs_3422));
+    SLC_UNUSED DeclNode d_3424 = ((DeclNode){0});
+    d_3424 = ({ Span __rd_3425 = ParserState__span_from(self, toks, start); DeclNode __tr_3426 = slc_fn_mk_empty_decl(DeclKind_ExternBlock, (&__rd_3425)); __tr_3426; });
+    d_3424.is_pub = is_pub;
+    d_3424.target_name = abi_3418;
+    d_3424.attrs_start = ((*attr_sl))._0;
+    d_3424.attrs_len = ((*attr_sl))._1;
+    d_3424.items_start = (s_sl_3423)._0;
+    d_3424.items_len = (s_sl_3423)._1;
+    uint32_t __ret_3427 = Ast__add_decl(ast, (&d_3424));
+    slc_drop_List_u32(&sigs_3422);
+    return __ret_3427;
 }
 
 static SLC_UNUSED slc_tup_Tup_u32_u32 ParserState__parse_param_list(ParserState* self, const SourceMap* sm, const slc_list_List_Token* toks, Ast* ast, DiagBag* diags) {
     ParserState__expect(self, sm, toks, diags, TokKind_LParen, ((slc_str){ .ptr = (const uint8_t*)"`(`", .len = 3ULL }));
     self->paren_depth = ((uint32_t)(((uint64_t)(self->paren_depth) + (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL));
-    SLC_UNUSED slc_list_List_u32 pids_3427 = ((slc_list_List_u32){0});
-    pids_3427 = slc_list_List_u32_new();
+    SLC_UNUSED slc_list_List_u32 pids_3428 = ((slc_list_List_u32){0});
+    pids_3428 = slc_list_List_u32_new();
     while ((((!(ParserState__at(self, toks, TokKind_RParen)))) && ((!(ParserState__at(self, toks, TokKind_EOF)))))) {
-        SLC_UNUSED Span pstart_3428 = ((Span){0});
-        pstart_3428 = ({ Token __rd_3429 = ParserState__cur(self, toks); Span __tr_3430 = slc_fn_tok_span((&__rd_3429)); __tr_3430; });
-        SLC_UNUSED ParamMode mode_3431 = ((ParamMode)0);
-        mode_3431 = ParamMode_Read;
-        SLC_UNUSED bool has_explicit_3432 = false;
-        has_explicit_3432 = false;
+        SLC_UNUSED Span pstart_3429 = ((Span){0});
+        pstart_3429 = ({ Token __rd_3430 = ParserState__cur(self, toks); Span __tr_3431 = slc_fn_tok_span((&__rd_3430)); __tr_3431; });
+        SLC_UNUSED ParamMode mode_3432 = ((ParamMode)0);
+        mode_3432 = ParamMode_Read;
+        SLC_UNUSED bool has_explicit_3433 = false;
+        has_explicit_3433 = false;
         if (ParserState__match_tok(self, toks, TokKind_Mut)) {
-            mode_3431 = ParamMode_Mut;
-            has_explicit_3432 = true;
+            mode_3432 = ParamMode_Mut;
+            has_explicit_3433 = true;
         } else if (ParserState__match_tok(self, toks, TokKind_Move)) {
-            mode_3431 = ParamMode_Move;
-            has_explicit_3432 = true;
+            mode_3432 = ParamMode_Move;
+            has_explicit_3433 = true;
         }
         if (ParserState__match_tok(self, toks, TokKind_SelfKw)) {
-            SLC_UNUSED uint32_t tid_3433 = ((uint32_t)0);
-            tid_3433 = NO_ID;
+            SLC_UNUSED uint32_t tid_3434 = ((uint32_t)0);
+            tid_3434 = NO_ID;
             if ((((!(ParserState__at(self, toks, TokKind_Comma)))) && ((!(ParserState__at(self, toks, TokKind_RParen)))))) {
-                tid_3433 = ParserState__parse_type(self, sm, toks, ast, diags);
+                tid_3434 = ParserState__parse_type(self, sm, toks, ast, diags);
             }
-            SLC_UNUSED uint32_t sname_3434 = ((uint32_t)0);
-            sname_3434 = Ast__intern_str(ast, slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"self", .len = 4ULL })));
-            slc_list_List_u32_push((&pids_3427), ({ ParamNode __rd_3435 = ((ParamNode){ .is_self = true, .mode = mode_3431, .has_explicit_mode = has_explicit_3432, .name = sname_3434, .type_id = tid_3433, .sp = ParserState__span_from(self, toks, (&pstart_3428)) }); uint32_t __tr_3436 = Ast__add_param(ast, (&__rd_3435)); __tr_3436; }));
+            SLC_UNUSED uint32_t sname_3435 = ((uint32_t)0);
+            sname_3435 = Ast__intern_str(ast, slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"self", .len = 4ULL })));
+            slc_list_List_u32_push((&pids_3428), ({ ParamNode __rd_3436 = ((ParamNode){ .is_self = true, .mode = mode_3432, .has_explicit_mode = has_explicit_3433, .name = sname_3435, .type_id = tid_3434, .sp = ParserState__span_from(self, toks, (&pstart_3429)) }); uint32_t __tr_3437 = Ast__add_param(ast, (&__rd_3436)); __tr_3437; }));
         } else {
-            SLC_UNUSED slc_tup_Tup_Token_bool pr_3437 = ((slc_tup_Tup_Token_bool){0});
-            pr_3437 = ParserState__expect(self, sm, toks, diags, TokKind_Ident, ((slc_str){ .ptr = (const uint8_t*)"parameter name", .len = 14ULL }));
-            if ((!((pr_3437)._1))) {
+            SLC_UNUSED slc_tup_Tup_Token_bool pr_3438 = ((slc_tup_Tup_Token_bool){0});
+            pr_3438 = ParserState__expect(self, sm, toks, diags, TokKind_Ident, ((slc_str){ .ptr = (const uint8_t*)"parameter name", .len = 14ULL }));
+            if ((!((pr_3438)._1))) {
                 ParserState__sync_delim(self, sm, toks, TokKind_Comma, TokKind_RParen);
                 ParserState__match_tok(self, toks, TokKind_Comma);
                 continue;
             }
-            SLC_UNUSED uint32_t pname_3438 = ((uint32_t)0);
-            pname_3438 = Ast__intern_str(ast, slc_fn_tok_text(sm, (&(pr_3437)._0)));
-            SLC_UNUSED uint32_t tid_3439 = ((uint32_t)0);
-            tid_3439 = ParserState__parse_type(self, sm, toks, ast, diags);
-            slc_list_List_u32_push((&pids_3427), ({ ParamNode __rd_3440 = ((ParamNode){ .is_self = false, .mode = mode_3431, .has_explicit_mode = has_explicit_3432, .name = pname_3438, .type_id = tid_3439, .sp = ParserState__span_from(self, toks, (&pstart_3428)) }); uint32_t __tr_3441 = Ast__add_param(ast, (&__rd_3440)); __tr_3441; }));
+            SLC_UNUSED uint32_t pname_3439 = ((uint32_t)0);
+            pname_3439 = Ast__intern_str(ast, slc_fn_tok_text(sm, (&(pr_3438)._0)));
+            SLC_UNUSED uint32_t tid_3440 = ((uint32_t)0);
+            tid_3440 = ParserState__parse_type(self, sm, toks, ast, diags);
+            slc_list_List_u32_push((&pids_3428), ({ ParamNode __rd_3441 = ((ParamNode){ .is_self = false, .mode = mode_3432, .has_explicit_mode = has_explicit_3433, .name = pname_3439, .type_id = tid_3440, .sp = ParserState__span_from(self, toks, (&pstart_3429)) }); uint32_t __tr_3442 = Ast__add_param(ast, (&__rd_3441)); __tr_3442; }));
         }
         if ((!(ParserState__match_tok(self, toks, TokKind_Comma)))) {
             break;
@@ -19768,350 +19783,350 @@ static SLC_UNUSED slc_tup_Tup_u32_u32 ParserState__parse_param_list(ParserState*
     }
     ParserState__expect(self, sm, toks, diags, TokKind_RParen, ((slc_str){ .ptr = (const uint8_t*)"`)`", .len = 3ULL }));
     self->paren_depth = ((uint32_t)(((uint64_t)(self->paren_depth) - (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL));
-    slc_tup_Tup_u32_u32 __ret_3442 = Ast__commit_u32s(ast, (&pids_3427));
-    slc_drop_List_u32(&pids_3427);
-    return __ret_3442;
+    slc_tup_Tup_u32_u32 __ret_3443 = Ast__commit_u32s(ast, (&pids_3428));
+    slc_drop_List_u32(&pids_3428);
+    return __ret_3443;
 }
 
 static SLC_UNUSED uint32_t ParserState__parse_fn_sig(ParserState* self, const SourceMap* sm, const slc_list_List_Token* toks, Ast* ast, DiagBag* diags) {
-    SLC_UNUSED Span start_3443 = ((Span){0});
-    start_3443 = ({ Token __rd_3444 = ParserState__cur(self, toks); Span __tr_3445 = slc_fn_tok_span((&__rd_3444)); __tr_3445; });
+    SLC_UNUSED Span start_3444 = ((Span){0});
+    start_3444 = ({ Token __rd_3445 = ParserState__cur(self, toks); Span __tr_3446 = slc_fn_tok_span((&__rd_3445)); __tr_3446; });
     ParserState__advance(self, toks);
-    SLC_UNUSED uint32_t name_3446 = ((uint32_t)0);
-    name_3446 = NO_ID;
-    SLC_UNUSED slc_tup_Tup_Token_bool nr_3447 = ((slc_tup_Tup_Token_bool){0});
-    nr_3447 = ParserState__expect(self, sm, toks, diags, TokKind_Ident, ((slc_str){ .ptr = (const uint8_t*)"function name", .len = 13ULL }));
-    if ((nr_3447)._1) {
-        name_3446 = Ast__intern_str(ast, slc_fn_tok_text(sm, (&(nr_3447)._0)));
+    SLC_UNUSED uint32_t name_3447 = ((uint32_t)0);
+    name_3447 = NO_ID;
+    SLC_UNUSED slc_tup_Tup_Token_bool nr_3448 = ((slc_tup_Tup_Token_bool){0});
+    nr_3448 = ParserState__expect(self, sm, toks, diags, TokKind_Ident, ((slc_str){ .ptr = (const uint8_t*)"function name", .len = 13ULL }));
+    if ((nr_3448)._1) {
+        name_3447 = Ast__intern_str(ast, slc_fn_tok_text(sm, (&(nr_3448)._0)));
     }
-    SLC_UNUSED slc_tup_Tup_u32_u32 p_sl_3448 = ((slc_tup_Tup_u32_u32){0});
-    p_sl_3448 = ParserState__parse_param_list(self, sm, toks, ast, diags);
-    SLC_UNUSED uint32_t ret_id_3449 = ((uint32_t)0);
-    ret_id_3449 = NO_ID;
+    SLC_UNUSED slc_tup_Tup_u32_u32 p_sl_3449 = ((slc_tup_Tup_u32_u32){0});
+    p_sl_3449 = ParserState__parse_param_list(self, sm, toks, ast, diags);
+    SLC_UNUSED uint32_t ret_id_3450 = ((uint32_t)0);
+    ret_id_3450 = NO_ID;
     if ((!(ParserState__at_return_type_omitted(self, toks)))) {
-        ret_id_3449 = ParserState__parse_type(self, sm, toks, ast, diags);
+        ret_id_3450 = ParserState__parse_type(self, sm, toks, ast, diags);
     }
-    SLC_UNUSED DeclNode d_3450 = ((DeclNode){0});
-    d_3450 = ({ Span __rd_3451 = ParserState__span_from(self, toks, (&start_3443)); DeclNode __tr_3452 = slc_fn_mk_empty_decl(DeclKind_Fn, (&__rd_3451)); __tr_3452; });
-    d_3450.name = name_3446;
-    d_3450.type_id = ret_id_3449;
-    d_3450.items_start = (p_sl_3448)._0;
-    d_3450.items_len = (p_sl_3448)._1;
-    return Ast__add_decl(ast, (&d_3450));
+    SLC_UNUSED DeclNode d_3451 = ((DeclNode){0});
+    d_3451 = ({ Span __rd_3452 = ParserState__span_from(self, toks, (&start_3444)); DeclNode __tr_3453 = slc_fn_mk_empty_decl(DeclKind_Fn, (&__rd_3452)); __tr_3453; });
+    d_3451.name = name_3447;
+    d_3451.type_id = ret_id_3450;
+    d_3451.items_start = (p_sl_3449)._0;
+    d_3451.items_len = (p_sl_3449)._1;
+    return Ast__add_decl(ast, (&d_3451));
 }
 
 static SLC_UNUSED uint32_t ParserState__parse_fn_decl(ParserState* self, const SourceMap* sm, const slc_list_List_Token* toks, Ast* ast, DiagBag* diags, const Span* start, const slc_tup_Tup_u32_u32* attr_sl, bool is_pub) {
-    SLC_UNUSED bool is_unsafe_3453 = false;
-    is_unsafe_3453 = ParserState__match_tok(self, toks, TokKind_Unsafe);
+    SLC_UNUSED bool is_unsafe_3454 = false;
+    is_unsafe_3454 = ParserState__match_tok(self, toks, TokKind_Unsafe);
     ParserState__expect(self, sm, toks, diags, TokKind_Fn, ((slc_str){ .ptr = (const uint8_t*)"`fn`", .len = 4ULL }));
-    SLC_UNUSED uint32_t name_3454 = ((uint32_t)0);
-    name_3454 = NO_ID;
-    SLC_UNUSED slc_tup_Tup_Token_bool nr_3455 = ((slc_tup_Tup_Token_bool){0});
-    nr_3455 = ParserState__expect(self, sm, toks, diags, TokKind_Ident, ((slc_str){ .ptr = (const uint8_t*)"function name", .len = 13ULL }));
-    if ((nr_3455)._1) {
-        name_3454 = Ast__intern_str(ast, slc_fn_tok_text(sm, (&(nr_3455)._0)));
+    SLC_UNUSED uint32_t name_3455 = ((uint32_t)0);
+    name_3455 = NO_ID;
+    SLC_UNUSED slc_tup_Tup_Token_bool nr_3456 = ((slc_tup_Tup_Token_bool){0});
+    nr_3456 = ParserState__expect(self, sm, toks, diags, TokKind_Ident, ((slc_str){ .ptr = (const uint8_t*)"function name", .len = 13ULL }));
+    if ((nr_3456)._1) {
+        name_3455 = Ast__intern_str(ast, slc_fn_tok_text(sm, (&(nr_3456)._0)));
     }
-    SLC_UNUSED slc_tup_Tup_u32_u32 tp_sl_3456 = ((slc_tup_Tup_u32_u32){0});
-    tp_sl_3456 = ((slc_tup_Tup_u32_u32){ ._0 = ((uint32_t)((uint64_t)(((uint64_t)0ULL)) & 4294967295ULL)), ._1 = ((uint32_t)((uint64_t)(((uint64_t)0ULL)) & 4294967295ULL)) });
+    SLC_UNUSED slc_tup_Tup_u32_u32 tp_sl_3457 = ((slc_tup_Tup_u32_u32){0});
+    tp_sl_3457 = ((slc_tup_Tup_u32_u32){ ._0 = ((uint32_t)((uint64_t)(((uint64_t)0ULL)) & 4294967295ULL)), ._1 = ((uint32_t)((uint64_t)(((uint64_t)0ULL)) & 4294967295ULL)) });
     if (((ParserState__at(self, toks, TokKind_LBracket)) && ((!(ParserState__cur(self, toks).after_nl))))) {
-        tp_sl_3456 = ParserState__parse_type_params(self, sm, toks, ast, diags);
+        tp_sl_3457 = ParserState__parse_type_params(self, sm, toks, ast, diags);
     }
-    SLC_UNUSED slc_tup_Tup_u32_u32 p_sl_3457 = ((slc_tup_Tup_u32_u32){0});
-    p_sl_3457 = ParserState__parse_param_list(self, sm, toks, ast, diags);
-    SLC_UNUSED uint32_t ret_id_3458 = ((uint32_t)0);
-    ret_id_3458 = NO_ID;
+    SLC_UNUSED slc_tup_Tup_u32_u32 p_sl_3458 = ((slc_tup_Tup_u32_u32){0});
+    p_sl_3458 = ParserState__parse_param_list(self, sm, toks, ast, diags);
+    SLC_UNUSED uint32_t ret_id_3459 = ((uint32_t)0);
+    ret_id_3459 = NO_ID;
     if ((!(ParserState__at_return_type_omitted(self, toks)))) {
-        ret_id_3458 = ParserState__parse_type(self, sm, toks, ast, diags);
+        ret_id_3459 = ParserState__parse_type(self, sm, toks, ast, diags);
     }
-    SLC_UNUSED uint32_t body_id_3459 = ((uint32_t)0);
-    body_id_3459 = NO_ID;
-    SLC_UNUSED bool is_expr_body_3460 = false;
-    is_expr_body_3460 = false;
+    SLC_UNUSED uint32_t body_id_3460 = ((uint32_t)0);
+    body_id_3460 = NO_ID;
+    SLC_UNUSED bool is_expr_body_3461 = false;
+    is_expr_body_3461 = false;
     if (ParserState__at(self, toks, TokKind_LBrace)) {
-        body_id_3459 = ParserState__parse_block(self, sm, toks, ast, diags);
+        body_id_3460 = ParserState__parse_block(self, sm, toks, ast, diags);
     } else if (ParserState__match_tok(self, toks, TokKind_Eq)) {
-        SLC_UNUSED uint32_t ex_3461 = ((uint32_t)0);
-        ex_3461 = ParserState__parse_expr(self, sm, toks, ast, diags, true);
+        SLC_UNUSED uint32_t ex_3462 = ((uint32_t)0);
+        ex_3462 = ParserState__parse_expr(self, sm, toks, ast, diags, true);
         ParserState__match_tok(self, toks, TokKind_Semicolon);
-        SLC_UNUSED ExprNode blk_3462 = ((ExprNode){0});
-        blk_3462 = slc_fn_mk_empty_expr(ExprKind_Block, (&(*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(ex_3461))).sp));
-        blk_3462.rhs_id = ex_3461;
-        body_id_3459 = Ast__add_expr(ast, (&blk_3462));
-        is_expr_body_3460 = true;
+        SLC_UNUSED ExprNode blk_3463 = ((ExprNode){0});
+        blk_3463 = slc_fn_mk_empty_expr(ExprKind_Block, (&(*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(ex_3462))).sp));
+        blk_3463.rhs_id = ex_3462;
+        body_id_3460 = Ast__add_expr(ast, (&blk_3463));
+        is_expr_body_3461 = true;
     } else {
         ParserState__err_cur_plain(self, toks, diags, ((slc_str){ .ptr = (const uint8_t*)"expected function body `{ ... }` or `= expr`", .len = 44ULL }));
     }
-    SLC_UNUSED DeclNode d_3463 = ((DeclNode){0});
-    d_3463 = ({ Span __rd_3464 = ParserState__span_from(self, toks, start); DeclNode __tr_3465 = slc_fn_mk_empty_decl(DeclKind_Fn, (&__rd_3464)); __tr_3465; });
-    d_3463.is_pub = is_pub;
-    d_3463.is_unsafe = is_unsafe_3453;
-    d_3463.name = name_3454;
-    d_3463.type_id = ret_id_3458;
-    d_3463.attrs_start = ((*attr_sl))._0;
-    d_3463.attrs_len = ((*attr_sl))._1;
-    d_3463.tparams_start = (tp_sl_3456)._0;
-    d_3463.tparams_len = (tp_sl_3456)._1;
-    d_3463.items_start = (p_sl_3457)._0;
-    d_3463.items_len = (p_sl_3457)._1;
-    d_3463.body_id = body_id_3459;
-    d_3463.is_expr_body = is_expr_body_3460;
-    return Ast__add_decl(ast, (&d_3463));
+    SLC_UNUSED DeclNode d_3464 = ((DeclNode){0});
+    d_3464 = ({ Span __rd_3465 = ParserState__span_from(self, toks, start); DeclNode __tr_3466 = slc_fn_mk_empty_decl(DeclKind_Fn, (&__rd_3465)); __tr_3466; });
+    d_3464.is_pub = is_pub;
+    d_3464.is_unsafe = is_unsafe_3454;
+    d_3464.name = name_3455;
+    d_3464.type_id = ret_id_3459;
+    d_3464.attrs_start = ((*attr_sl))._0;
+    d_3464.attrs_len = ((*attr_sl))._1;
+    d_3464.tparams_start = (tp_sl_3457)._0;
+    d_3464.tparams_len = (tp_sl_3457)._1;
+    d_3464.items_start = (p_sl_3458)._0;
+    d_3464.items_len = (p_sl_3458)._1;
+    d_3464.body_id = body_id_3460;
+    d_3464.is_expr_body = is_expr_body_3461;
+    return Ast__add_decl(ast, (&d_3464));
 }
 
 static SLC_UNUSED uint32_t ParserState__parse_type(ParserState* self, const SourceMap* sm, const slc_list_List_Token* toks, Ast* ast, DiagBag* diags) {
-    SLC_UNUSED Span start_3466 = ((Span){0});
-    start_3466 = ({ Token __rd_3467 = ParserState__cur(self, toks); Span __tr_3468 = slc_fn_tok_span((&__rd_3467)); __tr_3468; });
-    SLC_UNUSED uint32_t first_3469 = ((uint32_t)0);
-    first_3469 = ParserState__parse_type_atom(self, sm, toks, ast, diags);
+    SLC_UNUSED Span start_3467 = ((Span){0});
+    start_3467 = ({ Token __rd_3468 = ParserState__cur(self, toks); Span __tr_3469 = slc_fn_tok_span((&__rd_3468)); __tr_3469; });
+    SLC_UNUSED uint32_t first_3470 = ((uint32_t)0);
+    first_3470 = ParserState__parse_type_atom(self, sm, toks, ast, diags);
     if ((!(ParserState__at(self, toks, TokKind_Pipe)))) {
-        return first_3469;
+        return first_3470;
     }
-    SLC_UNUSED slc_list_List_u32 members_3470 = ((slc_list_List_u32){0});
-    members_3470 = slc_list_List_u32_new();
-    slc_list_List_u32_push((&members_3470), first_3469);
+    SLC_UNUSED slc_list_List_u32 members_3471 = ((slc_list_List_u32){0});
+    members_3471 = slc_list_List_u32_new();
+    slc_list_List_u32_push((&members_3471), first_3470);
     while (ParserState__match_tok(self, toks, TokKind_Pipe)) {
-        slc_list_List_u32_push((&members_3470), ParserState__parse_type_atom(self, sm, toks, ast, diags));
+        slc_list_List_u32_push((&members_3471), ParserState__parse_type_atom(self, sm, toks, ast, diags));
     }
-    uint32_t __ret_3473 = ({ Span __rd_3471 = ParserState__span_from(self, toks, (&start_3466)); uint32_t __tr_3472 = ParserState__union_type(self, ast, diags, (&members_3470), (&__rd_3471)); __tr_3472; });
-    slc_drop_List_u32(&members_3470);
-    return __ret_3473;
+    uint32_t __ret_3474 = ({ Span __rd_3472 = ParserState__span_from(self, toks, (&start_3467)); uint32_t __tr_3473 = ParserState__union_type(self, ast, diags, (&members_3471), (&__rd_3472)); __tr_3473; });
+    slc_drop_List_u32(&members_3471);
+    return __ret_3474;
 }
 
 static SLC_UNUSED uint32_t ParserState__parse_type_atom(ParserState* self, const SourceMap* sm, const slc_list_List_Token* toks, Ast* ast, DiagBag* diags) {
-    SLC_UNUSED Span start_3474 = ((Span){0});
-    start_3474 = ({ Token __rd_3475 = ParserState__cur(self, toks); Span __tr_3476 = slc_fn_tok_span((&__rd_3475)); __tr_3476; });
-    SLC_UNUSED TokKind __sc_3477 = ParserState__cur(self, toks).kind;
-    switch (__sc_3477) {
+    SLC_UNUSED Span start_3475 = ((Span){0});
+    start_3475 = ({ Token __rd_3476 = ParserState__cur(self, toks); Span __tr_3477 = slc_fn_tok_span((&__rd_3476)); __tr_3477; });
+    SLC_UNUSED TokKind __sc_3478 = ParserState__cur(self, toks).kind;
+    switch (__sc_3478) {
     case TokKind_Mut:
     {
         ParserState__advance(self, toks);
         ParserState__expect(self, sm, toks, diags, TokKind_LBracket, ((slc_str){ .ptr = (const uint8_t*)"`[`", .len = 3ULL }));
         ParserState__expect(self, sm, toks, diags, TokKind_RBracket, ((slc_str){ .ptr = (const uint8_t*)"`]`", .len = 3ULL }));
-        SLC_UNUSED uint32_t elem_3478 = ((uint32_t)0);
-        elem_3478 = ParserState__parse_type_atom(self, sm, toks, ast, diags);
-        SLC_UNUSED TypeNode tn_3479 = ((TypeNode){0});
-        tn_3479 = ({ Span __rd_3480 = ParserState__span_from(self, toks, (&start_3474)); TypeNode __tr_3481 = slc_fn_mk_empty_type(TypeKind_Slice, (&__rd_3480)); __tr_3481; });
-        tn_3479.is_mut = true;
-        tn_3479.elem_id = elem_3478;
-        return Ast__add_type(ast, (&tn_3479));
+        SLC_UNUSED uint32_t elem_3479 = ((uint32_t)0);
+        elem_3479 = ParserState__parse_type_atom(self, sm, toks, ast, diags);
+        SLC_UNUSED TypeNode tn_3480 = ((TypeNode){0});
+        tn_3480 = ({ Span __rd_3481 = ParserState__span_from(self, toks, (&start_3475)); TypeNode __tr_3482 = slc_fn_mk_empty_type(TypeKind_Slice, (&__rd_3481)); __tr_3482; });
+        tn_3480.is_mut = true;
+        tn_3480.elem_id = elem_3479;
+        return Ast__add_type(ast, (&tn_3480));
         SLC_UNREACHABLE();
     }
     case TokKind_LBracket:
     {
         ParserState__advance(self, toks);
         if (ParserState__match_tok(self, toks, TokKind_RBracket)) {
-            SLC_UNUSED uint32_t elem_3482 = ((uint32_t)0);
-            elem_3482 = ParserState__parse_type_atom(self, sm, toks, ast, diags);
-            SLC_UNUSED TypeNode tn_3483 = ((TypeNode){0});
-            tn_3483 = ({ Span __rd_3484 = ParserState__span_from(self, toks, (&start_3474)); TypeNode __tr_3485 = slc_fn_mk_empty_type(TypeKind_Slice, (&__rd_3484)); __tr_3485; });
-            tn_3483.is_mut = false;
-            tn_3483.elem_id = elem_3482;
-            return Ast__add_type(ast, (&tn_3483));
+            SLC_UNUSED uint32_t elem_3483 = ((uint32_t)0);
+            elem_3483 = ParserState__parse_type_atom(self, sm, toks, ast, diags);
+            SLC_UNUSED TypeNode tn_3484 = ((TypeNode){0});
+            tn_3484 = ({ Span __rd_3485 = ParserState__span_from(self, toks, (&start_3475)); TypeNode __tr_3486 = slc_fn_mk_empty_type(TypeKind_Slice, (&__rd_3485)); __tr_3486; });
+            tn_3484.is_mut = false;
+            tn_3484.elem_id = elem_3483;
+            return Ast__add_type(ast, (&tn_3484));
         }
-        SLC_UNUSED uint32_t len_id_3486 = ((uint32_t)0);
-        len_id_3486 = NO_ID;
+        SLC_UNUSED uint32_t len_id_3487 = ((uint32_t)0);
+        len_id_3487 = NO_ID;
         if (((ParserState__at(self, toks, TokKind_IntLit)) && ((ParserState__peek(self, toks, ((size_t)1ULL)).kind) == (TokKind_RBracket)))) {
-            SLC_UNUSED slc_tup_Tup_Token_bool lr_3487 = ((slc_tup_Tup_Token_bool){0});
-            lr_3487 = ParserState__int_lit(self, sm, toks, diags, ((slc_str){ .ptr = (const uint8_t*)"array length", .len = 12ULL }));
-            len_id_3486 = Ast__intern_str(ast, slc_fn_tok_text(sm, (&(lr_3487)._0)));
+            SLC_UNUSED slc_tup_Tup_Token_bool lr_3488 = ((slc_tup_Tup_Token_bool){0});
+            lr_3488 = ParserState__int_lit(self, sm, toks, diags, ((slc_str){ .ptr = (const uint8_t*)"array length", .len = 12ULL }));
+            len_id_3487 = Ast__intern_str(ast, slc_fn_tok_text(sm, (&(lr_3488)._0)));
         } else {
-            SLC_UNUSED bool saved_3488 = false;
-            saved_3488 = self->in_brackets;
+            SLC_UNUSED bool saved_3489 = false;
+            saved_3489 = self->in_brackets;
             self->in_brackets = false;
-            SLC_UNUSED uint32_t le_3489 = ((uint32_t)0);
-            le_3489 = ParserState__parse_expr(self, sm, toks, ast, diags, false);
-            self->in_brackets = saved_3488;
-            ParserState__unsupported(self, diags, (&(*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(le_3489))).sp), ((slc_str){ .ptr = (const uint8_t*)"array lengths other than integer literals are", .len = 45ULL }));
+            SLC_UNUSED uint32_t le_3490 = ((uint32_t)0);
+            le_3490 = ParserState__parse_expr(self, sm, toks, ast, diags, false);
+            self->in_brackets = saved_3489;
+            ParserState__unsupported(self, diags, (&(*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(le_3490))).sp), ((slc_str){ .ptr = (const uint8_t*)"array lengths other than integer literals are", .len = 45ULL }));
         }
         ParserState__expect(self, sm, toks, diags, TokKind_RBracket, ((slc_str){ .ptr = (const uint8_t*)"`]`", .len = 3ULL }));
-        SLC_UNUSED uint32_t elem_3490 = ((uint32_t)0);
-        elem_3490 = ParserState__parse_type_atom(self, sm, toks, ast, diags);
-        SLC_UNUSED TypeNode tn_3491 = ((TypeNode){0});
-        tn_3491 = ({ Span __rd_3492 = ParserState__span_from(self, toks, (&start_3474)); TypeNode __tr_3493 = slc_fn_mk_empty_type(TypeKind_Array, (&__rd_3492)); __tr_3493; });
-        tn_3491.name = len_id_3486;
-        tn_3491.elem_id = elem_3490;
-        return Ast__add_type(ast, (&tn_3491));
+        SLC_UNUSED uint32_t elem_3491 = ((uint32_t)0);
+        elem_3491 = ParserState__parse_type_atom(self, sm, toks, ast, diags);
+        SLC_UNUSED TypeNode tn_3492 = ((TypeNode){0});
+        tn_3492 = ({ Span __rd_3493 = ParserState__span_from(self, toks, (&start_3475)); TypeNode __tr_3494 = slc_fn_mk_empty_type(TypeKind_Array, (&__rd_3493)); __tr_3494; });
+        tn_3492.name = len_id_3487;
+        tn_3492.elem_id = elem_3491;
+        return Ast__add_type(ast, (&tn_3492));
         SLC_UNREACHABLE();
     }
     case TokKind_Star:
     {
         ParserState__advance(self, toks);
-        SLC_UNUSED bool is_mut_3494 = false;
-        is_mut_3494 = false;
+        SLC_UNUSED bool is_mut_3495 = false;
+        is_mut_3495 = false;
         if (ParserState__match_tok(self, toks, TokKind_Const)) {
-            is_mut_3494 = false;
+            is_mut_3495 = false;
         } else if (ParserState__match_tok(self, toks, TokKind_Mut)) {
-            is_mut_3494 = true;
+            is_mut_3495 = true;
         } else {
             ParserState__err_cur_plain(self, toks, diags, ((slc_str){ .ptr = (const uint8_t*)"expected `const` or `mut` after `*` in pointer type", .len = 51ULL }));
         }
-        SLC_UNUSED uint32_t elem_3495 = ((uint32_t)0);
-        elem_3495 = ParserState__parse_type_atom(self, sm, toks, ast, diags);
-        SLC_UNUSED TypeNode tn_3496 = ((TypeNode){0});
-        tn_3496 = ({ Span __rd_3497 = ParserState__span_from(self, toks, (&start_3474)); TypeNode __tr_3498 = slc_fn_mk_empty_type(TypeKind_Ptr, (&__rd_3497)); __tr_3498; });
-        tn_3496.is_mut = is_mut_3494;
-        tn_3496.elem_id = elem_3495;
-        return Ast__add_type(ast, (&tn_3496));
+        SLC_UNUSED uint32_t elem_3496 = ((uint32_t)0);
+        elem_3496 = ParserState__parse_type_atom(self, sm, toks, ast, diags);
+        SLC_UNUSED TypeNode tn_3497 = ((TypeNode){0});
+        tn_3497 = ({ Span __rd_3498 = ParserState__span_from(self, toks, (&start_3475)); TypeNode __tr_3499 = slc_fn_mk_empty_type(TypeKind_Ptr, (&__rd_3498)); __tr_3499; });
+        tn_3497.is_mut = is_mut_3495;
+        tn_3497.elem_id = elem_3496;
+        return Ast__add_type(ast, (&tn_3497));
         SLC_UNREACHABLE();
     }
     case TokKind_LParen:
     {
         ParserState__advance(self, toks);
-        SLC_UNUSED slc_list_List_u32 elems_3499 = ((slc_list_List_u32){0});
-        elems_3499 = slc_list_List_u32_new();
-        SLC_UNUSED bool has_comma_3500 = false;
-        has_comma_3500 = false;
+        SLC_UNUSED slc_list_List_u32 elems_3500 = ((slc_list_List_u32){0});
+        elems_3500 = slc_list_List_u32_new();
+        SLC_UNUSED bool has_comma_3501 = false;
+        has_comma_3501 = false;
         while ((((!(ParserState__at(self, toks, TokKind_RParen)))) && ((!(ParserState__at(self, toks, TokKind_EOF)))))) {
-            slc_list_List_u32_push((&elems_3499), ParserState__parse_type(self, sm, toks, ast, diags));
+            slc_list_List_u32_push((&elems_3500), ParserState__parse_type(self, sm, toks, ast, diags));
             if ((!(ParserState__match_tok(self, toks, TokKind_Comma)))) {
                 break;
             }
-            has_comma_3500 = true;
+            has_comma_3501 = true;
         }
         ParserState__expect(self, sm, toks, diags, TokKind_RParen, ((slc_str){ .ptr = (const uint8_t*)"`)`", .len = 3ULL }));
-        if ((slc_list_List_u32_len((&elems_3499))) == (((size_t)0ULL))) {
+        if ((slc_list_List_u32_len((&elems_3500))) == (((size_t)0ULL))) {
             ParserState__err_cur_plain(self, toks, diags, ((slc_str){ .ptr = (const uint8_t*)"empty tuple type is not supported; use `void`", .len = 45ULL }));
         }
-        if ((((slc_list_List_u32_len((&elems_3499))) == (((size_t)1ULL))) && ((!(has_comma_3500))))) {
-            uint32_t __ret_3501 = (*slc_list_List_u32_at_const((&elems_3499), (size_t)(((size_t)0ULL))));
-            slc_drop_List_u32(&elems_3499);
-            return __ret_3501;
+        if ((((slc_list_List_u32_len((&elems_3500))) == (((size_t)1ULL))) && ((!(has_comma_3501))))) {
+            uint32_t __ret_3502 = (*slc_list_List_u32_at_const((&elems_3500), (size_t)(((size_t)0ULL))));
+            slc_drop_List_u32(&elems_3500);
+            return __ret_3502;
         }
-        SLC_UNUSED slc_tup_Tup_u32_u32 e_sl_3502 = ((slc_tup_Tup_u32_u32){0});
-        e_sl_3502 = Ast__commit_u32s(ast, (&elems_3499));
-        SLC_UNUSED TypeNode tn_3503 = ((TypeNode){0});
-        tn_3503 = ({ Span __rd_3504 = ParserState__span_from(self, toks, (&start_3474)); TypeNode __tr_3505 = slc_fn_mk_empty_type(TypeKind_Tuple, (&__rd_3504)); __tr_3505; });
-        tn_3503.args_start = (e_sl_3502)._0;
-        tn_3503.args_len = (e_sl_3502)._1;
-        uint32_t __ret_3506 = Ast__add_type(ast, (&tn_3503));
-        slc_drop_List_u32(&elems_3499);
-        return __ret_3506;
+        SLC_UNUSED slc_tup_Tup_u32_u32 e_sl_3503 = ((slc_tup_Tup_u32_u32){0});
+        e_sl_3503 = Ast__commit_u32s(ast, (&elems_3500));
+        SLC_UNUSED TypeNode tn_3504 = ((TypeNode){0});
+        tn_3504 = ({ Span __rd_3505 = ParserState__span_from(self, toks, (&start_3475)); TypeNode __tr_3506 = slc_fn_mk_empty_type(TypeKind_Tuple, (&__rd_3505)); __tr_3506; });
+        tn_3504.args_start = (e_sl_3503)._0;
+        tn_3504.args_len = (e_sl_3503)._1;
+        uint32_t __ret_3507 = Ast__add_type(ast, (&tn_3504));
+        slc_drop_List_u32(&elems_3500);
+        return __ret_3507;
         SLC_UNREACHABLE();
     }
     case TokKind_Ident:
     {
-        SLC_UNUSED Token tok_3507 = ((Token){0});
-        tok_3507 = ParserState__advance(self, toks);
+        SLC_UNUSED Token tok_3508 = ((Token){0});
+        tok_3508 = ParserState__advance(self, toks);
         if (((((ParserState__at(self, toks, TokKind_Dot)) && ((!(ParserState__cur(self, toks).after_nl))))) && ((ParserState__peek(self, toks, ((size_t)1ULL)).kind) == (TokKind_Ident)))) {
             ParserState__advance(self, toks);
-            tok_3507 = ParserState__advance(self, toks);
-            ({ Span __rd_3508 = ParserState__span_from(self, toks, (&start_3474)); ParserState__unsupported(self, diags, (&__rd_3508), ((slc_str){ .ptr = (const uint8_t*)"qualified type names are", .len = 24ULL })); });
+            tok_3508 = ParserState__advance(self, toks);
+            ({ Span __rd_3509 = ParserState__span_from(self, toks, (&start_3475)); ParserState__unsupported(self, diags, (&__rd_3509), ((slc_str){ .ptr = (const uint8_t*)"qualified type names are", .len = 24ULL })); });
         }
-        SLC_UNUSED slc_tup_Tup_u32_u32 targs_3509 = ((slc_tup_Tup_u32_u32){0});
-        targs_3509 = ((slc_tup_Tup_u32_u32){ ._0 = ((uint32_t)((uint64_t)(((uint64_t)0ULL)) & 4294967295ULL)), ._1 = ((uint32_t)((uint64_t)(((uint64_t)0ULL)) & 4294967295ULL)) });
+        SLC_UNUSED slc_tup_Tup_u32_u32 targs_3510 = ((slc_tup_Tup_u32_u32){0});
+        targs_3510 = ((slc_tup_Tup_u32_u32){ ._0 = ((uint32_t)((uint64_t)(((uint64_t)0ULL)) & 4294967295ULL)), ._1 = ((uint32_t)((uint64_t)(((uint64_t)0ULL)) & 4294967295ULL)) });
         if (((ParserState__at(self, toks, TokKind_LBracket)) && ((!(ParserState__cur(self, toks).after_nl))))) {
-            targs_3509 = ParserState__parse_type_args(self, sm, toks, ast, diags);
+            targs_3510 = ParserState__parse_type_args(self, sm, toks, ast, diags);
         }
-        SLC_UNUSED TypeNode tn_3510 = ((TypeNode){0});
-        tn_3510 = ({ Span __rd_3511 = ParserState__span_from(self, toks, (&start_3474)); TypeNode __tr_3512 = slc_fn_mk_empty_type(TypeKind_Named, (&__rd_3511)); __tr_3512; });
-        tn_3510.name = Ast__intern_str(ast, slc_fn_tok_text(sm, (&tok_3507)));
-        tn_3510.args_start = (targs_3509)._0;
-        tn_3510.args_len = (targs_3509)._1;
-        return Ast__add_type(ast, (&tn_3510));
+        SLC_UNUSED TypeNode tn_3511 = ((TypeNode){0});
+        tn_3511 = ({ Span __rd_3512 = ParserState__span_from(self, toks, (&start_3475)); TypeNode __tr_3513 = slc_fn_mk_empty_type(TypeKind_Named, (&__rd_3512)); __tr_3513; });
+        tn_3511.name = Ast__intern_str(ast, slc_fn_tok_text(sm, (&tok_3508)));
+        tn_3511.args_start = (targs_3510)._0;
+        tn_3511.args_len = (targs_3510)._1;
+        return Ast__add_type(ast, (&tn_3511));
         SLC_UNREACHABLE();
     }
     default: {
         ParserState__err_cur(self, sm, toks, diags, ((slc_str){ .ptr = (const uint8_t*)"expected type", .len = 13ULL }));
-        SLC_UNUSED TypeNode tn_3513 = ((TypeNode){0});
-        tn_3513 = slc_fn_mk_empty_type(TypeKind_Named, (&start_3474));
-        tn_3513.name = Ast__intern_str(ast, slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"<error>", .len = 7ULL })));
-        return Ast__add_type(ast, (&tn_3513));
+        SLC_UNUSED TypeNode tn_3514 = ((TypeNode){0});
+        tn_3514 = slc_fn_mk_empty_type(TypeKind_Named, (&start_3475));
+        tn_3514.name = Ast__intern_str(ast, slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"<error>", .len = 7ULL })));
+        return Ast__add_type(ast, (&tn_3514));
         SLC_UNREACHABLE();
     }
     }
 }
 
 static SLC_UNUSED uint32_t ParserState__parse_block(ParserState* self, const SourceMap* sm, const slc_list_List_Token* toks, Ast* ast, DiagBag* diags) {
-    SLC_UNUSED Span start_3514 = ((Span){0});
-    start_3514 = ({ Token __rd_3515 = ParserState__cur(self, toks); Span __tr_3516 = slc_fn_tok_span((&__rd_3515)); __tr_3516; });
+    SLC_UNUSED Span start_3515 = ((Span){0});
+    start_3515 = ({ Token __rd_3516 = ParserState__cur(self, toks); Span __tr_3517 = slc_fn_tok_span((&__rd_3516)); __tr_3517; });
     ParserState__expect(self, sm, toks, diags, TokKind_LBrace, ((slc_str){ .ptr = (const uint8_t*)"`{`", .len = 3ULL }));
-    SLC_UNUSED slc_tup_Tup_u32_u32_u32 res_3517 = ((slc_tup_Tup_u32_u32_u32){0});
-    res_3517 = ParserState__parse_nested_stmts(self, sm, toks, ast, diags, ((uint8_t)0ULL));
+    SLC_UNUSED slc_tup_Tup_u32_u32_u32 res_3518 = ((slc_tup_Tup_u32_u32_u32){0});
+    res_3518 = ParserState__parse_nested_stmts(self, sm, toks, ast, diags, ((uint8_t)0ULL));
     ParserState__expect(self, sm, toks, diags, TokKind_RBrace, ((slc_str){ .ptr = (const uint8_t*)"`}`", .len = 3ULL }));
-    SLC_UNUSED ExprNode blk_3518 = ((ExprNode){0});
-    blk_3518 = ({ Span __rd_3519 = ParserState__span_from(self, toks, (&start_3514)); ExprNode __tr_3520 = slc_fn_mk_empty_expr(ExprKind_Block, (&__rd_3519)); __tr_3520; });
-    blk_3518.items_start = (res_3517)._0;
-    blk_3518.items_len = (res_3517)._1;
-    blk_3518.rhs_id = (res_3517)._2;
-    return Ast__add_expr(ast, (&blk_3518));
+    SLC_UNUSED ExprNode blk_3519 = ((ExprNode){0});
+    blk_3519 = ({ Span __rd_3520 = ParserState__span_from(self, toks, (&start_3515)); ExprNode __tr_3521 = slc_fn_mk_empty_expr(ExprKind_Block, (&__rd_3520)); __tr_3521; });
+    blk_3519.items_start = (res_3518)._0;
+    blk_3519.items_len = (res_3518)._1;
+    blk_3519.rhs_id = (res_3518)._2;
+    return Ast__add_expr(ast, (&blk_3519));
 }
 
 static SLC_UNUSED slc_tup_Tup_u32_u32_u32 ParserState__parse_nested_stmts(ParserState* self, const SourceMap* sm, const slc_list_List_Token* toks, Ast* ast, DiagBag* diags, uint8_t stop_mode) {
-    SLC_UNUSED uint32_t saved_paren_3521 = ((uint32_t)0);
-    saved_paren_3521 = self->paren_depth;
-    SLC_UNUSED bool saved_brackets_3522 = false;
-    saved_brackets_3522 = self->in_brackets;
+    SLC_UNUSED uint32_t saved_paren_3522 = ((uint32_t)0);
+    saved_paren_3522 = self->paren_depth;
+    SLC_UNUSED bool saved_brackets_3523 = false;
+    saved_brackets_3523 = self->in_brackets;
     self->paren_depth = ((uint32_t)0ULL);
     self->in_brackets = false;
-    SLC_UNUSED slc_tup_Tup_u32_u32_u32 res_3523 = ((slc_tup_Tup_u32_u32_u32){0});
-    res_3523 = ParserState__parse_stmt_list(self, sm, toks, ast, diags, stop_mode);
-    self->paren_depth = saved_paren_3521;
-    self->in_brackets = saved_brackets_3522;
-    return res_3523;
+    SLC_UNUSED slc_tup_Tup_u32_u32_u32 res_3524 = ((slc_tup_Tup_u32_u32_u32){0});
+    res_3524 = ParserState__parse_stmt_list(self, sm, toks, ast, diags, stop_mode);
+    self->paren_depth = saved_paren_3522;
+    self->in_brackets = saved_brackets_3523;
+    return res_3524;
 }
 
 static SLC_UNUSED slc_tup_Tup_u32_u32_u32 ParserState__parse_stmt_list(ParserState* self, const SourceMap* sm, const slc_list_List_Token* toks, Ast* ast, DiagBag* diags, uint8_t stop_mode) {
-    SLC_UNUSED slc_list_List_u32 stmts_3524 = ((slc_list_List_u32){0});
-    stmts_3524 = slc_list_List_u32_new();
-    SLC_UNUSED uint32_t tail_id_3525 = ((uint32_t)0);
-    tail_id_3525 = NO_ID;
+    SLC_UNUSED slc_list_List_u32 stmts_3525 = ((slc_list_List_u32){0});
+    stmts_3525 = slc_list_List_u32_new();
+    SLC_UNUSED uint32_t tail_id_3526 = ((uint32_t)0);
+    tail_id_3526 = NO_ID;
     while ((((!(ParserState__at_stmt_stop(self, sm, toks, stop_mode)))) && ((!(ParserState__at(self, toks, TokKind_EOF)))))) {
-        SLC_UNUSED size_t before_3526 = ((size_t)0);
-        before_3526 = self->pos;
-        SLC_UNUSED TokKind __sc_3527 = ParserState__cur(self, toks).kind;
-        switch (__sc_3527) {
+        SLC_UNUSED size_t before_3527 = ((size_t)0);
+        before_3527 = self->pos;
+        SLC_UNUSED TokKind __sc_3528 = ParserState__cur(self, toks).kind;
+        switch (__sc_3528) {
         case TokKind_Let:
         {
-            slc_list_List_u32_push((&stmts_3524), ParserState__parse_let_stmt(self, sm, toks, ast, diags, false, true, stop_mode));
+            slc_list_List_u32_push((&stmts_3525), ParserState__parse_let_stmt(self, sm, toks, ast, diags, false, true, stop_mode));
             break;
         }
         case TokKind_Var:
         {
-            slc_list_List_u32_push((&stmts_3524), ParserState__parse_let_stmt(self, sm, toks, ast, diags, true, true, stop_mode));
+            slc_list_List_u32_push((&stmts_3525), ParserState__parse_let_stmt(self, sm, toks, ast, diags, true, true, stop_mode));
             break;
         }
         case TokKind_Return:
         {
-            slc_list_List_u32_push((&stmts_3524), ParserState__parse_return_stmt(self, sm, toks, ast, diags, stop_mode));
+            slc_list_List_u32_push((&stmts_3525), ParserState__parse_return_stmt(self, sm, toks, ast, diags, stop_mode));
             break;
         }
         case TokKind_Become:
         {
-            slc_list_List_u32_push((&stmts_3524), ParserState__parse_become_stmt(self, sm, toks, ast, diags, stop_mode));
+            slc_list_List_u32_push((&stmts_3525), ParserState__parse_become_stmt(self, sm, toks, ast, diags, stop_mode));
             break;
         }
         case TokKind_Break:
         {
-            SLC_UNUSED Span bsp_3528 = ((Span){0});
-            bsp_3528 = ({ Token __rd_3529 = ParserState__advance(self, toks); Span __tr_3530 = slc_fn_tok_span((&__rd_3529)); __tr_3530; });
+            SLC_UNUSED Span bsp_3529 = ((Span){0});
+            bsp_3529 = ({ Token __rd_3530 = ParserState__advance(self, toks); Span __tr_3531 = slc_fn_tok_span((&__rd_3530)); __tr_3531; });
             ParserState__consume_stmt_term(self, sm, toks, diags, stop_mode);
-            slc_list_List_u32_push((&stmts_3524), ({ StmtNode __rd_3531 = slc_fn_mk_empty_stmt(StmtKind_Break, (&bsp_3528)); uint32_t __tr_3532 = Ast__add_stmt(ast, (&__rd_3531)); __tr_3532; }));
+            slc_list_List_u32_push((&stmts_3525), ({ StmtNode __rd_3532 = slc_fn_mk_empty_stmt(StmtKind_Break, (&bsp_3529)); uint32_t __tr_3533 = Ast__add_stmt(ast, (&__rd_3532)); __tr_3533; }));
             break;
         }
         case TokKind_Continue:
         {
-            SLC_UNUSED Span csp_3533 = ((Span){0});
-            csp_3533 = ({ Token __rd_3534 = ParserState__advance(self, toks); Span __tr_3535 = slc_fn_tok_span((&__rd_3534)); __tr_3535; });
+            SLC_UNUSED Span csp_3534 = ((Span){0});
+            csp_3534 = ({ Token __rd_3535 = ParserState__advance(self, toks); Span __tr_3536 = slc_fn_tok_span((&__rd_3535)); __tr_3536; });
             ParserState__consume_stmt_term(self, sm, toks, diags, stop_mode);
-            slc_list_List_u32_push((&stmts_3524), ({ StmtNode __rd_3536 = slc_fn_mk_empty_stmt(StmtKind_Continue, (&csp_3533)); uint32_t __tr_3537 = Ast__add_stmt(ast, (&__rd_3536)); __tr_3537; }));
+            slc_list_List_u32_push((&stmts_3525), ({ StmtNode __rd_3537 = slc_fn_mk_empty_stmt(StmtKind_Continue, (&csp_3534)); uint32_t __tr_3538 = Ast__add_stmt(ast, (&__rd_3537)); __tr_3538; }));
             break;
         }
         case TokKind_Defer:
         {
-            ({ Span __rd_3538 = ({ Token __rd_3539 = ParserState__advance(self, toks); Span __tr_3540 = slc_fn_tok_span((&__rd_3539)); __tr_3540; }); ParserState__unsupported(self, diags, (&__rd_3538), ((slc_str){ .ptr = (const uint8_t*)"`defer` is", .len = 10ULL })); });
+            ({ Span __rd_3539 = ({ Token __rd_3540 = ParserState__advance(self, toks); Span __tr_3541 = slc_fn_tok_span((&__rd_3540)); __tr_3541; }); ParserState__unsupported(self, diags, (&__rd_3539), ((slc_str){ .ptr = (const uint8_t*)"`defer` is", .len = 10ULL })); });
             if (ParserState__at(self, toks, TokKind_LBrace)) {
-                SLC_UNUSED uint32_t __discard_3541 = ((uint32_t)0);
-                __discard_3541 = ParserState__parse_block(self, sm, toks, ast, diags);
-            } else {
                 SLC_UNUSED uint32_t __discard_3542 = ((uint32_t)0);
-                __discard_3542 = ParserState__parse_expr(self, sm, toks, ast, diags, true);
+                __discard_3542 = ParserState__parse_block(self, sm, toks, ast, diags);
+            } else {
+                SLC_UNUSED uint32_t __discard_3543 = ((uint32_t)0);
+                __discard_3543 = ParserState__parse_expr(self, sm, toks, ast, diags, true);
                 ParserState__consume_stmt_term(self, sm, toks, diags, stop_mode);
             }
             break;
         }
         case TokKind_For:
         {
-            slc_list_List_u32_push((&stmts_3524), ParserState__parse_for_stmt(self, sm, toks, ast, diags));
+            slc_list_List_u32_push((&stmts_3525), ParserState__parse_for_stmt(self, sm, toks, ast, diags));
             break;
         }
         case TokKind_Semicolon:
@@ -20120,53 +20135,53 @@ static SLC_UNUSED slc_tup_Tup_u32_u32_u32 ParserState__parse_stmt_list(ParserSta
             break;
         }
         default: {
-            SLC_UNUSED slc_tup_Tup_u32_u32 r_3543 = ((slc_tup_Tup_u32_u32){0});
-            r_3543 = ParserState__parse_assign_or_expr_stmt(self, sm, toks, ast, diags, stop_mode);
-            if (((r_3543)._1) != (NO_ID)) {
-                tail_id_3525 = (r_3543)._1;
-                SLC_UNUSED slc_tup_Tup_u32_u32 sl_3544 = ((slc_tup_Tup_u32_u32){0});
-                sl_3544 = Ast__commit_u32s(ast, (&stmts_3524));
-                slc_tup_Tup_u32_u32_u32 __ret_3545 = ((slc_tup_Tup_u32_u32_u32){ ._0 = (sl_3544)._0, ._1 = (sl_3544)._1, ._2 = tail_id_3525 });
-                slc_drop_List_u32(&stmts_3524);
-                return __ret_3545;
+            SLC_UNUSED slc_tup_Tup_u32_u32 r_3544 = ((slc_tup_Tup_u32_u32){0});
+            r_3544 = ParserState__parse_assign_or_expr_stmt(self, sm, toks, ast, diags, stop_mode);
+            if (((r_3544)._1) != (NO_ID)) {
+                tail_id_3526 = (r_3544)._1;
+                SLC_UNUSED slc_tup_Tup_u32_u32 sl_3545 = ((slc_tup_Tup_u32_u32){0});
+                sl_3545 = Ast__commit_u32s(ast, (&stmts_3525));
+                slc_tup_Tup_u32_u32_u32 __ret_3546 = ((slc_tup_Tup_u32_u32_u32){ ._0 = (sl_3545)._0, ._1 = (sl_3545)._1, ._2 = tail_id_3526 });
+                slc_drop_List_u32(&stmts_3525);
+                return __ret_3546;
             }
-            if (((r_3543)._0) != (NO_ID)) {
-                slc_list_List_u32_push((&stmts_3524), (r_3543)._0);
+            if (((r_3544)._0) != (NO_ID)) {
+                slc_list_List_u32_push((&stmts_3525), (r_3544)._0);
             }
             break;
         }
         }
-        if ((self->pos) == (before_3526)) {
+        if ((self->pos) == (before_3527)) {
             ParserState__advance(self, toks);
         }
     }
-    SLC_UNUSED slc_tup_Tup_u32_u32 sl_3546 = ((slc_tup_Tup_u32_u32){0});
-    sl_3546 = Ast__commit_u32s(ast, (&stmts_3524));
-    slc_tup_Tup_u32_u32_u32 __ret_3547 = ((slc_tup_Tup_u32_u32_u32){ ._0 = (sl_3546)._0, ._1 = (sl_3546)._1, ._2 = tail_id_3525 });
-    slc_drop_List_u32(&stmts_3524);
-    return __ret_3547;
+    SLC_UNUSED slc_tup_Tup_u32_u32 sl_3547 = ((slc_tup_Tup_u32_u32){0});
+    sl_3547 = Ast__commit_u32s(ast, (&stmts_3525));
+    slc_tup_Tup_u32_u32_u32 __ret_3548 = ((slc_tup_Tup_u32_u32_u32){ ._0 = (sl_3547)._0, ._1 = (sl_3547)._1, ._2 = tail_id_3526 });
+    slc_drop_List_u32(&stmts_3525);
+    return __ret_3548;
 }
 
 static SLC_UNUSED uint32_t ParserState__parse_let_stmt(ParserState* self, const SourceMap* sm, const slc_list_List_Token* toks, Ast* ast, DiagBag* diags, bool is_mut, bool consume_term, uint8_t stop_mode) {
-    SLC_UNUSED Span start_3548 = ((Span){0});
-    start_3548 = ({ Token __rd_3549 = ParserState__advance(self, toks); Span __tr_3550 = slc_fn_tok_span((&__rd_3549)); __tr_3550; });
+    SLC_UNUSED Span start_3549 = ((Span){0});
+    start_3549 = ({ Token __rd_3550 = ParserState__advance(self, toks); Span __tr_3551 = slc_fn_tok_span((&__rd_3550)); __tr_3551; });
     if (ParserState__at(self, toks, TokKind_LParen)) {
         ParserState__advance(self, toks);
         self->paren_depth = ((uint32_t)(((uint64_t)(self->paren_depth) + (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL));
-        SLC_UNUSED slc_list_List_u32 names_3551 = ((slc_list_List_u32){0});
-        names_3551 = slc_list_List_u32_new();
+        SLC_UNUSED slc_list_List_u32 names_3552 = ((slc_list_List_u32){0});
+        names_3552 = slc_list_List_u32_new();
         while ((((!(ParserState__at(self, toks, TokKind_RParen)))) && ((!(ParserState__at(self, toks, TokKind_EOF)))))) {
             if (ParserState__match_tok(self, toks, TokKind_Underscore)) {
-                slc_list_List_u32_push((&names_3551), Ast__intern_str(ast, slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"_", .len = 1ULL }))));
+                slc_list_List_u32_push((&names_3552), Ast__intern_str(ast, slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"_", .len = 1ULL }))));
             } else {
-                SLC_UNUSED slc_tup_Tup_Token_bool nr_3552 = ((slc_tup_Tup_Token_bool){0});
-                nr_3552 = ParserState__expect(self, sm, toks, diags, TokKind_Ident, ((slc_str){ .ptr = (const uint8_t*)"tuple binding name", .len = 18ULL }));
-                if ((!((nr_3552)._1))) {
+                SLC_UNUSED slc_tup_Tup_Token_bool nr_3553 = ((slc_tup_Tup_Token_bool){0});
+                nr_3553 = ParserState__expect(self, sm, toks, diags, TokKind_Ident, ((slc_str){ .ptr = (const uint8_t*)"tuple binding name", .len = 18ULL }));
+                if ((!((nr_3553)._1))) {
                     ParserState__sync_delim(self, sm, toks, TokKind_Comma, TokKind_RParen);
                     ParserState__match_tok(self, toks, TokKind_Comma);
                     continue;
                 }
-                slc_list_List_u32_push((&names_3551), Ast__intern_str(ast, slc_fn_tok_text(sm, (&(nr_3552)._0))));
+                slc_list_List_u32_push((&names_3552), Ast__intern_str(ast, slc_fn_tok_text(sm, (&(nr_3553)._0))));
             }
             if ((!(ParserState__match_tok(self, toks, TokKind_Comma)))) {
                 break;
@@ -20175,286 +20190,286 @@ static SLC_UNUSED uint32_t ParserState__parse_let_stmt(ParserState* self, const 
         ParserState__expect(self, sm, toks, diags, TokKind_RParen, ((slc_str){ .ptr = (const uint8_t*)"`)`", .len = 3ULL }));
         self->paren_depth = ((uint32_t)(((uint64_t)(self->paren_depth) - (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL));
         ParserState__expect(self, sm, toks, diags, TokKind_Eq, ((slc_str){ .ptr = (const uint8_t*)"`=`", .len = 3ULL }));
-        SLC_UNUSED uint32_t init_3553 = ((uint32_t)0);
-        init_3553 = ParserState__parse_expr(self, sm, toks, ast, diags, true);
+        SLC_UNUSED uint32_t init_3554 = ((uint32_t)0);
+        init_3554 = ParserState__parse_expr(self, sm, toks, ast, diags, true);
         if (consume_term) {
             ParserState__consume_stmt_term(self, sm, toks, diags, stop_mode);
         }
-        SLC_UNUSED slc_tup_Tup_u32_u32 n_sl_3554 = ((slc_tup_Tup_u32_u32){0});
-        n_sl_3554 = Ast__commit_u32s(ast, (&names_3551));
-        SLC_UNUSED StmtNode s_3555 = ((StmtNode){0});
-        s_3555 = ({ Span __rd_3556 = ParserState__span_from(self, toks, (&start_3548)); StmtNode __tr_3557 = slc_fn_mk_empty_stmt(StmtKind_LetTuple, (&__rd_3556)); __tr_3557; });
-        s_3555.is_mut = is_mut;
-        s_3555.lhs_id = (n_sl_3554)._0;
-        s_3555.extra_id = (n_sl_3554)._1;
-        s_3555.rhs_id = init_3553;
-        uint32_t __ret_3558 = Ast__add_stmt(ast, (&s_3555));
-        slc_drop_List_u32(&names_3551);
-        return __ret_3558;
-        slc_drop_List_u32(&names_3551);
+        SLC_UNUSED slc_tup_Tup_u32_u32 n_sl_3555 = ((slc_tup_Tup_u32_u32){0});
+        n_sl_3555 = Ast__commit_u32s(ast, (&names_3552));
+        SLC_UNUSED StmtNode s_3556 = ((StmtNode){0});
+        s_3556 = ({ Span __rd_3557 = ParserState__span_from(self, toks, (&start_3549)); StmtNode __tr_3558 = slc_fn_mk_empty_stmt(StmtKind_LetTuple, (&__rd_3557)); __tr_3558; });
+        s_3556.is_mut = is_mut;
+        s_3556.lhs_id = (n_sl_3555)._0;
+        s_3556.extra_id = (n_sl_3555)._1;
+        s_3556.rhs_id = init_3554;
+        uint32_t __ret_3559 = Ast__add_stmt(ast, (&s_3556));
+        slc_drop_List_u32(&names_3552);
+        return __ret_3559;
+        slc_drop_List_u32(&names_3552);
     }
-    SLC_UNUSED uint32_t name_3559 = ((uint32_t)0);
-    name_3559 = NO_ID;
+    SLC_UNUSED uint32_t name_3560 = ((uint32_t)0);
+    name_3560 = NO_ID;
     if (ParserState__match_tok(self, toks, TokKind_Underscore)) {
-        name_3559 = Ast__intern_str(ast, slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"_", .len = 1ULL })));
+        name_3560 = Ast__intern_str(ast, slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"_", .len = 1ULL })));
     } else {
-        SLC_UNUSED slc_tup_Tup_Token_bool nr_3560 = ((slc_tup_Tup_Token_bool){0});
-        nr_3560 = ParserState__expect(self, sm, toks, diags, TokKind_Ident, ((slc_str){ .ptr = (const uint8_t*)"variable name", .len = 13ULL }));
-        if ((nr_3560)._1) {
-            name_3559 = Ast__intern_str(ast, slc_fn_tok_text(sm, (&(nr_3560)._0)));
+        SLC_UNUSED slc_tup_Tup_Token_bool nr_3561 = ((slc_tup_Tup_Token_bool){0});
+        nr_3561 = ParserState__expect(self, sm, toks, diags, TokKind_Ident, ((slc_str){ .ptr = (const uint8_t*)"variable name", .len = 13ULL }));
+        if ((nr_3561)._1) {
+            name_3560 = Ast__intern_str(ast, slc_fn_tok_text(sm, (&(nr_3561)._0)));
         }
     }
-    SLC_UNUSED uint32_t tid_3561 = ((uint32_t)0);
-    tid_3561 = NO_ID;
-    SLC_UNUSED Token cur_3562 = ((Token){0});
-    cur_3562 = ParserState__cur(self, toks);
-    if ((((((((((((((cur_3562.kind) != (TokKind_Eq)) && ((cur_3562.kind) != (TokKind_Semicolon)))) && ((!(cur_3562.after_nl))))) && ((cur_3562.kind) != (TokKind_RBrace)))) && ((cur_3562.kind) != (TokKind_Case)))) && ((cur_3562.kind) != (TokKind_Else)))) && ((cur_3562.kind) != (TokKind_EOF)))) {
-        tid_3561 = ParserState__parse_type(self, sm, toks, ast, diags);
+    SLC_UNUSED uint32_t tid_3562 = ((uint32_t)0);
+    tid_3562 = NO_ID;
+    SLC_UNUSED Token cur_3563 = ((Token){0});
+    cur_3563 = ParserState__cur(self, toks);
+    if ((((((((((((((cur_3563.kind) != (TokKind_Eq)) && ((cur_3563.kind) != (TokKind_Semicolon)))) && ((!(cur_3563.after_nl))))) && ((cur_3563.kind) != (TokKind_RBrace)))) && ((cur_3563.kind) != (TokKind_Case)))) && ((cur_3563.kind) != (TokKind_Else)))) && ((cur_3563.kind) != (TokKind_EOF)))) {
+        tid_3562 = ParserState__parse_type(self, sm, toks, ast, diags);
     }
-    SLC_UNUSED uint32_t init_3563 = ((uint32_t)0);
-    init_3563 = NO_ID;
+    SLC_UNUSED uint32_t init_3564 = ((uint32_t)0);
+    init_3564 = NO_ID;
     if (is_mut) {
         if (ParserState__match_tok(self, toks, TokKind_Eq)) {
-            init_3563 = ParserState__parse_expr(self, sm, toks, ast, diags, true);
-        } else if ((tid_3561) == (NO_ID)) {
+            init_3564 = ParserState__parse_expr(self, sm, toks, ast, diags, true);
+        } else if ((tid_3562) == (NO_ID)) {
             ParserState__err_cur_plain(self, toks, diags, ((slc_str){ .ptr = (const uint8_t*)"expected type or `=` in `var` declaration", .len = 41ULL }));
         }
     } else {
         ParserState__expect(self, sm, toks, diags, TokKind_Eq, ((slc_str){ .ptr = (const uint8_t*)"`=`", .len = 3ULL }));
-        init_3563 = ParserState__parse_expr(self, sm, toks, ast, diags, true);
+        init_3564 = ParserState__parse_expr(self, sm, toks, ast, diags, true);
     }
     if (consume_term) {
         ParserState__consume_stmt_term(self, sm, toks, diags, stop_mode);
     }
-    SLC_UNUSED StmtKind kind_3564 = ((StmtKind)0);
-    kind_3564 = StmtKind_Let;
+    SLC_UNUSED StmtKind kind_3565 = ((StmtKind)0);
+    kind_3565 = StmtKind_Let;
     if (is_mut) {
-        kind_3564 = StmtKind_Var;
+        kind_3565 = StmtKind_Var;
     }
-    SLC_UNUSED StmtNode s_3565 = ((StmtNode){0});
-    s_3565 = ({ Span __rd_3566 = ParserState__span_from(self, toks, (&start_3548)); StmtNode __tr_3567 = slc_fn_mk_empty_stmt(kind_3564, (&__rd_3566)); __tr_3567; });
-    s_3565.is_mut = is_mut;
-    s_3565.name = name_3559;
-    s_3565.type_id = tid_3561;
-    s_3565.rhs_id = init_3563;
-    return Ast__add_stmt(ast, (&s_3565));
+    SLC_UNUSED StmtNode s_3566 = ((StmtNode){0});
+    s_3566 = ({ Span __rd_3567 = ParserState__span_from(self, toks, (&start_3549)); StmtNode __tr_3568 = slc_fn_mk_empty_stmt(kind_3565, (&__rd_3567)); __tr_3568; });
+    s_3566.is_mut = is_mut;
+    s_3566.name = name_3560;
+    s_3566.type_id = tid_3562;
+    s_3566.rhs_id = init_3564;
+    return Ast__add_stmt(ast, (&s_3566));
 }
 
 static SLC_UNUSED uint32_t ParserState__parse_return_stmt(ParserState* self, const SourceMap* sm, const slc_list_List_Token* toks, Ast* ast, DiagBag* diags, uint8_t stop_mode) {
-    SLC_UNUSED Span start_3568 = ((Span){0});
-    start_3568 = ({ Token __rd_3569 = ParserState__advance(self, toks); Span __tr_3570 = slc_fn_tok_span((&__rd_3569)); __tr_3570; });
-    SLC_UNUSED uint32_t val_3571 = ((uint32_t)0);
-    val_3571 = NO_ID;
+    SLC_UNUSED Span start_3569 = ((Span){0});
+    start_3569 = ({ Token __rd_3570 = ParserState__advance(self, toks); Span __tr_3571 = slc_fn_tok_span((&__rd_3570)); __tr_3571; });
+    SLC_UNUSED uint32_t val_3572 = ((uint32_t)0);
+    val_3572 = NO_ID;
     if ((((((((!(ParserState__cur(self, toks).after_nl))) && ((!(ParserState__at(self, toks, TokKind_Semicolon)))))) && ((!(ParserState__at(self, toks, TokKind_EOF)))))) && ((!(ParserState__at_stmt_stop(self, sm, toks, stop_mode)))))) {
-        val_3571 = ParserState__parse_expr(self, sm, toks, ast, diags, true);
+        val_3572 = ParserState__parse_expr(self, sm, toks, ast, diags, true);
     }
     ParserState__consume_stmt_term(self, sm, toks, diags, stop_mode);
-    SLC_UNUSED StmtNode s_3572 = ((StmtNode){0});
-    s_3572 = ({ Span __rd_3573 = ParserState__span_from(self, toks, (&start_3568)); StmtNode __tr_3574 = slc_fn_mk_empty_stmt(StmtKind_Return, (&__rd_3573)); __tr_3574; });
-    s_3572.rhs_id = val_3571;
-    return Ast__add_stmt(ast, (&s_3572));
+    SLC_UNUSED StmtNode s_3573 = ((StmtNode){0});
+    s_3573 = ({ Span __rd_3574 = ParserState__span_from(self, toks, (&start_3569)); StmtNode __tr_3575 = slc_fn_mk_empty_stmt(StmtKind_Return, (&__rd_3574)); __tr_3575; });
+    s_3573.rhs_id = val_3572;
+    return Ast__add_stmt(ast, (&s_3573));
 }
 
 static SLC_UNUSED uint32_t ParserState__parse_become_stmt(ParserState* self, const SourceMap* sm, const slc_list_List_Token* toks, Ast* ast, DiagBag* diags, uint8_t stop_mode) {
-    SLC_UNUSED Span start_3575 = ((Span){0});
-    start_3575 = ({ Token __rd_3576 = ParserState__advance(self, toks); Span __tr_3577 = slc_fn_tok_span((&__rd_3576)); __tr_3577; });
-    SLC_UNUSED uint32_t call_3578 = ((uint32_t)0);
-    call_3578 = ParserState__parse_expr(self, sm, toks, ast, diags, true);
-    SLC_UNUSED ExprKind ck_3579 = ((ExprKind)0);
-    ck_3579 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(call_3578))).kind;
-    if ((((((((((ck_3579) != (ExprKind_Call)) && ((ck_3579) != (ExprKind_MethodCall)))) && ((ck_3579) != (ExprKind_TypeAssoc)))) && ((ck_3579) != (ExprKind_Ident)))) && ((ck_3579) != (ExprKind_Field)))) {
-        ParserState__err(self, toks, diags, (&(*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(call_3578))).sp), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"expected call expression after `become`", .len = 39ULL })));
+    SLC_UNUSED Span start_3576 = ((Span){0});
+    start_3576 = ({ Token __rd_3577 = ParserState__advance(self, toks); Span __tr_3578 = slc_fn_tok_span((&__rd_3577)); __tr_3578; });
+    SLC_UNUSED uint32_t call_3579 = ((uint32_t)0);
+    call_3579 = ParserState__parse_expr(self, sm, toks, ast, diags, true);
+    SLC_UNUSED ExprKind ck_3580 = ((ExprKind)0);
+    ck_3580 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(call_3579))).kind;
+    if ((((((((((ck_3580) != (ExprKind_Call)) && ((ck_3580) != (ExprKind_MethodCall)))) && ((ck_3580) != (ExprKind_TypeAssoc)))) && ((ck_3580) != (ExprKind_Ident)))) && ((ck_3580) != (ExprKind_Field)))) {
+        ParserState__err(self, toks, diags, (&(*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(call_3579))).sp), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"expected call expression after `become`", .len = 39ULL })));
     }
     ParserState__consume_stmt_term(self, sm, toks, diags, stop_mode);
-    SLC_UNUSED StmtNode s_3580 = ((StmtNode){0});
-    s_3580 = ({ Span __rd_3581 = ParserState__span_from(self, toks, (&start_3575)); StmtNode __tr_3582 = slc_fn_mk_empty_stmt(StmtKind_Become, (&__rd_3581)); __tr_3582; });
-    s_3580.rhs_id = call_3578;
-    return Ast__add_stmt(ast, (&s_3580));
+    SLC_UNUSED StmtNode s_3581 = ((StmtNode){0});
+    s_3581 = ({ Span __rd_3582 = ParserState__span_from(self, toks, (&start_3576)); StmtNode __tr_3583 = slc_fn_mk_empty_stmt(StmtKind_Become, (&__rd_3582)); __tr_3583; });
+    s_3581.rhs_id = call_3579;
+    return Ast__add_stmt(ast, (&s_3581));
 }
 
 static SLC_UNUSED uint32_t ParserState__finish_cond_loop(ParserState* self, const SourceMap* sm, const slc_list_List_Token* toks, Ast* ast, DiagBag* diags, const Span* start, uint32_t cond) {
-    SLC_UNUSED uint32_t body_3583 = ((uint32_t)0);
-    body_3583 = ParserState__parse_block(self, sm, toks, ast, diags);
-    SLC_UNUSED StmtNode s_3584 = ((StmtNode){0});
-    s_3584 = ({ Span __rd_3585 = ParserState__span_from(self, toks, start); StmtNode __tr_3586 = slc_fn_mk_empty_stmt(StmtKind_While, (&__rd_3585)); __tr_3586; });
-    s_3584.lhs_id = cond;
-    s_3584.rhs_id = body_3583;
-    return Ast__add_stmt(ast, (&s_3584));
+    SLC_UNUSED uint32_t body_3584 = ((uint32_t)0);
+    body_3584 = ParserState__parse_block(self, sm, toks, ast, diags);
+    SLC_UNUSED StmtNode s_3585 = ((StmtNode){0});
+    s_3585 = ({ Span __rd_3586 = ParserState__span_from(self, toks, start); StmtNode __tr_3587 = slc_fn_mk_empty_stmt(StmtKind_While, (&__rd_3586)); __tr_3587; });
+    s_3585.lhs_id = cond;
+    s_3585.rhs_id = body_3584;
+    return Ast__add_stmt(ast, (&s_3585));
 }
 
 static SLC_UNUSED uint32_t ParserState__parse_for_stmt(ParserState* self, const SourceMap* sm, const slc_list_List_Token* toks, Ast* ast, DiagBag* diags) {
-    SLC_UNUSED Span start_3587 = ((Span){0});
-    start_3587 = ({ Token __rd_3588 = ParserState__advance(self, toks); Span __tr_3589 = slc_fn_tok_span((&__rd_3588)); __tr_3589; });
+    SLC_UNUSED Span start_3588 = ((Span){0});
+    start_3588 = ({ Token __rd_3589 = ParserState__advance(self, toks); Span __tr_3590 = slc_fn_tok_span((&__rd_3589)); __tr_3590; });
     if (ParserState__at(self, toks, TokKind_LBrace)) {
-        SLC_UNUSED ExprNode tr_3590 = ((ExprNode){0});
-        tr_3590 = slc_fn_mk_empty_expr(ExprKind_BoolLit, (&start_3587));
-        tr_3590.bool_val = true;
-        SLC_UNUSED uint32_t cond_3591 = ((uint32_t)0);
-        cond_3591 = Ast__add_expr(ast, (&tr_3590));
-        return ParserState__finish_cond_loop(self, sm, toks, ast, diags, (&start_3587), cond_3591);
+        SLC_UNUSED ExprNode tr_3591 = ((ExprNode){0});
+        tr_3591 = slc_fn_mk_empty_expr(ExprKind_BoolLit, (&start_3588));
+        tr_3591.bool_val = true;
+        SLC_UNUSED uint32_t cond_3592 = ((uint32_t)0);
+        cond_3592 = Ast__add_expr(ast, (&tr_3591));
+        return ParserState__finish_cond_loop(self, sm, toks, ast, diags, (&start_3588), cond_3592);
     }
-    SLC_UNUSED Token t0_3592 = ((Token){0});
-    t0_3592 = ParserState__cur(self, toks);
-    SLC_UNUSED Token t1_3593 = ((Token){0});
-    t1_3593 = ParserState__peek(self, toks, ((size_t)1ULL));
-    if ((((((((t0_3592.kind) == (TokKind_Ident)) || ((t0_3592.kind) == (TokKind_Underscore)))) && ((t1_3593.kind) == (TokKind_Ident)))) && (slc_fn_tok_eq_str(sm, (&t1_3593), ((slc_str){ .ptr = (const uint8_t*)"in", .len = 2ULL }))))) {
-        SLC_UNUSED Token vtok_3594 = ((Token){0});
-        vtok_3594 = ParserState__advance(self, toks);
+    SLC_UNUSED Token t0_3593 = ((Token){0});
+    t0_3593 = ParserState__cur(self, toks);
+    SLC_UNUSED Token t1_3594 = ((Token){0});
+    t1_3594 = ParserState__peek(self, toks, ((size_t)1ULL));
+    if ((((((((t0_3593.kind) == (TokKind_Ident)) || ((t0_3593.kind) == (TokKind_Underscore)))) && ((t1_3594.kind) == (TokKind_Ident)))) && (slc_fn_tok_eq_str(sm, (&t1_3594), ((slc_str){ .ptr = (const uint8_t*)"in", .len = 2ULL }))))) {
+        SLC_UNUSED Token vtok_3595 = ((Token){0});
+        vtok_3595 = ParserState__advance(self, toks);
         ParserState__advance(self, toks);
-        SLC_UNUSED uint32_t iter_3595 = ((uint32_t)0);
-        iter_3595 = ParserState__parse_expr(self, sm, toks, ast, diags, false);
-        SLC_UNUSED uint32_t body_3596 = ((uint32_t)0);
-        body_3596 = NO_ID;
+        SLC_UNUSED uint32_t iter_3596 = ((uint32_t)0);
+        iter_3596 = ParserState__parse_expr(self, sm, toks, ast, diags, false);
+        SLC_UNUSED uint32_t body_3597 = ((uint32_t)0);
+        body_3597 = NO_ID;
         if (ParserState__at(self, toks, TokKind_LBrace)) {
-            body_3596 = ParserState__parse_block(self, sm, toks, ast, diags);
+            body_3597 = ParserState__parse_block(self, sm, toks, ast, diags);
         } else {
             ParserState__err_cur_plain(self, toks, diags, ((slc_str){ .ptr = (const uint8_t*)"expected `{` for `for` body", .len = 27ULL }));
         }
-        SLC_UNUSED StmtNode s_3597 = ((StmtNode){0});
-        s_3597 = ({ Span __rd_3598 = ParserState__span_from(self, toks, (&start_3587)); StmtNode __tr_3599 = slc_fn_mk_empty_stmt(StmtKind_ForIn, (&__rd_3598)); __tr_3599; });
-        s_3597.name = Ast__intern_str(ast, slc_fn_tok_text(sm, (&vtok_3594)));
-        s_3597.lhs_id = iter_3595;
-        s_3597.rhs_id = body_3596;
-        return Ast__add_stmt(ast, (&s_3597));
+        SLC_UNUSED StmtNode s_3598 = ((StmtNode){0});
+        s_3598 = ({ Span __rd_3599 = ParserState__span_from(self, toks, (&start_3588)); StmtNode __tr_3600 = slc_fn_mk_empty_stmt(StmtKind_ForIn, (&__rd_3599)); __tr_3600; });
+        s_3598.name = Ast__intern_str(ast, slc_fn_tok_text(sm, (&vtok_3595)));
+        s_3598.lhs_id = iter_3596;
+        s_3598.rhs_id = body_3597;
+        return Ast__add_stmt(ast, (&s_3598));
     }
-    SLC_UNUSED Token t2_3600 = ((Token){0});
-    t2_3600 = ParserState__peek(self, toks, ((size_t)2ULL));
-    SLC_UNUSED Token t3_3601 = ((Token){0});
-    t3_3601 = ParserState__peek(self, toks, ((size_t)3ULL));
-    if ((((((((((((t0_3592.kind) == (TokKind_Ident)) || ((t0_3592.kind) == (TokKind_Underscore)))) && ((t1_3593.kind) == (TokKind_Comma)))) && ((((t2_3600.kind) == (TokKind_Ident)) || ((t2_3600.kind) == (TokKind_Underscore)))))) && ((t3_3601.kind) == (TokKind_Ident)))) && (slc_fn_tok_eq_str(sm, (&t3_3601), ((slc_str){ .ptr = (const uint8_t*)"in", .len = 2ULL }))))) {
-        SLC_UNUSED Token ktok_3602 = ((Token){0});
-        ktok_3602 = ParserState__advance(self, toks);
+    SLC_UNUSED Token t2_3601 = ((Token){0});
+    t2_3601 = ParserState__peek(self, toks, ((size_t)2ULL));
+    SLC_UNUSED Token t3_3602 = ((Token){0});
+    t3_3602 = ParserState__peek(self, toks, ((size_t)3ULL));
+    if ((((((((((((t0_3593.kind) == (TokKind_Ident)) || ((t0_3593.kind) == (TokKind_Underscore)))) && ((t1_3594.kind) == (TokKind_Comma)))) && ((((t2_3601.kind) == (TokKind_Ident)) || ((t2_3601.kind) == (TokKind_Underscore)))))) && ((t3_3602.kind) == (TokKind_Ident)))) && (slc_fn_tok_eq_str(sm, (&t3_3602), ((slc_str){ .ptr = (const uint8_t*)"in", .len = 2ULL }))))) {
+        SLC_UNUSED Token ktok_3603 = ((Token){0});
+        ktok_3603 = ParserState__advance(self, toks);
         ParserState__advance(self, toks);
-        SLC_UNUSED Token vtok_3603 = ((Token){0});
-        vtok_3603 = ParserState__advance(self, toks);
+        SLC_UNUSED Token vtok_3604 = ((Token){0});
+        vtok_3604 = ParserState__advance(self, toks);
         ParserState__advance(self, toks);
-        SLC_UNUSED uint32_t iter_3604 = ((uint32_t)0);
-        iter_3604 = ParserState__parse_expr(self, sm, toks, ast, diags, false);
-        SLC_UNUSED uint32_t body_3605 = ((uint32_t)0);
-        body_3605 = NO_ID;
+        SLC_UNUSED uint32_t iter_3605 = ((uint32_t)0);
+        iter_3605 = ParserState__parse_expr(self, sm, toks, ast, diags, false);
+        SLC_UNUSED uint32_t body_3606 = ((uint32_t)0);
+        body_3606 = NO_ID;
         if (ParserState__at(self, toks, TokKind_LBrace)) {
-            body_3605 = ParserState__parse_block(self, sm, toks, ast, diags);
+            body_3606 = ParserState__parse_block(self, sm, toks, ast, diags);
         } else {
             ParserState__err_cur_plain(self, toks, diags, ((slc_str){ .ptr = (const uint8_t*)"expected `{` for `for` body", .len = 27ULL }));
         }
-        SLC_UNUSED StmtNode s_3606 = ((StmtNode){0});
-        s_3606 = ({ Span __rd_3607 = ParserState__span_from(self, toks, (&start_3587)); StmtNode __tr_3608 = slc_fn_mk_empty_stmt(StmtKind_ForIn, (&__rd_3607)); __tr_3608; });
-        s_3606.key_name = Ast__intern_str(ast, slc_fn_tok_text(sm, (&ktok_3602)));
-        s_3606.name = Ast__intern_str(ast, slc_fn_tok_text(sm, (&vtok_3603)));
-        s_3606.lhs_id = iter_3604;
-        s_3606.rhs_id = body_3605;
-        return Ast__add_stmt(ast, (&s_3606));
+        SLC_UNUSED StmtNode s_3607 = ((StmtNode){0});
+        s_3607 = ({ Span __rd_3608 = ParserState__span_from(self, toks, (&start_3588)); StmtNode __tr_3609 = slc_fn_mk_empty_stmt(StmtKind_ForIn, (&__rd_3608)); __tr_3609; });
+        s_3607.key_name = Ast__intern_str(ast, slc_fn_tok_text(sm, (&ktok_3603)));
+        s_3607.name = Ast__intern_str(ast, slc_fn_tok_text(sm, (&vtok_3604)));
+        s_3607.lhs_id = iter_3605;
+        s_3607.rhs_id = body_3606;
+        return Ast__add_stmt(ast, (&s_3607));
     }
-    SLC_UNUSED uint32_t init_stmt_3609 = ((uint32_t)0);
-    init_stmt_3609 = NO_ID;
+    SLC_UNUSED uint32_t init_stmt_3610 = ((uint32_t)0);
+    init_stmt_3610 = NO_ID;
     if ((!(ParserState__at(self, toks, TokKind_Semicolon)))) {
         if (ParserState__at(self, toks, TokKind_Var)) {
-            init_stmt_3609 = ParserState__parse_let_stmt(self, sm, toks, ast, diags, true, false, ((uint8_t)0ULL));
+            init_stmt_3610 = ParserState__parse_let_stmt(self, sm, toks, ast, diags, true, false, ((uint8_t)0ULL));
         } else if (ParserState__at(self, toks, TokKind_Let)) {
-            init_stmt_3609 = ParserState__parse_let_stmt(self, sm, toks, ast, diags, false, false, ((uint8_t)0ULL));
+            init_stmt_3610 = ParserState__parse_let_stmt(self, sm, toks, ast, diags, false, false, ((uint8_t)0ULL));
         } else {
-            init_stmt_3609 = ParserState__parse_simple_assign_or_expr_stmt(self, sm, toks, ast, diags);
-            if (((ParserState__at(self, toks, TokKind_LBrace)) && (((*slc_list_List_StmtNode_at_const((&ast->stmts), (size_t)(init_stmt_3609))).kind) == (StmtKind_Expr)))) {
-                SLC_UNUSED uint32_t cond_3610 = ((uint32_t)0);
-                cond_3610 = (*slc_list_List_StmtNode_at_const((&ast->stmts), (size_t)(init_stmt_3609))).rhs_id;
-                return ParserState__finish_cond_loop(self, sm, toks, ast, diags, (&start_3587), cond_3610);
+            init_stmt_3610 = ParserState__parse_simple_assign_or_expr_stmt(self, sm, toks, ast, diags);
+            if (((ParserState__at(self, toks, TokKind_LBrace)) && (((*slc_list_List_StmtNode_at_const((&ast->stmts), (size_t)(init_stmt_3610))).kind) == (StmtKind_Expr)))) {
+                SLC_UNUSED uint32_t cond_3611 = ((uint32_t)0);
+                cond_3611 = (*slc_list_List_StmtNode_at_const((&ast->stmts), (size_t)(init_stmt_3610))).rhs_id;
+                return ParserState__finish_cond_loop(self, sm, toks, ast, diags, (&start_3588), cond_3611);
             }
         }
     }
     ParserState__expect(self, sm, toks, diags, TokKind_Semicolon, ((slc_str){ .ptr = (const uint8_t*)"`;`", .len = 3ULL }));
-    SLC_UNUSED uint32_t cond_3611 = ((uint32_t)0);
-    cond_3611 = NO_ID;
+    SLC_UNUSED uint32_t cond_3612 = ((uint32_t)0);
+    cond_3612 = NO_ID;
     if ((!(ParserState__at(self, toks, TokKind_Semicolon)))) {
-        cond_3611 = ParserState__parse_expr(self, sm, toks, ast, diags, false);
+        cond_3612 = ParserState__parse_expr(self, sm, toks, ast, diags, false);
     }
     ParserState__expect(self, sm, toks, diags, TokKind_Semicolon, ((slc_str){ .ptr = (const uint8_t*)"`;`", .len = 3ULL }));
-    SLC_UNUSED uint32_t post_3612 = ((uint32_t)0);
-    post_3612 = NO_ID;
+    SLC_UNUSED uint32_t post_3613 = ((uint32_t)0);
+    post_3613 = NO_ID;
     if ((((!(ParserState__at(self, toks, TokKind_LBrace)))) && ((!(ParserState__at(self, toks, TokKind_EOF)))))) {
-        post_3612 = ParserState__parse_simple_assign_or_expr_stmt(self, sm, toks, ast, diags);
+        post_3613 = ParserState__parse_simple_assign_or_expr_stmt(self, sm, toks, ast, diags);
     }
-    SLC_UNUSED uint32_t body_3613 = ((uint32_t)0);
-    body_3613 = NO_ID;
+    SLC_UNUSED uint32_t body_3614 = ((uint32_t)0);
+    body_3614 = NO_ID;
     if (ParserState__at(self, toks, TokKind_LBrace)) {
-        body_3613 = ParserState__parse_block(self, sm, toks, ast, diags);
+        body_3614 = ParserState__parse_block(self, sm, toks, ast, diags);
     } else {
         ParserState__err_cur_plain(self, toks, diags, ((slc_str){ .ptr = (const uint8_t*)"expected `{` for `for` body", .len = 27ULL }));
     }
-    SLC_UNUSED StmtNode s_3614 = ((StmtNode){0});
-    s_3614 = ({ Span __rd_3615 = ParserState__span_from(self, toks, (&start_3587)); StmtNode __tr_3616 = slc_fn_mk_empty_stmt(StmtKind_ForClause, (&__rd_3615)); __tr_3616; });
-    s_3614.lhs_id = init_stmt_3609;
-    s_3614.rhs_id = cond_3611;
-    s_3614.extra_id = post_3612;
-    s_3614.aux_start = body_3613;
-    return Ast__add_stmt(ast, (&s_3614));
+    SLC_UNUSED StmtNode s_3615 = ((StmtNode){0});
+    s_3615 = ({ Span __rd_3616 = ParserState__span_from(self, toks, (&start_3588)); StmtNode __tr_3617 = slc_fn_mk_empty_stmt(StmtKind_ForClause, (&__rd_3616)); __tr_3617; });
+    s_3615.lhs_id = init_stmt_3610;
+    s_3615.rhs_id = cond_3612;
+    s_3615.extra_id = post_3613;
+    s_3615.aux_start = body_3614;
+    return Ast__add_stmt(ast, (&s_3615));
 }
 
 static SLC_UNUSED uint32_t ParserState__parse_simple_assign_or_expr_stmt(ParserState* self, const SourceMap* sm, const slc_list_List_Token* toks, Ast* ast, DiagBag* diags) {
-    SLC_UNUSED Span start_3617 = ((Span){0});
-    start_3617 = ({ Token __rd_3618 = ParserState__cur(self, toks); Span __tr_3619 = slc_fn_tok_span((&__rd_3618)); __tr_3619; });
-    SLC_UNUSED uint32_t lhs_3620 = ((uint32_t)0);
-    lhs_3620 = ParserState__parse_expr(self, sm, toks, ast, diags, false);
-    SLC_UNUSED slc_opt_Opt_AssignOp __sc_3621 = slc_fn_parse_assign_op_kind(ParserState__cur(self, toks).kind);
-    if (__sc_3621.has) {
-        SLC_UNUSED AssignOp op_3622 = __sc_3621.val;
+    SLC_UNUSED Span start_3618 = ((Span){0});
+    start_3618 = ({ Token __rd_3619 = ParserState__cur(self, toks); Span __tr_3620 = slc_fn_tok_span((&__rd_3619)); __tr_3620; });
+    SLC_UNUSED uint32_t lhs_3621 = ((uint32_t)0);
+    lhs_3621 = ParserState__parse_expr(self, sm, toks, ast, diags, false);
+    SLC_UNUSED slc_opt_Opt_AssignOp __sc_3622 = slc_fn_parse_assign_op_kind(ParserState__cur(self, toks).kind);
+    if (__sc_3622.has) {
+        SLC_UNUSED AssignOp op_3623 = __sc_3622.val;
         ParserState__advance(self, toks);
-        SLC_UNUSED uint32_t rhs_3623 = ((uint32_t)0);
-        rhs_3623 = ParserState__parse_expr(self, sm, toks, ast, diags, false);
-        SLC_UNUSED StmtNode s_3624 = ((StmtNode){0});
-        s_3624 = ({ Span __rd_3625 = ParserState__span_from(self, toks, (&start_3617)); StmtNode __tr_3626 = slc_fn_mk_empty_stmt(StmtKind_Assign, (&__rd_3625)); __tr_3626; });
-        s_3624.assign_op = op_3622;
-        s_3624.lhs_id = lhs_3620;
-        s_3624.rhs_id = rhs_3623;
-        return Ast__add_stmt(ast, (&s_3624));
-    } else if (!__sc_3621.has) {
+        SLC_UNUSED uint32_t rhs_3624 = ((uint32_t)0);
+        rhs_3624 = ParserState__parse_expr(self, sm, toks, ast, diags, false);
+        SLC_UNUSED StmtNode s_3625 = ((StmtNode){0});
+        s_3625 = ({ Span __rd_3626 = ParserState__span_from(self, toks, (&start_3618)); StmtNode __tr_3627 = slc_fn_mk_empty_stmt(StmtKind_Assign, (&__rd_3626)); __tr_3627; });
+        s_3625.assign_op = op_3623;
+        s_3625.lhs_id = lhs_3621;
+        s_3625.rhs_id = rhs_3624;
+        return Ast__add_stmt(ast, (&s_3625));
+    } else if (!__sc_3622.has) {
     }
-    SLC_UNUSED StmtNode s_3627 = ((StmtNode){0});
-    s_3627 = ({ Span __rd_3628 = ParserState__span_from(self, toks, (&start_3617)); StmtNode __tr_3629 = slc_fn_mk_empty_stmt(StmtKind_Expr, (&__rd_3628)); __tr_3629; });
-    s_3627.rhs_id = lhs_3620;
-    return Ast__add_stmt(ast, (&s_3627));
+    SLC_UNUSED StmtNode s_3628 = ((StmtNode){0});
+    s_3628 = ({ Span __rd_3629 = ParserState__span_from(self, toks, (&start_3618)); StmtNode __tr_3630 = slc_fn_mk_empty_stmt(StmtKind_Expr, (&__rd_3629)); __tr_3630; });
+    s_3628.rhs_id = lhs_3621;
+    return Ast__add_stmt(ast, (&s_3628));
 }
 
 static SLC_UNUSED slc_tup_Tup_u32_u32 ParserState__parse_assign_or_expr_stmt(ParserState* self, const SourceMap* sm, const slc_list_List_Token* toks, Ast* ast, DiagBag* diags, uint8_t stop_mode) {
-    SLC_UNUSED Span start_3630 = ((Span){0});
-    start_3630 = ({ Token __rd_3631 = ParserState__cur(self, toks); Span __tr_3632 = slc_fn_tok_span((&__rd_3631)); __tr_3632; });
-    SLC_UNUSED uint32_t lhs_3633 = ((uint32_t)0);
-    lhs_3633 = ParserState__parse_expr(self, sm, toks, ast, diags, true);
-    SLC_UNUSED slc_opt_Opt_AssignOp __sc_3634 = slc_fn_parse_assign_op_kind(ParserState__cur(self, toks).kind);
-    if (__sc_3634.has) {
-        SLC_UNUSED AssignOp op_3635 = __sc_3634.val;
+    SLC_UNUSED Span start_3631 = ((Span){0});
+    start_3631 = ({ Token __rd_3632 = ParserState__cur(self, toks); Span __tr_3633 = slc_fn_tok_span((&__rd_3632)); __tr_3633; });
+    SLC_UNUSED uint32_t lhs_3634 = ((uint32_t)0);
+    lhs_3634 = ParserState__parse_expr(self, sm, toks, ast, diags, true);
+    SLC_UNUSED slc_opt_Opt_AssignOp __sc_3635 = slc_fn_parse_assign_op_kind(ParserState__cur(self, toks).kind);
+    if (__sc_3635.has) {
+        SLC_UNUSED AssignOp op_3636 = __sc_3635.val;
         ParserState__advance(self, toks);
-        SLC_UNUSED uint32_t rhs_3636 = ((uint32_t)0);
-        rhs_3636 = ParserState__parse_expr(self, sm, toks, ast, diags, true);
+        SLC_UNUSED uint32_t rhs_3637 = ((uint32_t)0);
+        rhs_3637 = ParserState__parse_expr(self, sm, toks, ast, diags, true);
         ParserState__consume_stmt_term(self, sm, toks, diags, stop_mode);
-        SLC_UNUSED StmtNode s_3637 = ((StmtNode){0});
-        s_3637 = ({ Span __rd_3638 = ParserState__span_from(self, toks, (&start_3630)); StmtNode __tr_3639 = slc_fn_mk_empty_stmt(StmtKind_Assign, (&__rd_3638)); __tr_3639; });
-        s_3637.assign_op = op_3635;
-        s_3637.lhs_id = lhs_3633;
-        s_3637.rhs_id = rhs_3636;
-        return ((slc_tup_Tup_u32_u32){ ._0 = Ast__add_stmt(ast, (&s_3637)), ._1 = NO_ID });
-    } else if (!__sc_3634.has) {
+        SLC_UNUSED StmtNode s_3638 = ((StmtNode){0});
+        s_3638 = ({ Span __rd_3639 = ParserState__span_from(self, toks, (&start_3631)); StmtNode __tr_3640 = slc_fn_mk_empty_stmt(StmtKind_Assign, (&__rd_3639)); __tr_3640; });
+        s_3638.assign_op = op_3636;
+        s_3638.lhs_id = lhs_3634;
+        s_3638.rhs_id = rhs_3637;
+        return ((slc_tup_Tup_u32_u32){ ._0 = Ast__add_stmt(ast, (&s_3638)), ._1 = NO_ID });
+    } else if (!__sc_3635.has) {
     }
     if (ParserState__match_tok(self, toks, TokKind_Semicolon)) {
-        SLC_UNUSED StmtNode s_3640 = ((StmtNode){0});
-        s_3640 = ({ Span __rd_3641 = ParserState__span_from(self, toks, (&start_3630)); StmtNode __tr_3642 = slc_fn_mk_empty_stmt(StmtKind_Expr, (&__rd_3641)); __tr_3642; });
-        s_3640.rhs_id = lhs_3633;
-        return ((slc_tup_Tup_u32_u32){ ._0 = Ast__add_stmt(ast, (&s_3640)), ._1 = NO_ID });
+        SLC_UNUSED StmtNode s_3641 = ((StmtNode){0});
+        s_3641 = ({ Span __rd_3642 = ParserState__span_from(self, toks, (&start_3631)); StmtNode __tr_3643 = slc_fn_mk_empty_stmt(StmtKind_Expr, (&__rd_3642)); __tr_3643; });
+        s_3641.rhs_id = lhs_3634;
+        return ((slc_tup_Tup_u32_u32){ ._0 = Ast__add_stmt(ast, (&s_3641)), ._1 = NO_ID });
     }
     if (ParserState__at_stmt_stop(self, sm, toks, stop_mode)) {
-        return ((slc_tup_Tup_u32_u32){ ._0 = NO_ID, ._1 = lhs_3633 });
+        return ((slc_tup_Tup_u32_u32){ ._0 = NO_ID, ._1 = lhs_3634 });
     }
-    if (((((ParserState__cur(self, toks).after_nl) || (ParserState__is_block_ending_expr(self, ast, lhs_3633)))) || (ParserState__at(self, toks, TokKind_EOF)))) {
-        SLC_UNUSED StmtNode s_3643 = ((StmtNode){0});
-        s_3643 = slc_fn_mk_empty_stmt(StmtKind_Expr, (&(*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(lhs_3633))).sp));
-        s_3643.rhs_id = lhs_3633;
-        return ((slc_tup_Tup_u32_u32){ ._0 = Ast__add_stmt(ast, (&s_3643)), ._1 = NO_ID });
+    if (((((ParserState__cur(self, toks).after_nl) || (ParserState__is_block_ending_expr(self, ast, lhs_3634)))) || (ParserState__at(self, toks, TokKind_EOF)))) {
+        SLC_UNUSED StmtNode s_3644 = ((StmtNode){0});
+        s_3644 = slc_fn_mk_empty_stmt(StmtKind_Expr, (&(*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(lhs_3634))).sp));
+        s_3644.rhs_id = lhs_3634;
+        return ((slc_tup_Tup_u32_u32){ ._0 = Ast__add_stmt(ast, (&s_3644)), ._1 = NO_ID });
     }
     ParserState__err_cur(self, sm, toks, diags, ((slc_str){ .ptr = (const uint8_t*)"expected `;`, newline, or `}` after expression", .len = 46ULL }));
     ParserState__sync_stmt(self, sm, toks, stop_mode);
-    SLC_UNUSED StmtNode s_3644 = ((StmtNode){0});
-    s_3644 = ({ Span __rd_3645 = ParserState__span_from(self, toks, (&start_3630)); StmtNode __tr_3646 = slc_fn_mk_empty_stmt(StmtKind_Expr, (&__rd_3645)); __tr_3646; });
-    s_3644.rhs_id = lhs_3633;
-    return ((slc_tup_Tup_u32_u32){ ._0 = Ast__add_stmt(ast, (&s_3644)), ._1 = NO_ID });
+    SLC_UNUSED StmtNode s_3645 = ((StmtNode){0});
+    s_3645 = ({ Span __rd_3646 = ParserState__span_from(self, toks, (&start_3631)); StmtNode __tr_3647 = slc_fn_mk_empty_stmt(StmtKind_Expr, (&__rd_3646)); __tr_3647; });
+    s_3645.rhs_id = lhs_3634;
+    return ((slc_tup_Tup_u32_u32){ ._0 = Ast__add_stmt(ast, (&s_3645)), ._1 = NO_ID });
 }
 
 static SLC_UNUSED uint32_t ParserState__parse_expr(ParserState* self, const SourceMap* sm, const slc_list_List_Token* toks, Ast* ast, DiagBag* diags, bool allow_struct_lit) {
@@ -20462,130 +20477,130 @@ static SLC_UNUSED uint32_t ParserState__parse_expr(ParserState* self, const Sour
 }
 
 static SLC_UNUSED uint32_t ParserState__parse_cascade(ParserState* self, const SourceMap* sm, const slc_list_List_Token* toks, Ast* ast, DiagBag* diags, bool allow_struct_lit) {
-    SLC_UNUSED uint32_t target_3647 = ((uint32_t)0);
-    target_3647 = ParserState__parse_range(self, sm, toks, ast, diags, allow_struct_lit);
+    SLC_UNUSED uint32_t target_3648 = ((uint32_t)0);
+    target_3648 = ParserState__parse_range(self, sm, toks, ast, diags, allow_struct_lit);
     if ((!(ParserState__at(self, toks, TokKind_DotDot)))) {
-        return target_3647;
+        return target_3648;
     }
-    SLC_UNUSED slc_list_List_u32 steps_3648 = ((slc_list_List_u32){0});
-    steps_3648 = slc_list_List_u32_new();
+    SLC_UNUSED slc_list_List_u32 steps_3649 = ((slc_list_List_u32){0});
+    steps_3649 = slc_list_List_u32_new();
     while (ParserState__at(self, toks, TokKind_DotDot)) {
-        SLC_UNUSED Span sstart_3649 = ((Span){0});
-        sstart_3649 = ({ Token __rd_3650 = ParserState__advance(self, toks); Span __tr_3651 = slc_fn_tok_span((&__rd_3650)); __tr_3651; });
+        SLC_UNUSED Span sstart_3650 = ((Span){0});
+        sstart_3650 = ({ Token __rd_3651 = ParserState__advance(self, toks); Span __tr_3652 = slc_fn_tok_span((&__rd_3651)); __tr_3652; });
         if (ParserState__match_tok(self, toks, TokKind_LBracket)) {
             self->paren_depth = ((uint32_t)(((uint64_t)(self->paren_depth) + (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL));
-            SLC_UNUSED uint32_t idx_3652 = ((uint32_t)0);
-            idx_3652 = ParserState__parse_expr(self, sm, toks, ast, diags, true);
+            SLC_UNUSED uint32_t idx_3653 = ((uint32_t)0);
+            idx_3653 = ParserState__parse_expr(self, sm, toks, ast, diags, true);
             ParserState__expect(self, sm, toks, diags, TokKind_RBracket, ((slc_str){ .ptr = (const uint8_t*)"`]`", .len = 3ULL }));
             self->paren_depth = ((uint32_t)(((uint64_t)(self->paren_depth) - (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL));
-            SLC_UNUSED AssignOp op_3653 = ((AssignOp)0);
-            op_3653 = AssignOp_Eq;
-            SLC_UNUSED slc_opt_Opt_AssignOp __sc_3654 = slc_fn_parse_assign_op_kind(ParserState__cur(self, toks).kind);
-            if (__sc_3654.has) {
-                SLC_UNUSED AssignOp aop_3655 = __sc_3654.val;
-                op_3653 = aop_3655;
+            SLC_UNUSED AssignOp op_3654 = ((AssignOp)0);
+            op_3654 = AssignOp_Eq;
+            SLC_UNUSED slc_opt_Opt_AssignOp __sc_3655 = slc_fn_parse_assign_op_kind(ParserState__cur(self, toks).kind);
+            if (__sc_3655.has) {
+                SLC_UNUSED AssignOp aop_3656 = __sc_3655.val;
+                op_3654 = aop_3656;
                 ParserState__advance(self, toks);
-            } else if (!__sc_3654.has) {
+            } else if (!__sc_3655.has) {
                 ParserState__err_cur_plain(self, toks, diags, ((slc_str){ .ptr = (const uint8_t*)"expected assignment operator after cascade index", .len = 48ULL }));
             }
-            SLC_UNUSED uint32_t val_3656 = ((uint32_t)0);
-            val_3656 = ParserState__parse_coalesce(self, sm, toks, ast, diags, true);
-            slc_list_List_u32_push((&steps_3648), ({ CascadeStepNode __rd_3657 = ((CascadeStepNode){ .kind = CascadeStepKind_IndexAssign, .name = NO_ID, .assign_op = op_3653, .has_parens = false, .index_id = idx_3652, .rhs_id = val_3656, .args_start = ((uint32_t)0ULL), .args_len = ((uint32_t)0ULL), .sp = ParserState__span_from(self, toks, (&sstart_3649)) }); uint32_t __tr_3658 = Ast__add_cascade_step(ast, (&__rd_3657)); __tr_3658; }));
+            SLC_UNUSED uint32_t val_3657 = ((uint32_t)0);
+            val_3657 = ParserState__parse_coalesce(self, sm, toks, ast, diags, true);
+            slc_list_List_u32_push((&steps_3649), ({ CascadeStepNode __rd_3658 = ((CascadeStepNode){ .kind = CascadeStepKind_IndexAssign, .name = NO_ID, .assign_op = op_3654, .has_parens = false, .index_id = idx_3653, .rhs_id = val_3657, .args_start = ((uint32_t)0ULL), .args_len = ((uint32_t)0ULL), .sp = ParserState__span_from(self, toks, (&sstart_3650)) }); uint32_t __tr_3659 = Ast__add_cascade_step(ast, (&__rd_3658)); __tr_3659; }));
         } else {
-            SLC_UNUSED slc_tup_Tup_Token_bool mr_3659 = ((slc_tup_Tup_Token_bool){0});
-            mr_3659 = ParserState__expect_member_name(self, sm, toks, diags, ((slc_str){ .ptr = (const uint8_t*)"expected cascade field or method name", .len = 37ULL }));
-            if ((!((mr_3659)._1))) {
+            SLC_UNUSED slc_tup_Tup_Token_bool mr_3660 = ((slc_tup_Tup_Token_bool){0});
+            mr_3660 = ParserState__expect_member_name(self, sm, toks, diags, ((slc_str){ .ptr = (const uint8_t*)"expected cascade field or method name", .len = 37ULL }));
+            if ((!((mr_3660)._1))) {
                 break;
             }
-            SLC_UNUSED uint32_t mname_3660 = ((uint32_t)0);
-            mname_3660 = Ast__intern_str(ast, slc_fn_tok_text(sm, (&(mr_3659)._0)));
-            SLC_UNUSED slc_opt_Opt_AssignOp __sc_3661 = slc_fn_parse_assign_op_kind(ParserState__cur(self, toks).kind);
-            if (__sc_3661.has) {
-                SLC_UNUSED AssignOp aop_3662 = __sc_3661.val;
+            SLC_UNUSED uint32_t mname_3661 = ((uint32_t)0);
+            mname_3661 = Ast__intern_str(ast, slc_fn_tok_text(sm, (&(mr_3660)._0)));
+            SLC_UNUSED slc_opt_Opt_AssignOp __sc_3662 = slc_fn_parse_assign_op_kind(ParserState__cur(self, toks).kind);
+            if (__sc_3662.has) {
+                SLC_UNUSED AssignOp aop_3663 = __sc_3662.val;
                 ParserState__advance(self, toks);
-                SLC_UNUSED uint32_t val_3663 = ((uint32_t)0);
-                val_3663 = ParserState__parse_coalesce(self, sm, toks, ast, diags, true);
-                slc_list_List_u32_push((&steps_3648), ({ CascadeStepNode __rd_3664 = ((CascadeStepNode){ .kind = CascadeStepKind_FieldAssign, .name = mname_3660, .assign_op = aop_3662, .has_parens = false, .index_id = NO_ID, .rhs_id = val_3663, .args_start = ((uint32_t)0ULL), .args_len = ((uint32_t)0ULL), .sp = ParserState__span_from(self, toks, (&sstart_3649)) }); uint32_t __tr_3665 = Ast__add_cascade_step(ast, (&__rd_3664)); __tr_3665; }));
-            } else if (!__sc_3661.has) {
+                SLC_UNUSED uint32_t val_3664 = ((uint32_t)0);
+                val_3664 = ParserState__parse_coalesce(self, sm, toks, ast, diags, true);
+                slc_list_List_u32_push((&steps_3649), ({ CascadeStepNode __rd_3665 = ((CascadeStepNode){ .kind = CascadeStepKind_FieldAssign, .name = mname_3661, .assign_op = aop_3663, .has_parens = false, .index_id = NO_ID, .rhs_id = val_3664, .args_start = ((uint32_t)0ULL), .args_len = ((uint32_t)0ULL), .sp = ParserState__span_from(self, toks, (&sstart_3650)) }); uint32_t __tr_3666 = Ast__add_cascade_step(ast, (&__rd_3665)); __tr_3666; }));
+            } else if (!__sc_3662.has) {
                 if (((ParserState__at(self, toks, TokKind_LParen)) && ((!(ParserState__cur(self, toks).after_nl))))) {
-                    SLC_UNUSED slc_tup_Tup_u32_u32 arg_sl_3666 = ((slc_tup_Tup_u32_u32){0});
-                    arg_sl_3666 = ParserState__parse_call_args(self, sm, toks, ast, diags);
-                    slc_list_List_u32_push((&steps_3648), ({ CascadeStepNode __rd_3667 = ((CascadeStepNode){ .kind = CascadeStepKind_MethodCall, .name = mname_3660, .assign_op = AssignOp_Eq, .has_parens = true, .index_id = NO_ID, .rhs_id = NO_ID, .args_start = (arg_sl_3666)._0, .args_len = (arg_sl_3666)._1, .sp = ParserState__span_from(self, toks, (&sstart_3649)) }); uint32_t __tr_3668 = Ast__add_cascade_step(ast, (&__rd_3667)); __tr_3668; }));
+                    SLC_UNUSED slc_tup_Tup_u32_u32 arg_sl_3667 = ((slc_tup_Tup_u32_u32){0});
+                    arg_sl_3667 = ParserState__parse_call_args(self, sm, toks, ast, diags);
+                    slc_list_List_u32_push((&steps_3649), ({ CascadeStepNode __rd_3668 = ((CascadeStepNode){ .kind = CascadeStepKind_MethodCall, .name = mname_3661, .assign_op = AssignOp_Eq, .has_parens = true, .index_id = NO_ID, .rhs_id = NO_ID, .args_start = (arg_sl_3667)._0, .args_len = (arg_sl_3667)._1, .sp = ParserState__span_from(self, toks, (&sstart_3650)) }); uint32_t __tr_3669 = Ast__add_cascade_step(ast, (&__rd_3668)); __tr_3669; }));
                 } else {
-                    slc_list_List_u32_push((&steps_3648), ({ CascadeStepNode __rd_3669 = ((CascadeStepNode){ .kind = CascadeStepKind_MethodCall, .name = mname_3660, .assign_op = AssignOp_Eq, .has_parens = false, .index_id = NO_ID, .rhs_id = NO_ID, .args_start = ((uint32_t)0ULL), .args_len = ((uint32_t)0ULL), .sp = ParserState__span_from(self, toks, (&sstart_3649)) }); uint32_t __tr_3670 = Ast__add_cascade_step(ast, (&__rd_3669)); __tr_3670; }));
+                    slc_list_List_u32_push((&steps_3649), ({ CascadeStepNode __rd_3670 = ((CascadeStepNode){ .kind = CascadeStepKind_MethodCall, .name = mname_3661, .assign_op = AssignOp_Eq, .has_parens = false, .index_id = NO_ID, .rhs_id = NO_ID, .args_start = ((uint32_t)0ULL), .args_len = ((uint32_t)0ULL), .sp = ParserState__span_from(self, toks, (&sstart_3650)) }); uint32_t __tr_3671 = Ast__add_cascade_step(ast, (&__rd_3670)); __tr_3671; }));
                 }
             }
         }
     }
-    SLC_UNUSED slc_tup_Tup_u32_u32 st_sl_3671 = ((slc_tup_Tup_u32_u32){0});
-    st_sl_3671 = Ast__commit_u32s(ast, (&steps_3648));
-    SLC_UNUSED Span sp_3672 = ((Span){0});
-    sp_3672 = slc_fn_make_span(self->file_id, (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(target_3647))).sp.start, ParserState__prev(self, toks).end);
-    SLC_UNUSED ExprNode ex_3673 = ((ExprNode){0});
-    ex_3673 = slc_fn_mk_empty_expr(ExprKind_Cascade, (&sp_3672));
-    ex_3673.lhs_id = target_3647;
-    ex_3673.items_start = (st_sl_3671)._0;
-    ex_3673.items_len = (st_sl_3671)._1;
-    uint32_t __ret_3674 = Ast__add_expr(ast, (&ex_3673));
-    slc_drop_List_u32(&steps_3648);
-    return __ret_3674;
+    SLC_UNUSED slc_tup_Tup_u32_u32 st_sl_3672 = ((slc_tup_Tup_u32_u32){0});
+    st_sl_3672 = Ast__commit_u32s(ast, (&steps_3649));
+    SLC_UNUSED Span sp_3673 = ((Span){0});
+    sp_3673 = slc_fn_make_span(self->file_id, (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(target_3648))).sp.start, ParserState__prev(self, toks).end);
+    SLC_UNUSED ExprNode ex_3674 = ((ExprNode){0});
+    ex_3674 = slc_fn_mk_empty_expr(ExprKind_Cascade, (&sp_3673));
+    ex_3674.lhs_id = target_3648;
+    ex_3674.items_start = (st_sl_3672)._0;
+    ex_3674.items_len = (st_sl_3672)._1;
+    uint32_t __ret_3675 = Ast__add_expr(ast, (&ex_3674));
+    slc_drop_List_u32(&steps_3649);
+    return __ret_3675;
 }
 
 static SLC_UNUSED uint32_t ParserState__parse_range(ParserState* self, const SourceMap* sm, const slc_list_List_Token* toks, Ast* ast, DiagBag* diags, bool allow_struct_lit) {
-    SLC_UNUSED uint32_t left_3675 = ((uint32_t)0);
-    left_3675 = ParserState__parse_coalesce(self, sm, toks, ast, diags, allow_struct_lit);
-    SLC_UNUSED Token cur_3676 = ((Token){0});
-    cur_3676 = ParserState__cur(self, toks);
-    if ((((cur_3676.kind) == (TokKind_DotDotLT)) || ((cur_3676.kind) == (TokKind_DotDotEq)))) {
-        SLC_UNUSED Token tok_3677 = ((Token){0});
-        tok_3677 = ParserState__advance(self, toks);
-        if (((((self->in_brackets) && ((tok_3677.kind) == (TokKind_DotDotLT)))) && (ParserState__at(self, toks, TokKind_RBracket)))) {
-            SLC_UNUSED ExprNode ex_3678 = ((ExprNode){0});
-            ex_3678 = ({ Span __rd_3679 = slc_fn_make_span(self->file_id, (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(left_3675))).sp.start, tok_3677.end); ExprNode __tr_3680 = slc_fn_mk_empty_expr(ExprKind_Range, (&__rd_3679)); __tr_3680; });
-            ex_3678.lhs_id = left_3675;
-            return Ast__add_expr(ast, (&ex_3678));
+    SLC_UNUSED uint32_t left_3676 = ((uint32_t)0);
+    left_3676 = ParserState__parse_coalesce(self, sm, toks, ast, diags, allow_struct_lit);
+    SLC_UNUSED Token cur_3677 = ((Token){0});
+    cur_3677 = ParserState__cur(self, toks);
+    if ((((cur_3677.kind) == (TokKind_DotDotLT)) || ((cur_3677.kind) == (TokKind_DotDotEq)))) {
+        SLC_UNUSED Token tok_3678 = ((Token){0});
+        tok_3678 = ParserState__advance(self, toks);
+        if (((((self->in_brackets) && ((tok_3678.kind) == (TokKind_DotDotLT)))) && (ParserState__at(self, toks, TokKind_RBracket)))) {
+            SLC_UNUSED ExprNode ex_3679 = ((ExprNode){0});
+            ex_3679 = ({ Span __rd_3680 = slc_fn_make_span(self->file_id, (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(left_3676))).sp.start, tok_3678.end); ExprNode __tr_3681 = slc_fn_mk_empty_expr(ExprKind_Range, (&__rd_3680)); __tr_3681; });
+            ex_3679.lhs_id = left_3676;
+            return Ast__add_expr(ast, (&ex_3679));
         }
-        SLC_UNUSED uint32_t right_3681 = ((uint32_t)0);
-        right_3681 = ParserState__parse_coalesce(self, sm, toks, ast, diags, allow_struct_lit);
-        SLC_UNUSED Span sp_3682 = ((Span){0});
-        sp_3682 = slc_fn_make_span(self->file_id, (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(left_3675))).sp.start, (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(right_3681))).sp.end);
-        SLC_UNUSED ExprNode ex_3683 = ((ExprNode){0});
-        ex_3683 = slc_fn_mk_empty_expr(ExprKind_Range, (&sp_3682));
-        ex_3683.lhs_id = left_3675;
-        ex_3683.rhs_id = right_3681;
-        ex_3683.inclusive = (tok_3677.kind) == (TokKind_DotDotEq);
-        return Ast__add_expr(ast, (&ex_3683));
+        SLC_UNUSED uint32_t right_3682 = ((uint32_t)0);
+        right_3682 = ParserState__parse_coalesce(self, sm, toks, ast, diags, allow_struct_lit);
+        SLC_UNUSED Span sp_3683 = ((Span){0});
+        sp_3683 = slc_fn_make_span(self->file_id, (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(left_3676))).sp.start, (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(right_3682))).sp.end);
+        SLC_UNUSED ExprNode ex_3684 = ((ExprNode){0});
+        ex_3684 = slc_fn_mk_empty_expr(ExprKind_Range, (&sp_3683));
+        ex_3684.lhs_id = left_3676;
+        ex_3684.rhs_id = right_3682;
+        ex_3684.inclusive = (tok_3678.kind) == (TokKind_DotDotEq);
+        return Ast__add_expr(ast, (&ex_3684));
     }
-    return left_3675;
+    return left_3676;
 }
 
 static SLC_UNUSED uint32_t ParserState__parse_coalesce(ParserState* self, const SourceMap* sm, const slc_list_List_Token* toks, Ast* ast, DiagBag* diags, bool allow_struct_lit) {
-    SLC_UNUSED uint32_t left_3684 = ((uint32_t)0);
-    left_3684 = ParserState__parse_binary(self, sm, toks, ast, diags, ((uint32_t)1ULL), allow_struct_lit);
+    SLC_UNUSED uint32_t left_3685 = ((uint32_t)0);
+    left_3685 = ParserState__parse_binary(self, sm, toks, ast, diags, ((uint32_t)1ULL), allow_struct_lit);
     if (ParserState__at(self, toks, TokKind_QuestionQuestion)) {
         ParserState__advance(self, toks);
-        SLC_UNUSED uint32_t right_3685 = ((uint32_t)0);
-        right_3685 = ParserState__parse_coalesce(self, sm, toks, ast, diags, allow_struct_lit);
-        SLC_UNUSED Span sp_3686 = ((Span){0});
-        sp_3686 = slc_fn_make_span(self->file_id, (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(left_3684))).sp.start, (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(right_3685))).sp.end);
-        SLC_UNUSED ExprNode ex_3687 = ((ExprNode){0});
-        ex_3687 = slc_fn_mk_empty_expr(ExprKind_Coalesce, (&sp_3686));
-        ex_3687.lhs_id = left_3684;
-        ex_3687.rhs_id = right_3685;
-        return Ast__add_expr(ast, (&ex_3687));
+        SLC_UNUSED uint32_t right_3686 = ((uint32_t)0);
+        right_3686 = ParserState__parse_coalesce(self, sm, toks, ast, diags, allow_struct_lit);
+        SLC_UNUSED Span sp_3687 = ((Span){0});
+        sp_3687 = slc_fn_make_span(self->file_id, (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(left_3685))).sp.start, (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(right_3686))).sp.end);
+        SLC_UNUSED ExprNode ex_3688 = ((ExprNode){0});
+        ex_3688 = slc_fn_mk_empty_expr(ExprKind_Coalesce, (&sp_3687));
+        ex_3688.lhs_id = left_3685;
+        ex_3688.rhs_id = right_3686;
+        return Ast__add_expr(ast, (&ex_3688));
     }
-    return left_3684;
+    return left_3685;
 }
 
 static SLC_UNUSED uint32_t ParserState__parse_binary(ParserState* self, const SourceMap* sm, const slc_list_List_Token* toks, Ast* ast, DiagBag* diags, uint32_t min_prec, bool allow_struct_lit) {
-    SLC_UNUSED uint32_t left_3688 = ((uint32_t)0);
-    left_3688 = ParserState__parse_unary(self, sm, toks, ast, diags, allow_struct_lit);
+    SLC_UNUSED uint32_t left_3689 = ((uint32_t)0);
+    left_3689 = ParserState__parse_unary(self, sm, toks, ast, diags, allow_struct_lit);
     while (true) {
         if ((!(ParserState__continues_line(self, toks)))) {
             break;
         }
         if ((((((min_prec) <= (((uint32_t)3ULL))) && (ParserState__at_word(self, sm, toks, ((slc_str){ .ptr = (const uint8_t*)"is", .len = 2ULL }))))) && ((((!(ParserState__cur(self, toks).after_nl))) || ((self->paren_depth) > (((uint32_t)0ULL))))))) {
-            ({ Span __rd_3689 = ({ Token __rd_3690 = ParserState__advance(self, toks); Span __tr_3691 = slc_fn_tok_span((&__rd_3690)); __tr_3691; }); ParserState__unsupported(self, diags, (&__rd_3689), ((slc_str){ .ptr = (const uint8_t*)"`is` tests are", .len = 14ULL })); });
+            ({ Span __rd_3690 = ({ Token __rd_3691 = ParserState__advance(self, toks); Span __tr_3692 = slc_fn_tok_span((&__rd_3691)); __tr_3692; }); ParserState__unsupported(self, diags, (&__rd_3690), ((slc_str){ .ptr = (const uint8_t*)"`is` tests are", .len = 14ULL })); });
             if (((((ParserState__at_word(self, sm, toks, ((slc_str){ .ptr = (const uint8_t*)"not", .len = 3ULL }))) && ((!(ParserState__peek(self, toks, ((size_t)1ULL)).after_nl))))) && (slc_fn_starts_type(ParserState__peek(self, toks, ((size_t)1ULL)).kind)))) {
                 ParserState__advance(self, toks);
             }
@@ -20593,116 +20608,116 @@ static SLC_UNUSED uint32_t ParserState__parse_binary(ParserState* self, const So
                 ParserState__err_cur_plain(self, toks, diags, ((slc_str){ .ptr = (const uint8_t*)"expected type after `is` (use `None` for the type or `== none` for value comparison)", .len = 84ULL }));
                 ParserState__advance(self, toks);
             } else {
-                SLC_UNUSED uint32_t __discard_3692 = ((uint32_t)0);
-                __discard_3692 = ParserState__parse_type(self, sm, toks, ast, diags);
+                SLC_UNUSED uint32_t __discard_3693 = ((uint32_t)0);
+                __discard_3693 = ParserState__parse_type(self, sm, toks, ast, diags);
             }
             continue;
         }
-        SLC_UNUSED slc_tup_Tup_BinOp_u32_bool info_3693 = ((slc_tup_Tup_BinOp_u32_bool){0});
-        info_3693 = slc_fn_bin_op_info(ParserState__cur(self, toks).kind);
-        if ((((!((info_3693)._2))) || (((info_3693)._1) < (min_prec)))) {
+        SLC_UNUSED slc_tup_Tup_BinOp_u32_bool info_3694 = ((slc_tup_Tup_BinOp_u32_bool){0});
+        info_3694 = slc_fn_bin_op_info(ParserState__cur(self, toks).kind);
+        if ((((!((info_3694)._2))) || (((info_3694)._1) < (min_prec)))) {
             break;
         }
         ParserState__advance(self, toks);
-        SLC_UNUSED uint32_t right_3694 = ((uint32_t)0);
-        right_3694 = ParserState__parse_binary(self, sm, toks, ast, diags, ((uint32_t)(((uint64_t)((info_3693)._1) + (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL)), allow_struct_lit);
-        SLC_UNUSED Span sp_3695 = ((Span){0});
-        sp_3695 = slc_fn_make_span(self->file_id, (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(left_3688))).sp.start, (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(right_3694))).sp.end);
-        SLC_UNUSED ExprNode ex_3696 = ((ExprNode){0});
-        ex_3696 = slc_fn_mk_empty_expr(ExprKind_Binary, (&sp_3695));
-        ex_3696.b_op = (info_3693)._0;
-        ex_3696.lhs_id = left_3688;
-        ex_3696.rhs_id = right_3694;
-        left_3688 = Ast__add_expr(ast, (&ex_3696));
+        SLC_UNUSED uint32_t right_3695 = ((uint32_t)0);
+        right_3695 = ParserState__parse_binary(self, sm, toks, ast, diags, ((uint32_t)(((uint64_t)((info_3694)._1) + (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL)), allow_struct_lit);
+        SLC_UNUSED Span sp_3696 = ((Span){0});
+        sp_3696 = slc_fn_make_span(self->file_id, (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(left_3689))).sp.start, (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(right_3695))).sp.end);
+        SLC_UNUSED ExprNode ex_3697 = ((ExprNode){0});
+        ex_3697 = slc_fn_mk_empty_expr(ExprKind_Binary, (&sp_3696));
+        ex_3697.b_op = (info_3694)._0;
+        ex_3697.lhs_id = left_3689;
+        ex_3697.rhs_id = right_3695;
+        left_3689 = Ast__add_expr(ast, (&ex_3697));
     }
-    return left_3688;
+    return left_3689;
 }
 
 static SLC_UNUSED uint32_t ParserState__parse_unary(ParserState* self, const SourceMap* sm, const slc_list_List_Token* toks, Ast* ast, DiagBag* diags, bool allow_struct_lit) {
-    SLC_UNUSED Span start_3697 = ((Span){0});
-    start_3697 = ({ Token __rd_3698 = ParserState__cur(self, toks); Span __tr_3699 = slc_fn_tok_span((&__rd_3698)); __tr_3699; });
-    SLC_UNUSED TokKind next_3700 = ((TokKind)0);
-    next_3700 = ParserState__peek(self, toks, ((size_t)1ULL)).kind;
-    if (((((self->in_brackets) && (ParserState__at(self, toks, TokKind_Star)))) && ((((next_3700) == (TokKind_Const)) || ((next_3700) == (TokKind_Mut)))))) {
+    SLC_UNUSED Span start_3698 = ((Span){0});
+    start_3698 = ({ Token __rd_3699 = ParserState__cur(self, toks); Span __tr_3700 = slc_fn_tok_span((&__rd_3699)); __tr_3700; });
+    SLC_UNUSED TokKind next_3701 = ((TokKind)0);
+    next_3701 = ParserState__peek(self, toks, ((size_t)1ULL)).kind;
+    if (((((self->in_brackets) && (ParserState__at(self, toks, TokKind_Star)))) && ((((next_3701) == (TokKind_Const)) || ((next_3701) == (TokKind_Mut)))))) {
         return ParserState__parse_bracket_type(self, sm, toks, ast, diags);
     }
-    SLC_UNUSED TokKind __sc_3701 = ParserState__cur(self, toks).kind;
-    switch (__sc_3701) {
+    SLC_UNUSED TokKind __sc_3702 = ParserState__cur(self, toks).kind;
+    switch (__sc_3702) {
     case TokKind_Minus:
     {
         ParserState__advance(self, toks);
-        SLC_UNUSED uint32_t opd_3702 = ((uint32_t)0);
-        opd_3702 = ParserState__parse_unary(self, sm, toks, ast, diags, allow_struct_lit);
-        SLC_UNUSED ExprNode ex_3703 = ((ExprNode){0});
-        ex_3703 = ({ Span __rd_3704 = ParserState__span_from(self, toks, (&start_3697)); ExprNode __tr_3705 = slc_fn_mk_empty_expr(ExprKind_Unary, (&__rd_3704)); __tr_3705; });
-        ex_3703.u_op = UnaryOp_Neg;
-        ex_3703.lhs_id = opd_3702;
-        return Ast__add_expr(ast, (&ex_3703));
+        SLC_UNUSED uint32_t opd_3703 = ((uint32_t)0);
+        opd_3703 = ParserState__parse_unary(self, sm, toks, ast, diags, allow_struct_lit);
+        SLC_UNUSED ExprNode ex_3704 = ((ExprNode){0});
+        ex_3704 = ({ Span __rd_3705 = ParserState__span_from(self, toks, (&start_3698)); ExprNode __tr_3706 = slc_fn_mk_empty_expr(ExprKind_Unary, (&__rd_3705)); __tr_3706; });
+        ex_3704.u_op = UnaryOp_Neg;
+        ex_3704.lhs_id = opd_3703;
+        return Ast__add_expr(ast, (&ex_3704));
         SLC_UNREACHABLE();
     }
     case TokKind_Bang:
     {
         ParserState__advance(self, toks);
-        SLC_UNUSED uint32_t opd_3706 = ((uint32_t)0);
-        opd_3706 = ParserState__parse_unary(self, sm, toks, ast, diags, allow_struct_lit);
-        SLC_UNUSED ExprNode ex_3707 = ((ExprNode){0});
-        ex_3707 = ({ Span __rd_3708 = ParserState__span_from(self, toks, (&start_3697)); ExprNode __tr_3709 = slc_fn_mk_empty_expr(ExprKind_Unary, (&__rd_3708)); __tr_3709; });
-        ex_3707.u_op = UnaryOp_Not;
-        ex_3707.lhs_id = opd_3706;
-        return Ast__add_expr(ast, (&ex_3707));
+        SLC_UNUSED uint32_t opd_3707 = ((uint32_t)0);
+        opd_3707 = ParserState__parse_unary(self, sm, toks, ast, diags, allow_struct_lit);
+        SLC_UNUSED ExprNode ex_3708 = ((ExprNode){0});
+        ex_3708 = ({ Span __rd_3709 = ParserState__span_from(self, toks, (&start_3698)); ExprNode __tr_3710 = slc_fn_mk_empty_expr(ExprKind_Unary, (&__rd_3709)); __tr_3710; });
+        ex_3708.u_op = UnaryOp_Not;
+        ex_3708.lhs_id = opd_3707;
+        return Ast__add_expr(ast, (&ex_3708));
         SLC_UNREACHABLE();
     }
     case TokKind_Tilde:
     {
         ParserState__advance(self, toks);
-        SLC_UNUSED uint32_t opd_3710 = ((uint32_t)0);
-        opd_3710 = ParserState__parse_unary(self, sm, toks, ast, diags, allow_struct_lit);
-        SLC_UNUSED ExprNode ex_3711 = ((ExprNode){0});
-        ex_3711 = ({ Span __rd_3712 = ParserState__span_from(self, toks, (&start_3697)); ExprNode __tr_3713 = slc_fn_mk_empty_expr(ExprKind_Unary, (&__rd_3712)); __tr_3713; });
-        ex_3711.u_op = UnaryOp_BitNot;
-        ex_3711.lhs_id = opd_3710;
-        return Ast__add_expr(ast, (&ex_3711));
+        SLC_UNUSED uint32_t opd_3711 = ((uint32_t)0);
+        opd_3711 = ParserState__parse_unary(self, sm, toks, ast, diags, allow_struct_lit);
+        SLC_UNUSED ExprNode ex_3712 = ((ExprNode){0});
+        ex_3712 = ({ Span __rd_3713 = ParserState__span_from(self, toks, (&start_3698)); ExprNode __tr_3714 = slc_fn_mk_empty_expr(ExprKind_Unary, (&__rd_3713)); __tr_3714; });
+        ex_3712.u_op = UnaryOp_BitNot;
+        ex_3712.lhs_id = opd_3711;
+        return Ast__add_expr(ast, (&ex_3712));
         SLC_UNREACHABLE();
     }
     case TokKind_Star:
     {
         ParserState__advance(self, toks);
-        SLC_UNUSED uint32_t opd_3714 = ((uint32_t)0);
-        opd_3714 = ParserState__parse_unary(self, sm, toks, ast, diags, allow_struct_lit);
-        SLC_UNUSED ExprNode ex_3715 = ((ExprNode){0});
-        ex_3715 = ({ Span __rd_3716 = ParserState__span_from(self, toks, (&start_3697)); ExprNode __tr_3717 = slc_fn_mk_empty_expr(ExprKind_Unary, (&__rd_3716)); __tr_3717; });
-        ex_3715.u_op = UnaryOp_Deref;
-        ex_3715.lhs_id = opd_3714;
-        return Ast__add_expr(ast, (&ex_3715));
+        SLC_UNUSED uint32_t opd_3715 = ((uint32_t)0);
+        opd_3715 = ParserState__parse_unary(self, sm, toks, ast, diags, allow_struct_lit);
+        SLC_UNUSED ExprNode ex_3716 = ((ExprNode){0});
+        ex_3716 = ({ Span __rd_3717 = ParserState__span_from(self, toks, (&start_3698)); ExprNode __tr_3718 = slc_fn_mk_empty_expr(ExprKind_Unary, (&__rd_3717)); __tr_3718; });
+        ex_3716.u_op = UnaryOp_Deref;
+        ex_3716.lhs_id = opd_3715;
+        return Ast__add_expr(ast, (&ex_3716));
         SLC_UNREACHABLE();
     }
     case TokKind_Amp:
     {
         ParserState__advance(self, toks);
-        SLC_UNUSED UnaryOp uop_3718 = ((UnaryOp)0);
-        uop_3718 = UnaryOp_Addr;
+        SLC_UNUSED UnaryOp uop_3719 = ((UnaryOp)0);
+        uop_3719 = UnaryOp_Addr;
         if (ParserState__match_tok(self, toks, TokKind_Mut)) {
-            uop_3718 = UnaryOp_AddrMut;
+            uop_3719 = UnaryOp_AddrMut;
         }
-        SLC_UNUSED uint32_t opd_3719 = ((uint32_t)0);
-        opd_3719 = ParserState__parse_unary(self, sm, toks, ast, diags, allow_struct_lit);
-        SLC_UNUSED ExprNode ex_3720 = ((ExprNode){0});
-        ex_3720 = ({ Span __rd_3721 = ParserState__span_from(self, toks, (&start_3697)); ExprNode __tr_3722 = slc_fn_mk_empty_expr(ExprKind_Unary, (&__rd_3721)); __tr_3722; });
-        ex_3720.u_op = uop_3718;
-        ex_3720.lhs_id = opd_3719;
-        return Ast__add_expr(ast, (&ex_3720));
+        SLC_UNUSED uint32_t opd_3720 = ((uint32_t)0);
+        opd_3720 = ParserState__parse_unary(self, sm, toks, ast, diags, allow_struct_lit);
+        SLC_UNUSED ExprNode ex_3721 = ((ExprNode){0});
+        ex_3721 = ({ Span __rd_3722 = ParserState__span_from(self, toks, (&start_3698)); ExprNode __tr_3723 = slc_fn_mk_empty_expr(ExprKind_Unary, (&__rd_3722)); __tr_3723; });
+        ex_3721.u_op = uop_3719;
+        ex_3721.lhs_id = opd_3720;
+        return Ast__add_expr(ast, (&ex_3721));
         SLC_UNREACHABLE();
     }
     case TokKind_Move:
     {
         ParserState__advance(self, toks);
-        SLC_UNUSED uint32_t opd_3723 = ((uint32_t)0);
-        opd_3723 = ParserState__parse_unary(self, sm, toks, ast, diags, allow_struct_lit);
-        SLC_UNUSED ExprNode ex_3724 = ((ExprNode){0});
-        ex_3724 = ({ Span __rd_3725 = ParserState__span_from(self, toks, (&start_3697)); ExprNode __tr_3726 = slc_fn_mk_empty_expr(ExprKind_Unary, (&__rd_3725)); __tr_3726; });
-        ex_3724.u_op = UnaryOp_Move;
-        ex_3724.lhs_id = opd_3723;
-        return Ast__add_expr(ast, (&ex_3724));
+        SLC_UNUSED uint32_t opd_3724 = ((uint32_t)0);
+        opd_3724 = ParserState__parse_unary(self, sm, toks, ast, diags, allow_struct_lit);
+        SLC_UNUSED ExprNode ex_3725 = ((ExprNode){0});
+        ex_3725 = ({ Span __rd_3726 = ParserState__span_from(self, toks, (&start_3698)); ExprNode __tr_3727 = slc_fn_mk_empty_expr(ExprKind_Unary, (&__rd_3726)); __tr_3727; });
+        ex_3725.u_op = UnaryOp_Move;
+        ex_3725.lhs_id = opd_3724;
+        return Ast__add_expr(ast, (&ex_3725));
         SLC_UNREACHABLE();
     }
     default: {
@@ -20713,176 +20728,176 @@ static SLC_UNUSED uint32_t ParserState__parse_unary(ParserState* self, const Sou
 }
 
 static SLC_UNUSED uint32_t ParserState__parse_postfix(ParserState* self, const SourceMap* sm, const slc_list_List_Token* toks, Ast* ast, DiagBag* diags, bool allow_struct_lit) {
-    SLC_UNUSED uint32_t expr_3727 = ((uint32_t)0);
-    expr_3727 = ParserState__parse_primary(self, sm, toks, ast, diags, allow_struct_lit);
+    SLC_UNUSED uint32_t expr_3728 = ((uint32_t)0);
+    expr_3728 = ParserState__parse_primary(self, sm, toks, ast, diags, allow_struct_lit);
     while (true) {
-        SLC_UNUSED Token cur_3728 = ((Token){0});
-        cur_3728 = ParserState__cur(self, toks);
-        SLC_UNUSED TokKind __sc_3729 = cur_3728.kind;
-        switch (__sc_3729) {
+        SLC_UNUSED Token cur_3729 = ((Token){0});
+        cur_3729 = ParserState__cur(self, toks);
+        SLC_UNUSED TokKind __sc_3730 = cur_3729.kind;
+        switch (__sc_3730) {
         case TokKind_LParen:
         {
-            if (cur_3728.after_nl) {
-                return expr_3727;
+            if (cur_3729.after_nl) {
+                return expr_3728;
             }
-            SLC_UNUSED slc_tup_Tup_u32_u32 arg_sl_3730 = ((slc_tup_Tup_u32_u32){0});
-            arg_sl_3730 = ParserState__parse_call_args(self, sm, toks, ast, diags);
-            SLC_UNUSED Span sp_3731 = ((Span){0});
-            sp_3731 = slc_fn_make_span(self->file_id, (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(expr_3727))).sp.start, ParserState__prev(self, toks).end);
-            SLC_UNUSED ExprNode ex_3732 = ((ExprNode){0});
-            ex_3732 = slc_fn_mk_empty_expr(ExprKind_Call, (&sp_3731));
-            ex_3732.lhs_id = expr_3727;
-            ex_3732.items_start = (arg_sl_3730)._0;
-            ex_3732.items_len = (arg_sl_3730)._1;
-            ex_3732.has_parens = true;
-            expr_3727 = Ast__add_expr(ast, (&ex_3732));
+            SLC_UNUSED slc_tup_Tup_u32_u32 arg_sl_3731 = ((slc_tup_Tup_u32_u32){0});
+            arg_sl_3731 = ParserState__parse_call_args(self, sm, toks, ast, diags);
+            SLC_UNUSED Span sp_3732 = ((Span){0});
+            sp_3732 = slc_fn_make_span(self->file_id, (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(expr_3728))).sp.start, ParserState__prev(self, toks).end);
+            SLC_UNUSED ExprNode ex_3733 = ((ExprNode){0});
+            ex_3733 = slc_fn_mk_empty_expr(ExprKind_Call, (&sp_3732));
+            ex_3733.lhs_id = expr_3728;
+            ex_3733.items_start = (arg_sl_3731)._0;
+            ex_3733.items_len = (arg_sl_3731)._1;
+            ex_3733.has_parens = true;
+            expr_3728 = Ast__add_expr(ast, (&ex_3733));
             break;
         }
         case TokKind_Dot:
         {
             ParserState__advance(self, toks);
             if (ParserState__at(self, toks, TokKind_IntLit)) {
-                SLC_UNUSED Token itok_3733 = ((Token){0});
-                itok_3733 = ParserState__advance(self, toks);
-                SLC_UNUSED slc_string itxt_3734 = ((slc_string){0});
-                itxt_3734 = slc_fn_tok_text(sm, (&itok_3733));
-                SLC_UNUSED uint32_t idx_3735 = ((uint32_t)0);
-                idx_3735 = ((uint32_t)0ULL);
+                SLC_UNUSED Token itok_3734 = ((Token){0});
+                itok_3734 = ParserState__advance(self, toks);
+                SLC_UNUSED slc_string itxt_3735 = ((slc_string){0});
+                itxt_3735 = slc_fn_tok_text(sm, (&itok_3734));
+                SLC_UNUSED uint32_t idx_3736 = ((uint32_t)0);
+                idx_3736 = ((uint32_t)0ULL);
                 {
-                    size_t __lo_3737 = (size_t)(((size_t)0ULL));
-                    size_t __hi_3738 = (size_t)(slc_str_len(slc_string_as_str((&itxt_3734))));
-                    bool __step_3740 = false;
-                    for (size_t __cur_3739 = __lo_3737; ; ) {
-                        if (__step_3740) { __cur_3739 = (size_t)((uint64_t)(__cur_3739) + 1ULL); }
-                        __step_3740 = true;
-                        if (__cur_3739 >= __hi_3738) break;
-                        SLC_UNUSED size_t i_3736 = __cur_3739;
-                        SLC_UNUSED uint8_t b_3741 = ((uint8_t)0);
-                        b_3741 = slc_str_byte_at(slc_string_as_str((&itxt_3734)), (size_t)(i_3736));
-                        if ((((b_3741) >= (((uint8_t)48U))) && ((b_3741) <= (((uint8_t)57U))))) {
-                            idx_3735 = ((uint32_t)(((uint64_t)(((uint32_t)(((uint64_t)(idx_3735) * (uint64_t)(((uint32_t)10ULL))) & 4294967295ULL))) + (uint64_t)(((uint32_t)((uint64_t)(((uint8_t)(((uint64_t)(b_3741) - (uint64_t)(((uint8_t)48U))) & 255ULL))) & 4294967295ULL)))) & 4294967295ULL));
+                    size_t __lo_3738 = (size_t)(((size_t)0ULL));
+                    size_t __hi_3739 = (size_t)(slc_str_len(slc_string_as_str((&itxt_3735))));
+                    bool __step_3741 = false;
+                    for (size_t __cur_3740 = __lo_3738; ; ) {
+                        if (__step_3741) { __cur_3740 = (size_t)((uint64_t)(__cur_3740) + 1ULL); }
+                        __step_3741 = true;
+                        if (__cur_3740 >= __hi_3739) break;
+                        SLC_UNUSED size_t i_3737 = __cur_3740;
+                        SLC_UNUSED uint8_t b_3742 = ((uint8_t)0);
+                        b_3742 = slc_str_byte_at(slc_string_as_str((&itxt_3735)), (size_t)(i_3737));
+                        if ((((b_3742) >= (((uint8_t)48U))) && ((b_3742) <= (((uint8_t)57U))))) {
+                            idx_3736 = ((uint32_t)(((uint64_t)(((uint32_t)(((uint64_t)(idx_3736) * (uint64_t)(((uint32_t)10ULL))) & 4294967295ULL))) + (uint64_t)(((uint32_t)((uint64_t)(((uint8_t)(((uint64_t)(b_3742) - (uint64_t)(((uint8_t)48U))) & 255ULL))) & 4294967295ULL)))) & 4294967295ULL));
                         }
                     }
                 }
-                SLC_UNUSED Span sp_3742 = ((Span){0});
-                sp_3742 = slc_fn_make_span(self->file_id, (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(expr_3727))).sp.start, itok_3733.end);
-                SLC_UNUSED ExprNode ex_3743 = ((ExprNode){0});
-                ex_3743 = slc_fn_mk_empty_expr(ExprKind_TupleIndex, (&sp_3742));
-                ex_3743.lhs_id = expr_3727;
-                ex_3743.extra_id = idx_3735;
-                ex_3743.aux_text_id = Ast__intern_str(ast, slc_take_String((&itxt_3734)));
-                expr_3727 = Ast__add_expr(ast, (&ex_3743));
-                slc_drop_String(&itxt_3734);
+                SLC_UNUSED Span sp_3743 = ((Span){0});
+                sp_3743 = slc_fn_make_span(self->file_id, (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(expr_3728))).sp.start, itok_3734.end);
+                SLC_UNUSED ExprNode ex_3744 = ((ExprNode){0});
+                ex_3744 = slc_fn_mk_empty_expr(ExprKind_TupleIndex, (&sp_3743));
+                ex_3744.lhs_id = expr_3728;
+                ex_3744.extra_id = idx_3736;
+                ex_3744.aux_text_id = Ast__intern_str(ast, slc_take_String((&itxt_3735)));
+                expr_3728 = Ast__add_expr(ast, (&ex_3744));
+                slc_drop_String(&itxt_3735);
             } else if (ParserState__at(self, toks, TokKind_FloatLit)) {
-                SLC_UNUSED Token ftok_3744 = ((Token){0});
-                ftok_3744 = ParserState__cur(self, toks);
-                SLC_UNUSED slc_string ftxt_3745 = ((slc_string){0});
-                ftxt_3745 = slc_fn_tok_text(sm, (&ftok_3744));
-                SLC_UNUSED size_t dot_pos_3746 = ((size_t)0);
-                dot_pos_3746 = ((size_t)0ULL);
-                SLC_UNUSED bool found_dot_3747 = false;
-                found_dot_3747 = false;
+                SLC_UNUSED Token ftok_3745 = ((Token){0});
+                ftok_3745 = ParserState__cur(self, toks);
+                SLC_UNUSED slc_string ftxt_3746 = ((slc_string){0});
+                ftxt_3746 = slc_fn_tok_text(sm, (&ftok_3745));
+                SLC_UNUSED size_t dot_pos_3747 = ((size_t)0);
+                dot_pos_3747 = ((size_t)0ULL);
+                SLC_UNUSED bool found_dot_3748 = false;
+                found_dot_3748 = false;
                 {
-                    size_t __lo_3749 = (size_t)(((size_t)0ULL));
-                    size_t __hi_3750 = (size_t)(slc_str_len(slc_string_as_str((&ftxt_3745))));
-                    bool __step_3752 = false;
-                    for (size_t __cur_3751 = __lo_3749; ; ) {
-                        if (__step_3752) { __cur_3751 = (size_t)((uint64_t)(__cur_3751) + 1ULL); }
-                        __step_3752 = true;
-                        if (__cur_3751 >= __hi_3750) break;
-                        SLC_UNUSED size_t i_3748 = __cur_3751;
-                        if ((slc_str_byte_at(slc_string_as_str((&ftxt_3745)), (size_t)(i_3748))) == (((uint8_t)46U))) {
-                            dot_pos_3746 = i_3748;
-                            found_dot_3747 = true;
+                    size_t __lo_3750 = (size_t)(((size_t)0ULL));
+                    size_t __hi_3751 = (size_t)(slc_str_len(slc_string_as_str((&ftxt_3746))));
+                    bool __step_3753 = false;
+                    for (size_t __cur_3752 = __lo_3750; ; ) {
+                        if (__step_3753) { __cur_3752 = (size_t)((uint64_t)(__cur_3752) + 1ULL); }
+                        __step_3753 = true;
+                        if (__cur_3752 >= __hi_3751) break;
+                        SLC_UNUSED size_t i_3749 = __cur_3752;
+                        if ((slc_str_byte_at(slc_string_as_str((&ftxt_3746)), (size_t)(i_3749))) == (((uint8_t)46U))) {
+                            dot_pos_3747 = i_3749;
+                            found_dot_3748 = true;
                             break;
                         }
                     }
                 }
-                if (((((((((found_dot_3747) && ((dot_pos_3746) > (((size_t)0ULL))))) && ((((size_t)(((uint64_t)(dot_pos_3746) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL))) < (slc_str_len(slc_string_as_str((&ftxt_3745))))))) && (slc_fn_is_dec_int_range(sm, (&ftok_3744), ((size_t)0ULL), dot_pos_3746)))) && (slc_fn_is_dec_int_range(sm, (&ftok_3744), ((size_t)(((uint64_t)(dot_pos_3746) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL)), slc_str_len(slc_string_as_str((&ftxt_3745))))))) {
+                if (((((((((found_dot_3748) && ((dot_pos_3747) > (((size_t)0ULL))))) && ((((size_t)(((uint64_t)(dot_pos_3747) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL))) < (slc_str_len(slc_string_as_str((&ftxt_3746))))))) && (slc_fn_is_dec_int_range(sm, (&ftok_3745), ((size_t)0ULL), dot_pos_3747)))) && (slc_fn_is_dec_int_range(sm, (&ftok_3745), ((size_t)(((uint64_t)(dot_pos_3747) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL)), slc_str_len(slc_string_as_str((&ftxt_3746))))))) {
                     ParserState__advance(self, toks);
-                    SLC_UNUSED slc_string s1_3753 = ((slc_string){0});
-                    s1_3753 = slc_string_from_slice_str(slc_string_as_str((&ftxt_3745)), (size_t)(((uint64_t)0ULL)), (size_t)(dot_pos_3746));
-                    SLC_UNUSED slc_string s2_3754 = ((slc_string){0});
-                    s2_3754 = slc_string_from_slice_str(slc_string_as_str((&ftxt_3745)), (size_t)(((size_t)(((uint64_t)(dot_pos_3746) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL))), (size_t)(slc_str_len(slc_string_as_str((&ftxt_3745)))));
-                    SLC_UNUSED uint32_t idx1_3755 = ((uint32_t)0);
-                    idx1_3755 = ((uint32_t)0ULL);
+                    SLC_UNUSED slc_string s1_3754 = ((slc_string){0});
+                    s1_3754 = slc_string_from_slice_str(slc_string_as_str((&ftxt_3746)), (size_t)(((uint64_t)0ULL)), (size_t)(dot_pos_3747));
+                    SLC_UNUSED slc_string s2_3755 = ((slc_string){0});
+                    s2_3755 = slc_string_from_slice_str(slc_string_as_str((&ftxt_3746)), (size_t)(((size_t)(((uint64_t)(dot_pos_3747) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL))), (size_t)(slc_str_len(slc_string_as_str((&ftxt_3746)))));
+                    SLC_UNUSED uint32_t idx1_3756 = ((uint32_t)0);
+                    idx1_3756 = ((uint32_t)0ULL);
                     {
-                        size_t __lo_3757 = (size_t)(((size_t)0ULL));
-                        size_t __hi_3758 = (size_t)(slc_str_len(slc_string_as_str((&s1_3753))));
-                        bool __step_3760 = false;
-                        for (size_t __cur_3759 = __lo_3757; ; ) {
-                            if (__step_3760) { __cur_3759 = (size_t)((uint64_t)(__cur_3759) + 1ULL); }
-                            __step_3760 = true;
-                            if (__cur_3759 >= __hi_3758) break;
-                            SLC_UNUSED size_t i_3756 = __cur_3759;
-                            idx1_3755 = ((uint32_t)(((uint64_t)(((uint32_t)(((uint64_t)(idx1_3755) * (uint64_t)(((uint32_t)10ULL))) & 4294967295ULL))) + (uint64_t)(((uint32_t)((uint64_t)(((uint8_t)(((uint64_t)(slc_str_byte_at(slc_string_as_str((&s1_3753)), (size_t)(i_3756))) - (uint64_t)(((uint8_t)48U))) & 255ULL))) & 4294967295ULL)))) & 4294967295ULL));
+                        size_t __lo_3758 = (size_t)(((size_t)0ULL));
+                        size_t __hi_3759 = (size_t)(slc_str_len(slc_string_as_str((&s1_3754))));
+                        bool __step_3761 = false;
+                        for (size_t __cur_3760 = __lo_3758; ; ) {
+                            if (__step_3761) { __cur_3760 = (size_t)((uint64_t)(__cur_3760) + 1ULL); }
+                            __step_3761 = true;
+                            if (__cur_3760 >= __hi_3759) break;
+                            SLC_UNUSED size_t i_3757 = __cur_3760;
+                            idx1_3756 = ((uint32_t)(((uint64_t)(((uint32_t)(((uint64_t)(idx1_3756) * (uint64_t)(((uint32_t)10ULL))) & 4294967295ULL))) + (uint64_t)(((uint32_t)((uint64_t)(((uint8_t)(((uint64_t)(slc_str_byte_at(slc_string_as_str((&s1_3754)), (size_t)(i_3757))) - (uint64_t)(((uint8_t)48U))) & 255ULL))) & 4294967295ULL)))) & 4294967295ULL));
                         }
                     }
-                    SLC_UNUSED uint32_t idx2_3761 = ((uint32_t)0);
-                    idx2_3761 = ((uint32_t)0ULL);
+                    SLC_UNUSED uint32_t idx2_3762 = ((uint32_t)0);
+                    idx2_3762 = ((uint32_t)0ULL);
                     {
-                        size_t __lo_3763 = (size_t)(((size_t)0ULL));
-                        size_t __hi_3764 = (size_t)(slc_str_len(slc_string_as_str((&s2_3754))));
-                        bool __step_3766 = false;
-                        for (size_t __cur_3765 = __lo_3763; ; ) {
-                            if (__step_3766) { __cur_3765 = (size_t)((uint64_t)(__cur_3765) + 1ULL); }
-                            __step_3766 = true;
-                            if (__cur_3765 >= __hi_3764) break;
-                            SLC_UNUSED size_t i_3762 = __cur_3765;
-                            idx2_3761 = ((uint32_t)(((uint64_t)(((uint32_t)(((uint64_t)(idx2_3761) * (uint64_t)(((uint32_t)10ULL))) & 4294967295ULL))) + (uint64_t)(((uint32_t)((uint64_t)(((uint8_t)(((uint64_t)(slc_str_byte_at(slc_string_as_str((&s2_3754)), (size_t)(i_3762))) - (uint64_t)(((uint8_t)48U))) & 255ULL))) & 4294967295ULL)))) & 4294967295ULL));
+                        size_t __lo_3764 = (size_t)(((size_t)0ULL));
+                        size_t __hi_3765 = (size_t)(slc_str_len(slc_string_as_str((&s2_3755))));
+                        bool __step_3767 = false;
+                        for (size_t __cur_3766 = __lo_3764; ; ) {
+                            if (__step_3767) { __cur_3766 = (size_t)((uint64_t)(__cur_3766) + 1ULL); }
+                            __step_3767 = true;
+                            if (__cur_3766 >= __hi_3765) break;
+                            SLC_UNUSED size_t i_3763 = __cur_3766;
+                            idx2_3762 = ((uint32_t)(((uint64_t)(((uint32_t)(((uint64_t)(idx2_3762) * (uint64_t)(((uint32_t)10ULL))) & 4294967295ULL))) + (uint64_t)(((uint32_t)((uint64_t)(((uint8_t)(((uint64_t)(slc_str_byte_at(slc_string_as_str((&s2_3755)), (size_t)(i_3763))) - (uint64_t)(((uint8_t)48U))) & 255ULL))) & 4294967295ULL)))) & 4294967295ULL));
                         }
                     }
-                    SLC_UNUSED ExprNode ex1_3767 = ((ExprNode){0});
-                    ex1_3767 = ({ Span __rd_3768 = slc_fn_make_span(self->file_id, (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(expr_3727))).sp.start, ((uint32_t)(((uint64_t)(ftok_3744.start) + (uint64_t)(((uint32_t)((uint64_t)(dot_pos_3746) & 4294967295ULL)))) & 4294967295ULL))); ExprNode __tr_3769 = slc_fn_mk_empty_expr(ExprKind_TupleIndex, (&__rd_3768)); __tr_3769; });
-                    ex1_3767.lhs_id = expr_3727;
-                    ex1_3767.extra_id = idx1_3755;
-                    ex1_3767.aux_text_id = Ast__intern_str(ast, slc_take_String((&s1_3753)));
-                    SLC_UNUSED uint32_t e1_3770 = ((uint32_t)0);
-                    e1_3770 = Ast__add_expr(ast, (&ex1_3767));
-                    SLC_UNUSED ExprNode ex2_3771 = ((ExprNode){0});
-                    ex2_3771 = ({ Span __rd_3772 = slc_fn_make_span(self->file_id, (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(e1_3770))).sp.start, ftok_3744.end); ExprNode __tr_3773 = slc_fn_mk_empty_expr(ExprKind_TupleIndex, (&__rd_3772)); __tr_3773; });
-                    ex2_3771.lhs_id = e1_3770;
-                    ex2_3771.extra_id = idx2_3761;
-                    ex2_3771.aux_text_id = Ast__intern_str(ast, slc_take_String((&s2_3754)));
-                    expr_3727 = Ast__add_expr(ast, (&ex2_3771));
-                    slc_drop_String(&s2_3754);
-                    slc_drop_String(&s1_3753);
+                    SLC_UNUSED ExprNode ex1_3768 = ((ExprNode){0});
+                    ex1_3768 = ({ Span __rd_3769 = slc_fn_make_span(self->file_id, (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(expr_3728))).sp.start, ((uint32_t)(((uint64_t)(ftok_3745.start) + (uint64_t)(((uint32_t)((uint64_t)(dot_pos_3747) & 4294967295ULL)))) & 4294967295ULL))); ExprNode __tr_3770 = slc_fn_mk_empty_expr(ExprKind_TupleIndex, (&__rd_3769)); __tr_3770; });
+                    ex1_3768.lhs_id = expr_3728;
+                    ex1_3768.extra_id = idx1_3756;
+                    ex1_3768.aux_text_id = Ast__intern_str(ast, slc_take_String((&s1_3754)));
+                    SLC_UNUSED uint32_t e1_3771 = ((uint32_t)0);
+                    e1_3771 = Ast__add_expr(ast, (&ex1_3768));
+                    SLC_UNUSED ExprNode ex2_3772 = ((ExprNode){0});
+                    ex2_3772 = ({ Span __rd_3773 = slc_fn_make_span(self->file_id, (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(e1_3771))).sp.start, ftok_3745.end); ExprNode __tr_3774 = slc_fn_mk_empty_expr(ExprKind_TupleIndex, (&__rd_3773)); __tr_3774; });
+                    ex2_3772.lhs_id = e1_3771;
+                    ex2_3772.extra_id = idx2_3762;
+                    ex2_3772.aux_text_id = Ast__intern_str(ast, slc_take_String((&s2_3755)));
+                    expr_3728 = Ast__add_expr(ast, (&ex2_3772));
+                    slc_drop_String(&s2_3755);
+                    slc_drop_String(&s1_3754);
                 } else {
                     ParserState__err_cur(self, sm, toks, diags, ((slc_str){ .ptr = (const uint8_t*)"expected field, method, or tuple index", .len = 38ULL }));
-                    uint32_t __ret_3774 = expr_3727;
-                    slc_drop_String(&ftxt_3745);
-                    return __ret_3774;
+                    uint32_t __ret_3775 = expr_3728;
+                    slc_drop_String(&ftxt_3746);
+                    return __ret_3775;
                 }
-                slc_drop_String(&ftxt_3745);
+                slc_drop_String(&ftxt_3746);
             } else {
-                SLC_UNUSED slc_tup_Tup_Token_bool mr_3775 = ((slc_tup_Tup_Token_bool){0});
-                mr_3775 = ParserState__expect_member_name(self, sm, toks, diags, ((slc_str){ .ptr = (const uint8_t*)"expected field, method, or tuple index", .len = 38ULL }));
-                if ((!((mr_3775)._1))) {
-                    return expr_3727;
+                SLC_UNUSED slc_tup_Tup_Token_bool mr_3776 = ((slc_tup_Tup_Token_bool){0});
+                mr_3776 = ParserState__expect_member_name(self, sm, toks, diags, ((slc_str){ .ptr = (const uint8_t*)"expected field, method, or tuple index", .len = 38ULL }));
+                if ((!((mr_3776)._1))) {
+                    return expr_3728;
                 }
-                SLC_UNUSED uint32_t mname_3776 = ((uint32_t)0);
-                mname_3776 = Ast__intern_str(ast, slc_fn_tok_text(sm, (&(mr_3775)._0)));
+                SLC_UNUSED uint32_t mname_3777 = ((uint32_t)0);
+                mname_3777 = Ast__intern_str(ast, slc_fn_tok_text(sm, (&(mr_3776)._0)));
                 if (((ParserState__at(self, toks, TokKind_LParen)) && ((!(ParserState__cur(self, toks).after_nl))))) {
-                    SLC_UNUSED slc_tup_Tup_u32_u32 arg_sl_3777 = ((slc_tup_Tup_u32_u32){0});
-                    arg_sl_3777 = ParserState__parse_call_args(self, sm, toks, ast, diags);
-                    SLC_UNUSED Span sp_3778 = ((Span){0});
-                    sp_3778 = slc_fn_make_span(self->file_id, (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(expr_3727))).sp.start, ParserState__prev(self, toks).end);
-                    SLC_UNUSED ExprNode ex_3779 = ((ExprNode){0});
-                    ex_3779 = slc_fn_mk_empty_expr(ExprKind_MethodCall, (&sp_3778));
-                    ex_3779.lhs_id = expr_3727;
-                    ex_3779.text_id = mname_3776;
-                    ex_3779.items_start = (arg_sl_3777)._0;
-                    ex_3779.items_len = (arg_sl_3777)._1;
-                    ex_3779.has_parens = true;
-                    expr_3727 = Ast__add_expr(ast, (&ex_3779));
+                    SLC_UNUSED slc_tup_Tup_u32_u32 arg_sl_3778 = ((slc_tup_Tup_u32_u32){0});
+                    arg_sl_3778 = ParserState__parse_call_args(self, sm, toks, ast, diags);
+                    SLC_UNUSED Span sp_3779 = ((Span){0});
+                    sp_3779 = slc_fn_make_span(self->file_id, (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(expr_3728))).sp.start, ParserState__prev(self, toks).end);
+                    SLC_UNUSED ExprNode ex_3780 = ((ExprNode){0});
+                    ex_3780 = slc_fn_mk_empty_expr(ExprKind_MethodCall, (&sp_3779));
+                    ex_3780.lhs_id = expr_3728;
+                    ex_3780.text_id = mname_3777;
+                    ex_3780.items_start = (arg_sl_3778)._0;
+                    ex_3780.items_len = (arg_sl_3778)._1;
+                    ex_3780.has_parens = true;
+                    expr_3728 = Ast__add_expr(ast, (&ex_3780));
                 } else {
-                    SLC_UNUSED Span sp_3780 = ((Span){0});
-                    sp_3780 = slc_fn_make_span(self->file_id, (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(expr_3727))).sp.start, (mr_3775)._0.end);
-                    SLC_UNUSED ExprNode ex_3781 = ((ExprNode){0});
-                    ex_3781 = slc_fn_mk_empty_expr(ExprKind_Field, (&sp_3780));
-                    ex_3781.lhs_id = expr_3727;
-                    ex_3781.text_id = mname_3776;
-                    expr_3727 = Ast__add_expr(ast, (&ex_3781));
+                    SLC_UNUSED Span sp_3781 = ((Span){0});
+                    sp_3781 = slc_fn_make_span(self->file_id, (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(expr_3728))).sp.start, (mr_3776)._0.end);
+                    SLC_UNUSED ExprNode ex_3782 = ((ExprNode){0});
+                    ex_3782 = slc_fn_mk_empty_expr(ExprKind_Field, (&sp_3781));
+                    ex_3782.lhs_id = expr_3728;
+                    ex_3782.text_id = mname_3777;
+                    expr_3728 = Ast__add_expr(ast, (&ex_3782));
                 }
             }
             break;
@@ -20890,59 +20905,59 @@ static SLC_UNUSED uint32_t ParserState__parse_postfix(ParserState* self, const S
         case TokKind_Arrow:
         {
             ParserState__advance(self, toks);
-            SLC_UNUSED slc_tup_Tup_Token_bool mr_3782 = ((slc_tup_Tup_Token_bool){0});
-            mr_3782 = ParserState__expect_member_name(self, sm, toks, diags, ((slc_str){ .ptr = (const uint8_t*)"expected field name after `->`", .len = 30ULL }));
-            if ((!((mr_3782)._1))) {
-                return expr_3727;
+            SLC_UNUSED slc_tup_Tup_Token_bool mr_3783 = ((slc_tup_Tup_Token_bool){0});
+            mr_3783 = ParserState__expect_member_name(self, sm, toks, diags, ((slc_str){ .ptr = (const uint8_t*)"expected field name after `->`", .len = 30ULL }));
+            if ((!((mr_3783)._1))) {
+                return expr_3728;
             }
-            SLC_UNUSED Span sp_3783 = ((Span){0});
-            sp_3783 = slc_fn_make_span(self->file_id, (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(expr_3727))).sp.start, (mr_3782)._0.end);
-            SLC_UNUSED ExprNode ex_3784 = ((ExprNode){0});
-            ex_3784 = slc_fn_mk_empty_expr(ExprKind_PtrField, (&sp_3783));
-            ex_3784.lhs_id = expr_3727;
-            ex_3784.text_id = Ast__intern_str(ast, slc_fn_tok_text(sm, (&(mr_3782)._0)));
-            expr_3727 = Ast__add_expr(ast, (&ex_3784));
+            SLC_UNUSED Span sp_3784 = ((Span){0});
+            sp_3784 = slc_fn_make_span(self->file_id, (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(expr_3728))).sp.start, (mr_3783)._0.end);
+            SLC_UNUSED ExprNode ex_3785 = ((ExprNode){0});
+            ex_3785 = slc_fn_mk_empty_expr(ExprKind_PtrField, (&sp_3784));
+            ex_3785.lhs_id = expr_3728;
+            ex_3785.text_id = Ast__intern_str(ast, slc_fn_tok_text(sm, (&(mr_3783)._0)));
+            expr_3728 = Ast__add_expr(ast, (&ex_3785));
             break;
         }
         case TokKind_LBracket:
         {
-            if (cur_3728.after_nl) {
-                return expr_3727;
+            if (cur_3729.after_nl) {
+                return expr_3728;
             }
-            expr_3727 = ParserState__parse_brackets(self, sm, toks, ast, diags, expr_3727);
+            expr_3728 = ParserState__parse_brackets(self, sm, toks, ast, diags, expr_3728);
             break;
         }
         case TokKind_Question:
         {
-            if (cur_3728.after_nl) {
-                return expr_3727;
+            if (cur_3729.after_nl) {
+                return expr_3728;
             }
-            ({ Span __rd_3785 = ({ Token __rd_3786 = ParserState__advance(self, toks); Span __tr_3787 = slc_fn_tok_span((&__rd_3786)); __tr_3787; }); ParserState__unsupported(self, diags, (&__rd_3785), ((slc_str){ .ptr = (const uint8_t*)"the `?` operator is", .len = 19ULL })); });
+            ({ Span __rd_3786 = ({ Token __rd_3787 = ParserState__advance(self, toks); Span __tr_3788 = slc_fn_tok_span((&__rd_3787)); __tr_3788; }); ParserState__unsupported(self, diags, (&__rd_3786), ((slc_str){ .ptr = (const uint8_t*)"the `?` operator is", .len = 19ULL })); });
             break;
         }
         case TokKind_LBrace:
         {
-            SLC_UNUSED ExprNode tgt_3788 = ((ExprNode){0});
-            tgt_3788 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(expr_3727)));
-            if ((((((((!(allow_struct_lit))) || (cur_3728.after_nl))) || ((tgt_3788.kind) != (ExprKind_Field)))) || (((*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(tgt_3788.lhs_id))).kind) != (ExprKind_Ident)))) {
-                return expr_3727;
+            SLC_UNUSED ExprNode tgt_3789 = ((ExprNode){0});
+            tgt_3789 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(expr_3728)));
+            if ((((((((!(allow_struct_lit))) || (cur_3729.after_nl))) || ((tgt_3789.kind) != (ExprKind_Field)))) || (((*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(tgt_3789.lhs_id))).kind) != (ExprKind_Ident)))) {
+                return expr_3728;
             }
-            SLC_UNUSED uint8_t b0_3789 = ((uint8_t)0);
-            b0_3789 = slc_str_byte_at(slc_string_as_str(slc_list_List_String_at_const((&ast->strs), (size_t)(tgt_3788.text_id))), (size_t)(((size_t)0ULL)));
-            if ((((b0_3789) < (((uint8_t)65U))) || ((b0_3789) > (((uint8_t)90U))))) {
-                return expr_3727;
+            SLC_UNUSED uint8_t b0_3790 = ((uint8_t)0);
+            b0_3790 = slc_str_byte_at(slc_string_as_str(slc_list_List_String_at_const((&ast->strs), (size_t)(tgt_3789.text_id))), (size_t)(((size_t)0ULL)));
+            if ((((b0_3790) < (((uint8_t)65U))) || ((b0_3790) > (((uint8_t)90U))))) {
+                return expr_3728;
             }
-            ParserState__unsupported(self, diags, (&tgt_3788.sp), ((slc_str){ .ptr = (const uint8_t*)"qualified type names are", .len = 24ULL }));
-            expr_3727 = ({ Token __rd_3790 = ParserState__prev(self, toks); uint32_t __tr_3791 = ParserState__parse_struct_lit(self, sm, toks, ast, diags, (&__rd_3790)); __tr_3791; });
+            ParserState__unsupported(self, diags, (&tgt_3789.sp), ((slc_str){ .ptr = (const uint8_t*)"qualified type names are", .len = 24ULL }));
+            expr_3728 = ({ Token __rd_3791 = ParserState__prev(self, toks); uint32_t __tr_3792 = ParserState__parse_struct_lit(self, sm, toks, ast, diags, (&__rd_3791)); __tr_3792; });
             break;
         }
         default: {
-            return expr_3727;
+            return expr_3728;
             break;
         }
         }
     }
-    return expr_3727;
+    return expr_3728;
 }
 
 static SLC_UNUSED uint32_t ParserState__parse_brackets(ParserState* self, const SourceMap* sm, const slc_list_List_Token* toks, Ast* ast, DiagBag* diags, uint32_t target) {
@@ -20951,168 +20966,168 @@ static SLC_UNUSED uint32_t ParserState__parse_brackets(ParserState* self, const 
     if (ParserState__match_tok(self, toks, TokKind_DotDotLT)) {
         return ParserState__finish_slice(self, sm, toks, ast, diags, target, NO_ID);
     }
-    SLC_UNUSED uint32_t first_3792 = ((uint32_t)0);
-    first_3792 = ParserState__parse_bracket_item(self, sm, toks, ast, diags);
-    if (((*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(first_3792))).kind) == (ExprKind_Range)) {
-        SLC_UNUSED ExprNode rng_3793 = ((ExprNode){0});
-        rng_3793 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(first_3792)));
-        if (rng_3793.inclusive) {
-            ParserState__err(self, toks, diags, (&rng_3793.sp), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"slices take a half-open range; write `a[lo..<hi]`", .len = 49ULL })));
+    SLC_UNUSED uint32_t first_3793 = ((uint32_t)0);
+    first_3793 = ParserState__parse_bracket_item(self, sm, toks, ast, diags);
+    if (((*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(first_3793))).kind) == (ExprKind_Range)) {
+        SLC_UNUSED ExprNode rng_3794 = ((ExprNode){0});
+        rng_3794 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(first_3793)));
+        if (rng_3794.inclusive) {
+            ParserState__err(self, toks, diags, (&rng_3794.sp), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"slices take a half-open range; write `a[lo..<hi]`", .len = 49ULL })));
         }
-        return ParserState__close_slice(self, sm, toks, ast, diags, target, rng_3793.lhs_id, rng_3793.rhs_id);
+        return ParserState__close_slice(self, sm, toks, ast, diags, target, rng_3794.lhs_id, rng_3794.rhs_id);
     }
-    SLC_UNUSED slc_list_List_u32 items_3794 = ((slc_list_List_u32){0});
-    items_3794 = slc_list_List_u32_new();
-    slc_list_List_u32_push((&items_3794), first_3792);
+    SLC_UNUSED slc_list_List_u32 items_3795 = ((slc_list_List_u32){0});
+    items_3795 = slc_list_List_u32_new();
+    slc_list_List_u32_push((&items_3795), first_3793);
     while (ParserState__match_tok(self, toks, TokKind_Comma)) {
         if (ParserState__at(self, toks, TokKind_RBracket)) {
             break;
         }
-        slc_list_List_u32_push((&items_3794), ParserState__parse_bracket_item(self, sm, toks, ast, diags));
+        slc_list_List_u32_push((&items_3795), ParserState__parse_bracket_item(self, sm, toks, ast, diags));
     }
     ParserState__expect(self, sm, toks, diags, TokKind_RBracket, ((slc_str){ .ptr = (const uint8_t*)"`]`", .len = 3ULL }));
     self->paren_depth = ((uint32_t)(((uint64_t)(self->paren_depth) - (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL));
-    SLC_UNUSED Span sp_3795 = ((Span){0});
-    sp_3795 = slc_fn_make_span(self->file_id, (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(target))).sp.start, ParserState__prev(self, toks).end);
+    SLC_UNUSED Span sp_3796 = ((Span){0});
+    sp_3796 = slc_fn_make_span(self->file_id, (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(target))).sp.start, ParserState__prev(self, toks).end);
     if (((*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(target))).kind) == (ExprKind_Ident)) {
-        SLC_UNUSED slc_string name_3796 = ((slc_string){0});
-        name_3796 = slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&ast->strs), (size_t)((*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(target))).text_id))));
-        if (((((slc_str_eq(slc_string_as_str((&name_3796)), ((slc_str){ .ptr = (const uint8_t*)"List", .len = 4ULL }))) || (slc_str_eq(slc_string_as_str((&name_3796)), ((slc_str){ .ptr = (const uint8_t*)"Map", .len = 3ULL }))))) || (slc_str_eq(slc_string_as_str((&name_3796)), ((slc_str){ .ptr = (const uint8_t*)"Own", .len = 3ULL }))))) {
-            SLC_UNUSED slc_list_List_u32 targs_3797 = ((slc_list_List_u32){0});
-            targs_3797 = slc_list_List_u32_new();
+        SLC_UNUSED slc_string name_3797 = ((slc_string){0});
+        name_3797 = slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&ast->strs), (size_t)((*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(target))).text_id))));
+        if (((((slc_str_eq(slc_string_as_str((&name_3797)), ((slc_str){ .ptr = (const uint8_t*)"List", .len = 4ULL }))) || (slc_str_eq(slc_string_as_str((&name_3797)), ((slc_str){ .ptr = (const uint8_t*)"Map", .len = 3ULL }))))) || (slc_str_eq(slc_string_as_str((&name_3797)), ((slc_str){ .ptr = (const uint8_t*)"Own", .len = 3ULL }))))) {
+            SLC_UNUSED slc_list_List_u32 targs_3798 = ((slc_list_List_u32){0});
+            targs_3798 = slc_list_List_u32_new();
             {
-                size_t __lo_3799 = (size_t)(((size_t)0ULL));
-                size_t __hi_3800 = (size_t)(slc_list_List_u32_len((&items_3794)));
-                bool __step_3802 = false;
-                for (size_t __cur_3801 = __lo_3799; ; ) {
-                    if (__step_3802) { __cur_3801 = (size_t)((uint64_t)(__cur_3801) + 1ULL); }
-                    __step_3802 = true;
-                    if (__cur_3801 >= __hi_3800) break;
-                    SLC_UNUSED size_t i_3798 = __cur_3801;
-                    slc_list_List_u32_push((&targs_3797), ParserState__expr_to_type(self, ast, diags, (*slc_list_List_u32_at_const((&items_3794), (size_t)(i_3798)))));
+                size_t __lo_3800 = (size_t)(((size_t)0ULL));
+                size_t __hi_3801 = (size_t)(slc_list_List_u32_len((&items_3795)));
+                bool __step_3803 = false;
+                for (size_t __cur_3802 = __lo_3800; ; ) {
+                    if (__step_3803) { __cur_3802 = (size_t)((uint64_t)(__cur_3802) + 1ULL); }
+                    __step_3803 = true;
+                    if (__cur_3802 >= __hi_3801) break;
+                    SLC_UNUSED size_t i_3799 = __cur_3802;
+                    slc_list_List_u32_push((&targs_3798), ParserState__expr_to_type(self, ast, diags, (*slc_list_List_u32_at_const((&items_3795), (size_t)(i_3799)))));
                 }
             }
-            SLC_UNUSED slc_tup_Tup_u32_u32 sl_3803 = ((slc_tup_Tup_u32_u32){0});
-            sl_3803 = Ast__commit_u32s(ast, (&targs_3797));
-            SLC_UNUSED TypeNode tn_3804 = ((TypeNode){0});
-            tn_3804 = slc_fn_mk_empty_type(TypeKind_Named, (&sp_3795));
-            tn_3804.name = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(target))).text_id;
-            tn_3804.args_start = (sl_3803)._0;
-            tn_3804.args_len = (sl_3803)._1;
-            SLC_UNUSED uint32_t tid_3805 = ((uint32_t)0);
-            tid_3805 = Ast__add_type(ast, (&tn_3804));
+            SLC_UNUSED slc_tup_Tup_u32_u32 sl_3804 = ((slc_tup_Tup_u32_u32){0});
+            sl_3804 = Ast__commit_u32s(ast, (&targs_3798));
+            SLC_UNUSED TypeNode tn_3805 = ((TypeNode){0});
+            tn_3805 = slc_fn_mk_empty_type(TypeKind_Named, (&sp_3796));
+            tn_3805.name = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(target))).text_id;
+            tn_3805.args_start = (sl_3804)._0;
+            tn_3805.args_len = (sl_3804)._1;
+            SLC_UNUSED uint32_t tid_3806 = ((uint32_t)0);
+            tid_3806 = Ast__add_type(ast, (&tn_3805));
             if (ParserState__at(self, toks, TokKind_Dot)) {
                 ParserState__advance(self, toks);
-                SLC_UNUSED Span start_3806 = ((Span){0});
-                start_3806 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(target))).sp;
-                uint32_t __ret_3807 = ParserState__parse_type_assoc(self, sm, toks, ast, diags, (&start_3806), tid_3805);
-                slc_drop_List_u32(&targs_3797);
-                slc_drop_String(&name_3796);
-                slc_drop_List_u32(&items_3794);
-                return __ret_3807;
+                SLC_UNUSED Span start_3807 = ((Span){0});
+                start_3807 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(target))).sp;
+                uint32_t __ret_3808 = ParserState__parse_type_assoc(self, sm, toks, ast, diags, (&start_3807), tid_3806);
+                slc_drop_List_u32(&targs_3798);
+                slc_drop_String(&name_3797);
+                slc_drop_List_u32(&items_3795);
+                return __ret_3808;
             }
-            SLC_UNUSED ExprNode ex_3808 = ((ExprNode){0});
-            ex_3808 = slc_fn_mk_empty_expr(ExprKind_TypeArg, (&sp_3795));
-            ex_3808.extra_id = tid_3805;
-            uint32_t __ret_3809 = Ast__add_expr(ast, (&ex_3808));
-            slc_drop_List_u32(&targs_3797);
-            slc_drop_String(&name_3796);
-            slc_drop_List_u32(&items_3794);
-            return __ret_3809;
-            slc_drop_List_u32(&targs_3797);
+            SLC_UNUSED ExprNode ex_3809 = ((ExprNode){0});
+            ex_3809 = slc_fn_mk_empty_expr(ExprKind_TypeArg, (&sp_3796));
+            ex_3809.extra_id = tid_3806;
+            uint32_t __ret_3810 = Ast__add_expr(ast, (&ex_3809));
+            slc_drop_List_u32(&targs_3798);
+            slc_drop_String(&name_3797);
+            slc_drop_List_u32(&items_3795);
+            return __ret_3810;
+            slc_drop_List_u32(&targs_3798);
         }
-        slc_drop_String(&name_3796);
+        slc_drop_String(&name_3797);
     }
-    if ((((slc_list_List_u32_len((&items_3794))) > (((size_t)1ULL))) || (((*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(first_3792))).kind) == (ExprKind_TypeArg)))) {
-        ParserState__unsupported(self, diags, (&sp_3795), ((slc_str){ .ptr = (const uint8_t*)"explicit generic arguments are", .len = 30ULL }));
-        uint32_t __ret_3810 = target;
-        slc_drop_List_u32(&items_3794);
-        return __ret_3810;
+    if ((((slc_list_List_u32_len((&items_3795))) > (((size_t)1ULL))) || (((*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(first_3793))).kind) == (ExprKind_TypeArg)))) {
+        ParserState__unsupported(self, diags, (&sp_3796), ((slc_str){ .ptr = (const uint8_t*)"explicit generic arguments are", .len = 30ULL }));
+        uint32_t __ret_3811 = target;
+        slc_drop_List_u32(&items_3795);
+        return __ret_3811;
     }
-    SLC_UNUSED ExprNode ex_3811 = ((ExprNode){0});
-    ex_3811 = slc_fn_mk_empty_expr(ExprKind_Index, (&sp_3795));
-    ex_3811.lhs_id = target;
-    ex_3811.rhs_id = first_3792;
-    uint32_t __ret_3812 = Ast__add_expr(ast, (&ex_3811));
-    slc_drop_List_u32(&items_3794);
-    return __ret_3812;
+    SLC_UNUSED ExprNode ex_3812 = ((ExprNode){0});
+    ex_3812 = slc_fn_mk_empty_expr(ExprKind_Index, (&sp_3796));
+    ex_3812.lhs_id = target;
+    ex_3812.rhs_id = first_3793;
+    uint32_t __ret_3813 = Ast__add_expr(ast, (&ex_3812));
+    slc_drop_List_u32(&items_3795);
+    return __ret_3813;
 }
 
 static SLC_UNUSED uint32_t ParserState__finish_slice(ParserState* self, const SourceMap* sm, const slc_list_List_Token* toks, Ast* ast, DiagBag* diags, uint32_t target, uint32_t lo) {
-    SLC_UNUSED uint32_t hi_3813 = ((uint32_t)0);
-    hi_3813 = NO_ID;
+    SLC_UNUSED uint32_t hi_3814 = ((uint32_t)0);
+    hi_3814 = NO_ID;
     if ((!(ParserState__at(self, toks, TokKind_RBracket)))) {
-        hi_3813 = ParserState__parse_coalesce(self, sm, toks, ast, diags, true);
+        hi_3814 = ParserState__parse_coalesce(self, sm, toks, ast, diags, true);
     }
-    return ParserState__close_slice(self, sm, toks, ast, diags, target, lo, hi_3813);
+    return ParserState__close_slice(self, sm, toks, ast, diags, target, lo, hi_3814);
 }
 
 static SLC_UNUSED uint32_t ParserState__close_slice(ParserState* self, const SourceMap* sm, const slc_list_List_Token* toks, Ast* ast, DiagBag* diags, uint32_t target, uint32_t lo, uint32_t hi) {
     ParserState__expect(self, sm, toks, diags, TokKind_RBracket, ((slc_str){ .ptr = (const uint8_t*)"`]`", .len = 3ULL }));
     self->paren_depth = ((uint32_t)(((uint64_t)(self->paren_depth) - (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL));
-    SLC_UNUSED ExprNode ex_3814 = ((ExprNode){0});
-    ex_3814 = ({ Span __rd_3815 = slc_fn_make_span(self->file_id, (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(target))).sp.start, ParserState__prev(self, toks).end); ExprNode __tr_3816 = slc_fn_mk_empty_expr(ExprKind_SliceRange, (&__rd_3815)); __tr_3816; });
-    ex_3814.lhs_id = target;
-    ex_3814.extra_id = lo;
-    ex_3814.rhs_id = hi;
-    return Ast__add_expr(ast, (&ex_3814));
+    SLC_UNUSED ExprNode ex_3815 = ((ExprNode){0});
+    ex_3815 = ({ Span __rd_3816 = slc_fn_make_span(self->file_id, (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(target))).sp.start, ParserState__prev(self, toks).end); ExprNode __tr_3817 = slc_fn_mk_empty_expr(ExprKind_SliceRange, (&__rd_3816)); __tr_3817; });
+    ex_3815.lhs_id = target;
+    ex_3815.extra_id = lo;
+    ex_3815.rhs_id = hi;
+    return Ast__add_expr(ast, (&ex_3815));
 }
 
 static SLC_UNUSED uint32_t ParserState__parse_type_assoc(ParserState* self, const SourceMap* sm, const slc_list_List_Token* toks, Ast* ast, DiagBag* diags, const Span* start, uint32_t tid) {
-    SLC_UNUSED uint32_t mname_3817 = ((uint32_t)0);
-    mname_3817 = NO_ID;
-    SLC_UNUSED slc_tup_Tup_Token_bool mr_3818 = ((slc_tup_Tup_Token_bool){0});
-    mr_3818 = ParserState__expect_member_name(self, sm, toks, diags, ((slc_str){ .ptr = (const uint8_t*)"expected associated member name", .len = 31ULL }));
-    if ((mr_3818)._1) {
-        mname_3817 = Ast__intern_str(ast, slc_fn_tok_text(sm, (&(mr_3818)._0)));
+    SLC_UNUSED uint32_t mname_3818 = ((uint32_t)0);
+    mname_3818 = NO_ID;
+    SLC_UNUSED slc_tup_Tup_Token_bool mr_3819 = ((slc_tup_Tup_Token_bool){0});
+    mr_3819 = ParserState__expect_member_name(self, sm, toks, diags, ((slc_str){ .ptr = (const uint8_t*)"expected associated member name", .len = 31ULL }));
+    if ((mr_3819)._1) {
+        mname_3818 = Ast__intern_str(ast, slc_fn_tok_text(sm, (&(mr_3819)._0)));
     }
-    SLC_UNUSED bool has_parens_3819 = false;
-    has_parens_3819 = false;
-    SLC_UNUSED slc_tup_Tup_u32_u32 arg_sl_3820 = ((slc_tup_Tup_u32_u32){0});
-    arg_sl_3820 = ((slc_tup_Tup_u32_u32){ ._0 = ((uint32_t)((uint64_t)(((uint64_t)0ULL)) & 4294967295ULL)), ._1 = ((uint32_t)((uint64_t)(((uint64_t)0ULL)) & 4294967295ULL)) });
+    SLC_UNUSED bool has_parens_3820 = false;
+    has_parens_3820 = false;
+    SLC_UNUSED slc_tup_Tup_u32_u32 arg_sl_3821 = ((slc_tup_Tup_u32_u32){0});
+    arg_sl_3821 = ((slc_tup_Tup_u32_u32){ ._0 = ((uint32_t)((uint64_t)(((uint64_t)0ULL)) & 4294967295ULL)), ._1 = ((uint32_t)((uint64_t)(((uint64_t)0ULL)) & 4294967295ULL)) });
     if (((ParserState__at(self, toks, TokKind_LParen)) && ((!(ParserState__cur(self, toks).after_nl))))) {
-        has_parens_3819 = true;
-        arg_sl_3820 = ParserState__parse_call_args(self, sm, toks, ast, diags);
+        has_parens_3820 = true;
+        arg_sl_3821 = ParserState__parse_call_args(self, sm, toks, ast, diags);
     }
-    SLC_UNUSED ExprNode ex_3821 = ((ExprNode){0});
-    ex_3821 = ({ Span __rd_3822 = ParserState__span_from(self, toks, start); ExprNode __tr_3823 = slc_fn_mk_empty_expr(ExprKind_TypeAssoc, (&__rd_3822)); __tr_3823; });
-    ex_3821.extra_id = tid;
-    ex_3821.text_id = mname_3817;
-    ex_3821.has_parens = has_parens_3819;
-    ex_3821.items_start = (arg_sl_3820)._0;
-    ex_3821.items_len = (arg_sl_3820)._1;
-    return Ast__add_expr(ast, (&ex_3821));
+    SLC_UNUSED ExprNode ex_3822 = ((ExprNode){0});
+    ex_3822 = ({ Span __rd_3823 = ParserState__span_from(self, toks, start); ExprNode __tr_3824 = slc_fn_mk_empty_expr(ExprKind_TypeAssoc, (&__rd_3823)); __tr_3824; });
+    ex_3822.extra_id = tid;
+    ex_3822.text_id = mname_3818;
+    ex_3822.has_parens = has_parens_3820;
+    ex_3822.items_start = (arg_sl_3821)._0;
+    ex_3822.items_len = (arg_sl_3821)._1;
+    return Ast__add_expr(ast, (&ex_3822));
 }
 
 static SLC_UNUSED uint32_t ParserState__parse_enum_shorthand(ParserState* self, const SourceMap* sm, const slc_list_List_Token* toks, Ast* ast, DiagBag* diags) {
-    SLC_UNUSED Span start_3824 = ((Span){0});
-    start_3824 = ({ Token __rd_3825 = ParserState__advance(self, toks); Span __tr_3826 = slc_fn_tok_span((&__rd_3825)); __tr_3826; });
-    SLC_UNUSED ExprNode ex_3827 = ((ExprNode){0});
-    ex_3827 = slc_fn_mk_empty_expr(ExprKind_EnumShorthand, (&start_3824));
-    SLC_UNUSED slc_tup_Tup_Token_bool vr_3828 = ((slc_tup_Tup_Token_bool){0});
-    vr_3828 = ParserState__expect_member_name(self, sm, toks, diags, ((slc_str){ .ptr = (const uint8_t*)"expected enum variant name after `.`", .len = 36ULL }));
-    ex_3827.text_id = Ast__intern_str(ast, slc_fn_tok_text(sm, (&(vr_3828)._0)));
+    SLC_UNUSED Span start_3825 = ((Span){0});
+    start_3825 = ({ Token __rd_3826 = ParserState__advance(self, toks); Span __tr_3827 = slc_fn_tok_span((&__rd_3826)); __tr_3827; });
+    SLC_UNUSED ExprNode ex_3828 = ((ExprNode){0});
+    ex_3828 = slc_fn_mk_empty_expr(ExprKind_EnumShorthand, (&start_3825));
+    SLC_UNUSED slc_tup_Tup_Token_bool vr_3829 = ((slc_tup_Tup_Token_bool){0});
+    vr_3829 = ParserState__expect_member_name(self, sm, toks, diags, ((slc_str){ .ptr = (const uint8_t*)"expected enum variant name after `.`", .len = 36ULL }));
+    ex_3828.text_id = Ast__intern_str(ast, slc_fn_tok_text(sm, (&(vr_3829)._0)));
     if (((ParserState__at(self, toks, TokKind_LParen)) && ((!(ParserState__cur(self, toks).after_nl))))) {
-        SLC_UNUSED slc_tup_Tup_u32_u32 sl_3829 = ((slc_tup_Tup_u32_u32){0});
-        sl_3829 = ParserState__parse_call_args(self, sm, toks, ast, diags);
-        ex_3827.has_parens = true;
-        ex_3827.items_start = (sl_3829)._0;
-        ex_3827.items_len = (sl_3829)._1;
+        SLC_UNUSED slc_tup_Tup_u32_u32 sl_3830 = ((slc_tup_Tup_u32_u32){0});
+        sl_3830 = ParserState__parse_call_args(self, sm, toks, ast, diags);
+        ex_3828.has_parens = true;
+        ex_3828.items_start = (sl_3830)._0;
+        ex_3828.items_len = (sl_3830)._1;
     }
-    ex_3827.sp = ParserState__span_from(self, toks, (&start_3824));
-    return Ast__add_expr(ast, (&ex_3827));
+    ex_3828.sp = ParserState__span_from(self, toks, (&start_3825));
+    return Ast__add_expr(ast, (&ex_3828));
 }
 
 static SLC_UNUSED uint32_t ParserState__parse_primary(ParserState* self, const SourceMap* sm, const slc_list_List_Token* toks, Ast* ast, DiagBag* diags, bool allow_struct_lit) {
-    SLC_UNUSED Span start_3830 = ((Span){0});
-    start_3830 = ({ Token __rd_3831 = ParserState__cur(self, toks); Span __tr_3832 = slc_fn_tok_span((&__rd_3831)); __tr_3832; });
-    SLC_UNUSED TokKind kind_3833 = ((TokKind)0);
-    kind_3833 = ParserState__cur(self, toks).kind;
-    if (((self->in_brackets) && ((((kind_3833) == (TokKind_Mut)) || ((kind_3833) == (TokKind_LBracket)))))) {
+    SLC_UNUSED Span start_3831 = ((Span){0});
+    start_3831 = ({ Token __rd_3832 = ParserState__cur(self, toks); Span __tr_3833 = slc_fn_tok_span((&__rd_3832)); __tr_3833; });
+    SLC_UNUSED TokKind kind_3834 = ((TokKind)0);
+    kind_3834 = ParserState__cur(self, toks).kind;
+    if (((self->in_brackets) && ((((kind_3834) == (TokKind_Mut)) || ((kind_3834) == (TokKind_LBracket)))))) {
         return ParserState__parse_bracket_type(self, sm, toks, ast, diags);
     }
-    SLC_UNUSED TokKind __sc_3834 = kind_3833;
-    switch (__sc_3834) {
+    SLC_UNUSED TokKind __sc_3835 = kind_3834;
+    switch (__sc_3835) {
     case TokKind_Dot:
     {
         return ParserState__parse_enum_shorthand(self, sm, toks, ast, diags);
@@ -21120,118 +21135,118 @@ static SLC_UNUSED uint32_t ParserState__parse_primary(ParserState* self, const S
     }
     case TokKind_FStringLit:
     {
-        SLC_UNUSED Token tok_3835 = ((Token){0});
-        tok_3835 = ParserState__advance(self, toks);
-        ({ Span __rd_3836 = slc_fn_tok_span((&tok_3835)); ParserState__unsupported(self, diags, (&__rd_3836), ((slc_str){ .ptr = (const uint8_t*)"f-strings are", .len = 13ULL })); });
-        return ({ ExprNode __rd_3837 = ({ Span __rd_3838 = slc_fn_tok_span((&tok_3835)); ExprNode __tr_3839 = slc_fn_mk_empty_expr(ExprKind_StringLit, (&__rd_3838)); __tr_3839; }); uint32_t __tr_3840 = Ast__add_expr(ast, (&__rd_3837)); __tr_3840; });
+        SLC_UNUSED Token tok_3836 = ((Token){0});
+        tok_3836 = ParserState__advance(self, toks);
+        ({ Span __rd_3837 = slc_fn_tok_span((&tok_3836)); ParserState__unsupported(self, diags, (&__rd_3837), ((slc_str){ .ptr = (const uint8_t*)"f-strings are", .len = 13ULL })); });
+        return ({ ExprNode __rd_3838 = ({ Span __rd_3839 = slc_fn_tok_span((&tok_3836)); ExprNode __tr_3840 = slc_fn_mk_empty_expr(ExprKind_StringLit, (&__rd_3839)); __tr_3840; }); uint32_t __tr_3841 = Ast__add_expr(ast, (&__rd_3838)); __tr_3841; });
         SLC_UNREACHABLE();
     }
     case TokKind_Return:
     {
         ParserState__advance(self, toks);
-        ParserState__unsupported(self, diags, (&start_3830), ((slc_str){ .ptr = (const uint8_t*)"`return` as an expression is", .len = 28ULL }));
-        SLC_UNUSED TokKind k_3841 = ((TokKind)0);
-        k_3841 = ParserState__cur(self, toks).kind;
-        if ((((((((((((((!(ParserState__cur(self, toks).after_nl))) && ((k_3841) != (TokKind_Semicolon)))) && ((k_3841) != (TokKind_RBrace)))) && ((k_3841) != (TokKind_RParen)))) && ((k_3841) != (TokKind_RBracket)))) && ((k_3841) != (TokKind_Comma)))) && ((k_3841) != (TokKind_EOF)))) {
+        ParserState__unsupported(self, diags, (&start_3831), ((slc_str){ .ptr = (const uint8_t*)"`return` as an expression is", .len = 28ULL }));
+        SLC_UNUSED TokKind k_3842 = ((TokKind)0);
+        k_3842 = ParserState__cur(self, toks).kind;
+        if ((((((((((((((!(ParserState__cur(self, toks).after_nl))) && ((k_3842) != (TokKind_Semicolon)))) && ((k_3842) != (TokKind_RBrace)))) && ((k_3842) != (TokKind_RParen)))) && ((k_3842) != (TokKind_RBracket)))) && ((k_3842) != (TokKind_Comma)))) && ((k_3842) != (TokKind_EOF)))) {
             return ParserState__parse_expr(self, sm, toks, ast, diags, allow_struct_lit);
         }
-        return ({ ExprNode __rd_3842 = slc_fn_mk_empty_expr(ExprKind_NoneLit, (&start_3830)); uint32_t __tr_3843 = Ast__add_expr(ast, (&__rd_3842)); __tr_3843; });
+        return ({ ExprNode __rd_3843 = slc_fn_mk_empty_expr(ExprKind_NoneLit, (&start_3831)); uint32_t __tr_3844 = Ast__add_expr(ast, (&__rd_3843)); __tr_3844; });
         SLC_UNREACHABLE();
     }
     case TokKind_Break:
     case TokKind_Continue:
     {
         ParserState__advance(self, toks);
-        ParserState__unsupported(self, diags, (&start_3830), ((slc_str){ .ptr = (const uint8_t*)"`break` and `continue` as expressions are", .len = 41ULL }));
-        return ({ ExprNode __rd_3844 = slc_fn_mk_empty_expr(ExprKind_NoneLit, (&start_3830)); uint32_t __tr_3845 = Ast__add_expr(ast, (&__rd_3844)); __tr_3845; });
+        ParserState__unsupported(self, diags, (&start_3831), ((slc_str){ .ptr = (const uint8_t*)"`break` and `continue` as expressions are", .len = 41ULL }));
+        return ({ ExprNode __rd_3845 = slc_fn_mk_empty_expr(ExprKind_NoneLit, (&start_3831)); uint32_t __tr_3846 = Ast__add_expr(ast, (&__rd_3845)); __tr_3846; });
         SLC_UNREACHABLE();
     }
     case TokKind_IntLit:
     {
-        SLC_UNUSED slc_tup_Tup_Token_bool ir_3846 = ((slc_tup_Tup_Token_bool){0});
-        ir_3846 = ParserState__int_lit(self, sm, toks, diags, ((slc_str){ .ptr = (const uint8_t*)"integer literal", .len = 15ULL }));
-        SLC_UNUSED Token tok_3847 = ((Token){0});
-        tok_3847 = (ir_3846)._0;
-        SLC_UNUSED ExprNode ex_3848 = ((ExprNode){0});
-        ex_3848 = ({ Span __rd_3849 = slc_fn_tok_span((&tok_3847)); ExprNode __tr_3850 = slc_fn_mk_empty_expr(ExprKind_IntLit, (&__rd_3849)); __tr_3850; });
-        ex_3848.text_id = Ast__intern_str(ast, slc_fn_tok_text(sm, (&tok_3847)));
-        return Ast__add_expr(ast, (&ex_3848));
+        SLC_UNUSED slc_tup_Tup_Token_bool ir_3847 = ((slc_tup_Tup_Token_bool){0});
+        ir_3847 = ParserState__int_lit(self, sm, toks, diags, ((slc_str){ .ptr = (const uint8_t*)"integer literal", .len = 15ULL }));
+        SLC_UNUSED Token tok_3848 = ((Token){0});
+        tok_3848 = (ir_3847)._0;
+        SLC_UNUSED ExprNode ex_3849 = ((ExprNode){0});
+        ex_3849 = ({ Span __rd_3850 = slc_fn_tok_span((&tok_3848)); ExprNode __tr_3851 = slc_fn_mk_empty_expr(ExprKind_IntLit, (&__rd_3850)); __tr_3851; });
+        ex_3849.text_id = Ast__intern_str(ast, slc_fn_tok_text(sm, (&tok_3848)));
+        return Ast__add_expr(ast, (&ex_3849));
         SLC_UNREACHABLE();
     }
     case TokKind_FloatLit:
     {
-        SLC_UNUSED Token tok_3851 = ((Token){0});
-        tok_3851 = ParserState__advance(self, toks);
-        SLC_UNUSED ExprNode ex_3852 = ((ExprNode){0});
-        ex_3852 = ({ Span __rd_3853 = slc_fn_tok_span((&tok_3851)); ExprNode __tr_3854 = slc_fn_mk_empty_expr(ExprKind_FloatLit, (&__rd_3853)); __tr_3854; });
-        ex_3852.text_id = Ast__intern_str(ast, slc_fn_tok_text(sm, (&tok_3851)));
-        return Ast__add_expr(ast, (&ex_3852));
+        SLC_UNUSED Token tok_3852 = ((Token){0});
+        tok_3852 = ParserState__advance(self, toks);
+        SLC_UNUSED ExprNode ex_3853 = ((ExprNode){0});
+        ex_3853 = ({ Span __rd_3854 = slc_fn_tok_span((&tok_3852)); ExprNode __tr_3855 = slc_fn_mk_empty_expr(ExprKind_FloatLit, (&__rd_3854)); __tr_3855; });
+        ex_3853.text_id = Ast__intern_str(ast, slc_fn_tok_text(sm, (&tok_3852)));
+        return Ast__add_expr(ast, (&ex_3853));
         SLC_UNREACHABLE();
     }
     case TokKind_StringLit:
     {
-        SLC_UNUSED Token tok_3855 = ((Token){0});
-        tok_3855 = ParserState__advance(self, toks);
-        SLC_UNUSED slc_string raw_3856 = ((slc_string){0});
-        raw_3856 = slc_fn_tok_text(sm, (&tok_3855));
-        SLC_UNUSED slc_string unq_3857 = ((slc_string){0});
-        unq_3857 = slc_fn_unquote_string((&raw_3856));
-        SLC_UNUSED ExprNode ex_3858 = ((ExprNode){0});
-        ex_3858 = ({ Span __rd_3859 = slc_fn_tok_span((&tok_3855)); ExprNode __tr_3860 = slc_fn_mk_empty_expr(ExprKind_StringLit, (&__rd_3859)); __tr_3860; });
-        ex_3858.text_id = Ast__intern_str(ast, slc_take_String((&unq_3857)));
-        ex_3858.aux_text_id = Ast__intern_str(ast, slc_take_String((&raw_3856)));
-        uint32_t __ret_3861 = Ast__add_expr(ast, (&ex_3858));
-        slc_drop_String(&unq_3857);
-        slc_drop_String(&raw_3856);
-        return __ret_3861;
+        SLC_UNUSED Token tok_3856 = ((Token){0});
+        tok_3856 = ParserState__advance(self, toks);
+        SLC_UNUSED slc_string raw_3857 = ((slc_string){0});
+        raw_3857 = slc_fn_tok_text(sm, (&tok_3856));
+        SLC_UNUSED slc_string unq_3858 = ((slc_string){0});
+        unq_3858 = slc_fn_unquote_string((&raw_3857));
+        SLC_UNUSED ExprNode ex_3859 = ((ExprNode){0});
+        ex_3859 = ({ Span __rd_3860 = slc_fn_tok_span((&tok_3856)); ExprNode __tr_3861 = slc_fn_mk_empty_expr(ExprKind_StringLit, (&__rd_3860)); __tr_3861; });
+        ex_3859.text_id = Ast__intern_str(ast, slc_take_String((&unq_3858)));
+        ex_3859.aux_text_id = Ast__intern_str(ast, slc_take_String((&raw_3857)));
+        uint32_t __ret_3862 = Ast__add_expr(ast, (&ex_3859));
+        slc_drop_String(&unq_3858);
+        slc_drop_String(&raw_3857);
+        return __ret_3862;
         SLC_UNREACHABLE();
     }
     case TokKind_CharLit:
     {
-        SLC_UNUSED Token tok_3862 = ((Token){0});
-        tok_3862 = ParserState__advance(self, toks);
-        SLC_UNUSED slc_string raw_3863 = ((slc_string){0});
-        raw_3863 = slc_fn_tok_text(sm, (&tok_3862));
-        SLC_UNUSED ExprNode ex_3864 = ((ExprNode){0});
-        ex_3864 = ({ Span __rd_3865 = slc_fn_tok_span((&tok_3862)); ExprNode __tr_3866 = slc_fn_mk_empty_expr(ExprKind_CharLit, (&__rd_3865)); __tr_3866; });
-        ex_3864.text_id = Ast__intern_str(ast, slc_take_String((&raw_3863)));
-        uint32_t __ret_3867 = Ast__add_expr(ast, (&ex_3864));
-        slc_drop_String(&raw_3863);
-        return __ret_3867;
+        SLC_UNUSED Token tok_3863 = ((Token){0});
+        tok_3863 = ParserState__advance(self, toks);
+        SLC_UNUSED slc_string raw_3864 = ((slc_string){0});
+        raw_3864 = slc_fn_tok_text(sm, (&tok_3863));
+        SLC_UNUSED ExprNode ex_3865 = ((ExprNode){0});
+        ex_3865 = ({ Span __rd_3866 = slc_fn_tok_span((&tok_3863)); ExprNode __tr_3867 = slc_fn_mk_empty_expr(ExprKind_CharLit, (&__rd_3866)); __tr_3867; });
+        ex_3865.text_id = Ast__intern_str(ast, slc_take_String((&raw_3864)));
+        uint32_t __ret_3868 = Ast__add_expr(ast, (&ex_3865));
+        slc_drop_String(&raw_3864);
+        return __ret_3868;
         SLC_UNREACHABLE();
     }
     case TokKind_True:
     {
-        SLC_UNUSED Token tok_3868 = ((Token){0});
-        tok_3868 = ParserState__advance(self, toks);
-        SLC_UNUSED ExprNode ex_3869 = ((ExprNode){0});
-        ex_3869 = ({ Span __rd_3870 = slc_fn_tok_span((&tok_3868)); ExprNode __tr_3871 = slc_fn_mk_empty_expr(ExprKind_BoolLit, (&__rd_3870)); __tr_3871; });
-        ex_3869.bool_val = true;
-        return Ast__add_expr(ast, (&ex_3869));
+        SLC_UNUSED Token tok_3869 = ((Token){0});
+        tok_3869 = ParserState__advance(self, toks);
+        SLC_UNUSED ExprNode ex_3870 = ((ExprNode){0});
+        ex_3870 = ({ Span __rd_3871 = slc_fn_tok_span((&tok_3869)); ExprNode __tr_3872 = slc_fn_mk_empty_expr(ExprKind_BoolLit, (&__rd_3871)); __tr_3872; });
+        ex_3870.bool_val = true;
+        return Ast__add_expr(ast, (&ex_3870));
         SLC_UNREACHABLE();
     }
     case TokKind_False:
     {
-        SLC_UNUSED Token tok_3872 = ((Token){0});
-        tok_3872 = ParserState__advance(self, toks);
-        SLC_UNUSED ExprNode ex_3873 = ((ExprNode){0});
-        ex_3873 = ({ Span __rd_3874 = slc_fn_tok_span((&tok_3872)); ExprNode __tr_3875 = slc_fn_mk_empty_expr(ExprKind_BoolLit, (&__rd_3874)); __tr_3875; });
-        ex_3873.bool_val = false;
-        return Ast__add_expr(ast, (&ex_3873));
+        SLC_UNUSED Token tok_3873 = ((Token){0});
+        tok_3873 = ParserState__advance(self, toks);
+        SLC_UNUSED ExprNode ex_3874 = ((ExprNode){0});
+        ex_3874 = ({ Span __rd_3875 = slc_fn_tok_span((&tok_3873)); ExprNode __tr_3876 = slc_fn_mk_empty_expr(ExprKind_BoolLit, (&__rd_3875)); __tr_3876; });
+        ex_3874.bool_val = false;
+        return Ast__add_expr(ast, (&ex_3874));
         SLC_UNREACHABLE();
     }
     case TokKind_None:
     {
-        SLC_UNUSED Token tok_3876 = ((Token){0});
-        tok_3876 = ParserState__advance(self, toks);
-        return ({ ExprNode __rd_3877 = ({ Span __rd_3878 = slc_fn_tok_span((&tok_3876)); ExprNode __tr_3879 = slc_fn_mk_empty_expr(ExprKind_NoneLit, (&__rd_3878)); __tr_3879; }); uint32_t __tr_3880 = Ast__add_expr(ast, (&__rd_3877)); __tr_3880; });
+        SLC_UNUSED Token tok_3877 = ((Token){0});
+        tok_3877 = ParserState__advance(self, toks);
+        return ({ ExprNode __rd_3878 = ({ Span __rd_3879 = slc_fn_tok_span((&tok_3877)); ExprNode __tr_3880 = slc_fn_mk_empty_expr(ExprKind_NoneLit, (&__rd_3879)); __tr_3880; }); uint32_t __tr_3881 = Ast__add_expr(ast, (&__rd_3878)); __tr_3881; });
         SLC_UNREACHABLE();
     }
     case TokKind_SelfKw:
     {
-        SLC_UNUSED Token tok_3881 = ((Token){0});
-        tok_3881 = ParserState__advance(self, toks);
-        return ({ ExprNode __rd_3882 = ({ Span __rd_3883 = slc_fn_tok_span((&tok_3881)); ExprNode __tr_3884 = slc_fn_mk_empty_expr(ExprKind_SelfRef, (&__rd_3883)); __tr_3884; }); uint32_t __tr_3885 = Ast__add_expr(ast, (&__rd_3882)); __tr_3885; });
+        SLC_UNUSED Token tok_3882 = ((Token){0});
+        tok_3882 = ParserState__advance(self, toks);
+        return ({ ExprNode __rd_3883 = ({ Span __rd_3884 = slc_fn_tok_span((&tok_3882)); ExprNode __tr_3885 = slc_fn_mk_empty_expr(ExprKind_SelfRef, (&__rd_3884)); __tr_3885; }); uint32_t __tr_3886 = Ast__add_expr(ast, (&__rd_3883)); __tr_3886; });
         SLC_UNREACHABLE();
     }
     case TokKind_LParen:
@@ -21241,37 +21256,37 @@ static SLC_UNUSED uint32_t ParserState__parse_primary(ParserState* self, const S
         if (ParserState__at(self, toks, TokKind_RParen)) {
             ParserState__advance(self, toks);
             self->paren_depth = ((uint32_t)(((uint64_t)(self->paren_depth) - (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL));
-            ({ Span __rd_3886 = ParserState__span_from(self, toks, (&start_3830)); ParserState__err(self, toks, diags, (&__rd_3886), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"empty tuple literal is not supported", .len = 36ULL }))); });
-            return ({ ExprNode __rd_3887 = ({ Span __rd_3888 = ParserState__span_from(self, toks, (&start_3830)); ExprNode __tr_3889 = slc_fn_mk_empty_expr(ExprKind_TupleLit, (&__rd_3888)); __tr_3889; }); uint32_t __tr_3890 = Ast__add_expr(ast, (&__rd_3887)); __tr_3890; });
+            ({ Span __rd_3887 = ParserState__span_from(self, toks, (&start_3831)); ParserState__err(self, toks, diags, (&__rd_3887), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"empty tuple literal is not supported", .len = 36ULL }))); });
+            return ({ ExprNode __rd_3888 = ({ Span __rd_3889 = ParserState__span_from(self, toks, (&start_3831)); ExprNode __tr_3890 = slc_fn_mk_empty_expr(ExprKind_TupleLit, (&__rd_3889)); __tr_3890; }); uint32_t __tr_3891 = Ast__add_expr(ast, (&__rd_3888)); __tr_3891; });
         }
-        SLC_UNUSED uint32_t first_3891 = ((uint32_t)0);
-        first_3891 = ParserState__parse_expr(self, sm, toks, ast, diags, true);
+        SLC_UNUSED uint32_t first_3892 = ((uint32_t)0);
+        first_3892 = ParserState__parse_expr(self, sm, toks, ast, diags, true);
         if (ParserState__match_tok(self, toks, TokKind_Comma)) {
-            SLC_UNUSED slc_list_List_u32 elems_3892 = ((slc_list_List_u32){0});
-            elems_3892 = slc_list_List_u32_new();
-            slc_list_List_u32_push((&elems_3892), first_3891);
+            SLC_UNUSED slc_list_List_u32 elems_3893 = ((slc_list_List_u32){0});
+            elems_3893 = slc_list_List_u32_new();
+            slc_list_List_u32_push((&elems_3893), first_3892);
             while ((((!(ParserState__at(self, toks, TokKind_RParen)))) && ((!(ParserState__at(self, toks, TokKind_EOF)))))) {
-                slc_list_List_u32_push((&elems_3892), ParserState__parse_expr(self, sm, toks, ast, diags, true));
+                slc_list_List_u32_push((&elems_3893), ParserState__parse_expr(self, sm, toks, ast, diags, true));
                 if ((!(ParserState__match_tok(self, toks, TokKind_Comma)))) {
                     break;
                 }
             }
             ParserState__expect(self, sm, toks, diags, TokKind_RParen, ((slc_str){ .ptr = (const uint8_t*)"`)`", .len = 3ULL }));
             self->paren_depth = ((uint32_t)(((uint64_t)(self->paren_depth) - (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL));
-            SLC_UNUSED slc_tup_Tup_u32_u32 e_sl_3893 = ((slc_tup_Tup_u32_u32){0});
-            e_sl_3893 = Ast__commit_u32s(ast, (&elems_3892));
-            SLC_UNUSED ExprNode ex_3894 = ((ExprNode){0});
-            ex_3894 = ({ Span __rd_3895 = ParserState__span_from(self, toks, (&start_3830)); ExprNode __tr_3896 = slc_fn_mk_empty_expr(ExprKind_TupleLit, (&__rd_3895)); __tr_3896; });
-            ex_3894.items_start = (e_sl_3893)._0;
-            ex_3894.items_len = (e_sl_3893)._1;
-            uint32_t __ret_3897 = Ast__add_expr(ast, (&ex_3894));
-            slc_drop_List_u32(&elems_3892);
-            return __ret_3897;
-            slc_drop_List_u32(&elems_3892);
+            SLC_UNUSED slc_tup_Tup_u32_u32 e_sl_3894 = ((slc_tup_Tup_u32_u32){0});
+            e_sl_3894 = Ast__commit_u32s(ast, (&elems_3893));
+            SLC_UNUSED ExprNode ex_3895 = ((ExprNode){0});
+            ex_3895 = ({ Span __rd_3896 = ParserState__span_from(self, toks, (&start_3831)); ExprNode __tr_3897 = slc_fn_mk_empty_expr(ExprKind_TupleLit, (&__rd_3896)); __tr_3897; });
+            ex_3895.items_start = (e_sl_3894)._0;
+            ex_3895.items_len = (e_sl_3894)._1;
+            uint32_t __ret_3898 = Ast__add_expr(ast, (&ex_3895));
+            slc_drop_List_u32(&elems_3893);
+            return __ret_3898;
+            slc_drop_List_u32(&elems_3893);
         }
         ParserState__expect(self, sm, toks, diags, TokKind_RParen, ((slc_str){ .ptr = (const uint8_t*)"`)`", .len = 3ULL }));
         self->paren_depth = ((uint32_t)(((uint64_t)(self->paren_depth) - (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL));
-        return first_3891;
+        return first_3892;
         SLC_UNREACHABLE();
     }
     case TokKind_LBracket:
@@ -21292,83 +21307,83 @@ static SLC_UNUSED uint32_t ParserState__parse_primary(ParserState* self, const S
     case TokKind_Unsafe:
     {
         ParserState__advance(self, toks);
-        SLC_UNUSED uint32_t body_3898 = ((uint32_t)0);
-        body_3898 = NO_ID;
+        SLC_UNUSED uint32_t body_3899 = ((uint32_t)0);
+        body_3899 = NO_ID;
         if (ParserState__at(self, toks, TokKind_LBrace)) {
-            body_3898 = ParserState__parse_block(self, sm, toks, ast, diags);
+            body_3899 = ParserState__parse_block(self, sm, toks, ast, diags);
         } else {
             ParserState__err_cur_plain(self, toks, diags, ((slc_str){ .ptr = (const uint8_t*)"expected `{` after `unsafe`", .len = 27ULL }));
         }
-        SLC_UNUSED ExprNode ex_3899 = ((ExprNode){0});
-        ex_3899 = ({ Span __rd_3900 = ParserState__span_from(self, toks, (&start_3830)); ExprNode __tr_3901 = slc_fn_mk_empty_expr(ExprKind_Unsafe, (&__rd_3900)); __tr_3901; });
-        ex_3899.lhs_id = body_3898;
-        return Ast__add_expr(ast, (&ex_3899));
+        SLC_UNUSED ExprNode ex_3900 = ((ExprNode){0});
+        ex_3900 = ({ Span __rd_3901 = ParserState__span_from(self, toks, (&start_3831)); ExprNode __tr_3902 = slc_fn_mk_empty_expr(ExprKind_Unsafe, (&__rd_3901)); __tr_3902; });
+        ex_3900.lhs_id = body_3899;
+        return Ast__add_expr(ast, (&ex_3900));
         SLC_UNREACHABLE();
     }
     case TokKind_Ident:
     {
-        SLC_UNUSED Token cur_3902 = ((Token){0});
-        cur_3902 = ParserState__cur(self, toks);
-        if (((((slc_fn_tok_eq_str(sm, (&cur_3902), ((slc_str){ .ptr = (const uint8_t*)"asm", .len = 3ULL }))) && ((ParserState__peek(self, toks, ((size_t)1ULL)).kind) == (TokKind_LParen)))) && ((!(ParserState__peek(self, toks, ((size_t)1ULL)).after_nl))))) {
+        SLC_UNUSED Token cur_3903 = ((Token){0});
+        cur_3903 = ParserState__cur(self, toks);
+        if (((((slc_fn_tok_eq_str(sm, (&cur_3903), ((slc_str){ .ptr = (const uint8_t*)"asm", .len = 3ULL }))) && ((ParserState__peek(self, toks, ((size_t)1ULL)).kind) == (TokKind_LParen)))) && ((!(ParserState__peek(self, toks, ((size_t)1ULL)).after_nl))))) {
             return ParserState__parse_asm_expr(self, sm, toks, ast, diags);
         }
-        SLC_UNUSED Token tok_3903 = ((Token){0});
-        tok_3903 = ParserState__advance(self, toks);
-        if (((((slc_fn_tok_eq_str(sm, (&tok_3903), ((slc_str){ .ptr = (const uint8_t*)"bitcast", .len = 7ULL }))) && (ParserState__at(self, toks, TokKind_LParen)))) && ((!(ParserState__cur(self, toks).after_nl))))) {
-            return ParserState__parse_bitcast(self, sm, toks, ast, diags, (&start_3830));
+        SLC_UNUSED Token tok_3904 = ((Token){0});
+        tok_3904 = ParserState__advance(self, toks);
+        if (((((slc_fn_tok_eq_str(sm, (&tok_3904), ((slc_str){ .ptr = (const uint8_t*)"bitcast", .len = 7ULL }))) && (ParserState__at(self, toks, TokKind_LParen)))) && ((!(ParserState__cur(self, toks).after_nl))))) {
+            return ParserState__parse_bitcast(self, sm, toks, ast, diags, (&start_3831));
         }
-        if (((((((slc_fn_tok_eq_str(sm, (&tok_3903), ((slc_str){ .ptr = (const uint8_t*)"size_of", .len = 7ULL }))) || (slc_fn_tok_eq_str(sm, (&tok_3903), ((slc_str){ .ptr = (const uint8_t*)"offset_of", .len = 9ULL }))))) && (ParserState__at(self, toks, TokKind_LParen)))) && ((!(ParserState__cur(self, toks).after_nl))))) {
-            ParserState__unsupported(self, diags, (&start_3830), ((slc_str){ .ptr = (const uint8_t*)"`size_of` and `offset_of` are", .len = 29ULL }));
+        if (((((((slc_fn_tok_eq_str(sm, (&tok_3904), ((slc_str){ .ptr = (const uint8_t*)"size_of", .len = 7ULL }))) || (slc_fn_tok_eq_str(sm, (&tok_3904), ((slc_str){ .ptr = (const uint8_t*)"offset_of", .len = 9ULL }))))) && (ParserState__at(self, toks, TokKind_LParen)))) && ((!(ParserState__cur(self, toks).after_nl))))) {
+            ParserState__unsupported(self, diags, (&start_3831), ((slc_str){ .ptr = (const uint8_t*)"`size_of` and `offset_of` are", .len = 29ULL }));
             ParserState__advance(self, toks);
             self->paren_depth = ((uint32_t)(((uint64_t)(self->paren_depth) + (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL));
-            SLC_UNUSED uint32_t __discard_3904 = ((uint32_t)0);
-            __discard_3904 = ParserState__parse_type(self, sm, toks, ast, diags);
-            if (slc_fn_tok_eq_str(sm, (&tok_3903), ((slc_str){ .ptr = (const uint8_t*)"offset_of", .len = 9ULL }))) {
+            SLC_UNUSED uint32_t __discard_3905 = ((uint32_t)0);
+            __discard_3905 = ParserState__parse_type(self, sm, toks, ast, diags);
+            if (slc_fn_tok_eq_str(sm, (&tok_3904), ((slc_str){ .ptr = (const uint8_t*)"offset_of", .len = 9ULL }))) {
                 ParserState__expect(self, sm, toks, diags, TokKind_Comma, ((slc_str){ .ptr = (const uint8_t*)"`,`", .len = 3ULL }));
-                SLC_UNUSED slc_tup_Tup_Token_bool __discard_3905 = ((slc_tup_Tup_Token_bool){0});
-                __discard_3905 = ParserState__expect_member_name(self, sm, toks, diags, ((slc_str){ .ptr = (const uint8_t*)"expected field name", .len = 19ULL }));
+                SLC_UNUSED slc_tup_Tup_Token_bool __discard_3906 = ((slc_tup_Tup_Token_bool){0});
+                __discard_3906 = ParserState__expect_member_name(self, sm, toks, diags, ((slc_str){ .ptr = (const uint8_t*)"expected field name", .len = 19ULL }));
             }
             ParserState__expect(self, sm, toks, diags, TokKind_RParen, ((slc_str){ .ptr = (const uint8_t*)"`)`", .len = 3ULL }));
             self->paren_depth = ((uint32_t)(((uint64_t)(self->paren_depth) - (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL));
-            return ({ ExprNode __rd_3906 = ({ Span __rd_3907 = ParserState__span_from(self, toks, (&start_3830)); ExprNode __tr_3908 = slc_fn_mk_empty_expr(ExprKind_IntLit, (&__rd_3907)); __tr_3908; }); uint32_t __tr_3909 = Ast__add_expr(ast, (&__rd_3906)); __tr_3909; });
+            return ({ ExprNode __rd_3907 = ({ Span __rd_3908 = ParserState__span_from(self, toks, (&start_3831)); ExprNode __tr_3909 = slc_fn_mk_empty_expr(ExprKind_IntLit, (&__rd_3908)); __tr_3909; }); uint32_t __tr_3910 = Ast__add_expr(ast, (&__rd_3907)); __tr_3910; });
         }
-        SLC_UNUSED slc_string ttxt_3910 = ((slc_string){0});
-        ttxt_3910 = slc_fn_tok_text(sm, (&tok_3903));
-        if (((((slc_fn_is_builtin_type_name((&ttxt_3910))) && (ParserState__at(self, toks, TokKind_Dot)))) && ((ParserState__peek(self, toks, ((size_t)1ULL)).kind) == (TokKind_Ident)))) {
-            SLC_UNUSED TypeNode tn_3911 = ((TypeNode){0});
-            tn_3911 = ({ Span __rd_3912 = slc_fn_tok_span((&tok_3903)); TypeNode __tr_3913 = slc_fn_mk_empty_type(TypeKind_Named, (&__rd_3912)); __tr_3913; });
-            tn_3911.name = Ast__intern_str(ast, slc_take_String((&ttxt_3910)));
-            SLC_UNUSED uint32_t tid_3914 = ((uint32_t)0);
-            tid_3914 = Ast__add_type(ast, (&tn_3911));
+        SLC_UNUSED slc_string ttxt_3911 = ((slc_string){0});
+        ttxt_3911 = slc_fn_tok_text(sm, (&tok_3904));
+        if (((((slc_fn_is_builtin_type_name((&ttxt_3911))) && (ParserState__at(self, toks, TokKind_Dot)))) && ((ParserState__peek(self, toks, ((size_t)1ULL)).kind) == (TokKind_Ident)))) {
+            SLC_UNUSED TypeNode tn_3912 = ((TypeNode){0});
+            tn_3912 = ({ Span __rd_3913 = slc_fn_tok_span((&tok_3904)); TypeNode __tr_3914 = slc_fn_mk_empty_type(TypeKind_Named, (&__rd_3913)); __tr_3914; });
+            tn_3912.name = Ast__intern_str(ast, slc_take_String((&ttxt_3911)));
+            SLC_UNUSED uint32_t tid_3915 = ((uint32_t)0);
+            tid_3915 = Ast__add_type(ast, (&tn_3912));
             ParserState__advance(self, toks);
-            uint32_t __ret_3915 = ParserState__parse_type_assoc(self, sm, toks, ast, diags, (&start_3830), tid_3914);
-            slc_drop_String(&ttxt_3910);
-            return __ret_3915;
-        }
-        if (((((allow_struct_lit) && (ParserState__at(self, toks, TokKind_LBrace)))) && ((!(ParserState__cur(self, toks).after_nl))))) {
-            uint32_t __ret_3916 = ParserState__parse_struct_lit(self, sm, toks, ast, diags, (&tok_3903));
-            slc_drop_String(&ttxt_3910);
+            uint32_t __ret_3916 = ParserState__parse_type_assoc(self, sm, toks, ast, diags, (&start_3831), tid_3915);
+            slc_drop_String(&ttxt_3911);
             return __ret_3916;
         }
-        SLC_UNUSED ExprNode ex_3917 = ((ExprNode){0});
-        ex_3917 = ({ Span __rd_3918 = slc_fn_tok_span((&tok_3903)); ExprNode __tr_3919 = slc_fn_mk_empty_expr(ExprKind_Ident, (&__rd_3918)); __tr_3919; });
-        ex_3917.text_id = Ast__intern_str(ast, slc_take_String((&ttxt_3910)));
-        uint32_t __ret_3920 = Ast__add_expr(ast, (&ex_3917));
-        slc_drop_String(&ttxt_3910);
-        return __ret_3920;
+        if (((((allow_struct_lit) && (ParserState__at(self, toks, TokKind_LBrace)))) && ((!(ParserState__cur(self, toks).after_nl))))) {
+            uint32_t __ret_3917 = ParserState__parse_struct_lit(self, sm, toks, ast, diags, (&tok_3904));
+            slc_drop_String(&ttxt_3911);
+            return __ret_3917;
+        }
+        SLC_UNUSED ExprNode ex_3918 = ((ExprNode){0});
+        ex_3918 = ({ Span __rd_3919 = slc_fn_tok_span((&tok_3904)); ExprNode __tr_3920 = slc_fn_mk_empty_expr(ExprKind_Ident, (&__rd_3919)); __tr_3920; });
+        ex_3918.text_id = Ast__intern_str(ast, slc_take_String((&ttxt_3911)));
+        uint32_t __ret_3921 = Ast__add_expr(ast, (&ex_3918));
+        slc_drop_String(&ttxt_3911);
+        return __ret_3921;
         SLC_UNREACHABLE();
     }
     default: {
         ParserState__err_cur(self, sm, toks, diags, ((slc_str){ .ptr = (const uint8_t*)"expected expression", .len = 19ULL }));
-        SLC_UNUSED TokKind ck_3921 = ((TokKind)0);
-        ck_3921 = ParserState__cur(self, toks).kind;
-        if ((((((((((((((((((ck_3921) != (TokKind_Semicolon)) && ((ck_3921) != (TokKind_RBrace)))) && ((ck_3921) != (TokKind_RParen)))) && ((ck_3921) != (TokKind_RBracket)))) && ((ck_3921) != (TokKind_Comma)))) && ((ck_3921) != (TokKind_Colon)))) && ((ck_3921) != (TokKind_Case)))) && ((ck_3921) != (TokKind_Else)))) && ((ck_3921) != (TokKind_EOF)))) {
+        SLC_UNUSED TokKind ck_3922 = ((TokKind)0);
+        ck_3922 = ParserState__cur(self, toks).kind;
+        if ((((((((((((((((((ck_3922) != (TokKind_Semicolon)) && ((ck_3922) != (TokKind_RBrace)))) && ((ck_3922) != (TokKind_RParen)))) && ((ck_3922) != (TokKind_RBracket)))) && ((ck_3922) != (TokKind_Comma)))) && ((ck_3922) != (TokKind_Colon)))) && ((ck_3922) != (TokKind_Case)))) && ((ck_3922) != (TokKind_Else)))) && ((ck_3922) != (TokKind_EOF)))) {
             ParserState__advance(self, toks);
         }
-        SLC_UNUSED ExprNode ex_3922 = ((ExprNode){0});
-        ex_3922 = slc_fn_mk_empty_expr(ExprKind_Ident, (&start_3830));
-        ex_3922.text_id = Ast__intern_str(ast, slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"<error>", .len = 7ULL })));
-        return Ast__add_expr(ast, (&ex_3922));
+        SLC_UNUSED ExprNode ex_3923 = ((ExprNode){0});
+        ex_3923 = slc_fn_mk_empty_expr(ExprKind_Ident, (&start_3831));
+        ex_3923.text_id = Ast__intern_str(ast, slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"<error>", .len = 7ULL })));
+        return Ast__add_expr(ast, (&ex_3923));
         SLC_UNREACHABLE();
     }
     }
@@ -21377,335 +21392,335 @@ static SLC_UNUSED uint32_t ParserState__parse_primary(ParserState* self, const S
 static SLC_UNUSED uint32_t ParserState__parse_bitcast(ParserState* self, const SourceMap* sm, const slc_list_List_Token* toks, Ast* ast, DiagBag* diags, const Span* start) {
     ParserState__expect(self, sm, toks, diags, TokKind_LParen, ((slc_str){ .ptr = (const uint8_t*)"`(`", .len = 3ULL }));
     self->paren_depth = ((uint32_t)(((uint64_t)(self->paren_depth) + (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL));
-    SLC_UNUSED uint32_t dst_tid_3923 = ((uint32_t)0);
-    dst_tid_3923 = NO_ID;
-    SLC_UNUSED uint32_t src_id_3924 = ((uint32_t)0);
-    src_id_3924 = NO_ID;
+    SLC_UNUSED uint32_t dst_tid_3924 = ((uint32_t)0);
+    dst_tid_3924 = NO_ID;
+    SLC_UNUSED uint32_t src_id_3925 = ((uint32_t)0);
+    src_id_3925 = NO_ID;
     if ((((!(ParserState__at(self, toks, TokKind_RParen)))) && ((!(ParserState__at(self, toks, TokKind_EOF)))))) {
-        dst_tid_3923 = ParserState__parse_type(self, sm, toks, ast, diags);
+        dst_tid_3924 = ParserState__parse_type(self, sm, toks, ast, diags);
         if (((ParserState__match_tok(self, toks, TokKind_Comma)) && ((!(ParserState__at(self, toks, TokKind_RParen)))))) {
             ParserState__match_tok(self, toks, TokKind_Mut);
             ParserState__match_tok(self, toks, TokKind_Move);
-            src_id_3924 = ParserState__parse_expr(self, sm, toks, ast, diags, true);
+            src_id_3925 = ParserState__parse_expr(self, sm, toks, ast, diags, true);
         }
     }
     ParserState__expect(self, sm, toks, diags, TokKind_RParen, ((slc_str){ .ptr = (const uint8_t*)"`)`", .len = 3ULL }));
     self->paren_depth = ((uint32_t)(((uint64_t)(self->paren_depth) - (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL));
-    SLC_UNUSED ExprNode ex_3925 = ((ExprNode){0});
-    ex_3925 = ({ Span __rd_3926 = ParserState__span_from(self, toks, start); ExprNode __tr_3927 = slc_fn_mk_empty_expr(ExprKind_Bitcast, (&__rd_3926)); __tr_3927; });
-    ex_3925.extra_id = dst_tid_3923;
-    ex_3925.lhs_id = src_id_3924;
-    return Ast__add_expr(ast, (&ex_3925));
+    SLC_UNUSED ExprNode ex_3926 = ((ExprNode){0});
+    ex_3926 = ({ Span __rd_3927 = ParserState__span_from(self, toks, start); ExprNode __tr_3928 = slc_fn_mk_empty_expr(ExprKind_Bitcast, (&__rd_3927)); __tr_3928; });
+    ex_3926.extra_id = dst_tid_3924;
+    ex_3926.lhs_id = src_id_3925;
+    return Ast__add_expr(ast, (&ex_3926));
 }
 
 static SLC_UNUSED slc_tup_Tup_u32_u32 ParserState__parse_call_args(ParserState* self, const SourceMap* sm, const slc_list_List_Token* toks, Ast* ast, DiagBag* diags) {
-    SLC_UNUSED bool saved_brackets_3928 = false;
-    saved_brackets_3928 = self->in_brackets;
+    SLC_UNUSED bool saved_brackets_3929 = false;
+    saved_brackets_3929 = self->in_brackets;
     self->in_brackets = false;
     ParserState__expect(self, sm, toks, diags, TokKind_LParen, ((slc_str){ .ptr = (const uint8_t*)"`(`", .len = 3ULL }));
     self->paren_depth = ((uint32_t)(((uint64_t)(self->paren_depth) + (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL));
-    SLC_UNUSED slc_list_List_u32 ids_3929 = ((slc_list_List_u32){0});
-    ids_3929 = slc_list_List_u32_new();
+    SLC_UNUSED slc_list_List_u32 ids_3930 = ((slc_list_List_u32){0});
+    ids_3930 = slc_list_List_u32_new();
     while ((((!(ParserState__at(self, toks, TokKind_RParen)))) && ((!(ParserState__at(self, toks, TokKind_EOF)))))) {
-        SLC_UNUSED Span astart_3930 = ((Span){0});
-        astart_3930 = ({ Token __rd_3931 = ParserState__cur(self, toks); Span __tr_3932 = slc_fn_tok_span((&__rd_3931)); __tr_3932; });
-        SLC_UNUSED ParamMode mode_3933 = ((ParamMode)0);
-        mode_3933 = ParamMode_Read;
+        SLC_UNUSED Span astart_3931 = ((Span){0});
+        astart_3931 = ({ Token __rd_3932 = ParserState__cur(self, toks); Span __tr_3933 = slc_fn_tok_span((&__rd_3932)); __tr_3933; });
+        SLC_UNUSED ParamMode mode_3934 = ((ParamMode)0);
+        mode_3934 = ParamMode_Read;
         if (ParserState__match_tok(self, toks, TokKind_Mut)) {
-            mode_3933 = ParamMode_Mut;
+            mode_3934 = ParamMode_Mut;
         } else if (ParserState__match_tok(self, toks, TokKind_Move)) {
-            mode_3933 = ParamMode_Move;
+            mode_3934 = ParamMode_Move;
         }
-        SLC_UNUSED uint32_t val_3934 = ((uint32_t)0);
-        val_3934 = ParserState__parse_expr(self, sm, toks, ast, diags, true);
-        slc_list_List_u32_push((&ids_3929), ({ CallArgNode __rd_3935 = ((CallArgNode){ .mode = mode_3933, .expr_id = val_3934, .sp = ParserState__span_from(self, toks, (&astart_3930)) }); uint32_t __tr_3936 = Ast__add_call_arg(ast, (&__rd_3935)); __tr_3936; }));
+        SLC_UNUSED uint32_t val_3935 = ((uint32_t)0);
+        val_3935 = ParserState__parse_expr(self, sm, toks, ast, diags, true);
+        slc_list_List_u32_push((&ids_3930), ({ CallArgNode __rd_3936 = ((CallArgNode){ .mode = mode_3934, .expr_id = val_3935, .sp = ParserState__span_from(self, toks, (&astart_3931)) }); uint32_t __tr_3937 = Ast__add_call_arg(ast, (&__rd_3936)); __tr_3937; }));
         if ((!(ParserState__match_tok(self, toks, TokKind_Comma)))) {
             break;
         }
     }
     ParserState__expect(self, sm, toks, diags, TokKind_RParen, ((slc_str){ .ptr = (const uint8_t*)"`)`", .len = 3ULL }));
     self->paren_depth = ((uint32_t)(((uint64_t)(self->paren_depth) - (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL));
-    self->in_brackets = saved_brackets_3928;
-    slc_tup_Tup_u32_u32 __ret_3937 = Ast__commit_u32s(ast, (&ids_3929));
-    slc_drop_List_u32(&ids_3929);
-    return __ret_3937;
+    self->in_brackets = saved_brackets_3929;
+    slc_tup_Tup_u32_u32 __ret_3938 = Ast__commit_u32s(ast, (&ids_3930));
+    slc_drop_List_u32(&ids_3930);
+    return __ret_3938;
 }
 
 static SLC_UNUSED uint32_t ParserState__parse_array_lit(ParserState* self, const SourceMap* sm, const slc_list_List_Token* toks, Ast* ast, DiagBag* diags) {
-    SLC_UNUSED Span start_3938 = ((Span){0});
-    start_3938 = ({ Token __rd_3939 = ParserState__advance(self, toks); Span __tr_3940 = slc_fn_tok_span((&__rd_3939)); __tr_3940; });
+    SLC_UNUSED Span start_3939 = ((Span){0});
+    start_3939 = ({ Token __rd_3940 = ParserState__advance(self, toks); Span __tr_3941 = slc_fn_tok_span((&__rd_3940)); __tr_3941; });
     self->paren_depth = ((uint32_t)(((uint64_t)(self->paren_depth) + (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL));
-    SLC_UNUSED slc_list_List_u32 elems_3941 = ((slc_list_List_u32){0});
-    elems_3941 = slc_list_List_u32_new();
+    SLC_UNUSED slc_list_List_u32 elems_3942 = ((slc_list_List_u32){0});
+    elems_3942 = slc_list_List_u32_new();
     while ((((!(ParserState__at(self, toks, TokKind_RBracket)))) && ((!(ParserState__at(self, toks, TokKind_EOF)))))) {
-        slc_list_List_u32_push((&elems_3941), ParserState__parse_expr(self, sm, toks, ast, diags, true));
+        slc_list_List_u32_push((&elems_3942), ParserState__parse_expr(self, sm, toks, ast, diags, true));
         if ((!(ParserState__match_tok(self, toks, TokKind_Comma)))) {
             break;
         }
     }
     ParserState__expect(self, sm, toks, diags, TokKind_RBracket, ((slc_str){ .ptr = (const uint8_t*)"`]`", .len = 3ULL }));
     self->paren_depth = ((uint32_t)(((uint64_t)(self->paren_depth) - (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL));
-    SLC_UNUSED slc_tup_Tup_u32_u32 e_sl_3942 = ((slc_tup_Tup_u32_u32){0});
-    e_sl_3942 = Ast__commit_u32s(ast, (&elems_3941));
-    SLC_UNUSED ExprNode ex_3943 = ((ExprNode){0});
-    ex_3943 = ({ Span __rd_3944 = ParserState__span_from(self, toks, (&start_3938)); ExprNode __tr_3945 = slc_fn_mk_empty_expr(ExprKind_ArrayLit, (&__rd_3944)); __tr_3945; });
-    ex_3943.items_start = (e_sl_3942)._0;
-    ex_3943.items_len = (e_sl_3942)._1;
-    uint32_t __ret_3946 = Ast__add_expr(ast, (&ex_3943));
-    slc_drop_List_u32(&elems_3941);
-    return __ret_3946;
+    SLC_UNUSED slc_tup_Tup_u32_u32 e_sl_3943 = ((slc_tup_Tup_u32_u32){0});
+    e_sl_3943 = Ast__commit_u32s(ast, (&elems_3942));
+    SLC_UNUSED ExprNode ex_3944 = ((ExprNode){0});
+    ex_3944 = ({ Span __rd_3945 = ParserState__span_from(self, toks, (&start_3939)); ExprNode __tr_3946 = slc_fn_mk_empty_expr(ExprKind_ArrayLit, (&__rd_3945)); __tr_3946; });
+    ex_3944.items_start = (e_sl_3943)._0;
+    ex_3944.items_len = (e_sl_3943)._1;
+    uint32_t __ret_3947 = Ast__add_expr(ast, (&ex_3944));
+    slc_drop_List_u32(&elems_3942);
+    return __ret_3947;
 }
 
 static SLC_UNUSED uint32_t ParserState__parse_struct_lit(ParserState* self, const SourceMap* sm, const slc_list_List_Token* toks, Ast* ast, DiagBag* diags, const Token* name_tok) {
-    SLC_UNUSED Span start_3947 = ((Span){0});
-    start_3947 = slc_fn_tok_span(name_tok);
+    SLC_UNUSED Span start_3948 = ((Span){0});
+    start_3948 = slc_fn_tok_span(name_tok);
     ParserState__advance(self, toks);
-    SLC_UNUSED bool saved_brackets_3948 = false;
-    saved_brackets_3948 = self->in_brackets;
+    SLC_UNUSED bool saved_brackets_3949 = false;
+    saved_brackets_3949 = self->in_brackets;
     self->in_brackets = false;
-    SLC_UNUSED slc_list_List_u32 fids_3949 = ((slc_list_List_u32){0});
-    fids_3949 = slc_list_List_u32_new();
+    SLC_UNUSED slc_list_List_u32 fids_3950 = ((slc_list_List_u32){0});
+    fids_3950 = slc_list_List_u32_new();
     while ((((!(ParserState__at(self, toks, TokKind_RBrace)))) && ((!(ParserState__at(self, toks, TokKind_EOF)))))) {
-        SLC_UNUSED Span fstart_3950 = ((Span){0});
-        fstart_3950 = ({ Token __rd_3951 = ParserState__cur(self, toks); Span __tr_3952 = slc_fn_tok_span((&__rd_3951)); __tr_3952; });
-        SLC_UNUSED slc_tup_Tup_Token_bool fr_3953 = ((slc_tup_Tup_Token_bool){0});
-        fr_3953 = ParserState__expect_member_name(self, sm, toks, diags, ((slc_str){ .ptr = (const uint8_t*)"expected struct field name", .len = 26ULL }));
-        if ((!((fr_3953)._1))) {
+        SLC_UNUSED Span fstart_3951 = ((Span){0});
+        fstart_3951 = ({ Token __rd_3952 = ParserState__cur(self, toks); Span __tr_3953 = slc_fn_tok_span((&__rd_3952)); __tr_3953; });
+        SLC_UNUSED slc_tup_Tup_Token_bool fr_3954 = ((slc_tup_Tup_Token_bool){0});
+        fr_3954 = ParserState__expect_member_name(self, sm, toks, diags, ((slc_str){ .ptr = (const uint8_t*)"expected struct field name", .len = 26ULL }));
+        if ((!((fr_3954)._1))) {
             ParserState__sync_member(self, sm, toks, TokKind_RBrace);
             ParserState__match_tok(self, toks, TokKind_Comma);
         } else {
-            SLC_UNUSED uint32_t fname_3954 = ((uint32_t)0);
-            fname_3954 = Ast__intern_str(ast, slc_fn_tok_text(sm, (&(fr_3953)._0)));
-            SLC_UNUSED uint32_t val_3955 = ((uint32_t)0);
-            val_3955 = NO_ID;
+            SLC_UNUSED uint32_t fname_3955 = ((uint32_t)0);
+            fname_3955 = Ast__intern_str(ast, slc_fn_tok_text(sm, (&(fr_3954)._0)));
+            SLC_UNUSED uint32_t val_3956 = ((uint32_t)0);
+            val_3956 = NO_ID;
             if (((((ParserState__at(self, toks, TokKind_Comma)) || (ParserState__at(self, toks, TokKind_RBrace)))) || (((ParserState__cur(self, toks).after_nl) && ((!(ParserState__at(self, toks, TokKind_Colon)))))))) {
-                SLC_UNUSED ExprNode id_3956 = ((ExprNode){0});
-                id_3956 = ({ Span __rd_3957 = slc_fn_tok_span((&(fr_3953)._0)); ExprNode __tr_3958 = slc_fn_mk_empty_expr(ExprKind_Ident, (&__rd_3957)); __tr_3958; });
-                id_3956.text_id = fname_3954;
-                val_3955 = Ast__add_expr(ast, (&id_3956));
+                SLC_UNUSED ExprNode id_3957 = ((ExprNode){0});
+                id_3957 = ({ Span __rd_3958 = slc_fn_tok_span((&(fr_3954)._0)); ExprNode __tr_3959 = slc_fn_mk_empty_expr(ExprKind_Ident, (&__rd_3958)); __tr_3959; });
+                id_3957.text_id = fname_3955;
+                val_3956 = Ast__add_expr(ast, (&id_3957));
             } else {
                 ParserState__expect(self, sm, toks, diags, TokKind_Colon, ((slc_str){ .ptr = (const uint8_t*)"`:`", .len = 3ULL }));
-                val_3955 = ParserState__parse_expr(self, sm, toks, ast, diags, true);
+                val_3956 = ParserState__parse_expr(self, sm, toks, ast, diags, true);
             }
-            slc_list_List_u32_push((&fids_3949), ({ StructInitNode __rd_3959 = ((StructInitNode){ .field_name = fname_3954, .expr_id = val_3955, .sp = ParserState__span_from(self, toks, (&fstart_3950)) }); uint32_t __tr_3960 = Ast__add_struct_init(ast, (&__rd_3959)); __tr_3960; }));
+            slc_list_List_u32_push((&fids_3950), ({ StructInitNode __rd_3960 = ((StructInitNode){ .field_name = fname_3955, .expr_id = val_3956, .sp = ParserState__span_from(self, toks, (&fstart_3951)) }); uint32_t __tr_3961 = Ast__add_struct_init(ast, (&__rd_3960)); __tr_3961; }));
             if ((!(ParserState__consume_member_sep(self, sm, toks, diags, TokKind_RBrace)))) {
                 break;
             }
         }
     }
     ParserState__expect(self, sm, toks, diags, TokKind_RBrace, ((slc_str){ .ptr = (const uint8_t*)"`}`", .len = 3ULL }));
-    self->in_brackets = saved_brackets_3948;
-    SLC_UNUSED slc_tup_Tup_u32_u32 f_sl_3961 = ((slc_tup_Tup_u32_u32){0});
-    f_sl_3961 = Ast__commit_u32s(ast, (&fids_3949));
-    SLC_UNUSED ExprNode ex_3962 = ((ExprNode){0});
-    ex_3962 = ({ Span __rd_3963 = ParserState__span_from(self, toks, (&start_3947)); ExprNode __tr_3964 = slc_fn_mk_empty_expr(ExprKind_StructLit, (&__rd_3963)); __tr_3964; });
-    ex_3962.text_id = Ast__intern_str(ast, slc_fn_tok_text(sm, name_tok));
-    ex_3962.items_start = (f_sl_3961)._0;
-    ex_3962.items_len = (f_sl_3961)._1;
-    uint32_t __ret_3965 = Ast__add_expr(ast, (&ex_3962));
-    slc_drop_List_u32(&fids_3949);
-    return __ret_3965;
+    self->in_brackets = saved_brackets_3949;
+    SLC_UNUSED slc_tup_Tup_u32_u32 f_sl_3962 = ((slc_tup_Tup_u32_u32){0});
+    f_sl_3962 = Ast__commit_u32s(ast, (&fids_3950));
+    SLC_UNUSED ExprNode ex_3963 = ((ExprNode){0});
+    ex_3963 = ({ Span __rd_3964 = ParserState__span_from(self, toks, (&start_3948)); ExprNode __tr_3965 = slc_fn_mk_empty_expr(ExprKind_StructLit, (&__rd_3964)); __tr_3965; });
+    ex_3963.text_id = Ast__intern_str(ast, slc_fn_tok_text(sm, name_tok));
+    ex_3963.items_start = (f_sl_3962)._0;
+    ex_3963.items_len = (f_sl_3962)._1;
+    uint32_t __ret_3966 = Ast__add_expr(ast, (&ex_3963));
+    slc_drop_List_u32(&fids_3950);
+    return __ret_3966;
 }
 
 static SLC_UNUSED bool ParserState__looks_like_arms_block(const ParserState* self, const slc_list_List_Token* toks) {
     if ((!(ParserState__at(self, toks, TokKind_LBrace)))) {
         return false;
     }
-    SLC_UNUSED Token next_3966 = ((Token){0});
-    next_3966 = ParserState__peek(self, toks, ((size_t)1ULL));
-    return (((next_3966.kind) == (TokKind_Case)) || ((((next_3966.kind) == (TokKind_Else)) && ((ParserState__peek(self, toks, ((size_t)2ULL)).kind) == (TokKind_Colon)))));
+    SLC_UNUSED Token next_3967 = ((Token){0});
+    next_3967 = ParserState__peek(self, toks, ((size_t)1ULL));
+    return (((next_3967.kind) == (TokKind_Case)) || ((((next_3967.kind) == (TokKind_Else)) && ((ParserState__peek(self, toks, ((size_t)2ULL)).kind) == (TokKind_Colon)))));
 }
 
 static SLC_UNUSED uint32_t ParserState__parse_if_expr(ParserState* self, const SourceMap* sm, const slc_list_List_Token* toks, Ast* ast, DiagBag* diags) {
-    SLC_UNUSED Span start_3967 = ((Span){0});
-    start_3967 = ({ Token __rd_3968 = ParserState__advance(self, toks); Span __tr_3969 = slc_fn_tok_span((&__rd_3968)); __tr_3969; });
+    SLC_UNUSED Span start_3968 = ((Span){0});
+    start_3968 = ({ Token __rd_3969 = ParserState__advance(self, toks); Span __tr_3970 = slc_fn_tok_span((&__rd_3969)); __tr_3970; });
     if (ParserState__looks_like_arms_block(self, toks)) {
-        return ParserState__parse_switch_body(self, sm, toks, ast, diags, (&start_3967), NO_ID);
+        return ParserState__parse_switch_body(self, sm, toks, ast, diags, (&start_3968), NO_ID);
     }
-    SLC_UNUSED uint32_t cond_3970 = ((uint32_t)0);
-    cond_3970 = ParserState__parse_expr(self, sm, toks, ast, diags, false);
+    SLC_UNUSED uint32_t cond_3971 = ((uint32_t)0);
+    cond_3971 = ParserState__parse_expr(self, sm, toks, ast, diags, false);
     if (ParserState__looks_like_arms_block(self, toks)) {
-        return ParserState__parse_switch_body(self, sm, toks, ast, diags, (&start_3967), cond_3970);
+        return ParserState__parse_switch_body(self, sm, toks, ast, diags, (&start_3968), cond_3971);
     }
-    return ParserState__finish_if(self, sm, toks, ast, diags, (&start_3967), cond_3970);
+    return ParserState__finish_if(self, sm, toks, ast, diags, (&start_3968), cond_3971);
 }
 
 static SLC_UNUSED uint32_t ParserState__finish_if(ParserState* self, const SourceMap* sm, const slc_list_List_Token* toks, Ast* ast, DiagBag* diags, const Span* start, uint32_t cond) {
-    SLC_UNUSED uint32_t then_id_3971 = ((uint32_t)0);
-    then_id_3971 = NO_ID;
+    SLC_UNUSED uint32_t then_id_3972 = ((uint32_t)0);
+    then_id_3972 = NO_ID;
     if (ParserState__at(self, toks, TokKind_LBrace)) {
-        then_id_3971 = ParserState__parse_block(self, sm, toks, ast, diags);
+        then_id_3972 = ParserState__parse_block(self, sm, toks, ast, diags);
     } else {
         ParserState__err_cur_plain(self, toks, diags, ((slc_str){ .ptr = (const uint8_t*)"expected `{` after `if` condition", .len = 33ULL }));
     }
-    SLC_UNUSED uint32_t else_id_3972 = ((uint32_t)0);
-    else_id_3972 = NO_ID;
+    SLC_UNUSED uint32_t else_id_3973 = ((uint32_t)0);
+    else_id_3973 = NO_ID;
     if (((ParserState__at(self, toks, TokKind_Else)) && ((ParserState__peek(self, toks, ((size_t)1ULL)).kind) != (TokKind_Colon)))) {
         ParserState__advance(self, toks);
         if (ParserState__at(self, toks, TokKind_If)) {
-            else_id_3972 = ParserState__parse_if_expr(self, sm, toks, ast, diags);
+            else_id_3973 = ParserState__parse_if_expr(self, sm, toks, ast, diags);
         } else if (ParserState__at(self, toks, TokKind_LBrace)) {
-            else_id_3972 = ParserState__parse_block(self, sm, toks, ast, diags);
+            else_id_3973 = ParserState__parse_block(self, sm, toks, ast, diags);
         } else {
             ParserState__err_cur_plain(self, toks, diags, ((slc_str){ .ptr = (const uint8_t*)"expected `{` or `if` after `else`", .len = 33ULL }));
         }
     }
-    SLC_UNUSED ExprNode ex_3973 = ((ExprNode){0});
-    ex_3973 = ({ Span __rd_3974 = ParserState__span_from(self, toks, start); ExprNode __tr_3975 = slc_fn_mk_empty_expr(ExprKind_If, (&__rd_3974)); __tr_3975; });
-    ex_3973.lhs_id = cond;
-    ex_3973.rhs_id = then_id_3971;
-    ex_3973.extra_id = else_id_3972;
-    return Ast__add_expr(ast, (&ex_3973));
+    SLC_UNUSED ExprNode ex_3974 = ((ExprNode){0});
+    ex_3974 = ({ Span __rd_3975 = ParserState__span_from(self, toks, start); ExprNode __tr_3976 = slc_fn_mk_empty_expr(ExprKind_If, (&__rd_3975)); __tr_3976; });
+    ex_3974.lhs_id = cond;
+    ex_3974.rhs_id = then_id_3972;
+    ex_3974.extra_id = else_id_3973;
+    return Ast__add_expr(ast, (&ex_3974));
 }
 
 static SLC_UNUSED uint32_t ParserState__parse_switch_body(ParserState* self, const SourceMap* sm, const slc_list_List_Token* toks, Ast* ast, DiagBag* diags, const Span* start, uint32_t scrutinee) {
-    SLC_UNUSED bool tagless_3976 = false;
-    tagless_3976 = (scrutinee) == (NO_ID);
+    SLC_UNUSED bool tagless_3977 = false;
+    tagless_3977 = (scrutinee) == (NO_ID);
     ParserState__expect(self, sm, toks, diags, TokKind_LBrace, ((slc_str){ .ptr = (const uint8_t*)"`{`", .len = 3ULL }));
-    SLC_UNUSED slc_list_List_u32 arm_ids_3977 = ((slc_list_List_u32){0});
-    arm_ids_3977 = slc_list_List_u32_new();
+    SLC_UNUSED slc_list_List_u32 arm_ids_3978 = ((slc_list_List_u32){0});
+    arm_ids_3978 = slc_list_List_u32_new();
     while ((((!(ParserState__at(self, toks, TokKind_RBrace)))) && ((!(ParserState__at(self, toks, TokKind_EOF)))))) {
-        SLC_UNUSED Span astart_3978 = ((Span){0});
-        astart_3978 = ({ Token __rd_3979 = ParserState__cur(self, toks); Span __tr_3980 = slc_fn_tok_span((&__rd_3979)); __tr_3980; });
+        SLC_UNUSED Span astart_3979 = ((Span){0});
+        astart_3979 = ({ Token __rd_3980 = ParserState__cur(self, toks); Span __tr_3981 = slc_fn_tok_span((&__rd_3980)); __tr_3981; });
         if (ParserState__at(self, toks, TokKind_Else)) {
             ParserState__advance(self, toks);
             ParserState__expect(self, sm, toks, diags, TokKind_Colon, ((slc_str){ .ptr = (const uint8_t*)"`:`", .len = 3ULL }));
-            SLC_UNUSED uint32_t body_3981 = ((uint32_t)0);
-            body_3981 = ParserState__parse_switch_arm_body(self, sm, toks, ast, diags);
-            slc_list_List_u32_push((&arm_ids_3977), ({ SwitchArmNode __rd_3982 = ((SwitchArmNode){ .is_default = true, .items_start = ((uint32_t)0ULL), .items_len = ((uint32_t)0ULL), .body_id = body_3981, .sp = ParserState__span_from(self, toks, (&astart_3978)) }); uint32_t __tr_3983 = Ast__add_arm(ast, (&__rd_3982)); __tr_3983; }));
+            SLC_UNUSED uint32_t body_3982 = ((uint32_t)0);
+            body_3982 = ParserState__parse_switch_arm_body(self, sm, toks, ast, diags);
+            slc_list_List_u32_push((&arm_ids_3978), ({ SwitchArmNode __rd_3983 = ((SwitchArmNode){ .is_default = true, .items_start = ((uint32_t)0ULL), .items_len = ((uint32_t)0ULL), .body_id = body_3982, .sp = ParserState__span_from(self, toks, (&astart_3979)) }); uint32_t __tr_3984 = Ast__add_arm(ast, (&__rd_3983)); __tr_3984; }));
         } else if ((!(ParserState__match_tok(self, toks, TokKind_Case)))) {
             ParserState__err_cur(self, sm, toks, diags, ((slc_str){ .ptr = (const uint8_t*)"expected `case` or `else:` inside branching `if`", .len = 48ULL }));
             while ((((((((!(ParserState__at(self, toks, TokKind_EOF)))) && ((!(ParserState__at(self, toks, TokKind_Case)))))) && ((!(ParserState__at(self, toks, TokKind_Else)))))) && ((!(ParserState__at(self, toks, TokKind_RBrace)))))) {
                 ParserState__advance(self, toks);
             }
         } else {
-            SLC_UNUSED slc_list_List_u32 items_3984 = ((slc_list_List_u32){0});
-            items_3984 = slc_list_List_u32_new();
-            if (tagless_3976) {
+            SLC_UNUSED slc_list_List_u32 items_3985 = ((slc_list_List_u32){0});
+            items_3985 = slc_list_List_u32_new();
+            if (tagless_3977) {
                 while ((((!(ParserState__at(self, toks, TokKind_Colon)))) && ((!(ParserState__at(self, toks, TokKind_EOF)))))) {
-                    SLC_UNUSED uint32_t cond_3985 = ((uint32_t)0);
-                    cond_3985 = ParserState__parse_expr(self, sm, toks, ast, diags, true);
-                    SLC_UNUSED CaseItemNode item_3986 = ((CaseItemNode){0});
-                    item_3986 = slc_fn_mk_case_item(CaseItemKind_Cond, (&(*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(cond_3985))).sp));
-                    item_3986.expr_id = cond_3985;
-                    slc_list_List_u32_push((&items_3984), Ast__add_case_item(ast, (&item_3986)));
+                    SLC_UNUSED uint32_t cond_3986 = ((uint32_t)0);
+                    cond_3986 = ParserState__parse_expr(self, sm, toks, ast, diags, true);
+                    SLC_UNUSED CaseItemNode item_3987 = ((CaseItemNode){0});
+                    item_3987 = slc_fn_mk_case_item(CaseItemKind_Cond, (&(*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(cond_3986))).sp));
+                    item_3987.expr_id = cond_3986;
+                    slc_list_List_u32_push((&items_3985), Ast__add_case_item(ast, (&item_3987)));
                     if ((!(ParserState__match_tok(self, toks, TokKind_Comma)))) {
                         break;
                     }
                 }
             } else {
                 while ((((!(ParserState__at(self, toks, TokKind_Colon)))) && ((!(ParserState__at(self, toks, TokKind_EOF)))))) {
-                    slc_list_List_u32_push((&items_3984), ParserState__parse_pattern(self, sm, toks, ast, diags));
+                    slc_list_List_u32_push((&items_3985), ParserState__parse_pattern(self, sm, toks, ast, diags));
                     if ((!(ParserState__match_tok(self, toks, TokKind_Comma)))) {
                         break;
                     }
                 }
             }
             ParserState__expect(self, sm, toks, diags, TokKind_Colon, ((slc_str){ .ptr = (const uint8_t*)"`:`", .len = 3ULL }));
-            SLC_UNUSED uint32_t body_3987 = ((uint32_t)0);
-            body_3987 = ParserState__parse_switch_arm_body(self, sm, toks, ast, diags);
-            SLC_UNUSED slc_tup_Tup_u32_u32 it_sl_3988 = ((slc_tup_Tup_u32_u32){0});
-            it_sl_3988 = Ast__commit_u32s(ast, (&items_3984));
-            slc_list_List_u32_push((&arm_ids_3977), ({ SwitchArmNode __rd_3989 = ((SwitchArmNode){ .is_default = false, .items_start = (it_sl_3988)._0, .items_len = (it_sl_3988)._1, .body_id = body_3987, .sp = ParserState__span_from(self, toks, (&astart_3978)) }); uint32_t __tr_3990 = Ast__add_arm(ast, (&__rd_3989)); __tr_3990; }));
-            slc_drop_List_u32(&items_3984);
+            SLC_UNUSED uint32_t body_3988 = ((uint32_t)0);
+            body_3988 = ParserState__parse_switch_arm_body(self, sm, toks, ast, diags);
+            SLC_UNUSED slc_tup_Tup_u32_u32 it_sl_3989 = ((slc_tup_Tup_u32_u32){0});
+            it_sl_3989 = Ast__commit_u32s(ast, (&items_3985));
+            slc_list_List_u32_push((&arm_ids_3978), ({ SwitchArmNode __rd_3990 = ((SwitchArmNode){ .is_default = false, .items_start = (it_sl_3989)._0, .items_len = (it_sl_3989)._1, .body_id = body_3988, .sp = ParserState__span_from(self, toks, (&astart_3979)) }); uint32_t __tr_3991 = Ast__add_arm(ast, (&__rd_3990)); __tr_3991; }));
+            slc_drop_List_u32(&items_3985);
         }
     }
     ParserState__expect(self, sm, toks, diags, TokKind_RBrace, ((slc_str){ .ptr = (const uint8_t*)"`}`", .len = 3ULL }));
-    SLC_UNUSED slc_tup_Tup_u32_u32 a_sl_3991 = ((slc_tup_Tup_u32_u32){0});
-    a_sl_3991 = Ast__commit_u32s(ast, (&arm_ids_3977));
-    SLC_UNUSED ExprNode ex_3992 = ((ExprNode){0});
-    ex_3992 = ({ Span __rd_3993 = ParserState__span_from(self, toks, start); ExprNode __tr_3994 = slc_fn_mk_empty_expr(ExprKind_Switch, (&__rd_3993)); __tr_3994; });
-    ex_3992.tagless = tagless_3976;
-    ex_3992.lhs_id = scrutinee;
-    ex_3992.items_start = (a_sl_3991)._0;
-    ex_3992.items_len = (a_sl_3991)._1;
-    uint32_t __ret_3995 = Ast__add_expr(ast, (&ex_3992));
-    slc_drop_List_u32(&arm_ids_3977);
-    return __ret_3995;
+    SLC_UNUSED slc_tup_Tup_u32_u32 a_sl_3992 = ((slc_tup_Tup_u32_u32){0});
+    a_sl_3992 = Ast__commit_u32s(ast, (&arm_ids_3978));
+    SLC_UNUSED ExprNode ex_3993 = ((ExprNode){0});
+    ex_3993 = ({ Span __rd_3994 = ParserState__span_from(self, toks, start); ExprNode __tr_3995 = slc_fn_mk_empty_expr(ExprKind_Switch, (&__rd_3994)); __tr_3995; });
+    ex_3993.tagless = tagless_3977;
+    ex_3993.lhs_id = scrutinee;
+    ex_3993.items_start = (a_sl_3992)._0;
+    ex_3993.items_len = (a_sl_3992)._1;
+    uint32_t __ret_3996 = Ast__add_expr(ast, (&ex_3993));
+    slc_drop_List_u32(&arm_ids_3978);
+    return __ret_3996;
 }
 
 static SLC_UNUSED uint32_t ParserState__parse_switch_arm_body(ParserState* self, const SourceMap* sm, const slc_list_List_Token* toks, Ast* ast, DiagBag* diags) {
-    SLC_UNUSED Span start_3996 = ((Span){0});
-    start_3996 = ({ Token __rd_3997 = ParserState__cur(self, toks); Span __tr_3998 = slc_fn_tok_span((&__rd_3997)); __tr_3998; });
-    SLC_UNUSED slc_tup_Tup_u32_u32_u32 res_3999 = ((slc_tup_Tup_u32_u32_u32){0});
-    res_3999 = ParserState__parse_nested_stmts(self, sm, toks, ast, diags, ((uint8_t)1ULL));
-    SLC_UNUSED Span bsp_4000 = ((Span){0});
-    bsp_4000 = slc_fn_make_span(self->file_id, start_3996.start, start_3996.start);
-    if (((((res_3999)._1) > (((uint32_t)0ULL))) || (((res_3999)._2) != (NO_ID)))) {
-        bsp_4000 = ParserState__span_from(self, toks, (&start_3996));
+    SLC_UNUSED Span start_3997 = ((Span){0});
+    start_3997 = ({ Token __rd_3998 = ParserState__cur(self, toks); Span __tr_3999 = slc_fn_tok_span((&__rd_3998)); __tr_3999; });
+    SLC_UNUSED slc_tup_Tup_u32_u32_u32 res_4000 = ((slc_tup_Tup_u32_u32_u32){0});
+    res_4000 = ParserState__parse_nested_stmts(self, sm, toks, ast, diags, ((uint8_t)1ULL));
+    SLC_UNUSED Span bsp_4001 = ((Span){0});
+    bsp_4001 = slc_fn_make_span(self->file_id, start_3997.start, start_3997.start);
+    if (((((res_4000)._1) > (((uint32_t)0ULL))) || (((res_4000)._2) != (NO_ID)))) {
+        bsp_4001 = ParserState__span_from(self, toks, (&start_3997));
     }
-    SLC_UNUSED ExprNode blk_4001 = ((ExprNode){0});
-    blk_4001 = slc_fn_mk_empty_expr(ExprKind_Block, (&bsp_4000));
-    blk_4001.items_start = (res_3999)._0;
-    blk_4001.items_len = (res_3999)._1;
-    blk_4001.rhs_id = (res_3999)._2;
-    return Ast__add_expr(ast, (&blk_4001));
+    SLC_UNUSED ExprNode blk_4002 = ((ExprNode){0});
+    blk_4002 = slc_fn_mk_empty_expr(ExprKind_Block, (&bsp_4001));
+    blk_4002.items_start = (res_4000)._0;
+    blk_4002.items_len = (res_4000)._1;
+    blk_4002.rhs_id = (res_4000)._2;
+    return Ast__add_expr(ast, (&blk_4002));
 }
 
 static SLC_UNUSED uint32_t ParserState__parse_pattern_bound(ParserState* self, const SourceMap* sm, const slc_list_List_Token* toks, Ast* ast, DiagBag* diags) {
     if (((ParserState__at(self, toks, TokKind_CharLit)) || (ParserState__at(self, toks, TokKind_Ident)))) {
-        return Ast__intern_str(ast, ({ Token __rd_4002 = ParserState__advance(self, toks); slc_string __tr_4003 = slc_fn_tok_text(sm, (&__rd_4002)); __tr_4003; }));
+        return Ast__intern_str(ast, ({ Token __rd_4003 = ParserState__advance(self, toks); slc_string __tr_4004 = slc_fn_tok_text(sm, (&__rd_4003)); __tr_4004; }));
     }
-    SLC_UNUSED bool neg_4004 = false;
-    neg_4004 = ParserState__match_tok(self, toks, TokKind_Minus);
-    SLC_UNUSED slc_tup_Tup_Token_bool lr_4005 = ((slc_tup_Tup_Token_bool){0});
-    lr_4005 = ParserState__int_lit(self, sm, toks, diags, ((slc_str){ .ptr = (const uint8_t*)"integer literal", .len = 15ULL }));
-    if ((!((lr_4005)._1))) {
+    SLC_UNUSED bool neg_4005 = false;
+    neg_4005 = ParserState__match_tok(self, toks, TokKind_Minus);
+    SLC_UNUSED slc_tup_Tup_Token_bool lr_4006 = ((slc_tup_Tup_Token_bool){0});
+    lr_4006 = ParserState__int_lit(self, sm, toks, diags, ((slc_str){ .ptr = (const uint8_t*)"integer literal", .len = 15ULL }));
+    if ((!((lr_4006)._1))) {
         return Ast__intern_str(ast, slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"0", .len = 1ULL })));
     }
-    if (neg_4004) {
-        SLC_UNUSED slc_string s_4006 = ((slc_string){0});
-        s_4006 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"-", .len = 1ULL }));
-        ({ slc_string __rd_4007 = slc_fn_tok_text(sm, (&(lr_4005)._0)); slc_string_push_str((&s_4006), slc_string_as_str((&__rd_4007))); slc_drop_String(&__rd_4007); });
-        uint32_t __ret_4008 = Ast__intern_str(ast, slc_take_String((&s_4006)));
-        slc_drop_String(&s_4006);
-        return __ret_4008;
-        slc_drop_String(&s_4006);
+    if (neg_4005) {
+        SLC_UNUSED slc_string s_4007 = ((slc_string){0});
+        s_4007 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"-", .len = 1ULL }));
+        ({ slc_string __rd_4008 = slc_fn_tok_text(sm, (&(lr_4006)._0)); slc_string_push_str((&s_4007), slc_string_as_str((&__rd_4008))); slc_drop_String(&__rd_4008); });
+        uint32_t __ret_4009 = Ast__intern_str(ast, slc_take_String((&s_4007)));
+        slc_drop_String(&s_4007);
+        return __ret_4009;
+        slc_drop_String(&s_4007);
     }
-    return Ast__intern_str(ast, slc_fn_tok_text(sm, (&(lr_4005)._0)));
+    return Ast__intern_str(ast, slc_fn_tok_text(sm, (&(lr_4006)._0)));
 }
 
 static SLC_UNUSED uint32_t ParserState__parse_value_pattern(ParserState* self, const SourceMap* sm, const slc_list_List_Token* toks, Ast* ast, DiagBag* diags) {
-    SLC_UNUSED Span start_4009 = ((Span){0});
-    start_4009 = ({ Token __rd_4010 = ParserState__cur(self, toks); Span __tr_4011 = slc_fn_tok_span((&__rd_4010)); __tr_4011; });
-    SLC_UNUSED CaseItemNode item_4012 = ((CaseItemNode){0});
-    item_4012 = slc_fn_mk_case_item(CaseItemKind_Int, (&start_4009));
-    item_4012.text_id = ParserState__parse_pattern_bound(self, sm, toks, ast, diags);
+    SLC_UNUSED Span start_4010 = ((Span){0});
+    start_4010 = ({ Token __rd_4011 = ParserState__cur(self, toks); Span __tr_4012 = slc_fn_tok_span((&__rd_4011)); __tr_4012; });
+    SLC_UNUSED CaseItemNode item_4013 = ((CaseItemNode){0});
+    item_4013 = slc_fn_mk_case_item(CaseItemKind_Int, (&start_4010));
+    item_4013.text_id = ParserState__parse_pattern_bound(self, sm, toks, ast, diags);
     if (((ParserState__at(self, toks, TokKind_DotDotEq)) || (ParserState__at(self, toks, TokKind_DotDotLT)))) {
-        item_4012.kind = CaseItemKind_IntRange;
-        item_4012.half_open = (ParserState__advance(self, toks).kind) == (TokKind_DotDotLT);
-        item_4012.aux_text_id = ParserState__parse_pattern_bound(self, sm, toks, ast, diags);
+        item_4013.kind = CaseItemKind_IntRange;
+        item_4013.half_open = (ParserState__advance(self, toks).kind) == (TokKind_DotDotLT);
+        item_4013.aux_text_id = ParserState__parse_pattern_bound(self, sm, toks, ast, diags);
     }
-    item_4012.sp = ParserState__span_from(self, toks, (&start_4009));
-    return Ast__add_case_item(ast, (&item_4012));
+    item_4013.sp = ParserState__span_from(self, toks, (&start_4010));
+    return Ast__add_case_item(ast, (&item_4013));
 }
 
 static SLC_UNUSED uint32_t ParserState__parse_type_pattern(ParserState* self, const SourceMap* sm, const slc_list_List_Token* toks, Ast* ast, DiagBag* diags) {
-    SLC_UNUSED Span start_4013 = ((Span){0});
-    start_4013 = ({ Token __rd_4014 = ParserState__cur(self, toks); Span __tr_4015 = slc_fn_tok_span((&__rd_4014)); __tr_4015; });
-    SLC_UNUSED CaseItemNode item_4016 = ((CaseItemNode){0});
-    item_4016 = slc_fn_mk_case_item(CaseItemKind_TypePat, (&start_4013));
+    SLC_UNUSED Span start_4014 = ((Span){0});
+    start_4014 = ({ Token __rd_4015 = ParserState__cur(self, toks); Span __tr_4016 = slc_fn_tok_span((&__rd_4015)); __tr_4016; });
+    SLC_UNUSED CaseItemNode item_4017 = ((CaseItemNode){0});
+    item_4017 = slc_fn_mk_case_item(CaseItemKind_TypePat, (&start_4014));
     if (((ParserState__at(self, toks, TokKind_Ident)) && ((!(ParserState__is_generic_type_pattern(self, toks)))))) {
-        item_4016.text_id = Ast__intern_str(ast, ({ Token __rd_4017 = ParserState__advance(self, toks); slc_string __tr_4018 = slc_fn_tok_text(sm, (&__rd_4017)); __tr_4018; }));
+        item_4017.text_id = Ast__intern_str(ast, ({ Token __rd_4018 = ParserState__advance(self, toks); slc_string __tr_4019 = slc_fn_tok_text(sm, (&__rd_4018)); __tr_4019; }));
     }
-    item_4016.type_id = ParserState__parse_type_atom(self, sm, toks, ast, diags);
-    item_4016.sp = ParserState__span_from(self, toks, (&start_4013));
-    return Ast__add_case_item(ast, (&item_4016));
+    item_4017.type_id = ParserState__parse_type_atom(self, sm, toks, ast, diags);
+    item_4017.sp = ParserState__span_from(self, toks, (&start_4014));
+    return Ast__add_case_item(ast, (&item_4017));
 }
 
 static SLC_UNUSED bool ParserState__is_generic_type_pattern(const ParserState* self, const slc_list_List_Token* toks) {
     if ((((ParserState__peek(self, toks, ((size_t)1ULL)).kind) != (TokKind_LBracket)) || (ParserState__peek(self, toks, ((size_t)1ULL)).after_nl))) {
         return false;
     }
-    SLC_UNUSED uint32_t depth_4019 = ((uint32_t)0);
-    depth_4019 = ((uint32_t)0ULL);
-    SLC_UNUSED size_t off_4020 = ((size_t)0);
-    off_4020 = ((size_t)1ULL);
+    SLC_UNUSED uint32_t depth_4020 = ((uint32_t)0);
+    depth_4020 = ((uint32_t)0ULL);
+    SLC_UNUSED size_t off_4021 = ((size_t)0);
+    off_4021 = ((size_t)1ULL);
     while (true) {
-        SLC_UNUSED TokKind k_4021 = ((TokKind)0);
-        k_4021 = ParserState__peek(self, toks, off_4020).kind;
-        SLC_UNUSED TokKind __sc_4022 = k_4021;
-        switch (__sc_4022) {
+        SLC_UNUSED TokKind k_4022 = ((TokKind)0);
+        k_4022 = ParserState__peek(self, toks, off_4021).kind;
+        SLC_UNUSED TokKind __sc_4023 = k_4022;
+        switch (__sc_4023) {
         case TokKind_EOF:
         {
             return false;
@@ -21713,31 +21728,31 @@ static SLC_UNUSED bool ParserState__is_generic_type_pattern(const ParserState* s
         }
         case TokKind_LBracket:
         {
-            depth_4019 = ((uint32_t)(((uint64_t)(depth_4019) + (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL));
+            depth_4020 = ((uint32_t)(((uint64_t)(depth_4020) + (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL));
             break;
         }
         case TokKind_RBracket:
         {
-            depth_4019 = ((uint32_t)(((uint64_t)(depth_4019) - (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL));
+            depth_4020 = ((uint32_t)(((uint64_t)(depth_4020) - (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL));
             break;
         }
         default: {
             break;
         }
         }
-        off_4020 = ((size_t)(((uint64_t)(off_4020) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL));
-        if ((depth_4019) == (((uint32_t)0ULL))) {
+        off_4021 = ((size_t)(((uint64_t)(off_4021) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL));
+        if ((depth_4020) == (((uint32_t)0ULL))) {
             break;
         }
     }
-    SLC_UNUSED TokKind end_4023 = ((TokKind)0);
-    end_4023 = ParserState__peek(self, toks, off_4020).kind;
-    return (((end_4023) == (TokKind_Colon)) || ((end_4023) == (TokKind_Comma)));
+    SLC_UNUSED TokKind end_4024 = ((TokKind)0);
+    end_4024 = ParserState__peek(self, toks, off_4021).kind;
+    return (((end_4024) == (TokKind_Colon)) || ((end_4024) == (TokKind_Comma)));
 }
 
 static SLC_UNUSED bool ParserState__is_bit_lit_tok(const ParserState* self, const SourceMap* sm, const Token* tok) {
-    SLC_UNUSED TokKind __sc_4024 = tok->kind;
-    switch (__sc_4024) {
+    SLC_UNUSED TokKind __sc_4025 = tok->kind;
+    switch (__sc_4025) {
     case TokKind_IntLit:
     case TokKind_Question:
     case TokKind_QuestionQuestion:
@@ -21748,7 +21763,7 @@ static SLC_UNUSED bool ParserState__is_bit_lit_tok(const ParserState* self, cons
     }
     case TokKind_Ident:
     {
-        return ({ slc_string __rd_4025 = slc_fn_tok_text(sm, tok); bool __tr_4026 = slc_fn_is_bits_only_str((&__rd_4025)); slc_drop_String(&__rd_4025); __tr_4026; });
+        return ({ slc_string __rd_4026 = slc_fn_tok_text(sm, tok); bool __tr_4027 = slc_fn_is_bits_only_str((&__rd_4026)); slc_drop_String(&__rd_4026); __tr_4027; });
         SLC_UNREACHABLE();
     }
     default: {
@@ -21759,8 +21774,8 @@ static SLC_UNUSED bool ParserState__is_bit_lit_tok(const ParserState* self, cons
 }
 
 static SLC_UNUSED bool ParserState__is_bit_lit_head(const ParserState* self, const SourceMap* sm, const Token* cur, const Token* next) {
-    SLC_UNUSED TokKind __sc_4027 = cur->kind;
-    switch (__sc_4027) {
+    SLC_UNUSED TokKind __sc_4028 = cur->kind;
+    switch (__sc_4028) {
     case TokKind_IntLit:
     case TokKind_Question:
     case TokKind_QuestionQuestion:
@@ -21775,7 +21790,7 @@ static SLC_UNUSED bool ParserState__is_bit_lit_head(const ParserState* self, con
     }
     case TokKind_Ident:
     {
-        if ((!(({ slc_string __rd_4028 = slc_fn_tok_text(sm, cur); bool __tr_4029 = slc_fn_is_bits_only_str((&__rd_4028)); slc_drop_String(&__rd_4028); __tr_4029; })))) {
+        if ((!(({ slc_string __rd_4029 = slc_fn_tok_text(sm, cur); bool __tr_4030 = slc_fn_is_bits_only_str((&__rd_4029)); slc_drop_String(&__rd_4029); __tr_4030; })))) {
             return false;
         }
         if ((((next->kind) == (TokKind_Comma)) || ((next->kind) == (TokKind_RParen)))) {
@@ -21792,46 +21807,46 @@ static SLC_UNUSED bool ParserState__is_bit_lit_head(const ParserState* self, con
 }
 
 static SLC_UNUSED uint32_t ParserState__parse_bit_pattern(ParserState* self, const SourceMap* sm, const slc_list_List_Token* toks, Ast* ast, DiagBag* diags) {
-    SLC_UNUSED Span start_4030 = ((Span){0});
-    start_4030 = ({ Token __rd_4031 = ParserState__advance(self, toks); Span __tr_4032 = slc_fn_tok_span((&__rd_4031)); __tr_4032; });
+    SLC_UNUSED Span start_4031 = ((Span){0});
+    start_4031 = ({ Token __rd_4032 = ParserState__advance(self, toks); Span __tr_4033 = slc_fn_tok_span((&__rd_4032)); __tr_4033; });
     ParserState__expect(self, sm, toks, diags, TokKind_LParen, ((slc_str){ .ptr = (const uint8_t*)"`(`", .len = 3ULL }));
     self->paren_depth = ((uint32_t)(((uint64_t)(self->paren_depth) + (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL));
-    SLC_UNUSED slc_list_List_u32 segs_4033 = ((slc_list_List_u32){0});
-    segs_4033 = slc_list_List_u32_new();
+    SLC_UNUSED slc_list_List_u32 segs_4034 = ((slc_list_List_u32){0});
+    segs_4034 = slc_list_List_u32_new();
     while ((((!(ParserState__at(self, toks, TokKind_RParen)))) && ((!(ParserState__at(self, toks, TokKind_EOF)))))) {
-        SLC_UNUSED Span sstart_4034 = ((Span){0});
-        sstart_4034 = ({ Token __rd_4035 = ParserState__cur(self, toks); Span __tr_4036 = slc_fn_tok_span((&__rd_4035)); __tr_4036; });
-        SLC_UNUSED Token cur_4037 = ((Token){0});
-        cur_4037 = ParserState__cur(self, toks);
-        SLC_UNUSED Token next_4038 = ((Token){0});
-        next_4038 = ParserState__peek(self, toks, ((size_t)1ULL));
-        if (ParserState__is_bit_lit_head(self, sm, (&cur_4037), (&next_4038))) {
-            SLC_UNUSED slc_string sb_4039 = ((slc_string){0});
-            sb_4039 = slc_string_new();
-            SLC_UNUSED Token first_4040 = ((Token){0});
-            first_4040 = ParserState__advance(self, toks);
-            ({ slc_string __rd_4041 = slc_fn_tok_text(sm, (&first_4040)); slc_string_push_str((&sb_4039), slc_string_as_str((&__rd_4041))); slc_drop_String(&__rd_4041); });
-            SLC_UNUSED uint32_t prev_end_4042 = ((uint32_t)0);
-            prev_end_4042 = first_4040.end;
-            while (((({ Token __rd_4043 = ParserState__cur(self, toks); bool __tr_4044 = ParserState__is_bit_lit_tok(self, sm, (&__rd_4043)); __tr_4044; })) && ((ParserState__cur(self, toks).start) == (prev_end_4042)))) {
-                SLC_UNUSED Token nt_4045 = ((Token){0});
-                nt_4045 = ParserState__advance(self, toks);
-                ({ slc_string __rd_4046 = slc_fn_tok_text(sm, (&nt_4045)); slc_string_push_str((&sb_4039), slc_string_as_str((&__rd_4046))); slc_drop_String(&__rd_4046); });
-                prev_end_4042 = nt_4045.end;
+        SLC_UNUSED Span sstart_4035 = ((Span){0});
+        sstart_4035 = ({ Token __rd_4036 = ParserState__cur(self, toks); Span __tr_4037 = slc_fn_tok_span((&__rd_4036)); __tr_4037; });
+        SLC_UNUSED Token cur_4038 = ((Token){0});
+        cur_4038 = ParserState__cur(self, toks);
+        SLC_UNUSED Token next_4039 = ((Token){0});
+        next_4039 = ParserState__peek(self, toks, ((size_t)1ULL));
+        if (ParserState__is_bit_lit_head(self, sm, (&cur_4038), (&next_4039))) {
+            SLC_UNUSED slc_string sb_4040 = ((slc_string){0});
+            sb_4040 = slc_string_new();
+            SLC_UNUSED Token first_4041 = ((Token){0});
+            first_4041 = ParserState__advance(self, toks);
+            ({ slc_string __rd_4042 = slc_fn_tok_text(sm, (&first_4041)); slc_string_push_str((&sb_4040), slc_string_as_str((&__rd_4042))); slc_drop_String(&__rd_4042); });
+            SLC_UNUSED uint32_t prev_end_4043 = ((uint32_t)0);
+            prev_end_4043 = first_4041.end;
+            while (((({ Token __rd_4044 = ParserState__cur(self, toks); bool __tr_4045 = ParserState__is_bit_lit_tok(self, sm, (&__rd_4044)); __tr_4045; })) && ((ParserState__cur(self, toks).start) == (prev_end_4043)))) {
+                SLC_UNUSED Token nt_4046 = ((Token){0});
+                nt_4046 = ParserState__advance(self, toks);
+                ({ slc_string __rd_4047 = slc_fn_tok_text(sm, (&nt_4046)); slc_string_push_str((&sb_4040), slc_string_as_str((&__rd_4047))); slc_drop_String(&__rd_4047); });
+                prev_end_4043 = nt_4046.end;
             }
-            slc_list_List_u32_push((&segs_4033), ({ BitSegNode __rd_4047 = ((BitSegNode){ .kind = BitSegKind_Raw, .text_id = Ast__intern_str(ast, slc_take_String((&sb_4039))), .type_id = NO_ID, .sp = ParserState__span_from(self, toks, (&sstart_4034)) }); uint32_t __tr_4048 = Ast__add_bit_seg(ast, (&__rd_4047)); __tr_4048; }));
-            slc_drop_String(&sb_4039);
-        } else if ((cur_4037.kind) == (TokKind_Underscore)) {
+            slc_list_List_u32_push((&segs_4034), ({ BitSegNode __rd_4048 = ((BitSegNode){ .kind = BitSegKind_Raw, .text_id = Ast__intern_str(ast, slc_take_String((&sb_4040))), .type_id = NO_ID, .sp = ParserState__span_from(self, toks, (&sstart_4035)) }); uint32_t __tr_4049 = Ast__add_bit_seg(ast, (&__rd_4048)); __tr_4049; }));
+            slc_drop_String(&sb_4040);
+        } else if ((cur_4038.kind) == (TokKind_Underscore)) {
             ParserState__advance(self, toks);
-            SLC_UNUSED uint32_t tid_4049 = ((uint32_t)0);
-            tid_4049 = ParserState__parse_type(self, sm, toks, ast, diags);
-            slc_list_List_u32_push((&segs_4033), ({ BitSegNode __rd_4050 = ((BitSegNode){ .kind = BitSegKind_Wild, .text_id = Ast__intern_str(ast, slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"_", .len = 1ULL }))), .type_id = tid_4049, .sp = ParserState__span_from(self, toks, (&sstart_4034)) }); uint32_t __tr_4051 = Ast__add_bit_seg(ast, (&__rd_4050)); __tr_4051; }));
-        } else if ((cur_4037.kind) == (TokKind_Ident)) {
-            SLC_UNUSED Token tok_4052 = ((Token){0});
-            tok_4052 = ParserState__advance(self, toks);
-            SLC_UNUSED uint32_t tid_4053 = ((uint32_t)0);
-            tid_4053 = ParserState__parse_type(self, sm, toks, ast, diags);
-            slc_list_List_u32_push((&segs_4033), ({ BitSegNode __rd_4054 = ((BitSegNode){ .kind = BitSegKind_Bind, .text_id = Ast__intern_str(ast, slc_fn_tok_text(sm, (&tok_4052))), .type_id = tid_4053, .sp = ParserState__span_from(self, toks, (&sstart_4034)) }); uint32_t __tr_4055 = Ast__add_bit_seg(ast, (&__rd_4054)); __tr_4055; }));
+            SLC_UNUSED uint32_t tid_4050 = ((uint32_t)0);
+            tid_4050 = ParserState__parse_type(self, sm, toks, ast, diags);
+            slc_list_List_u32_push((&segs_4034), ({ BitSegNode __rd_4051 = ((BitSegNode){ .kind = BitSegKind_Wild, .text_id = Ast__intern_str(ast, slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"_", .len = 1ULL }))), .type_id = tid_4050, .sp = ParserState__span_from(self, toks, (&sstart_4035)) }); uint32_t __tr_4052 = Ast__add_bit_seg(ast, (&__rd_4051)); __tr_4052; }));
+        } else if ((cur_4038.kind) == (TokKind_Ident)) {
+            SLC_UNUSED Token tok_4053 = ((Token){0});
+            tok_4053 = ParserState__advance(self, toks);
+            SLC_UNUSED uint32_t tid_4054 = ((uint32_t)0);
+            tid_4054 = ParserState__parse_type(self, sm, toks, ast, diags);
+            slc_list_List_u32_push((&segs_4034), ({ BitSegNode __rd_4055 = ((BitSegNode){ .kind = BitSegKind_Bind, .text_id = Ast__intern_str(ast, slc_fn_tok_text(sm, (&tok_4053))), .type_id = tid_4054, .sp = ParserState__span_from(self, toks, (&sstart_4035)) }); uint32_t __tr_4056 = Ast__add_bit_seg(ast, (&__rd_4055)); __tr_4056; }));
         } else {
             ParserState__err_cur(self, sm, toks, diags, ((slc_str){ .ptr = (const uint8_t*)"unexpected token inside `bits(...)` pattern", .len = 43ULL }));
             if (((ParserState__at(self, toks, TokKind_Colon)) || (ParserState__at(self, toks, TokKind_RBrace)))) {
@@ -21845,34 +21860,34 @@ static SLC_UNUSED uint32_t ParserState__parse_bit_pattern(ParserState* self, con
     }
     ParserState__expect(self, sm, toks, diags, TokKind_RParen, ((slc_str){ .ptr = (const uint8_t*)"`)`", .len = 3ULL }));
     self->paren_depth = ((uint32_t)(((uint64_t)(self->paren_depth) - (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL));
-    SLC_UNUSED slc_tup_Tup_u32_u32 s_sl_4056 = ((slc_tup_Tup_u32_u32){0});
-    s_sl_4056 = Ast__commit_u32s(ast, (&segs_4033));
-    SLC_UNUSED CaseItemNode item_4057 = ((CaseItemNode){0});
-    item_4057 = ({ Span __rd_4058 = ParserState__span_from(self, toks, (&start_4030)); CaseItemNode __tr_4059 = slc_fn_mk_case_item(CaseItemKind_BitPat, (&__rd_4058)); __tr_4059; });
-    item_4057.segs_start = (s_sl_4056)._0;
-    item_4057.segs_len = (s_sl_4056)._1;
-    uint32_t __ret_4060 = Ast__add_case_item(ast, (&item_4057));
-    slc_drop_List_u32(&segs_4033);
-    return __ret_4060;
+    SLC_UNUSED slc_tup_Tup_u32_u32 s_sl_4057 = ((slc_tup_Tup_u32_u32){0});
+    s_sl_4057 = Ast__commit_u32s(ast, (&segs_4034));
+    SLC_UNUSED CaseItemNode item_4058 = ((CaseItemNode){0});
+    item_4058 = ({ Span __rd_4059 = ParserState__span_from(self, toks, (&start_4031)); CaseItemNode __tr_4060 = slc_fn_mk_case_item(CaseItemKind_BitPat, (&__rd_4059)); __tr_4060; });
+    item_4058.segs_start = (s_sl_4057)._0;
+    item_4058.segs_len = (s_sl_4057)._1;
+    uint32_t __ret_4061 = Ast__add_case_item(ast, (&item_4058));
+    slc_drop_List_u32(&segs_4034);
+    return __ret_4061;
 }
 
 static SLC_UNUSED uint32_t ParserState__parse_pattern(ParserState* self, const SourceMap* sm, const slc_list_List_Token* toks, Ast* ast, DiagBag* diags) {
-    SLC_UNUSED Span start_4061 = ((Span){0});
-    start_4061 = ({ Token __rd_4062 = ParserState__cur(self, toks); Span __tr_4063 = slc_fn_tok_span((&__rd_4062)); __tr_4063; });
-    SLC_UNUSED Token next_4064 = ((Token){0});
-    next_4064 = ParserState__peek(self, toks, ((size_t)1ULL));
-    SLC_UNUSED TokKind __sc_4065 = ParserState__cur(self, toks).kind;
-    switch (__sc_4065) {
+    SLC_UNUSED Span start_4062 = ((Span){0});
+    start_4062 = ({ Token __rd_4063 = ParserState__cur(self, toks); Span __tr_4064 = slc_fn_tok_span((&__rd_4063)); __tr_4064; });
+    SLC_UNUSED Token next_4065 = ((Token){0});
+    next_4065 = ParserState__peek(self, toks, ((size_t)1ULL));
+    SLC_UNUSED TokKind __sc_4066 = ParserState__cur(self, toks).kind;
+    switch (__sc_4066) {
     case TokKind_Underscore:
     {
         ParserState__advance(self, toks);
-        return ({ CaseItemNode __rd_4066 = slc_fn_mk_case_item(CaseItemKind_Wildcard, (&start_4061)); uint32_t __tr_4067 = Ast__add_case_item(ast, (&__rd_4066)); __tr_4067; });
+        return ({ CaseItemNode __rd_4067 = slc_fn_mk_case_item(CaseItemKind_Wildcard, (&start_4062)); uint32_t __tr_4068 = Ast__add_case_item(ast, (&__rd_4067)); __tr_4068; });
         SLC_UNREACHABLE();
     }
     case TokKind_None:
     {
         ParserState__advance(self, toks);
-        return ({ CaseItemNode __rd_4068 = slc_fn_mk_case_item(CaseItemKind_NonePat, (&start_4061)); uint32_t __tr_4069 = Ast__add_case_item(ast, (&__rd_4068)); __tr_4069; });
+        return ({ CaseItemNode __rd_4069 = slc_fn_mk_case_item(CaseItemKind_NonePat, (&start_4062)); uint32_t __tr_4070 = Ast__add_case_item(ast, (&__rd_4069)); __tr_4070; });
         SLC_UNREACHABLE();
     }
     case TokKind_IntLit:
@@ -21885,7 +21900,7 @@ static SLC_UNUSED uint32_t ParserState__parse_pattern(ParserState* self, const S
     case TokKind_Dot:
     {
         ParserState__advance(self, toks);
-        return ParserState__parse_enum_pattern(self, sm, toks, ast, diags, (&start_4061), NO_ID);
+        return ParserState__parse_enum_pattern(self, sm, toks, ast, diags, (&start_4062), NO_ID);
         SLC_UNREACHABLE();
     }
     case TokKind_LBracket:
@@ -21898,11 +21913,11 @@ static SLC_UNUSED uint32_t ParserState__parse_pattern(ParserState* self, const S
     }
     case TokKind_Ident:
     {
-        if (((((ParserState__at_word(self, sm, toks, ((slc_str){ .ptr = (const uint8_t*)"bits", .len = 4ULL }))) && ((next_4064.kind) == (TokKind_LParen)))) && ((!(next_4064.after_nl))))) {
+        if (((((ParserState__at_word(self, sm, toks, ((slc_str){ .ptr = (const uint8_t*)"bits", .len = 4ULL }))) && ((next_4065.kind) == (TokKind_LParen)))) && ((!(next_4065.after_nl))))) {
             return ParserState__parse_bit_pattern(self, sm, toks, ast, diags);
         }
-        SLC_UNUSED TokKind __sc_4070 = next_4064.kind;
-        switch (__sc_4070) {
+        SLC_UNUSED TokKind __sc_4071 = next_4065.kind;
+        switch (__sc_4071) {
         case TokKind_DotDotEq:
         case TokKind_DotDotLT:
         {
@@ -21912,14 +21927,14 @@ static SLC_UNUSED uint32_t ParserState__parse_pattern(ParserState* self, const S
         case TokKind_Colon:
         case TokKind_Comma:
         {
-            SLC_UNUSED TypeNode tn_4071 = ((TypeNode){0});
-            tn_4071 = slc_fn_mk_empty_type(TypeKind_Named, (&start_4061));
-            tn_4071.name = Ast__intern_str(ast, ({ Token __rd_4072 = ParserState__advance(self, toks); slc_string __tr_4073 = slc_fn_tok_text(sm, (&__rd_4072)); __tr_4073; }));
-            SLC_UNUSED CaseItemNode item_4074 = ((CaseItemNode){0});
-            item_4074 = slc_fn_mk_case_item(CaseItemKind_Int, (&start_4061));
-            item_4074.text_id = tn_4071.name;
-            item_4074.type_id = Ast__add_type(ast, (&tn_4071));
-            return Ast__add_case_item(ast, (&item_4074));
+            SLC_UNUSED TypeNode tn_4072 = ((TypeNode){0});
+            tn_4072 = slc_fn_mk_empty_type(TypeKind_Named, (&start_4062));
+            tn_4072.name = Ast__intern_str(ast, ({ Token __rd_4073 = ParserState__advance(self, toks); slc_string __tr_4074 = slc_fn_tok_text(sm, (&__rd_4073)); __tr_4074; }));
+            SLC_UNUSED CaseItemNode item_4075 = ((CaseItemNode){0});
+            item_4075 = slc_fn_mk_case_item(CaseItemKind_Int, (&start_4062));
+            item_4075.text_id = tn_4072.name;
+            item_4075.type_id = Ast__add_type(ast, (&tn_4072));
+            return Ast__add_case_item(ast, (&item_4075));
             SLC_UNREACHABLE();
         }
         case TokKind_LBracket:
@@ -21932,10 +21947,10 @@ static SLC_UNUSED uint32_t ParserState__parse_pattern(ParserState* self, const S
             SLC_UNREACHABLE();
         }
         default: {
-            SLC_UNUSED uint32_t ename_4075 = ((uint32_t)0);
-            ename_4075 = Ast__intern_str(ast, ({ Token __rd_4076 = ParserState__advance(self, toks); slc_string __tr_4077 = slc_fn_tok_text(sm, (&__rd_4076)); __tr_4077; }));
+            SLC_UNUSED uint32_t ename_4076 = ((uint32_t)0);
+            ename_4076 = Ast__intern_str(ast, ({ Token __rd_4077 = ParserState__advance(self, toks); slc_string __tr_4078 = slc_fn_tok_text(sm, (&__rd_4077)); __tr_4078; }));
             ParserState__expect(self, sm, toks, diags, TokKind_Dot, ((slc_str){ .ptr = (const uint8_t*)"`.`", .len = 3ULL }));
-            return ParserState__parse_enum_pattern(self, sm, toks, ast, diags, (&start_4061), ename_4075);
+            return ParserState__parse_enum_pattern(self, sm, toks, ast, diags, (&start_4062), ename_4076);
             SLC_UNREACHABLE();
         }
         }
@@ -21944,41 +21959,41 @@ static SLC_UNUSED uint32_t ParserState__parse_pattern(ParserState* self, const S
     default: {
         ParserState__err_cur(self, sm, toks, diags, ((slc_str){ .ptr = (const uint8_t*)"expected `case` pattern", .len = 23ULL }));
         ParserState__advance(self, toks);
-        return ({ CaseItemNode __rd_4078 = slc_fn_mk_case_item(CaseItemKind_Wildcard, (&start_4061)); uint32_t __tr_4079 = Ast__add_case_item(ast, (&__rd_4078)); __tr_4079; });
+        return ({ CaseItemNode __rd_4079 = slc_fn_mk_case_item(CaseItemKind_Wildcard, (&start_4062)); uint32_t __tr_4080 = Ast__add_case_item(ast, (&__rd_4079)); __tr_4080; });
         SLC_UNREACHABLE();
     }
     }
 }
 
 static SLC_UNUSED uint32_t ParserState__parse_enum_pattern(ParserState* self, const SourceMap* sm, const slc_list_List_Token* toks, Ast* ast, DiagBag* diags, const Span* start, uint32_t ename) {
-    SLC_UNUSED CaseItemNode item_4080 = ((CaseItemNode){0});
-    item_4080 = slc_fn_mk_case_item(CaseItemKind_EnumPat, start);
-    item_4080.text_id = ename;
-    SLC_UNUSED slc_tup_Tup_Token_bool vr_4081 = ((slc_tup_Tup_Token_bool){0});
-    vr_4081 = ParserState__expect_member_name(self, sm, toks, diags, ((slc_str){ .ptr = (const uint8_t*)"expected enum variant name", .len = 26ULL }));
-    item_4080.aux_text_id = Ast__intern_str(ast, slc_fn_tok_text(sm, (&(vr_4081)._0)));
+    SLC_UNUSED CaseItemNode item_4081 = ((CaseItemNode){0});
+    item_4081 = slc_fn_mk_case_item(CaseItemKind_EnumPat, start);
+    item_4081.text_id = ename;
+    SLC_UNUSED slc_tup_Tup_Token_bool vr_4082 = ((slc_tup_Tup_Token_bool){0});
+    vr_4082 = ParserState__expect_member_name(self, sm, toks, diags, ((slc_str){ .ptr = (const uint8_t*)"expected enum variant name", .len = 26ULL }));
+    item_4081.aux_text_id = Ast__intern_str(ast, slc_fn_tok_text(sm, (&(vr_4082)._0)));
     if (((ParserState__at(self, toks, TokKind_Dot)) && ((!(ParserState__cur(self, toks).after_nl))))) {
         ParserState__advance(self, toks);
-        SLC_UNUSED slc_tup_Tup_Token_bool __discard_4082 = ((slc_tup_Tup_Token_bool){0});
-        __discard_4082 = ParserState__expect_member_name(self, sm, toks, diags, ((slc_str){ .ptr = (const uint8_t*)"expected enum variant name", .len = 26ULL }));
-        ({ Span __rd_4083 = ParserState__span_from(self, toks, start); ParserState__unsupported(self, diags, (&__rd_4083), ((slc_str){ .ptr = (const uint8_t*)"qualified type names are", .len = 24ULL })); });
+        SLC_UNUSED slc_tup_Tup_Token_bool __discard_4083 = ((slc_tup_Tup_Token_bool){0});
+        __discard_4083 = ParserState__expect_member_name(self, sm, toks, diags, ((slc_str){ .ptr = (const uint8_t*)"expected enum variant name", .len = 26ULL }));
+        ({ Span __rd_4084 = ParserState__span_from(self, toks, start); ParserState__unsupported(self, diags, (&__rd_4084), ((slc_str){ .ptr = (const uint8_t*)"qualified type names are", .len = 24ULL })); });
     }
-    SLC_UNUSED slc_list_List_u32 binds_4084 = ((slc_list_List_u32){0});
-    binds_4084 = slc_list_List_u32_new();
+    SLC_UNUSED slc_list_List_u32 binds_4085 = ((slc_list_List_u32){0});
+    binds_4085 = slc_list_List_u32_new();
     if (((ParserState__at(self, toks, TokKind_LParen)) && ((!(ParserState__cur(self, toks).after_nl))))) {
         ParserState__advance(self, toks);
         while ((((!(ParserState__at(self, toks, TokKind_RParen)))) && ((!(ParserState__at(self, toks, TokKind_EOF)))))) {
             if (ParserState__match_tok(self, toks, TokKind_Underscore)) {
-                slc_list_List_u32_push((&binds_4084), Ast__intern_str(ast, slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"_", .len = 1ULL }))));
+                slc_list_List_u32_push((&binds_4085), Ast__intern_str(ast, slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"_", .len = 1ULL }))));
             } else {
-                SLC_UNUSED slc_tup_Tup_Token_bool br_4085 = ((slc_tup_Tup_Token_bool){0});
-                br_4085 = ParserState__expect(self, sm, toks, diags, TokKind_Ident, ((slc_str){ .ptr = (const uint8_t*)"enum variant binding", .len = 20ULL }));
-                if ((!((br_4085)._1))) {
+                SLC_UNUSED slc_tup_Tup_Token_bool br_4086 = ((slc_tup_Tup_Token_bool){0});
+                br_4086 = ParserState__expect(self, sm, toks, diags, TokKind_Ident, ((slc_str){ .ptr = (const uint8_t*)"enum variant binding", .len = 20ULL }));
+                if ((!((br_4086)._1))) {
                     ParserState__sync_delim(self, sm, toks, TokKind_Comma, TokKind_RParen);
                     ParserState__match_tok(self, toks, TokKind_Comma);
                     continue;
                 }
-                slc_list_List_u32_push((&binds_4084), Ast__intern_str(ast, slc_fn_tok_text(sm, (&(br_4085)._0))));
+                slc_list_List_u32_push((&binds_4085), Ast__intern_str(ast, slc_fn_tok_text(sm, (&(br_4086)._0))));
             }
             if ((!(ParserState__match_tok(self, toks, TokKind_Comma)))) {
                 break;
@@ -21986,48 +22001,48 @@ static SLC_UNUSED uint32_t ParserState__parse_enum_pattern(ParserState* self, co
         }
         ParserState__expect(self, sm, toks, diags, TokKind_RParen, ((slc_str){ .ptr = (const uint8_t*)"`)`", .len = 3ULL }));
     }
-    SLC_UNUSED slc_tup_Tup_u32_u32 b_sl_4086 = ((slc_tup_Tup_u32_u32){0});
-    b_sl_4086 = Ast__commit_u32s(ast, (&binds_4084));
-    item_4080.segs_start = (b_sl_4086)._0;
-    item_4080.segs_len = (b_sl_4086)._1;
-    item_4080.sp = ParserState__span_from(self, toks, start);
-    uint32_t __ret_4087 = Ast__add_case_item(ast, (&item_4080));
-    slc_drop_List_u32(&binds_4084);
-    return __ret_4087;
+    SLC_UNUSED slc_tup_Tup_u32_u32 b_sl_4087 = ((slc_tup_Tup_u32_u32){0});
+    b_sl_4087 = Ast__commit_u32s(ast, (&binds_4085));
+    item_4081.segs_start = (b_sl_4087)._0;
+    item_4081.segs_len = (b_sl_4087)._1;
+    item_4081.sp = ParserState__span_from(self, toks, start);
+    uint32_t __ret_4088 = Ast__add_case_item(ast, (&item_4081));
+    slc_drop_List_u32(&binds_4085);
+    return __ret_4088;
 }
 
 static SLC_UNUSED uint32_t ParserState__parse_asm_expr(ParserState* self, const SourceMap* sm, const slc_list_List_Token* toks, Ast* ast, DiagBag* diags) {
-    SLC_UNUSED Span start_4088 = ((Span){0});
-    start_4088 = ({ Token __rd_4089 = ParserState__advance(self, toks); Span __tr_4090 = slc_fn_tok_span((&__rd_4089)); __tr_4090; });
+    SLC_UNUSED Span start_4089 = ((Span){0});
+    start_4089 = ({ Token __rd_4090 = ParserState__advance(self, toks); Span __tr_4091 = slc_fn_tok_span((&__rd_4090)); __tr_4091; });
     ParserState__expect(self, sm, toks, diags, TokKind_LParen, ((slc_str){ .ptr = (const uint8_t*)"`(`", .len = 3ULL }));
     self->paren_depth = ((uint32_t)(((uint64_t)(self->paren_depth) + (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL));
-    SLC_UNUSED uint32_t tmpl_4091 = ((uint32_t)0);
-    tmpl_4091 = NO_ID;
-    SLC_UNUSED slc_tup_Tup_Token_bool tr_4092 = ((slc_tup_Tup_Token_bool){0});
-    tr_4092 = ParserState__expect(self, sm, toks, diags, TokKind_StringLit, ((slc_str){ .ptr = (const uint8_t*)"asm template string literal", .len = 27ULL }));
-    if ((tr_4092)._1) {
-        tmpl_4091 = Ast__intern_str(ast, ({ slc_string __rd_4093 = slc_fn_tok_text(sm, (&(tr_4092)._0)); slc_string __tr_4094 = slc_fn_unquote_string((&__rd_4093)); slc_drop_String(&__rd_4093); __tr_4094; }));
+    SLC_UNUSED uint32_t tmpl_4092 = ((uint32_t)0);
+    tmpl_4092 = NO_ID;
+    SLC_UNUSED slc_tup_Tup_Token_bool tr_4093 = ((slc_tup_Tup_Token_bool){0});
+    tr_4093 = ParserState__expect(self, sm, toks, diags, TokKind_StringLit, ((slc_str){ .ptr = (const uint8_t*)"asm template string literal", .len = 27ULL }));
+    if ((tr_4093)._1) {
+        tmpl_4092 = Ast__intern_str(ast, ({ slc_string __rd_4094 = slc_fn_tok_text(sm, (&(tr_4093)._0)); slc_string __tr_4095 = slc_fn_unquote_string((&__rd_4094)); slc_drop_String(&__rd_4094); __tr_4095; }));
     }
-    SLC_UNUSED slc_list_List_u32 ops_4095 = ((slc_list_List_u32){0});
-    ops_4095 = slc_list_List_u32_new();
-    SLC_UNUSED slc_list_List_u32 opts_4096 = ((slc_list_List_u32){0});
-    opts_4096 = slc_list_List_u32_new();
+    SLC_UNUSED slc_list_List_u32 ops_4096 = ((slc_list_List_u32){0});
+    ops_4096 = slc_list_List_u32_new();
+    SLC_UNUSED slc_list_List_u32 opts_4097 = ((slc_list_List_u32){0});
+    opts_4097 = slc_list_List_u32_new();
     while (ParserState__match_tok(self, toks, TokKind_Comma)) {
         if (ParserState__at(self, toks, TokKind_RParen)) {
             break;
         }
-        SLC_UNUSED Span ostart_4097 = ((Span){0});
-        ostart_4097 = ({ Token __rd_4098 = ParserState__cur(self, toks); Span __tr_4099 = slc_fn_tok_span((&__rd_4098)); __tr_4099; });
-        SLC_UNUSED Token cur_4100 = ((Token){0});
-        cur_4100 = ParserState__cur(self, toks);
-        if ((((((cur_4100.kind) == (TokKind_Ident)) && (slc_fn_tok_eq_str(sm, (&cur_4100), ((slc_str){ .ptr = (const uint8_t*)"options", .len = 7ULL }))))) && ((ParserState__peek(self, toks, ((size_t)1ULL)).kind) == (TokKind_LParen)))) {
+        SLC_UNUSED Span ostart_4098 = ((Span){0});
+        ostart_4098 = ({ Token __rd_4099 = ParserState__cur(self, toks); Span __tr_4100 = slc_fn_tok_span((&__rd_4099)); __tr_4100; });
+        SLC_UNUSED Token cur_4101 = ((Token){0});
+        cur_4101 = ParserState__cur(self, toks);
+        if ((((((cur_4101.kind) == (TokKind_Ident)) && (slc_fn_tok_eq_str(sm, (&cur_4101), ((slc_str){ .ptr = (const uint8_t*)"options", .len = 7ULL }))))) && ((ParserState__peek(self, toks, ((size_t)1ULL)).kind) == (TokKind_LParen)))) {
             ParserState__advance(self, toks);
             ParserState__advance(self, toks);
             while ((((!(ParserState__at(self, toks, TokKind_RParen)))) && ((!(ParserState__at(self, toks, TokKind_EOF)))))) {
-                SLC_UNUSED slc_tup_Tup_Token_bool opr_4101 = ((slc_tup_Tup_Token_bool){0});
-                opr_4101 = ParserState__expect(self, sm, toks, diags, TokKind_Ident, ((slc_str){ .ptr = (const uint8_t*)"asm option name", .len = 15ULL }));
-                if ((opr_4101)._1) {
-                    slc_list_List_u32_push((&opts_4096), Ast__intern_str(ast, slc_fn_tok_text(sm, (&(opr_4101)._0))));
+                SLC_UNUSED slc_tup_Tup_Token_bool opr_4102 = ((slc_tup_Tup_Token_bool){0});
+                opr_4102 = ParserState__expect(self, sm, toks, diags, TokKind_Ident, ((slc_str){ .ptr = (const uint8_t*)"asm option name", .len = 15ULL }));
+                if ((opr_4102)._1) {
+                    slc_list_List_u32_push((&opts_4097), Ast__intern_str(ast, slc_fn_tok_text(sm, (&(opr_4102)._0))));
                 }
                 if ((!(ParserState__match_tok(self, toks, TokKind_Comma)))) {
                     break;
@@ -22035,71 +22050,71 @@ static SLC_UNUSED uint32_t ParserState__parse_asm_expr(ParserState* self, const 
             }
             ParserState__expect(self, sm, toks, diags, TokKind_RParen, ((slc_str){ .ptr = (const uint8_t*)"`)`", .len = 3ULL }));
         } else {
-            SLC_UNUSED uint8_t dir_4102 = ((uint8_t)0);
-            dir_4102 = ((uint8_t)0ULL);
-            SLC_UNUSED bool ok_dir_4103 = false;
-            ok_dir_4103 = true;
-            if ((cur_4100.kind) == (TokKind_Ident)) {
-                if (slc_fn_tok_eq_str(sm, (&cur_4100), ((slc_str){ .ptr = (const uint8_t*)"in", .len = 2ULL }))) {
-                    dir_4102 = ((uint8_t)0ULL);
-                } else if (slc_fn_tok_eq_str(sm, (&cur_4100), ((slc_str){ .ptr = (const uint8_t*)"out", .len = 3ULL }))) {
-                    dir_4102 = ((uint8_t)1ULL);
-                } else if (slc_fn_tok_eq_str(sm, (&cur_4100), ((slc_str){ .ptr = (const uint8_t*)"inout", .len = 5ULL }))) {
-                    dir_4102 = ((uint8_t)2ULL);
-                } else if (slc_fn_tok_eq_str(sm, (&cur_4100), ((slc_str){ .ptr = (const uint8_t*)"lateout", .len = 7ULL }))) {
-                    dir_4102 = ((uint8_t)3ULL);
+            SLC_UNUSED uint8_t dir_4103 = ((uint8_t)0);
+            dir_4103 = ((uint8_t)0ULL);
+            SLC_UNUSED bool ok_dir_4104 = false;
+            ok_dir_4104 = true;
+            if ((cur_4101.kind) == (TokKind_Ident)) {
+                if (slc_fn_tok_eq_str(sm, (&cur_4101), ((slc_str){ .ptr = (const uint8_t*)"in", .len = 2ULL }))) {
+                    dir_4103 = ((uint8_t)0ULL);
+                } else if (slc_fn_tok_eq_str(sm, (&cur_4101), ((slc_str){ .ptr = (const uint8_t*)"out", .len = 3ULL }))) {
+                    dir_4103 = ((uint8_t)1ULL);
+                } else if (slc_fn_tok_eq_str(sm, (&cur_4101), ((slc_str){ .ptr = (const uint8_t*)"inout", .len = 5ULL }))) {
+                    dir_4103 = ((uint8_t)2ULL);
+                } else if (slc_fn_tok_eq_str(sm, (&cur_4101), ((slc_str){ .ptr = (const uint8_t*)"lateout", .len = 7ULL }))) {
+                    dir_4103 = ((uint8_t)3ULL);
                 } else {
-                    ok_dir_4103 = false;
+                    ok_dir_4104 = false;
                 }
             } else {
-                ok_dir_4103 = false;
+                ok_dir_4104 = false;
             }
-            if ((!(ok_dir_4103))) {
+            if ((!(ok_dir_4104))) {
                 ParserState__err_cur_plain(self, toks, diags, ((slc_str){ .ptr = (const uint8_t*)"expected `in`, `out`, `inout`, `lateout`, or `options` in `asm(...)`", .len = 68ULL }));
                 ParserState__sync_delim(self, sm, toks, TokKind_Comma, TokKind_RParen);
             } else {
                 ParserState__advance(self, toks);
                 ParserState__expect(self, sm, toks, diags, TokKind_LParen, ((slc_str){ .ptr = (const uint8_t*)"`(`", .len = 3ULL }));
-                SLC_UNUSED uint32_t reg_id_4104 = ((uint32_t)0);
-                reg_id_4104 = NO_ID;
-                SLC_UNUSED slc_tup_Tup_Token_bool rr_4105 = ((slc_tup_Tup_Token_bool){0});
-                rr_4105 = ParserState__expect(self, sm, toks, diags, TokKind_StringLit, ((slc_str){ .ptr = (const uint8_t*)"register constraint string", .len = 26ULL }));
-                if ((rr_4105)._1) {
-                    reg_id_4104 = Ast__intern_str(ast, ({ slc_string __rd_4106 = slc_fn_tok_text(sm, (&(rr_4105)._0)); slc_string __tr_4107 = slc_fn_unquote_string((&__rd_4106)); slc_drop_String(&__rd_4106); __tr_4107; }));
+                SLC_UNUSED uint32_t reg_id_4105 = ((uint32_t)0);
+                reg_id_4105 = NO_ID;
+                SLC_UNUSED slc_tup_Tup_Token_bool rr_4106 = ((slc_tup_Tup_Token_bool){0});
+                rr_4106 = ParserState__expect(self, sm, toks, diags, TokKind_StringLit, ((slc_str){ .ptr = (const uint8_t*)"register constraint string", .len = 26ULL }));
+                if ((rr_4106)._1) {
+                    reg_id_4105 = Ast__intern_str(ast, ({ slc_string __rd_4107 = slc_fn_tok_text(sm, (&(rr_4106)._0)); slc_string __tr_4108 = slc_fn_unquote_string((&__rd_4107)); slc_drop_String(&__rd_4107); __tr_4108; }));
                 }
                 ParserState__expect(self, sm, toks, diags, TokKind_RParen, ((slc_str){ .ptr = (const uint8_t*)"`)`", .len = 3ULL }));
-                SLC_UNUSED uint32_t ex_id_4108 = ((uint32_t)0);
-                ex_id_4108 = ParserState__parse_expr(self, sm, toks, ast, diags, true);
-                slc_list_List_u32_push((&ops_4095), ({ AsmOpNode __rd_4109 = ((AsmOpNode){ .dir = dir_4102, .reg_str_id = reg_id_4104, .expr_id = ex_id_4108, .sp = ParserState__span_from(self, toks, (&ostart_4097)) }); uint32_t __tr_4110 = Ast__add_asm_op(ast, (&__rd_4109)); __tr_4110; }));
+                SLC_UNUSED uint32_t ex_id_4109 = ((uint32_t)0);
+                ex_id_4109 = ParserState__parse_expr(self, sm, toks, ast, diags, true);
+                slc_list_List_u32_push((&ops_4096), ({ AsmOpNode __rd_4110 = ((AsmOpNode){ .dir = dir_4103, .reg_str_id = reg_id_4105, .expr_id = ex_id_4109, .sp = ParserState__span_from(self, toks, (&ostart_4098)) }); uint32_t __tr_4111 = Ast__add_asm_op(ast, (&__rd_4110)); __tr_4111; }));
             }
         }
     }
     ParserState__expect(self, sm, toks, diags, TokKind_RParen, ((slc_str){ .ptr = (const uint8_t*)"`)`", .len = 3ULL }));
     self->paren_depth = ((uint32_t)(((uint64_t)(self->paren_depth) - (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL));
-    SLC_UNUSED slc_tup_Tup_u32_u32 op_sl_4111 = ((slc_tup_Tup_u32_u32){0});
-    op_sl_4111 = Ast__commit_u32s(ast, (&ops_4095));
-    SLC_UNUSED slc_tup_Tup_u32_u32 opt_sl_4112 = ((slc_tup_Tup_u32_u32){0});
-    opt_sl_4112 = Ast__commit_u32s(ast, (&opts_4096));
-    SLC_UNUSED ExprNode ex_4113 = ((ExprNode){0});
-    ex_4113 = ({ Span __rd_4114 = ParserState__span_from(self, toks, (&start_4088)); ExprNode __tr_4115 = slc_fn_mk_empty_expr(ExprKind_Asm, (&__rd_4114)); __tr_4115; });
-    ex_4113.text_id = tmpl_4091;
-    ex_4113.items_start = (op_sl_4111)._0;
-    ex_4113.items_len = (op_sl_4111)._1;
-    ex_4113.extra_id = (opt_sl_4112)._0;
-    ex_4113.rhs_id = (opt_sl_4112)._1;
-    uint32_t __ret_4116 = Ast__add_expr(ast, (&ex_4113));
-    slc_drop_List_u32(&opts_4096);
-    slc_drop_List_u32(&ops_4095);
-    return __ret_4116;
+    SLC_UNUSED slc_tup_Tup_u32_u32 op_sl_4112 = ((slc_tup_Tup_u32_u32){0});
+    op_sl_4112 = Ast__commit_u32s(ast, (&ops_4096));
+    SLC_UNUSED slc_tup_Tup_u32_u32 opt_sl_4113 = ((slc_tup_Tup_u32_u32){0});
+    opt_sl_4113 = Ast__commit_u32s(ast, (&opts_4097));
+    SLC_UNUSED ExprNode ex_4114 = ((ExprNode){0});
+    ex_4114 = ({ Span __rd_4115 = ParserState__span_from(self, toks, (&start_4089)); ExprNode __tr_4116 = slc_fn_mk_empty_expr(ExprKind_Asm, (&__rd_4115)); __tr_4116; });
+    ex_4114.text_id = tmpl_4092;
+    ex_4114.items_start = (op_sl_4112)._0;
+    ex_4114.items_len = (op_sl_4112)._1;
+    ex_4114.extra_id = (opt_sl_4113)._0;
+    ex_4114.rhs_id = (opt_sl_4113)._1;
+    uint32_t __ret_4117 = Ast__add_expr(ast, (&ex_4114));
+    slc_drop_List_u32(&opts_4097);
+    slc_drop_List_u32(&ops_4096);
+    return __ret_4117;
 }
 
 static SLC_UNUSED uint32_t slc_fn_parse_file(const SourceMap* sm, uint32_t file_id, const slc_list_List_Token* toks, Ast* ast, DiagBag* diags) {
     if ((slc_list_List_Token_len(toks)) == (((size_t)0ULL))) {
         return NO_ID;
     }
-    SLC_UNUSED ParserState ps_4117 = ((ParserState){0});
-    ps_4117 = ((ParserState){ .file_id = file_id, .pos = ((size_t)0ULL), .len = slc_list_List_Token_len(toks), .last_err_pos = ((size_t)0ULL), .has_err_pos = false, .paren_depth = ((uint32_t)0ULL), .in_brackets = false });
-    return ParserState__parse_file_impl((&ps_4117), sm, toks, ast, diags);
+    SLC_UNUSED ParserState ps_4118 = ((ParserState){0});
+    ps_4118 = ((ParserState){ .file_id = file_id, .pos = ((size_t)0ULL), .len = slc_list_List_Token_len(toks), .last_err_pos = ((size_t)0ULL), .has_err_pos = false, .paren_depth = ((uint32_t)0ULL), .in_brackets = false });
+    return ParserState__parse_file_impl((&ps_4118), sm, toks, ast, diags);
 }
 
 static SLC_UNUSED Span slc_fn_make_span(uint32_t file_id, uint32_t start, uint32_t end) {
@@ -22111,93 +22126,93 @@ static SLC_UNUSED SourceMap slc_fn_new_source_map(void) {
 }
 
 static SLC_UNUSED uint32_t SourceMap__add_file(SourceMap* self, slc_string path, slc_string src) {
-    SLC_UNUSED slc_list_List_u32 line_starts_4118 = ((slc_list_List_u32){0});
-    line_starts_4118 = slc_list_List_u32_new();
-    slc_list_List_u32_push((&line_starts_4118), ((uint32_t)0ULL));
+    SLC_UNUSED slc_list_List_u32 line_starts_4119 = ((slc_list_List_u32){0});
+    line_starts_4119 = slc_list_List_u32_new();
+    slc_list_List_u32_push((&line_starts_4119), ((uint32_t)0ULL));
     {
-        size_t __lo_4120 = (size_t)(((size_t)0ULL));
-        size_t __hi_4121 = (size_t)(slc_str_len(slc_string_as_str((&src))));
-        bool __step_4123 = false;
-        for (size_t __cur_4122 = __lo_4120; ; ) {
-            if (__step_4123) { __cur_4122 = (size_t)((uint64_t)(__cur_4122) + 1ULL); }
-            __step_4123 = true;
-            if (__cur_4122 >= __hi_4121) break;
-            SLC_UNUSED size_t i_4119 = __cur_4122;
-            if ((slc_str_byte_at(slc_string_as_str((&src)), (size_t)(i_4119))) == (((uint8_t)10ULL))) {
-                slc_list_List_u32_push((&line_starts_4118), ((uint32_t)((uint64_t)(((size_t)(((uint64_t)(i_4119) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL))) & 4294967295ULL)));
+        size_t __lo_4121 = (size_t)(((size_t)0ULL));
+        size_t __hi_4122 = (size_t)(slc_str_len(slc_string_as_str((&src))));
+        bool __step_4124 = false;
+        for (size_t __cur_4123 = __lo_4121; ; ) {
+            if (__step_4124) { __cur_4123 = (size_t)((uint64_t)(__cur_4123) + 1ULL); }
+            __step_4124 = true;
+            if (__cur_4123 >= __hi_4122) break;
+            SLC_UNUSED size_t i_4120 = __cur_4123;
+            if ((slc_str_byte_at(slc_string_as_str((&src)), (size_t)(i_4120))) == (((uint8_t)10ULL))) {
+                slc_list_List_u32_push((&line_starts_4119), ((uint32_t)((uint64_t)(((size_t)(((uint64_t)(i_4120) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL))) & 4294967295ULL)));
             }
         }
     }
-    SLC_UNUSED uint32_t id_4124 = ((uint32_t)0);
-    id_4124 = ((uint32_t)((uint64_t)(slc_list_List_SourceFile_len((&self->files))) & 4294967295ULL));
-    slc_list_List_SourceFile_push((&self->files), ((SourceFile){ .path = slc_take_String((&path)), .src = slc_take_String((&src)), .line_starts = slc_take_List_u32((&line_starts_4118)) }));
-    uint32_t __ret_4125 = id_4124;
-    slc_drop_List_u32(&line_starts_4118);
+    SLC_UNUSED uint32_t id_4125 = ((uint32_t)0);
+    id_4125 = ((uint32_t)((uint64_t)(slc_list_List_SourceFile_len((&self->files))) & 4294967295ULL));
+    slc_list_List_SourceFile_push((&self->files), ((SourceFile){ .path = slc_take_String((&path)), .src = slc_take_String((&src)), .line_starts = slc_take_List_u32((&line_starts_4119)) }));
+    uint32_t __ret_4126 = id_4125;
+    slc_drop_List_u32(&line_starts_4119);
     slc_drop_String(&src);
     slc_drop_String(&path);
-    return __ret_4125;
+    return __ret_4126;
 }
 
 static SLC_UNUSED slc_tup_Tup_u32_u32 SourceMap__line_col(const SourceMap* self, uint32_t file_id, uint32_t offset) {
     if ((((size_t)((uint64_t)(file_id) & 18446744073709551615ULL))) >= (slc_list_List_SourceFile_len((&self->files)))) {
         return ((slc_tup_Tup_u32_u32){ ._0 = ((uint32_t)1ULL), ._1 = ((uint32_t)1ULL) });
     }
-    SLC_UNUSED size_t n_4126 = ((size_t)0);
-    n_4126 = slc_list_List_u32_len((&(*slc_list_List_SourceFile_at_const((&self->files), (size_t)(file_id))).line_starts));
-    if ((n_4126) == (((size_t)0ULL))) {
+    SLC_UNUSED size_t n_4127 = ((size_t)0);
+    n_4127 = slc_list_List_u32_len((&(*slc_list_List_SourceFile_at_const((&self->files), (size_t)(file_id))).line_starts));
+    if ((n_4127) == (((size_t)0ULL))) {
         return ((slc_tup_Tup_u32_u32){ ._0 = ((uint32_t)1ULL), ._1 = ((uint32_t)1ULL) });
     }
-    SLC_UNUSED size_t lo_4127 = ((size_t)0);
-    lo_4127 = ((size_t)0ULL);
-    SLC_UNUSED size_t hi_4128 = ((size_t)0);
-    hi_4128 = n_4126;
-    while ((((size_t)(((uint64_t)(lo_4127) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL))) < (hi_4128)) {
-        SLC_UNUSED size_t mid_4129 = ((size_t)0);
-        mid_4129 = ((size_t)(((uint64_t)(lo_4127) + (uint64_t)(((size_t)((size_t)(((size_t)(((uint64_t)(hi_4128) - (uint64_t)(lo_4127)) & 18446744073709551615ULL))) / (size_t)(((size_t)2ULL)))))) & 18446744073709551615ULL));
-        if (((*slc_list_List_u32_at_const((&(*slc_list_List_SourceFile_at_const((&self->files), (size_t)(file_id))).line_starts), (size_t)(mid_4129)))) <= (offset)) {
-            lo_4127 = mid_4129;
+    SLC_UNUSED size_t lo_4128 = ((size_t)0);
+    lo_4128 = ((size_t)0ULL);
+    SLC_UNUSED size_t hi_4129 = ((size_t)0);
+    hi_4129 = n_4127;
+    while ((((size_t)(((uint64_t)(lo_4128) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL))) < (hi_4129)) {
+        SLC_UNUSED size_t mid_4130 = ((size_t)0);
+        mid_4130 = ((size_t)(((uint64_t)(lo_4128) + (uint64_t)(((size_t)((size_t)(((size_t)(((uint64_t)(hi_4129) - (uint64_t)(lo_4128)) & 18446744073709551615ULL))) / (size_t)(((size_t)2ULL)))))) & 18446744073709551615ULL));
+        if (((*slc_list_List_u32_at_const((&(*slc_list_List_SourceFile_at_const((&self->files), (size_t)(file_id))).line_starts), (size_t)(mid_4130)))) <= (offset)) {
+            lo_4128 = mid_4130;
         } else {
-            hi_4128 = mid_4129;
+            hi_4129 = mid_4130;
         }
     }
-    SLC_UNUSED uint32_t line_start_4130 = ((uint32_t)0);
-    line_start_4130 = (*slc_list_List_u32_at_const((&(*slc_list_List_SourceFile_at_const((&self->files), (size_t)(file_id))).line_starts), (size_t)(lo_4127)));
-    SLC_UNUSED uint32_t col_4131 = ((uint32_t)0);
-    col_4131 = ((uint32_t)1ULL);
-    if ((offset) >= (line_start_4130)) {
-        col_4131 = ((uint32_t)(((uint64_t)(((uint32_t)(((uint64_t)(offset) - (uint64_t)(line_start_4130)) & 4294967295ULL))) + (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL));
+    SLC_UNUSED uint32_t line_start_4131 = ((uint32_t)0);
+    line_start_4131 = (*slc_list_List_u32_at_const((&(*slc_list_List_SourceFile_at_const((&self->files), (size_t)(file_id))).line_starts), (size_t)(lo_4128)));
+    SLC_UNUSED uint32_t col_4132 = ((uint32_t)0);
+    col_4132 = ((uint32_t)1ULL);
+    if ((offset) >= (line_start_4131)) {
+        col_4132 = ((uint32_t)(((uint64_t)(((uint32_t)(((uint64_t)(offset) - (uint64_t)(line_start_4131)) & 4294967295ULL))) + (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL));
     }
-    return ((slc_tup_Tup_u32_u32){ ._0 = ((uint32_t)((uint64_t)(((size_t)(((uint64_t)(lo_4127) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL))) & 4294967295ULL)), ._1 = col_4131 });
+    return ((slc_tup_Tup_u32_u32){ ._0 = ((uint32_t)((uint64_t)(((size_t)(((uint64_t)(lo_4128) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL))) & 4294967295ULL)), ._1 = col_4132 });
 }
 
 static SLC_UNUSED slc_string SourceMap__line_text(const SourceMap* self, uint32_t file_id, uint32_t line) {
     if ((((((size_t)((uint64_t)(file_id) & 18446744073709551615ULL))) >= (slc_list_List_SourceFile_len((&self->files)))) || ((line) == (((uint32_t)0ULL))))) {
         return slc_string_new();
     }
-    SLC_UNUSED size_t idx_4132 = ((size_t)0);
-    idx_4132 = ((size_t)((uint64_t)(((uint32_t)(((uint64_t)(line) - (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL))) & 18446744073709551615ULL));
-    SLC_UNUSED size_t n_4133 = ((size_t)0);
-    n_4133 = slc_list_List_u32_len((&(*slc_list_List_SourceFile_at_const((&self->files), (size_t)(file_id))).line_starts));
-    if ((idx_4132) >= (n_4133)) {
+    SLC_UNUSED size_t idx_4133 = ((size_t)0);
+    idx_4133 = ((size_t)((uint64_t)(((uint32_t)(((uint64_t)(line) - (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL))) & 18446744073709551615ULL));
+    SLC_UNUSED size_t n_4134 = ((size_t)0);
+    n_4134 = slc_list_List_u32_len((&(*slc_list_List_SourceFile_at_const((&self->files), (size_t)(file_id))).line_starts));
+    if ((idx_4133) >= (n_4134)) {
         return slc_string_new();
     }
-    SLC_UNUSED size_t start_4134 = ((size_t)0);
-    start_4134 = ((size_t)((uint64_t)((*slc_list_List_u32_at_const((&(*slc_list_List_SourceFile_at_const((&self->files), (size_t)(file_id))).line_starts), (size_t)(idx_4132)))) & 18446744073709551615ULL));
-    SLC_UNUSED size_t end_4135 = ((size_t)0);
-    end_4135 = slc_str_len(slc_string_as_str((&(*slc_list_List_SourceFile_at_const((&self->files), (size_t)(file_id))).src)));
-    if ((((size_t)(((uint64_t)(idx_4132) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL))) < (n_4133)) {
-        SLC_UNUSED size_t next_start_4136 = ((size_t)0);
-        next_start_4136 = ((size_t)((uint64_t)((*slc_list_List_u32_at_const((&(*slc_list_List_SourceFile_at_const((&self->files), (size_t)(file_id))).line_starts), (size_t)(((size_t)(((uint64_t)(idx_4132) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL)))))) & 18446744073709551615ULL));
-        if ((next_start_4136) > (start_4134)) {
-            end_4135 = ((size_t)(((uint64_t)(next_start_4136) - (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL));
+    SLC_UNUSED size_t start_4135 = ((size_t)0);
+    start_4135 = ((size_t)((uint64_t)((*slc_list_List_u32_at_const((&(*slc_list_List_SourceFile_at_const((&self->files), (size_t)(file_id))).line_starts), (size_t)(idx_4133)))) & 18446744073709551615ULL));
+    SLC_UNUSED size_t end_4136 = ((size_t)0);
+    end_4136 = slc_str_len(slc_string_as_str((&(*slc_list_List_SourceFile_at_const((&self->files), (size_t)(file_id))).src)));
+    if ((((size_t)(((uint64_t)(idx_4133) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL))) < (n_4134)) {
+        SLC_UNUSED size_t next_start_4137 = ((size_t)0);
+        next_start_4137 = ((size_t)((uint64_t)((*slc_list_List_u32_at_const((&(*slc_list_List_SourceFile_at_const((&self->files), (size_t)(file_id))).line_starts), (size_t)(((size_t)(((uint64_t)(idx_4133) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL)))))) & 18446744073709551615ULL));
+        if ((next_start_4137) > (start_4135)) {
+            end_4136 = ((size_t)(((uint64_t)(next_start_4137) - (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL));
         } else {
-            end_4135 = start_4134;
+            end_4136 = start_4135;
         }
     }
-    if ((((end_4135) > (start_4134)) && ((slc_str_byte_at(slc_string_as_str((&(*slc_list_List_SourceFile_at_const((&self->files), (size_t)(file_id))).src)), (size_t)(((size_t)(((uint64_t)(end_4135) - (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL))))) == (((uint8_t)13ULL))))) {
-        end_4135 = ((size_t)(((uint64_t)(end_4135) - (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL));
+    if ((((end_4136) > (start_4135)) && ((slc_str_byte_at(slc_string_as_str((&(*slc_list_List_SourceFile_at_const((&self->files), (size_t)(file_id))).src)), (size_t)(((size_t)(((uint64_t)(end_4136) - (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL))))) == (((uint8_t)13ULL))))) {
+        end_4136 = ((size_t)(((uint64_t)(end_4136) - (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL));
     }
-    return slc_string_from_slice_str(slc_string_as_str((&(*slc_list_List_SourceFile_at_const((&self->files), (size_t)(file_id))).src)), (size_t)(start_4134), (size_t)(end_4135));
+    return slc_string_from_slice_str(slc_string_as_str((&(*slc_list_List_SourceFile_at_const((&self->files), (size_t)(file_id))).src)), (size_t)(start_4135), (size_t)(end_4136));
 }
 
 static SLC_UNUSED DiagBag slc_fn_new_diag_bag(void) {
@@ -22225,90 +22240,90 @@ static SLC_UNUSED bool DiagBag__has_errors(const DiagBag* self) {
 }
 
 static SLC_UNUSED slc_string DiagBag__render_all(const DiagBag* self, const SourceMap* sm) {
-    SLC_UNUSED slc_string out_4137 = ((slc_string){0});
-    out_4137 = slc_string_new();
+    SLC_UNUSED slc_string out_4138 = ((slc_string){0});
+    out_4138 = slc_string_new();
     {
-        size_t __lo_4139 = (size_t)(((size_t)0ULL));
-        size_t __hi_4140 = (size_t)(slc_list_List_Diag_len((&self->items)));
-        bool __step_4142 = false;
-        for (size_t __cur_4141 = __lo_4139; ; ) {
-            if (__step_4142) { __cur_4141 = (size_t)((uint64_t)(__cur_4141) + 1ULL); }
-            __step_4142 = true;
-            if (__cur_4141 >= __hi_4140) break;
-            SLC_UNUSED size_t i_4138 = __cur_4141;
-            if ((*slc_list_List_Diag_at_const((&self->items), (size_t)(i_4138))).is_warn) {
-                slc_string_push_str((&out_4137), ((slc_str){ .ptr = (const uint8_t*)"warning[", .len = 8ULL }));
+        size_t __lo_4140 = (size_t)(((size_t)0ULL));
+        size_t __hi_4141 = (size_t)(slc_list_List_Diag_len((&self->items)));
+        bool __step_4143 = false;
+        for (size_t __cur_4142 = __lo_4140; ; ) {
+            if (__step_4143) { __cur_4142 = (size_t)((uint64_t)(__cur_4142) + 1ULL); }
+            __step_4143 = true;
+            if (__cur_4142 >= __hi_4141) break;
+            SLC_UNUSED size_t i_4139 = __cur_4142;
+            if ((*slc_list_List_Diag_at_const((&self->items), (size_t)(i_4139))).is_warn) {
+                slc_string_push_str((&out_4138), ((slc_str){ .ptr = (const uint8_t*)"warning[", .len = 8ULL }));
             } else {
-                slc_string_push_str((&out_4137), ((slc_str){ .ptr = (const uint8_t*)"error[", .len = 6ULL }));
+                slc_string_push_str((&out_4138), ((slc_str){ .ptr = (const uint8_t*)"error[", .len = 6ULL }));
             }
-            slc_string_push_str((&out_4137), slc_string_as_str((&(*slc_list_List_Diag_at_const((&self->items), (size_t)(i_4138))).code)));
-            slc_string_push_str((&out_4137), ((slc_str){ .ptr = (const uint8_t*)"]: ", .len = 3ULL }));
-            slc_string_push_str((&out_4137), slc_string_as_str((&(*slc_list_List_Diag_at_const((&self->items), (size_t)(i_4138))).msg)));
-            slc_string_push_byte((&out_4137), (uint8_t)(((uint8_t)10ULL)));
-            SLC_UNUSED Span sp_4143 = ((Span){0});
-            sp_4143 = (*slc_list_List_Diag_at_const((&self->items), (size_t)(i_4138))).sp;
-            if ((((sp_4143.file_id) != (NO_ID)) && ((((size_t)((uint64_t)(sp_4143.file_id) & 18446744073709551615ULL))) < (slc_list_List_SourceFile_len((&sm->files)))))) {
-                SLC_UNUSED slc_tup_Tup_u32_u32 lc_4144 = ((slc_tup_Tup_u32_u32){0});
-                lc_4144 = SourceMap__line_col(sm, sp_4143.file_id, sp_4143.start);
-                SLC_UNUSED uint32_t line_4145 = ((uint32_t)0);
-                line_4145 = (lc_4144)._0;
-                SLC_UNUSED uint32_t col_4146 = ((uint32_t)0);
-                col_4146 = (lc_4144)._1;
-                slc_string_push_str((&out_4137), ((slc_str){ .ptr = (const uint8_t*)"  --> ", .len = 6ULL }));
-                slc_string_push_str((&out_4137), slc_string_as_str((&(*slc_list_List_SourceFile_at_const((&sm->files), (size_t)(sp_4143.file_id))).path)));
-                slc_string_push_byte((&out_4137), (uint8_t)(((uint8_t)58ULL)));
-                slc_string_push_u64((&out_4137), (uint64_t)(((uint64_t)((uint64_t)(line_4145) & 18446744073709551615ULL))));
-                slc_string_push_byte((&out_4137), (uint8_t)(((uint8_t)58ULL)));
-                slc_string_push_u64((&out_4137), (uint64_t)(((uint64_t)((uint64_t)(col_4146) & 18446744073709551615ULL))));
-                slc_string_push_byte((&out_4137), (uint8_t)(((uint8_t)10ULL)));
-                SLC_UNUSED slc_string text_4147 = ((slc_string){0});
-                text_4147 = SourceMap__line_text(sm, sp_4143.file_id, line_4145);
-                slc_string_push_str((&out_4137), ((slc_str){ .ptr = (const uint8_t*)"   |\n ", .len = 6ULL }));
-                slc_string_push_u64((&out_4137), (uint64_t)(((uint64_t)((uint64_t)(line_4145) & 18446744073709551615ULL))));
-                slc_string_push_str((&out_4137), ((slc_str){ .ptr = (const uint8_t*)" | ", .len = 3ULL }));
-                slc_string_push_str((&out_4137), slc_string_as_str((&text_4147)));
-                slc_string_push_byte((&out_4137), (uint8_t)(((uint8_t)10ULL)));
-                slc_string_push_str((&out_4137), ((slc_str){ .ptr = (const uint8_t*)"   | ", .len = 5ULL }));
+            slc_string_push_str((&out_4138), slc_string_as_str((&(*slc_list_List_Diag_at_const((&self->items), (size_t)(i_4139))).code)));
+            slc_string_push_str((&out_4138), ((slc_str){ .ptr = (const uint8_t*)"]: ", .len = 3ULL }));
+            slc_string_push_str((&out_4138), slc_string_as_str((&(*slc_list_List_Diag_at_const((&self->items), (size_t)(i_4139))).msg)));
+            slc_string_push_byte((&out_4138), (uint8_t)(((uint8_t)10ULL)));
+            SLC_UNUSED Span sp_4144 = ((Span){0});
+            sp_4144 = (*slc_list_List_Diag_at_const((&self->items), (size_t)(i_4139))).sp;
+            if ((((sp_4144.file_id) != (NO_ID)) && ((((size_t)((uint64_t)(sp_4144.file_id) & 18446744073709551615ULL))) < (slc_list_List_SourceFile_len((&sm->files)))))) {
+                SLC_UNUSED slc_tup_Tup_u32_u32 lc_4145 = ((slc_tup_Tup_u32_u32){0});
+                lc_4145 = SourceMap__line_col(sm, sp_4144.file_id, sp_4144.start);
+                SLC_UNUSED uint32_t line_4146 = ((uint32_t)0);
+                line_4146 = (lc_4145)._0;
+                SLC_UNUSED uint32_t col_4147 = ((uint32_t)0);
+                col_4147 = (lc_4145)._1;
+                slc_string_push_str((&out_4138), ((slc_str){ .ptr = (const uint8_t*)"  --> ", .len = 6ULL }));
+                slc_string_push_str((&out_4138), slc_string_as_str((&(*slc_list_List_SourceFile_at_const((&sm->files), (size_t)(sp_4144.file_id))).path)));
+                slc_string_push_byte((&out_4138), (uint8_t)(((uint8_t)58ULL)));
+                slc_string_push_u64((&out_4138), (uint64_t)(((uint64_t)((uint64_t)(line_4146) & 18446744073709551615ULL))));
+                slc_string_push_byte((&out_4138), (uint8_t)(((uint8_t)58ULL)));
+                slc_string_push_u64((&out_4138), (uint64_t)(((uint64_t)((uint64_t)(col_4147) & 18446744073709551615ULL))));
+                slc_string_push_byte((&out_4138), (uint8_t)(((uint8_t)10ULL)));
+                SLC_UNUSED slc_string text_4148 = ((slc_string){0});
+                text_4148 = SourceMap__line_text(sm, sp_4144.file_id, line_4146);
+                slc_string_push_str((&out_4138), ((slc_str){ .ptr = (const uint8_t*)"   |\n ", .len = 6ULL }));
+                slc_string_push_u64((&out_4138), (uint64_t)(((uint64_t)((uint64_t)(line_4146) & 18446744073709551615ULL))));
+                slc_string_push_str((&out_4138), ((slc_str){ .ptr = (const uint8_t*)" | ", .len = 3ULL }));
+                slc_string_push_str((&out_4138), slc_string_as_str((&text_4148)));
+                slc_string_push_byte((&out_4138), (uint8_t)(((uint8_t)10ULL)));
+                slc_string_push_str((&out_4138), ((slc_str){ .ptr = (const uint8_t*)"   | ", .len = 5ULL }));
                 {
-                    uint32_t __lo_4149 = (uint32_t)(((uint32_t)1ULL));
-                    uint32_t __hi_4150 = (uint32_t)(col_4146);
-                    bool __step_4152 = false;
-                    for (uint32_t __cur_4151 = __lo_4149; ; ) {
-                        if (__step_4152) { __cur_4151 = (uint32_t)((uint64_t)(__cur_4151) + 1ULL); }
-                        __step_4152 = true;
-                        if (__cur_4151 >= __hi_4150) break;
-                        SLC_UNUSED uint32_t _c_4148 = __cur_4151;
-                        slc_string_push_byte((&out_4137), (uint8_t)(((uint8_t)32ULL)));
+                    uint32_t __lo_4150 = (uint32_t)(((uint32_t)1ULL));
+                    uint32_t __hi_4151 = (uint32_t)(col_4147);
+                    bool __step_4153 = false;
+                    for (uint32_t __cur_4152 = __lo_4150; ; ) {
+                        if (__step_4153) { __cur_4152 = (uint32_t)((uint64_t)(__cur_4152) + 1ULL); }
+                        __step_4153 = true;
+                        if (__cur_4152 >= __hi_4151) break;
+                        SLC_UNUSED uint32_t _c_4149 = __cur_4152;
+                        slc_string_push_byte((&out_4138), (uint8_t)(((uint8_t)32ULL)));
                     }
                 }
-                SLC_UNUSED uint32_t width_4153 = ((uint32_t)0);
-                width_4153 = ((uint32_t)1ULL);
-                if ((sp_4143.end) > (sp_4143.start)) {
-                    width_4153 = ((uint32_t)(((uint64_t)(sp_4143.end) - (uint64_t)(sp_4143.start)) & 4294967295ULL));
+                SLC_UNUSED uint32_t width_4154 = ((uint32_t)0);
+                width_4154 = ((uint32_t)1ULL);
+                if ((sp_4144.end) > (sp_4144.start)) {
+                    width_4154 = ((uint32_t)(((uint64_t)(sp_4144.end) - (uint64_t)(sp_4144.start)) & 4294967295ULL));
                 }
-                if ((width_4153) > (((uint32_t)64ULL))) {
-                    width_4153 = ((uint32_t)64ULL);
+                if ((width_4154) > (((uint32_t)64ULL))) {
+                    width_4154 = ((uint32_t)64ULL);
                 }
                 {
-                    uint32_t __lo_4155 = (uint32_t)(((uint32_t)0ULL));
-                    uint32_t __hi_4156 = (uint32_t)(width_4153);
-                    bool __step_4158 = false;
-                    for (uint32_t __cur_4157 = __lo_4155; ; ) {
-                        if (__step_4158) { __cur_4157 = (uint32_t)((uint64_t)(__cur_4157) + 1ULL); }
-                        __step_4158 = true;
-                        if (__cur_4157 >= __hi_4156) break;
-                        SLC_UNUSED uint32_t _w_4154 = __cur_4157;
-                        slc_string_push_byte((&out_4137), (uint8_t)(((uint8_t)94ULL)));
+                    uint32_t __lo_4156 = (uint32_t)(((uint32_t)0ULL));
+                    uint32_t __hi_4157 = (uint32_t)(width_4154);
+                    bool __step_4159 = false;
+                    for (uint32_t __cur_4158 = __lo_4156; ; ) {
+                        if (__step_4159) { __cur_4158 = (uint32_t)((uint64_t)(__cur_4158) + 1ULL); }
+                        __step_4159 = true;
+                        if (__cur_4158 >= __hi_4157) break;
+                        SLC_UNUSED uint32_t _w_4155 = __cur_4158;
+                        slc_string_push_byte((&out_4138), (uint8_t)(((uint8_t)94ULL)));
                     }
                 }
-                slc_string_push_byte((&out_4137), (uint8_t)(((uint8_t)10ULL)));
-                slc_drop_String(&text_4147);
+                slc_string_push_byte((&out_4138), (uint8_t)(((uint8_t)10ULL)));
+                slc_drop_String(&text_4148);
             }
         }
     }
-    slc_string __ret_4159 = slc_take_String((&out_4137));
-    slc_drop_String(&out_4137);
-    return __ret_4159;
+    slc_string __ret_4160 = slc_take_String((&out_4138));
+    slc_drop_String(&out_4138);
+    return __ret_4160;
 }
 
 static SLC_UNUSED Span slc_fn_tok_span(const Token* tok) {
@@ -22387,8 +22402,8 @@ static SLC_UNUSED TokKind slc_fn_lookup_keyword(const slc_string* s) {
 }
 
 static SLC_UNUSED slc_str slc_fn_tok_kind_name(TokKind k) {
-    SLC_UNUSED TokKind __sc_4160 = k;
-    switch (__sc_4160) {
+    SLC_UNUSED TokKind __sc_4161 = k;
+    switch (__sc_4161) {
     case TokKind_Invalid:
     {
         return ((slc_str){ .ptr = (const uint8_t*)"Invalid", .len = 7ULL });
@@ -22813,33 +22828,33 @@ static SLC_UNUSED TypeInfo slc_fn_mk_type_info(TyKind kind) {
 }
 
 static SLC_UNUSED uint32_t TypeArena__push_predef(TypeArena* self, const TypeInfo* info, slc_str mangle) {
-    SLC_UNUSED uint32_t id_4161 = ((uint32_t)0);
-    id_4161 = ((uint32_t)((uint64_t)(slc_list_List_TypeInfo_len((&self->infos))) & 4294967295ULL));
+    SLC_UNUSED uint32_t id_4162 = ((uint32_t)0);
+    id_4162 = ((uint32_t)((uint64_t)(slc_list_List_TypeInfo_len((&self->infos))) & 4294967295ULL));
     slc_list_List_TypeInfo_push((&self->infos), (*info));
     slc_list_List_String_push((&self->mangles), slc_string_from_str(mangle));
     slc_list_List_u8_push((&self->drop_cache), ((uint8_t)0ULL));
-    slc_map_Map_String_u32_set((&self->intern), slc_string_from_str(mangle), id_4161);
-    return id_4161;
+    slc_map_Map_String_u32_set((&self->intern), slc_string_from_str(mangle), id_4162);
+    return id_4162;
 }
 
 static SLC_UNUSED uint32_t TypeArena__intern_type(TypeArena* self, const TypeInfo* info, slc_string mangle) {
-    SLC_UNUSED slc_opt_Opt_u32 __sc_4162 = slc_map_Map_String_u32_get((&self->intern), slc_string_as_str((&mangle)));
-    if (__sc_4162.has) {
-        SLC_UNUSED uint32_t existing_4163 = __sc_4162.val;
-        uint32_t __ret_4164 = existing_4163;
+    SLC_UNUSED slc_opt_Opt_u32 __sc_4163 = slc_map_Map_String_u32_get((&self->intern), slc_string_as_str((&mangle)));
+    if (__sc_4163.has) {
+        SLC_UNUSED uint32_t existing_4164 = __sc_4163.val;
+        uint32_t __ret_4165 = existing_4164;
         slc_drop_String(&mangle);
-        return __ret_4164;
-    } else if (!__sc_4162.has) {
+        return __ret_4165;
+    } else if (!__sc_4163.has) {
     }
-    SLC_UNUSED uint32_t id_4165 = ((uint32_t)0);
-    id_4165 = ((uint32_t)((uint64_t)(slc_list_List_TypeInfo_len((&self->infos))) & 4294967295ULL));
+    SLC_UNUSED uint32_t id_4166 = ((uint32_t)0);
+    id_4166 = ((uint32_t)((uint64_t)(slc_list_List_TypeInfo_len((&self->infos))) & 4294967295ULL));
     slc_list_List_TypeInfo_push((&self->infos), (*info));
     slc_list_List_String_push((&self->mangles), slc_string_from_str(slc_string_as_str((&mangle))));
     slc_list_List_u8_push((&self->drop_cache), ((uint8_t)0ULL));
-    slc_map_Map_String_u32_set((&self->intern), slc_take_String((&mangle)), id_4165);
-    uint32_t __ret_4166 = id_4165;
+    slc_map_Map_String_u32_set((&self->intern), slc_take_String((&mangle)), id_4166);
+    uint32_t __ret_4167 = id_4166;
     slc_drop_String(&mangle);
-    return __ret_4166;
+    return __ret_4167;
 }
 
 static SLC_UNUSED TyKind TypeArena__kind_of(const TypeArena* self, uint32_t tid) {
@@ -22875,227 +22890,227 @@ static SLC_UNUSED uint32_t TypeArena__make_int(TypeArena* self, uint8_t width, b
         return TY_I64;
     } else {
     }
-    SLC_UNUSED slc_string m_4167 = ((slc_string){0});
-    m_4167 = slc_string_new();
+    SLC_UNUSED slc_string m_4168 = ((slc_string){0});
+    m_4168 = slc_string_new();
     if (slc_v_signed) {
-        slc_string_push_byte((&m_4167), (uint8_t)(((uint8_t)105U)));
+        slc_string_push_byte((&m_4168), (uint8_t)(((uint8_t)105U)));
     } else {
-        slc_string_push_byte((&m_4167), (uint8_t)(((uint8_t)117U)));
+        slc_string_push_byte((&m_4168), (uint8_t)(((uint8_t)117U)));
     }
-    slc_string_push_u64((&m_4167), (uint64_t)(((uint64_t)((uint64_t)(width) & 18446744073709551615ULL))));
-    SLC_UNUSED TypeInfo ti_4168 = ((TypeInfo){0});
-    ti_4168 = slc_fn_mk_type_info(TyKind_Int);
-    ti_4168.width = width;
-    ti_4168.is_signed = slc_v_signed;
-    uint32_t __ret_4169 = TypeArena__intern_type(self, (&ti_4168), slc_take_String((&m_4167)));
-    slc_drop_String(&m_4167);
-    return __ret_4169;
+    slc_string_push_u64((&m_4168), (uint64_t)(((uint64_t)((uint64_t)(width) & 18446744073709551615ULL))));
+    SLC_UNUSED TypeInfo ti_4169 = ((TypeInfo){0});
+    ti_4169 = slc_fn_mk_type_info(TyKind_Int);
+    ti_4169.width = width;
+    ti_4169.is_signed = slc_v_signed;
+    uint32_t __ret_4170 = TypeArena__intern_type(self, (&ti_4169), slc_take_String((&m_4168)));
+    slc_drop_String(&m_4168);
+    return __ret_4170;
 }
 
 static SLC_UNUSED uint32_t TypeArena__make_endian(TypeArena* self, uint8_t width, bool slc_v_signed, bool big) {
-    SLC_UNUSED slc_string m_4170 = ((slc_string){0});
-    m_4170 = slc_string_new();
+    SLC_UNUSED slc_string m_4171 = ((slc_string){0});
+    m_4171 = slc_string_new();
     if (slc_v_signed) {
-        slc_string_push_byte((&m_4170), (uint8_t)(((uint8_t)105U)));
+        slc_string_push_byte((&m_4171), (uint8_t)(((uint8_t)105U)));
     } else {
-        slc_string_push_byte((&m_4170), (uint8_t)(((uint8_t)117U)));
+        slc_string_push_byte((&m_4171), (uint8_t)(((uint8_t)117U)));
     }
-    slc_string_push_u64((&m_4170), (uint64_t)(((uint64_t)((uint64_t)(width) & 18446744073709551615ULL))));
+    slc_string_push_u64((&m_4171), (uint64_t)(((uint64_t)((uint64_t)(width) & 18446744073709551615ULL))));
     if (big) {
-        slc_string_push_str((&m_4170), ((slc_str){ .ptr = (const uint8_t*)"be", .len = 2ULL }));
+        slc_string_push_str((&m_4171), ((slc_str){ .ptr = (const uint8_t*)"be", .len = 2ULL }));
     } else {
-        slc_string_push_str((&m_4170), ((slc_str){ .ptr = (const uint8_t*)"le", .len = 2ULL }));
+        slc_string_push_str((&m_4171), ((slc_str){ .ptr = (const uint8_t*)"le", .len = 2ULL }));
     }
-    SLC_UNUSED TypeInfo ti_4171 = ((TypeInfo){0});
-    ti_4171 = slc_fn_mk_type_info(TyKind_Endian);
-    ti_4171.width = width;
-    ti_4171.is_signed = slc_v_signed;
-    ti_4171.is_big_endian = big;
-    uint32_t __ret_4172 = TypeArena__intern_type(self, (&ti_4171), slc_take_String((&m_4170)));
-    slc_drop_String(&m_4170);
-    return __ret_4172;
+    SLC_UNUSED TypeInfo ti_4172 = ((TypeInfo){0});
+    ti_4172 = slc_fn_mk_type_info(TyKind_Endian);
+    ti_4172.width = width;
+    ti_4172.is_signed = slc_v_signed;
+    ti_4172.is_big_endian = big;
+    uint32_t __ret_4173 = TypeArena__intern_type(self, (&ti_4172), slc_take_String((&m_4171)));
+    slc_drop_String(&m_4171);
+    return __ret_4173;
 }
 
 static SLC_UNUSED uint32_t TypeArena__make_vec(TypeArena* self, uint32_t elem, uint64_t lanes, slc_str mangle) {
-    SLC_UNUSED TypeInfo ti_4173 = ((TypeInfo){0});
-    ti_4173 = slc_fn_mk_type_info(TyKind_Vec);
-    ti_4173.elem = elem;
-    ti_4173.arr_len = lanes;
-    return TypeArena__intern_type(self, (&ti_4173), slc_string_from_str(mangle));
+    SLC_UNUSED TypeInfo ti_4174 = ((TypeInfo){0});
+    ti_4174 = slc_fn_mk_type_info(TyKind_Vec);
+    ti_4174.elem = elem;
+    ti_4174.arr_len = lanes;
+    return TypeArena__intern_type(self, (&ti_4174), slc_string_from_str(mangle));
 }
 
 static SLC_UNUSED uint32_t TypeArena__make_option(TypeArena* self, uint32_t elem) {
-    SLC_UNUSED slc_string m_4174 = ((slc_string){0});
-    m_4174 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"Opt_", .len = 4ULL }));
-    slc_string_push_str((&m_4174), slc_string_as_str(slc_list_List_String_at_const((&self->mangles), (size_t)(elem))));
-    SLC_UNUSED TypeInfo ti_4175 = ((TypeInfo){0});
-    ti_4175 = slc_fn_mk_type_info(TyKind_Option);
-    ti_4175.elem = elem;
-    uint32_t __ret_4176 = TypeArena__intern_type(self, (&ti_4175), slc_take_String((&m_4174)));
-    slc_drop_String(&m_4174);
-    return __ret_4176;
+    SLC_UNUSED slc_string m_4175 = ((slc_string){0});
+    m_4175 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"Opt_", .len = 4ULL }));
+    slc_string_push_str((&m_4175), slc_string_as_str(slc_list_List_String_at_const((&self->mangles), (size_t)(elem))));
+    SLC_UNUSED TypeInfo ti_4176 = ((TypeInfo){0});
+    ti_4176 = slc_fn_mk_type_info(TyKind_Option);
+    ti_4176.elem = elem;
+    uint32_t __ret_4177 = TypeArena__intern_type(self, (&ti_4176), slc_take_String((&m_4175)));
+    slc_drop_String(&m_4175);
+    return __ret_4177;
 }
 
 static SLC_UNUSED uint32_t TypeArena__make_list(TypeArena* self, uint32_t elem) {
-    SLC_UNUSED slc_string m_4177 = ((slc_string){0});
-    m_4177 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"List_", .len = 5ULL }));
-    slc_string_push_str((&m_4177), slc_string_as_str(slc_list_List_String_at_const((&self->mangles), (size_t)(elem))));
-    SLC_UNUSED TypeInfo ti_4178 = ((TypeInfo){0});
-    ti_4178 = slc_fn_mk_type_info(TyKind_List);
-    ti_4178.elem = elem;
-    uint32_t __ret_4179 = TypeArena__intern_type(self, (&ti_4178), slc_take_String((&m_4177)));
-    slc_drop_String(&m_4177);
-    return __ret_4179;
+    SLC_UNUSED slc_string m_4178 = ((slc_string){0});
+    m_4178 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"List_", .len = 5ULL }));
+    slc_string_push_str((&m_4178), slc_string_as_str(slc_list_List_String_at_const((&self->mangles), (size_t)(elem))));
+    SLC_UNUSED TypeInfo ti_4179 = ((TypeInfo){0});
+    ti_4179 = slc_fn_mk_type_info(TyKind_List);
+    ti_4179.elem = elem;
+    uint32_t __ret_4180 = TypeArena__intern_type(self, (&ti_4179), slc_take_String((&m_4178)));
+    slc_drop_String(&m_4178);
+    return __ret_4180;
 }
 
 static SLC_UNUSED uint32_t TypeArena__make_map(TypeArena* self, uint32_t key, uint32_t val) {
-    SLC_UNUSED slc_string m_4180 = ((slc_string){0});
-    m_4180 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"Map_", .len = 4ULL }));
-    slc_string_push_str((&m_4180), slc_string_as_str(slc_list_List_String_at_const((&self->mangles), (size_t)(key))));
-    slc_string_push_byte((&m_4180), (uint8_t)(((uint8_t)95U)));
-    slc_string_push_str((&m_4180), slc_string_as_str(slc_list_List_String_at_const((&self->mangles), (size_t)(val))));
-    SLC_UNUSED TypeInfo ti_4181 = ((TypeInfo){0});
-    ti_4181 = slc_fn_mk_type_info(TyKind_Map);
-    ti_4181.key = key;
-    ti_4181.val = val;
-    uint32_t __ret_4182 = TypeArena__intern_type(self, (&ti_4181), slc_take_String((&m_4180)));
-    slc_drop_String(&m_4180);
-    return __ret_4182;
+    SLC_UNUSED slc_string m_4181 = ((slc_string){0});
+    m_4181 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"Map_", .len = 4ULL }));
+    slc_string_push_str((&m_4181), slc_string_as_str(slc_list_List_String_at_const((&self->mangles), (size_t)(key))));
+    slc_string_push_byte((&m_4181), (uint8_t)(((uint8_t)95U)));
+    slc_string_push_str((&m_4181), slc_string_as_str(slc_list_List_String_at_const((&self->mangles), (size_t)(val))));
+    SLC_UNUSED TypeInfo ti_4182 = ((TypeInfo){0});
+    ti_4182 = slc_fn_mk_type_info(TyKind_Map);
+    ti_4182.key = key;
+    ti_4182.val = val;
+    uint32_t __ret_4183 = TypeArena__intern_type(self, (&ti_4182), slc_take_String((&m_4181)));
+    slc_drop_String(&m_4181);
+    return __ret_4183;
 }
 
 static SLC_UNUSED uint32_t TypeArena__make_tuple(TypeArena* self, const slc_list_List_u32* elems) {
-    SLC_UNUSED slc_string m_4183 = ((slc_string){0});
-    m_4183 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"Tup", .len = 3ULL }));
+    SLC_UNUSED slc_string m_4184 = ((slc_string){0});
+    m_4184 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"Tup", .len = 3ULL }));
     {
-        size_t __lo_4185 = (size_t)(((size_t)0ULL));
-        size_t __hi_4186 = (size_t)(slc_list_List_u32_len(elems));
-        bool __step_4188 = false;
-        for (size_t __cur_4187 = __lo_4185; ; ) {
-            if (__step_4188) { __cur_4187 = (size_t)((uint64_t)(__cur_4187) + 1ULL); }
-            __step_4188 = true;
-            if (__cur_4187 >= __hi_4186) break;
-            SLC_UNUSED size_t i_4184 = __cur_4187;
-            slc_string_push_byte((&m_4183), (uint8_t)(((uint8_t)95U)));
-            slc_string_push_str((&m_4183), slc_string_as_str(slc_list_List_String_at_const((&self->mangles), (size_t)((*slc_list_List_u32_at_const(elems, (size_t)(i_4184)))))));
+        size_t __lo_4186 = (size_t)(((size_t)0ULL));
+        size_t __hi_4187 = (size_t)(slc_list_List_u32_len(elems));
+        bool __step_4189 = false;
+        for (size_t __cur_4188 = __lo_4186; ; ) {
+            if (__step_4189) { __cur_4188 = (size_t)((uint64_t)(__cur_4188) + 1ULL); }
+            __step_4189 = true;
+            if (__cur_4188 >= __hi_4187) break;
+            SLC_UNUSED size_t i_4185 = __cur_4188;
+            slc_string_push_byte((&m_4184), (uint8_t)(((uint8_t)95U)));
+            slc_string_push_str((&m_4184), slc_string_as_str(slc_list_List_String_at_const((&self->mangles), (size_t)((*slc_list_List_u32_at_const(elems, (size_t)(i_4185)))))));
         }
     }
-    SLC_UNUSED slc_opt_Opt_u32 __sc_4189 = slc_map_Map_String_u32_get((&self->intern), slc_string_as_str((&m_4183)));
-    if (__sc_4189.has) {
-        SLC_UNUSED uint32_t existing_4190 = __sc_4189.val;
-        uint32_t __ret_4191 = existing_4190;
-        slc_drop_String(&m_4183);
-        return __ret_4191;
-    } else if (!__sc_4189.has) {
+    SLC_UNUSED slc_opt_Opt_u32 __sc_4190 = slc_map_Map_String_u32_get((&self->intern), slc_string_as_str((&m_4184)));
+    if (__sc_4190.has) {
+        SLC_UNUSED uint32_t existing_4191 = __sc_4190.val;
+        uint32_t __ret_4192 = existing_4191;
+        slc_drop_String(&m_4184);
+        return __ret_4192;
+    } else if (!__sc_4190.has) {
     }
-    SLC_UNUSED uint32_t start_4192 = ((uint32_t)0);
-    start_4192 = ((uint32_t)((uint64_t)(slc_list_List_u32_len((&self->elem_pool))) & 4294967295ULL));
+    SLC_UNUSED uint32_t start_4193 = ((uint32_t)0);
+    start_4193 = ((uint32_t)((uint64_t)(slc_list_List_u32_len((&self->elem_pool))) & 4294967295ULL));
     {
-        size_t __lo_4194 = (size_t)(((size_t)0ULL));
-        size_t __hi_4195 = (size_t)(slc_list_List_u32_len(elems));
-        bool __step_4197 = false;
-        for (size_t __cur_4196 = __lo_4194; ; ) {
-            if (__step_4197) { __cur_4196 = (size_t)((uint64_t)(__cur_4196) + 1ULL); }
-            __step_4197 = true;
-            if (__cur_4196 >= __hi_4195) break;
-            SLC_UNUSED size_t i_4193 = __cur_4196;
-            slc_list_List_u32_push((&self->elem_pool), (*slc_list_List_u32_at_const(elems, (size_t)(i_4193))));
+        size_t __lo_4195 = (size_t)(((size_t)0ULL));
+        size_t __hi_4196 = (size_t)(slc_list_List_u32_len(elems));
+        bool __step_4198 = false;
+        for (size_t __cur_4197 = __lo_4195; ; ) {
+            if (__step_4198) { __cur_4197 = (size_t)((uint64_t)(__cur_4197) + 1ULL); }
+            __step_4198 = true;
+            if (__cur_4197 >= __hi_4196) break;
+            SLC_UNUSED size_t i_4194 = __cur_4197;
+            slc_list_List_u32_push((&self->elem_pool), (*slc_list_List_u32_at_const(elems, (size_t)(i_4194))));
         }
     }
-    SLC_UNUSED TypeInfo ti_4198 = ((TypeInfo){0});
-    ti_4198 = slc_fn_mk_type_info(TyKind_Tuple);
-    ti_4198.elems_start = start_4192;
-    ti_4198.elems_len = ((uint32_t)((uint64_t)(slc_list_List_u32_len(elems)) & 4294967295ULL));
-    uint32_t __ret_4199 = TypeArena__intern_type(self, (&ti_4198), slc_take_String((&m_4183)));
-    slc_drop_String(&m_4183);
-    return __ret_4199;
+    SLC_UNUSED TypeInfo ti_4199 = ((TypeInfo){0});
+    ti_4199 = slc_fn_mk_type_info(TyKind_Tuple);
+    ti_4199.elems_start = start_4193;
+    ti_4199.elems_len = ((uint32_t)((uint64_t)(slc_list_List_u32_len(elems)) & 4294967295ULL));
+    uint32_t __ret_4200 = TypeArena__intern_type(self, (&ti_4199), slc_take_String((&m_4184)));
+    slc_drop_String(&m_4184);
+    return __ret_4200;
 }
 
 static SLC_UNUSED uint32_t TypeArena__make_array(TypeArena* self, uint32_t elem, uint64_t arr_len) {
-    SLC_UNUSED slc_string m_4200 = ((slc_string){0});
-    m_4200 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"Arr_", .len = 4ULL }));
-    slc_string_push_u64((&m_4200), (uint64_t)(arr_len));
-    slc_string_push_byte((&m_4200), (uint8_t)(((uint8_t)95U)));
-    slc_string_push_str((&m_4200), slc_string_as_str(slc_list_List_String_at_const((&self->mangles), (size_t)(elem))));
-    SLC_UNUSED TypeInfo ti_4201 = ((TypeInfo){0});
-    ti_4201 = slc_fn_mk_type_info(TyKind_Array);
-    ti_4201.elem = elem;
-    ti_4201.arr_len = arr_len;
-    uint32_t __ret_4202 = TypeArena__intern_type(self, (&ti_4201), slc_take_String((&m_4200)));
-    slc_drop_String(&m_4200);
-    return __ret_4202;
+    SLC_UNUSED slc_string m_4201 = ((slc_string){0});
+    m_4201 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"Arr_", .len = 4ULL }));
+    slc_string_push_u64((&m_4201), (uint64_t)(arr_len));
+    slc_string_push_byte((&m_4201), (uint8_t)(((uint8_t)95U)));
+    slc_string_push_str((&m_4201), slc_string_as_str(slc_list_List_String_at_const((&self->mangles), (size_t)(elem))));
+    SLC_UNUSED TypeInfo ti_4202 = ((TypeInfo){0});
+    ti_4202 = slc_fn_mk_type_info(TyKind_Array);
+    ti_4202.elem = elem;
+    ti_4202.arr_len = arr_len;
+    uint32_t __ret_4203 = TypeArena__intern_type(self, (&ti_4202), slc_take_String((&m_4201)));
+    slc_drop_String(&m_4201);
+    return __ret_4203;
 }
 
 static SLC_UNUSED uint32_t TypeArena__make_slice(TypeArena* self, uint32_t elem, bool is_mut) {
-    SLC_UNUSED slc_string m_4203 = ((slc_string){0});
-    m_4203 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"Slice_", .len = 6ULL }));
+    SLC_UNUSED slc_string m_4204 = ((slc_string){0});
+    m_4204 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"Slice_", .len = 6ULL }));
     if (is_mut) {
-        slc_string __mv_4204 = ((slc_string){0});
-        __mv_4204 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"MutSlice_", .len = 9ULL }));
-        slc_string* __slot_4205 = (&m_4203);
-        slc_drop_String(__slot_4205);
-        *__slot_4205 = __mv_4204;
+        slc_string __mv_4205 = ((slc_string){0});
+        __mv_4205 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"MutSlice_", .len = 9ULL }));
+        slc_string* __slot_4206 = (&m_4204);
+        slc_drop_String(__slot_4206);
+        *__slot_4206 = __mv_4205;
     }
-    slc_string_push_str((&m_4203), slc_string_as_str(slc_list_List_String_at_const((&self->mangles), (size_t)(elem))));
-    SLC_UNUSED TypeInfo ti_4206 = ((TypeInfo){0});
-    ti_4206 = slc_fn_mk_type_info(TyKind_Slice);
-    ti_4206.elem = elem;
-    ti_4206.is_mut = is_mut;
-    uint32_t __ret_4207 = TypeArena__intern_type(self, (&ti_4206), slc_take_String((&m_4203)));
-    slc_drop_String(&m_4203);
-    return __ret_4207;
+    slc_string_push_str((&m_4204), slc_string_as_str(slc_list_List_String_at_const((&self->mangles), (size_t)(elem))));
+    SLC_UNUSED TypeInfo ti_4207 = ((TypeInfo){0});
+    ti_4207 = slc_fn_mk_type_info(TyKind_Slice);
+    ti_4207.elem = elem;
+    ti_4207.is_mut = is_mut;
+    uint32_t __ret_4208 = TypeArena__intern_type(self, (&ti_4207), slc_take_String((&m_4204)));
+    slc_drop_String(&m_4204);
+    return __ret_4208;
 }
 
 static SLC_UNUSED uint32_t TypeArena__make_ptr(TypeArena* self, uint32_t elem, bool is_mut) {
-    SLC_UNUSED slc_string m_4208 = ((slc_string){0});
-    m_4208 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"Ptr_", .len = 4ULL }));
+    SLC_UNUSED slc_string m_4209 = ((slc_string){0});
+    m_4209 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"Ptr_", .len = 4ULL }));
     if (is_mut) {
-        slc_string __mv_4209 = ((slc_string){0});
-        __mv_4209 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"MutPtr_", .len = 7ULL }));
-        slc_string* __slot_4210 = (&m_4208);
-        slc_drop_String(__slot_4210);
-        *__slot_4210 = __mv_4209;
+        slc_string __mv_4210 = ((slc_string){0});
+        __mv_4210 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"MutPtr_", .len = 7ULL }));
+        slc_string* __slot_4211 = (&m_4209);
+        slc_drop_String(__slot_4211);
+        *__slot_4211 = __mv_4210;
     }
-    slc_string_push_str((&m_4208), slc_string_as_str(slc_list_List_String_at_const((&self->mangles), (size_t)(elem))));
-    SLC_UNUSED TypeInfo ti_4211 = ((TypeInfo){0});
-    ti_4211 = slc_fn_mk_type_info(TyKind_Ptr);
-    ti_4211.elem = elem;
-    ti_4211.is_mut = is_mut;
-    uint32_t __ret_4212 = TypeArena__intern_type(self, (&ti_4211), slc_take_String((&m_4208)));
-    slc_drop_String(&m_4208);
-    return __ret_4212;
+    slc_string_push_str((&m_4209), slc_string_as_str(slc_list_List_String_at_const((&self->mangles), (size_t)(elem))));
+    SLC_UNUSED TypeInfo ti_4212 = ((TypeInfo){0});
+    ti_4212 = slc_fn_mk_type_info(TyKind_Ptr);
+    ti_4212.elem = elem;
+    ti_4212.is_mut = is_mut;
+    uint32_t __ret_4213 = TypeArena__intern_type(self, (&ti_4212), slc_take_String((&m_4209)));
+    slc_drop_String(&m_4209);
+    return __ret_4213;
 }
 
 static SLC_UNUSED uint32_t TypeArena__make_own(TypeArena* self, uint32_t elem) {
-    SLC_UNUSED slc_string m_4213 = ((slc_string){0});
-    m_4213 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"Own_", .len = 4ULL }));
-    slc_string_push_str((&m_4213), slc_string_as_str(slc_list_List_String_at_const((&self->mangles), (size_t)(elem))));
-    SLC_UNUSED TypeInfo ti_4214 = ((TypeInfo){0});
-    ti_4214 = slc_fn_mk_type_info(TyKind_Own);
-    ti_4214.elem = elem;
-    uint32_t __ret_4215 = TypeArena__intern_type(self, (&ti_4214), slc_take_String((&m_4213)));
-    slc_drop_String(&m_4213);
-    return __ret_4215;
+    SLC_UNUSED slc_string m_4214 = ((slc_string){0});
+    m_4214 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"Own_", .len = 4ULL }));
+    slc_string_push_str((&m_4214), slc_string_as_str(slc_list_List_String_at_const((&self->mangles), (size_t)(elem))));
+    SLC_UNUSED TypeInfo ti_4215 = ((TypeInfo){0});
+    ti_4215 = slc_fn_mk_type_info(TyKind_Own);
+    ti_4215.elem = elem;
+    uint32_t __ret_4216 = TypeArena__intern_type(self, (&ti_4215), slc_take_String((&m_4214)));
+    slc_drop_String(&m_4214);
+    return __ret_4216;
 }
 
 static SLC_UNUSED uint32_t TypeArena__make_struct(TypeArena* self, uint32_t sid, const slc_string* name) {
-    SLC_UNUSED TypeInfo ti_4216 = ((TypeInfo){0});
-    ti_4216 = slc_fn_mk_type_info(TyKind_Struct);
-    ti_4216.decl_id = sid;
-    return TypeArena__intern_type(self, (&ti_4216), slc_string_from_str(slc_string_as_str(name)));
-}
-
-static SLC_UNUSED uint32_t TypeArena__make_enum(TypeArena* self, uint32_t eid, const slc_string* name) {
     SLC_UNUSED TypeInfo ti_4217 = ((TypeInfo){0});
-    ti_4217 = slc_fn_mk_type_info(TyKind_Enum);
-    ti_4217.decl_id = eid;
+    ti_4217 = slc_fn_mk_type_info(TyKind_Struct);
+    ti_4217.decl_id = sid;
     return TypeArena__intern_type(self, (&ti_4217), slc_string_from_str(slc_string_as_str(name)));
 }
 
-static SLC_UNUSED uint32_t TypeArena__make_bitstruct(TypeArena* self, uint32_t bid, const slc_string* name) {
+static SLC_UNUSED uint32_t TypeArena__make_enum(TypeArena* self, uint32_t eid, const slc_string* name) {
     SLC_UNUSED TypeInfo ti_4218 = ((TypeInfo){0});
-    ti_4218 = slc_fn_mk_type_info(TyKind_BitStruct);
-    ti_4218.decl_id = bid;
+    ti_4218 = slc_fn_mk_type_info(TyKind_Enum);
+    ti_4218.decl_id = eid;
     return TypeArena__intern_type(self, (&ti_4218), slc_string_from_str(slc_string_as_str(name)));
+}
+
+static SLC_UNUSED uint32_t TypeArena__make_bitstruct(TypeArena* self, uint32_t bid, const slc_string* name) {
+    SLC_UNUSED TypeInfo ti_4219 = ((TypeInfo){0});
+    ti_4219 = slc_fn_mk_type_info(TyKind_BitStruct);
+    ti_4219.decl_id = bid;
+    return TypeArena__intern_type(self, (&ti_4219), slc_string_from_str(slc_string_as_str(name)));
 }
 
 static SLC_UNUSED uint32_t TypeArena__resolve_builtin_name(TypeArena* self, const slc_string* name) {
@@ -23166,41 +23181,41 @@ static SLC_UNUSED uint32_t TypeArena__resolve_builtin_name(TypeArena* self, cons
     } else {
     }
     if ((slc_str_len(slc_string_as_str(name))) >= (((size_t)2ULL))) {
-        SLC_UNUSED uint8_t c0_4219 = ((uint8_t)0);
-        c0_4219 = slc_str_byte_at(slc_string_as_str(name), (size_t)(((size_t)0ULL)));
-        if ((((c0_4219) == (((uint8_t)117U))) || ((c0_4219) == (((uint8_t)105U))))) {
-            SLC_UNUSED uint32_t w_4220 = ((uint32_t)0);
-            w_4220 = ((uint32_t)0ULL);
-            SLC_UNUSED bool ok_4221 = false;
-            ok_4221 = true;
+        SLC_UNUSED uint8_t c0_4220 = ((uint8_t)0);
+        c0_4220 = slc_str_byte_at(slc_string_as_str(name), (size_t)(((size_t)0ULL)));
+        if ((((c0_4220) == (((uint8_t)117U))) || ((c0_4220) == (((uint8_t)105U))))) {
+            SLC_UNUSED uint32_t w_4221 = ((uint32_t)0);
+            w_4221 = ((uint32_t)0ULL);
+            SLC_UNUSED bool ok_4222 = false;
+            ok_4222 = true;
             {
-                size_t __lo_4223 = (size_t)(((size_t)1ULL));
-                size_t __hi_4224 = (size_t)(slc_str_len(slc_string_as_str(name)));
-                bool __step_4226 = false;
-                for (size_t __cur_4225 = __lo_4223; ; ) {
-                    if (__step_4226) { __cur_4225 = (size_t)((uint64_t)(__cur_4225) + 1ULL); }
-                    __step_4226 = true;
-                    if (__cur_4225 >= __hi_4224) break;
-                    SLC_UNUSED size_t i_4222 = __cur_4225;
-                    SLC_UNUSED uint8_t b_4227 = ((uint8_t)0);
-                    b_4227 = slc_str_byte_at(slc_string_as_str(name), (size_t)(i_4222));
-                    if ((((b_4227) < (((uint8_t)48U))) || ((b_4227) > (((uint8_t)57U))))) {
-                        ok_4221 = false;
+                size_t __lo_4224 = (size_t)(((size_t)1ULL));
+                size_t __hi_4225 = (size_t)(slc_str_len(slc_string_as_str(name)));
+                bool __step_4227 = false;
+                for (size_t __cur_4226 = __lo_4224; ; ) {
+                    if (__step_4227) { __cur_4226 = (size_t)((uint64_t)(__cur_4226) + 1ULL); }
+                    __step_4227 = true;
+                    if (__cur_4226 >= __hi_4225) break;
+                    SLC_UNUSED size_t i_4223 = __cur_4226;
+                    SLC_UNUSED uint8_t b_4228 = ((uint8_t)0);
+                    b_4228 = slc_str_byte_at(slc_string_as_str(name), (size_t)(i_4223));
+                    if ((((b_4228) < (((uint8_t)48U))) || ((b_4228) > (((uint8_t)57U))))) {
+                        ok_4222 = false;
                         break;
                     }
-                    w_4220 = ((uint32_t)(((uint64_t)(((uint32_t)(((uint64_t)(w_4220) * (uint64_t)(((uint32_t)10ULL))) & 4294967295ULL))) + (uint64_t)(((uint32_t)((uint64_t)(((uint8_t)(((uint64_t)(b_4227) - (uint64_t)(((uint8_t)48U))) & 255ULL))) & 4294967295ULL)))) & 4294967295ULL));
-                    if ((w_4220) > (((uint32_t)64ULL))) {
-                        ok_4221 = false;
+                    w_4221 = ((uint32_t)(((uint64_t)(((uint32_t)(((uint64_t)(w_4221) * (uint64_t)(((uint32_t)10ULL))) & 4294967295ULL))) + (uint64_t)(((uint32_t)((uint64_t)(((uint8_t)(((uint64_t)(b_4228) - (uint64_t)(((uint8_t)48U))) & 255ULL))) & 4294967295ULL)))) & 4294967295ULL));
+                    if ((w_4221) > (((uint32_t)64ULL))) {
+                        ok_4222 = false;
                         break;
                     }
                 }
             }
-            if (ok_4221) {
-                if ((((((c0_4219) == (((uint8_t)117U))) && ((w_4220) >= (((uint32_t)1ULL))))) && ((w_4220) <= (((uint32_t)64ULL))))) {
-                    return TypeArena__make_int(self, ((uint8_t)((uint64_t)(w_4220) & 255ULL)), false);
+            if (ok_4222) {
+                if ((((((c0_4220) == (((uint8_t)117U))) && ((w_4221) >= (((uint32_t)1ULL))))) && ((w_4221) <= (((uint32_t)64ULL))))) {
+                    return TypeArena__make_int(self, ((uint8_t)((uint64_t)(w_4221) & 255ULL)), false);
                 }
-                if ((((((c0_4219) == (((uint8_t)105U))) && ((w_4220) >= (((uint32_t)2ULL))))) && ((w_4220) <= (((uint32_t)64ULL))))) {
-                    return TypeArena__make_int(self, ((uint8_t)((uint64_t)(w_4220) & 255ULL)), true);
+                if ((((((c0_4220) == (((uint8_t)105U))) && ((w_4221) >= (((uint32_t)2ULL))))) && ((w_4221) <= (((uint32_t)64ULL))))) {
+                    return TypeArena__make_int(self, ((uint8_t)((uint64_t)(w_4221) & 255ULL)), true);
                 }
             }
         }
@@ -23209,33 +23224,33 @@ static SLC_UNUSED uint32_t TypeArena__resolve_builtin_name(TypeArena* self, cons
 }
 
 static SLC_UNUSED bool TypeArena__is_int(const TypeArena* self, uint32_t tid) {
-    SLC_UNUSED TyKind k_4228 = ((TyKind)0);
-    k_4228 = TypeArena__kind_of(self, tid);
-    return (((k_4228) == (TyKind_Int)) || ((k_4228) == (TyKind_UntypedInt)));
+    SLC_UNUSED TyKind k_4229 = ((TyKind)0);
+    k_4229 = TypeArena__kind_of(self, tid);
+    return (((k_4229) == (TyKind_Int)) || ((k_4229) == (TyKind_UntypedInt)));
 }
 
 static SLC_UNUSED bool TypeArena__is_unsigned_int(const TypeArena* self, uint32_t tid) {
     if ((((tid) == (NO_ID)) || ((((size_t)((uint64_t)(tid) & 18446744073709551615ULL))) >= (slc_list_List_TypeInfo_len((&self->infos)))))) {
         return false;
     }
-    SLC_UNUSED TypeInfo ti_4229 = ((TypeInfo){0});
-    ti_4229 = (*slc_list_List_TypeInfo_at_const((&self->infos), (size_t)(tid)));
-    return (((((ti_4229.kind) == (TyKind_Int)) && ((!(ti_4229.is_signed))))) || ((ti_4229.kind) == (TyKind_UntypedInt)));
+    SLC_UNUSED TypeInfo ti_4230 = ((TypeInfo){0});
+    ti_4230 = (*slc_list_List_TypeInfo_at_const((&self->infos), (size_t)(tid)));
+    return (((((ti_4230.kind) == (TyKind_Int)) && ((!(ti_4230.is_signed))))) || ((ti_4230.kind) == (TyKind_UntypedInt)));
 }
 
 static SLC_UNUSED bool TypeArena__is_signed_int(const TypeArena* self, uint32_t tid) {
     if ((((tid) == (NO_ID)) || ((((size_t)((uint64_t)(tid) & 18446744073709551615ULL))) >= (slc_list_List_TypeInfo_len((&self->infos)))))) {
         return false;
     }
-    SLC_UNUSED TypeInfo ti_4230 = ((TypeInfo){0});
-    ti_4230 = (*slc_list_List_TypeInfo_at_const((&self->infos), (size_t)(tid)));
-    return (((ti_4230.kind) == (TyKind_Int)) && (ti_4230.is_signed));
+    SLC_UNUSED TypeInfo ti_4231 = ((TypeInfo){0});
+    ti_4231 = (*slc_list_List_TypeInfo_at_const((&self->infos), (size_t)(tid)));
+    return (((ti_4231.kind) == (TyKind_Int)) && (ti_4231.is_signed));
 }
 
 static SLC_UNUSED bool TypeArena__is_float(const TypeArena* self, uint32_t tid) {
-    SLC_UNUSED TyKind k_4231 = ((TyKind)0);
-    k_4231 = TypeArena__kind_of(self, tid);
-    return (((k_4231) == (TyKind_Float)) || ((k_4231) == (TyKind_UntypedFloat)));
+    SLC_UNUSED TyKind k_4232 = ((TyKind)0);
+    k_4232 = TypeArena__kind_of(self, tid);
+    return (((k_4232) == (TyKind_Float)) || ((k_4232) == (TyKind_UntypedFloat)));
 }
 
 static SLC_UNUSED bool TypeArena__is_numeric(const TypeArena* self, uint32_t tid) {
@@ -23243,112 +23258,112 @@ static SLC_UNUSED bool TypeArena__is_numeric(const TypeArena* self, uint32_t tid
 }
 
 static SLC_UNUSED bool TypeArena__is_string_like(const TypeArena* self, uint32_t tid) {
-    SLC_UNUSED TyKind k_4232 = ((TyKind)0);
-    k_4232 = TypeArena__kind_of(self, tid);
-    return (((k_4232) == (TyKind_Str)) || ((k_4232) == (TyKind_String)));
+    SLC_UNUSED TyKind k_4233 = ((TyKind)0);
+    k_4233 = TypeArena__kind_of(self, tid);
+    return (((k_4233) == (TyKind_Str)) || ((k_4233) == (TyKind_String)));
 }
 
 static SLC_UNUSED bool TypeArena__is_untyped(const TypeArena* self, uint32_t tid) {
-    SLC_UNUSED TyKind k_4233 = ((TyKind)0);
-    k_4233 = TypeArena__kind_of(self, tid);
-    return (((((k_4233) == (TyKind_UntypedInt)) || ((k_4233) == (TyKind_UntypedFloat)))) || ((k_4233) == (TyKind_UntypedOpt)));
+    SLC_UNUSED TyKind k_4234 = ((TyKind)0);
+    k_4234 = TypeArena__kind_of(self, tid);
+    return (((((k_4234) == (TyKind_UntypedInt)) || ((k_4234) == (TyKind_UntypedFloat)))) || ((k_4234) == (TyKind_UntypedOpt)));
 }
 
 static SLC_UNUSED bool TypeArena__is_concrete_numeric(const TypeArena* self, uint32_t tid) {
-    SLC_UNUSED TyKind k_4234 = ((TyKind)0);
-    k_4234 = TypeArena__kind_of(self, tid);
-    return (((k_4234) == (TyKind_Int)) || ((k_4234) == (TyKind_Float)));
+    SLC_UNUSED TyKind k_4235 = ((TyKind)0);
+    k_4235 = TypeArena__kind_of(self, tid);
+    return (((k_4235) == (TyKind_Int)) || ((k_4235) == (TyKind_Float)));
 }
 
 static SLC_UNUSED TypeArena slc_fn_new_type_arena(void) {
-    SLC_UNUSED TypeArena ta_4235 = ((TypeArena){0});
-    ta_4235 = ((TypeArena){ .infos = slc_list_List_TypeInfo_new(), .mangles = slc_list_List_String_new(), .elem_pool = slc_list_List_u32_new(), .intern = slc_map_Map_String_u32_new(), .drop_cache = slc_list_List_u8_new() });
-    SLC_UNUSED uint32_t _0_4236 = ((uint32_t)0);
-    _0_4236 = ({ TypeInfo __rd_4237 = slc_fn_mk_type_info(TyKind_Error); uint32_t __tr_4238 = TypeArena__push_predef((&ta_4235), (&__rd_4237), ((slc_str){ .ptr = (const uint8_t*)"error", .len = 5ULL })); __tr_4238; });
-    SLC_UNUSED uint32_t _1_4239 = ((uint32_t)0);
-    _1_4239 = ({ TypeInfo __rd_4240 = slc_fn_mk_type_info(TyKind_Void); uint32_t __tr_4241 = TypeArena__push_predef((&ta_4235), (&__rd_4240), ((slc_str){ .ptr = (const uint8_t*)"void", .len = 4ULL })); __tr_4241; });
-    SLC_UNUSED uint32_t _2_4242 = ((uint32_t)0);
-    _2_4242 = ({ TypeInfo __rd_4243 = slc_fn_mk_type_info(TyKind_Bool); uint32_t __tr_4244 = TypeArena__push_predef((&ta_4235), (&__rd_4243), ((slc_str){ .ptr = (const uint8_t*)"bool", .len = 4ULL })); __tr_4244; });
-    SLC_UNUSED TypeInfo u8t_4245 = ((TypeInfo){0});
-    u8t_4245 = slc_fn_mk_type_info(TyKind_Int);
-    u8t_4245.width = ((uint8_t)8ULL);
-    SLC_UNUSED uint32_t _3_4246 = ((uint32_t)0);
-    _3_4246 = TypeArena__push_predef((&ta_4235), (&u8t_4245), ((slc_str){ .ptr = (const uint8_t*)"u8", .len = 2ULL }));
-    SLC_UNUSED TypeInfo u16t_4247 = ((TypeInfo){0});
-    u16t_4247 = slc_fn_mk_type_info(TyKind_Int);
-    u16t_4247.width = ((uint8_t)16ULL);
-    SLC_UNUSED uint32_t _4_4248 = ((uint32_t)0);
-    _4_4248 = TypeArena__push_predef((&ta_4235), (&u16t_4247), ((slc_str){ .ptr = (const uint8_t*)"u16", .len = 3ULL }));
-    SLC_UNUSED TypeInfo u32t_4249 = ((TypeInfo){0});
-    u32t_4249 = slc_fn_mk_type_info(TyKind_Int);
-    u32t_4249.width = ((uint8_t)32ULL);
-    SLC_UNUSED uint32_t _5_4250 = ((uint32_t)0);
-    _5_4250 = TypeArena__push_predef((&ta_4235), (&u32t_4249), ((slc_str){ .ptr = (const uint8_t*)"u32", .len = 3ULL }));
-    SLC_UNUSED TypeInfo u64t_4251 = ((TypeInfo){0});
-    u64t_4251 = slc_fn_mk_type_info(TyKind_Int);
-    u64t_4251.width = ((uint8_t)64ULL);
-    SLC_UNUSED uint32_t _6_4252 = ((uint32_t)0);
-    _6_4252 = TypeArena__push_predef((&ta_4235), (&u64t_4251), ((slc_str){ .ptr = (const uint8_t*)"u64", .len = 3ULL }));
-    SLC_UNUSED TypeInfo i8t_4253 = ((TypeInfo){0});
-    i8t_4253 = slc_fn_mk_type_info(TyKind_Int);
-    i8t_4253.width = ((uint8_t)8ULL);
-    i8t_4253.is_signed = true;
-    SLC_UNUSED uint32_t _7_4254 = ((uint32_t)0);
-    _7_4254 = TypeArena__push_predef((&ta_4235), (&i8t_4253), ((slc_str){ .ptr = (const uint8_t*)"i8", .len = 2ULL }));
-    SLC_UNUSED TypeInfo i16t_4255 = ((TypeInfo){0});
-    i16t_4255 = slc_fn_mk_type_info(TyKind_Int);
-    i16t_4255.width = ((uint8_t)16ULL);
-    i16t_4255.is_signed = true;
-    SLC_UNUSED uint32_t _8_4256 = ((uint32_t)0);
-    _8_4256 = TypeArena__push_predef((&ta_4235), (&i16t_4255), ((slc_str){ .ptr = (const uint8_t*)"i16", .len = 3ULL }));
-    SLC_UNUSED TypeInfo i32t_4257 = ((TypeInfo){0});
-    i32t_4257 = slc_fn_mk_type_info(TyKind_Int);
-    i32t_4257.width = ((uint8_t)32ULL);
-    i32t_4257.is_signed = true;
-    SLC_UNUSED uint32_t _9_4258 = ((uint32_t)0);
-    _9_4258 = TypeArena__push_predef((&ta_4235), (&i32t_4257), ((slc_str){ .ptr = (const uint8_t*)"i32", .len = 3ULL }));
-    SLC_UNUSED TypeInfo i64t_4259 = ((TypeInfo){0});
-    i64t_4259 = slc_fn_mk_type_info(TyKind_Int);
-    i64t_4259.width = ((uint8_t)64ULL);
-    i64t_4259.is_signed = true;
-    SLC_UNUSED uint32_t _10_4260 = ((uint32_t)0);
-    _10_4260 = TypeArena__push_predef((&ta_4235), (&i64t_4259), ((slc_str){ .ptr = (const uint8_t*)"i64", .len = 3ULL }));
-    SLC_UNUSED TypeInfo ust_4261 = ((TypeInfo){0});
-    ust_4261 = slc_fn_mk_type_info(TyKind_Int);
-    ust_4261.width = ((uint8_t)64ULL);
-    ust_4261.is_usize = true;
-    SLC_UNUSED uint32_t _11_4262 = ((uint32_t)0);
-    _11_4262 = TypeArena__push_predef((&ta_4235), (&ust_4261), ((slc_str){ .ptr = (const uint8_t*)"usize", .len = 5ULL }));
-    SLC_UNUSED TypeInfo ist_4263 = ((TypeInfo){0});
-    ist_4263 = slc_fn_mk_type_info(TyKind_Int);
-    ist_4263.width = ((uint8_t)64ULL);
-    ist_4263.is_signed = true;
-    ist_4263.is_usize = true;
-    SLC_UNUSED uint32_t _12_4264 = ((uint32_t)0);
-    _12_4264 = TypeArena__push_predef((&ta_4235), (&ist_4263), ((slc_str){ .ptr = (const uint8_t*)"isize", .len = 5ULL }));
-    SLC_UNUSED TypeInfo f32t_4265 = ((TypeInfo){0});
-    f32t_4265 = slc_fn_mk_type_info(TyKind_Float);
-    f32t_4265.width = ((uint8_t)32ULL);
-    SLC_UNUSED uint32_t _13_4266 = ((uint32_t)0);
-    _13_4266 = TypeArena__push_predef((&ta_4235), (&f32t_4265), ((slc_str){ .ptr = (const uint8_t*)"f32", .len = 3ULL }));
-    SLC_UNUSED TypeInfo f64t_4267 = ((TypeInfo){0});
-    f64t_4267 = slc_fn_mk_type_info(TyKind_Float);
-    f64t_4267.width = ((uint8_t)64ULL);
-    SLC_UNUSED uint32_t _14_4268 = ((uint32_t)0);
-    _14_4268 = TypeArena__push_predef((&ta_4235), (&f64t_4267), ((slc_str){ .ptr = (const uint8_t*)"f64", .len = 3ULL }));
-    SLC_UNUSED uint32_t _15_4269 = ((uint32_t)0);
-    _15_4269 = ({ TypeInfo __rd_4270 = slc_fn_mk_type_info(TyKind_Str); uint32_t __tr_4271 = TypeArena__push_predef((&ta_4235), (&__rd_4270), ((slc_str){ .ptr = (const uint8_t*)"Str", .len = 3ULL })); __tr_4271; });
-    SLC_UNUSED uint32_t _16_4272 = ((uint32_t)0);
-    _16_4272 = ({ TypeInfo __rd_4273 = slc_fn_mk_type_info(TyKind_String); uint32_t __tr_4274 = TypeArena__push_predef((&ta_4235), (&__rd_4273), ((slc_str){ .ptr = (const uint8_t*)"String", .len = 6ULL })); __tr_4274; });
-    SLC_UNUSED uint32_t _17_4275 = ((uint32_t)0);
-    _17_4275 = ({ TypeInfo __rd_4276 = slc_fn_mk_type_info(TyKind_UntypedInt); uint32_t __tr_4277 = TypeArena__push_predef((&ta_4235), (&__rd_4276), ((slc_str){ .ptr = (const uint8_t*)"untyped_int", .len = 11ULL })); __tr_4277; });
-    SLC_UNUSED uint32_t _18_4278 = ((uint32_t)0);
-    _18_4278 = ({ TypeInfo __rd_4279 = slc_fn_mk_type_info(TyKind_UntypedFloat); uint32_t __tr_4280 = TypeArena__push_predef((&ta_4235), (&__rd_4279), ((slc_str){ .ptr = (const uint8_t*)"untyped_float", .len = 13ULL })); __tr_4280; });
-    SLC_UNUSED uint32_t _19_4281 = ((uint32_t)0);
-    _19_4281 = ({ TypeInfo __rd_4282 = slc_fn_mk_type_info(TyKind_UntypedOpt); uint32_t __tr_4283 = TypeArena__push_predef((&ta_4235), (&__rd_4282), ((slc_str){ .ptr = (const uint8_t*)"untyped_opt", .len = 11ULL })); __tr_4283; });
-    TypeArena __ret_4284 = slc_take_TypeArena((&ta_4235));
-    slc_drop_TypeArena(&ta_4235);
-    return __ret_4284;
+    SLC_UNUSED TypeArena ta_4236 = ((TypeArena){0});
+    ta_4236 = ((TypeArena){ .infos = slc_list_List_TypeInfo_new(), .mangles = slc_list_List_String_new(), .elem_pool = slc_list_List_u32_new(), .intern = slc_map_Map_String_u32_new(), .drop_cache = slc_list_List_u8_new() });
+    SLC_UNUSED uint32_t _0_4237 = ((uint32_t)0);
+    _0_4237 = ({ TypeInfo __rd_4238 = slc_fn_mk_type_info(TyKind_Error); uint32_t __tr_4239 = TypeArena__push_predef((&ta_4236), (&__rd_4238), ((slc_str){ .ptr = (const uint8_t*)"error", .len = 5ULL })); __tr_4239; });
+    SLC_UNUSED uint32_t _1_4240 = ((uint32_t)0);
+    _1_4240 = ({ TypeInfo __rd_4241 = slc_fn_mk_type_info(TyKind_Void); uint32_t __tr_4242 = TypeArena__push_predef((&ta_4236), (&__rd_4241), ((slc_str){ .ptr = (const uint8_t*)"void", .len = 4ULL })); __tr_4242; });
+    SLC_UNUSED uint32_t _2_4243 = ((uint32_t)0);
+    _2_4243 = ({ TypeInfo __rd_4244 = slc_fn_mk_type_info(TyKind_Bool); uint32_t __tr_4245 = TypeArena__push_predef((&ta_4236), (&__rd_4244), ((slc_str){ .ptr = (const uint8_t*)"bool", .len = 4ULL })); __tr_4245; });
+    SLC_UNUSED TypeInfo u8t_4246 = ((TypeInfo){0});
+    u8t_4246 = slc_fn_mk_type_info(TyKind_Int);
+    u8t_4246.width = ((uint8_t)8ULL);
+    SLC_UNUSED uint32_t _3_4247 = ((uint32_t)0);
+    _3_4247 = TypeArena__push_predef((&ta_4236), (&u8t_4246), ((slc_str){ .ptr = (const uint8_t*)"u8", .len = 2ULL }));
+    SLC_UNUSED TypeInfo u16t_4248 = ((TypeInfo){0});
+    u16t_4248 = slc_fn_mk_type_info(TyKind_Int);
+    u16t_4248.width = ((uint8_t)16ULL);
+    SLC_UNUSED uint32_t _4_4249 = ((uint32_t)0);
+    _4_4249 = TypeArena__push_predef((&ta_4236), (&u16t_4248), ((slc_str){ .ptr = (const uint8_t*)"u16", .len = 3ULL }));
+    SLC_UNUSED TypeInfo u32t_4250 = ((TypeInfo){0});
+    u32t_4250 = slc_fn_mk_type_info(TyKind_Int);
+    u32t_4250.width = ((uint8_t)32ULL);
+    SLC_UNUSED uint32_t _5_4251 = ((uint32_t)0);
+    _5_4251 = TypeArena__push_predef((&ta_4236), (&u32t_4250), ((slc_str){ .ptr = (const uint8_t*)"u32", .len = 3ULL }));
+    SLC_UNUSED TypeInfo u64t_4252 = ((TypeInfo){0});
+    u64t_4252 = slc_fn_mk_type_info(TyKind_Int);
+    u64t_4252.width = ((uint8_t)64ULL);
+    SLC_UNUSED uint32_t _6_4253 = ((uint32_t)0);
+    _6_4253 = TypeArena__push_predef((&ta_4236), (&u64t_4252), ((slc_str){ .ptr = (const uint8_t*)"u64", .len = 3ULL }));
+    SLC_UNUSED TypeInfo i8t_4254 = ((TypeInfo){0});
+    i8t_4254 = slc_fn_mk_type_info(TyKind_Int);
+    i8t_4254.width = ((uint8_t)8ULL);
+    i8t_4254.is_signed = true;
+    SLC_UNUSED uint32_t _7_4255 = ((uint32_t)0);
+    _7_4255 = TypeArena__push_predef((&ta_4236), (&i8t_4254), ((slc_str){ .ptr = (const uint8_t*)"i8", .len = 2ULL }));
+    SLC_UNUSED TypeInfo i16t_4256 = ((TypeInfo){0});
+    i16t_4256 = slc_fn_mk_type_info(TyKind_Int);
+    i16t_4256.width = ((uint8_t)16ULL);
+    i16t_4256.is_signed = true;
+    SLC_UNUSED uint32_t _8_4257 = ((uint32_t)0);
+    _8_4257 = TypeArena__push_predef((&ta_4236), (&i16t_4256), ((slc_str){ .ptr = (const uint8_t*)"i16", .len = 3ULL }));
+    SLC_UNUSED TypeInfo i32t_4258 = ((TypeInfo){0});
+    i32t_4258 = slc_fn_mk_type_info(TyKind_Int);
+    i32t_4258.width = ((uint8_t)32ULL);
+    i32t_4258.is_signed = true;
+    SLC_UNUSED uint32_t _9_4259 = ((uint32_t)0);
+    _9_4259 = TypeArena__push_predef((&ta_4236), (&i32t_4258), ((slc_str){ .ptr = (const uint8_t*)"i32", .len = 3ULL }));
+    SLC_UNUSED TypeInfo i64t_4260 = ((TypeInfo){0});
+    i64t_4260 = slc_fn_mk_type_info(TyKind_Int);
+    i64t_4260.width = ((uint8_t)64ULL);
+    i64t_4260.is_signed = true;
+    SLC_UNUSED uint32_t _10_4261 = ((uint32_t)0);
+    _10_4261 = TypeArena__push_predef((&ta_4236), (&i64t_4260), ((slc_str){ .ptr = (const uint8_t*)"i64", .len = 3ULL }));
+    SLC_UNUSED TypeInfo ust_4262 = ((TypeInfo){0});
+    ust_4262 = slc_fn_mk_type_info(TyKind_Int);
+    ust_4262.width = ((uint8_t)64ULL);
+    ust_4262.is_usize = true;
+    SLC_UNUSED uint32_t _11_4263 = ((uint32_t)0);
+    _11_4263 = TypeArena__push_predef((&ta_4236), (&ust_4262), ((slc_str){ .ptr = (const uint8_t*)"usize", .len = 5ULL }));
+    SLC_UNUSED TypeInfo ist_4264 = ((TypeInfo){0});
+    ist_4264 = slc_fn_mk_type_info(TyKind_Int);
+    ist_4264.width = ((uint8_t)64ULL);
+    ist_4264.is_signed = true;
+    ist_4264.is_usize = true;
+    SLC_UNUSED uint32_t _12_4265 = ((uint32_t)0);
+    _12_4265 = TypeArena__push_predef((&ta_4236), (&ist_4264), ((slc_str){ .ptr = (const uint8_t*)"isize", .len = 5ULL }));
+    SLC_UNUSED TypeInfo f32t_4266 = ((TypeInfo){0});
+    f32t_4266 = slc_fn_mk_type_info(TyKind_Float);
+    f32t_4266.width = ((uint8_t)32ULL);
+    SLC_UNUSED uint32_t _13_4267 = ((uint32_t)0);
+    _13_4267 = TypeArena__push_predef((&ta_4236), (&f32t_4266), ((slc_str){ .ptr = (const uint8_t*)"f32", .len = 3ULL }));
+    SLC_UNUSED TypeInfo f64t_4268 = ((TypeInfo){0});
+    f64t_4268 = slc_fn_mk_type_info(TyKind_Float);
+    f64t_4268.width = ((uint8_t)64ULL);
+    SLC_UNUSED uint32_t _14_4269 = ((uint32_t)0);
+    _14_4269 = TypeArena__push_predef((&ta_4236), (&f64t_4268), ((slc_str){ .ptr = (const uint8_t*)"f64", .len = 3ULL }));
+    SLC_UNUSED uint32_t _15_4270 = ((uint32_t)0);
+    _15_4270 = ({ TypeInfo __rd_4271 = slc_fn_mk_type_info(TyKind_Str); uint32_t __tr_4272 = TypeArena__push_predef((&ta_4236), (&__rd_4271), ((slc_str){ .ptr = (const uint8_t*)"Str", .len = 3ULL })); __tr_4272; });
+    SLC_UNUSED uint32_t _16_4273 = ((uint32_t)0);
+    _16_4273 = ({ TypeInfo __rd_4274 = slc_fn_mk_type_info(TyKind_String); uint32_t __tr_4275 = TypeArena__push_predef((&ta_4236), (&__rd_4274), ((slc_str){ .ptr = (const uint8_t*)"String", .len = 6ULL })); __tr_4275; });
+    SLC_UNUSED uint32_t _17_4276 = ((uint32_t)0);
+    _17_4276 = ({ TypeInfo __rd_4277 = slc_fn_mk_type_info(TyKind_UntypedInt); uint32_t __tr_4278 = TypeArena__push_predef((&ta_4236), (&__rd_4277), ((slc_str){ .ptr = (const uint8_t*)"untyped_int", .len = 11ULL })); __tr_4278; });
+    SLC_UNUSED uint32_t _18_4279 = ((uint32_t)0);
+    _18_4279 = ({ TypeInfo __rd_4280 = slc_fn_mk_type_info(TyKind_UntypedFloat); uint32_t __tr_4281 = TypeArena__push_predef((&ta_4236), (&__rd_4280), ((slc_str){ .ptr = (const uint8_t*)"untyped_float", .len = 13ULL })); __tr_4281; });
+    SLC_UNUSED uint32_t _19_4282 = ((uint32_t)0);
+    _19_4282 = ({ TypeInfo __rd_4283 = slc_fn_mk_type_info(TyKind_UntypedOpt); uint32_t __tr_4284 = TypeArena__push_predef((&ta_4236), (&__rd_4283), ((slc_str){ .ptr = (const uint8_t*)"untyped_opt", .len = 11ULL })); __tr_4284; });
+    TypeArena __ret_4285 = slc_take_TypeArena((&ta_4236));
+    slc_drop_TypeArena(&ta_4236);
+    return __ret_4285;
 }
 
 #if !defined(SLC_SHARED_LIB) && !defined(SLC_WASM_REACTOR)

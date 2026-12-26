@@ -135,6 +135,7 @@ type emitter struct {
 	target   string
 	sm       *span.SourceMap
 	hasMain  bool
+	mainCode bool // `main` returns the exit code
 }
 
 // standardLibcSkip lists C standard library functions already declared by the
@@ -205,6 +206,7 @@ func EmitC(prog *hir.Program, opts EmitOptions) (string, error) {
 	for _, fn := range prog.Funcs {
 		if !fn.IsMethod && fn.MangledName == "main" {
 			e.hasMain = true
+			e.mainCode = fn.ReturnType != nil && fn.ReturnType.IsInt()
 			break
 		}
 	}
@@ -3244,8 +3246,12 @@ func (e *emitter) emitMainWrapper() {
 	e.buf.WriteString("int main(int argc, char** argv) {\n")
 	e.buf.WriteString("    slc_g_argc = argc;\n")
 	e.buf.WriteString("    slc_g_argv = argv;\n")
-	e.buf.WriteString("    slc_main();\n")
-	e.buf.WriteString("    return 0;\n")
+	if e.mainCode {
+		e.buf.WriteString("    return (int)slc_main();\n")
+	} else {
+		e.buf.WriteString("    slc_main();\n")
+		e.buf.WriteString("    return 0;\n")
+	}
 	e.buf.WriteString("}\n")
 	e.buf.WriteString("#endif\n")
 }

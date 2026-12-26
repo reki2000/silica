@@ -35,6 +35,7 @@ struct Codegen {
     used_os_exec_args bool
     used_os_list_dir bool
     has_main bool
+    main_code bool // `main` returns the exit code
     cur_ret u32
 
     drop_flags List[u8] // indexed by TypeId: 0=false, 1=true
@@ -637,6 +638,7 @@ impl Codegen {
         for fi in 0..<prog.funcs.len {
             if !prog.funcs[fi].is_method && prog.strs[prog.funcs[fi].mangled_id] == "main" {
                 self.has_main = true
+                self.main_code = prog.funcs[fi].ret_type == TY_I32
                 break
             }
         }
@@ -4097,7 +4099,9 @@ impl Codegen {
         if !self.has_main {
             return
         }
-        out.push_str("#if !defined(SLC_SHARED_LIB) && !defined(SLC_WASM_REACTOR)\nint main(int argc, char** argv) {\n    slc_g_argc = argc;\n    slc_g_argv = argv;\n    slc_main();\n    return 0;\n}\n#endif\n")
+        out.push_str("#if !defined(SLC_SHARED_LIB) && !defined(SLC_WASM_REACTOR)\nint main(int argc, char** argv) {\n    slc_g_argc = argc;\n    slc_g_argv = argv;\n")
+        out.push_str(if self.main_code { "    return (int)slc_main();\n" } else { "    slc_main();\n    return 0;\n" })
+        out.push_str("}\n#endif\n")
     }
 }
 
@@ -4115,6 +4119,7 @@ pub fn emit_c_opts(sm SourceMap, ast Ast, mut prog CheckedProg, portable bool, d
         used_os_exec_args: false,
         used_os_list_dir: false,
         has_main: false,
+        main_code: false,
         cur_ret: TY_VOID,
         drop_flags: List[u8].new,
         type_seen: List[u8].new,

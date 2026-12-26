@@ -1559,6 +1559,12 @@ func (c *checker) buildConcreteFunc(d *ast.FnDecl, owner, iface string, isMethod
 	if d.ReturnType != nil {
 		ret = c.resolveType(d.ReturnType)
 	}
+	if !isMethod && d.Name == "main" {
+		okRet := ret.Kind == TypeVoid || ret.Kind == TypeError || ret.Equal(IntType(32, true))
+		if len(params) != 0 || !okRet {
+			c.errorf("E0201", d.Span, "`main` takes no parameters and returns nothing or `i32`, the exit code")
+		}
+	}
 	mangled := d.Name
 	if isMethod {
 		mangled = mangleFuncName(owner, d.Name, nil)
