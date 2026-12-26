@@ -45,8 +45,8 @@ func printUsage() {
 
 Usage:
   slc check <file.slc | dir>
-  slc build <file.slc | dir> [-o out] [--shared] [--emit-c] [--emit-asm] [--portable-c] [-O0|-O2]
-  slc run <file.slc | dir> [-O0|-O2] [-- args...]
+  slc build <file.slc | dir> [-o out] [--shared] [--emit-c] [--emit-asm] [--portable-c] [--debug] [-O0|-O2]
+  slc run <file.slc | dir> [--debug] [-O0|-O2] [-- args...]
   slc bindgen --flutter <file.slc | dir> -o <outdir>
 
 Subcommands:
@@ -65,19 +65,21 @@ type parsedFlags struct {
 	emitC      bool
 	emitAsm    bool
 	portableC  bool
+	debug      bool
 	flutter    bool
 	optLevel   string
 	help       bool
 }
 
 type flagSpec struct {
-	allowOutput  bool
-	allowShared  bool
+	allowOutput    bool
+	allowShared    bool
 	allowEmitC     bool
 	allowEmitAsm   bool
 	allowPortableC bool
+	allowDebug     bool
 	allowFlutter   bool
-	allowOpt     bool
+	allowOpt       bool
 }
 
 func parseArgs(sub string, args []string, spec flagSpec) (parsedFlags, error) {
@@ -139,6 +141,11 @@ func parseArgs(sub string, args []string, spec flagSpec) (parsedFlags, error) {
 					return pf, fmt.Errorf("%s: unknown flag %s", sub, arg)
 				}
 				pf.portableC = true
+			case "--debug", "-debug":
+				if !spec.allowDebug {
+					return pf, fmt.Errorf("%s: unknown flag %s", sub, arg)
+				}
+				pf.debug = true
 			case "--flutter", "-flutter":
 				if !spec.allowFlutter {
 					return pf, fmt.Errorf("%s: unknown flag %s", sub, arg)
@@ -195,6 +202,7 @@ func cmdBuild(args []string) int {
 		allowEmitC:     true,
 		allowEmitAsm:   true,
 		allowPortableC: true,
+		allowDebug:     true,
 		allowOpt:       true,
 	})
 	if err != nil {
@@ -202,7 +210,7 @@ func cmdBuild(args []string) int {
 		return 1
 	}
 	if pf.help {
-		fmt.Fprintln(os.Stderr, "Usage: slc build <file.slc | dir> [-o out] [--shared] [--emit-c] [--emit-asm] [--portable-c] [-O0|-O2]")
+		fmt.Fprintln(os.Stderr, "Usage: slc build <file.slc | dir> [-o out] [--shared] [--emit-c] [--emit-asm] [--portable-c] [--debug] [-O0|-O2]")
 		return 0
 	}
 
@@ -212,6 +220,7 @@ func cmdBuild(args []string) int {
 		EmitC:      pf.emitC,
 		EmitAsm:    pf.emitAsm,
 		PortableC:  pf.portableC,
+		Debug:      pf.debug,
 		OptLevel:   pf.optLevel,
 	})
 	if err != nil {
@@ -234,18 +243,23 @@ func splitRunArgs(args []string) (cliArgs, runArgs []string) {
 func cmdRun(args []string) int {
 	cliArgs, runArgs := splitRunArgs(args)
 	pf, err := parseArgs("run", cliArgs, flagSpec{
-		allowOpt: true,
+		allowDebug: true,
+		allowOpt:   true,
 	})
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
 		return 1
 	}
 	if pf.help {
-		fmt.Fprintln(os.Stderr, "Usage: slc run <file.slc | dir> [-O0|-O2] [-- args...]")
+		fmt.Fprintln(os.Stderr, "Usage: slc run <file.slc | dir> [--debug] [-O0|-O2] [-- args...]")
 		return 0
 	}
 
-	res, code, err := driver.RunFileWithArgs(pf.file, pf.optLevel, runArgs, os.Stdout, os.Stderr)
+	res, code, err := driver.RunFileWithOptions(pf.file, driver.RunOptions{
+		OptLevel: pf.optLevel,
+		Debug:    pf.debug,
+		Args:     runArgs,
+	}, os.Stdout, os.Stderr)
 	if err != nil {
 		reportError(res, err)
 		return 1

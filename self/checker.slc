@@ -373,6 +373,8 @@ fn runtime_op_code(name String) (u32, bool) {
     case name == "print_hex": (2, true)
     case name == "assert_eq": (3, true)
     case name == "assert_true": (4, true)
+    case name == "debug_assert_eq": (5, true)
+    case name == "debug_assert": (6, true)
     default: (0, false)
     }
 }
@@ -1716,8 +1718,8 @@ impl CheckerState {
     fn check_runtime_call(mut self, ast Ast, eid u32, op_code u32, recv_id u32, args_start u32, args_len u32, sp Span, mut diags DiagBag) u32 {
         let is_ufcs = recv_id != NO_ID
         self.prog.expr_res[eid] = mk_expr_res(ResKind.RuntimeOp, op_code, NO_ID, is_ufcs)
-        if op_code == 3 {
-            // assert_eq(a, b)
+        if op_code == 3 || op_code == 5 {
+            // assert_eq(a, b) / debug_assert_eq(a, b)
             var aid = recv_id
             var bid = NO_ID
             if is_ufcs && args_len >= 1 {
@@ -1737,8 +1739,8 @@ impl CheckerState {
             }
             return TY_VOID
         }
-        if op_code == 4 {
-            // assert_true(cond)
+        if op_code == 4 || op_code == 6 {
+            // assert_true(cond) / debug_assert(cond)
             if !is_ufcs && args_len >= 1 {
                 let cid = ast.call_args[ast.u32_pool[args_start]].expr_id
                 let _ = self.check_expr(ast, cid, TY_BOOL, mut diags)

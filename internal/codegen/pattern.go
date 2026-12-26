@@ -103,11 +103,19 @@ func (e *emitter) emitTaglessSwitch(me *hir.SwitchExpr, dstVar string, isReturn 
 		if isReturn || me.Diverges {
 			e.linef("} else {")
 			e.indent++
-			e.linef("SLC_UNREACHABLE();")
+			e.emitUnreachable(me)
 			e.indent--
 		}
 		e.linef("}")
 	}
+}
+
+func (e *emitter) emitUnreachable(me *hir.SwitchExpr) {
+	if e.debug {
+		e.linef("SLC_UNREACHABLE_AT(%s);", e.cLocArgs(me.Span))
+		return
+	}
+	e.linef("SLC_UNREACHABLE();")
 }
 
 func (e *emitter) emitOptionSwitch(me *hir.SwitchExpr, scType *hir.Type, scIsOwned bool, dstVar string, isReturn bool) {
@@ -163,7 +171,7 @@ func (e *emitter) emitOptionSwitch(me *hir.SwitchExpr, scType *hir.Type, scIsOwn
 		if isReturn || me.Diverges {
 			e.linef("} else {")
 			e.indent++
-			e.linef("SLC_UNREACHABLE();")
+			e.emitUnreachable(me)
 			e.indent--
 		}
 		e.linef("}")
@@ -257,7 +265,11 @@ func (e *emitter) emitTaggedEnumSwitch(me *hir.SwitchExpr, scType *hir.Type, scI
 	}
 	if !hasDefault {
 		if isReturn || me.Diverges {
-			e.linef("default: SLC_UNREACHABLE();")
+			if e.debug {
+				e.linef("default: SLC_UNREACHABLE_AT(%s);", e.cLocArgs(me.Span))
+			} else {
+				e.linef("default: SLC_UNREACHABLE();")
+			}
 		} else {
 			e.linef("default: break;")
 		}
@@ -374,7 +386,11 @@ func (e *emitter) emitDenseTableSwitch(me *hir.SwitchExpr, scVar, dstVar string,
 		e.indent--
 		e.linef("}")
 	} else if isReturn || me.Diverges {
-		e.linef("default: SLC_UNREACHABLE();")
+		if e.debug {
+			e.linef("default: SLC_UNREACHABLE_AT(%s);", e.cLocArgs(me.Span))
+		} else {
+			e.linef("default: SLC_UNREACHABLE();")
+		}
 	} else {
 		e.linef("default: break;")
 	}
@@ -429,7 +445,7 @@ func (e *emitter) emitDecisionTreeSwitch(me *hir.SwitchExpr, node *pat.TreeNode,
 			e.indent--
 			e.linef("}")
 		} else if isReturn || me.Diverges {
-			e.linef("SLC_UNREACHABLE();")
+			e.emitUnreachable(me)
 		}
 		return
 	}
@@ -466,7 +482,7 @@ func (e *emitter) emitDecisionTreeSwitch(me *hir.SwitchExpr, node *pat.TreeNode,
 		} else if isReturn || me.Diverges {
 			e.linef("} else {")
 			e.indent++
-			e.linef("SLC_UNREACHABLE();")
+			e.emitUnreachable(me)
 			e.indent--
 		}
 		e.linef("}")
@@ -504,7 +520,11 @@ func (e *emitter) emitDecisionTreeSwitch(me *hir.SwitchExpr, node *pat.TreeNode,
 		e.indent--
 		e.linef("}")
 	} else if isReturn || me.Diverges {
-		e.linef("default: SLC_UNREACHABLE();")
+		if e.debug {
+			e.linef("default: SLC_UNREACHABLE_AT(%s);", e.cLocArgs(me.Span))
+		} else {
+			e.linef("default: SLC_UNREACHABLE();")
+		}
 	} else {
 		e.linef("default: break;")
 	}
@@ -594,7 +614,7 @@ func (e *emitter) emitFallbackSwitch(me *hir.SwitchExpr, scVar, dstVar string, i
 			if isReturn || me.Diverges {
 				e.linef("} else {")
 				e.indent++
-				e.linef("SLC_UNREACHABLE();")
+				e.emitUnreachable(me)
 				e.indent--
 			}
 			e.linef("}")
@@ -642,7 +662,11 @@ func (e *emitter) emitFallbackSwitch(me *hir.SwitchExpr, scVar, dstVar string, i
 	}
 	if !hasDefault {
 		if isReturn || me.Diverges {
-			e.linef("default: SLC_UNREACHABLE();")
+			if e.debug {
+				e.linef("default: SLC_UNREACHABLE_AT(%s);", e.cLocArgs(me.Span))
+			} else {
+				e.linef("default: SLC_UNREACHABLE();")
+			}
 		} else {
 			e.linef("default: break;")
 		}

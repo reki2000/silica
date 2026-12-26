@@ -48,7 +48,15 @@ type BuildOptions struct {
 	EmitC      bool
 	EmitAsm    bool
 	PortableC  bool
+	Debug      bool
 	OptLevel   string
+}
+
+// RunOptions controls compilation and execution for RunFileWithOptions.
+type RunOptions struct {
+	OptLevel string
+	Debug    bool
+	Args     []string
 }
 
 func collectSLCFiles(path string) (paths []string, isDir bool, err error) {
@@ -149,6 +157,8 @@ func BuildFile(path string, opts BuildOptions) (*Result, error) {
 
 	cSrc, err := codegen.EmitC(res.Program, codegen.EmitOptions{
 		PortableC: opts.PortableC,
+		Debug:     opts.Debug,
+		SourceMap: res.SourceMap,
 	})
 	if err != nil {
 		return res, err
@@ -170,6 +180,7 @@ func BuildFile(path string, opts BuildOptions) (*Result, error) {
 		OutputPath: outPath,
 		Shared:     opts.Shared,
 		EmitAsm:    opts.EmitAsm,
+		Debug:      opts.Debug,
 		OptLevel:   opts.OptLevel,
 	}); err != nil {
 		return res, err
@@ -180,13 +191,20 @@ func BuildFile(path string, opts BuildOptions) (*Result, error) {
 // RunFile builds path to a temporary executable, executes it with stdout/stderr
 // forwarded, removes the temporary executable, and returns the process exit code.
 func RunFile(path string, optLevel string, stdout, stderr io.Writer) (*Result, int, error) {
-	return RunFileWithArgs(path, optLevel, nil, stdout, stderr)
+	return RunFileWithOptions(path, RunOptions{OptLevel: optLevel}, stdout, stderr)
 }
 
 // RunFileWithArgs builds path to a temporary executable, executes it with runArgs
 // and stdout/stderr forwarded, removes the temporary directory, and returns the
 // child process exit code.
 func RunFileWithArgs(path string, optLevel string, runArgs []string, stdout, stderr io.Writer) (*Result, int, error) {
+	return RunFileWithOptions(path, RunOptions{OptLevel: optLevel, Args: runArgs}, stdout, stderr)
+}
+
+// RunFileWithOptions builds path to a temporary executable using opts, executes
+// it with opts.Args and stdout/stderr forwarded, removes the temporary directory,
+// and returns the child process exit code.
+func RunFileWithOptions(path string, opts RunOptions, stdout, stderr io.Writer) (*Result, int, error) {
 	tmpDir, err := os.MkdirTemp("", "silica-run-*")
 	if err != nil {
 		return nil, 1, fmt.Errorf("create temp dir: %w", err)
@@ -199,13 +217,14 @@ func RunFileWithArgs(path string, optLevel string, runArgs []string, stdout, std
 	}
 	res, err := BuildFile(path, BuildOptions{
 		OutputPath: binPath,
-		OptLevel:   optLevel,
+		Debug:      opts.Debug,
+		OptLevel:   opts.OptLevel,
 	})
 	if err != nil {
 		return res, 1, err
 	}
 
-	cmd := exec.Command(binPath, runArgs...)
+	cmd := exec.Command(binPath, opts.Args...)
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr
 	if err := cmd.Run(); err != nil {

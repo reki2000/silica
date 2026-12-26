@@ -78,6 +78,17 @@ var builtinRuntimeFuncs = map[string]builtinSig{
 		params: []*ParamDef{{Name: "cond", Mode: ModeRead, Type: BoolType()}},
 		ret:    VoidType(),
 	},
+	"debug_assert": {
+		params: []*ParamDef{{Name: "cond", Mode: ModeRead, Type: BoolType()}},
+		ret:    VoidType(),
+	},
+	"debug_assert_eq": {
+		params: []*ParamDef{
+			{Name: "got", Mode: ModeRead, Type: IntType(64, false)},
+			{Name: "want", Mode: ModeRead, Type: IntType(64, false)},
+		},
+		ret: VoidType(),
+	},
 }
 
 type checker struct {

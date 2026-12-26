@@ -461,7 +461,7 @@ fn target_stem(target String) String {
     base
 }
 
-fn compile_c_with_clang(c_src String, out_path String, shared bool, emit_asm bool, opt String) i32 {
+fn compile_c_with_clang(c_src String, out_path String, shared bool, emit_asm bool, opt String, debug bool) i32 {
     var tmp_c = String.from("/tmp/slc_build_")
     tmp_c.push_u64(os.pid)
     tmp_c.push_str(".c")
@@ -478,6 +478,15 @@ fn compile_c_with_clang(c_src String, out_path String, shared bool, emit_asm boo
     args.push(move String.from("-Wextra"))
     args.push(move String.from("-Wno-unused-parameter"))
     args.push(move String.from("-Wno-unused-function"))
+    if debug {
+        args.push(move String.from("-DSLC_DEBUG"))
+        args.push(move String.from("-g"))
+        args.push(move String.from("-fno-omit-frame-pointer"))
+        if !emit_asm && !shared {
+            args.push(move String.from("-fsanitize=address,undefined"))
+            args.push(move String.from("-fno-sanitize-recover=all"))
+        }
+    }
     if shared {
         args.push(move String.from("-shared"))
         args.push(move String.from("-fPIC"))
@@ -504,6 +513,8 @@ fn build_target() {
     var emit_c_flag = false
     var emit_asm = false
     var portable = false
+    var debug = false
+    var has_opt = false
     var opt = String.from("-O2")
 
     var i usize = 2
@@ -524,8 +535,11 @@ fn build_target() {
             emit_asm = true
         } else if arg == "--portable-c" || arg == "-portable-c" {
             portable = true
+        } else if arg == "--debug" || arg == "-debug" {
+            debug = true
         } else if arg == "-O0" || arg == "-O1" || arg == "-O2" || arg == "-O3" {
             opt = move arg
+            has_opt = true
         } else if target.len == 0 {
             target = move arg
         } else {
@@ -536,8 +550,11 @@ fn build_target() {
         i += 1
     }
     if target.len == 0 {
-        os.eprintln("usage: slc build <file.slc | dir> [-o out] [--shared] [--emit-c] [--emit-asm] [--portable-c] [-O0|-O2]")
+        os.eprintln("usage: slc build <file.slc | dir> [-o out] [--shared] [--emit-c] [--emit-asm] [--portable-c] [--debug] [-O0|-O2]")
         os.exit(1)
+    }
+    if !has_opt && debug {
+        opt = String.from("-O0")
     }
     if out_path.len == 0 {
         out_path = target_stem(target)
@@ -559,7 +576,7 @@ fn build_target() {
         os.eprint(diags.render_all(sm))
         os.exit(1)
     }
-    let c_src = emit_c(sm, ast, mut prog, portable)
+    let c_src = emit_c_ex(sm, ast, mut prog, portable, debug)
     if emit_c_flag {
         if !os.write_file(out_path, c_src) {
             os.eprint("error: failed to write ")
@@ -568,7 +585,7 @@ fn build_target() {
         }
         return
     }
-    let rc = compile_c_with_clang(c_src, out_path, shared, emit_asm, opt)
+    let rc = compile_c_with_clang(c_src, out_path, shared, emit_asm, opt, debug)
     if rc != 0 {
         os.exit(rc)
     }
@@ -577,6 +594,8 @@ fn build_target() {
 fn run_target() {
     var target = String.new
     var opt = String.from("-O2")
+    var has_opt = false
+    var debug = false
     var run_args = List[String].new
     var after_dash = false
 
@@ -587,8 +606,11 @@ fn run_target() {
             run_args.push(move arg)
         } else if arg == "--" {
             after_dash = true
+        } else if arg == "--debug" || arg == "-debug" {
+            debug = true
         } else if arg == "-O0" || arg == "-O1" || arg == "-O2" || arg == "-O3" {
             opt = move arg
+            has_opt = true
         } else if target.len == 0 {
             target = move arg
         } else {
@@ -599,8 +621,11 @@ fn run_target() {
         i += 1
     }
     if target.len == 0 {
-        os.eprintln("usage: slc run <file.slc | dir> [-O0|-O2] [-- args...]")
+        os.eprintln("usage: slc run <file.slc | dir> [--debug] [-O0|-O2] [-- args...]")
         os.exit(1)
+    }
+    if !has_opt && debug {
+        opt = String.from("-O0")
     }
 
     var sm = new_source_map
@@ -616,10 +641,10 @@ fn run_target() {
         os.eprint(diags.render_all(sm))
         os.exit(1)
     }
-    let c_src = emit_c(sm, ast, mut prog, false)
+    let c_src = emit_c_ex(sm, ast, mut prog, false, debug)
     var bin_path = String.from("/tmp/slc_run_")
     bin_path.push_u64(os.pid)
-    let crc = compile_c_with_clang(c_src, bin_path, false, false, opt)
+    let crc = compile_c_with_clang(c_src, bin_path, false, false, opt, debug)
     if crc != 0 {
         os.exit(crc)
     }

@@ -14,6 +14,7 @@ type BuildOptions struct {
 	OutputPath string
 	Shared     bool
 	EmitAsm    bool
+	Debug      bool
 	OptLevel   string
 	ExtraFlags []string
 	ClangPath  string
@@ -51,7 +52,11 @@ func CompileC23(cSource string, opts BuildOptions) error {
 
 	opt := opts.OptLevel
 	if opt == "" {
-		opt = "-O2"
+		if opts.Debug {
+			opt = "-O0"
+		} else {
+			opt = "-O2"
+		}
 	} else if !strings.HasPrefix(opt, "-") {
 		opt = "-" + opt
 	}
@@ -62,6 +67,12 @@ func CompileC23(cSource string, opts BuildOptions) error {
 		"-Wall",
 		"-Wextra",
 		"-Wno-unused-parameter",
+	}
+	if opts.Debug {
+		args = append(args, "-DSLC_DEBUG", "-g", "-fno-omit-frame-pointer")
+		if !opts.EmitAsm && !opts.Shared {
+			args = append(args, "-fsanitize=address,undefined", "-fno-sanitize-recover=all")
+		}
 	}
 	if opts.Shared {
 		args = append(args, "-shared", "-DSLC_SHARED_LIB")
