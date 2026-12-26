@@ -1,11 +1,13 @@
 package tests
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 const (
@@ -79,6 +81,59 @@ func TestCopy(t *testing.T) {
 				t.Errorf("%s: %q: want a %q failure, got:\n%s", filepath.Base(bin), body, name, out)
 			}
 		}
+	}
+}
+
+// TestArrays runs arrays as arguments, as values of flow expressions, as elements of other
+// arrays, and as owners of memory with both compilers. The debug mode has the sanitizers, and
+// GCC accepts less C than Clang.
+func TestArrays(t *testing.T) {
+	slc := buildSlc(t)
+	slc1 := filepath.Join(t.TempDir(), "slc1")
+	runSLC(t, slc, "build", filepath.Join("..", "self"), "-o", slc1)
+	src := filepath.Join("run", "arrays.slc")
+	for _, bin := range []string{slc, slc1} {
+		for _, opt := range []string{"-O2", "--debug"} {
+			runSLC(t, bin, "run", opt, src)
+		}
+		cFile := filepath.Join(t.TempDir(), "arrays.c")
+		runSLC(t, bin, "build", "--emit-c", "--portable-c", src, "-o", cFile)
+		if gcc, err := exec.LookPath("gcc"); err == nil {
+			exe := filepath.Join(filepath.Dir(cFile), "arrays")
+			if out, err := exec.Command(gcc, "-std=gnu11", cFile, "-lm", "-o", exe).CombinedOutput(); err != nil {
+				t.Fatalf("%s: gcc: %v\n%s", filepath.Base(bin), err, out)
+			}
+			if out, err := exec.Command(exe).CombinedOutput(); err != nil {
+				t.Fatalf("%s: %v\n%s", filepath.Base(bin), err, out)
+			}
+		}
+	}
+}
+
+// TestSelfParserMakesProgress checks that a separator where a member is expected does not
+// stall the parser of the self-hosted compiler.
+func TestSelfParserMakesProgress(t *testing.T) {
+	slc1 := filepath.Join(t.TempDir(), "slc1")
+	runSLC(t, buildSlc(t), "build", filepath.Join("..", "self"), "-o", slc1)
+	for _, body := range []string{
+		"extern \"C\" {\n    fn a(), fn b()\n}",
+		"interface I {\n    fn a(), fn b()\n}",
+		"fn f() {\n    let s = S{; a: 1}\n}",
+		"extern fn a(v i32) i32\nextern fn b(x u32, y u32) u32",
+		"extern \"C\" fn a(x u32, y u32) u32",
+	} {
+		src := filepath.Join(t.TempDir(), "bad.slc")
+		if err := os.WriteFile(src, []byte("package main\n"+body+"\npub fn main() {}\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		out, err := exec.CommandContext(ctx, slc1, "check", src).CombinedOutput()
+		if ctx.Err() != nil {
+			t.Errorf("%q: the parser stalled", body)
+		} else if err == nil || !strings.Contains(string(out), "error[") {
+			t.Errorf("%q was accepted:\n%s", body, out)
+		}
+		cancel()
 	}
 }
 

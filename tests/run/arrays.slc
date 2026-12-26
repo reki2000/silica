@@ -1,0 +1,93 @@
+package main
+
+fn total(p [2][3]u32) u32 {
+    var n u32 = 0
+    for i in 0..<2.u32 {
+        for j in 0..<3.u32 { n += p[i][j] }
+    }
+    n
+}
+
+fn row(p [3]u32) u32 = p[0] + p[2]
+
+fn fill(mut p [2][3]u32, v u32) {
+    p[1][2] = v
+    p[0] = [v, v, v]
+}
+
+struct Grid {
+    cells [2][3]u32
+}
+
+fn set(mut p [3]u32, v u32) { p[2] = v }
+fn deep(p [2][2][2]u32) u32 = p[1][1][0] + p[1][1][1]
+fn inner(p [2][3]u32) u32 = total(p)
+
+struct Line {
+    cells [3]u32
+    n u32
+}
+
+fn sum(p [2][3]u32) u32 = p[0][0] + p[1][2]
+fn go(n u32) u32 {
+    let x = if n == 2 { [n, 0, 1] } else { [0.u32, 0, 0] }
+    row(x).u64.assert_eq(3)
+    var y = x
+    y = if n == 2 { [y[2], 0, y[0]] } else { x }
+    (y[0] * 10 + y[2]).u64.assert_eq(12)
+    let g = Line{cells: if n == 2 { x } else { y }, n: 1}
+    row(g.cells).u64.assert_eq(3)
+    row(unsafe { [n, n, n] }).u64.assert_eq(4)
+    row(if n { case 2: [n, 0, 1.u32] else: [0.u32, 0, 0] }).u64.assert_eq(3)
+    row(if n == 2 { [n, 0, 1] } else { [0.u32, 0, 0] }) + sum([[n, 1, 1], [1, 1, n * 2]])
+}
+
+struct Names {
+    pair [2]String
+}
+
+// An array that owns its elements moves and drops them.
+fn owned(n u32) {
+    var a [2]String = ["a".to_string, "bc".to_string]
+    a = ["def".to_string, "g".to_string]
+    a[0].len.u64.assert_eq(3)
+    let b = move a
+    b[1].len.u64.assert_eq(1)
+    var d = ["1".to_string, "2".to_string]
+    d = move b
+    d[0].len.u64.assert_eq(3)
+    let e = if n == 2 { move d } else { ["".to_string, "".to_string] }
+    e[0].len.u64.assert_eq(3)
+    let c = if n == 2 { ["x".to_string, "yz".to_string] } else { ["".to_string, "".to_string] }
+    let s = Names{pair: move c}
+    s.pair[1].len.u64.assert_eq(2)
+}
+
+pub fn main() {
+    owned(2)
+    go(2).u64.assert_eq(9)
+    var a [2][3]u32 = [[1, 2, 3], [4, 5, 6]]
+    total(a).u64.assert_eq(21)
+    row(a[1]).u64.assert_eq(10)
+    fill(mut a, 7)
+    total(a).u64.assert_eq(37)
+    var b = Grid{cells: a}
+    var last u32 = 0
+    let n u32 = 9
+    let g = Grid{cells: a}
+    total(g.cells).u64.assert_eq(37)
+    fill(mut b.cells, 1)
+    set(mut b.cells[1], 5)
+    row(b.cells[1]).u64.assert_eq(9)
+    for r in a { last = row(r) }
+    last.u64.assert_eq(11)
+    deep([[[1, 2], [3, 4]], [[5, 6], [7, n]]]).u64.assert_eq(16)
+    let t = (1.u32, [4.u32, 5, 6])
+    row(t.1).u64.assert_eq(10)
+    inner(a).u64.assert_eq(37)
+    a = [a[1], a[0]]
+    total(a).u64.assert_eq(37)
+    total([a[1], [1, 1, 1]]).u64.assert_eq(24)
+    for r in a[0..<1] { last = row(r) }
+    last.u64.assert_eq(11)
+}
