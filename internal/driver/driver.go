@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 
@@ -193,6 +194,9 @@ func RunFileWithArgs(path string, optLevel string, runArgs []string, stdout, std
 	defer os.RemoveAll(tmpDir)
 
 	binPath := filepath.Join(tmpDir, targetStem(path))
+	if runtime.GOOS == "windows" {
+		binPath += ".exe"
+	}
 	res, err := BuildFile(path, BuildOptions{
 		OutputPath: binPath,
 		OptLevel:   optLevel,

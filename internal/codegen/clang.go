@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"runtime"
 	"strings"
 )
 
@@ -24,6 +25,10 @@ func CompileC23(cSource string, opts BuildOptions) error {
 	clang := opts.ClangPath
 	if clang == "" {
 		clang = "/usr/bin/clang"
+		// Windows has no fixed path for Clang.
+		if runtime.GOOS == "windows" {
+			clang = "clang"
+		}
 	}
 	if opts.OutputPath == "" {
 		return fmt.Errorf("codegen: BuildOptions.OutputPath is required")
@@ -59,7 +64,10 @@ func CompileC23(cSource string, opts BuildOptions) error {
 		"-Wno-unused-parameter",
 	}
 	if opts.Shared {
-		args = append(args, "-shared", "-fPIC", "-DSLC_SHARED_LIB")
+		args = append(args, "-shared", "-DSLC_SHARED_LIB")
+		if runtime.GOOS != "windows" {
+			args = append(args, "-fPIC")
+		}
 	}
 	if opts.EmitAsm {
 		args = append(args, "-S")
@@ -68,7 +76,8 @@ func CompileC23(cSource string, opts BuildOptions) error {
 		args = append(args, opts.ExtraFlags...)
 	}
 	args = append(args, tmpPath, "-o", opts.OutputPath)
-	if !opts.EmitAsm {
+	// The math functions are part of the C runtime on Windows.
+	if !opts.EmitAsm && runtime.GOOS != "windows" {
 		args = append(args, "-lm")
 	}
 
