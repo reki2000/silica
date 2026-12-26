@@ -36,7 +36,7 @@ All compiler modules live in `self/` and share `package slc`:
   - `ExprNode`: `items_start/len` holds IDs into `call_args` (`Call`/`MethodCall`/`TypeAssoc`), `struct_inits` (`StructLit`), `exprs` (`ArrayLit`/`TupleLit`), `stmts` (`Block`), `arms` (`Switch`), `cascade_steps` (`Cascade`), or `asm_ops` (`Asm`); for `Asm`, `extra_id`/`rhs_id` hold option `strs` IDs.
   - `SwitchArmNode`: `items_start/len` (`case_items` IDs).
   - `CaseItemNode`: `segs_start/len` (`bit_segs` IDs for `BitPat`, or `strs` IDs for `EnumPat` bindings).
-  - `CascadeStepNode`: `args_start/len` (`call_args` IDs).
+  - `CascadeStepNode`: `expr_id` is the place of an assignment, whose value is `rhs_id`, or the call. In it the target of the cascade is an `Ident` with the hidden name `CASCADE_TARGET`.
 - **Strings**: Interned/appended into `strs List[String]`, referenced by `u32` ID (`NO_ID` for absent). Tokens store only `(file_id u32, start u32, end u32)` byte offsets into `SourceMap.files[file_id].src` (zero heap allocation per token).
 - **Deterministic drop**: Owned containers (`List`, `String`, `Map`) live in top-level arena structs (`SourceMap`, `DiagBag`, `Ast`) and are freed deterministically on scope exit.
 

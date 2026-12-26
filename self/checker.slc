@@ -2855,32 +2855,20 @@ impl CheckerState {
 
     fn check_cascade(mut self, ast Ast, ex ExprNode, mut diags DiagBag) u32 {
         let tt = self.check_expr(ast, ex.lhs_id, NO_ID, mut diags)
+        self.push_scope()
+        self.define_var(move String.from(CASCADE_TARGET), tt, true, false)
         for i in 0..<ex.items_len {
-            let sid = ast.u32_pool[(ex.items_start + i).usize]
-            let st = ast.cascade_steps[sid]
+            let st = ast.cascade_steps[ast.u32_pool[(ex.items_start + i).usize]]
             if st.kind {
-            case CascadeStepKind.FieldAssign:
-                var ft = NO_ID
-                if self.prog.types.kind_of(tt) == TyKind.Struct {
-                    let fr = self.prog.find_struct_field(self.prog.types.infos[tt].decl_id, ast.strs[st.name])
-                    if fr.2 {
-                        ft = fr.1
-                    }
-                }
-                let _ = self.check_expr(ast, st.rhs_id, ft, mut diags)
-                if ft != NO_ID {
-                    let _ = self.unify_assign(ast, ft, st.rhs_id, ast.exprs[st.rhs_id].sp, mut diags)
-                }
-            case CascadeStepKind.IndexAssign:
-                let _ = self.check_expr(ast, st.index_id, TY_USIZE, mut diags)
-                let _ = self.check_expr(ast, st.rhs_id, NO_ID, mut diags)
-            case CascadeStepKind.MethodCall:
-                for j in 0..<st.args_len {
-                    let aid = ast.call_args[ast.u32_pool[(st.args_start + j).usize]].expr_id
-                    let _ = self.check_expr(ast, aid, NO_ID, mut diags)
-                }
+            case CascadeStepKind.Assign:
+                let lt = self.check_expr(ast, st.expr_id, NO_ID, mut diags)
+                let _ = self.check_expr(ast, st.rhs_id, lt, mut diags)
+                let _ = self.unify_assign(ast, lt, st.rhs_id, ast.exprs[st.rhs_id].sp, mut diags)
+            case CascadeStepKind.Call:
+                let _ = self.check_expr(ast, st.expr_id, TY_VOID, mut diags)
             }
         }
+        self.pop_scope()
         tt
     }
 }

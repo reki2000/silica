@@ -220,6 +220,13 @@ func (e *emitter) emitExpr(ex hir.Expr) string {
 	if ex == nil {
 		return ""
 	}
+	if isArrayFlowExpr(ex) {
+		switch ex.(type) {
+		case *hir.IfExpr, *hir.SwitchExpr, *hir.BlockExpr, *hir.UnsafeExpr, *hir.CascadeExpr:
+			// the value is a member of a structure, as a pointer into the block would outlive it
+			return "(" + e.emitArrayVal(ex.ExprType(), ex) + ".v)"
+		}
+	}
 	switch x := ex.(type) {
 	case *hir.IntLitExpr:
 		return e.emitIntLit(x)
