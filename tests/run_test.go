@@ -84,28 +84,33 @@ func TestCopy(t *testing.T) {
 	}
 }
 
-// TestArrays runs arrays as arguments, as values of flow expressions, as elements of other
-// arrays, and as owners of memory with both compilers. The debug mode has the sanitizers, and
+// TestArrays runs arrays as arguments, results, elements, payloads, values of flow expressions,
+// and owners of memory with both compilers. The debug mode has the sanitizers, and
 // GCC accepts less C than Clang.
 func TestArrays(t *testing.T) {
 	slc := buildSlc(t)
 	slc1 := filepath.Join(t.TempDir(), "slc1")
 	runSLC(t, slc, "build", filepath.Join("..", "self"), "-o", slc1)
-	src := filepath.Join("run", "arrays.slc")
-	for _, bin := range []string{slc, slc1} {
-		for _, opt := range []string{"-O2", "--debug"} {
-			runSLC(t, bin, "run", opt, src)
+	for _, src := range []string{"arrays.slc", "array_values.slc"} {
+		for _, bin := range []string{slc, slc1} {
+			checkArrays(t, bin, filepath.Join("run", src))
 		}
-		cFile := filepath.Join(t.TempDir(), "arrays.c")
-		runSLC(t, bin, "build", "--emit-c", "--portable-c", src, "-o", cFile)
-		if gcc, err := exec.LookPath("gcc"); err == nil {
-			exe := filepath.Join(filepath.Dir(cFile), "arrays")
-			if out, err := exec.Command(gcc, "-std=gnu11", cFile, "-lm", "-o", exe).CombinedOutput(); err != nil {
-				t.Fatalf("%s: gcc: %v\n%s", filepath.Base(bin), err, out)
-			}
-			if out, err := exec.Command(exe).CombinedOutput(); err != nil {
-				t.Fatalf("%s: %v\n%s", filepath.Base(bin), err, out)
-			}
+	}
+}
+
+func checkArrays(t *testing.T, bin, src string) {
+	for _, opt := range []string{"-O2", "--debug"} {
+		runSLC(t, bin, "run", opt, src)
+	}
+	cFile := filepath.Join(t.TempDir(), "arrays.c")
+	runSLC(t, bin, "build", "--emit-c", "--portable-c", src, "-o", cFile)
+	if gcc, err := exec.LookPath("gcc"); err == nil {
+		exe := filepath.Join(filepath.Dir(cFile), "arrays")
+		if out, err := exec.Command(gcc, "-std=gnu11", cFile, "-lm", "-o", exe).CombinedOutput(); err != nil {
+			t.Fatalf("%s: gcc: %v\n%s", filepath.Base(bin), err, out)
+		}
+		if out, err := exec.Command(exe).CombinedOutput(); err != nil {
+			t.Fatalf("%s: %v\n%s", filepath.Base(bin), err, out)
 		}
 	}
 }

@@ -149,7 +149,7 @@ func (e *emitter) wrapTempExpr(resType *hir.Type, temps []tempDrop, body string)
 		return b.String()
 	}
 	resVar := e.nextTemp("res")
-	fmt.Fprintf(&b, "%s = %s; ", e.cDecl(resType, resVar), body)
+	fmt.Fprintf(&b, "%s = %s; ", e.valDecl(resType, resVar), body)
 	for i := len(temps) - 1; i >= 0; i-- {
 		if temps[i].drop && temps[i].typ != nil && e.prog.NeedsDrop(temps[i].typ) {
 			fmt.Fprintf(&b, "%s(&%s); ", e.dropFuncName(temps[i].typ), temps[i].name)
@@ -249,12 +249,12 @@ func (e *emitter) emitExpr(ex hir.Expr) string {
 			return fmt.Sprintf("((%s){ .tag = 0U })", uName)
 		}
 		if mt.Kind == hir.TypeArray {
-			if al, ok := x.Value.(*hir.ArrayLitExpr); ok {
+			if al, ok := x.Value.(*hir.ArrayLitExpr); ok && isBraceInit(al) {
 				return fmt.Sprintf("((%s){ .u = { ._%d = %s }, .tag = %dU })", uName, x.MemberIdx, e.emitArrayBraceInit(al), tag)
 			}
 			tmp := e.nextTemp("uw")
-			return fmt.Sprintf("({ %s %s = { .tag = %dU }; memcpy(%s.u._%d, %s, sizeof(%s.u._%d)); %s; })",
-				uName, tmp, tag, tmp, x.MemberIdx, e.emitExpr(x.Value), tmp, x.MemberIdx, tmp)
+			fill := e.captureStmts(func() { e.emitAssignValueExpr(fmt.Sprintf("%s.u._%d", tmp, x.MemberIdx), x.Value) })
+			return fmt.Sprintf("({ %s %s = { .tag = %dU }; %s %s; })", uName, tmp, tag, fill, tmp)
 		}
 		return fmt.Sprintf("((%s){ .u = { ._%d = %s }, .tag = %dU })", uName, x.MemberIdx, e.emitInitVal(mt, x.Value), tag)
 	case *hir.TypeTestExpr:
@@ -270,8 +270,14 @@ func (e *emitter) emitExpr(ex hir.Expr) string {
 	case *hir.UnionSubsetExpr:
 		return e.emitUnionSubset(x)
 	case *hir.CoalesceExpr:
+		if isArray(x) {
+			return "(" + e.emitCoalesce(x) + ").v"
+		}
 		return e.emitCoalesce(x)
 	case *hir.TryExpr:
+		if isArray(x) {
+			return "(" + e.emitTry(x) + ").v"
+		}
 		return e.emitTry(x)
 	case *hir.DivergeExpr:
 		return "({ " + e.captureStmts(func() { e.emitStmt(x.Stmt) }) + " 0; })"
@@ -304,6 +310,9 @@ func (e *emitter) emitExpr(ex hir.Expr) string {
 	case *hir.BinaryExpr:
 		return e.emitBinary(x)
 	case *hir.CallExpr:
+		if x.Type != nil && x.Type.Kind == hir.TypeArray {
+			return "(" + e.emitCall(x) + ").v"
+		}
 		return e.emitCall(x)
 	case *hir.BuiltinExpr:
 		return e.emitBuiltin(x)
@@ -632,7 +641,7 @@ func (e *emitter) emitTry(x *hir.TryExpr) string {
 	}
 
 	resVar := e.nextTemp("ok")
-	fmt.Fprintf(&b, "%s = %s; ", e.cDecl(x.Type, resVar), e.zeroInit(x.Type))
+	fmt.Fprintf(&b, "%s = %s; ", e.valDecl(x.Type, resVar), e.zeroInit(x.Type))
 	fmt.Fprintf(&b, "switch (%s.tag) {", srcVar)
 	for _, ei := range x.ErrIndices {
 		em := x.OrigType.Members[ei]
@@ -663,7 +672,7 @@ func (e *emitter) emitTry(x *hir.TryExpr) string {
 			if em.Kind == hir.TypeNone {
 				fmt.Fprintf(&b, "%s = 0U; ", e.cDecl(x.ReturnType, retTmp))
 			} else if em.Kind == hir.TypeArray {
-				fmt.Fprintf(&b, "%s = {0}; memcpy(%s, %s.u._%d, sizeof(%s)); ", e.cDecl(x.ReturnType, retTmp), retTmp, srcVar, ei, retTmp)
+				fmt.Fprintf(&b, "%s = {0}; memcpy(%s.v, %s.u._%d, sizeof(%s)); ", e.valDecl(x.ReturnType, retTmp), retTmp, srcVar, ei, retTmp)
 			} else {
 				fmt.Fprintf(&b, "%s = %s.u._%d; ", e.cDecl(x.ReturnType, retTmp), srcVar, ei)
 			}
@@ -689,7 +698,7 @@ func (e *emitter) emitTry(x *hir.TryExpr) string {
 	} else {
 		okIdx := x.OrigType.UnionIndex(x.Type)
 		if x.Type.Kind == hir.TypeArray {
-			fmt.Fprintf(&b, "memcpy(%s, %s.u._%d, sizeof(%s));", resVar, srcVar, okIdx, resVar)
+			fmt.Fprintf(&b, "memcpy(%s.v, %s.u._%d, sizeof(%s));", resVar, srcVar, okIdx, resVar)
 		} else {
 			fmt.Fprintf(&b, "%s = %s.u._%d;", resVar, srcVar, okIdx)
 		}
@@ -741,7 +750,30 @@ func (e *emitter) emitCoalesce(x *hir.CoalesceExpr) string {
 		}
 		idx := leftType.UnionIndex(elem)
 		tag := hir.UnionMemberTag(leftType, idx)
-		if ownedLocal && e.prog.NeedsDrop(elem) && elem.Kind != hir.TypeArray {
+		if elem.Kind == hir.TypeArray {
+			optPtr, resVar := e.nextTemp("optp"), e.nextTemp("co")
+			if e.isLValueExpr(x.Left) {
+				fmt.Fprintf(&b, "%s* %s = %s; ", unionTypeName(leftType), optPtr, e.emitMutAddr(x.Left))
+			} else {
+				optVar := e.nextTemp("opt")
+				fmt.Fprintf(&b, "%s = %s; %s* %s = &%s; ", e.cDecl(leftType, optVar), e.emitExpr(x.Left), unionTypeName(leftType), optPtr, optVar)
+			}
+			clear := ""
+			if ownedLocal {
+				clear = optPtr + "->tag = 0U; "
+			}
+			right := e.captureStmts(func() {
+				if de, ok := x.Right.(*hir.DivergeExpr); ok {
+					e.emitStmt(de.Stmt)
+				} else {
+					e.emitAssignValueExpr(resVar+".v", x.Right)
+				}
+			})
+			fmt.Fprintf(&b, "%s = {0}; if (%s->tag == %dU) { memcpy(&%s, &%s->u._%d, sizeof(%s)); %s} else { %s } %s; })",
+				e.valDecl(resType, resVar), optPtr, tag, resVar, optPtr, idx, resVar, clear, right, resVar)
+			return b.String()
+		}
+		if ownedLocal && e.prog.NeedsDrop(elem) {
 			ptrVar := e.nextTemp("optp")
 			resVar := e.nextTemp("co")
 			fmt.Fprintf(&b, "%s* %s = %s; ", unionTypeName(leftType), ptrVar, e.emitMutAddr(x.Left))
@@ -756,7 +788,7 @@ func (e *emitter) emitCoalesce(x *hir.CoalesceExpr) string {
 		if _, isDiv := x.Right.(*hir.DivergeExpr); isDiv {
 			resVar := e.nextTemp("co")
 			fmt.Fprintf(&b, "%s; ", e.cDecl(resType, resVar))
-			if ownedRVal && e.prog.NeedsDrop(elem) && elem.Kind != hir.TypeArray {
+			if ownedRVal && e.prog.NeedsDrop(elem) {
 				fmt.Fprintf(&b, "if (%s.tag == %dU) { %s = %s_take_%d(&%s); } else { %s } ",
 					optVar, tag, resVar, unionTypeName(leftType), idx, optVar, rhsElse(resVar))
 			} else {
@@ -766,7 +798,7 @@ func (e *emitter) emitCoalesce(x *hir.CoalesceExpr) string {
 			fmt.Fprintf(&b, "%s; })", resVar)
 			return b.String()
 		}
-		if ownedRVal && e.prog.NeedsDrop(elem) && elem.Kind != hir.TypeArray {
+		if ownedRVal && e.prog.NeedsDrop(elem) {
 			resVar := e.nextTemp("co")
 			fmt.Fprintf(&b, "%s; ", e.cDecl(resType, resVar))
 			fmt.Fprintf(&b, "if (%s.tag == %dU) { %s = %s_take_%d(&%s); } else { %s = %s; } ",
@@ -826,8 +858,45 @@ func (e *emitter) emitCoalesce(x *hir.CoalesceExpr) string {
 	return b.String()
 }
 
+// arrayFills holds the statements that fill the array members of an aggregate after its
+// initializer, as C cannot initialize an array from another array.
+type arrayFills struct {
+	tmp   string
+	stmts []string
+}
+
+func isArray(ex hir.Expr) bool {
+	t := ex.ExprType()
+	return t != nil && t.Kind == hir.TypeArray
+}
+
+// emitArrayMember returns the initializer of an array member of an aggregate, or "" when the
+// member starts as zero and a statement fills it.
+func (e *emitter) emitArrayMember(f *arrayFills, member string, ex hir.Expr) string {
+	if al, ok := ex.(*hir.ArrayLitExpr); ok && isBraceInit(al) {
+		return e.emitArrayBraceInit(al)
+	}
+	if f.tmp == "" {
+		f.tmp = e.nextTemp("lit")
+	}
+	f.stmts = append(f.stmts, e.captureStmts(func() { e.emitAssignValueExpr(f.tmp+"."+member, ex) }))
+	return ""
+}
+
+// wrap renders the aggregate of type ct, which has the initializer init.
+func (f *arrayFills) wrap(ct, init string, compound bool) string {
+	if f.tmp != "" {
+		return fmt.Sprintf("({ %s %s = %s; %s %s; })", ct, f.tmp, init, strings.Join(f.stmts, " "), f.tmp)
+	}
+	if compound {
+		return fmt.Sprintf("((%s)%s)", ct, init)
+	}
+	return init
+}
+
 func (e *emitter) emitEnumCtor(x *hir.EnumCtorExpr, compound bool) string {
 	var init string
+	var fills arrayFills
 	if len(x.Args) == 0 {
 		init = fmt.Sprintf("{ .tag = %d }", x.Tag)
 	} else {
@@ -838,51 +907,60 @@ func (e *emitter) emitEnumCtor(x *hir.EnumCtorExpr, compound bool) string {
 				payloadTypes = vd.Payloads
 			}
 		}
-		parts := make([]string, len(x.Args))
+		var parts []string
 		for i, a := range x.Args {
 			var pt *hir.Type
 			if i < len(payloadTypes) {
 				pt = payloadTypes[i]
 			}
-			val := e.emitInitVal(pt, a)
-			if al, ok := a.(*hir.ArrayLitExpr); ok {
-				val = e.emitArrayBraceInit(al)
-			} else if sl, ok := a.(*hir.StructLitExpr); ok && !compound {
+			val := ""
+			if isArray(a) {
+				val = e.emitArrayMember(&fills, fmt.Sprintf("data.v%d._%d", x.Tag, i), a)
+			} else {
+				val = e.emitInitVal(pt, a)
+			}
+			if sl, ok := a.(*hir.StructLitExpr); ok && !compound {
 				val = e.emitStructInitExpr(sl, false)
 			}
-			parts[i] = fmt.Sprintf("._%d = %s", i, val)
+			if val != "" {
+				parts = append(parts, fmt.Sprintf("._%d = %s", i, val))
+			}
 		}
-		init = fmt.Sprintf("{ .tag = %d, .data = { .v%d = { %s } } }", x.Tag, x.Tag, strings.Join(parts, ", "))
+		if len(parts) == 0 {
+			init = fmt.Sprintf("{ .tag = %d }", x.Tag)
+		} else {
+			init = fmt.Sprintf("{ .tag = %d, .data = { .v%d = { %s } } }", x.Tag, x.Tag, strings.Join(parts, ", "))
+		}
 	}
-	if compound {
-		return fmt.Sprintf("((%s)%s)", x.EnumName, init)
-	}
-	return init
+	return fills.wrap(x.EnumName, init, compound)
 }
 
 func (e *emitter) emitTupleLit(x *hir.TupleLitExpr, compound bool) string {
-	parts := make([]string, len(x.Elems))
+	var fills arrayFills
+	var parts []string
 	for i, el := range x.Elems {
 		var et *hir.Type
 		if x.Type != nil && i < len(x.Type.Elems) {
 			et = x.Type.Elems[i]
 		}
-		val := e.emitInitVal(et, el)
-		if al, ok := el.(*hir.ArrayLitExpr); ok {
-			val = e.emitArrayBraceInit(al)
-		} else if sl, ok := el.(*hir.StructLitExpr); ok && !compound {
+		val := ""
+		if isArray(el) {
+			val = e.emitArrayMember(&fills, fmt.Sprintf("_%d", i), el)
+		} else {
+			val = e.emitInitVal(et, el)
+		}
+		if sl, ok := el.(*hir.StructLitExpr); ok && !compound {
 			val = e.emitStructInitExpr(sl, false)
 		}
-		parts[i] = fmt.Sprintf("._%d = %s", i, val)
+		if val != "" {
+			parts = append(parts, fmt.Sprintf("._%d = %s", i, val))
+		}
 	}
 	init := "{0}"
 	if len(parts) > 0 {
 		init = "{ " + strings.Join(parts, ", ") + " }"
 	}
-	if compound {
-		return fmt.Sprintf("((%s)%s)", tupleTypeName(x.Type), init)
-	}
-	return init
+	return fills.wrap(tupleTypeName(x.Type), init, compound)
 }
 
 // emitAddr returns a C pointer expression (`const T*` or `T*`) referring to ex's storage.
@@ -918,10 +996,14 @@ func (e *emitter) emitAddrImpl(ex hir.Expr, mutable bool) string {
 		return "(&" + cIdent(name) + ")"
 	case *hir.UnaryExpr:
 		if x.Op == hir.UnaryDeref {
+			p := e.emitExpr(x.Operand)
 			if e.debug {
-				return e.emitCheckedPtr(x.Operand, mutable, "null pointer dereference", x.Span)
+				p = e.emitCheckedPtr(x.Operand, mutable, "null pointer dereference", x.Span)
 			}
-			return e.emitExpr(x.Operand)
+			if isArray(x) {
+				return "(*" + p + ")" // the array decays to a pointer to its first element
+			}
+			return p
 		}
 	case *hir.NarrowMemberExpr:
 		if _, isNiche := x.Base.ExprType().IsNicheOwnNone(); isNiche {
@@ -948,6 +1030,9 @@ func (e *emitter) emitAddrImpl(ex hir.Expr, mutable bool) string {
 		return "(&" + f + ")"
 	case *hir.IndexExpr:
 		if x.IsList {
+			if isArray(x) {
+				return e.emitIndex(x, mutable) // the array decays to a pointer to its first element
+			}
 			lt := x.Target.ExprType()
 			fn := listTypeName(lt) + "_at_const"
 			if mutable {
@@ -1072,10 +1157,12 @@ func (e *emitter) emitUnary(x *hir.UnaryExpr) string {
 			return fmt.Sprintf("(~(%s))", op)
 		}
 		return e.normIntStr(x.Type, fmt.Sprintf("(~(uint64_t)(%s))", op))
-	case hir.UnaryAddrOf:
-		return e.emitAddr(x.Operand)
-	case hir.UnaryAddrOfMut:
-		return e.emitMutAddr(x.Operand)
+	case hir.UnaryAddrOf, hir.UnaryAddrOfMut:
+		addr := e.emitAddrImpl(x.Operand, x.Op == hir.UnaryAddrOfMut)
+		if isArray(x.Operand) {
+			return fmt.Sprintf("((%s)%s)", e.cType(x.Type), addr)
+		}
+		return addr
 	case hir.UnaryDeref:
 		if e.debug {
 			return fmt.Sprintf("(*%s)", e.emitCheckedPtr(x.Operand, false, "null pointer dereference", x.Span))
@@ -2073,6 +2160,11 @@ func (e *emitter) emitIndex(x *hir.IndexExpr, mutable bool) string {
 		if mutable {
 			tgt = e.emitMutLValue(x.Target)
 		}
+		if !e.isLValueExpr(x.Target) {
+			// The array may live only until the end of the C expression, so its address stays in it.
+			return fmt.Sprintf("(%s)[({ size_t %s = (size_t)(%s); slc_check_index(%s, %dULL, %s); %s; })]",
+				tgt, idxVar, e.emitExpr(x.Index), idxVar, tt.Len, e.cLocArgs(x.Span), idxVar)
+		}
 		return fmt.Sprintf("(*({ size_t %s = (size_t)(%s); slc_check_index(%s, %dULL, %s); &(%s)[%s]; }))",
 			idxVar, e.emitExpr(x.Index), idxVar, tt.Len, e.cLocArgs(x.Span), tgt, idxVar)
 	}
@@ -2184,15 +2276,18 @@ func (e *emitter) emitStructInitExpr(x *hir.StructLitExpr, compound bool) string
 	}
 
 	sd := e.prog.Structs[x.Name]
-	var fields, copies []string
-	tmp := ""
+	var fields []string
+	var fills arrayFills
 	for _, f := range x.Fields {
 		var ft *hir.Type
 		if sd != nil && sd.Fields[f.Name] != nil {
 			ft = sd.Fields[f.Name].Type
 		}
-		if al, ok := f.Value.(*hir.ArrayLitExpr); ok && isBraceInit(al) {
-			fields = append(fields, fmt.Sprintf(".%s = %s", cIdent(f.Name), e.emitArrayBraceInit(al)))
+		if isArray(f.Value) {
+			name := cIdent(f.Name)
+			if val := e.emitArrayMember(&fills, name, f.Value); val != "" {
+				fields = append(fields, fmt.Sprintf(".%s = %s", name, val))
+			}
 			continue
 		}
 		if sl, ok := f.Value.(*hir.StructLitExpr); ok {
@@ -2203,39 +2298,13 @@ func (e *emitter) emitStructInitExpr(x *hir.StructLitExpr, compound bool) string
 			fields = append(fields, fmt.Sprintf(".%s = %s", cIdent(f.Name), e.emitTupleLit(tl, false)))
 			continue
 		}
-		if ft != nil && ft.Kind == hir.TypeArray {
-			// C cannot initialize an array member from another array.
-			if tmp == "" {
-				tmp = e.nextTemp("lit")
-			}
-			dst := tmp + "." + cIdent(f.Name)
-			if isArrayFlowExpr(f.Value) {
-				sub := e.newSubEmitter()
-				sub.emitAssignValueExpr(dst, f.Value)
-				e.syncStateFrom(&sub)
-				copies = append(copies, sub.buf.String())
-				continue
-			}
-			src := e.emitExpr(f.Value)
-			copies = append(copies, fmt.Sprintf("memcpy(%s, %s, sizeof(%s));", dst, src, dst))
-			if e.prog.NeedsDrop(ft) && e.isOwnedLocalLValue(f.Value) {
-				copies = append(copies, fmt.Sprintf("memset(%s, 0, sizeof(%s));", src, dst))
-			}
-			continue
-		}
 		fields = append(fields, fmt.Sprintf(".%s = %s", cIdent(f.Name), e.emitInitVal(ft, f.Value)))
 	}
 	init := "{0}"
 	if len(fields) > 0 {
 		init = "{ " + strings.Join(fields, ", ") + " }"
 	}
-	if tmp != "" {
-		return fmt.Sprintf("({ %s %s = %s; %s %s; })", x.Name, tmp, init, strings.Join(copies, " "), tmp)
-	}
-	if compound {
-		return fmt.Sprintf("((%s)%s)", x.Name, init)
-	}
-	return init
+	return fills.wrap(x.Name, init, compound)
 }
 
 func (e *emitter) emitArrayBraceInit(al *hir.ArrayLitExpr) string {

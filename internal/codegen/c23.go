@@ -101,6 +101,9 @@ type emitter struct {
 	locals map[string]*localInfo
 	curFn  *hir.FuncDef
 
+	// arrays that C passes by value, which need a struct around them
+	usedArrayVals map[string]*hir.Type
+
 	usedVecs     map[string]vecKey
 	vecOrder     []string
 	usedSlices   map[string]sliceKey
@@ -185,6 +188,7 @@ func EmitC(prog *hir.Program, opts EmitOptions) (string, error) {
 	e := &emitter{
 		prog:          prog,
 		locals:        make(map[string]*localInfo),
+		usedArrayVals: make(map[string]*hir.Type),
 		usedVecs:      make(map[string]vecKey),
 		usedSlices:    make(map[string]sliceKey),
 		usedTuples:    make(map[string]tupleKey),
@@ -225,6 +229,7 @@ func EmitC(prog *hir.Program, opts EmitOptions) (string, error) {
 	if err := e.emitValueTypeDefs(); err != nil {
 		return "", err
 	}
+	arrayVals := e.buf.Len()
 	e.emitDropAndTakeForwardDecls()
 	e.emitStringRuntime()
 	if e.prog.UsesGpu {
@@ -249,7 +254,52 @@ func EmitC(prog *hir.Program, opts EmitOptions) (string, error) {
 	}
 	e.emitMainWrapper()
 
-	return e.buf.String(), nil
+	out := e.buf.String()
+	return out[:arrayVals] + e.arrayValDefs() + out[arrayVals:], nil
+}
+
+// valType returns the C type that carries a value of type t in a parameter or a result. C
+// has no array values, so an array is in a struct with the member `v`.
+func (e *emitter) valType(t *hir.Type) string {
+	if t == nil || t.Kind != hir.TypeArray {
+		return e.cType(t)
+	}
+	e.usedArrayVals[typeMangle(t)] = t
+	return "slc_val_" + typeMangle(t)
+}
+
+func (e *emitter) valDecl(t *hir.Type, name string) string {
+	if t == nil || t.Kind != hir.TypeArray {
+		return e.cDecl(t, name)
+	}
+	return e.valType(t) + " " + name
+}
+
+func (e *emitter) arrayValDefs() string {
+	names := make([]string, 0, len(e.usedArrayVals))
+	for name := range e.usedArrayVals {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	var b strings.Builder
+	for _, name := range names {
+		fmt.Fprintf(&b, "typedef struct { %s; } slc_val_%s;\n", e.cDecl(e.usedArrayVals[name], "v"), name)
+	}
+	return b.String()
+}
+
+// emitArrayVal renders ex as a value of valType.
+func (e *emitter) emitArrayVal(t *hir.Type, ex hir.Expr) string {
+	if c, ok := ex.(*hir.CallExpr); ok {
+		return e.emitCall(c)
+	}
+	ct := e.valType(t)
+	if al, ok := ex.(*hir.ArrayLitExpr); ok && isBraceInit(al) {
+		return fmt.Sprintf("((%s){ .v = %s })", ct, e.emitArrayBraceInit(al))
+	}
+	tmp := e.nextTemp("val")
+	fill := e.captureStmts(func() { e.emitAssignValueExpr(tmp+".v", ex) })
+	return fmt.Sprintf("({ %s %s = {0}; %s %s; })", ct, tmp, fill, tmp)
 }
 
 func (e *emitter) nextTemp(prefix string) string {
@@ -1850,10 +1900,10 @@ func (e *emitter) emitDropAndTakeForwardDecls() {
 		}
 		e.writef("static inline __attribute__((unused)) void slc_drop_%s(%s);\n", dk.mangle, e.cDeclarator(dk.typ, "*p", ""))
 		if dk.typ.Kind != hir.TypeArray {
-			e.writef("static inline __attribute__((unused)) %s slc_take_%s(%s);\n", e.cType(dk.typ), dk.mangle, e.cDeclarator(dk.typ, "*p", ""))
+			e.writef("static inline __attribute__((unused)) %s;\n", e.cDecl(dk.typ, fmt.Sprintf("slc_take_%s(%s)", dk.mangle, e.cDeclarator(dk.typ, "*p", ""))))
 		}
 		if dk.typ.Kind == hir.TypeOwn {
-			e.writef("static inline __attribute__((unused)) %s slc_own_new_%s(%s);\n", e.cType(dk.typ), dk.mangle, e.cDecl(dk.typ.Elem, "v"))
+			e.writef("static inline __attribute__((unused)) %s;\n", e.cDecl(dk.typ, fmt.Sprintf("slc_own_new_%s(%s)", dk.mangle, e.valDecl(dk.typ.Elem, "v"))))
 		}
 	}
 	if len(e.dropOrder) > 0 {
@@ -2291,17 +2341,21 @@ func (e *emitter) emitDropAndTakeDefs() {
 		e.writef("}\n")
 
 		if t.Kind != hir.TypeArray {
-			e.writef("static inline __attribute__((unused)) %s slc_take_%s(%s) {\n", e.cType(t), dk.mangle, e.cDeclarator(t, "*p", ""))
-			e.writef("    %s v = *p;\n", e.cType(t))
+			e.writef("static inline __attribute__((unused)) %s {\n", e.cDecl(t, fmt.Sprintf("slc_take_%s(%s)", dk.mangle, e.cDeclarator(t, "*p", ""))))
+			e.writef("    %s = *p;\n", e.cDecl(t, "v"))
 			e.writef("    memset(p, 0, sizeof(*p));\n")
 			e.writef("    return v;\n")
 			e.writef("}\n")
 		}
 		if t.Kind == hir.TypeOwn {
-			e.writef("static inline __attribute__((unused)) %s slc_own_new_%s(%s) {\n", e.cType(t), dk.mangle, e.cDecl(t.Elem, "v"))
-			e.writef("    %s p = (%s)malloc(sizeof(%s));\n", e.cType(t), e.cType(t), e.cType(t.Elem))
+			e.writef("static inline __attribute__((unused)) %s {\n", e.cDecl(t, fmt.Sprintf("slc_own_new_%s(%s)", dk.mangle, e.valDecl(t.Elem, "v"))))
+			e.writef("    %s = (%s)malloc(sizeof(%s));\n", e.cDecl(t, "p"), e.cType(t), e.cType(t.Elem))
 			e.writef("    if (p == NULL) { abort(); }\n")
-			e.writef("    *p = v;\n")
+			if t.Elem.Kind == hir.TypeArray {
+				e.writef("    memcpy(p, &v, sizeof(v));\n")
+			} else {
+				e.writef("    *p = v;\n")
+			}
 			e.writef("    return p;\n")
 			e.writef("}\n")
 		}
@@ -2359,6 +2413,9 @@ func (e *emitter) emitWrapOptionVal(elem, optType *hir.Type, valExpr string) str
 	}
 	idx := optType.UnionIndex(elem)
 	tag := hir.UnionMemberTag(optType, idx)
+	if elem.Kind == hir.TypeArray {
+		return fmt.Sprintf("({ %s _or = { .tag = %dU }; memcpy(&_or.u._%d, &(%s), sizeof(_or.u._%d)); _or; })", optName, tag, idx, valExpr, idx)
+	}
 	return fmt.Sprintf("(%s){ .u = { ._%d = %s }, .tag = %dU }", optName, idx, valExpr, tag)
 }
 
@@ -2377,7 +2434,12 @@ func (e *emitter) emitListAndMapHelpers() {
 		lk := e.usedLists[k]
 		ln := lk.mangle
 		elem := lk.typ.Elem
-		et := e.cType(elem)
+		// The storage is `T (*)[N]` for an array, and the helpers copy it as a struct.
+		et := e.valType(elem)
+		anyPtr, slots := "", "l->ptr"
+		if elem.Kind == hir.TypeArray {
+			anyPtr, slots = "(void*)", "(("+et+"*)l->ptr)"
+		}
 		optType := hir.OptionType(elem)
 		optName := e.cType(optType)
 		sliceName := sliceTypeName(hir.SliceType(elem, false))
@@ -2391,7 +2453,7 @@ func (e *emitter) emitListAndMapHelpers() {
 		e.writef("    if (cap == 0) return %s_new();\n", ln)
 		e.writef("    %s* ptr = (%s*)calloc(cap, sizeof(%s));\n", et, et, et)
 		e.writef("    if (SLC_UNLIKELY(!ptr)) slc_oom_fail();\n")
-		e.writef("    return (%s){ .ptr = ptr, .len = 0, .cap = cap };\n", ln)
+		e.writef("    return (%s){ .ptr = %sptr, .len = 0, .cap = cap };\n", ln, anyPtr)
 		e.writef("}\n")
 
 		e.writef("static inline __attribute__((unused)) void %s_push(%s* l, %s val) {\n", ln, ln, et)
@@ -2399,16 +2461,16 @@ func (e *emitter) emitListAndMapHelpers() {
 		e.writef("        size_t new_cap = l->cap == 0 ? 8 : l->cap * 2;\n")
 		e.writef("        %s* np = (%s*)realloc(l->ptr, new_cap * sizeof(%s));\n", et, et, et)
 		e.writef("        if (SLC_UNLIKELY(!np)) slc_oom_fail();\n")
-		e.writef("        l->ptr = np;\n")
+		e.writef("        l->ptr = %snp;\n", anyPtr)
 		e.writef("        l->cap = new_cap;\n")
 		e.writef("    }\n")
-		e.writef("    l->ptr[l->len++] = val;\n")
+		e.writef("    %s[l->len++] = val;\n", slots)
 		e.writef("}\n")
 
 		e.writef("static inline __attribute__((unused)) %s %s_pop(%s* l) {\n", optName, ln, ln)
 		e.writef("    if (l->len == 0) return %s;\n", e.emitOptionNoneVal(elem, optType))
 		e.writef("    l->len--;\n")
-		e.writef("    %s v = l->ptr[l->len];\n", et)
+		e.writef("    %s v = %s[l->len];\n", et, slots)
 		e.writef("    memset(&l->ptr[l->len], 0, sizeof(%s));\n", et)
 		e.writef("    return %s;\n", e.emitWrapOptionVal(elem, optType, "v"))
 		e.writef("}\n")
@@ -2429,21 +2491,21 @@ func (e *emitter) emitListAndMapHelpers() {
 		e.writef("    return (%s){ .ptr = l->ptr, .len = l->len };\n", sliceName)
 		e.writef("}\n")
 
-		e.writef("static inline __attribute__((unused)) const %s* %s_at_const(const %s* l, size_t i) {\n", et, ln, ln)
+		e.writef("static inline __attribute__((unused)) %s {\n", e.cDeclarator(elem, fmt.Sprintf("*%s_at_const(const %s* l, size_t i)", ln, ln), "const "))
 		e.writef("    if (SLC_UNLIKELY(i >= l->len)) slc_list_oob_fail(i, l->len);\n")
 		e.writef("    return &l->ptr[i];\n")
 		e.writef("}\n")
 
-		e.writef("static inline __attribute__((unused)) %s* %s_at_mut(%s* l, size_t i) {\n", et, ln, ln)
+		e.writef("static inline __attribute__((unused)) %s {\n", e.cDeclarator(elem, fmt.Sprintf("*%s_at_mut(%s* l, size_t i)", ln, ln), ""))
 		e.writef("    if (SLC_UNLIKELY(i >= l->len)) slc_list_oob_fail(i, l->len);\n")
 		e.writef("    return &l->ptr[i];\n")
 		e.writef("}\n\n")
 		if e.debug {
-			e.writef("static inline SLC_UNUSED const %s* %s_at_const_loc(const %s* l, size_t i, const char* file, int line) {\n", et, ln, ln)
+			e.writef("static inline SLC_UNUSED %s {\n", e.cDeclarator(elem, fmt.Sprintf("*%s_at_const_loc(const %s* l, size_t i, const char* file, int line)", ln, ln), "const "))
 			e.writef("    if (SLC_UNLIKELY(i >= l->len)) slc_list_oob_fail_loc(i, l->len, file, line);\n")
 			e.writef("    return &l->ptr[i];\n")
 			e.writef("}\n")
-			e.writef("static inline SLC_UNUSED %s* %s_at_mut_loc(%s* l, size_t i, const char* file, int line) {\n", et, ln, ln)
+			e.writef("static inline SLC_UNUSED %s {\n", e.cDeclarator(elem, fmt.Sprintf("*%s_at_mut_loc(%s* l, size_t i, const char* file, int line)", ln, ln), ""))
 			e.writef("    if (SLC_UNLIKELY(i >= l->len)) slc_list_oob_fail_loc(i, l->len, file, line);\n")
 			e.writef("    return &l->ptr[i];\n")
 			e.writef("}\n\n")
@@ -2456,7 +2518,13 @@ func (e *emitter) emitListAndMapHelpers() {
 		kt := mk.typ.Key
 		vt := mk.typ.Val
 		ck := e.cType(kt)
-		cv := e.cType(vt)
+		cv := e.valType(vt)
+		anyPtr := ""
+		vals := func(m, i string) string { return m + "[" + i + "]" }
+		if vt.Kind == hir.TypeArray {
+			anyPtr = "(void*)"
+			vals = func(m, i string) string { return "((" + cv + "*)" + m + ")[" + i + "]" }
+		}
 		optValType := hir.OptionType(vt)
 		optVal := e.cType(optValType)
 		isStrKey := kt.Kind == hir.TypeString || kt.Kind == hir.TypeStr
@@ -2507,11 +2575,11 @@ func (e *emitter) emitListAndMapHelpers() {
 		e.writef("            while (ns[idx] == 1) idx = (idx + 1) & (new_cap - 1);\n")
 		e.writef("            ns[idx] = 1;\n")
 		e.writef("            nk[idx] = m->keys[i];\n")
-		e.writef("            nv[idx] = m->vals[i];\n")
+		e.writef("            nv[idx] = %s;\n", vals("m->vals", "i"))
 		e.writef("        }\n")
 		e.writef("    }\n")
 		e.writef("    free(m->states); free(m->keys); free(m->vals);\n")
-		e.writef("    m->states = ns; m->keys = nk; m->vals = nv;\n")
+		e.writef("    m->states = ns; m->keys = nk; m->vals = %snv;\n", anyPtr)
 		e.writef("    m->cap = new_cap; m->tomb = 0;\n")
 		e.writef("}\n")
 
@@ -2529,7 +2597,7 @@ func (e *emitter) emitListAndMapHelpers() {
 		e.writef("            if (dst == first_tomb) m->tomb--;\n")
 		e.writef("            m->states[dst] = 1;\n")
 		e.writef("            m->keys[dst] = key;\n")
-		e.writef("            m->vals[dst] = val;\n")
+		e.writef("            %s = val;\n", vals("m->vals", "dst"))
 		e.writef("            m->len++;\n")
 		e.writef("            return;\n")
 		e.writef("        }\n")
@@ -2540,7 +2608,7 @@ func (e *emitter) emitListAndMapHelpers() {
 		if dropV {
 			e.writef("            %s(&m->vals[idx]);\n", e.dropFuncName(vt))
 		}
-		e.writef("            m->vals[idx] = val;\n")
+		e.writef("            %s = val;\n", vals("m->vals", "idx"))
 		e.writef("            return;\n")
 		e.writef("        }\n")
 		e.writef("        if (st == 2 && first_tomb == m->cap) first_tomb = idx;\n")
@@ -2577,7 +2645,7 @@ func (e *emitter) emitListAndMapHelpers() {
 		e.writef("        uint8_t st = m->states[idx];\n")
 		e.writef("        if (st == 0) return %s;\n", e.emitOptionNoneVal(vt, optValType))
 		e.writef("        if (st == 1 && %s) {\n", keyEq(keyAsLookup("m->keys[idx]"), "key"))
-		e.writef("            %s v = m->vals[idx];\n", cv)
+		e.writef("            %s v = %s;\n", cv, vals("m->vals", "idx"))
 		e.writef("            memset(&m->vals[idx], 0, sizeof(%s));\n", cv)
 		if dropK {
 			e.writef("            %s(&m->keys[idx]);\n", e.dropFuncName(kt))
@@ -3191,7 +3259,7 @@ func (e *emitter) funcSignature(fn *hir.FuncDef) string {
 			paramsStr.WriteString(e.cParamDecl(p))
 		}
 	}
-	b.WriteString(e.cDeclarator(fn.ReturnType, e.funcCName(fn)+"("+paramsStr.String()+")", ""))
+	b.WriteString(e.valDecl(fn.ReturnType, e.funcCName(fn)+"("+paramsStr.String()+")"))
 	return b.String()
 }
 
@@ -3500,11 +3568,11 @@ func (e *emitter) emitForInStmt(s *hir.ForInStmt) {
 		collOwned := e.isOwnedRValue(s.Coll) && e.prog.NeedsDrop(ct)
 		switch s.IterKind {
 		case hir.ForIterArray:
-			if collOwned {
+			if collOwned || isArrayFlowExpr(s.Coll) {
 				cVar := e.nextTemp("coll")
 				e.linef("%s = {0};", e.cDecl(ct, cVar))
 				e.emitAssignValueExpr(cVar, s.Coll)
-				e.bindLocal(&localInfo{name: cVar, cName: cVar, typ: ct, isOwned: true})
+				e.bindLocal(&localInfo{name: cVar, cName: cVar, typ: ct, isOwned: collOwned})
 				e.linef("%s = %s;", e.cDeclarator(ct.Elem, ptrVar, "const *"), cVar)
 			} else {
 				e.linef("%s = %s;", e.cDeclarator(ct.Elem, ptrVar, "const *"), e.emitAddr(s.Coll))
@@ -3725,7 +3793,11 @@ func (e *emitter) emitTakeLValue(ex hir.Expr, dstType *hir.Type) string {
 	return fmt.Sprintf("%s(%s)", e.takeFuncName(dstType), e.emitMutAddr(inner))
 }
 
+// emitInitVal renders ex as a value of dstType. An array is a value of its valType.
 func (e *emitter) emitInitVal(dstType *hir.Type, ex hir.Expr) string {
+	if dstType != nil && dstType.Kind == hir.TypeArray {
+		return e.emitArrayVal(dstType, ex)
+	}
 	if dstType != nil && e.prog.NeedsDrop(dstType) && dstType.Kind != hir.TypeArray && e.isOwnedLocalLValue(ex) {
 		return e.emitTakeLValue(ex, dstType)
 	}
@@ -3824,7 +3896,7 @@ func (e *emitter) emitReturnExpr(val hir.Expr) {
 	rendered := e.emitInitVal(retType, val)
 	if e.hasLiveOwned() {
 		tmp := e.nextTemp("ret")
-		e.linef("%s = %s;", e.cDecl(retType, tmp), rendered)
+		e.linef("%s = %s;", e.valDecl(retType, tmp), rendered)
 		e.emitDropAllScopes()
 		e.linef("return %s;", tmp)
 		return
@@ -3867,6 +3939,8 @@ func isArrayFlowExpr(ex hir.Expr) bool {
 		return true
 	case *hir.ArrayLitExpr:
 		return !isBraceInit(x)
+	case *hir.CallExpr, *hir.CoalesceExpr, *hir.TryExpr, *hir.CascadeExpr:
+		return true
 	}
 	return false
 }
@@ -3932,7 +4006,7 @@ func (e *emitter) emitAssignStmt(s *hir.AssignStmt) {
 
 	// Fixed-array assignment via memcpy.
 	if lt != nil && lt.Kind == hir.TypeArray && s.Op == hir.AssignEq {
-		lhsPtr := e.emitAddr(s.LHS)
+		lhsPtr := e.emitMutAddr(s.LHS)
 		szExpr := e.cSizeOfExpr(lt)
 		drops := e.prog.NeedsDrop(lt)
 		al, isLit := s.RHS.(*hir.ArrayLitExpr)
@@ -4809,7 +4883,7 @@ func (e *emitter) cDeclarator(t *hir.Type, inner string, quals string) string {
 			paramList = strings.Join(params, ", ")
 		}
 		fnInner := fmt.Sprintf("(*%s%s)(%s)", quals, inner, paramList)
-		return e.cDeclarator(t.FnReturn, fnInner, "")
+		return e.valDecl(t.FnReturn, fnInner)
 	case hir.TypePtr:
 		subQual := "*"
 		if !t.Mutable {
@@ -4821,10 +4895,16 @@ func (e *emitter) cDeclarator(t *hir.Type, inner string, quals string) string {
 		if t.Mutable {
 			return e.cDeclarator(t.Elem, "*", "")
 		}
+		if t.Elem != nil && t.Elem.Kind == hir.TypeArray {
+			return e.cDeclarator(t.Elem, "*", "const ")
+		}
 		return e.cDeclarator(t.Elem, "", "const ") + "*"
 	case hir.TypeOwn:
 		if inner != "" {
 			return e.cDeclarator(t.Elem, "*"+quals+inner, "")
+		}
+		if t.Elem != nil && t.Elem.Kind == hir.TypeArray {
+			return e.cDeclarator(t.Elem, "*", "")
 		}
 		return e.cDeclarator(t.Elem, "", "") + "*"
 	}
@@ -4958,6 +5038,9 @@ func (e *emitter) cParamDecl(p *hir.ParamDef) string {
 		if p.Mode == hir.ModeMut {
 			return e.cDeclarator(t.Elem, "*"+cn, "")
 		}
+		if p.Mode == hir.ModeMove {
+			return e.valDecl(t, cn)
+		}
 		return e.cDeclarator(t.Elem, cn, "const *")
 	}
 	if p.Mode == hir.ModeMut {
@@ -4983,6 +5066,9 @@ func (e *emitter) makeParamInfo(p *hir.ParamDef, name string) *localInfo {
 		li.isPtrParam = true
 		li.isView = true
 		li.isConstPtr = (p.Mode != hir.ModeMut)
+	case p.Type.Kind == hir.TypeArray && p.Mode == hir.ModeMove:
+		li.cName += ".v"
+		li.isOwned = e.prog.NeedsDrop(p.Type)
 	case p.Type.Kind == hir.TypeArray:
 		li.isPtrParam = true
 		li.isArrayPtr = true
