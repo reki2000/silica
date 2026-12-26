@@ -1981,6 +1981,118 @@ static inline __attribute__((unused)) void slc_string_push_hex(slc_string* s, ui
 #endif
 }
 
+static inline __attribute__((unused)) void slc_string_push_padded(slc_string* s, const uint8_t* ptr, size_t len, size_t width, uint8_t pad, bool left_align) {
+    if (len >= width) {
+        if (len > 0) slc_string_push_str(s, (slc_str){ .ptr = ptr, .len = len });
+        return;
+    }
+    size_t rem = width - len;
+    slc_string_reserve(s, width);
+    if (left_align) {
+        if (len > 0) { memcpy(s->ptr + s->len, ptr, len); s->len += len; }
+        memset(s->ptr + s->len, (int)pad, rem);
+        s->len += rem;
+    } else {
+        memset(s->ptr + s->len, (int)pad, rem);
+        s->len += rem;
+        if (len > 0) { memcpy(s->ptr + s->len, ptr, len); s->len += len; }
+    }
+    s->ptr[s->len] = 0;
+}
+
+static inline __attribute__((unused)) void slc_string_push_fmt_str(slc_string* s, slc_str v, size_t width, bool left_align) {
+    slc_string_push_padded(s, v.ptr, v.len, width, (uint8_t)' ', left_align);
+}
+
+static inline __attribute__((unused)) void slc_string_push_fmt_u64(slc_string* s, uint64_t n, uint32_t base, bool upper, size_t width, uint8_t pad, bool left_align) {
+    const char* digits = upper ? "0123456789ABCDEF" : "0123456789abcdef";
+    uint8_t tmp[64];
+    size_t k = 0;
+    if (n == 0) {
+        tmp[k++] = (uint8_t)'0';
+    } else {
+        while (n > 0) {
+            tmp[k++] = (uint8_t)digits[n % base];
+            n /= base;
+        }
+        for (size_t i = 0; i < k / 2; i++) {
+            uint8_t t = tmp[i];
+            tmp[i] = tmp[k - 1 - i];
+            tmp[k - 1 - i] = t;
+        }
+    }
+    slc_string_push_padded(s, tmp, k, width, pad, left_align);
+}
+
+static inline __attribute__((unused)) void slc_string_push_fmt_i64(slc_string* s, int64_t n, size_t width, uint8_t pad, bool left_align) {
+    uint8_t tmp[32];
+    bool neg = n < 0;
+    uint64_t mag = neg ? ((uint64_t)(-(n + 1)) + 1ULL) : (uint64_t)n;
+    size_t k = 0;
+    if (mag == 0) {
+        tmp[k++] = (uint8_t)'0';
+    } else {
+        while (mag > 0) {
+            tmp[k++] = (uint8_t)('0' + (mag % 10ULL));
+            mag /= 10ULL;
+        }
+        for (size_t i = 0; i < k / 2; i++) {
+            uint8_t t = tmp[i];
+            tmp[i] = tmp[k - 1 - i];
+            tmp[k - 1 - i] = t;
+        }
+    }
+    if (neg && pad == (uint8_t)'0' && !left_align) {
+        slc_string_push_byte(s, (uint8_t)'-');
+        size_t rem_w = width > 0 ? width - 1 : 0;
+        slc_string_push_padded(s, tmp, k, rem_w, (uint8_t)'0', false);
+        return;
+    }
+    if (neg) {
+        uint8_t full[33];
+        full[0] = (uint8_t)'-';
+        memcpy(full + 1, tmp, k);
+        slc_string_push_padded(s, full, k + 1, width, pad, left_align);
+        return;
+    }
+    slc_string_push_padded(s, tmp, k, width, pad, left_align);
+}
+
+static inline __attribute__((unused)) void slc_string_push_fmt_f64(slc_string* s, double v, int prec, size_t width, uint8_t pad, bool left_align) {
+    char tmp[128];
+    size_t k = 0;
+#ifdef SLC_WASM_FREESTANDING
+    int p = prec < 0 ? 6 : (prec > 12 ? 12 : prec);
+    bool neg = v < 0.0;
+    double av = neg ? -v : v;
+    if (neg) tmp[k++] = '-';
+    uint64_t ip = (uint64_t)av;
+    double frac = av - (double)ip;
+    k += slc_fmt_u64(tmp + k, ip);
+    if (p > 0) {
+        tmp[k++] = '.';
+        for (int i = 0; i < p; i++) {
+            frac *= 10.0;
+            int d = (int)frac;
+            if (d < 0) d = 0;
+            if (d > 9) d = 9;
+            tmp[k++] = (char)('0' + d);
+            frac -= (double)d;
+        }
+    }
+#else
+    int n = (prec < 0) ? snprintf(tmp, sizeof(tmp), "%g", v) : snprintf(tmp, sizeof(tmp), "%.*f", prec, v);
+    if (n > 0) k = (size_t)n < sizeof(tmp) ? (size_t)n : sizeof(tmp) - 1;
+#endif
+    if (k > 0 && tmp[0] == '-' && pad == (uint8_t)'0' && !left_align) {
+        slc_string_push_byte(s, (uint8_t)'-');
+        size_t rem_w = width > 0 ? width - 1 : 0;
+        slc_string_push_padded(s, (const uint8_t*)(tmp + 1), k - 1, rem_w, (uint8_t)'0', false);
+        return;
+    }
+    slc_string_push_padded(s, (const uint8_t*)tmp, k, width, pad, left_align);
+}
+
 static inline __attribute__((unused)) size_t slc_str_len(slc_str s) {
     return s.len;
 }
@@ -4364,6 +4476,12 @@ func (e *emitter) collectExpr(ex hir.Expr) {
 	case *hir.DivergeExpr:
 		if x.Stmt != nil {
 			e.collectStmt(x.Stmt)
+		}
+	case *hir.FStringExpr:
+		for _, p := range x.Parts {
+			if p.IsExpr {
+				e.collectExpr(p.Expr)
+			}
 		}
 	case *hir.MoveExpr:
 		e.collectExpr(x.Value)

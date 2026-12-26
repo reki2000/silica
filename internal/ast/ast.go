@@ -569,6 +569,35 @@ type StringLitExpr struct {
 func (e *StringLitExpr) NodeSpan() span.Span { return e.Span }
 func (e *StringLitExpr) exprNode()           {}
 
+// FmtSpec represents a compile-time parsed format specifier `[<|>][0][width][.prec][x|X|b]`.
+type FmtSpec struct {
+	Align   byte // 0 (default), '<' (left), '>' (right)
+	ZeroPad bool
+	Width   int
+	HasPrec bool
+	Prec    int
+	Base    byte // 0 (decimal/default), 'x', 'X', 'b'
+	Raw     string
+}
+
+// FStringPart represents either a literal text segment or an interpolated `{expr[:spec]}` segment.
+type FStringPart struct {
+	IsExpr bool
+	Lit    string
+	Expr   Expr
+	Spec   FmtSpec
+	Span   span.Span
+}
+
+// FStringExpr represents `f"..."` string interpolation (evaluates to `String`).
+type FStringExpr struct {
+	Parts []FStringPart
+	Span  span.Span
+}
+
+func (e *FStringExpr) NodeSpan() span.Span { return e.Span }
+func (e *FStringExpr) exprNode()           {}
+
 // CharLitExpr represents a character literal.
 type CharLitExpr struct {
 	Value rune

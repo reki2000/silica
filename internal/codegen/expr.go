@@ -231,6 +231,8 @@ func (e *emitter) emitExpr(ex hir.Expr) string {
 		return e.emitFloatLit(x)
 	case *hir.StringLitExpr:
 		return fmt.Sprintf("((slc_str){ .ptr = (const uint8_t*)%s, .len = %dULL })", escapeCString(x.Value), len(x.Value))
+	case *hir.FStringExpr:
+		return e.emitFString(x)
 	case *hir.CharLitExpr:
 		return fmt.Sprintf("((uint32_t)%dU)", x.Value)
 	case *hir.BoolLitExpr:
@@ -525,6 +527,84 @@ func (e *emitter) emitUnionSubset(x *hir.UnionSubsetExpr) string {
 		}
 	}
 	fmt.Fprintf(&b, " default: break; } %s; })", resVar)
+	return b.String()
+}
+
+func (e *emitter) emitFString(x *hir.FStringExpr) string {
+	fsVar := e.nextTemp("fs")
+	var b strings.Builder
+	fmt.Fprintf(&b, "({ slc_string %s = slc_string_new(); ", fsVar)
+	for _, p := range x.Parts {
+		if !p.IsExpr {
+			fmt.Fprintf(&b, "slc_string_push_str(&%s, (slc_str){ .ptr = (const uint8_t*)%s, .len = %dULL }); ",
+				fsVar, escapeCString(p.Lit), len(p.Lit))
+			continue
+		}
+		et := p.Expr.ExprType()
+		if et == nil {
+			continue
+		}
+		spec := p.Spec
+		padChar := byte(' ')
+		if spec.ZeroPad {
+			padChar = '0'
+		}
+		switch et.Kind {
+		case hir.TypeInt:
+			base := 10
+			upper := false
+			switch spec.Base {
+			case 'x':
+				base = 16
+			case 'X':
+				base = 16
+				upper = true
+			case 'b':
+				base = 2
+			}
+			leftAlign := spec.Align == '<'
+			valExpr := e.emitExpr(p.Expr)
+			if et.Signed && base == 10 {
+				fmt.Fprintf(&b, "slc_string_push_fmt_i64(&%s, (int64_t)(%s), %dULL, (uint8_t)%d, %t); ",
+					fsVar, valExpr, spec.Width, padChar, leftAlign)
+			} else {
+				uExpr := fmt.Sprintf("(uint64_t)(%s)", valExpr)
+				if et.Width > 0 && et.Width < 64 {
+					mask := (uint64(1) << et.Width) - 1
+					uExpr = fmt.Sprintf("((uint64_t)(%s) & 0x%XULL)", valExpr, mask)
+				}
+				fmt.Fprintf(&b, "slc_string_push_fmt_u64(&%s, %s, %dU, %t, %dULL, (uint8_t)%d, %t); ",
+					fsVar, uExpr, base, upper, spec.Width, padChar, leftAlign)
+			}
+		case hir.TypeFloat:
+			prec := -1
+			if spec.HasPrec {
+				prec = spec.Prec
+			}
+			leftAlign := spec.Align == '<'
+			fmt.Fprintf(&b, "slc_string_push_fmt_f64(&%s, (double)(%s), %d, %dULL, (uint8_t)%d, %t); ",
+				fsVar, e.emitExpr(p.Expr), prec, spec.Width, padChar, leftAlign)
+		case hir.TypeBool:
+			leftAlign := spec.Align != '>'
+			fmt.Fprintf(&b, "slc_string_push_fmt_str(&%s, (%s) ? (slc_str){ .ptr = (const uint8_t*)\"true\", .len = 4ULL } : (slc_str){ .ptr = (const uint8_t*)\"false\", .len = 5ULL }, %dULL, %t); ",
+				fsVar, e.emitExpr(p.Expr), spec.Width, leftAlign)
+		case hir.TypeStr:
+			leftAlign := spec.Align != '>'
+			fmt.Fprintf(&b, "slc_string_push_fmt_str(&%s, %s, %dULL, %t); ",
+				fsVar, e.emitExpr(p.Expr), spec.Width, leftAlign)
+		case hir.TypeString:
+			leftAlign := spec.Align != '>'
+			if e.isOwnedRValue(p.Expr) {
+				tmp := e.nextTemp("fstr")
+				fmt.Fprintf(&b, "slc_string %s = %s; slc_string_push_fmt_str(&%s, slc_string_as_str(&%s), %dULL, %t); slc_drop_String(&%s); ",
+					tmp, e.emitExpr(p.Expr), fsVar, tmp, spec.Width, leftAlign, tmp)
+			} else {
+				fmt.Fprintf(&b, "slc_string_push_fmt_str(&%s, slc_string_as_str(%s), %dULL, %t); ",
+					fsVar, e.emitAddr(p.Expr), spec.Width, leftAlign)
+			}
+		}
+	}
+	fmt.Fprintf(&b, "%s; })", fsVar)
 	return b.String()
 }
 

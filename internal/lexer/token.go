@@ -18,6 +18,7 @@ const (
 	TokenIntLit
 	TokenFloatLit
 	TokenStringLit
+	TokenFStringLit
 	TokenCharLit
 
 	// Keywords
@@ -126,6 +127,7 @@ var kindNames = [...]string{
 	TokenIntLit:     "IntLit",
 	TokenFloatLit:   "FloatLit",
 	TokenStringLit:  "StringLit",
+	TokenFStringLit: "FStringLit",
 	TokenCharLit:    "CharLit",
 	TokenPackage:    "package",
 	TokenImport:     "import",

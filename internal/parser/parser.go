@@ -2019,6 +2019,8 @@ func (p *parser) parsePrimary(allowStructLit bool) ast.Expr {
 			Raw:   tok.Text,
 			Span:  tok.Span,
 		}
+	case lexer.TokenFStringLit:
+		return p.parseFString(p.advance())
 	case lexer.TokenCharLit:
 		tok := p.advance()
 		return &ast.CharLitExpr{
@@ -3067,6 +3069,273 @@ func isBuiltinTypeName(name string) bool {
 		return n >= 2 && n <= 64
 	}
 	return false
+}
+
+func (p *parser) parseFString(tok lexer.Token) ast.Expr {
+	if len(tok.Text) < 3 || tok.Text[0] != 'f' || tok.Text[1] != '"' || tok.Text[len(tok.Text)-1] != '"' {
+		return &ast.FStringExpr{Span: tok.Span}
+	}
+	inner := tok.Text[2 : len(tok.Text)-1]
+	baseOff := tok.Span.Start + 2
+	var parts []ast.FStringPart
+	var litBuf strings.Builder
+	litStart := 0
+
+	flushLit := func(end int) {
+		if litBuf.Len() > 0 {
+			parts = append(parts, ast.FStringPart{
+				IsExpr: false,
+				Lit:    litBuf.String(),
+				Span:   span.Span{File: p.file, Start: baseOff + uint32(litStart), End: baseOff + uint32(end)},
+			})
+			litBuf.Reset()
+		}
+	}
+
+	for i := 0; i < len(inner); {
+		c := inner[i]
+		if c == '\\' && i+1 < len(inner) {
+			if litBuf.Len() == 0 {
+				litStart = i
+			}
+			// Decode escape using unquoteString on the escape sequence.
+			escEnd := i + 2
+			if inner[i+1] == 'x' && i+4 <= len(inner) {
+				escEnd = i + 4
+			}
+			litBuf.WriteString(unquoteString("\"" + inner[i:escEnd] + "\""))
+			i = escEnd
+			continue
+		}
+		if c == '{' {
+			if i+1 < len(inner) && inner[i+1] == '{' {
+				if litBuf.Len() == 0 {
+					litStart = i
+				}
+				litBuf.WriteByte('{')
+				i += 2
+				continue
+			}
+			flushLit(i)
+			exprStart := i + 1
+			depth := 1
+			j := exprStart
+			for j < len(inner) && depth > 0 {
+				ch := inner[j]
+				if ch == '"' {
+					j++
+					for j < len(inner) && inner[j] != '"' {
+						if inner[j] == '\\' && j+1 < len(inner) {
+							j += 2
+						} else {
+							j++
+						}
+					}
+					if j < len(inner) {
+						j++
+					}
+					continue
+				}
+				if ch == '\'' {
+					j++
+					for j < len(inner) && inner[j] != '\'' {
+						if inner[j] == '\\' && j+1 < len(inner) {
+							j += 2
+						} else {
+							j++
+						}
+					}
+					if j < len(inner) {
+						j++
+					}
+					continue
+				}
+				if ch == '{' {
+					depth++
+				} else if ch == '}' {
+					depth--
+					if depth == 0 {
+						break
+					}
+				}
+				j++
+			}
+			exprEnd := j
+			partSpan := span.Span{File: p.file, Start: baseOff + uint32(i), End: baseOff + uint32(exprEnd+1)}
+			content := inner[exprStart:exprEnd]
+
+			// Split top-level `expr:spec` at depth 0 (outside (), [], {}, "", '').
+			colonPos := findTopLevelFmtColon(content)
+			exprSrc := content
+			specSrc := ""
+			if colonPos >= 0 {
+				exprSrc = content[:colonPos]
+				specSrc = content[colonPos+1:]
+			}
+
+			trimmedExpr := strings.TrimSpace(exprSrc)
+			if trimmedExpr == "" {
+				p.error(partSpan, "empty interpolation expression in f-string")
+				i = exprEnd + 1
+				continue
+			}
+
+			// Sub-lex and sub-parse exprSrc with shifted spans.
+			subOff := baseOff + uint32(exprStart)
+			subLexDiags := &span.DiagBag{}
+			subLex := lexer.New(p.file, exprSrc, subLexDiags)
+			subToks := subLex.Tokenize()
+			for k := range subToks {
+				subToks[k].Span.Start += subOff
+				subToks[k].Span.End += subOff
+			}
+			for _, d := range subLexDiags.Items {
+				for k := range d.Labels {
+					d.Labels[k].Span.Start += subOff
+					d.Labels[k].Span.End += subOff
+				}
+				p.diags.Add(d)
+			}
+			subP := &parser{file: p.file, tokens: subToks, diags: p.diags}
+			subExpr := subP.parseExpr(true)
+			if !subP.at(lexer.TokenEOF) {
+				subP.errorAtCur(fmt.Sprintf("unexpected token %s in f-string interpolation", tokenDesc(subP.cur())))
+			}
+
+			var spec ast.FmtSpec
+			if colonPos >= 0 {
+				var ok bool
+				spec, ok = parseFmtSpec(specSrc)
+				if !ok {
+					specSpan := span.Span{
+						File:  p.file,
+						Start: baseOff + uint32(exprStart+colonPos+1),
+						End:   baseOff + uint32(exprEnd),
+					}
+					p.error(specSpan, fmt.Sprintf("invalid format specifier `%s` (expected `[<|>][0][width][.prec][x|X|b]`)", specSrc))
+				}
+			}
+
+			parts = append(parts, ast.FStringPart{
+				IsExpr: true,
+				Expr:   subExpr,
+				Spec:   spec,
+				Span:   partSpan,
+			})
+			i = exprEnd + 1
+			continue
+		}
+		if c == '}' && i+1 < len(inner) && inner[i+1] == '}' {
+			if litBuf.Len() == 0 {
+				litStart = i
+			}
+			litBuf.WriteByte('}')
+			i += 2
+			continue
+		}
+		if litBuf.Len() == 0 {
+			litStart = i
+		}
+		litBuf.WriteByte(c)
+		i++
+	}
+	flushLit(len(inner))
+	return &ast.FStringExpr{Parts: parts, Span: tok.Span}
+}
+
+func findTopLevelFmtColon(s string) int {
+	paren, bracket, brace := 0, 0, 0
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c == '"' {
+			i++
+			for i < len(s) && s[i] != '"' {
+				if s[i] == '\\' && i+1 < len(s) {
+					i += 2
+				} else {
+					i++
+				}
+			}
+			continue
+		}
+		if c == '\'' {
+			i++
+			for i < len(s) && s[i] != '\'' {
+				if s[i] == '\\' && i+1 < len(s) {
+					i += 2
+				} else {
+					i++
+				}
+			}
+			continue
+		}
+		switch c {
+		case '(':
+			paren++
+		case ')':
+			if paren > 0 {
+				paren--
+			}
+		case '[':
+			bracket++
+		case ']':
+			if bracket > 0 {
+				bracket--
+			}
+		case '{':
+			brace++
+		case '}':
+			if brace > 0 {
+				brace--
+			}
+		case ':':
+			if paren == 0 && bracket == 0 && brace == 0 {
+				return i
+			}
+		}
+	}
+	return -1
+}
+
+// parseFmtSpec parses `[<|>][0][width][.prec][x|X|b]`.
+func parseFmtSpec(s string) (ast.FmtSpec, bool) {
+	spec := ast.FmtSpec{Raw: s}
+	i := 0
+	if i < len(s) && (s[i] == '<' || s[i] == '>') {
+		spec.Align = s[i]
+		i++
+	}
+	if i < len(s) && s[i] == '0' {
+		spec.ZeroPad = true
+		i++
+	}
+	width := 0
+	for i < len(s) && s[i] >= '0' && s[i] <= '9' {
+		width = width*10 + int(s[i]-'0')
+		i++
+	}
+	spec.Width = width
+	if i < len(s) && s[i] == '.' {
+		i++
+		if i >= len(s) || s[i] < '0' || s[i] > '9' {
+			return spec, false
+		}
+		prec := 0
+		for i < len(s) && s[i] >= '0' && s[i] <= '9' {
+			prec = prec*10 + int(s[i]-'0')
+			i++
+		}
+		spec.HasPrec = true
+		spec.Prec = prec
+	}
+	if i < len(s) && (s[i] == 'x' || s[i] == 'X' || s[i] == 'b') {
+		spec.Base = s[i]
+		i++
+	}
+	if i != len(s) {
+		return spec, false
+	}
+	return spec, true
 }
 
 func unquoteString(raw string) string {

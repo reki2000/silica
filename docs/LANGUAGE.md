@@ -65,8 +65,8 @@ Top-level constants (`const NAME Type = expr`) support scalars and fixed arrays 
 | Tagged union | `T \| E`, `T \| E1 \| E2` | Canonical flattened sum type (`None` last); `Own[T] \| None` uses an 8-byte nullable pointer niche (`NULL == None`, 0 tag bytes); Move if any member is Move; second-class if any member is second-class |
 | Unit absence | `None` (value `none`) | Copy, 0-byte member inside unions |
 | Optional alias | `?T` | Transition alias for `T \| None` |
-| String literal view | `Str` | Copy, immutable |
-| Owned string | `String` | Move, heap-allocated, NUL-terminated internally |
+| String literal view | `Str` | Copy, immutable (`"..."`) |
+| Owned string | `String` | Move, heap-allocated, NUL-terminated internally; `f"..."` formats into owned `String` with compile-time specs `{expr:[<\|>][0][width][.prec][x\|X\|b]}` (`{{`/`}}` escapes) |
 | Unique heap pointer | `Own[T]` | Move, auto-dropped (`Own[T].new(val)`, safe `*o` deref, auto-deref `o.field`) |
 | Dynamic array | `List[T]` | Move, heap-backed, recursive `drop` |
 | Hash map | `Map[K, V]` | Move, open-addressing (integer or `String` keys), recursive `drop` |

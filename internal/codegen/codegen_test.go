@@ -1914,3 +1914,61 @@ pub fn main() {
 		t.Fatalf("unexpected output: %s", string(out))
 	}
 }
+
+func TestFStringInterpolationAndPadding(t *testing.T) {
+	src := `
+package fstrtest
+
+fn greet(name Str) String {
+    f"hello {name}"
+}
+
+pub fn main() {
+    let pc u16 = 0x00A4
+    let addr u32 = 0x089000FF
+    let flags u8 = 0b01010011
+    let neg i32 = -42
+    let mnem Str = "ADDIU"
+    let fps f64 = 59.94
+    let ok bool = true
+
+    // Hex, binary, decimal zero-padding
+    let s1 = f"pc={pc:04x} addr={addr:08X} f={flags:08b}"
+    assert_true(s1.eq_str("pc=00a4 addr=089000FF f=01010011"))
+
+    // Signed negative zero-padding & right alignment
+    let s2 = f"n={neg:05} r={neg:>5}"
+    assert_true(s2.eq_str("n=-0042 r=  -42"))
+
+    // String left/right alignment, float precision, bool, escaped braces
+    let s3 = f"[{mnem:<8}] [{mnem:>8}] {fps:.2} {ok} {{ok}}"
+    assert_true(s3.eq_str("[ADDIU   ] [   ADDIU] 59.94 true {ok}"))
+
+    // Owned String rvalue interpolation (must drop temporary with zero leaks under ASan+LSan)
+    let owned = String.from("Silica")
+    let s4 = f"{greet("world")} from {owned} ({1 + 2:02})"
+    assert_true(s4.eq_str("hello world from Silica (03)"))
+
+    os.println("FSTRING_OK")
+}
+`
+	prog := parseAndCheckSource(t, "fstrtest.slc", src)
+	cDbg, err := EmitC(prog, EmitOptions{Debug: true})
+	if err != nil {
+		t.Fatalf("EmitC debug failed: %v", err)
+	}
+	tmp := t.TempDir()
+	bin := filepath.Join(tmp, "fstrtest_dbg")
+	if err := CompileC23(cDbg, BuildOptions{OutputPath: bin, Debug: true}); err != nil {
+		t.Fatalf("CompileC23 debug failed: %v", err)
+	}
+	cmd := exec.Command(bin)
+	cmd.Env = append(os.Environ(), "ASAN_OPTIONS=detect_leaks=1")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("run fstrtest_dbg (ASan+LSan) failed: %v\n%s", err, string(out))
+	}
+	if !strings.Contains(string(out), "FSTRING_OK") {
+		t.Fatalf("unexpected output: %s", string(out))
+	}
+}

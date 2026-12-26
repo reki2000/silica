@@ -141,6 +141,9 @@ func (l *Lexer) scanIdent() Token {
 		l.pos++
 	}
 	text := l.src[start:l.pos]
+	if text == "f" && l.pos < len(l.src) && l.src[l.pos] == '"' {
+		return l.scanFString(start)
+	}
 	return Token{
 		Kind: LookupIdent(text),
 		Text: text,
@@ -271,6 +274,104 @@ func (l *Lexer) scanString() Token {
 	}
 
 	l.error(start, l.pos, "unterminated string literal")
+	return l.makeToken(TokenInvalid, start)
+}
+
+func (l *Lexer) scanFString(start int) Token {
+	l.pos++ // skip opening '"'
+	hasErr := false
+	braceDepth := 0
+
+	for l.pos < len(l.src) {
+		c := l.src[l.pos]
+		if braceDepth == 0 {
+			if c == '"' {
+				l.pos++
+				if hasErr {
+					return l.makeToken(TokenInvalid, start)
+				}
+				return l.makeToken(TokenFStringLit, start)
+			}
+			if c == '\n' || c == '\r' {
+				l.error(start, l.pos, "unterminated f-string literal")
+				return l.makeToken(TokenInvalid, start)
+			}
+			if c == '\\' {
+				if !l.scanEscape() {
+					hasErr = true
+				}
+				continue
+			}
+			if c == '{' {
+				if l.pos+1 < len(l.src) && l.src[l.pos+1] == '{' {
+					l.pos += 2
+					continue
+				}
+				braceDepth = 1
+				l.pos++
+				continue
+			}
+			if c == '}' {
+				if l.pos+1 < len(l.src) && l.src[l.pos+1] == '}' {
+					l.pos += 2
+					continue
+				}
+				l.error(l.pos, l.pos+1, "unmatched `}` in f-string literal (use `}}` for a literal `}`)")
+				hasErr = true
+				l.pos++
+				continue
+			}
+			_, w := utf8.DecodeRuneInString(l.src[l.pos:])
+			l.pos += w
+		} else {
+			if c == '\n' || c == '\r' {
+				l.error(start, l.pos, "unterminated interpolation in f-string literal")
+				return l.makeToken(TokenInvalid, start)
+			}
+			if c == '"' {
+				l.pos++
+				for l.pos < len(l.src) && l.src[l.pos] != '"' && l.src[l.pos] != '\n' && l.src[l.pos] != '\r' {
+					if l.src[l.pos] == '\\' && l.pos+1 < len(l.src) {
+						l.pos += 2
+					} else {
+						l.pos++
+					}
+				}
+				if l.pos < len(l.src) && l.src[l.pos] == '"' {
+					l.pos++
+				}
+				continue
+			}
+			if c == '\'' {
+				l.pos++
+				for l.pos < len(l.src) && l.src[l.pos] != '\'' && l.src[l.pos] != '\n' && l.src[l.pos] != '\r' {
+					if l.src[l.pos] == '\\' && l.pos+1 < len(l.src) {
+						l.pos += 2
+					} else {
+						l.pos++
+					}
+				}
+				if l.pos < len(l.src) && l.src[l.pos] == '\'' {
+					l.pos++
+				}
+				continue
+			}
+			if c == '{' {
+				braceDepth++
+				l.pos++
+				continue
+			}
+			if c == '}' {
+				braceDepth--
+				l.pos++
+				continue
+			}
+			_, w := utf8.DecodeRuneInString(l.src[l.pos:])
+			l.pos += w
+		}
+	}
+
+	l.error(start, l.pos, "unterminated f-string literal")
 	return l.makeToken(TokenInvalid, start)
 }
 

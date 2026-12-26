@@ -1,6 +1,7 @@
 package hir
 
 import (
+	"silica/internal/ast"
 	"silica/internal/pat"
 	"silica/internal/span"
 )
@@ -673,6 +674,26 @@ type StringLitExpr struct {
 func (e *StringLitExpr) ExprType() *Type     { return e.Type }
 func (e *StringLitExpr) ExprSpan() span.Span { return e.Span }
 func (e *StringLitExpr) exprNode()           {}
+
+// FStringPart represents a literal or formatted expression segment inside `f"..."`.
+type FStringPart struct {
+	IsExpr bool
+	Lit    string
+	Expr   Expr
+	Spec   ast.FmtSpec
+	Span   span.Span
+}
+
+// FStringExpr represents `f"..."` string interpolation (evaluates to owned `String`).
+type FStringExpr struct {
+	Parts []FStringPart
+	Type  *Type
+	Span  span.Span
+}
+
+func (e *FStringExpr) ExprType() *Type     { return e.Type }
+func (e *FStringExpr) ExprSpan() span.Span { return e.Span }
+func (e *FStringExpr) exprNode()           {}
 
 // CharLitExpr represents a character literal.
 type CharLitExpr struct {

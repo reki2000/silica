@@ -2199,6 +2199,9 @@ func (c *checker) checkExpr(expr ast.Expr, expected *Type) Expr {
 	case *ast.StringLitExpr:
 		return &StringLitExpr{Value: e.Value, Raw: e.Raw, Type: StrType(), Span: e.Span}
 
+	case *ast.FStringExpr:
+		return c.checkFString(e)
+
 	case *ast.CharLitExpr:
 		t := UntypedIntType(false)
 		if expected != nil && expected.Kind == TypeInt && !expected.Untyped && fitsIntLiteral(uint64(e.Value), false, expected) {
@@ -2847,6 +2850,47 @@ func (c *checker) checkTry(e *ast.TryExpr) Expr {
 		ReturnType: retT,
 		Type:       okType,
 		Span:       e.Span,
+	}
+}
+
+func (c *checker) checkFString(e *ast.FStringExpr) Expr {
+	parts := make([]FStringPart, 0, len(e.Parts))
+	for _, p := range e.Parts {
+		if !p.IsExpr {
+			parts = append(parts, FStringPart{IsExpr: false, Lit: p.Lit, Span: p.Span})
+			continue
+		}
+		he := c.checkExprVal(p.Expr, nil, true)
+		et := materializeUntypedExpr(he)
+		if et.Kind != TypeError {
+			switch et.Kind {
+			case TypeInt:
+				if p.Spec.HasPrec {
+					c.errorf("E0201", p.Span, fmt.Sprintf("precision `.%d` in format specifier is only valid for floating-point values, got `%s`", p.Spec.Prec, et.String()))
+				}
+			case TypeFloat:
+				if p.Spec.Base != 0 {
+					c.errorf("E0201", p.Span, fmt.Sprintf("integer base `%c` in format specifier is not valid for floating-point type `%s`", p.Spec.Base, et.String()))
+				}
+			case TypeStr, TypeString, TypeBool:
+				if p.Spec.Base != 0 || p.Spec.HasPrec || p.Spec.ZeroPad {
+					c.errorf("E0201", p.Span, fmt.Sprintf("format specifier `:%s` is not valid for type `%s`", p.Spec.Raw, et.String()))
+				}
+			default:
+				c.errorf("E0201", p.Span, fmt.Sprintf("cannot format value of type `%s` in f-string", et.String()))
+			}
+		}
+		parts = append(parts, FStringPart{
+			IsExpr: true,
+			Expr:   he,
+			Spec:   p.Spec,
+			Span:   p.Span,
+		})
+	}
+	return &FStringExpr{
+		Parts: parts,
+		Type:  StringType(),
+		Span:  e.Span,
 	}
 }
 
