@@ -49,6 +49,7 @@ const (
 	TokenDefault
 	TokenBreak
 	TokenContinue
+	TokenDefer
 	TokenMove
 	TokenMut
 	TokenConst
@@ -156,6 +157,7 @@ var kindNames = [...]string{
 	TokenDefault:    "default",
 	TokenBreak:      "break",
 	TokenContinue:   "continue",
+	TokenDefer:      "defer",
 	TokenMove:       "move",
 	TokenMut:        "mut",
 	TokenConst:      "const",
@@ -252,6 +254,7 @@ var keywords = map[string]Kind{
 	"default":   TokenDefault,
 	"break":     TokenBreak,
 	"continue":  TokenContinue,
+	"defer":     TokenDefer,
 	"move":      TokenMove,
 	"mut":       TokenMut,
 	"const":     TokenConst,

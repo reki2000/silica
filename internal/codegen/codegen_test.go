@@ -1972,3 +1972,99 @@ pub fn main() {
 		t.Fatalf("unexpected output: %s", string(out))
 	}
 }
+
+func TestDeferBlockScopedLIFO(t *testing.T) {
+	src := `
+package defertest
+
+error Fail { Boom }
+
+fn push_event(mut log List[u32], ev u32) {
+    log.push(ev)
+}
+
+fn run_with_early_try(mut log List[u32], should_fail bool) u32 | Fail {
+    defer push_event(mut log, 100)
+    let tmp = String.from("heap-resource")
+    defer {
+        push_event(mut log, 200)
+        push_event(mut log, tmp.len.u32)
+    }
+    let res u32 | Fail = if should_fail { Fail.Boom } else { 7 }
+    let v = res?
+    push_event(mut log, v)
+    v
+}
+
+pub fn main() {
+    var log = List[u32].new
+
+    // 1. Nested block-scoped LIFO order
+    {
+        defer push_event(mut log, 1)
+        {
+            defer push_event(mut log, 2)
+            push_event(mut log, 0)
+        }
+        defer push_event(mut log, 3)
+        push_event(mut log, 4)
+    }
+    // Expected: 0, 2, 4, 3, 1
+    assert_eq(log.len.u64, 5)
+    assert_eq(log[0].u64, 0)
+    assert_eq(log[1].u64, 2)
+    assert_eq(log[2].u64, 4)
+    assert_eq(log[3].u64, 3)
+    assert_eq(log[4].u64, 1)
+
+    // 2. Loop-scoped defer with continue and break
+    var llog = List[u32].new
+    var i u32 = 0
+    for i < 4 {
+        let cur = i
+        i += 1
+        defer push_event(mut llog, cur + 10)
+        if cur == 1 { continue }
+        if cur == 2 { break }
+        push_event(mut llog, cur)
+    }
+    // Iter 0: 0, 10; Iter 1 (continue): 11; Iter 2 (break): 12
+    assert_eq(llog.len.u64, 4)
+    assert_eq(llog[0].u64, 0)
+    assert_eq(llog[1].u64, 10)
+    assert_eq(llog[2].u64, 11)
+    assert_eq(llog[3].u64, 12)
+
+    // 3. Early return via ? executes defers in LIFO order before dropping earlier locals
+    var elog = List[u32].new
+    let r = run_with_early_try(mut elog, true)
+    assert_true(r is Fail)
+    // Expected: 200, 13 (len of "heap-resource"), 100
+    assert_eq(elog.len.u64, 3)
+    assert_eq(elog[0].u64, 200)
+    assert_eq(elog[1].u64, 13)
+    assert_eq(elog[2].u64, 100)
+
+    os.println("DEFER_OK")
+}
+`
+	prog := parseAndCheckSource(t, "defertest.slc", src)
+	cDbg, err := EmitC(prog, EmitOptions{Debug: true})
+	if err != nil {
+		t.Fatalf("EmitC debug failed: %v", err)
+	}
+	tmp := t.TempDir()
+	bin := filepath.Join(tmp, "defertest_dbg")
+	if err := CompileC23(cDbg, BuildOptions{OutputPath: bin, Debug: true}); err != nil {
+		t.Fatalf("CompileC23 debug failed: %v", err)
+	}
+	cmd := exec.Command(bin)
+	cmd.Env = append(os.Environ(), "ASAN_OPTIONS=detect_leaks=1")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("run defertest_dbg (ASan+LSan) failed: %v\n%s", err, string(out))
+	}
+	if !strings.Contains(string(out), "DEFER_OK") {
+		t.Fatalf("unexpected output: %s", string(out))
+	}
+}

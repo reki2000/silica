@@ -550,6 +550,15 @@ type ContinueStmt struct {
 func (s *ContinueStmt) StmtSpan() span.Span { return s.Span }
 func (s *ContinueStmt) stmtNode()           {}
 
+// DeferStmt represents `defer expr` or `defer { ... }`.
+type DeferStmt struct {
+	Body *Block
+	Span span.Span
+}
+
+func (s *DeferStmt) StmtSpan() span.Span { return s.Span }
+func (s *DeferStmt) stmtNode()           {}
+
 // WhileStmt represents `while cond { body }`.
 type WhileStmt struct {
 	Cond Expr

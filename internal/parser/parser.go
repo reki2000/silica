@@ -1081,6 +1081,8 @@ func (p *parser) parseStmtList(stopKinds ...lexer.Kind) ([]ast.Stmt, ast.Expr) {
 			stmts = append(stmts, p.parseBreakStmt(stopKinds...))
 		case lexer.TokenContinue:
 			stmts = append(stmts, p.parseContinueStmt(stopKinds...))
+		case lexer.TokenDefer:
+			stmts = append(stmts, p.parseDeferStmt(stopKinds...))
 		case lexer.TokenWhile:
 			stmts = append(stmts, p.parseWhileStmt())
 		case lexer.TokenFor:
@@ -1258,6 +1260,23 @@ func (p *parser) parseContinueStmt(stopKinds ...lexer.Kind) ast.Stmt {
 	p.advance() // consume `continue`
 	p.consumeStmtTerm(stopKinds...)
 	return &ast.ContinueStmt{Span: p.spanFrom(start)}
+}
+
+func (p *parser) parseDeferStmt(stopKinds ...lexer.Kind) ast.Stmt {
+	start := p.cur().Span
+	p.advance() // consume `defer`
+	var body *ast.BlockExpr
+	if p.at(lexer.TokenLBrace) {
+		body = p.parseBlock()
+	} else {
+		expr := p.parseExpr(true)
+		p.consumeStmtTerm(stopKinds...)
+		body = &ast.BlockExpr{
+			Stmts: []ast.Stmt{&ast.ExprStmt{Expr: expr, Span: expr.NodeSpan()}},
+			Span:  expr.NodeSpan(),
+		}
+	}
+	return &ast.DeferStmt{Body: body, Span: p.spanFrom(start)}
 }
 
 func (p *parser) parseWhileStmt() ast.Stmt {
@@ -1489,7 +1508,7 @@ func (p *parser) synchronizeStmt(stopKinds ...lexer.Kind) {
 		}
 		switch p.cur().Kind {
 		case lexer.TokenRBrace, lexer.TokenLet, lexer.TokenVar, lexer.TokenReturn,
-			lexer.TokenBecome, lexer.TokenBreak, lexer.TokenContinue, lexer.TokenWhile, lexer.TokenFor:
+			lexer.TokenBecome, lexer.TokenBreak, lexer.TokenContinue, lexer.TokenDefer, lexer.TokenWhile, lexer.TokenFor:
 			return
 		}
 		if isTopDeclStart(p.cur().Kind) {

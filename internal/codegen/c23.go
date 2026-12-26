@@ -21,7 +21,8 @@ type localInfo struct {
 	isConstPtr bool
 	isView     bool
 	isArrayPtr bool // param or temp of type [N]E passed as E* or const E*
-	isOwned    bool // owned local needing slc_drop_* at scope exit (idempotent zeroing)
+	isOwned    bool       // owned local needing slc_drop_* at scope exit (idempotent zeroing)
+	deferBody  *hir.Block // non-nil for a deferred cleanup block in this scope
 }
 
 type scope struct {
@@ -3368,6 +3369,10 @@ func (e *emitter) emitDropLoopScopes() {
 func (e *emitter) emitDropSlice(owned []*localInfo) {
 	for i := len(owned) - 1; i >= 0; i-- {
 		li := owned[i]
+		if li.deferBody != nil {
+			e.emitScopedBlock(li.deferBody, "", false, false)
+			continue
+		}
 		if li.typ != nil && e.prog.NeedsDrop(li.typ) {
 			e.linef("%s(&%s);", e.dropFuncName(li.typ), li.cName)
 		}
@@ -3442,6 +3447,11 @@ func (e *emitter) emitStmt(st hir.Stmt) {
 	case *hir.ContinueStmt:
 		e.emitDropLoopScopes()
 		e.linef("continue;")
+	case *hir.DeferStmt:
+		if len(e.scopes) > 0 {
+			sc := e.scopes[len(e.scopes)-1]
+			sc.owned = append(sc.owned, &localInfo{deferBody: s.Body})
+		}
 	case *hir.WhileStmt:
 		cond := e.emitCond(s.Cond)
 		e.linef("while (%s) {", cond)
@@ -4425,6 +4435,8 @@ func (e *emitter) collectStmt(st hir.Stmt) {
 		e.collectExpr(s.Call)
 	case *hir.WhileStmt:
 		e.collectExpr(s.Cond)
+		e.collectBlock(s.Body)
+	case *hir.DeferStmt:
 		e.collectBlock(s.Body)
 	case *hir.ForInStmt:
 		e.registerType(s.ValType)

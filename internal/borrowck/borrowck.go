@@ -561,6 +561,9 @@ func (fc *fnChecker) checkStmt(blk *hir.Block, idx int, stmt hir.Stmt, frame *bo
 		}
 		fc.diverged = true
 
+	case *hir.DeferStmt:
+		fc.checkBlock(s.Body)
+
 	case *hir.WhileStmt:
 		fc.checkWhile(s)
 

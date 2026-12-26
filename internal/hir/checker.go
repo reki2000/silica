@@ -124,6 +124,7 @@ type checker struct {
 	curFunc      *FuncDef
 	scope        *scope
 	loopDepth    int
+	inDefer      bool
 	inUnsafe     bool
 	valuePos     bool
 	importedPkgs map[string]string
@@ -1612,6 +1613,7 @@ func (c *checker) checkPendingFunc(pf pendingFunc) {
 	}
 	c.scope = newScope(nil)
 	c.loopDepth = 0
+	c.inDefer = false
 	c.inUnsafe = fn.IsUnsafe
 	c.valuePos = false
 	for _, p := range fn.Params {
@@ -1758,6 +1760,9 @@ func (c *checker) checkStmt(st ast.Stmt) (Stmt, bool) {
 		}, false
 
 	case *ast.ReturnStmt:
+		if c.inDefer {
+			c.errorf("E0201", s.Span, "`return` is not allowed inside `defer`")
+		}
 		retType := VoidType()
 		if c.curFunc != nil {
 			retType = c.curFunc.ReturnType
@@ -1801,10 +1806,22 @@ func (c *checker) checkStmt(st ast.Stmt) (Stmt, bool) {
 		return &BreakStmt{Span: s.Span}, true
 
 	case *ast.ContinueStmt:
-		if c.loopDepth == 0 {
+		if c.inDefer {
+			c.errorf("E0201", s.Span, "`continue` is not allowed inside `defer`")
+		} else if c.loopDepth == 0 {
 			c.errorf("E0201", s.Span, "`continue` outside of loop")
 		}
 		return &ContinueStmt{Span: s.Span}, true
+
+	case *ast.DeferStmt:
+		prevDefer := c.inDefer
+		prevLoop := c.loopDepth
+		c.inDefer = true
+		c.loopDepth = 0
+		body := c.checkBlock(s.Body, nil, false)
+		c.inDefer = prevDefer
+		c.loopDepth = prevLoop
+		return &DeferStmt{Body: body, Span: s.Span}, false
 
 	case *ast.WhileStmt:
 		mutated := make(map[string]bool)
