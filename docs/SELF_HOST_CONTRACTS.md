@@ -17,6 +17,7 @@ All compiler modules live in `self/` and share `package slc`:
 | `self/checker.slc` | 1 | Implemented | Multi-file HIR lowering, split `impl`, built-in generics (`List`, `Map`, `Own`), UFCS, type checking |
 | `self/codegen.slc` | 1 | Implemented | Deterministic C23 and `--portable-c` backend |
 | `self/main.slc` | 1 | Implemented | CLI entry point (`--self-test`, `lex`, `parse`, `check`, `build`, `run`) |
+| `self/version.slc` | 1 | Implemented | `slc_version()`, the only place that holds the version. Stage 0 embeds this file. After a change, regenerate `bootstrap/slc_boot.c` |
 | `self/pat.slc` | 2 | Planned | 64-bit ternary hypercube solver (`E0401`/`E0409`/`E0410`), dense table & decision tree planner (currently in Stage 0 Go compiler) |
 | `self/borrowck.slc` | 2 | Planned | Second-class borrows, disjoint `view` paths, Move tracking, `become` & `unsafe` checks (currently in Stage 0 Go compiler) |
 | `self/bindgen.slc` | 2 | Planned | C header, Dart FFI bindings, Flutter Native Assets `hook/build.dart` (currently in Stage 0 Go compiler) |
