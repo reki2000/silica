@@ -898,9 +898,33 @@ const (
 	VecLoad
 	VecStore
 	VecSwizzleDyn
+	VecNew
+	VecEq
+	VecNe
+	VecLt
+	VecLe
+	VecGt
+	VecGe
+	VecSelect
+	VecMin
+	VecMax
+	VecClamp
+	VecAbs
+	VecAny
+	VecAll
+	VecBitmask
+	VecConvert
+	VecPackU16Sat
+	VecPackI16Sat
+	VecPackU8Sat
+	VecPackI8Sat
+	VecWidenLo
+	VecWidenHi
 )
 
-// VecOpExpr represents `u8x16.splat(v)`, `u8x16.load(a)`, `v.store(mut a)`, or `lut.swizzle_dyn(idx)`.
+// VecOpExpr represents SIMD vector operations including splat, load, store,
+// swizzle_dyn, scalar construction, comparisons, select, min/max/clamp/abs,
+// mask reductions, element conversions, saturating packs, and widening.
 type VecOpExpr struct {
 	Op       VecOpKind
 	Receiver Expr // non-nil for store / swizzle_dyn

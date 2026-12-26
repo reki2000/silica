@@ -76,7 +76,7 @@ Top-level constants (`const NAME Type = expr`) support scalars and fixed arrays 
 - **Bit helpers**: `x.bit(n)` (`bool`), `bits.concat(a, b, ...)`, `rol`, `ror`, `rcl`, `rcr`, `clz`, `popcnt`, `rev`, `bits.carry_at(bit, a, b, cin)`, `bits.extract(x, hi, lo)`.
 - **Unaligned endian memory ops** (on `[N]u8`, `[]u8`, `mut []u8`, `List[u8]`): `read_u16le`, `read_u32le`, `read_u16be`, `read_u32be`, `write_u16le`, `write_u32le`, `write_u16be`, `write_u32be`.
 - **Floating-point math** (`f32`/`f64`, UFCS or `math.*`): `sqrt`, `abs`, `floor`, `ceil`, `trunc`, `round`, `is_nan`, `is_inf`, `clamp(lo, hi)`.
-- **SIMD**: `u8x16.splat(v)`, `u8x16.load(arr)`, `v.store(mut arr)`, `lut.swizzle_dyn(idx)`, and elementwise `+`, `-`, `*`, `&`, `|`, `^`.
+- **SIMD**: `u8x16.splat(v)`, scalar constructors (`f64x2(a, b)`, `f32x4(a, b, c, d)`, `i32x4(...)`, etc.), `u8x16.load(arr)`, `v.store(mut arr)`, `lut.swizzle_dyn(idx)`, constant lane indexing (`v[0]`, `v[1] = x`, `v[2] += y`), elementwise `+`, `-`, `*`, `/`, `&`, `|`, `^`, `<<`, `>>`, `~`, comparisons (`eq`, `ne`, `lt`, `le`, `gt`, `ge`), `mask.select(a, b)`, `min`, `max`, `clamp(lo, hi)`, `abs` (float & signed int), reductions (`any`, `all`, `bitmask`), element conversions (`to_f32x4`, `to_i32x4`, `to_u32x4`, `to_f64x2`, `to_i64x2`, `to_u64x2`, `to_i16x8`, `to_u16x8`, `to_i8x16`, `to_u8x16`), saturating narrowing (`pack_u16_sat`, `pack_i16_sat`, `pack_u8_sat`, `pack_i8_sat`), and widening (`widen_lo`, `widen_hi`).
 
 ### UFCS, Zero-Arg Calls & Cascades
 

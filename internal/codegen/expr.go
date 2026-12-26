@@ -1090,6 +1090,78 @@ func (e *emitter) emitVecOp(x *hir.VecOpExpr) string {
 		return fmt.Sprintf("%s_store(%s, %s)", vn, e.emitExpr(x.Receiver), e.emitMutAddr(arg))
 	case hir.VecSwizzleDyn:
 		return fmt.Sprintf("%s_swizzle_dyn(%s, %s)", vn, e.emitExpr(x.Receiver), e.emitExpr(x.Args[0]))
+	case hir.VecNew:
+		parts := make([]string, len(x.Args))
+		for i, a := range x.Args {
+			parts[i] = fmt.Sprintf("(%s)(%s)", e.cType(vt.Elem), e.emitExpr(a))
+		}
+		return fmt.Sprintf("%s_new(%s)", vn, strings.Join(parts, ", "))
+	case hir.VecEq, hir.VecNe, hir.VecLt, hir.VecLe, hir.VecGt, hir.VecGe:
+		rt := x.Receiver.ExprType()
+		rvn := "slc_vec_" + typeMangle(rt.Elem) + fmt.Sprintf("_%d", rt.Len)
+		opName := "eq"
+		switch x.Op {
+		case hir.VecNe:
+			opName = "ne"
+		case hir.VecLt:
+			opName = "lt"
+		case hir.VecLe:
+			opName = "le"
+		case hir.VecGt:
+			opName = "gt"
+		case hir.VecGe:
+			opName = "ge"
+		}
+		return fmt.Sprintf("%s_cmp_%s(%s, %s)", rvn, opName, e.emitExpr(x.Receiver), e.emitExpr(x.Args[0]))
+	case hir.VecSelect:
+		bt := hir.VecBitsType(vt)
+		bn := "slc_vec_" + typeMangle(bt.Elem) + fmt.Sprintf("_%d", bt.Len)
+		mt := x.Receiver.ExprType()
+		ms := e.nextTemp("ms")
+		mu := e.nextTemp("mu")
+		return fmt.Sprintf("%s_select(({ %s %s = %s; %s %s; memcpy(&%s, &%s, sizeof(%s)); %s; }), %s, %s)",
+			vn, e.cType(mt), ms, e.emitExpr(x.Receiver), bn, mu, mu, ms, mu, mu, e.emitExpr(x.Args[0]), e.emitExpr(x.Args[1]))
+	case hir.VecMin:
+		return fmt.Sprintf("%s_min(%s, %s)", vn, e.emitExpr(x.Receiver), e.emitExpr(x.Args[0]))
+	case hir.VecMax:
+		return fmt.Sprintf("%s_max(%s, %s)", vn, e.emitExpr(x.Receiver), e.emitExpr(x.Args[0]))
+	case hir.VecClamp:
+		return fmt.Sprintf("%s_min(%s_max(%s, %s), %s)", vn, vn, e.emitExpr(x.Receiver), e.emitExpr(x.Args[0]), e.emitExpr(x.Args[1]))
+	case hir.VecAbs:
+		return fmt.Sprintf("%s_abs(%s)", vn, e.emitExpr(x.Receiver))
+	case hir.VecAny, hir.VecAll, hir.VecBitmask:
+		rt := x.Receiver.ExprType()
+		rvn := "slc_vec_" + typeMangle(rt.Elem) + fmt.Sprintf("_%d", rt.Len)
+		fn := "any"
+		if x.Op == hir.VecAll {
+			fn = "all"
+		} else if x.Op == hir.VecBitmask {
+			fn = "bitmask"
+		}
+		return fmt.Sprintf("%s_%s(%s)", rvn, fn, e.emitExpr(x.Receiver))
+	case hir.VecConvert:
+		return fmt.Sprintf("(__builtin_convertvector((%s), %s))", e.emitExpr(x.Receiver), vn)
+	case hir.VecPackU16Sat, hir.VecPackI16Sat, hir.VecPackU8Sat, hir.VecPackI8Sat:
+		rt := x.Receiver.ExprType()
+		rvn := "slc_vec_" + typeMangle(rt.Elem) + fmt.Sprintf("_%d", rt.Len)
+		fn := "pack_u16_sat"
+		switch x.Op {
+		case hir.VecPackI16Sat:
+			fn = "pack_i16_sat"
+		case hir.VecPackU8Sat:
+			fn = "pack_u8_sat"
+		case hir.VecPackI8Sat:
+			fn = "pack_i8_sat"
+		}
+		return fmt.Sprintf("%s_%s(%s, %s)", rvn, fn, e.emitExpr(x.Receiver), e.emitExpr(x.Args[0]))
+	case hir.VecWidenLo, hir.VecWidenHi:
+		rt := x.Receiver.ExprType()
+		rvn := "slc_vec_" + typeMangle(rt.Elem) + fmt.Sprintf("_%d", rt.Len)
+		fn := "widen_lo"
+		if x.Op == hir.VecWidenHi {
+			fn = "widen_hi"
+		}
+		return fmt.Sprintf("%s_%s(%s)", rvn, fn, e.emitExpr(x.Receiver))
 	default:
 		return "0"
 	}
@@ -1526,6 +1598,12 @@ func (e *emitter) emitIndex(x *hir.IndexExpr, mutable bool) string {
 				e.cDecl(tt, sv), tgt, idxVar, e.emitExpr(x.Index), idxVar, sv, loc, checkPtr, sv, idxVar)
 		}
 		return fmt.Sprintf("(%s).ptr[%s]", e.emitExpr(x.Target), e.emitExpr(x.Index))
+	}
+	if tt != nil && tt.Kind == hir.TypeVec {
+		if mutable {
+			return fmt.Sprintf("(%s)[%s]", e.emitMutLValue(x.Target), e.emitExpr(x.Index))
+		}
+		return fmt.Sprintf("(%s)[%s]", e.emitExpr(x.Target), e.emitExpr(x.Index))
 	}
 	if tt != nil && tt.Kind == hir.TypeArray && e.debug {
 		idxVar := e.nextTemp("idx")

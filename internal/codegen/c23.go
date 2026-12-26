@@ -121,6 +121,7 @@ type emitter struct {
 	bitOpOrder   []string
 	usedSwizzle  map[string]vecKey
 	swizzleOrder []string
+	usedVecOps   map[string]vecKey
 	usedDrops    map[string]dropKey
 	dropOrder    []string
 
@@ -193,6 +194,7 @@ func EmitC(prog *hir.Program, opts EmitOptions) (string, error) {
 		usedSat:       make(map[string]satKey),
 		usedBitOps:    make(map[string]bitOpKey),
 		usedSwizzle:   make(map[string]vecKey),
+		usedVecOps:    make(map[string]vecKey),
 		usedDrops:     make(map[string]dropKey),
 		usedOptUnwrap: make(map[string]optKey),
 		portable:      opts.PortableC,
@@ -1329,6 +1331,7 @@ func (e *emitter) emitTypeForwardDecls() {
 
 func (e *emitter) emitVecTypes() {
 	sort.Strings(e.vecOrder)
+	// Loop 1: emit all vector typedefs first so helpers can reference mask/bits vectors.
 	for _, key := range e.vecOrder {
 		vk := e.usedVecs[key]
 		vt := vk.typ
@@ -1343,6 +1346,13 @@ func (e *emitter) emitVecTypes() {
 		} else {
 			e.writef("typedef %s %s __attribute__((ext_vector_type(%d)));\n", et, vn, vt.Len)
 		}
+	}
+	// Loop 2: emit base helpers (splat/load/store).
+	for _, key := range e.vecOrder {
+		vk := e.usedVecs[key]
+		vt := vk.typ
+		et := e.cType(vt.Elem)
+		vn := "slc_vec_" + vk.mangle
 		e.writef("static inline SLC_UNUSED %s %s_splat(%s v) {\n", vn, vn, et)
 		e.writef("    %s r;\n", vn)
 		e.writef("    for (size_t i = 0; i < %d; i++) r[i] = v;\n", vt.Len)
@@ -1356,6 +1366,162 @@ func (e *emitter) emitVecTypes() {
 		e.writef("static inline __attribute__((unused)) void %s_store(%s v, %s* ptr) {\n", vn, vn, et)
 		e.writef("    memcpy(ptr, &v, sizeof(v));\n")
 		e.writef("}\n")
+	}
+
+	// Loop 3: emit on-demand B1 SIMD helpers in deterministic sorted order.
+	opKeys := make([]string, 0, len(e.usedVecOps))
+	for k := range e.usedVecOps {
+		opKeys = append(opKeys, k)
+	}
+	sort.Strings(opKeys)
+	for _, ok := range opKeys {
+		vk := e.usedVecOps[ok]
+		vt := vk.typ
+		et := e.cType(vt.Elem)
+		vn := "slc_vec_" + vk.mangle
+		mt := hir.VecMaskType(vt)
+		bt := hir.VecBitsType(vt)
+		mn := "slc_vec_" + typeMangle(mt.Elem) + fmt.Sprintf("_%d", mt.Len)
+		bn := "slc_vec_" + typeMangle(bt.Elem) + fmt.Sprintf("_%d", bt.Len)
+		kind := ok[:strings.IndexByte(ok, ':')]
+		switch kind {
+		case "new":
+			var params, vals []string
+			for i := uint64(0); i < vt.Len; i++ {
+				params = append(params, fmt.Sprintf("%s e%d", et, i))
+				vals = append(vals, fmt.Sprintf("e%d", i))
+			}
+			e.writef("static inline SLC_UNUSED %s %s_new(%s) {\n", vn, vn, strings.Join(params, ", "))
+			e.writef("    %s arr[%d] = { %s };\n", et, vt.Len, strings.Join(vals, ", "))
+			e.writef("    %s out; memcpy(&out, arr, sizeof(out)); return out;\n", vn)
+			e.writef("}\n")
+		case "cmp":
+			for _, op := range []struct{ name, sym string }{
+				{"eq", "=="}, {"ne", "!="}, {"lt", "<"}, {"le", "<="}, {"gt", ">"}, {"ge", ">="},
+			} {
+				e.writef("static inline SLC_UNUSED %s %s_cmp_%s(%s a, %s b) {\n", mn, vn, op.name, vn, vn)
+				e.writef("    %s out; __typeof__(a %s b) raw = (a %s b); memcpy(&out, &raw, sizeof(out)); return out;\n", mn, op.sym, op.sym)
+				e.writef("}\n")
+			}
+		case "select":
+			e.writef("static inline SLC_UNUSED %s %s_select(%s mask, %s a, %s b) {\n", vn, vn, bn, vn, vn)
+			e.writef("    %s au, bu, ru; memcpy(&au, &a, sizeof(au)); memcpy(&bu, &b, sizeof(bu));\n", bn)
+			e.writef("    ru = (au & mask) | (bu & ~mask);\n")
+			e.writef("    %s out; memcpy(&out, &ru, sizeof(out)); return out;\n", vn)
+			e.writef("}\n")
+		case "minmax":
+			e.writef("static inline SLC_UNUSED %s %s_min(%s a, %s b) {\n", vn, vn, vn, vn)
+			e.writef("    %s m; __typeof__(a < b) raw = (a < b); memcpy(&m, &raw, sizeof(m));\n", bn)
+			e.writef("    %s au, bu, ru; memcpy(&au, &a, sizeof(au)); memcpy(&bu, &b, sizeof(bu));\n", bn)
+			e.writef("    ru = (au & m) | (bu & ~m);\n")
+			e.writef("    %s out; memcpy(&out, &ru, sizeof(out)); return out;\n", vn)
+			e.writef("}\n")
+			e.writef("static inline SLC_UNUSED %s %s_max(%s a, %s b) {\n", vn, vn, vn, vn)
+			e.writef("    %s m; __typeof__(a > b) raw = (a > b); memcpy(&m, &raw, sizeof(m));\n", bn)
+			e.writef("    %s au, bu, ru; memcpy(&au, &a, sizeof(au)); memcpy(&bu, &b, sizeof(bu));\n", bn)
+			e.writef("    ru = (au & m) | (bu & ~m);\n")
+			e.writef("    %s out; memcpy(&out, &ru, sizeof(out)); return out;\n", vn)
+			e.writef("}\n")
+		case "abs":
+			if vt.Elem.Kind == hir.TypeFloat {
+				maskLit := "0x7FFFFFFFU"
+				if vt.Elem.Width == 64 {
+					maskLit = "0x7FFFFFFFFFFFFFFFULL"
+				}
+				e.writef("static inline SLC_UNUSED %s %s_abs(%s a) {\n", vn, vn, vn)
+				e.writef("    %s au; memcpy(&au, &a, sizeof(au));\n", bn)
+				e.writef("    %s mask = %s_splat((%s)%s);\n", bn, bn, e.cType(bt.Elem), maskLit)
+				e.writef("    au = au & mask;\n")
+				e.writef("    %s out; memcpy(&out, &au, sizeof(out)); return out;\n", vn)
+				e.writef("}\n")
+			} else {
+				e.writef("static inline SLC_UNUSED %s %s_abs(%s a) {\n", vn, vn, vn)
+				e.writef("    %s z = %s_splat((%s)0);\n", vn, vn, et)
+				e.writef("    %s m; __typeof__(a < z) raw = (a < z); memcpy(&m, &raw, sizeof(m));\n", bn)
+				e.writef("    %s au, ru; memcpy(&au, &a, sizeof(au));\n", bn)
+				e.writef("    ru = (au ^ m) - m;\n")
+				e.writef("    %s out; memcpy(&out, &ru, sizeof(out)); return out;\n", vn)
+				e.writef("}\n")
+			}
+		case "mask":
+			e.writef("static inline SLC_UNUSED bool %s_any(%s a) {\n", vn, vn)
+			e.writef("    %s l[%d]; memcpy(l, &a, sizeof(l));\n", et, vt.Len)
+			e.writef("    for (size_t i = 0; i < %d; i++) { if (l[i] != 0) return true; }\n", vt.Len)
+			e.writef("    return false;\n}\n")
+			e.writef("static inline SLC_UNUSED bool %s_all(%s a) {\n", vn, vn)
+			e.writef("    %s l[%d]; memcpy(l, &a, sizeof(l));\n", et, vt.Len)
+			e.writef("    for (size_t i = 0; i < %d; i++) { if (l[i] == 0) return false; }\n", vt.Len)
+			e.writef("    return true;\n}\n")
+			signShift := vt.Elem.Width - 1
+			e.writef("static inline SLC_UNUSED uint32_t %s_bitmask(%s a) {\n", vn, vn)
+			e.writef("    %s l[%d]; memcpy(l, &a, sizeof(l));\n", e.cType(bt.Elem), vt.Len)
+			e.writef("    uint32_t m = 0U;\n")
+			e.writef("    for (size_t i = 0; i < %d; i++) { m |= (uint32_t)((l[i] >> %dU) & 1U) << i; }\n", vt.Len, signShift)
+			e.writef("    return m;\n}\n")
+		case "pack_u16":
+			e.writef("static inline SLC_UNUSED slc_vec_u16_8 %s_pack_u16_sat(%s lo, %s hi) {\n", vn, vn, vn)
+			e.writef("    %s a[4], b[4]; uint16_t out_a[8]; memcpy(a, &lo, sizeof(a)); memcpy(b, &hi, sizeof(b));\n", et)
+			if vt.Elem.Signed {
+				e.writef("    for (size_t i = 0; i < 4; i++) { int32_t x = a[i]; out_a[i] = x < 0 ? 0U : (x > 65535 ? 65535U : (uint16_t)x); }\n")
+				e.writef("    for (size_t i = 0; i < 4; i++) { int32_t x = b[i]; out_a[i + 4] = x < 0 ? 0U : (x > 65535 ? 65535U : (uint16_t)x); }\n")
+			} else {
+				e.writef("    for (size_t i = 0; i < 4; i++) { uint32_t x = a[i]; out_a[i] = x > 65535U ? 65535U : (uint16_t)x; }\n")
+				e.writef("    for (size_t i = 0; i < 4; i++) { uint32_t x = b[i]; out_a[i + 4] = x > 65535U ? 65535U : (uint16_t)x; }\n")
+			}
+			e.writef("    slc_vec_u16_8 out; memcpy(&out, out_a, sizeof(out)); return out;\n}\n")
+		case "pack_i16":
+			e.writef("static inline SLC_UNUSED slc_vec_i16_8 %s_pack_i16_sat(%s lo, %s hi) {\n", vn, vn, vn)
+			e.writef("    int32_t a[4], b[4]; int16_t out_a[8]; memcpy(a, &lo, sizeof(a)); memcpy(b, &hi, sizeof(b));\n")
+			e.writef("    for (size_t i = 0; i < 4; i++) { int32_t x = a[i]; out_a[i] = x < -32768 ? (int16_t)-32768 : (x > 32767 ? (int16_t)32767 : (int16_t)x); }\n")
+			e.writef("    for (size_t i = 0; i < 4; i++) { int32_t x = b[i]; out_a[i + 4] = x < -32768 ? (int16_t)-32768 : (x > 32767 ? (int16_t)32767 : (int16_t)x); }\n")
+			e.writef("    slc_vec_i16_8 out; memcpy(&out, out_a, sizeof(out)); return out;\n}\n")
+		case "pack_u8":
+			e.writef("static inline SLC_UNUSED slc_vec_u8_16 %s_pack_u8_sat(%s lo, %s hi) {\n", vn, vn, vn)
+			e.writef("    %s a[8], b[8]; uint8_t out_a[16]; memcpy(a, &lo, sizeof(a)); memcpy(b, &hi, sizeof(b));\n", et)
+			if vt.Elem.Signed {
+				e.writef("    for (size_t i = 0; i < 8; i++) { int16_t x = a[i]; out_a[i] = x < 0 ? 0U : (x > 255 ? 255U : (uint8_t)x); }\n")
+				e.writef("    for (size_t i = 0; i < 8; i++) { int16_t x = b[i]; out_a[i + 8] = x < 0 ? 0U : (x > 255 ? 255U : (uint8_t)x); }\n")
+			} else {
+				e.writef("    for (size_t i = 0; i < 8; i++) { uint16_t x = a[i]; out_a[i] = x > 255U ? 255U : (uint8_t)x; }\n")
+				e.writef("    for (size_t i = 0; i < 8; i++) { uint16_t x = b[i]; out_a[i + 8] = x > 255U ? 255U : (uint8_t)x; }\n")
+			}
+			e.writef("    slc_vec_u8_16 out; memcpy(&out, out_a, sizeof(out)); return out;\n}\n")
+		case "pack_i8":
+			e.writef("static inline SLC_UNUSED slc_vec_i8_16 %s_pack_i8_sat(%s lo, %s hi) {\n", vn, vn, vn)
+			e.writef("    int16_t a[8], b[8]; int8_t out_a[16]; memcpy(a, &lo, sizeof(a)); memcpy(b, &hi, sizeof(b));\n")
+			e.writef("    for (size_t i = 0; i < 8; i++) { int16_t x = a[i]; out_a[i] = x < -128 ? (int8_t)-128 : (x > 127 ? (int8_t)127 : (int8_t)x); }\n")
+			e.writef("    for (size_t i = 0; i < 8; i++) { int16_t x = b[i]; out_a[i + 8] = x < -128 ? (int8_t)-128 : (x > 127 ? (int8_t)127 : (int8_t)x); }\n")
+			e.writef("    slc_vec_i8_16 out; memcpy(&out, out_a, sizeof(out)); return out;\n}\n")
+		case "widen":
+			var dstElem *hir.Type
+			switch vt.String() {
+			case "u8x16":
+				dstElem = hir.IntType(16, false)
+			case "i8x16":
+				dstElem = hir.IntType(16, true)
+			case "u16x8":
+				dstElem = hir.IntType(32, false)
+			case "i16x8":
+				dstElem = hir.IntType(32, true)
+			case "u32x4":
+				dstElem = hir.IntType(64, false)
+			case "i32x4":
+				dstElem = hir.IntType(64, true)
+			case "f32x4":
+				dstElem = hir.FloatType(64)
+			}
+			half := vt.Len / 2
+			dn := "slc_vec_" + typeMangle(dstElem) + fmt.Sprintf("_%d", half)
+			det := e.cType(dstElem)
+			e.writef("static inline SLC_UNUSED %s %s_widen_lo(%s v) {\n", dn, vn, vn)
+			e.writef("    %s a[%d]; %s o[%d]; memcpy(a, &v, sizeof(a));\n", et, vt.Len, det, half)
+			e.writef("    for (size_t i = 0; i < %d; i++) o[i] = (%s)a[i];\n", half, det)
+			e.writef("    %s out; memcpy(&out, o, sizeof(out)); return out;\n}\n", dn)
+			e.writef("static inline SLC_UNUSED %s %s_widen_hi(%s v) {\n", dn, vn, vn)
+			e.writef("    %s a[%d]; %s o[%d]; memcpy(a, &v, sizeof(a));\n", et, vt.Len, det, half)
+			e.writef("    for (size_t i = 0; i < %d; i++) o[i] = (%s)a[i + %d];\n", half, det, half)
+			e.writef("    %s out; memcpy(&out, o, sizeof(out)); return out;\n}\n", dn)
+		}
 	}
 
 	sort.Strings(e.swizzleOrder)
@@ -3537,6 +3703,9 @@ func (e *emitter) emitAssignStmt(s *hir.AssignStmt) {
 	// single evaluation of index expressions, bounds checks, and null checks).
 	switch lhsNode := s.LHS.(type) {
 	case *hir.IndexExpr:
+		if lhsNode.Target.ExprType() != nil && lhsNode.Target.ExprType().Kind == hir.TypeVec {
+			break
+		}
 		slotPtr := e.nextTemp("slot")
 		e.linef("%s = %s;", e.cDeclarator(lt, "*"+slotPtr, ""), e.emitMutAddr(lhsNode))
 		lhs = "(*" + slotPtr + ")"
@@ -4190,8 +4359,56 @@ func (e *emitter) collectExpr(ex hir.Expr) {
 		for _, a := range x.Args {
 			e.collectExpr(a)
 		}
-		if x.Op == hir.VecSwizzleDyn {
+		e.registerType(x.Type)
+		regOp := func(kind string, vt *hir.Type) {
+			if vt == nil || vt.Kind != hir.TypeVec {
+				return
+			}
+			m := typeMangle(vt.Elem) + fmt.Sprintf("_%d", vt.Len)
+			e.registerType(vt)
+			e.registerType(hir.VecMaskType(vt))
+			e.registerType(hir.VecBitsType(vt))
+			e.usedVecOps[kind+":"+m] = vecKey{mangle: m, typ: vt}
+		}
+		switch x.Op {
+		case hir.VecSwizzleDyn:
 			e.registerSwizzle(x.Type)
+		case hir.VecNew:
+			regOp("new", x.Type)
+		case hir.VecEq, hir.VecNe, hir.VecLt, hir.VecLe, hir.VecGt, hir.VecGe:
+			if x.Receiver != nil {
+				regOp("cmp", x.Receiver.ExprType())
+			}
+		case hir.VecSelect:
+			regOp("select", x.Type)
+		case hir.VecMin, hir.VecMax, hir.VecClamp:
+			regOp("minmax", x.Type)
+		case hir.VecAbs:
+			regOp("abs", x.Type)
+		case hir.VecAny, hir.VecAll, hir.VecBitmask:
+			if x.Receiver != nil {
+				regOp("mask", x.Receiver.ExprType())
+			}
+		case hir.VecPackU16Sat:
+			if x.Receiver != nil {
+				regOp("pack_u16", x.Receiver.ExprType())
+			}
+		case hir.VecPackI16Sat:
+			if x.Receiver != nil {
+				regOp("pack_i16", x.Receiver.ExprType())
+			}
+		case hir.VecPackU8Sat:
+			if x.Receiver != nil {
+				regOp("pack_u8", x.Receiver.ExprType())
+			}
+		case hir.VecPackI8Sat:
+			if x.Receiver != nil {
+				regOp("pack_i8", x.Receiver.ExprType())
+			}
+		case hir.VecWidenLo, hir.VecWidenHi:
+			if x.Receiver != nil {
+				regOp("widen", x.Receiver.ExprType())
+			}
 		}
 	case *hir.OptionOpExpr:
 		e.collectExpr(x.Receiver)

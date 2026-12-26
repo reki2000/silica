@@ -149,6 +149,24 @@ func VecType(elem *Type, length uint64) *Type {
 	return &Type{Kind: TypeVec, Elem: elem, Len: length}
 }
 
+// VecMaskType returns the signed integer SIMD vector type with matching lane
+// bit width and lane count (e.g., f32x4 -> i32x4, u8x16 -> i8x16).
+func VecMaskType(vt *Type) *Type {
+	if vt == nil || vt.Kind != TypeVec || vt.Elem == nil {
+		return nil
+	}
+	return VecType(IntType(vt.Elem.BitWidth(), true), vt.Len)
+}
+
+// VecBitsType returns the unsigned integer SIMD vector type with matching lane
+// bit width and lane count (e.g., f32x4 -> u32x4, i16x8 -> u16x8).
+func VecBitsType(vt *Type) *Type {
+	if vt == nil || vt.Kind != TypeVec || vt.Elem == nil {
+		return nil
+	}
+	return VecType(IntType(vt.Elem.BitWidth(), false), vt.Len)
+}
+
 // TupleType returns `(elems...)`.
 func TupleType(elems []*Type) *Type {
 	cp := make([]*Type, len(elems))

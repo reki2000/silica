@@ -1987,7 +1987,7 @@ func (c *checker) checkAssignTargetMutability(lhs Expr, sp span.Span) {
 			c.errorf("E0201", sp, "cannot assign through immutable slice `[]T`")
 			return
 		}
-		if tt.Kind == TypeArray || tt.Kind == TypeList {
+		if tt.Kind == TypeArray || tt.Kind == TypeList || tt.Kind == TypeVec {
 			c.checkAssignTargetMutability(e.Target, sp)
 		}
 	case *UnaryExpr:
@@ -2921,6 +2921,7 @@ func (c *checker) checkCall(e *ast.CallExpr, expected *Type) Expr {
 		return c.checkSliceFromRaw(e.Args, e.Span)
 	}
 	// Prefix numeric/endian conversion: `u8(x)`, `i16(x)`, `u16be(x)`, `f32(x)`, etc.
+	// Or SIMD scalar construction: `f64x2(a, b)`, `i32x4(a, b, c, d)`, etc.
 	if pt, isPrim := parsePrimitiveType(name); isPrim && (pt.IsInt() || pt.IsFloat() || pt.IsEndian()) {
 		if c.scope.lookup(name) == nil {
 			if len(e.Args) != 1 {
@@ -2929,6 +2930,23 @@ func (c *checker) checkCall(e *ast.CallExpr, expected *Type) Expr {
 			}
 			src := c.checkExprVal(e.Args[0].Value, nil, true)
 			return c.buildConvert(src, pt, e.Span)
+		}
+	}
+	if pt, isPrim := parsePrimitiveType(name); isPrim && pt.Kind == TypeVec {
+		if c.scope.lookup(name) == nil {
+			if len(e.Args) != int(pt.Len) {
+				c.errorf("E0201", e.Span, fmt.Sprintf("vector constructor `%s(...)` expects %d argument(s), got %d", name, pt.Len, len(e.Args)))
+				return &ErrorExpr{Type: ErrorType(), Span: e.Span}
+			}
+			hirArgs := make([]Expr, len(e.Args))
+			argModes := make([]ParamMode, len(e.Args))
+			for i, a := range e.Args {
+				v := c.checkExprVal(a.Value, pt.Elem, true)
+				v = c.unifyAssign(pt.Elem, v, a.Span)
+				hirArgs[i] = v
+				argModes[i] = convertParamMode(a.Mode)
+			}
+			return &VecOpExpr{Op: VecNew, Args: hirArgs, ArgModes: argModes, Type: pt, Span: e.Span}
 		}
 	}
 
@@ -3906,6 +3924,187 @@ func (c *checker) checkBuiltinUFCS(recv Expr, method string, args []ast.CallArg,
 					rt.String(), rt.Len, it.String()))
 			}
 			return &VecOpExpr{Op: VecSwizzleDyn, Receiver: recv, Args: []Expr{idx}, ArgModes: []ParamMode{convertParamMode(args[0].Mode)}, Type: rt, Span: sp}
+
+		case "eq", "ne", "lt", "le", "gt", "ge":
+			if len(args) != 1 {
+				c.errorf("E0201", sp, fmt.Sprintf("`%s.%s` expects 1 argument", rt.String(), method))
+				return &ErrorExpr{Type: ErrorType(), Span: sp}
+			}
+			rhs := c.checkExprVal(args[0].Value, rt, true)
+			rhs = c.unifyAssign(rt, rhs, args[0].Span)
+			var op VecOpKind
+			switch method {
+			case "eq":
+				op = VecEq
+			case "ne":
+				op = VecNe
+			case "lt":
+				op = VecLt
+			case "le":
+				op = VecLe
+			case "gt":
+				op = VecGt
+			case "ge":
+				op = VecGe
+			}
+			return &VecOpExpr{Op: op, Receiver: recv, Args: []Expr{rhs}, ArgModes: []ParamMode{convertParamMode(args[0].Mode)}, Type: VecMaskType(rt), Span: sp}
+
+		case "min", "max":
+			if len(args) != 1 {
+				c.errorf("E0201", sp, fmt.Sprintf("`%s.%s` expects 1 argument", rt.String(), method))
+				return &ErrorExpr{Type: ErrorType(), Span: sp}
+			}
+			rhs := c.checkExprVal(args[0].Value, rt, true)
+			rhs = c.unifyAssign(rt, rhs, args[0].Span)
+			op := VecMin
+			if method == "max" {
+				op = VecMax
+			}
+			return &VecOpExpr{Op: op, Receiver: recv, Args: []Expr{rhs}, ArgModes: []ParamMode{convertParamMode(args[0].Mode)}, Type: rt, Span: sp}
+
+		case "clamp":
+			if len(args) != 2 {
+				c.errorf("E0201", sp, fmt.Sprintf("`%s.clamp` expects 2 arguments (lo, hi)", rt.String()))
+				return &ErrorExpr{Type: ErrorType(), Span: sp}
+			}
+			lo := c.checkExprVal(args[0].Value, rt, true)
+			lo = c.unifyAssign(rt, lo, args[0].Span)
+			hi := c.checkExprVal(args[1].Value, rt, true)
+			hi = c.unifyAssign(rt, hi, args[1].Span)
+			return &VecOpExpr{Op: VecClamp, Receiver: recv, Args: []Expr{lo, hi}, ArgModes: []ParamMode{convertParamMode(args[0].Mode), convertParamMode(args[1].Mode)}, Type: rt, Span: sp}
+
+		case "abs":
+			if len(args) != 0 {
+				c.errorf("E0201", sp, fmt.Sprintf("`%s.abs` takes no arguments", rt.String()))
+				return &ErrorExpr{Type: ErrorType(), Span: sp}
+			}
+			if rt.Elem.Kind != TypeFloat && !(rt.Elem.Kind == TypeInt && rt.Elem.Signed) {
+				c.errorf("E0201", sp, fmt.Sprintf("`%s.abs` requires a signed integer or float vector", rt.String()))
+				return &ErrorExpr{Type: ErrorType(), Span: sp}
+			}
+			return &VecOpExpr{Op: VecAbs, Receiver: recv, Type: rt, Span: sp}
+
+		case "select":
+			if len(args) != 2 {
+				c.errorf("E0201", sp, fmt.Sprintf("`%s.select` expects 2 arguments (when_true, when_false)", rt.String()))
+				return &ErrorExpr{Type: ErrorType(), Span: sp}
+			}
+			if !rt.Elem.IsInt() {
+				c.errorf("E0201", sp, fmt.Sprintf("`%s.select` requires an integer mask vector receiver", rt.String()))
+				return &ErrorExpr{Type: ErrorType(), Span: sp}
+			}
+			a := c.checkExprVal(args[0].Value, nil, true)
+			b := c.checkExprVal(args[1].Value, a.ExprType(), true)
+			at := a.ExprType()
+			b = c.unifyAssign(at, b, args[1].Span)
+			if at.Kind != TypeError && (at.Kind != TypeVec || at.Len != rt.Len || at.Elem.BitWidth() != rt.Elem.BitWidth()) {
+				c.errorf("E0201", args[0].Span, fmt.Sprintf("`%s.select` expects %d-lane vector of %d-bit elements, got `%s`",
+					rt.String(), rt.Len, rt.Elem.BitWidth(), at.String()))
+				return &ErrorExpr{Type: ErrorType(), Span: sp}
+			}
+			return &VecOpExpr{Op: VecSelect, Receiver: recv, Args: []Expr{a, b}, ArgModes: []ParamMode{convertParamMode(args[0].Mode), convertParamMode(args[1].Mode)}, Type: at, Span: sp}
+
+		case "any", "all":
+			if len(args) != 0 {
+				c.errorf("E0201", sp, fmt.Sprintf("`%s.%s` takes no arguments", rt.String(), method))
+				return &ErrorExpr{Type: ErrorType(), Span: sp}
+			}
+			if !rt.Elem.IsInt() {
+				c.errorf("E0201", sp, fmt.Sprintf("`%s.%s` requires an integer vector", rt.String(), method))
+				return &ErrorExpr{Type: ErrorType(), Span: sp}
+			}
+			op := VecAny
+			if method == "all" {
+				op = VecAll
+			}
+			return &VecOpExpr{Op: op, Receiver: recv, Type: BoolType(), Span: sp}
+
+		case "bitmask":
+			if len(args) != 0 {
+				c.errorf("E0201", sp, fmt.Sprintf("`%s.bitmask` takes no arguments", rt.String()))
+				return &ErrorExpr{Type: ErrorType(), Span: sp}
+			}
+			if !rt.Elem.IsInt() {
+				c.errorf("E0201", sp, fmt.Sprintf("`%s.bitmask` requires an integer vector", rt.String()))
+				return &ErrorExpr{Type: ErrorType(), Span: sp}
+			}
+			return &VecOpExpr{Op: VecBitmask, Receiver: recv, Type: IntType(32, false), Span: sp}
+
+		case "to_f32x4", "to_i32x4", "to_u32x4", "to_f64x2", "to_i64x2", "to_u64x2", "to_i16x8", "to_u16x8", "to_i8x16", "to_u8x16":
+			if len(args) != 0 {
+				c.errorf("E0201", sp, fmt.Sprintf("`%s.%s` takes no arguments", rt.String(), method))
+				return &ErrorExpr{Type: ErrorType(), Span: sp}
+			}
+			dst, ok := parsePrimitiveType(method[3:])
+			if !ok || dst.Kind != TypeVec || dst.Len != rt.Len {
+				c.errorf("E0201", sp, fmt.Sprintf("cannot convert `%s` to `%s`: lane counts must match", rt.String(), method[3:]))
+				return &ErrorExpr{Type: ErrorType(), Span: sp}
+			}
+			if dst.Equal(rt) {
+				return recv
+			}
+			return &VecOpExpr{Op: VecConvert, Receiver: recv, Type: dst, Span: sp}
+
+		case "pack_u16_sat", "pack_i16_sat", "pack_u8_sat", "pack_i8_sat":
+			if len(args) != 1 {
+				c.errorf("E0201", sp, fmt.Sprintf("`%s.%s` expects 1 argument (hi)", rt.String(), method))
+				return &ErrorExpr{Type: ErrorType(), Span: sp}
+			}
+			var op VecOpKind
+			var dst *Type
+			valid := false
+			switch method {
+			case "pack_u16_sat":
+				op, dst = VecPackU16Sat, VecType(IntType(16, false), 8)
+				valid = rt.Len == 4 && rt.Elem.IsInt() && rt.Elem.Width == 32
+			case "pack_i16_sat":
+				op, dst = VecPackI16Sat, VecType(IntType(16, true), 8)
+				valid = rt.Len == 4 && rt.Elem.IsInt() && rt.Elem.Signed && rt.Elem.Width == 32
+			case "pack_u8_sat":
+				op, dst = VecPackU8Sat, VecType(IntType(8, false), 16)
+				valid = rt.Len == 8 && rt.Elem.IsInt() && rt.Elem.Width == 16
+			case "pack_i8_sat":
+				op, dst = VecPackI8Sat, VecType(IntType(8, true), 16)
+				valid = rt.Len == 8 && rt.Elem.IsInt() && rt.Elem.Signed && rt.Elem.Width == 16
+			}
+			if !valid {
+				c.errorf("E0201", sp, fmt.Sprintf("invalid receiver `%s` for `%s`", rt.String(), method))
+				return &ErrorExpr{Type: ErrorType(), Span: sp}
+			}
+			hi := c.checkExprVal(args[0].Value, rt, true)
+			hi = c.unifyAssign(rt, hi, args[0].Span)
+			return &VecOpExpr{Op: op, Receiver: recv, Args: []Expr{hi}, ArgModes: []ParamMode{convertParamMode(args[0].Mode)}, Type: dst, Span: sp}
+
+		case "widen_lo", "widen_hi":
+			if len(args) != 0 {
+				c.errorf("E0201", sp, fmt.Sprintf("`%s.%s` takes no arguments", rt.String(), method))
+				return &ErrorExpr{Type: ErrorType(), Span: sp}
+			}
+			var dst *Type
+			switch rt.String() {
+			case "u8x16":
+				dst = VecType(IntType(16, false), 8)
+			case "i8x16":
+				dst = VecType(IntType(16, true), 8)
+			case "u16x8":
+				dst = VecType(IntType(32, false), 4)
+			case "i16x8":
+				dst = VecType(IntType(32, true), 4)
+			case "u32x4":
+				dst = VecType(IntType(64, false), 2)
+			case "i32x4":
+				dst = VecType(IntType(64, true), 2)
+			case "f32x4":
+				dst = VecType(FloatType(64), 2)
+			default:
+				c.errorf("E0201", sp, fmt.Sprintf("cannot widen `%s`", rt.String()))
+				return &ErrorExpr{Type: ErrorType(), Span: sp}
+			}
+			op := VecWidenLo
+			if method == "widen_hi" {
+				op = VecWidenHi
+			}
+			return &VecOpExpr{Op: op, Receiver: recv, Type: dst, Span: sp}
 		}
 	}
 
@@ -4650,6 +4849,21 @@ func (c *checker) checkIndex(e *ast.IndexExpr) Expr {
 			}
 		}
 		return &IndexExpr{Target: target, Index: idx, IsList: tt.Kind == TypeList, Type: tt.Elem, Span: e.Span}
+
+	case TypeVec:
+		idx := c.checkExprVal(e.Index, nil, true)
+		it := idx.ExprType()
+		if it.Kind != TypeError && !it.IsUnsignedInt() {
+			c.errorf("E0201", e.Index.NodeSpan(), fmt.Sprintf("vector lane index must be an unsigned integer, got `%s`", it.String()))
+		} else {
+			v, ok := c.evalConstInt(e.Index)
+			if !ok {
+				c.errorf("E0201", e.Index.NodeSpan(), fmt.Sprintf("vector lane index must be a compile-time constant in 0..<%d", tt.Len))
+			} else if v < 0 || uint64(v) >= tt.Len {
+				c.errorf("E0201", e.Index.NodeSpan(), fmt.Sprintf("vector lane index %d out of bounds for `%s`", v, tt.String()))
+			}
+		}
+		return &IndexExpr{Target: target, Index: idx, Type: tt.Elem, Span: e.Span}
 
 	case TypeInt:
 		c.errorf("E0201", e.Span, "integer bit-indexing `x[i]` has been removed; use `x.bit(i)` instead")

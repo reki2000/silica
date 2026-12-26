@@ -974,3 +974,46 @@ const N usize = 3
 		}
 	})
 }
+
+func TestSimdB1Typechecking(t *testing.T) {
+	okSrc := `package simdok
+pub fn f(a f32, b f32, c f32, d f32) f32 {
+    var v = f32x4(a, b, c, d)
+    v[1] = 2.0
+    v[2] += 1.0
+    let m = v.ge(f32x4.splat(1.0))
+    let chosen = m.select(v, f32x4.splat(0.0)).clamp(f32x4.splat(-1.0), f32x4.splat(10.0)).abs
+    let _ = m.any
+    let _ = m.all
+    let _ = m.bitmask
+    let iv = chosen.to_i32x4
+    let _p = iv.pack_u16_sat(iv)
+    let _w = iv.widen_lo
+    let _fd = f64x2(1.0, 2.0)
+    chosen[0]
+}
+`
+	if _, d := checkSource(t, "simd_b1_ok.slc", okSrc); d.HasErrors() {
+		t.Fatalf("expected 0 errors, got %+v", d.Items)
+	}
+
+	badCases := []struct {
+		name string
+		src  string
+	}{
+		{"wrong_ctor_arity", "package t\npub fn f() f32x4 = f32x4(1.0)\n"},
+		{"non_const_lane", "package t\npub fn f(v f32x4, i usize) f32 = v[i]\n"},
+		{"oob_lane", "package t\npub fn f(v f32x4) f32 = v[4]\n"},
+		{"select_width_mismatch", "package t\npub fn f(m i32x4, a f64x2, b f64x2) f64x2 = m.select(a, b)\n"},
+		{"convert_lane_mismatch", "package t\npub fn f(v i32x4) f64x2 = v.to_f64x2\n"},
+		{"abs_unsigned", "package t\npub fn f(v u32x4) u32x4 = v.abs\n"},
+	}
+	for _, tc := range badCases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, d := checkSource(t, tc.name+".slc", tc.src)
+			if !hasDiagCode(d, "E0201") {
+				t.Fatalf("%s: expected E0201, got %+v", tc.name, d.Items)
+			}
+		})
+	}
+}

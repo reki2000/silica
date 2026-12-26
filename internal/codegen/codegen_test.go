@@ -1334,3 +1334,154 @@ pub fn main() {
 		}
 	}
 }
+
+func TestSimdB1RuntimeAndPortability(t *testing.T) {
+	prog := parseAndCheckSource(t, "simd_b1.slc", `package simdb1
+pub fn main() {
+    // Scalar constructors + constant lane read/write/compound assign
+    var fv = f32x4(-3.0, 1.5, 4.0, 10.0)
+    assert_true(fv[0] == -3.0)
+    fv[1] = 2.0
+    fv[2] += 1.0
+    assert_true(fv[1] == 2.0)
+    assert_true(fv[2] == 5.0)
+
+    let dv = f64x2(-0.0, -7.5).abs
+    assert_true(dv[0] == 0.0 && dv[1] == 7.5)
+
+    // Comparisons, select, min/max/clamp, mask reductions
+    let thr = f32x4.splat(3.0)
+    let ge_m = fv.ge(thr)
+    let lt_m = fv.lt(thr)
+    assert_true(ge_m.any)
+    assert_true(!ge_m.all)
+    assert_eq(ge_m.bitmask.u64, 0b1100)
+    assert_eq(lt_m.bitmask.u64, 0b0011)
+    assert_true(fv.eq(fv).all)
+    assert_true(!fv.ne(fv).any)
+    assert_eq(fv.le(thr).bitmask.u64, 0b0011)
+    assert_eq(fv.gt(thr).bitmask.u64, 0b1100)
+
+    let sel = ge_m.select(fv, f32x4.splat(-1.0))
+    assert_true(sel[0] == -1.0 && sel[1] == -1.0 && sel[2] == 5.0 && sel[3] == 10.0)
+
+    let cl = fv.clamp(f32x4.splat(0.0), f32x4.splat(6.0))
+    assert_true(cl[0] == 0.0 && cl[1] == 2.0 && cl[2] == 5.0 && cl[3] == 6.0)
+    let mn = fv.min(f32x4.splat(4.0))
+    let mx = fv.max(f32x4.splat(4.0))
+    assert_true(mn[3] == 4.0 && mx[0] == 4.0)
+
+    // Signed integer abs (including INT32_MIN wrapping) and conversions
+    let iv = i32x4(-2147483648, -5, 0, 7)
+    let ia = iv.abs
+    assert_eq(ia[1].i64.u64, 5)
+    assert_eq(ia[2].i64.u64, 0)
+    assert_eq(ia[3].i64.u64, 7)
+    assert_true(cl.to_i32x4[2] == 5 && cl.to_u32x4[3] == 6)
+    let fconv = i32x4(1, 2, 3, 4).to_f32x4
+    assert_true(fconv[3] == 4.0)
+    let f64c = i64x2(-3, 9).to_f64x2
+    assert_true(f64c[0] == -3.0 && f64c[1] == 9.0)
+
+    // Saturating pack
+    let pu16 = i32x4(-10, 100, 70000, 65535).pack_u16_sat(i32x4(0, 1, 2, 3))
+    assert_eq(pu16[0].u64, 0)
+    assert_eq(pu16[1].u64, 100)
+    assert_eq(pu16[2].u64, 65535)
+    let pi16 = i32x4(-40000, 40000, -1, 1).pack_i16_sat(i32x4(0, 0, 0, 0))
+    assert_true(pi16[0] == -32768 && pi16[1] == 32767)
+    let pu8 = i16x8(-5, 0, 128, 300, 255, 1, 2, 3).pack_u8_sat(i16x8.splat(42))
+    assert_eq(pu8[0].u64, 0)
+    assert_eq(pu8[3].u64, 255)
+    assert_eq(pu8[8].u64, 42)
+    let pi8 = i16x8(-200, 200, 0, 1, -1, 127, -128, 5).pack_i8_sat(i16x8.splat(0))
+    assert_true(pi8[0] == -128 && pi8[1] == 127)
+
+    // Widening
+    let wlo = u8x16.splat(200).widen_lo
+    let whi = f32x4(1.0, 2.0, 3.0, 4.0).widen_hi
+    assert_eq(wlo[0].u64, 200)
+    assert_true(whi[0] == 3.0 && whi[1] == 4.0)
+
+    os.println("SIMD_B1_OK")
+}
+`)
+
+	tmp := t.TempDir()
+	for _, debug := range []bool{false, true} {
+		mode := "release"
+		if debug {
+			mode = "debug"
+		}
+		t.Run("clang_"+mode, func(t *testing.T) {
+			csrc, err := EmitC(prog, EmitOptions{Debug: debug})
+			if err != nil {
+				t.Fatalf("EmitC: %v", err)
+			}
+			bin := filepath.Join(tmp, "simd_"+mode)
+			if err := CompileC23(csrc, BuildOptions{OutputPath: bin, Debug: debug}); err != nil {
+				t.Fatalf("CompileC23(%s): %v", mode, err)
+			}
+			out, err := exec.Command(bin).CombinedOutput()
+			if err != nil {
+				t.Fatalf("run %s failed: %v\n%s", mode, err, string(out))
+			}
+			if !strings.Contains(string(out), "SIMD_B1_OK") {
+				t.Fatalf("unexpected output: %s", string(out))
+			}
+		})
+	}
+
+	t.Run("gcc_portable", func(t *testing.T) {
+		gccPath, err := exec.LookPath("gcc")
+		if err != nil {
+			t.Skip("gcc not on PATH")
+		}
+		csrc, err := EmitC(prog, EmitOptions{PortableC: true})
+		if err != nil {
+			t.Fatalf("EmitC(portable): %v", err)
+		}
+		cFile := filepath.Join(tmp, "simd_port.c")
+		bin := filepath.Join(tmp, "simd_gcc")
+		if err := os.WriteFile(cFile, []byte(csrc), 0o644); err != nil {
+			t.Fatalf("write c: %v", err)
+		}
+		cmd := exec.Command(gccPath, "-std=gnu11", "-O2", "-Wall", "-Wextra", "-Werror", "-Wno-unused-parameter", "-Wno-unused-function", cFile, "-lm", "-o", bin)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("gcc portable failed: %v\n%s", err, string(out))
+		}
+		out, err := exec.Command(bin).CombinedOutput()
+		if err != nil {
+			t.Fatalf("run gcc failed: %v\n%s", err, string(out))
+		}
+		if !strings.Contains(string(out), "SIMD_B1_OK") {
+			t.Fatalf("unexpected gcc output: %s", string(out))
+		}
+	})
+
+	t.Run("wasm32_simd128", func(t *testing.T) {
+		clangPath, err := exec.LookPath("clang")
+		if err != nil {
+			t.Skip("clang not on PATH")
+		}
+		csrc, err := EmitC(prog, EmitOptions{Target: "wasm32"})
+		if err != nil {
+			t.Fatalf("EmitC(wasm32): %v", err)
+		}
+		cFile := filepath.Join(tmp, "simd_wasm.c")
+		oFile := filepath.Join(tmp, "simd_wasm.o")
+		if err := os.WriteFile(cFile, []byte(csrc), 0o644); err != nil {
+			t.Fatalf("write c: %v", err)
+		}
+		cmd := exec.Command(clangPath,
+			"--target=wasm32", "-std=c23", "-O2", "-fno-math-errno",
+			"-msimd128", "-mtail-call", "-mbulk-memory", "-nostdlib",
+			"-DSLC_WASM_FREESTANDING", "-DSLC_WASM_REACTOR",
+			"-Wall", "-Wextra", "-Werror", "-Wno-unused-parameter", "-Wno-unused-function",
+			"-c", cFile, "-o", oFile,
+		)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("clang wasm32 simd128 failed: %v\n%s", err, string(out))
+		}
+	})
+}
