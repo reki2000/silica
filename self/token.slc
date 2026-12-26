@@ -9,36 +9,33 @@ enum TokKind {
     IntLit
     FloatLit
     StringLit
+    FStringLit
     CharLit
 
-    // Keywords (34 total; asm, bits, in, some are Ident)
+    // Reserved words. `view`, `of`, `as`, `error`, `in`, `is`, `bits`, and
+    // `asm` are contextual and lex as Ident.
     Package
     Import
     Pub
     Struct
     Enum
     BitStruct
-    View
-    Of
     Interface
     Impl
     For
     Fn
     Unsafe
     Extern
-    As
     Let
     Var
     Return
     Become
     If
     Else
-    While
-    Switch
     Case
-    Default
     Break
     Continue
+    Defer
     Move
     Mut
     Const
@@ -74,6 +71,8 @@ enum TokKind {
     PipeEq
     AmpEq
     CaretEq
+    ShlEq
+    ShrEq
 
     // Arithmetic, bitwise, logical, and comparison operators
     Plus
@@ -116,34 +115,29 @@ pub fn tok_text(sm SourceMap, tok Token) String {
 }
 
 pub fn lookup_keyword(s String) TokKind {
-    switch {
+    if {
     case s == "package": TokKind.Package
     case s == "import": TokKind.Import
     case s == "pub": TokKind.Pub
     case s == "struct": TokKind.Struct
     case s == "enum": TokKind.Enum
     case s == "bitstruct": TokKind.BitStruct
-    case s == "view": TokKind.View
-    case s == "of": TokKind.Of
     case s == "interface": TokKind.Interface
     case s == "impl": TokKind.Impl
     case s == "for": TokKind.For
     case s == "fn": TokKind.Fn
     case s == "unsafe": TokKind.Unsafe
     case s == "extern": TokKind.Extern
-    case s == "as": TokKind.As
     case s == "let": TokKind.Let
     case s == "var": TokKind.Var
     case s == "return": TokKind.Return
     case s == "become": TokKind.Become
     case s == "if": TokKind.If
     case s == "else": TokKind.Else
-    case s == "while": TokKind.While
-    case s == "switch": TokKind.Switch
     case s == "case": TokKind.Case
-    case s == "default": TokKind.Default
     case s == "break": TokKind.Break
     case s == "continue": TokKind.Continue
+    case s == "defer": TokKind.Defer
     case s == "move": TokKind.Move
     case s == "mut": TokKind.Mut
     case s == "const": TokKind.Const
@@ -151,18 +145,19 @@ pub fn lookup_keyword(s String) TokKind {
     case s == "true": TokKind.True
     case s == "false": TokKind.False
     case s == "none": TokKind.None
-    default: TokKind.Ident
+    else: TokKind.Ident
     }
 }
 
 pub fn tok_kind_name(k TokKind) Str {
-    switch k {
+    if k {
     case TokKind.Invalid: "Invalid"
     case TokKind.EOF: "EOF"
     case TokKind.Ident: "Ident"
     case TokKind.IntLit: "IntLit"
     case TokKind.FloatLit: "FloatLit"
     case TokKind.StringLit: "StringLit"
+    case TokKind.FStringLit: "FStringLit"
     case TokKind.CharLit: "CharLit"
     case TokKind.Package: "package"
     case TokKind.Import: "import"
@@ -170,27 +165,22 @@ pub fn tok_kind_name(k TokKind) Str {
     case TokKind.Struct: "struct"
     case TokKind.Enum: "enum"
     case TokKind.BitStruct: "bitstruct"
-    case TokKind.View: "view"
-    case TokKind.Of: "of"
     case TokKind.Interface: "interface"
     case TokKind.Impl: "impl"
     case TokKind.For: "for"
     case TokKind.Fn: "fn"
     case TokKind.Unsafe: "unsafe"
     case TokKind.Extern: "extern"
-    case TokKind.As: "as"
     case TokKind.Let: "let"
     case TokKind.Var: "var"
     case TokKind.Return: "return"
     case TokKind.Become: "become"
     case TokKind.If: "if"
     case TokKind.Else: "else"
-    case TokKind.While: "while"
-    case TokKind.Switch: "switch"
     case TokKind.Case: "case"
-    case TokKind.Default: "default"
     case TokKind.Break: "break"
     case TokKind.Continue: "continue"
+    case TokKind.Defer: "defer"
     case TokKind.Move: "move"
     case TokKind.Mut: "mut"
     case TokKind.Const: "const"
@@ -222,6 +212,8 @@ pub fn tok_kind_name(k TokKind) Str {
     case TokKind.PipeEq: "|="
     case TokKind.AmpEq: "&="
     case TokKind.CaretEq: "^="
+    case TokKind.ShlEq: "<<="
+    case TokKind.ShrEq: ">>="
     case TokKind.Plus: "+"
     case TokKind.Minus: "-"
     case TokKind.Star: "*"

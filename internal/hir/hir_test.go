@@ -522,7 +522,7 @@ pub fn f(a u16be, b u16be) u16be = a + b
 	// Removed integer bit-slice and bit-index -> E0201
 	_, diags = checkSource(t, "bitslice.slc", `
 package test
-pub fn f(x u16) u8 = x[15:8]
+pub fn f(x u16) u8 = x[15..<8]
 `)
 	if !hasDiagCode(diags, "E0201") {
 		t.Errorf("expected E0201 for removed integer bit-slice, got %+v", diags.Items)
@@ -612,14 +612,14 @@ pub fn cascade_bad(r Regs) {
 }
 
 pub fn tagless_ok(x i32) u32 =
-    switch {
+    if {
     case x < 0: 0
     case x == 0: 1
-    default: 2
+    else: 2
     }
 
 pub fn tagless_missing_default(x i32) u32 =
-    switch {
+    if {
     case x < 0: 0
     case x >= 0: 1
     }
@@ -668,9 +668,9 @@ pub fn demo() {
     assert_eq(list.len.u64, 2)
     assert_true(!list.is_empty)
     let _s = list.as_slice
-    let _p = list.pop
+    let _p = list.pop()
     list[0] = 30
-    list.clear
+    list.clear()
 
     var m = Map[Str, u64].new
     m.set("k", 99)
@@ -678,7 +678,7 @@ pub fn demo() {
     let _v = m.get("k")
     let _r = m.remove("k")
     assert_eq(m.len.u64, 0)
-    m.clear
+    m.clear()
 
     var s = "hello".to_string
     assert_true(s == "hello")
@@ -700,7 +700,7 @@ pub fn demo() {
         let _ = k
     }
 
-    let o ?u32 = none
+    let o u32 | None = none
     assert_true(o.is_none)
     assert_true(!o.is_some)
     let t = (1, 2)
@@ -743,13 +743,33 @@ pub fn f() {
 	// Non-exhaustive optional switch -> E0410
 	_, diags = checkSource(t, "opt_miss.slc", `
 package test
-pub fn f(o ?u32) u32 =
-    switch o {
-    case some(v): v
+pub fn f(o u32 | None) u32 =
+    if o {
+    case v u32: v
     }
 `)
 	if !hasDiagCode(diags, "E0410") {
 		t.Errorf("expected E0410 for non-exhaustive optional switch, got %+v", diags.Items)
+	}
+
+	// A pattern list cannot bind: the name has no value when another pattern matches.
+	for _, arm := range []string{"case v u32, none: 1", "case none, v u32: 1"} {
+		_, diags = checkSource(t, "multi_bind.slc", "package test\npub fn f(o u32 | None) u32 { if o { "+arm+" } }\n")
+		if !hasDiagCode(diags, "E0201") {
+			t.Errorf("%s: expected E0201 for a binding in a pattern list, got %+v", arm, diags.Items)
+		}
+	}
+
+	// `some(v)` is not a pattern: it reads as the name `some` with the type `(v)`.
+	_, diags = checkSource(t, "some_pattern.slc", "package test\npub fn f(o u32 | None) u32 { if o { case some(v): v; case none: 0 } }\n")
+	if !hasDiagCode(diags, "E0201") {
+		t.Errorf("expected E0201 for `case some(v)`, got %+v", diags.Items)
+	}
+
+	// `some` is an ordinary name.
+	_, diags = checkSource(t, "some_name.slc", "package test\nfn some(v u32) u32 = v\npub fn f() u32 = some(1)\n")
+	if diags.HasErrors() {
+		t.Errorf("`some` as a function name: %+v", diags.Items)
 	}
 
 	// Non-exhaustive tagged enum switch -> E0410
@@ -757,7 +777,7 @@ pub fn f(o ?u32) u32 =
 package test
 enum E { A(u8), B }
 pub fn f(e E) u8 =
-    switch e {
+    if e {
     case E.A(v): v
     }
 `)
@@ -841,7 +861,7 @@ func TestEnumAndRangeMatch(t *testing.T) {
 package test
 enum Mode { A = 0, B = 1 }
 pub fn f(m Mode) u32 =
-    switch m {
+    if m {
     case Mode.A: 1
     case Mode.B: 2
     }
@@ -853,7 +873,7 @@ pub fn f(m Mode) u32 =
 	_, diags = checkSource(t, "range_ok.slc", `
 package test
 pub fn f(x u8) u32 =
-    switch x {
+    if x {
     case 0x00..=0x7F: 1
     case 0x80..=0xFF: 2
     }
@@ -932,8 +952,8 @@ const N usize = 3
 		}{
 			{"index_oob", "package t\npub fn f() u32 { let a [4]u32 = [1, 2, 3, 4]; a[4] }\n"},
 			{"index_const_oob", "package t\nconst IDX usize = 9\npub fn f() u32 { let a [4]u32 = [1, 2, 3, 4]; a[IDX] }\n"},
-			{"slice_hi_oob", "package t\npub fn f() []u32 { let a [4]u32 = [1, 2, 3, 4]; a[2:9] }\n"},
-			{"slice_lo_gt_hi", "package t\npub fn f() []u32 { let a [4]u32 = [1, 2, 3, 4]; a[3:1] }\n"},
+			{"slice_hi_oob", "package t\npub fn f() []u32 { let a [4]u32 = [1, 2, 3, 4]; a[2..<9] }\n"},
+			{"slice_lo_gt_hi", "package t\npub fn f() []u32 { let a [4]u32 = [1, 2, 3, 4]; a[3..<1] }\n"},
 			{"dynamic_ok_check", "package t\npub fn f() u32 { let a [4]u32 = [1, 2, 3, 4]; let i usize = 4; a[i] }\n"},
 		}
 		for _, tc := range badCases {
@@ -1049,9 +1069,9 @@ fn take_union(v u32 | IoErr) u32 = 0
 fn take_opt(v u32 | None) u32 = v ?? 0
 
 fn accept_commuted(x IoErr | u32) u32 = take_union(x)
-fn accept_flat(x ?u32 | IoErr) u32 | IoErr | None = x
+fn accept_flat(x u32 | None | IoErr) u32 | IoErr | None = x
 
-fn flow_tests(x u32 | IoErr | ParseErr | None, y ?u32, c_opt Counter | None) u32 {
+fn flow_tests(x u32 | IoErr | ParseErr | None, y u32 | None, c_opt Counter | None) u32 {
     // ?? on 3+ member union containing None
     let _no_none = x ?? IoErr{code: 0}
     // Chained narrowing via guard clauses, is, !, &&, ||
@@ -1073,7 +1093,7 @@ fn flow_tests(x u32 | IoErr | ParseErr | None, y ?u32, c_opt Counter | None) u32
     // mut method on narrowed struct
     var mc = c_opt
     if mc != none {
-        mc.bump
+        mc.bump()
     }
 
     // Reassignment invalidation (x = x + 1, then x = none)
@@ -1091,7 +1111,7 @@ fn flow_tests(x u32 | IoErr | ParseErr | None, y ?u32, c_opt Counter | None) u32
     var lp u32 | None = 1
     if lp != none {
         var i u32 = 0
-        while i < 2 {
+        for i < 2 {
             lp = none
             i += 1
         }
@@ -1102,9 +1122,9 @@ fn flow_tests(x u32 | IoErr | ParseErr | None, y ?u32, c_opt Counter | None) u32
 }
 
 fn switch_remainder(x u32 | IoErr | ParseErr) u32 {
-    switch x {
+    if x {
     case IoErr: x.code
-    default:
+    else:
         if x is ParseErr {
             x.line
         } else {
@@ -1114,7 +1134,7 @@ fn switch_remainder(x u32 | IoErr | ParseErr) u32 {
 }
 
 fn switch_shadow(x u32 | IoErr) u32 {
-    switch x {
+    if x {
     case v u32: v
     case e IoErr: e.code
     }
@@ -1131,13 +1151,13 @@ fn switch_shadow(x u32 | IoErr) u32 {
 	}{
 		{"dup_member", "E0201", "package t\nfn f(x u32 | u32) {}\n"},
 		{"void_member", "E0201", "package t\nfn f(x u32 | void) {}\n"},
-		{"void_opt", "E0201", "package t\nfn f(x ?void) {}\n"},
+		{"void_opt", "E0201", "package t\nfn f(x void | None) {}\n"},
 		{"lit_ambiguous", "E0201", "package t\nfn f() u32 | u64 = 1\n"},
 		{"no_implicit_widen", "E0201", "package t\nstruct A { x u32 }\nstruct B { x u32 }\nstruct C { x u32 }\nfn f(x A | B) A | B | C = x\n"},
 		{"is_non_union", "E0201", "package t\nfn f(x u32) bool = x is u32\n"},
 		{"is_non_member", "E0201", "package t\nfn f(x u32 | None) bool = x is i32\n"},
-		{"switch_non_exhaustive", "E0410", "package t\nstruct A { x u32 }\nfn f(x u32 | A) u32 {\n    switch x {\n    case u32: x\n    }\n}\n"},
-		{"switch_unreachable", "E0409", "package t\nstruct A { x u32 }\nfn f(x u32 | A) u32 {\n    switch x {\n    case u32: x\n    case u32: 1\n    case A: x.x\n    }\n}\n"},
+		{"switch_non_exhaustive", "E0410", "package t\nstruct A { x u32 }\nfn f(x u32 | A) u32 {\n    if x {\n    case u32: x\n    }\n}\n"},
+		{"switch_unreachable", "E0409", "package t\nstruct A { x u32 }\nfn f(x u32 | A) u32 {\n    if x {\n    case u32: x\n    case u32: 1\n    case A: x.x\n    }\n}\n"},
 	}
 	for _, tc := range badCases {
 		t.Run(tc.name, func(t *testing.T) {

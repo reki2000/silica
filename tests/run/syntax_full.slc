@@ -1,0 +1,201 @@
+package main
+
+const LIMIT u32 = 3
+const FAST u8 = 0x20
+const PSMCT32 u32 = 0
+const PSMT8 u32 = 0x13
+
+error IoErr {
+    NotFound
+    Denied
+}
+
+enum Color {
+    Red
+    Green
+    Blue
+}
+
+enum Shape {
+    Circle(u32)
+    Rect(u32, u32)
+    Dot
+}
+
+struct Cfg {
+    default u32
+    view u32
+    of u32
+    as u32
+    case u32
+    struct u32
+}
+
+struct Buf[N usize] {
+    data [N]u8
+}
+
+struct Ring[T, N usize] {
+    items [N]T
+    head usize
+}
+
+impl Ring[T, N] {
+    fn new(items [N]T) Self {
+        Ring{items: items, head: N - 1}
+    }
+
+    fn last(self) T {
+        self.items[self.head]
+    }
+}
+
+impl Buf[N] {
+    fn new(data [N]u8) Self {
+        Buf{data: data}
+    }
+
+    fn cap(self) usize {
+        N
+    }
+
+    fn first(self) u8 {
+        self.data[0]
+    }
+}
+
+struct Counter {
+    n u32
+}
+
+impl Counter {
+    fn inc(mut self) {
+        self.n += 1
+    }
+
+    fn get(self) u32 {
+        self.n
+    }
+}
+
+struct Row {
+    x u64
+}
+
+fn id[T](x T) T {
+    x
+}
+
+fn zero[T]() List[T] {
+    List[T].new
+}
+
+fn texel[PSM u32](x u32) u32 {
+    if PSM {
+    case PSMCT32: x * 4
+    case PSMT8: x
+    else: 0
+    }
+}
+
+fn sum[N usize](a [N]u32) u32 {
+    var t u32 = 0
+    for i in 0..<N {
+        t += a[i]
+    }
+    t
+}
+
+fn area(s Shape) u32 {
+    if s {
+    case .Circle(r): r * r * 3
+    case .Rect(w, h): w * h
+    case .Dot: 0
+    }
+}
+
+fn next(c Color) Color {
+    if c {
+    case .Red: .Green
+    case .Green: .Blue
+    case .Blue: .Red
+    }
+}
+
+fn load(ok bool) u32 | IoErr {
+    if ok {
+        7
+    } else {
+        IoErr.NotFound
+    }
+}
+
+fn classify(b u8) u32 {
+    if b {
+    case 'a'..='z', 'A'..='Z', '_': 1
+    case '0'..<':': 2
+    case FAST: 3
+    else: 0
+    }
+}
+
+fn below(x u32) u32 {
+    if x {
+    case 0..<LIMIT: 1
+    case LIMIT: 2
+    else: 3
+    }
+}
+
+pub fn main() {
+    let c = Cfg{default: 1, view: 2, of: 3, as: 4, case: 5, struct: 6}
+    print_u64((c.default + c.view + c.of + c.as + c.case + c.struct).u64)
+    let default u32 = 5
+    let of u32 = 6
+    print_u64((default + of).u64)
+    let b = Buf[4].new([9, 8, 7, 6])
+    print_u64(b.cap.u64 * 10 + b.first.u64)
+    print_u64(id[u64](5))
+    let z = zero[u8]()
+    print_u64(z.len.u64)
+    print_u64((texel[PSMCT32](10) + texel[PSMT8](1) + texel[2 + 3](1)).u64)
+    print_u64(sum([1, 2, 3, 4]).u64)
+    print_u64((area(.Circle(2)) + area(.Rect(3, 4)) + area(.Dot)).u64)
+    let c2 = next(.Red)
+    if c2 == .Green && .Blue != c2 {
+        print_u64(1)
+    }
+    let r = load(true)
+    if r is not IoErr {
+        print_u64(r.u64)
+    }
+    let _ = load(false)
+    let _ = load(false)
+    print_u64((classify('q') * 1000 + classify('5') * 100 + classify(' ') * 10 + classify('_')).u64)
+    print_u64((below(2) * 100 + below(3) * 10 + below(4)).u64)
+    let sum2 = 1
+        + 2
+        + 3
+    let both = sum2 == 6
+        && true
+        || false
+    if both {
+        print_u64(66)
+    }
+    var cnt = Counter{n: 0}
+    cnt.inc()
+    cnt
+        ..inc()
+        ..n += 5
+    print_u64(cnt.get.u64)
+    let fresh = Counter{n: 1}
+        ..inc()
+    print_u64(fresh.n.u64)
+    let tab = [Row{x: 3}, Row{x: 4}]
+    let IDX usize = 1
+    print_u64(tab[IDX].x)
+    let sl = tab[1..<]
+    print_u64(sl.len.u64 + tab[..<1].len.u64 + tab[0..<2].len.u64 + tab[..<].len.u64)
+    let ring = Ring[u32, 3].new([1, 2, 3])
+    print_u64((ring.items[1] + ring.last).u64)
+}

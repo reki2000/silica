@@ -40,9 +40,9 @@ pub fn gpu_smoke_wasm() u32 {
     var dev = gpu.open(cfg)
     if dev != none {
         var prim_ring = gpu.Ring[GpuPrim].new(mut dev, 16, 3, "prims")
-        prim_ring.next_frame
+        prim_ring.next_frame()
         var lease = prim_ring.alloc(2).unwrap
-        let dst = lease.slice
+        let dst = lease.slice()
         dst[0] = GpuPrim{xy0: [1.0, 2.0], xy1: [3.0, 4.0], rgba0: 0xFF0000FF, rgba1: 0x00FF00FF, flags: PrimFlags{textured: 1, gouraud: 0, alpha_test: 0, blend_mode: 1, psm: 0}, _pad: 0}
         dst[1] = GpuPrim{xy0: [5.0, 6.0], xy1: [7.0, 8.0], rgba0: 0x11223344, rgba1: 0x55667788, flags: PrimFlags{textured: 0, gouraud: 1, alpha_test: 0, blend_mode: 0, psm: 0}, _pad: 0}
         let span = prim_ring.commit(move lease)
@@ -61,10 +61,10 @@ pub fn main() {
     var pages = gpu.DirtyPages.new(4096 * 8, 12)
     pages.mark_cpu_dirty(4096, 8192)
     pages.mark_cpu_dirty(20480, 4096)
-    let sp1 = pages.pop_next_cpu_dirty.unwrap
+    let sp1 = pages.pop_next_cpu_dirty().unwrap
     assert_eq(sp1.byte_offset.u64, 4096)
     assert_eq(sp1.byte_len.u64, 8192)
-    let sp2 = pages.pop_next_cpu_dirty.unwrap
+    let sp2 = pages.pop_next_cpu_dirty().unwrap
     assert_eq(sp2.byte_offset.u64, 20480)
     assert_eq(sp2.byte_len.u64, 4096)
     assert_true(!pages.has_cpu_dirty)
@@ -82,22 +82,22 @@ pub fn main() {
         gpu.bind_ring_ro(1, prim_ring),
         gpu.bind_dyn_param(2, param_ring),
     ]
-    let ks = dev.kernel_set(DEMO_WGSL, entries[0:1], binds[0:3], "demo_ks").unwrap
+    let ks = dev.kernel_set(DEMO_WGSL, entries[0..<1], binds[0..<3], "demo_ks").unwrap
 
     // 3. Zero-copy direct slice write into ring lease
-    prim_ring.next_frame
-    vram_stage.next_frame
-    param_ring.next_frame
+    prim_ring.next_frame()
+    vram_stage.next_frame()
+    param_ring.next_frame()
 
     var lease = prim_ring.alloc(2).unwrap
-    let dst = lease.slice
+    let dst = lease.slice()
     dst[0] = GpuPrim{xy0: [1.0, 2.0], xy1: [3.0, 4.0], rgba0: 0xDEADBEEF, rgba1: 0xCAFEBABE, flags: PrimFlags{textured: 1, gouraud: 1, alpha_test: 0, blend_mode: 1, psm: 0}, _pad: 0}
     dst[1] = GpuPrim{xy0: [5.0, 6.0], xy1: [7.0, 8.0], rgba0: 0x11223344, rgba1: 0x55667788, flags: PrimFlags{textured: 0, gouraud: 0, alpha_test: 1, blend_mode: 0, psm: 2}, _pad: 0}
     let prim_span = prim_ring.commit(move lease)
     assert_eq(prim_span.count.u64, 2)
 
     var vlease = vram_stage.alloc(4).unwrap
-    let vdst = vlease.slice
+    let vdst = vlease.slice()
     vdst[0] = 0x10203040
     vdst[1] = 0x50607080
     vdst[2] = 0xA0B0C0D0
@@ -112,20 +112,20 @@ pub fn main() {
     }).unwrap
 
     // 4. Encode copy + compute pass cascade + integrated readback in a single submit
-    var enc = dev.encoder
+    var enc = dev.encoder()
     enc.copy_buffer(vspan, mut vram_buf, 0)
     var pass = enc.begin_compute("demo_pass")
     pass
         ..kernel_dyn(ks, 0, param_off)
         ..dispatch_1d(prim_span.count, 64)
-    pass.end
+    pass.end()
     let ticket = enc.copy_to_readback(vram_buf, 0, 4, mut readback)
     let _sub = dev.submit(move enc)
 
     // 5. Readback guard directly yields []u32 slice
     let poll_res = readback.wait(mut dev, ticket)
     assert_true(poll_res.is_ready)
-    let guard = poll_res.take
+    let guard = poll_res.take()
     if guard != none {
         let px = guard.slice
         assert_eq(px.len.u64, 4)
@@ -137,7 +137,7 @@ pub fn main() {
         assert_true(false)
     }
 
-    let m = dev.take_metrics
+    let m = dev.take_metrics()
     assert_eq(m.submits, 1)
     assert_eq(m.dispatches, 1)
     assert_eq(m.readback_bytes, 16)

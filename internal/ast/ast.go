@@ -109,8 +109,11 @@ type StructDecl struct {
 	Pub        bool
 	Name       string
 	TypeParams []string
-	Fields     []FieldDecl
-	Span       span.Span
+	// TypeParamTypes is nil when every parameter is a type; otherwise it is parallel to
+	// TypeParams and holds the integer type of each constant parameter (`[N usize]`).
+	TypeParamTypes []TypeExpr
+	Fields         []FieldDecl
+	Span           span.Span
 }
 
 func (d *StructDecl) NodeSpan() span.Span { return d.Span }
@@ -229,7 +232,8 @@ type ImplDecl struct {
 	Attrs          []Attr
 	Pub            bool
 	TypeParams     []string
-	InterfaceName  string // empty for inherent impl
+	TypeParamTypes []TypeExpr // see StructDecl.TypeParamTypes
+	InterfaceName  string     // empty for inherent impl
 	TargetName     string
 	TargetTypeArgs []TypeArg
 	Methods        []*FnDecl
@@ -243,16 +247,17 @@ func (d *ImplDecl) declNode()           {}
 // For expression-bodied functions `fn name(...) T = expr`, Body is
 // `&BlockExpr{TailExpr: expr}` and IsExprBody is true.
 type FnDecl struct {
-	Attrs      []Attr
-	Pub        bool
-	Unsafe     bool
-	Name       string
-	TypeParams []string
-	Params     []Param
-	ReturnType TypeExpr // nil if omitted
-	Body       *BlockExpr
-	IsExprBody bool
-	Span       span.Span
+	Attrs          []Attr
+	Pub            bool
+	Unsafe         bool
+	Name           string
+	TypeParams     []string
+	TypeParamTypes []TypeExpr // see StructDecl.TypeParamTypes
+	Params         []Param
+	ReturnType     TypeExpr // nil if omitted
+	Body           *BlockExpr
+	IsExprBody     bool
+	Span           span.Span
 }
 
 func (d *FnDecl) NodeSpan() span.Span { return d.Span }
@@ -352,15 +357,6 @@ type UnionType struct {
 func (t *UnionType) NodeSpan() span.Span { return t.Span }
 func (t *UnionType) typeNode()           {}
 
-// OptionType represents `?T` (transition alias for `T | None`).
-type OptionType struct {
-	Elem TypeExpr
-	Span span.Span
-}
-
-func (t *OptionType) NodeSpan() span.Span { return t.Span }
-func (t *OptionType) typeNode()           {}
-
 // --- Statements ---
 
 // LetStmt represents `let name (Type)? = expr`.
@@ -439,7 +435,7 @@ type DeferStmt struct {
 func (s *DeferStmt) NodeSpan() span.Span { return s.Span }
 func (s *DeferStmt) stmtNode()           {}
 
-// WhileStmt represents `while cond { ... }`.
+// WhileStmt represents `for cond { ... }` and `for { ... }`.
 type WhileStmt struct {
 	Cond Expr
 	Body *BlockExpr
@@ -872,7 +868,7 @@ type IndexExpr struct {
 func (e *IndexExpr) NodeSpan() span.Span { return e.Span }
 func (e *IndexExpr) exprNode()           {}
 
-// SliceExpr represents `target[lo:hi]`.
+// SliceExpr represents `target[lo..<hi]`.
 type SliceExpr struct {
 	Target Expr
 	Lo     Expr // may be nil
@@ -985,7 +981,7 @@ type IfExpr struct {
 func (e *IfExpr) NodeSpan() span.Span { return e.Span }
 func (e *IfExpr) exprNode()           {}
 
-// SwitchExpr represents `switch scrutinee? { arms... }` (`Scrutinee == nil` for tagless switch).
+// SwitchExpr represents `if scrutinee? { arms... }` (`Scrutinee == nil` for the tagless form).
 type SwitchExpr struct {
 	Scrutinee Expr // nil for tagless switch
 	Arms      []SwitchArm
@@ -995,7 +991,7 @@ type SwitchExpr struct {
 func (e *SwitchExpr) NodeSpan() span.Span { return e.Span }
 func (e *SwitchExpr) exprNode()           {}
 
-// SwitchArm represents `case ...: body` or `default: body`.
+// SwitchArm represents `case ...: body` or `else: body`.
 type SwitchArm struct {
 	IsDefault bool
 	Patterns  []Pattern // populated for tagged switch
@@ -1130,11 +1126,16 @@ type BitPattern struct {
 func (p *BitPattern) NodeSpan() span.Span { return p.Span }
 func (p *BitPattern) patternNode()        {}
 
-// IntPattern represents `val` or `val..=endVal` (supports optional leading `-`).
+// IntPattern represents `lo`, `lo..=hi`, or `lo..<hi`, where each bound is an integer
+// literal (optionally negated), a character literal, or a constant name. Val and EndVal
+// hold the source text of the bounds.
 type IntPattern struct {
 	Val      string
+	Lo       Expr
 	HasRange bool
+	HalfOpen bool
 	EndVal   string
+	Hi       Expr
 	Span     span.Span
 }
 
@@ -1142,6 +1143,7 @@ func (p *IntPattern) NodeSpan() span.Span { return p.Span }
 func (p *IntPattern) patternNode()        {}
 
 // EnumPattern represents `EnumName.VariantName` or `EnumName.VariantName(b1, b2)`.
+// EnumName is empty for the shorthand `.VariantName`.
 type EnumPattern struct {
 	EnumName    string
 	VariantName string
@@ -1152,15 +1154,6 @@ type EnumPattern struct {
 func (p *EnumPattern) NodeSpan() span.Span { return p.Span }
 func (p *EnumPattern) patternNode()        {}
 
-// SomePattern represents `some(binding)`.
-type SomePattern struct {
-	Binding string
-	Span    span.Span
-}
-
-func (p *SomePattern) NodeSpan() span.Span { return p.Span }
-func (p *SomePattern) patternNode()        {}
-
 // NonePattern represents `none`.
 type NonePattern struct {
 	Span span.Span
@@ -1169,7 +1162,7 @@ type NonePattern struct {
 func (p *NonePattern) NodeSpan() span.Span { return p.Span }
 func (p *NonePattern) patternNode()        {}
 
-// TypePattern represents `Type` or `binding Type` inside a union `switch`.
+// TypePattern represents `Type` or `binding Type` in an arm over a union.
 type TypePattern struct {
 	Binding string // empty if no binding
 	Type    TypeExpr

@@ -20,6 +20,6 @@ impl Ppu {
 }
 
 pub fn main() {
-    var gb = GameBoy { ppu: Ppu { mode: 0 }, ram: [0, 0, 0, 0] }
+    var gb = GameBoy{ppu: Ppu{mode: 0}, ram: [0, 0, 0, 0]}
     gb.ppu.tick(mut gb)
 }

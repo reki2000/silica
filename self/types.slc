@@ -102,8 +102,8 @@ impl TypeArena {
     }
 
     fn intern_type(mut self, info TypeInfo, move mangle String) u32 {
-        switch self.intern.get(mangle) {
-        case some(existing):
+        if self.intern.get(mangle) {
+        case existing u32:
             return existing
         case none:
         }
@@ -130,7 +130,7 @@ impl TypeArena {
     }
 
     fn make_int(mut self, width u8, signed bool) u32 {
-        switch {
+        if {
         case !signed && width == 8: return TY_U8
         case !signed && width == 16: return TY_U16
         case !signed && width == 32: return TY_U32
@@ -139,7 +139,7 @@ impl TypeArena {
         case signed && width == 16: return TY_I16
         case signed && width == 32: return TY_I32
         case signed && width == 64: return TY_I64
-        default:
+        else:
         }
         var m = String.new
         if signed {
@@ -214,8 +214,8 @@ impl TypeArena {
             m.push_byte('_')
             m.push_string(self.mangles[elems[i]])
         }
-        switch self.intern.get(m) {
-        case some(existing):
+        if self.intern.get(m) {
+        case existing u32:
             return existing
         case none:
         }
@@ -291,7 +291,7 @@ impl TypeArena {
     }
 
     fn resolve_builtin_name(mut self, name String) u32 {
-        switch {
+        if {
         case name == "void": return TY_VOID
         case name == "bool": return TY_BOOL
         case name == "u8": return TY_U8
@@ -324,7 +324,7 @@ impl TypeArena {
         case name == "i64x2": return self.make_vec(TY_I64, 2, "i64x2")
         case name == "f32x4": return self.make_vec(TY_F32, 4, "f32x4")
         case name == "f64x2": return self.make_vec(TY_F64, 2, "f64x2")
-        default:
+        else:
         }
         if name.len >= 2 {
             let c0 = name.byte_at(0)
@@ -408,59 +408,59 @@ pub fn new_type_arena() TypeArena {
         intern: Map[String, u32].new,
         drop_cache: List[u8].new,
     }
-    let _0 = ta.push_predef(mk_type_info(TyKind.Error), "error")       // TY_ERROR = 0
-    let _1 = ta.push_predef(mk_type_info(TyKind.Void), "void")         // TY_VOID = 1
-    let _2 = ta.push_predef(mk_type_info(TyKind.Bool), "bool")         // TY_BOOL = 2
+    let _0 = ta.push_predef(mk_type_info(TyKind.Error), "error") // TY_ERROR = 0
+    let _1 = ta.push_predef(mk_type_info(TyKind.Void), "void")   // TY_VOID = 1
+    let _2 = ta.push_predef(mk_type_info(TyKind.Bool), "bool")   // TY_BOOL = 2
 
     var u8t = mk_type_info(TyKind.Int)
     u8t.width = 8
-    let _3 = ta.push_predef(u8t, "u8")                                 // TY_U8 = 3
+    let _3 = ta.push_predef(u8t, "u8") // TY_U8 = 3
     var u16t = mk_type_info(TyKind.Int)
     u16t.width = 16
-    let _4 = ta.push_predef(u16t, "u16")                               // TY_U16 = 4
+    let _4 = ta.push_predef(u16t, "u16") // TY_U16 = 4
     var u32t = mk_type_info(TyKind.Int)
     u32t.width = 32
-    let _5 = ta.push_predef(u32t, "u32")                               // TY_U32 = 5
+    let _5 = ta.push_predef(u32t, "u32") // TY_U32 = 5
     var u64t = mk_type_info(TyKind.Int)
     u64t.width = 64
-    let _6 = ta.push_predef(u64t, "u64")                               // TY_U64 = 6
+    let _6 = ta.push_predef(u64t, "u64") // TY_U64 = 6
 
     var i8t = mk_type_info(TyKind.Int)
     i8t.width = 8
     i8t.is_signed = true
-    let _7 = ta.push_predef(i8t, "i8")                                 // TY_I8 = 7
+    let _7 = ta.push_predef(i8t, "i8") // TY_I8 = 7
     var i16t = mk_type_info(TyKind.Int)
     i16t.width = 16
     i16t.is_signed = true
-    let _8 = ta.push_predef(i16t, "i16")                               // TY_I16 = 8
+    let _8 = ta.push_predef(i16t, "i16") // TY_I16 = 8
     var i32t = mk_type_info(TyKind.Int)
     i32t.width = 32
     i32t.is_signed = true
-    let _9 = ta.push_predef(i32t, "i32")                               // TY_I32 = 9
+    let _9 = ta.push_predef(i32t, "i32") // TY_I32 = 9
     var i64t = mk_type_info(TyKind.Int)
     i64t.width = 64
     i64t.is_signed = true
-    let _10 = ta.push_predef(i64t, "i64")                              // TY_I64 = 10
+    let _10 = ta.push_predef(i64t, "i64") // TY_I64 = 10
 
     var ust = mk_type_info(TyKind.Int)
     ust.width = 64
     ust.is_usize = true
-    let _11 = ta.push_predef(ust, "usize")                             // TY_USIZE = 11
+    let _11 = ta.push_predef(ust, "usize") // TY_USIZE = 11
     var ist = mk_type_info(TyKind.Int)
     ist.width = 64
     ist.is_signed = true
     ist.is_usize = true
-    let _12 = ta.push_predef(ist, "isize")                             // TY_ISIZE = 12
+    let _12 = ta.push_predef(ist, "isize") // TY_ISIZE = 12
 
     var f32t = mk_type_info(TyKind.Float)
     f32t.width = 32
-    let _13 = ta.push_predef(f32t, "f32")                              // TY_F32 = 13
+    let _13 = ta.push_predef(f32t, "f32") // TY_F32 = 13
     var f64t = mk_type_info(TyKind.Float)
     f64t.width = 64
-    let _14 = ta.push_predef(f64t, "f64")                              // TY_F64 = 14
+    let _14 = ta.push_predef(f64t, "f64") // TY_F64 = 14
 
-    let _15 = ta.push_predef(mk_type_info(TyKind.Str), "Str")          // TY_STR = 15
-    let _16 = ta.push_predef(mk_type_info(TyKind.String), "String")    // TY_STRING = 16
+    let _15 = ta.push_predef(mk_type_info(TyKind.Str), "Str")                    // TY_STR = 15
+    let _16 = ta.push_predef(mk_type_info(TyKind.String), "String")              // TY_STRING = 16
     let _17 = ta.push_predef(mk_type_info(TyKind.UntypedInt), "untyped_int")     // TY_UNTYPED_INT = 17
     let _18 = ta.push_predef(mk_type_info(TyKind.UntypedFloat), "untyped_float") // TY_UNTYPED_FLOAT = 18
     let _19 = ta.push_predef(mk_type_info(TyKind.UntypedOpt), "untyped_opt")     // TY_UNTYPED_OPT = 19

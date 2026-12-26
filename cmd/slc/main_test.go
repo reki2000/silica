@@ -213,3 +213,24 @@ func captureStdout(t *testing.T, fn func()) string {
 	_ = r.Close()
 	return buf.String()
 }
+
+func TestFmtCommand(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "a.slc")
+	if err := os.WriteFile(path, []byte("package a\nfn  f( a u32|None ){ for{} }\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 2; i++ {
+		if code := runCLI([]string{"fmt", path}); code != 0 {
+			t.Fatalf("exit code %d", code)
+		}
+		got, _ := os.ReadFile(path)
+		if want := "package a\nfn f(a u32 | None) { for {} }\n"; string(got) != want {
+			t.Fatalf("run %d: got %q, want %q", i, got, want)
+		}
+	}
+	for _, args := range [][]string{{"fmt"}, {"fmt", "--check", path}, {"fmt", path + ".missing"}} {
+		if code := runCLI(args); code == 0 {
+			t.Errorf("%v succeeded", args)
+		}
+	}
+}

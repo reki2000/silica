@@ -1,0 +1,187 @@
+# Silica Grammar
+
+This is the only grammar of Silica (`.slc`). The other documents describe meaning and link here for syntax. Both parsers, `internal/parser` (Stage 0) and `self/parser.slc` (Stage 1), must accept the programs in `tests/syntax/ok.txt` and reject those in `tests/syntax/err.txt`. `TestSyntaxParity` checks this.
+
+Notation: `"x"` is a token, `A?` is optional, `A*` is zero or more, `A % B` is one or more `A` separated by `B`. A trailing separator is allowed in every comma list.
+
+## 1. Tokens
+
+```ebnf
+Ident     := [A-Za-z_][A-Za-z0-9_]*           // `_` alone is a separate token
+IntLit    := decimal | "0x" hex | "0o" octal | "0b" binary     // `_` may separate digits
+FloatLit  := digits "." digits Exponent? | digits Exponent
+StringLit := '"' ... '"'                       // escapes as in C
+FString   := 'f"' ... '"'                      // `{expr}`, `{expr:spec}`, `{{`, `}}`
+CharLit   := "'" char "'"
+Comment   := "//" ... newline | "/*" ... "*/"  // block comments nest
+```
+
+- A decimal literal has no leading zero: `010` is an error, and octal is `0o10`.
+- **Keywords**: `package` `import` `pub` `struct` `enum` `bitstruct` `interface` `impl` `for` `fn` `unsafe` `extern` `let` `var` `return` `become` `if` `else` `case` `break` `continue` `defer` `move` `mut` `const` `self` `true` `false` `none`.
+- **Contextual words** are ordinary identifiers elsewhere: `view` `of` `as` `error` `in` `is` `not` `bits` `asm` `bitcast` `size_of` `offset_of`.
+- A **member name** may be any identifier or keyword: `x.if`, `S{for: 1}`.
+
+```ebnf
+Member := Ident | keyword
+```
+
+## 2. Lines
+
+A statement ends at `;`, at a newline, or before the `}` or arm that closes its block. These rules decide whether a new line continues the expression before it:
+
+| The new line starts with | Result |
+| :--- | :--- |
+| `.` `..` `->` | continues |
+| A binary operator that cannot start an expression: `+` `/` `%` `<<` `>>` `^` `\|` `==` `!=` `<` `<=` `>` `>=` `&&` `\|\|` `??` `..<` `..=` | continues |
+| `-` `*` `&` | starts a new statement, because each is also a prefix operator |
+| `(` `[` `{` `?` `is` | starts a new statement |
+
+Inside `( )` and `[ ]`, every binary operator continues the expression. To split a line at `-`, `*`, or `&`, put the operator at the end of the line. If such a line is a new statement without effect, the compiler reports `E0412` and names the operator.
+
+## 3. Declarations
+
+`Sep` between members is `,`, `;`, or a newline.
+
+```ebnf
+File          := "package" Ident ";"? Import* TopDecl*
+Import        := "import" Ident % "." ";"?
+TopDecl       := Attr* "pub"? ( Const | Struct | Enum | Error | BitStruct | View
+                              | Interface | Impl | Fn | Extern )
+Attr          := "@" Ident ( "(" Expr % "," ")" )?
+
+Const         := "const" Ident Type "=" Expr
+Struct        := "struct" Ident TypeParams? "{" ( Member Type ) % Sep "}"
+Enum          := "enum" Ident "{" Variant % Sep "}"
+Error         := "error" Ident "{" Variant % Sep "}"
+Variant       := Member ( "(" Type % "," ")" | "=" "-"? IntLit )?
+BitStruct     := "bitstruct" Ident ":" Type "{" BitField % Sep "}"
+BitField      := ( Member | "_" ) Type ( "[" IntLit ( ":" IntLit )? "]" )? ( "=" IntLit )?
+View          := "view" Ident "of" Ident "{" ( "mut"? Member ( "as" Ident )? ) % Sep "}"
+Interface     := "interface" Ident "{" FnSig* "}"
+Extern        := "extern" StringLit "{" FnSig* "}"
+Impl          := "impl" TypeParams? ( Ident "for" )? Ident TypeArgs? "{" ( Attr* "pub"? Fn )* "}"
+
+FnSig         := "fn" Ident Params Type?
+Fn            := "unsafe"? "fn" Ident TypeParams? Params Type? ( Block | "=" Expr )
+TypeParams    := "[" ( Ident Type? ) % "," "]"          // `T` is a type, `N usize` a constant
+Params        := "(" ( Param % "," )? ")"
+Param         := ( "mut" | "move" )? ( "self" Type? | Ident Type )
+```
+
+Attributes are not allowed on `const`.
+
+## 4. Types
+
+```ebnf
+Type      := TypeAtom % "|"
+TypeAtom  := Ident ( "." Ident )? TypeArgs?
+           | "[" Expr "]" TypeAtom                       // array; the length is a constant
+           | "mut"? "[" "]" TypeAtom                     // slice
+           | "*" ( "const" | "mut" ) TypeAtom            // raw pointer
+           | "(" Type % "," ")"                          // tuple, or a group: `[](u32 | None)`
+TypeArgs  := "[" ( Type | Expr ) % "," "]"
+```
+
+## 5. Statements
+
+```ebnf
+Block     := "{" Stmt* "}"                               // the last expression is the value
+Stmt      := ( "let" | "var" ) Ident Type? "=" Expr
+           | "var" Ident Type
+           | ( "let" | "var" ) "(" ( Ident | "_" ) % "," ")" "=" Expr
+           | Expr AssignOp Expr
+           | "return" Expr? | "break" | "continue"
+           | "become" Expr                               // a call
+           | "defer" ( Block | Expr )
+           | For
+           | Expr
+AssignOp  := "=" | "+=" | "-=" | "|=" | "&=" | "^=" | "<<=" | ">>="
+For       := "for" ( Cond | ( Name "," )? Name "in" Cond | Simple? ";" Cond? ";" Simple? )? Block
+Name      := Ident | "_"
+Simple    := let or var statement | Cond ( AssignOp Cond )?
+Cond      := Expr                                        // without a bare struct literal
+```
+
+In a `Cond`, `Name {` starts the block that follows. Put a struct literal there in parentheses.
+
+## 6. Expressions
+
+From the loosest to the tightest binding:
+
+```ebnf
+Expr      := Range Step*
+Step      := ".." ( Member AssignOp Coalesce | "[" Expr "]" AssignOp Coalesce | Member CallArgs? )
+Range     := Coalesce ( ( "..<" | "..=" ) Coalesce )?
+Coalesce  := Binary ( "??" Coalesce )?
+```
+
+| Level | Binary operators (left-associative) |
+| :---: | :--- |
+| 1 | `\|\|` |
+| 2 | `&&` |
+| 3 | `==` `!=` `<` `<=` `>` `>=`, `is Type`, `is not Type` |
+| 4 | `\|` |
+| 5 | `^` |
+| 6 | `&` |
+| 7 | `<<` `>>` |
+| 8 | `+` `-` |
+| 9 | `*` `/` `%` |
+
+```ebnf
+Unary     := ( "-" | "!" | "~" | "*" | "&" "mut"? | "move" ) Unary | Postfix
+Postfix   := Primary ( CallArgs
+                     | "." ( Member | IntLit )           // field, method, or tuple element
+                     | "->" Member
+                     | "[" Expr "]"                      // index
+                     | "[" Coalesce? "..<" Coalesce? "]" // slice
+                     | TypeArgs                          // explicit type arguments
+                     | "?" )*
+CallArgs  := "(" ( ( "mut" | "move" )? Expr ) % "," ")"
+
+Primary   := IntLit | FloatLit | StringLit | FString | CharLit | "true" | "false" | "none" | "self"
+           | Ident
+           | "." Member CallArgs?                        // `.Variant` of the expected enum
+           | "(" Expr ")" | "(" Expr "," ( Expr % "," )? ")"
+           | "[" ( Expr % "," )? "]"
+           | StructLit | Block | If
+           | "unsafe" Block
+           | "return" Expr? | "break" | "continue"       // for example after `??`
+           | "bitcast" "(" Type "," Expr ")" | "size_of" "(" Type ")"
+           | "offset_of" "(" Type "," Member ")"
+           | "asm" "(" StringLit ( "," AsmOperand )* ")"
+StructLit := Ident ( "." Ident )? "{" ( Member ( ":" Expr )? ) % Sep "}"
+AsmOperand := ( "in" | "out" | "inout" | "lateout" ) "(" StringLit ")" Expr
+            | "options" "(" Ident % "," ")"
+```
+
+`X[A]` has the same syntax for an index and for a type argument. The checker decides from what the names mean, never from their case. `X[..=n]` is not a slice, because slices are half-open.
+
+## 7. Branches
+
+```ebnf
+If        := "if" Cond Block ( "else" ( If | Block ) )?
+           | "if" Cond "{" ( "case" Pattern % "," ":" Stmt* )* ElseArm? "}"
+           | "if" "{" ( "case" Expr % "," ":" Stmt* )* ElseArm? "}"
+ElseArm   := "else" ":" Stmt*
+
+Pattern   := "_" | "none"
+           | Bound ( ( "..=" | "..<" ) Bound )?
+           | ( Ident ( "." Ident )? )? "." Member ( "(" Name % "," ")" )?   // `E.V(x)`, `.V(x)`
+           | Ident? TypeAtom                                       // `T` or `v T`
+           | "bits" "(" BitSeg % "," ")"
+Bound     := "-"? IntLit | CharLit | Ident                         // `Ident` is a constant
+BitSeg    := bits of `0` `1` `?` `_` | ( Ident | "_" ) Type
+```
+
+The arm form is chosen when the token after `{` is `case`, or `else` followed by `:`. In a pattern, a lone name is a type if a type of that name exists, and otherwise a constant.
+
+## 8. Formatter
+
+`slc fmt <file.slc | dir>...` rewrites files in place. It has no options, so there is one format:
+
+- Four spaces for each level. `case` and `else:` align with their `if`. A continued line has one more level.
+- One space around binary operators, none inside brackets, and at most one blank line in a row.
+- Trailing comments on neighbouring lines align.
+- Line breaks stay where the author put them, and a `;` at the end of a line goes away unless it discards a value.
+
+A file with a syntax error stays unchanged, and the command exits with an error.

@@ -1,0 +1,12 @@
+// expect-error: E0412
+package ui
+
+fn f(a u32, b u32) u32 {
+    let x = a
+    -b
+    x
+}
+
+pub fn main() {
+    let _ = f(3, 1)
+}

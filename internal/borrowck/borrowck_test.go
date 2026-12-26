@@ -189,7 +189,7 @@ func TestOverlapsHelper(t *testing.T) {
 func TestSecondClassOptionTupleAndEnum(t *testing.T) {
 	t.Run("opt_slice_in_struct", func(t *testing.T) {
 		src := `package test
-struct Bad { opt ?[]u8 }
+struct Bad { opt []u8 | None }
 `
 		_, diags, sm := checkSource(t, "bad_opt.slc", src)
 		assertOnlyCode(t, diags, sm, "E0301")
@@ -226,7 +226,7 @@ enum BadEnum {
 		src := `package test
 struct S { x u8 }
 view V of S { mut x }
-struct Bad3 { p ?(u8, V) }
+struct Bad3 { p (u8, V) | None }
 `
 		_, diags, sm := checkSource(t, "bad_view_nested.slc", src)
 		assertOnlyCode(t, diags, sm, "E0301")
@@ -271,7 +271,7 @@ fn take_two_read_views(v1 OuterMut, v2 OuterMut) {}
 fn take_two_ro_views(mut v1 OuterRO, mut v2 OuterRO) {}
 
 pub fn ok_disjoint() {
-    var r = Root { leaf: Leaf { a: 1, b: 2, c: 3 }, extra: 4 }
+    var r = Root{leaf: Leaf{a: 1, b: 2, c: 3}, extra: 4}
     take_mut(mut r, mut r.extra)
     take_mut(mut r, mut r.leaf.c)
     take_mut_in_leaf(mut r, r.leaf.b)
@@ -396,12 +396,12 @@ fn read_both(v1 V, v2 V) {}
 fn read_and_write(v1 V, mut v2 V) {}
 
 pub fn ok() {
-    var s = S { a: 1, b: 2 }
+    var s = S{a: 1, b: 2}
     read_both(s, s)
 }
 
 pub fn bad() {
-    var s = S { a: 1, b: 2 }
+    var s = S{a: 1, b: 2}
     read_and_write(s, mut s)
 }
 `
@@ -528,7 +528,7 @@ pub fn bad() {
     var xs = List[u8].new
     xs.push(1)
     for i, x in xs {
-        xs.clear
+        xs.clear()
     }
 }
 `
@@ -597,13 +597,13 @@ impl Ppu {
 }
 
 pub fn ok() {
-    var gb = GameBoy { cpu: Cpu { a: 0 }, ppu: Ppu { mode: 0 }, ram: [0, 0, 0, 0] }
-    gb.cpu..step_one(mut gb)
+    var gb = GameBoy{cpu: Cpu{a: 0}, ppu: Ppu{mode: 0}, ram: [0, 0, 0, 0]}
+    gb.cpu ..step_one(mut gb)
 }
 
 pub fn bad() {
-    var gb = GameBoy { cpu: Cpu { a: 0 }, ppu: Ppu { mode: 0 }, ram: [0, 0, 0, 0] }
-    gb.ppu..tick(mut gb)
+    var gb = GameBoy{cpu: Cpu{a: 0}, ppu: Ppu{mode: 0}, ram: [0, 0, 0, 0]}
+    gb.ppu ..tick(mut gb)
 }
 `
 		_, diags, sm := checkSource(t, "cascade_view.slc", src)
@@ -622,7 +622,7 @@ struct Pair {
 
 pub fn ok() {
     let s = String.from("abc")
-    let p = Pair { s: move s, n: 0 }
+    let p = Pair{s: move s, n: 0}
         ..n = 1
         ..n = 2
     os.println(p.s)
@@ -658,7 +658,7 @@ func TestIfLetAndTaglessSwitchMoveMerge(t *testing.T) {
 
 fn consume(move x Own[u64]) {}
 
-pub fn bad(opt ?u32, move x Own[u64]) {
+pub fn bad(opt u32 | None, move x Own[u64]) {
     if opt != none {
         consume(move x)
     }
@@ -674,7 +674,7 @@ pub fn bad(opt ?u32, move x Own[u64]) {
 
 fn consume(move x Own[u64]) {}
 
-pub fn ok(opt ?u32, move x Own[u64]) {
+pub fn ok(opt u32 | None, move x Own[u64]) {
     if opt != none {
         consume(move x)
         return
@@ -694,11 +694,11 @@ pub fn ok(opt ?u32, move x Own[u64]) {
 fn consume(move x Own[u64]) {}
 
 pub fn bad(a bool, b bool, move x Own[u64]) {
-    switch {
+    if {
     case a:
         consume(move x)
     case b:
-    default:
+    else:
     }
     consume(move x)
 }
@@ -713,7 +713,7 @@ pub fn bad(a bool, b bool, move x Own[u64]) {
 fn consume(move x Own[u64]) {}
 
 pub fn bad(a bool, move x Own[u64]) {
-    switch {
+    if {
     case a:
         consume(move x)
     }
@@ -734,10 +734,10 @@ fn next() u64 = 0
 
 @interp
 pub fn ok(a bool, move x Own[u64]) u64 {
-    switch {
+    if {
     case a:
         consume(move x)
-    default:
+    else:
         consume(move x)
     }
     become next()
@@ -890,7 +890,7 @@ pub fn bad() {
     var dev = gpu.open(cfg).unwrap
     var ring = gpu.Ring[u32].new(mut dev, 8, 2, "r")
     var lease = ring.alloc(2).unwrap
-    let s = lease.slice
+    let s = lease.slice()
     let _span = ring.commit(move lease)
     s[0] = 42
 }
@@ -907,8 +907,8 @@ pub fn bad() {
     var dev = gpu.open(cfg).unwrap
     var ring = gpu.Ring[u32].new(mut dev, 8, 2, "r")
     var lease = ring.alloc(2).unwrap
-    let s = lease.slice
-    let s2 = lease.slice
+    let s = lease.slice()
+    let s2 = lease.slice()
     s[0] = 1
     s2[0] = 2
 }
@@ -926,11 +926,11 @@ pub fn bad() {
     var dev = gpu.open(cfg).unwrap
     var buf = gpu.Buffer[u32].storage_rw(mut dev, 4, "b")
     var rb = gpu.ReadbackRing[u32].new(mut dev, 4, 2, "rb")
-    var enc = dev.encoder
+    var enc = dev.encoder()
     let ticket = enc.copy_to_readback(buf, 0, 4, mut rb)
     let _sub = dev.submit(move enc)
     let poll = rb.wait(mut dev, ticket)
-    let guard = poll.take
+    let guard = poll.take()
     if guard != none {
         let px = guard.slice
         drop_guard(move guard)
@@ -951,7 +951,7 @@ pub fn bad() {
     var ring = gpu.Ring[u32].new(mut dev, 8, 2, "r")
     var lease = ring.alloc(2).unwrap
     let _span = ring.commit(move lease)
-    let _s = lease.slice
+    let _s = lease.slice()
 }
 `
 		_, diags, sm := checkSource(t, "gpu_lease_after_commit.slc", src)
@@ -982,8 +982,8 @@ import std.gpu
 pub fn bad(raw *mut u8) {
     var ring = gpu.MappedRing[u32].from_raw(raw, 8, 2)
     var lease = ring.alloc(2).unwrap
-    let s1 = lease.slice
-    let s2 = lease.slice
+    let s1 = lease.slice()
+    let s2 = lease.slice()
     s1[0] = 1
     s2[0] = 2
 }
@@ -1086,7 +1086,7 @@ pub fn test(move x Own[u64], move y Own[u64]) {
 	srcLoopBad := `package test
 fn consume(move x Own[u64]) {}
 pub fn test(cond bool, move x Own[u64]) {
-    while cond {
+    for cond {
         consume(move x)
     }
 }
@@ -1097,7 +1097,7 @@ pub fn test(cond bool, move x Own[u64]) {
 	srcLoopBreakOk := `package test
 fn consume(move x Own[u64]) {}
 pub fn test(cond bool, move x Own[u64]) {
-    while cond {
+    for cond {
         consume(move x)
         break
     }
@@ -1114,7 +1114,7 @@ fn target(p *const u64) u64 = unsafe { *p }
 @interp
 pub fn foo(cond bool, done bool, init_p *const u64) u64 {
     var p *const u64 = init_p
-    while cond {
+    for cond {
         var local u64 = 7
         if done {
             become target(p)
@@ -1133,7 +1133,7 @@ func TestLocalBorrowNLLAndCallConflicts(t *testing.T) {
 struct Ppu { mode u8 }
 fn use_ptr(p *const Ppu) {}
 pub fn conflict() {
-    var ppu = Ppu { mode: 0 }
+    var ppu = Ppu{mode: 0}
     let r = &ppu
     ppu.mode = 1
     use_ptr(r)
@@ -1146,7 +1146,7 @@ pub fn conflict() {
 struct Ppu { mode u8 }
 fn use_ptr(p *const Ppu) {}
 pub fn ok_after_last_use() {
-    var ppu = Ppu { mode: 0 }
+    var ppu = Ppu{mode: 0}
     let r = &ppu
     use_ptr(r)
     ppu.mode = 1
@@ -1161,7 +1161,7 @@ pub fn ok_after_last_use() {
 fn use_slice(s []u8) {}
 pub fn slice_conflict() {
     var buf [8]u8 = [0, 1, 2, 3, 4, 5, 6, 7]
-    let s = buf[0:4]
+    let s = buf[0..<4]
     buf[2] = 9
     use_slice(s)
 }
@@ -1240,7 +1240,7 @@ pub fn ok() {
     os.println(s)
     n.u64.print_u64
     let m = Msg.Text(String.from("ok"))
-    switch m {
+    if m {
     case Msg.Text(txt): os.println(txt)
     case Msg.Pair(x, y):
         os.println(x)
@@ -1253,7 +1253,7 @@ pub fn bad_enum_move() {
     let s = String.from("hi")
     let m = Msg.Text(move s)
     os.println(s)
-    switch m {
+    if m {
     case Msg.Text(txt): os.println(txt)
     case Msg.Pair(x, y):
     case Msg.Empty:
@@ -1330,7 +1330,7 @@ fn next(s []u8 | None) {}
 @interp
 pub fn bad() {
     var buf [4]u8
-    become next(buf[0:2])
+    become next(buf[0..<2])
 }
 `
 		_, diags, sm := checkSource(t, "union_become_escape.slc", src)

@@ -2,6 +2,7 @@ package hir
 
 import (
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 
@@ -94,8 +95,9 @@ var builtinRuntimeFuncs = map[string]builtinSig{
 }
 
 type checker struct {
-	prog  *Program
-	diags *span.DiagBag
+	stmtExpr ast.Expr // expression currently checked directly as a statement
+	prog     *Program
+	diags    *span.DiagBag
 
 	astConsts     []*ast.ConstDecl
 	astConstMap   map[string]*ast.ConstDecl
@@ -683,16 +685,22 @@ func (c *checker) resolveType(te ast.TypeExpr) *Type {
 			if len(t.TypeArgs) > 0 {
 				tname := c.resolvePkgSymbol(t.Name)
 				if c.genericStructs[tname] != nil {
-					args := make([]*Type, len(t.TypeArgs))
-					for i, ta := range t.TypeArgs {
-						args[i] = c.resolveType(ta.Type)
+					decl := c.genericStructs[tname]
+					args := c.resolveTypeArgs(t.TypeArgs, decl.TypeParams, decl.TypeParamTypes)
+					if args == nil {
+						return ErrorType()
 					}
 					return c.instantiateStruct(tname, args, t.Span)
 				}
 				c.errorf("E0201", t.Span, fmt.Sprintf("type `%s` does not take type arguments", t.Name))
 				return ErrorType()
 			}
-			return c.resolveNominalType(t.Name, t.Span)
+			nt := c.resolveNominalType(t.Name, t.Span)
+			if nt.Kind == TypeConst {
+				c.errorf("E0201", t.Span, fmt.Sprintf("`%s` is a constant parameter, not a type", t.Name))
+				return ErrorType()
+			}
+			return nt
 		}
 
 	case *ast.ArrayType:
@@ -700,6 +708,9 @@ func (c *checker) resolveType(te ast.TypeExpr) *Type {
 		if t.LenExpr != nil {
 			n, ok := c.evalConstInt(t.LenExpr)
 			if !ok {
+				if p := c.pendingConstParam(t.LenExpr); p != nil {
+					return &Type{Kind: TypeArray, Elem: elem, LenParam: p}
+				}
 				c.errorf("E0201", t.Span, "array length must be a compile-time constant integer expression")
 				return ErrorType()
 			}
@@ -722,14 +733,6 @@ func (c *checker) resolveType(te ast.TypeExpr) *Type {
 	case *ast.PtrType:
 		return PtrType(c.resolveType(t.Elem), t.Mutable)
 
-	case *ast.OptionType:
-		elem := c.resolveType(t.Elem)
-		if elem.Kind == TypeVoid {
-			c.errorf("E0201", t.Elem.NodeSpan(), "cannot use `void` in optional/union type; use `None` instead")
-			return ErrorType()
-		}
-		return OptionType(elem)
-
 	case *ast.UnionType:
 		var resolved []*Type
 		for _, mt := range t.Members {
@@ -740,26 +743,6 @@ func (c *checker) resolveType(te ast.TypeExpr) *Type {
 			if rm.Kind == TypeVoid {
 				c.errorf("E0201", mt.NodeSpan(), "cannot use `void` in union type; use `None` instead")
 				return ErrorType()
-			}
-			if _, isOpt := mt.(*ast.OptionType); isOpt {
-				// Allow `?T | None` or `?T | ?U` flattening without false duplicate diagnostic on None.
-				if rm.Kind == TypeUnion {
-					for _, sub := range rm.Members {
-						dup := false
-						for _, prev := range resolved {
-							if prev.Equal(sub) && sub.Kind != TypeNone {
-								dup = true
-								break
-							}
-						}
-						if dup {
-							c.errorf("E0201", mt.NodeSpan(), fmt.Sprintf("duplicate type `%s` in union", sub.String()))
-						} else {
-							resolved = append(resolved, sub)
-						}
-					}
-					continue
-				}
 			}
 			if rm.Kind == TypeUnion {
 				for _, sub := range rm.Members {
@@ -799,6 +782,10 @@ func (c *checker) resolveType(te ast.TypeExpr) *Type {
 			elems[i] = c.resolveType(el)
 		}
 		return TupleType(elems)
+
+	case *ast.ConstArgType:
+		c.errorf("E0201", t.Span, "expected a type, found a constant expression")
+		return ErrorType()
 
 	default:
 		c.errorf("E0201", te.NodeSpan(), "unsupported type syntax")
@@ -891,9 +878,14 @@ func (c *checker) evalConstIntRec(e ast.Expr, visiting map[string]bool) (int64, 
 			return 0, false
 		}
 		return int64(mag), true
+	case *ast.CharLitExpr:
+		return int64(x.Value), true
 	case *ast.IdentExpr:
 		if c.scope != nil && c.scope.lookup(x.Name) != nil {
 			return 0, false
+		}
+		if t := c.typeSubst[x.Name]; t != nil && t.Kind == TypeConst {
+			return int64(t.Len), true
 		}
 		cd := c.astConstMap[x.Name]
 		if cd == nil || visiting[x.Name] {
@@ -1277,7 +1269,7 @@ func methodOwnerName(rt *Type) string {
 func (c *checker) synthesizeTemplate(d *ast.FnDecl, owner, ownerTpl, iface string, isMethod bool, extraTPs []TypeParamDef, attrs []Attr) *funcTemplate {
 	var tps []TypeParamDef
 	tps = append(tps, extraTPs...)
-	tps = append(tps, convertTypeParamNames(d.TypeParams, d.Span)...)
+	tps = append(tps, c.convertTypeParams(d.TypeParams, d.TypeParamTypes, d.Span)...)
 
 	var paramTPs map[int]string
 	synthIdx := 0
@@ -1344,7 +1336,7 @@ func (c *checker) registerFuncsAndImpls() {
 	for _, imp := range c.astImpls {
 		// Generic struct impl: `impl Arena[T]` or `impl[T] Arena[T]`.
 		if gs := c.genericStructs[imp.TargetName]; gs != nil {
-			tps := convertTypeParamNames(imp.TypeParams, imp.Span)
+			tps := c.convertTypeParams(imp.TypeParams, imp.TypeParamTypes, imp.Span)
 			if len(tps) == 0 && len(imp.TargetTypeArgs) > 0 {
 				for _, ta := range imp.TargetTypeArgs {
 					if nt, ok := ta.Type.(*ast.NamedType); ok && len(nt.TypeArgs) == 0 {
@@ -1352,6 +1344,11 @@ func (c *checker) registerFuncsAndImpls() {
 					} else {
 						c.errorf("E0201", ta.Span, "expected type parameter name in generic impl header")
 					}
+				}
+			}
+			for i := range tps {
+				if tps[i].ConstType == nil && i < len(gs.TypeParamTypes) && gs.TypeParamTypes[i] != nil {
+					tps[i].ConstType = c.resolveConstParamType(gs.TypeParamTypes[i])
 				}
 			}
 			if c.genericStructMethods[imp.TargetName] == nil {
@@ -1700,7 +1697,11 @@ func (c *checker) checkBlock(b *ast.BlockExpr, expected *Type, tailInValuePos bo
 	var tail Expr
 	resType := VoidType()
 	if b.TailExpr != nil {
-		tail = c.checkExprVal(b.TailExpr, expected, tailInValuePos)
+		if tailInValuePos {
+			tail = c.checkExprVal(b.TailExpr, expected, true)
+		} else {
+			tail = c.checkStmtExpr(b.TailExpr)
+		}
 		resType = tail.ExprType()
 		if exprDiverges(tail) {
 			diverges = true
@@ -1853,7 +1854,7 @@ func (c *checker) checkStmt(st ast.Stmt) (Stmt, bool) {
 		preLoop := cloneNarrow(c.narrow)
 		cond := c.checkExprVal(s.Cond, BoolType(), true)
 		if cond.ExprType().Kind != TypeBool && cond.ExprType().Kind != TypeError {
-			c.errorf("E0201", s.Cond.NodeSpan(), fmt.Sprintf("`while` condition must be `bool`, got `%s`", cond.ExprType().String()))
+			c.errorf("E0201", s.Cond.NodeSpan(), fmt.Sprintf("`for` condition must be `bool`, got `%s`", cond.ExprType().String()))
 		}
 		facts := c.extractConditionFacts(cond)
 		c.narrow = applyNarrowFacts(cloneNarrow(preLoop), facts, true)
@@ -1925,7 +1926,7 @@ func (c *checker) checkStmt(st ast.Stmt) (Stmt, bool) {
 		return &AssignStmt{LHS: lhs, Op: op, RHS: rhs, Span: s.Span}, false
 
 	case *ast.ExprStmt:
-		e := c.checkExprVal(s.Expr, nil, false)
+		e := c.checkStmtExpr(s.Expr)
 		return &ExprStmt{Expr: e, Span: s.Span}, exprDiverges(e)
 
 	default:
@@ -2288,7 +2289,7 @@ func (c *checker) checkExpr(expr ast.Expr, expected *Type) Expr {
 		return c.checkCall(e, expected)
 
 	case *ast.FieldExpr:
-		return c.checkField(e)
+		return c.checkField(e, expected)
 
 	case *ast.PtrFieldExpr:
 		return c.checkPtrField(e)
@@ -2298,6 +2299,17 @@ func (c *checker) checkExpr(expr ast.Expr, expected *Type) Expr {
 
 	case *ast.TypeAssocExpr:
 		return c.checkTypeAssoc(e)
+
+	case *ast.EnumShorthandExpr:
+		return c.checkEnumShorthand(e, expected)
+
+	case *ast.GenericInstExpr:
+		if name, _, ok := c.genericBase(e); ok && c.isGenericName(name) {
+			c.errorGenericValue(name, e.Span)
+		} else {
+			c.errorf("E0201", e.Span, "expected a single index; only generic types and functions take a list in `[...]`")
+		}
+		return &ErrorExpr{Type: ErrorType(), Span: e.Span}
 
 	case *ast.IndexExpr:
 		return c.checkIndex(e)
@@ -2390,18 +2402,12 @@ func (c *checker) checkIdent(e *ast.IdentExpr) Expr {
 	if cd := c.prog.Consts[e.Name]; cd != nil {
 		return &IdentExpr{Name: e.Name, IsConst: true, Type: cd.Type, Span: e.Span}
 	}
-	// Zero-arg call omission for free functions / externs / builtins.
-	if br, ok := builtinRuntimeFuncs[e.Name]; ok {
-		return c.checkConcreteCall(e.Name, e.Name, br.params, br.ret, nil, ModeRead, false, false, true, nil, e.Span)
+	if t := c.typeSubst[e.Name]; t != nil && t.Kind == TypeConst {
+		return constArgLit(t, e.Name, e.Span)
 	}
-	if ext, ok := c.prog.ExternFuncs[e.Name]; ok {
-		return c.checkConcreteCall(e.Name, e.Name, ext.Params, ext.ReturnType, nil, ModeRead, false, true, false, nil, e.Span)
-	}
-	if tpl, ok := c.genericFuncs[e.Name]; ok {
-		return c.checkGenericCall(tpl, nil, ModeRead, "", nil, nil, e.Span)
-	}
-	if fn := c.prog.FuncByMangled[e.Name]; fn != nil && !fn.IsMethod {
-		return c.checkConcreteCall(fn.Name, fn.MangledName, fn.Params, fn.ReturnType, nil, ModeRead, false, false, false, nil, e.Span)
+	if c.isFreeFunc(e.Name) {
+		c.errorf("E0201", e.Span, fmt.Sprintf("`%s` is a function; call it with `%s()` or take its address with `&%s`", e.Name, e.Name, e.Name))
+		return &ErrorExpr{Type: ErrorType(), Span: e.Span}
 	}
 	c.errorf("E0201", e.Span, fmt.Sprintf("undefined identifier `%s`", e.Name))
 	return &ErrorExpr{Type: ErrorType(), Span: e.Span}
@@ -2615,8 +2621,18 @@ func (c *checker) checkBinary(e *ast.BinaryExpr, expected *Type) Expr {
 				return res
 			}
 		}
-		left := c.checkExprVal(e.Left, nil, true)
-		right := c.checkExprVal(e.Right, nil, true)
+		var left, right Expr
+		if _, short := e.Left.(*ast.EnumShorthandExpr); short {
+			right = c.checkExprVal(e.Right, nil, true)
+			left = c.checkExprVal(e.Left, right.ExprType(), true)
+		} else {
+			left = c.checkExprVal(e.Left, nil, true)
+			var exp *Type
+			if _, short := e.Right.(*ast.EnumShorthandExpr); short {
+				exp = left.ExprType()
+			}
+			right = c.checkExprVal(e.Right, exp, true)
+		}
 		lt, rt := left.ExprType(), right.ExprType()
 		if lt.Kind == TypeError || rt.Kind == TypeError {
 			return &BinaryExpr{Op: op, Left: left, Right: right, Type: BoolType(), Span: e.Span}
@@ -3061,22 +3077,6 @@ func (c *checker) tryWrapUnion(expected *Type, expr Expr, sp span.Span) (Expr, b
 		}
 		return expr, false
 	}
-	// Untyped `some(lit)` wrapping into matching `T | None`.
-	if uw, ok := expr.(*UnionWrapExpr); ok && uw.Value != nil {
-		vt := uw.Value.ExprType()
-		if vt != nil && vt.Untyped {
-			if elem, isOpt := expected.OptionElem(); isOpt {
-				if (vt.IsInt() && elem.IsInt()) || (vt.IsFloat() && elem.IsFloat()) {
-					if !coerceUntyped(uw.Value, elem) {
-						c.errorf("E0201", sp, fmt.Sprintf("value does not fit in type `%s`", elem.String()))
-					}
-					uw.Type = expected
-					uw.MemberIdx = expected.UnionIndex(elem)
-					return uw, true
-				}
-			}
-		}
-	}
 	return expr, false
 }
 
@@ -3242,16 +3242,6 @@ func materializeUntypedExpr(expr Expr) *Type {
 		coerceUntyped(expr, mat)
 		return mat
 	}
-	if uw, ok := expr.(*UnionWrapExpr); ok && uw.Value != nil {
-		if vt := uw.Value.ExprType(); vt != nil && vt.Untyped {
-			matElem := materializeUntyped(vt)
-			coerceUntyped(uw.Value, matElem)
-			ut := OptionType(matElem)
-			uw.Type = ut
-			uw.MemberIdx = ut.UnionIndex(matElem)
-			return ut
-		}
-	}
 	return t
 }
 
@@ -3413,6 +3403,15 @@ func (c *checker) checkCall(e *ast.CallExpr, expected *Type) Expr {
 		}
 	}
 
+	if name, targs, ok := c.genericBase(e.Callee); ok {
+		if tpl := c.genericFuncs[c.resolvePkgSymbol(name)]; tpl != nil {
+			return c.checkGenericCallWith(tpl, nil, ModeRead, "", nil, targs, e.Args, e.Span)
+		}
+		if c.isGenericName(name) || c.isFreeFunc(name) {
+			c.errorf("E0201", e.Callee.NodeSpan(), fmt.Sprintf("`%s` is not a generic function", name))
+			return &ErrorExpr{Type: ErrorType(), Span: e.Span}
+		}
+	}
 	ident, ok := e.Callee.(*ast.IdentExpr)
 	if !ok {
 		c.errorf("E0201", e.Callee.NodeSpan(), "indirect function calls are not supported")
@@ -3421,9 +3420,6 @@ func (c *checker) checkCall(e *ast.CallExpr, expected *Type) Expr {
 	name := ident.Name
 
 	// If local variable exists with function pointer type, support indirect call? No, check local first.
-	if name == "some" {
-		return c.checkSomeCall(e.Args, expected, e.Span)
-	}
 	if name == "bitcast" {
 		return c.checkBitcastCall(e.Args, e.Span)
 	}
@@ -3478,28 +3474,6 @@ func (c *checker) checkCall(e *ast.CallExpr, expected *Type) Expr {
 
 	c.errorf("E0201", e.Callee.NodeSpan(), fmt.Sprintf("undefined function `%s`", name))
 	return &ErrorExpr{Type: ErrorType(), Span: e.Span}
-}
-
-func (c *checker) checkSomeCall(args []ast.CallArg, expected *Type, sp span.Span) Expr {
-	if len(args) != 1 {
-		c.errorf("E0201", sp, "`some(value)` expects exactly 1 argument")
-		return &ErrorExpr{Type: ErrorType(), Span: sp}
-	}
-	var elemExp *Type
-	if expected != nil {
-		if elem, ok := expected.OptionElem(); ok {
-			elemExp = elem
-		}
-	}
-	val := c.checkExprVal(args[0].Value, elemExp, true)
-	vt := val.ExprType()
-	if elemExp != nil {
-		val = c.unifyAssign(elemExp, val, args[0].Span)
-		vt = elemExp
-		return &UnionWrapExpr{Value: val, MemberIdx: expected.UnionIndex(vt), Type: expected, Span: sp}
-	}
-	ut := OptionType(vt)
-	return &UnionWrapExpr{Value: val, MemberIdx: ut.UnionIndex(vt), Type: ut, Span: sp}
 }
 
 func (c *checker) checkEnumCtor(ed *EnumDef, variantName string, args []ast.CallArg, sp span.Span) Expr {
@@ -4225,6 +4199,15 @@ func (c *checker) checkSliceFromRaw(args []ast.CallArg, sp span.Span) Expr {
 }
 
 func (c *checker) checkMethodCall(e *ast.MethodCallExpr, expected *Type) Expr {
+	if name, targs, ok := c.genericBase(e.Receiver); ok && c.isGenericType(name) {
+		return c.checkTypeAssoc(&ast.TypeAssocExpr{
+			Type:      &ast.NamedType{Name: name, TypeArgs: targs, Span: e.Receiver.NodeSpan()},
+			Member:    e.Method,
+			HasParens: true,
+			Args:      e.Args,
+			Span:      e.Span,
+		})
+	}
 	if fe, ok := e.Receiver.(*ast.FieldExpr); ok {
 		if id, ok2 := fe.Target.(*ast.IdentExpr); ok2 && c.scope.lookup(id.Name) == nil {
 			qname := c.resolvePkgSymbol(id.Name + "." + fe.Field)
@@ -4266,7 +4249,17 @@ func (c *checker) checkMethodCall(e *ast.MethodCallExpr, expected *Type) Expr {
 	return c.resolveUFCSCall(recv, e.Method, e.Args, true, e.Span)
 }
 
+// resolveUFCSCall resolves `recv.method(args)` or, without parentheses, `recv.method`. The
+// short form reads like a field, so it is limited to calls that only read the receiver.
 func (c *checker) resolveUFCSCall(recv Expr, method string, args []ast.CallArg, hasParens bool, sp span.Span) Expr {
+	res := c.lookupUFCSCall(recv, method, args, hasParens, sp)
+	if !hasParens && callChangesReceiver(res) {
+		c.errorf("E0201", sp, fmt.Sprintf("`%s` modifies or consumes its receiver; write `%s()`", method, method))
+	}
+	return res
+}
+
+func (c *checker) lookupUFCSCall(recv Expr, method string, args []ast.CallArg, hasParens bool, sp span.Span) Expr {
 	rt := recv.ExprType()
 	if rt.Kind == TypeError {
 		return &ErrorExpr{Type: ErrorType(), Span: sp}
@@ -5174,7 +5167,14 @@ func (c *checker) checkEndianFrom(endianType *Type, args []ast.CallArg, sp span.
 
 // --- Fields, Pointer Fields, Indexing, Slicing, Tuples, Cascade ---
 
-func (c *checker) checkField(e *ast.FieldExpr) Expr {
+func (c *checker) checkField(e *ast.FieldExpr, expected *Type) Expr {
+	if name, targs, ok := c.genericBase(e.Target); ok && c.isGenericType(name) {
+		return c.checkTypeAssoc(&ast.TypeAssocExpr{
+			Type:   &ast.NamedType{Name: name, TypeArgs: targs, Span: e.Target.NodeSpan()},
+			Member: e.Field,
+			Span:   e.Span,
+		})
+	}
 	if fe, ok := e.Target.(*ast.FieldExpr); ok {
 		if id, ok2 := fe.Target.(*ast.IdentExpr); ok2 && c.scope.lookup(id.Name) == nil && c.prog.Consts[id.Name] == nil {
 			qname := c.resolvePkgSymbol(id.Name + "." + fe.Field)
@@ -5199,8 +5199,9 @@ func (c *checker) checkField(e *ast.FieldExpr) Expr {
 	if id, ok := e.Target.(*ast.IdentExpr); ok && c.scope.lookup(id.Name) == nil && c.prog.Consts[id.Name] == nil {
 		qname := c.resolvePkgSymbol(id.Name + "." + e.Field)
 		if qname != id.Name+"."+e.Field {
-			if fn := c.prog.FuncByMangled[qname]; fn != nil && !fn.IsMethod && len(fn.Params) == 0 {
-				return c.checkConcreteCall(fn.Name, fn.MangledName, fn.Params, fn.ReturnType, nil, ModeRead, false, false, false, nil, e.Span)
+			if c.isFreeFunc(qname) {
+				c.errorf("E0201", e.Span, fmt.Sprintf("`%s.%s` is a function; call it with `%s.%s()`", id.Name, e.Field, id.Name, e.Field))
+				return &ErrorExpr{Type: ErrorType(), Span: e.Span}
 			}
 		}
 		if ed := c.prog.Enums[id.Name]; ed != nil {
@@ -5365,6 +5366,10 @@ func (c *checker) checkPtrField(e *ast.PtrFieldExpr) Expr {
 }
 
 func (c *checker) checkIndex(e *ast.IndexExpr) Expr {
+	if name, _, ok := c.genericBase(e); ok && c.isGenericName(name) {
+		c.errorGenericValue(name, e.Span)
+		return &ErrorExpr{Type: ErrorType(), Span: e.Span}
+	}
 	target := c.checkExprVal(e.Target, nil, true)
 	tt := target.ExprType()
 	if tt.Kind == TypeError {
@@ -5415,7 +5420,7 @@ func (c *checker) checkSlice(e *ast.SliceExpr, expected *Type) Expr {
 		return &ErrorExpr{Type: ErrorType(), Span: e.Span}
 	}
 	if tt.Kind == TypeInt {
-		c.errorf("E0201", e.Span, "integer bit-slicing `x[hi:lo]` has been removed; use `bits.extract(x, hi, lo)` instead")
+		c.errorf("E0201", e.Span, "integers cannot be sliced; use `bits.extract(x, hi, lo)` instead")
 		return &ErrorExpr{Type: ErrorType(), Span: e.Span}
 	}
 	if tt.Kind == TypeArray || tt.Kind == TypeSlice {
@@ -5510,6 +5515,9 @@ func (c *checker) checkCascade(e *ast.CascadeExpr) Expr {
 		return &ErrorExpr{Type: ErrorType(), Span: e.Span}
 	}
 	inPlace := c.isLValue(target)
+	if inPlace && c.stmtExpr != ast.Expr(e) {
+		c.errorf("E0201", e.Span, "a cascade on a variable modifies it in place and must be a statement of its own")
+	}
 	mutable := !inPlace || c.isMutableLValue(target)
 
 	steps := make([]CascadeStep, 0, len(e.Steps))
@@ -5612,7 +5620,10 @@ func (c *checker) checkCascade(e *ast.CascadeExpr) Expr {
 func cascadeCallMutates(call Expr) bool {
 	switch x := call.(type) {
 	case *CallExpr:
-		return x.IsMethod && x.ReceiverMode == ModeMut
+		if x.IsMethod {
+			return x.ReceiverMode == ModeMut
+		}
+		return len(x.ArgModes) > 0 && x.ArgModes[0] == ModeMut
 	case *CollOpExpr:
 		switch x.Op {
 		case ListPush, ListPop, ListClear, MapSet, MapRemove, MapClear:
@@ -5620,7 +5631,7 @@ func cascadeCallMutates(call Expr) bool {
 		}
 	case *StringOpExpr:
 		switch x.Op {
-		case StrPushByte, StrPushStr, StrPushString, StrPushU64, StrPushI64, StrPushHex:
+		case StrPushByte, StrPushStr, StrPushString, StrPushU64, StrPushI64, StrPushHex, StrClear:
 			return true
 		}
 	case *EndianMemOpExpr:
@@ -5719,7 +5730,7 @@ func (c *checker) checkArrayLit(e *ast.ArrayLitExpr, expected *Type) Expr {
 	var elemExp *Type
 	if expected != nil && expected.Kind == TypeArray {
 		elemExp = expected.Elem
-		if uint64(len(e.Elems)) != expected.Len {
+		if expected.LenParam == nil && uint64(len(e.Elems)) != expected.Len {
 			c.errorf("E0201", e.Span, fmt.Sprintf("array literal has %d element(s), expected %d", len(e.Elems), expected.Len))
 		}
 	}
@@ -5927,7 +5938,7 @@ func (c *checker) checkSwitch(e *ast.SwitchExpr, expected *Type) Expr {
 	case TypeBitStruct:
 		width = c.prog.TypeBitWidth(st)
 	default:
-		c.errorf("E0201", e.Scrutinee.NodeSpan(), fmt.Sprintf("cannot switch on type `%s`", st.String()))
+		c.errorf("E0201", e.Scrutinee.NodeSpan(), fmt.Sprintf("cannot branch on type `%s`", st.String()))
 		return &ErrorExpr{Type: ErrorType(), Span: e.Span}
 	}
 
@@ -5942,7 +5953,7 @@ func (c *checker) checkSwitch(e *ast.SwitchExpr, expected *Type) Expr {
 
 		if arm.IsDefault {
 			if afterWild {
-				c.errorf("E0409", arm.Span, "unreachable `default:` arm: shadowed by preceding wildcard/default")
+				c.errorf("E0409", arm.Span, "unreachable `else:` arm: shadowed by preceding wildcard/default")
 			}
 			hasWildcard = true
 			sa.Items = []SwitchItem{{Kind: ArmWildcard, Span: arm.Span}}
@@ -5966,7 +5977,7 @@ func (c *checker) checkSwitch(e *ast.SwitchExpr, expected *Type) Expr {
 				if pi == 0 {
 					armBindings = item.Bindings
 				} else if len(item.Bindings) > 0 || len(armBindings) > 0 {
-					c.errorf("E0201", p.NodeSpan(), "multi-pattern switch arm cannot introduce pattern bindings")
+					c.errorf("E0201", p.NodeSpan(), "multi-pattern `case` cannot introduce pattern bindings")
 				}
 				sa.Items = append(sa.Items, item)
 			}
@@ -6009,6 +6020,12 @@ func (c *checker) checkSwitch(e *ast.SwitchExpr, expected *Type) Expr {
 }
 
 func (c *checker) checkIntSwitchPattern(p ast.Pattern, width uint8, st *Type, armIdx int, afterWild bool) (SwitchItem, []pat.Segment, []pat.Pattern, bool) {
+	if tp, ok := p.(*ast.TypePattern); ok && tp.Binding == "" {
+		// A bare name in an integer `if` is a constant.
+		if nt, ok := tp.Type.(*ast.NamedType); ok && len(nt.TypeArgs) == 0 {
+			p = &ast.IntPattern{Val: nt.Name, Lo: &ast.IdentExpr{Name: nt.Name, Span: nt.Span}, Span: tp.Span}
+		}
+	}
 	switch x := p.(type) {
 	case *ast.WildcardPattern:
 		if afterWild {
@@ -6036,9 +6053,8 @@ func (c *checker) checkIntSwitchPattern(p ast.Pattern, width uint8, st *Type, ar
 		if afterWild {
 			c.errorf("E0409", x.Span, "unreachable arm: shadowed by preceding wildcard")
 		}
-		loVal, err := parseSignedLit(x.Val)
-		if err != nil {
-			c.errorf("E0201", x.Span, fmt.Sprintf("invalid integer pattern `%s`", x.Val))
+		loVal, ok := c.evalPatternBound(x.Lo, x.Val, st)
+		if !ok {
 			return SwitchItem{Kind: ArmInt, Span: x.Span}, nil, nil, false
 		}
 		fm := pat.FullMask(width)
@@ -6047,13 +6063,19 @@ func (c *checker) checkIntSwitchPattern(p ast.Pattern, width uint8, st *Type, ar
 			seg := []pat.Segment{{Width: width, Mask: fm, Value: uval, Span: x.Span}}
 			return SwitchItem{Kind: ArmInt, Lo: loVal, Hi: loVal, Mask: fm, Value: uval, Span: x.Span}, seg, nil, false
 		}
-		hiVal, err := parseSignedLit(x.EndVal)
-		if err != nil {
-			c.errorf("E0201", x.Span, fmt.Sprintf("invalid integer range end `%s`", x.EndVal))
+		hiVal, ok := c.evalPatternBound(x.Hi, x.EndVal, st)
+		if !ok {
 			return SwitchItem{Kind: ArmInt, Span: x.Span}, nil, nil, false
 		}
+		if x.HalfOpen {
+			if hiVal == math.MinInt64 {
+				hiVal, loVal = 0, 1
+			} else {
+				hiVal--
+			}
+		}
 		if hiVal < loVal {
-			c.errorf("E0201", x.Span, fmt.Sprintf("empty switch range %d..=%d", loVal, hiVal))
+			c.errorf("E0201", x.Span, fmt.Sprintf("empty range pattern `%s`", patternRangeText(x)))
 			return SwitchItem{Kind: ArmInt, Span: x.Span}, nil, nil, false
 		}
 		item := SwitchItem{Kind: ArmInt, IsRange: true, Lo: loVal, Hi: hiVal, Span: x.Span}
@@ -6070,15 +6092,15 @@ func (c *checker) checkIntSwitchPattern(p ast.Pattern, width uint8, st *Type, ar
 		return item, nil, sub, false
 
 	case *ast.EnumPattern:
-		c.errorf("E0201", x.Span, fmt.Sprintf("enum pattern `%s.%s` cannot switch on `%s`", x.EnumName, x.VariantName, st.String()))
+		c.errorf("E0201", x.Span, fmt.Sprintf("enum pattern `%s.%s` cannot match a value of type `%s`", x.EnumName, x.VariantName, st.String()))
 		return SwitchItem{Kind: ArmInt, Span: x.Span}, nil, nil, false
 
-	case *ast.SomePattern, *ast.NonePattern, *ast.TypePattern:
-		c.errorf("E0201", p.NodeSpan(), fmt.Sprintf("type/optional pattern cannot switch on `%s`", st.String()))
+	case *ast.NonePattern, *ast.TypePattern:
+		c.errorf("E0201", p.NodeSpan(), fmt.Sprintf("type/optional pattern cannot match a value of type `%s`", st.String()))
 		return SwitchItem{Kind: ArmInt, Span: p.NodeSpan()}, nil, nil, false
 
 	default:
-		c.errorf("E0201", p.NodeSpan(), "unsupported switch pattern")
+		c.errorf("E0201", p.NodeSpan(), "unsupported pattern")
 		return SwitchItem{Kind: ArmInt, Span: p.NodeSpan()}, nil, nil, false
 	}
 }
@@ -6090,7 +6112,7 @@ func (c *checker) checkTaglessSwitch(e *ast.SwitchExpr, expected *Type) Expr {
 		sa := &SwitchArm{Index: i, IsDefault: arm.IsDefault, Span: arm.Span}
 		if arm.IsDefault {
 			if hasDefault {
-				c.errorf("E0409", arm.Span, "unreachable `default:` arm")
+				c.errorf("E0409", arm.Span, "unreachable `else:` arm")
 			}
 			hasDefault = true
 			sa.Items = []SwitchItem{{Kind: ArmWildcard, Span: arm.Span}}
@@ -6098,7 +6120,7 @@ func (c *checker) checkTaglessSwitch(e *ast.SwitchExpr, expected *Type) Expr {
 			for _, condExpr := range arm.Conds {
 				ce := c.checkExprVal(condExpr, BoolType(), true)
 				if ce.ExprType().Kind != TypeBool && ce.ExprType().Kind != TypeError {
-					c.errorf("E0201", condExpr.NodeSpan(), fmt.Sprintf("tagless `switch` case condition must be `bool`, got `%s`", ce.ExprType().String()))
+					c.errorf("E0201", condExpr.NodeSpan(), fmt.Sprintf("`case` condition must be `bool`, got `%s`", ce.ExprType().String()))
 				}
 				sa.Items = append(sa.Items, SwitchItem{Kind: ArmCond, Cond: ce, Span: condExpr.NodeSpan()})
 			}
@@ -6108,7 +6130,7 @@ func (c *checker) checkTaglessSwitch(e *ast.SwitchExpr, expected *Type) Expr {
 	}
 	resType, diverges := c.unifySwitchArms(arms, expected, e.Span)
 	if !hasDefault && c.valuePos {
-		c.errorf("E0410", e.Span, "tagless `switch` in value position requires a `default:` arm")
+		c.errorf("E0410", e.Span, "`if { case ... }` in value position requires an `else:` arm")
 	}
 	return &SwitchExpr{
 		Tagless:  true,
@@ -6133,7 +6155,7 @@ func (c *checker) checkUnionSwitch(e *ast.SwitchExpr, scrut Expr, physType, acti
 
 		if arm.IsDefault {
 			if hasWild {
-				c.errorf("E0409", arm.Span, "unreachable `default:` arm")
+				c.errorf("E0409", arm.Span, "unreachable `else:` arm")
 			}
 			hasWild = true
 			sa.Items = []SwitchItem{{Kind: ArmWildcard, Span: arm.Span}}
@@ -6143,7 +6165,7 @@ func (c *checker) checkUnionSwitch(e *ast.SwitchExpr, scrut Expr, physType, acti
 				}
 			}
 		} else {
-			for pi, p := range arm.Patterns {
+			for _, p := range arm.Patterns {
 				switch x := p.(type) {
 				case *ast.WildcardPattern:
 					if hasWild {
@@ -6176,36 +6198,6 @@ func (c *checker) checkUnionSwitch(e *ast.SwitchExpr, scrut Expr, physType, acti
 						Span:      x.Span,
 					})
 
-				case *ast.SomePattern:
-					elem, ok := activeType.OptionElem()
-					if !ok {
-						c.errorf("E0201", x.Span, fmt.Sprintf("`some(...)` pattern requires a `T | None` union, got `%s`", activeType.String()))
-						continue
-					}
-					activeIdx := activeType.UnionIndex(elem)
-					if hasWild || covered[activeIdx] {
-						c.errorf("E0409", x.Span, "unreachable `some(...)` arm")
-					}
-					covered[activeIdx] = true
-					physIdx := physType.UnionIndex(elem)
-					armMatched = append(armMatched, elem)
-					var binds []SwitchBinding
-					if x.Binding != "" && x.Binding != "_" {
-						binds = append(binds, SwitchBinding{Name: x.Binding, Type: elem, Index: physIdx, Span: x.Span})
-					}
-					if pi == 0 {
-						armBindings = binds
-					} else if len(binds) > 0 || len(armBindings) > 0 {
-						c.errorf("E0201", x.Span, "multi-pattern switch arm cannot introduce pattern bindings")
-					}
-					sa.Items = append(sa.Items, SwitchItem{
-						Kind:      ArmType,
-						MatchType: elem,
-						MemberIdx: physIdx,
-						Bindings:  binds,
-						Span:      x.Span,
-					})
-
 				case *ast.TypePattern:
 					if isErrorCategoryAST(x.Type) {
 						errMembers := c.unionErrorMembers(activeType)
@@ -6234,10 +6226,9 @@ func (c *checker) checkUnionSwitch(e *ast.SwitchExpr, scrut Expr, physType, acti
 							}
 							binds = append(binds, SwitchBinding{Name: x.Binding, Type: bindT, Index: bindIdx, Span: x.Span})
 						}
-						if pi == 0 {
-							armBindings = binds
-						} else if len(binds) > 0 || len(armBindings) > 0 {
-							c.errorf("E0201", x.Span, "multi-pattern switch arm cannot introduce pattern bindings")
+						armBindings = append(armBindings, binds...)
+						if len(arm.Patterns) > 1 && len(binds) > 0 {
+							c.errorf("E0201", x.Span, "multi-pattern `case` cannot introduce pattern bindings")
 						}
 						for ui, em := range unmatched {
 							physIdx := physType.UnionIndex(em)
@@ -6275,10 +6266,9 @@ func (c *checker) checkUnionSwitch(e *ast.SwitchExpr, scrut Expr, physType, acti
 					if x.Binding != "" && x.Binding != "_" {
 						binds = append(binds, SwitchBinding{Name: x.Binding, Type: mt, Index: physIdx, Span: x.Span})
 					}
-					if pi == 0 {
-						armBindings = binds
-					} else if len(binds) > 0 || len(armBindings) > 0 {
-						c.errorf("E0201", x.Span, "multi-pattern switch arm cannot introduce pattern bindings")
+					armBindings = append(armBindings, binds...)
+					if len(arm.Patterns) > 1 && len(binds) > 0 {
+						c.errorf("E0201", x.Span, "multi-pattern `case` cannot introduce pattern bindings")
 					}
 					sa.Items = append(sa.Items, SwitchItem{
 						Kind:      ArmType,
@@ -6289,7 +6279,7 @@ func (c *checker) checkUnionSwitch(e *ast.SwitchExpr, scrut Expr, physType, acti
 					})
 
 				case *ast.EnumPattern:
-					if len(x.Bindings) == 0 {
+					if len(x.Bindings) == 0 && x.EnumName != "" {
 						qname := c.resolvePkgSymbol(x.EnumName + "." + x.VariantName)
 						if mt := c.resolveNominalType(qname, x.Span); mt.Kind != TypeError {
 							activeIdx := activeType.UnionIndex(mt)
@@ -6373,7 +6363,7 @@ func (c *checker) checkUnionSwitch(e *ast.SwitchExpr, scrut Expr, physType, acti
 	}
 	exhaustive := hasWild || allCovered
 	if !exhaustive {
-		c.errorf("E0410", e.Span, fmt.Sprintf("non-exhaustive switch on `%s`: %s not covered", activeType.String(), strings.Join(missing, ", ")))
+		c.errorf("E0410", e.Span, fmt.Sprintf("non-exhaustive `if` on `%s`: %s not covered", activeType.String(), strings.Join(missing, ", ")))
 	}
 
 	resType, diverges := c.unifySwitchArms(arms, expected, e.Span)
@@ -6399,12 +6389,12 @@ func (c *checker) checkEnumSwitch(e *ast.SwitchExpr, scrut Expr, st *Type, expec
 		var armBindings []SwitchBinding
 		if arm.IsDefault {
 			if hasWildcard {
-				c.errorf("E0409", arm.Span, "unreachable `default:` arm")
+				c.errorf("E0409", arm.Span, "unreachable `else:` arm")
 			}
 			hasWildcard = true
 			sa.Items = []SwitchItem{{Kind: ArmWildcard, Span: arm.Span}}
 		} else {
-			for pi, p := range arm.Patterns {
+			for _, p := range arm.Patterns {
 				switch x := p.(type) {
 				case *ast.WildcardPattern:
 					if hasWildcard {
@@ -6414,7 +6404,7 @@ func (c *checker) checkEnumSwitch(e *ast.SwitchExpr, scrut Expr, st *Type, expec
 					sa.Items = append(sa.Items, SwitchItem{Kind: ArmWildcard, Span: x.Span})
 
 				case *ast.EnumPattern:
-					if c.resolvePkgSymbol(x.EnumName) != ed.Name {
+					if x.EnumName != "" && c.resolvePkgSymbol(x.EnumName) != ed.Name {
 						c.errorf("E0201", x.Span, fmt.Sprintf("enum pattern `%s.%s` does not match scrutinee enum `%s`", x.EnumName, x.VariantName, ed.Name))
 						continue
 					}
@@ -6443,10 +6433,9 @@ func (c *checker) checkEnumSwitch(e *ast.SwitchExpr, scrut Expr, st *Type, expec
 							Span:  x.Span,
 						})
 					}
-					if pi == 0 {
-						armBindings = binds
-					} else if len(binds) > 0 || len(armBindings) > 0 {
-						c.errorf("E0201", x.Span, "multi-pattern switch arm cannot introduce pattern bindings")
+					armBindings = append(armBindings, binds...)
+					if len(arm.Patterns) > 1 && len(binds) > 0 {
+						c.errorf("E0201", x.Span, "multi-pattern `case` cannot introduce pattern bindings")
 					}
 					sa.Items = append(sa.Items, SwitchItem{
 						Kind:        ArmEnum,
@@ -6477,7 +6466,7 @@ func (c *checker) checkEnumSwitch(e *ast.SwitchExpr, scrut Expr, st *Type, expec
 	if !hasWildcard && ed != nil {
 		for _, v := range ed.Variants {
 			if !covered[v.Name] {
-				c.errorf("E0410", e.Span, fmt.Sprintf("non-exhaustive switch on enum `%s`: variant `%s.%s` is not covered", ed.Name, ed.Name, v.Name))
+				c.errorf("E0410", e.Span, fmt.Sprintf("non-exhaustive `if` on enum `%s`: variant `%s.%s` is not covered", ed.Name, ed.Name, v.Name))
 				break
 			}
 		}
@@ -6573,9 +6562,9 @@ func (c *checker) unifySwitchArms(arms []*SwitchArm, expected *Type, sp span.Spa
 					}
 				}
 			case expected != nil && expected.Kind != TypeVoid:
-				c.errorf("E0201", a.Span, fmt.Sprintf("switch arm type `%s` does not match `%s`", bt.String(), resType.String()))
+				c.errorf("E0201", a.Span, fmt.Sprintf("`case` arm type `%s` does not match `%s`", bt.String(), resType.String()))
 			case c.valuePos:
-				c.errorf("E0201", a.Span, fmt.Sprintf("switch arm type `%s` does not match `%s`", bt.String(), resType.String()))
+				c.errorf("E0201", a.Span, fmt.Sprintf("`case` arm type `%s` does not match `%s`", bt.String(), resType.String()))
 			default:
 				resType = VoidType()
 			}
@@ -6762,20 +6751,4 @@ func (c *checker) checkAsm(e *ast.AsmExpr) Expr {
 func parseUintLit(raw string) (uint64, error) {
 	clean := strings.ReplaceAll(raw, "_", "")
 	return strconv.ParseUint(clean, 0, 64)
-}
-
-func parseSignedLit(raw string) (int64, error) {
-	clean := strings.ReplaceAll(raw, "_", "")
-	if strings.HasPrefix(clean, "-") {
-		mag, err := strconv.ParseUint(clean[1:], 0, 64)
-		if err != nil {
-			return 0, err
-		}
-		return -int64(mag), nil
-	}
-	mag, err := strconv.ParseUint(clean, 0, 64)
-	if err != nil {
-		return 0, err
-	}
-	return int64(mag), nil
 }

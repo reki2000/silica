@@ -1,0 +1,128 @@
+package main
+
+enum Color { Red, Green }
+
+struct Node {
+    name String | None
+    size u32 | None
+}
+
+fn num(v u64) {
+    var s = String.new
+    s.push_u64(v)
+    os.println(s)
+}
+
+fn half(n u32) u32 | None {
+    if n % 2 == 0 { n / 2 } else { none }
+}
+
+fn early(n u32) u32 | None {
+    if n == 0 { return none }
+    if n == 1 { return 10 }
+    if n {
+    case 2: 20
+    case 3: none
+    else: half(n)
+    }
+}
+
+fn color(n u32) Color | None {
+    if n {
+    case 0: .Red
+    case 1: .Green
+    else: none
+    }
+}
+
+fn label(n u32) String | None {
+    if n == 0 { return none }
+    let s = String.from("label")
+    move s
+}
+
+fn size(s String | None) usize {
+    if s {
+    case v String: v.len
+    case none: 0
+    }
+}
+
+fn show(o u32 | None) {
+    if o {
+    case v u32: num(v.u64)
+    case none: os.println("none")
+    }
+}
+
+fn has(o u32 | None) bool {
+    if o {
+    case u32: true
+    case none: false
+    }
+}
+
+fn main() i32 {
+    show(half(8))
+    show(half(7))
+    for i in 0..<6 { show(early(i.u32)) }
+    show(5)
+    show(none)
+    num(if has(1) { 1 } else { 0 })
+    num(if has(none) { 1 } else { 0 })
+
+    // Without an annotation, a value and `none` give `T | None`.
+    let three u32 = 3
+    let a = if has(1) { three } else { none }
+    let b = if has(none) { three } else { none }
+    let c = if three {
+    case 1: none
+    case 3: three
+    else: none
+    }
+    show(a)
+    show(b)
+    show(c)
+
+    var slot u32 | None = none
+    show(slot)
+    slot = 7
+    show(slot)
+    slot = none
+    show(slot)
+
+    num(size(String.from("abcd")).u64)
+    num(size(label(1)).u64)
+    num(size(label(0)).u64)
+    num(size(none).u64)
+    var n = Node{name: String.from("node"), size: 4}
+    show(n.size)
+    n.size = none
+    n.name = String.from("other")
+    show(n.size)
+    if n.name {
+    case s String: os.println(s)
+    case none: os.println("none")
+    }
+    n ..size = 12
+    show(n.size)
+
+    var list = List[u32 | None].new
+    list.push(1)
+    list.push(none)
+    num(list.len.u64)
+    let arr [3](u32 | None) = [1, none, 3]
+    var sum u32 = 0
+    for x in arr { sum += x ?? 100 }
+    num(sum.u64)
+
+    if color(1) {
+    case c Color: os.println(if c == .Green { "green" } else { "red" })
+    case none: os.println("none")
+    }
+    if color(2) {
+    case Color: os.println("color")
+    case none: os.println("none")
+    }
+    0
+}

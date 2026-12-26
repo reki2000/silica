@@ -118,7 +118,6 @@ func TestASTNodeInterfacesAndSpans(t *testing.T) {
 		&PtrType{Mutable: false, Span: sp},
 		&TupleType{Span: sp},
 		&UnionType{Span: sp},
-		&OptionType{Span: sp},
 	}
 	for _, ty := range types {
 		if ty.NodeSpan() != sp {
@@ -189,7 +188,6 @@ func TestASTNodeInterfacesAndSpans(t *testing.T) {
 		&BitPattern{Span: sp},
 		&IntPattern{Val: "0", Span: sp},
 		&EnumPattern{EnumName: "E", VariantName: "V", Bindings: []string{"x"}, Span: sp},
-		&SomePattern{Binding: "v", Span: sp},
 		&NonePattern{Span: sp},
 		&TypePattern{Span: sp},
 		&WildcardPattern{Span: sp},

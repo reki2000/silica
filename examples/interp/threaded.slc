@@ -19,14 +19,14 @@ fn op_mul2(code *const u8, pc usize, acc u64) u64 {
 @interp
 fn op_dispatch(code *const u8, pc usize, acc u64) u64 {
     let op = unsafe { code[pc] }
-    switch op {
+    if op {
     case 0:
         become op_nop(code, pc, acc)
     case 1:
         become op_add(code, pc, acc)
     case 2:
         become op_mul2(code, pc, acc)
-    default:
+    else:
         acc
     }
 }

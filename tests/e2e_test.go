@@ -59,7 +59,7 @@ func TestUIFixtures(t *testing.T) {
 
 	expectedCodes := map[string]bool{
 		"E0301": true, "E0302": true, "E0305": true, "E0306": true,
-		"E0308": true, "E0401": true, "E0409": true, "E0410": true,
+		"E0308": true, "E0401": true, "E0409": true, "E0410": true, "E0412": true,
 	}
 
 	for _, entry := range entries {
@@ -672,33 +672,33 @@ func TestDebugRuntimeChecks(t *testing.T) {
 		},
 		{
 			name:    "slice_oob_read",
-			src:     "package t\nfn get(s []u32, i usize) u32 = s[i]\npub fn main() {\n    let a = [1.u32, 2]\n    let _ = get(a[0:2], 2)\n}\n",
+			src:     "package t\nfn get(s []u32, i usize) u32 = s[i]\npub fn main() {\n    let a = [1.u32, 2]\n    let _ = get(a[0..<2], 2)\n}\n",
 			wantSub: "index out of bounds",
 		},
 		{
 			name:    "slice_oob_write",
-			src:     "package t\nfn put(s mut []u32, i usize) { s[i] = 7 }\npub fn main() {\n    var a = [1.u32, 2]\n    put(a[0:2], 2)\n}\n",
+			src:     "package t\nfn put(s mut []u32, i usize) { s[i] = 7 }\npub fn main() {\n    var a = [1.u32, 2]\n    put(a[0..<2], 2)\n}\n",
 			wantSub: "index out of bounds",
 		},
 		{
 			name:    "slice_range_lo_gt_hi",
-			src:     "package t\npub fn main() {\n    let a = [1.u32, 2, 3]\n    let lo usize = 2\n    let hi usize = 1\n    let _ = a[lo:hi]\n}\n",
+			src:     "package t\npub fn main() {\n    let a = [1.u32, 2, 3]\n    let lo usize = 2\n    let hi usize = 1\n    let _ = a[lo..<hi]\n}\n",
 			wantSub: "slice bounds out of range",
 		},
 		{
 			name:    "slice_range_hi_gt_len",
-			src:     "package t\npub fn main() {\n    let a = [1.u32, 2, 3]\n    let hi usize = 4\n    let _ = a[0:hi]\n}\n",
+			src:     "package t\npub fn main() {\n    let a = [1.u32, 2, 3]\n    let hi usize = 4\n    let _ = a[0..<hi]\n}\n",
 			wantSub: "slice bounds out of range",
 		},
 		{
 			name:       "simd_load_short_slice",
-			src:        "package t\npub fn main() {\n    let a = [1.u8, 2, 3, 4]\n    let _v = u8x16.load(a[0:4])\n}\n",
+			src:        "package t\npub fn main() {\n    let a = [1.u8, 2, 3, 4]\n    let _v = u8x16.load(a[0..<4])\n}\n",
 			wantSub:    "bounds check failed",
 			stage0Only: true,
 		},
 		{
 			name:       "simd_store_short_slice",
-			src:        "package t\nfn put_vec(s mut []u8) {\n    let v = u8x16.splat(5)\n    v.store(mut s)\n}\npub fn main() {\n    var a = [1.u8, 2, 3, 4]\n    put_vec(a[0:4])\n}\n",
+			src:        "package t\nfn put_vec(s mut []u8) {\n    let v = u8x16.splat(5)\n    v.store(mut s)\n}\npub fn main() {\n    var a = [1.u8, 2, 3, 4]\n    put_vec(a[0..<4])\n}\n",
 			wantSub:    "bounds check failed",
 			stage0Only: true,
 		},
@@ -764,7 +764,7 @@ func TestDebugRuntimeChecks(t *testing.T) {
 		},
 		{
 			name:    "opt_unwrap_loc",
-			src:     "package t\nfn mk() ?u32 = none\npub fn main() {\n    let _ = mk().unwrap\n}\n",
+			src:     "package t\nfn mk() u32 | None = none\npub fn main() {\n    let _ = mk().unwrap\n}\n",
 			wantSub: "unwrap called on none",
 		},
 		{
@@ -783,7 +783,7 @@ func TestDebugRuntimeChecks(t *testing.T) {
 pub fn main() {
     // Empty slice under UBSan must not perform NULL + 0 UB.
     let arr = [1.u32, 2, 3]
-    let _empty = arr[0:0]
+    let _empty = arr[0..<0]
     // Wrapping arithmetic remains wrapping in debug builds.
     let a u8 = 250
     let b u8 = 10

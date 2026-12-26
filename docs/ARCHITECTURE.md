@@ -7,12 +7,12 @@ This document describes the layout, compilation pipeline, determinism guarantees
 | Path | Description |
 | :--- | :--- |
 | `cmd/slc/` | CLI entry point for the Stage 0 Go compiler (`slc`) |
-| `internal/` | Stage 0 Go compiler packages (`span`, `lexer`, `ast`, `parser`, `pat`, `hir`, `borrowck`, `codegen`, `bindgen`, `driver`) — standard library only, zero external dependencies |
+| `internal/` | Stage 0 Go compiler packages (`span`, `lexer`, `ast`, `parser`, `pat`, `hir`, `borrowck`, `codegen`, `bindgen`, `driver`, `format`) — standard library only, zero external dependencies |
 | `self/` | Stage 1 self-hosted compiler written in Silica v0.3.1 (`package slc`, 9 files) |
-| `bootstrap/slc_boot.c` | Frozen portable C snapshot emitted from the verified fixed-point compiler (~1.4 MB / 21,247 lines) |
+| `bootstrap/slc_boot.c` | Frozen portable C snapshot emitted from the verified fixed-point compiler (~1.6 MB / 23,449 lines) |
 | `examples/` | Reference programs (`sm83` + Dart FFI host, `mini_psp`, `mini_lang`, `interp/threaded.slc`) |
 | `tests/` | End-to-end Go test suite including `TestSelfHostFixedPoint` |
-| `docs/` | Language guide, architecture guide, and compiler contracts |
+| `docs/` | Language guide, grammar, architecture guide, and compiler contracts |
 | `Makefile` | Targets for `stage0`, `bootstrap`, `clean-bootstrap`, and `test` |
 
 ## 2. Two-Stage Compiler Architecture
@@ -95,7 +95,7 @@ For emulator cores embedded in Flutter applications, Silica separates the high-p
 | macOS, iOS | Clang of Xcode |
 | Windows | Clang with the MSVC libraries: `clang --target=x86_64-pc-windows-msvc -std=gnu11 -O2 -shared` |
 
-MSVC (`cl.exe`) does not work, and the generated C stops with an `#error`. Expressions such as `if` and `switch` become statement expressions, and vector types become `vector_size` types. MSVC has neither of them. Clang for Windows uses the headers, the libraries and the linker of the installed Visual Studio, so the library links with code from MSVC. Install it as the "C++ Clang Compiler for Windows" component of Visual Studio or from the LLVM releases.
+MSVC (`cl.exe`) does not work, and the generated C stops with an `#error`. Expressions such as `if` become statement expressions, and vector types become `vector_size` types. MSVC has neither of them. Clang for Windows uses the headers, the libraries and the linker of the installed Visual Studio, so the library links with code from MSVC. Install it as the "C++ Clang Compiler for Windows" component of Visual Studio or from the LLVM releases.
 
 On Windows an exported function is marked with `__declspec(dllexport)`. On iOS `os.exec` always returns -1, because the SDK does not allow `system()`.
 
@@ -108,6 +108,8 @@ make test   # go test -p 1 ./...
 ```
 
 Package parallelism is pinned to `-p 1` because both `internal/driver` and `tests` execute `examples/mini_lang`, which writes to a shared temporary binary path.
+
+`TestSyntaxParity` runs the programs of `tests/syntax/` through both parsers, `TestRunSyntax` runs `tests/run/`, and `TestRepositoryIsFormatted` in `internal/format` fails when a `.slc` file is not in the format of `slc fmt`.
 
 `TestSelfHostFixedPoint` in `tests/e2e_test.go` verifies:
 - Stage 0 -> Stage 1 -> Stage 2 compilation and `SLC1_WAVE4_SELF_TEST_OK`

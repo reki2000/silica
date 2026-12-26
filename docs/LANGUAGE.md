@@ -1,6 +1,6 @@
 # Silica Language Guide (v0.4.0)
 
-This guide documents the Silica programming language (`.slc`) as implemented by the Stage 0 Go compiler and the Stage 1 self-hosted compiler.
+This guide documents the Silica programming language (`.slc`) as implemented by the Stage 0 Go compiler. The Stage 1 self-hosted compiler implements a [subset](SELF_HOST_CONTRACTS.md#8-language-coverage). [GRAMMAR.md](GRAMMAR.md) has the complete grammar.
 
 ## 1. Design Principles
 
@@ -11,7 +11,7 @@ Prioritized core principles:
 2. **Pragmatic static safety (ownership without lifetime complexity)**:
    Explicit `mut`/`move`, automatic deterministic `drop`, and second-class borrows (slices and `view`s) statically prevent memory errors and aliasing bugs without lifetime annotation noise. Low-level operations are isolated in `unsafe`.
 3. **Minimal symbols & keywords with low real-world boilerplate**:
-   Unify overlapping mechanisms to keep symbols and reserved words small (`T | E` + `None` unions, flow-sensitive narrowing, unified `if` branching with `else:`, contextual `is` and built-in `None` without reserving new keywords) while eliminating frequent boilerplate (colon-free type annotations, optional semicolons, zero-arg parenthesis omission, `..` cascades, and `??` default coalescing).
+   Unify overlapping mechanisms to keep symbols and reserved words small (`T | E` + `None` unions, flow-sensitive narrowing, unified `if` branching with `else:`, contextual `is` and built-in `None` without reserving new keywords) while eliminating frequent boilerplate (colon-free type annotations, optional semicolons, `()` omission on reads, `..` cascades, and `??` default coalescing).
 4. **"What you see is what runs" transparency & unambiguous grammar for fast compilation**:
    No implicit numeric conversions or hidden runtime costs (no implicit union-to-union retagging or silent copies); memory layout, control flow, and ownership transfers remain visible in source. An unambiguous grammar (minimal lookahead, local type inference, single-pass linear analysis) keeps compile times fast and the compiler simple enough to self-host (`self/`). `--debug` enables thorough runtime checks with zero release overhead.
 
@@ -20,7 +20,7 @@ Prioritized core principles:
 - **No `<...>` in syntax**: Generics, owned values, lists, and maps use square brackets (`List[T]`, `Map[K, V]`, `Own[T]`, `struct Arena[T]`).
 - **`@` only on declarations**: Attributes such as `@repr(c)`, `@export(flutter)`, `@export(wasm)`, `@interp`, `@savestate`, `@noncopy`, and `@cc(interp)` decorate declarations, never expressions.
 - **Minimal colons**: Bindings, struct fields, and parameters write `name Type` without `:`. Colons appear only in `case ...:`, `else:`, `Struct{field: val}`, and `bitstruct Name : Backing`.
-- **Optional semicolons (parser-side ASI)**: Statements end at `;` or a newline, except a leading `.` or `..` continues the preceding expression onto the next line. A leading `(` on a new line always begins a new statement.
+- **Optional semicolons (parser-side ASI)**: Statements end at `;` or a newline. A line that starts with `.`, `..`, or a binary operator continues the previous one, except for `-`, `*`, and `&`, which are also prefix operators. A leading `(` on a new line always begins a new statement.
 - **Explicit `unsafe`**: Raw pointer field access (`ptr->field`), dereference (`*ptr`), pointer indexing (`ptr[i]`), `extern "C"` calls, and inline `asm(...)` require an `unsafe` block or `unsafe fn`.
 
 ## 2. Program Structure
@@ -64,7 +64,6 @@ Top-level constants (`const NAME Type = expr`) support scalars and fixed arrays 
 | Tuple | `(T1, T2, ...)` | Move if any element is Move; second-class if any element is second-class |
 | Tagged union | `T \| E`, `T \| E1 \| E2` | Canonical flattened sum type (`None` last); `Own[T] \| None` uses an 8-byte nullable pointer niche (`NULL == None`, 0 tag bytes); Move if any member is Move; second-class if any member is second-class |
 | Unit absence | `None` (value `none`) | Copy, 0-byte member inside unions |
-| Optional alias | `?T` | Transition alias for `T \| None` |
 | String literal view | `Str` | Copy, immutable (`"..."`) |
 | Owned string | `String` | Move, heap-allocated, NUL-terminated internally; `f"..."` formats into owned `String` with compile-time specs `{expr:[<\|>][0][width][.prec][x\|X\|b]}` (`{{`/`}}` escapes) |
 | Unique heap pointer | `Own[T]` | Move, auto-dropped (`Own[T].new(val)`, safe `*o` deref, auto-deref `o.field`) |
@@ -95,7 +94,12 @@ Top-level constants (`const NAME Type = expr`) support scalars and fixed arrays 
 
 ### UFCS, Zero-Arg Calls & Cascades
 
-Any zero-argument function, method, or conversion may omit parentheses (`x.clz`, `b.items.pop`, `rel.i8.i16`). Taking a function pointer uses `&f`.
+A read looks like a field, and a call that does something shows `()`:
+
+- `()` may be left out of a conversion (`rel.i8.i16`), of a method that only reads its receiver (`x.clz`, `list.len`), and of a function reached through a type or a built-in namespace (`List[u8].new`, `os.argc`).
+- Every other call needs `()`: free functions, methods with `mut self` or `move self`, and `b.items.pop()` (`E0201`).
+
+Taking a function pointer uses `&f`.
 
 Resolution order for `x.f(args...)` / `x.f`:
 1. Direct `struct`/`bitstruct`/`view` field (`bitstruct.raw` included; colliding with a 0-arg method is `E0201`).
@@ -110,7 +114,11 @@ Dart-style `..` cascades sit immediately above assignment `=`:
 self.f ..z = r.z ..n = 0 ..h = r.h ..c = r.c
 ```
 
-Steps may be `..field = expr` (or compound assign), `..[idx] = expr`, or `..method(args)`. Unparenthesized nested cascades on the RHS of a step are rejected (`E0101`).
+Steps may be `..field = expr` (or compound assign), `..[idx] = expr`, or `..method(args)`. Unparenthesized nested cascades on the RHS of a step are rejected (`E0101`). A cascade on an existing variable or field is a statement and has no value. A cascade on a new value yields that value: `let c = Counter{n: 1}..inc()`.
+
+### Discarded Values
+
+An expression statement must have an effect. `a + 1;` and `s.len;` are errors (`E0412`), and so is a call whose result may be an `error`. Write `let _ = save(p)` to discard a value on purpose. A dropped `T | None` is allowed, as in `items.pop()`.
 
 ## 5. Declarations
 
@@ -147,6 +155,8 @@ enum Expr {
 }
 ```
 
+Where the enum is known, `.Variant` is enough: `let c Color = .Red`, `paint(.Blue)`, `if c == .Green`, `case .Binary(op, l, r):`.
+
 ### `view`, `interface`, `impl` & Generics
 
 ```silica
@@ -168,13 +178,29 @@ impl Bus for CpuBus {
 
 - `impl` blocks can be split across multiple files in the same package, and can target primitive and built-in types (`impl u32 { ... }`, `impl Str { ... }`, `impl String { ... }`) to add extension methods, 0-arg getters, and associated functions without extra keywords.
 - Interface-typed parameters are monomorphized automatically at every call site (zero dynamic dispatch overhead).
-- User-defined generics use square brackets: `struct Arena[T] { ... }`, `impl Arena[T] { ... }`, `fn swap[T](mut a T, mut b T)`.
+- User-defined generics use square brackets: `struct Arena[T] { ... }`, `impl Arena[T] { ... }`, `fn swap[T](mut a T, mut b T)`. Arguments are inferred, or given explicitly: `id[u64](5)`.
+- A generic parameter with a type is a constant. It takes a constant expression and works as an array length:
+  ```silica
+  struct Ring[T, N usize] {
+      items [N]T
+  }
+
+  fn texel[PSM u32](x u32) u32 {
+      if PSM {
+      case PSMCT32: x * 4
+      case PSMT8: x
+      else: 0
+      }
+  }
+
+  let t = texel[PSMT8](7)
+  ```
 
 ## 6. Control Flow
 
-- **Implicit returns**: The trailing expression of a block (`fn`, `if`/`else`, `unsafe`, `switch` arm) is its value in non-`void` contexts. Single-expression functions use `fn name(params) RetType = expr`.
+- **Implicit returns**: The trailing expression of a block (`fn`, `if`/`else`, `unsafe`, `case` arm) is its value in non-`void` contexts. Single-expression functions use `fn name(params) RetType = expr`.
 - **`if` / `else if` and flow-sensitive type narrowing**:
-  `if let` has been removed. Checking a union variable with `x == none`, `x != none`, `x is Type`, `x.is_some`, or `x.is_none` (including `!`, `&&`, `||`, and diverging guard clauses like `if x == none { return }`) automatically narrows `x` to the proven member or remainder union without introducing a separate variable:
+  Checking a union variable with `x == none`, `x != none`, `x is Type`, `x is not Type`, `x.is_some`, or `x.is_none` (including `!`, `&&`, `||`, and diverging guard clauses like `if x == none { return }`) automatically narrows `x` to the proven member or remainder union without introducing a separate variable:
   ```silica
   let val = cpu.read_reg(3)
   if val != none {
@@ -184,7 +210,7 @@ impl Bus for CpuBus {
   }
   ```
   Direct reassignment (`x = ...`) or passing `mut x` with the full union type invalidates narrowing; loop bodies pre-invalidate variables mutated inside the loop.
-- **`for` loops** (unified loop syntax; `while cond { ... }` remains as a transition alias):
+- **`for` loops** (the only loop):
   - Condition-only: `for cond { ... }`
   - Infinite: `for { ... }`
   - Half-open range: `for i in 0..<n { ... }`
@@ -196,12 +222,11 @@ impl Bus for CpuBus {
   - Destructuring: `let (hi, lo) = cpu.mul_u32(a, b)` and indexing `t.0`, `t.1`.
   - Unions: `T | E` (implicit member-to-union wrapping only; no implicit union-to-union widening), `x is Type` / `x is A | B` / `x is Error`, `None` type / `none` value, and `??` coalescing on any union containing `None` (`A | B | None ?? fallback` yields `A | B`; diverging RHS `?? return ...`, `?? break`, and `?? continue` are supported).
   - Error types & `?`: Declare error enums with `error IoErr { NotFound, Denied }` (contextual top-level keyword). Test or match all error members at once with `x is Error` or `case e Error:`. Postfix `expr?` propagates any `error` type or `None` member via early `return` (automatically dropping active locals) and unwraps the remaining non-error type(s).
-  - `?T` is a transition alias for `T | None` (with `some(v)`, `opt.is_some`, `opt.is_none`, `opt.unwrap` available on two-member `T | None`).
+  - `opt.is_some`, `opt.is_none`, and `opt.unwrap` work on a two-member `T | None`.
 - **Unified `if` (statement or expression; boolean, pattern/value, or tagless)**:
   - Simple boolean form: `if cond { ... } else if cond2 { ... } else { ... }`.
-  - Pattern / value / union-type form (when `{` begins with `case` or `else:`): supports integers, inclusive ranges (`1..=5`), multi-line comma lists, `Enum.Variant(binds...)`, union type arms (`case T:`, `case v T:`, `case A, B:`, `case pkg.T:`, `case [4]u8:`, `case buf [4]u8:`), `some(v)` / `none`, `bits(...)` patterns, and `else:` (narrowing the scrutinee to remaining uncovered members).
+  - Pattern / value / union-type form (when `{` begins with `case` or `else:`): supports integers, characters, and constants, ranges of them (`1..=5`, `'a'..='z'`, `0..<LIMIT`), multi-line comma lists, `Enum.Variant(binds...)` or `.Variant(binds...)`, union type arms (`case T:`, `case v T:`, `case A, B:`, `case pkg.T:`, `case [4]u8:`, `case buf [4]u8:`), `none`, `bits(...)` patterns, and `else:` (narrowing the scrutinee to remaining uncovered members).
   - Tagless conditional form: `if { case cond1: ... case cond2: ... else: ... }`.
-  - `switch` and `default:` remain supported as transition aliases for branching `if` and `else:`.
   - `bits(...)` patterns check total width (`E0401`), unreachable/shadowed arms (`E0409`), and exhaustiveness (`E0410`):
     ```silica
     if op {
@@ -235,7 +260,7 @@ fn append(mut dst List[String], move item String) {
 - **C / Flutter / Wasm exports**: `@repr(c)`, `@export(C)`, `@export(flutter)`, `@export(wasm)`, and `extern "C" { fn ... }`.
 - **WebAssembly targets**: `--target=wasm32` (`wasm32-unknown-unknown`) emits freestanding reactor C with `SLC_WASM_FREESTANDING`, SIMD128, tail calls (`return_call`), and exported `slc_alloc`/`slc_free`. `--target=wasm32-wasi` (`wasm32-wasip1`) targets WASI. Use `--target-cpu <cpu>` to pass `-march=<cpu>` (native) or `-mcpu=<cpu>` (`wasm32*`).
 - **Debug runtime checks (`--debug`)**: Enables `-O0 -g` by default, `file:line` diagnostics, bounds checks (fixed array, slice, slice range, SIMD `load`/`store` on slices), integer `/` & `%` zero-division and signed overflow checks (while `+`, `-`, `*`, `<<`, `>>` remain wrapping), `NULL` checks on raw pointer operations in `unsafe`, unreachable traps, `debug_assert` / `debug_assert_eq`, and ASan+UBSan on native non-shared non-Windows executables (on Windows, `-DSLC_DEBUG` runtime checks are enabled without `-fsanitize=address,undefined`).
-- **Bounds checking policy**: Constant out-of-bounds array indices (`[4]T` indexed by `9`) and constant invalid slice bounds (`a[2:9]`, `a[3:1]`) are rejected at compile time (`E0201`). Dynamic fixed-array and slice bounds checks run under `--debug` only (omitted in release builds for zero overhead); `List[T]` and `read_u*le` / `write_u*le` always check bounds.
+- **Bounds checking policy**: Constant out-of-bounds array indices (`[4]T` indexed by `9`) and constant invalid slice bounds (`a[2..<9]`, `a[3..<1]`) are rejected at compile time (`E0201`). Dynamic fixed-array and slice bounds checks run under `--debug` only (omitted in release builds for zero overhead); `List[T]` and `read_u*le` / `write_u*le` always check bounds.
 - **Compound shift assignments, attributes, and layout queries**: `<<=` and `>>=` compound assignments follow the same wrapping/masked shift rules as `<<` and `>>`. Unknown `@attr` attributes and invalid `@inline` arguments are compile-time errors (`E0201`); supported function attributes include `@inline` / `@inline(always)` / `@inline(never)`, `@interp`, `@cc(...)`, and `@export(...)`. Fixed array lengths accept compile-time constant integer expressions (`[N * 2]T`). `offset_of(StructType, field)` returns the C field byte offset (`usize`).
 - **GPU & WebGPU (`std.gpu`)**: Import `std.gpu` to access `gpu.*` handles (`Device`, `Buffer[T]`, `Ring[T]`, `Lease[T]`, `ParamRing[T]`, `ReadbackRing[T]`, `MappedRead[T]`, `Texture`, `Sampler`, `Surface`, `KernelSet`, `Encoder`, `ComputePass`, `DirtyPages`) as well as backend-independent zero-dependency adapters (`MappedRing[T]`, `MappedLease[T]`, `MappedParamRing[T]`, `CmdTape`). Structs annotated with `@repr(c) @gpu_layout(storage | uniform)` are verified byte-for-byte against WGSL layout (`E0501`). Built-ins `size_of(T)`, `offset_of(T, field)`, and `unsafe { slice_from_raw(ptr, count) }` support zero-copy staging buffers, and `slc bindgen --wgsl` emits matching WGSL structs and `bitstruct : u32` accessors. Use `--target=wasm32-webgpu` to emit the command-tape backend with a sibling `.webgpu.mjs` bridge, or `--gpu=wgpu` to enable the native `webgpu.h` hook.
 
@@ -244,10 +269,10 @@ fn append(mut dst List[String], move item String) {
 ### `os.*` & Runtime Helpers
 
 - `os.argc`, `os.argv(i)`
-- `os.read_file(path)` (`?String`), `os.write_file(path, content)` (`bool`)
+- `os.read_file(path)` (`String | None`), `os.write_file(path, content)` (`bool`)
 - `os.exec(cmd)` (`i32`), `os.exec_args(args List[String])` (`i32`)
 - `os.print(s)`, `os.println(s)`, `os.eprint(s)`, `os.eprintln(s)`, `os.exit(code)`
-- `os.is_dir(path)` (`bool`), `os.list_dir(path)` (`?List[String]`, sorted, excluding `.` and `..`)
+- `os.is_dir(path)` (`bool`), `os.list_dir(path)` (`List[String] | None`, sorted, excluding `.` and `..`)
 - `os.remove_file(path)` (`bool`), `os.mkdir_all(path)` (`bool`), `os.pid` (`u64`)
 - Runtime helpers: `print_u64`, `print_i64`, `print_hex`, `assert_eq`, `assert_true`, `debug_assert` (eliminated in release), `debug_assert_eq` (eliminated in release)
 
@@ -256,6 +281,7 @@ fn append(mut dst List[String], move item String) {
 | Code | Meaning |
 | :--- | :--- |
 | `E0101` | Syntax / parse error (including unparenthesized nested cascade RHS) |
+| `E0199` | Valid syntax that the self-hosted compiler does not implement yet |
 | `E0201` | Name resolution, type error, implicit integer conversion, endian arithmetic, field/0-arg method collision, unknown `@attr`, or constant out-of-bounds array/slice bounds |
 | `E0205` | `bitstruct` bit-width mismatch, gap, overlap, or out-of-range bit index |
 | `E0206` | Invalid `view` target, missing/duplicate field, or invalid sub-view |
@@ -266,5 +292,6 @@ fn append(mut dst List[String], move item String) {
 | `E0308` | `unsafe` boundary violation (`->`, `*p`, `p[i]`, `extern "C"`, or `asm(...)` outside `unsafe`) |
 | `E0401` | `bits(...)` pattern width mismatch vs scrutinee width |
 | `E0409` | Unreachable `bits(...)` arm (shadowed by preceding arms) |
-| `E0410` | Non-exhaustive `switch` (missing concrete value or missing `default:` on tagless value `switch`) |
+| `E0410` | Non-exhaustive branching `if` (missing concrete value, or missing `else:` on a tagless form used as a value) |
+| `E0412` | Expression statement without effect, or a dropped value that may be an `error` |
 | `E0501` | `@gpu_layout(storage|uniform)` or `@gpu_pod` host/WGSL layout mismatch or disallowed field type |
