@@ -37,9 +37,9 @@ const DEMO_WGSL Str = "@group(0) @binding(0) var<storage, read_write> vram: arra
 pub fn gpu_smoke_wasm() u32 {
     var cfg = gpu.DeviceConfig.defaults
     cfg ..power = gpu.Power.HighPerf ..label = "wasm_gpu"
-    if let dev = gpu.open(cfg) {
-        var d = move dev
-        var prim_ring = gpu.Ring[GpuPrim].new(mut d, 16, 3, "prims")
+    var dev = gpu.open(cfg)
+    if dev != none {
+        var prim_ring = gpu.Ring[GpuPrim].new(mut dev, 16, 3, "prims")
         prim_ring.next_frame
         var lease = prim_ring.alloc(2).unwrap
         let dst = lease.slice
@@ -125,7 +125,8 @@ pub fn main() {
     // 5. Readback guard directly yields []u32 slice
     let poll_res = readback.wait(mut dev, ticket)
     assert_true(poll_res.is_ready)
-    if let guard = poll_res.take {
+    let guard = poll_res.take
+    if guard != none {
         let px = guard.slice
         assert_eq(px.len.u64, 4)
         assert_eq(px[0].u64, 0x10203040)

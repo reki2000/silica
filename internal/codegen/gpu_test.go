@@ -80,7 +80,8 @@ pub fn main() {
 
     let poll = rb.wait(mut dev, ticket)
     assert_true(poll.is_ready)
-    if let guard = poll.take {
+    let guard = poll.take
+    if guard != none {
         let px = guard.slice
         assert_eq(px[0].u64, 0x11223344)
         assert_eq(px[1].u64, 0x55667788)

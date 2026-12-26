@@ -120,11 +120,13 @@ func findSecondClassType(t *hir.Type) *hir.Type {
 			return bad
 		}
 		return findSecondClassType(t.Val)
-	case hir.TypeOption:
-		if t.Untyped {
-			return nil
+	case hir.TypeUnion:
+		for _, m := range t.Members {
+			if bad := findSecondClassType(m); bad != nil {
+				return bad
+			}
 		}
-		return findSecondClassType(t.Elem)
+		return nil
 	case hir.TypeTuple:
 		for _, el := range t.Elems {
 			if bad := findSecondClassType(el); bad != nil {
@@ -957,8 +959,17 @@ func (fc *fnChecker) checkExpr(expr hir.Expr, isConsume bool) {
 	case *hir.IntLitExpr, *hir.FloatLitExpr, *hir.StringLitExpr, *hir.CharLitExpr, *hir.BoolLitExpr, *hir.NoneExpr, *hir.EnumLitExpr, *hir.FnRefExpr, *hir.ErrorExpr:
 		return
 
-	case *hir.SomeExpr:
+	case *hir.UnionWrapExpr:
 		fc.checkExpr(e.Value, true)
+
+	case *hir.TypeTestExpr:
+		fc.checkExpr(e.Value, false)
+
+	case *hir.NarrowMemberExpr:
+		fc.checkExpr(e.Base, isConsume && !fc.prog.IsCopy(e.Type))
+
+	case *hir.UnionSubsetExpr:
+		fc.checkExpr(e.Base, isConsume && !fc.prog.IsCopy(e.Type))
 
 	case *hir.CoalesceExpr:
 		fc.checkExpr(e.Left, isConsume)
@@ -1169,9 +1180,6 @@ func (fc *fnChecker) checkExpr(expr hir.Expr, isConsume bool) {
 
 	case *hir.IfExpr:
 		fc.checkIf(e, isConsume)
-
-	case *hir.IfLetExpr:
-		fc.checkIfLet(e, isConsume)
 
 	case *hir.SwitchExpr:
 		fc.checkSwitch(e, isConsume)
@@ -1644,7 +1652,7 @@ func (fc *fnChecker) checkCallArgExpr(e hir.Expr) {
 			fc.checkPathNotMoved(a, p)
 		}
 		return
-	case *hir.FieldExpr, *hir.TupleIndexExpr, *hir.IndexExpr, *hir.PtrFieldExpr:
+	case *hir.FieldExpr, *hir.TupleIndexExpr, *hir.IndexExpr, *hir.PtrFieldExpr, *hir.NarrowMemberExpr, *hir.UnionSubsetExpr:
 		fc.checkPlaceSubExprs(a)
 		if p, ok := exprToPath(a); ok && isDirectPlace(a) {
 			fc.checkPathNotMoved(a, p)
@@ -1869,46 +1877,12 @@ func (fc *fnChecker) checkIf(e *hir.IfExpr, isConsume bool) {
 	fc.mergeBranches(thenDiv, thenState, elseDiv, elseState)
 }
 
-func (fc *fnChecker) checkIfLet(e *hir.IfLetExpr, isConsume bool) {
-	fc.checkExpr(e.Value, false)
-	afterVal := fc.snapshot()
-
-	fc.diverged = false
-	fc.pushScope()
-	ownsDrop := fc.prog.NeedsDrop(e.BindType) && (isMoveExpr(e.Value) || !isDirectPlace(e.Value))
-	fc.defineVar(e.Name, e.BindType, e.Span, ownsDrop, false, false, hir.ModeRead)
-	fc.checkBlockValue(e.Then, isConsume)
-	thenDiv := fc.diverged
-	thenState := fc.snapshot()
-	fc.popScope()
-
-	if e.Else == nil {
-		if thenDiv {
-			fc.restore(afterVal)
-		} else {
-			fc.restore(mergeStates([]flowState{afterVal, thenState}))
-		}
-		fc.diverged = false
-		return
-	}
-
-	fc.restore(afterVal)
-	fc.diverged = false
-	fc.checkElse(e.Else, isConsume)
-	elseDiv := fc.diverged
-	elseState := fc.snapshot()
-
-	fc.mergeBranches(thenDiv, thenState, elseDiv, elseState)
-}
-
 func (fc *fnChecker) checkElse(el hir.Expr, isConsume bool) {
 	switch x := el.(type) {
 	case *hir.BlockExpr:
 		fc.checkBlockValue(x.Block, isConsume)
 	case *hir.IfExpr:
 		fc.checkIf(x, isConsume)
-	case *hir.IfLetExpr:
-		fc.checkIfLet(x, isConsume)
 	default:
 		fc.checkExpr(el, isConsume)
 	}
@@ -1937,9 +1911,7 @@ func (fc *fnChecker) checkSwitch(e *hir.SwitchExpr, isConsume bool) {
 	}
 	base := fc.snapshot()
 
-	hasCatchAll := e.PatPlan != nil
-	coveredSome := false
-	coveredNone := false
+	hasCatchAll := e.PatPlan != nil || e.Exhaustive
 	coveredVariants := make(map[string]bool)
 	var liveStates []flowState
 	curState := base
@@ -1952,14 +1924,11 @@ func (fc *fnChecker) checkSwitch(e *hir.SwitchExpr, isConsume bool) {
 			hasCatchAll = true
 		}
 		var armBindings []hir.SwitchBinding
+		armTypeBinding := make(map[string]bool)
 		seenBind := make(map[string]bool)
 		for _, item := range arm.Items {
 			if item.Kind == hir.ArmWildcard {
 				hasCatchAll = true
-			} else if item.Kind == hir.ArmSome {
-				coveredSome = true
-			} else if item.Kind == hir.ArmNone {
-				coveredNone = true
 			} else if item.Kind == hir.ArmEnum && item.EnumVariant != "" {
 				coveredVariants[item.EnumVariant] = true
 			}
@@ -1973,6 +1942,9 @@ func (fc *fnChecker) checkSwitch(e *hir.SwitchExpr, isConsume bool) {
 				if b.Name != "" && b.Name != "_" && !seenBind[b.Name] {
 					seenBind[b.Name] = true
 					armBindings = append(armBindings, b)
+					if item.Kind == hir.ArmType {
+						armTypeBinding[b.Name] = true
+					}
 				}
 			}
 		}
@@ -1985,7 +1957,8 @@ func (fc *fnChecker) checkSwitch(e *hir.SwitchExpr, isConsume bool) {
 		fc.diverged = false
 		fc.pushScope()
 		for _, b := range armBindings {
-			fc.defineVar(b.Name, b.Type, b.Span, false, false, false, hir.ModeRead)
+			ownsDrop := armTypeBinding[b.Name] && fc.prog.NeedsDrop(b.Type) && (isMoveExpr(e.Scrutinee) || !isDirectPlace(e.Scrutinee))
+			fc.defineVar(b.Name, b.Type, b.Span, ownsDrop, false, false, hir.ModeRead)
 		}
 		fc.checkBlockValue(arm.Body, isConsume)
 		armDiv := fc.diverged
@@ -2000,10 +1973,6 @@ func (fc *fnChecker) checkSwitch(e *hir.SwitchExpr, isConsume bool) {
 	if !hasCatchAll && !e.Tagless && e.Scrutinee != nil {
 		if st := e.Scrutinee.ExprType(); st != nil {
 			switch st.Kind {
-			case hir.TypeOption:
-				if coveredSome && coveredNone {
-					hasCatchAll = true
-				}
 			case hir.TypeEnum:
 				if ed := fc.prog.Enums[st.Name]; ed != nil && len(ed.Variants) > 0 {
 					allCovered := true
@@ -2048,6 +2017,15 @@ func (fc *fnChecker) checkPlaceSubExprs(expr hir.Expr) {
 
 	case *hir.MoveExpr:
 		fc.checkPlaceSubExprs(e.Value)
+
+	case *hir.NarrowMemberExpr:
+		fc.checkPlaceSubExprs(e.Base)
+
+	case *hir.UnionSubsetExpr:
+		fc.checkPlaceSubExprs(e.Base)
+
+	case *hir.TypeTestExpr:
+		fc.checkExpr(e.Value, false)
 
 	case *hir.FieldExpr:
 		fc.checkPlaceSubExprs(e.Target)
@@ -2285,6 +2263,12 @@ func (fc *fnChecker) extractLocalBorrow(init hir.Expr) (reads []borrowPath, writ
 				}
 			}
 		}
+	case *hir.UnionWrapExpr:
+		return fc.extractLocalBorrow(e.Value)
+	case *hir.NarrowMemberExpr:
+		return fc.extractLocalBorrow(e.Base)
+	case *hir.UnionSubsetExpr:
+		return fc.extractLocalBorrow(e.Base)
 	case *hir.IdentExpr:
 		if e.IsConst {
 			return nil, nil, false
@@ -2371,8 +2355,14 @@ func (fc *fnChecker) exprLocalEscapeOrigin(expr hir.Expr) (span.Span, bool) {
 		}
 		return span.Span{}, false
 
-	case *hir.SomeExpr:
+	case *hir.UnionWrapExpr:
 		return fc.exprLocalEscapeOrigin(e.Value)
+
+	case *hir.NarrowMemberExpr:
+		return fc.exprLocalEscapeOrigin(e.Base)
+
+	case *hir.UnionSubsetExpr:
+		return fc.exprLocalEscapeOrigin(e.Base)
 
 	case *hir.CoalesceExpr:
 		if orig, ok := fc.exprLocalEscapeOrigin(e.Left); ok {
@@ -2419,14 +2409,6 @@ func (fc *fnChecker) exprLocalEscapeOrigin(expr hir.Expr) (span.Span, bool) {
 		}
 		return fc.exprLocalEscapeOrigin(e.Else)
 
-	case *hir.IfLetExpr:
-		if e.Then != nil {
-			if orig, ok := fc.exprLocalEscapeOrigin(e.Then.TailExpr); ok {
-				return orig, true
-			}
-		}
-		return fc.exprLocalEscapeOrigin(e.Else)
-
 	case *hir.SwitchExpr:
 		for _, arm := range e.Arms {
 			if arm != nil && arm.Body != nil {
@@ -2455,6 +2437,10 @@ func (fc *fnChecker) addrOperandTainted(expr hir.Expr) (span.Span, bool) {
 		return fc.addrOperandTainted(e.Target)
 	case *hir.TupleIndexExpr:
 		return fc.addrOperandTainted(e.Target)
+	case *hir.NarrowMemberExpr:
+		return fc.addrOperandTainted(e.Base)
+	case *hir.UnionSubsetExpr:
+		return fc.addrOperandTainted(e.Base)
 	case *hir.IndexExpr:
 		if tt := e.Target.ExprType(); tt != nil && tt.Kind == hir.TypePtr {
 			return fc.exprLocalEscapeOrigin(e.Target)
@@ -2564,8 +2550,14 @@ func exprUsesIdent(expr hir.Expr, name string) bool {
 		return !e.IsConst && e.Name == name
 	case *hir.MoveExpr:
 		return exprUsesIdent(e.Value, name)
-	case *hir.SomeExpr:
+	case *hir.UnionWrapExpr:
 		return exprUsesIdent(e.Value, name)
+	case *hir.TypeTestExpr:
+		return exprUsesIdent(e.Value, name)
+	case *hir.NarrowMemberExpr:
+		return exprUsesIdent(e.Base, name)
+	case *hir.UnionSubsetExpr:
+		return exprUsesIdent(e.Base, name)
 	case *hir.CoalesceExpr:
 		return exprUsesIdent(e.Left, name) || exprUsesIdent(e.Right, name)
 	case *hir.UnaryExpr:
@@ -2702,14 +2694,6 @@ func exprUsesIdent(expr hir.Expr, name string) bool {
 		return blockUsesIdent(e.Block, name)
 	case *hir.IfExpr:
 		return exprUsesIdent(e.Cond, name) || blockUsesIdent(e.Then, name) || exprUsesIdent(e.Else, name)
-	case *hir.IfLetExpr:
-		if exprUsesIdent(e.Value, name) {
-			return true
-		}
-		if e.Name != name && blockUsesIdent(e.Then, name) {
-			return true
-		}
-		return exprUsesIdent(e.Else, name)
 	case *hir.SwitchExpr:
 		if exprUsesIdent(e.Scrutinee, name) {
 			return true

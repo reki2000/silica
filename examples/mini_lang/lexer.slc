@@ -41,37 +41,43 @@ impl Parser {
     }
 
     fn parse_term(mut self, mut arena Arena) ?u32 {
-        if let first = self.parse_factor(mut arena) {
+        switch self.parse_factor(mut arena) {
+        case some(first):
             var left = first
             self.skip_ws
             while self.pos < self.src.len && self.src.byte_at(self.pos) == 42 { // '*'
                 self.pos += 1
-                if let right = self.parse_factor(mut arena) {
+                switch self.parse_factor(mut arena) {
+                case some(right):
                     left = arena.add(move Expr.Mul(left, right))
-                } else {
+                case none:
                     return none
                 }
                 self.skip_ws
             }
             return some(left)
+        case none:
         }
         none
     }
 
     fn parse_expr(mut self, mut arena Arena) ?u32 {
-        if let first = self.parse_term(mut arena) {
+        switch self.parse_term(mut arena) {
+        case some(first):
             var left = first
             self.skip_ws
             while self.pos < self.src.len && self.src.byte_at(self.pos) == 43 { // '+'
                 self.pos += 1
-                if let right = self.parse_term(mut arena) {
+                switch self.parse_term(mut arena) {
+                case some(right):
                     left = arena.add(move Expr.Add(left, right))
-                } else {
+                case none:
                     return none
                 }
                 self.skip_ws
             }
             return some(left)
+        case none:
         }
         none
     }

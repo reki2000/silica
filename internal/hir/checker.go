@@ -127,6 +127,7 @@ type checker struct {
 	inUnsafe     bool
 	valuePos     bool
 	importedPkgs map[string]string
+	narrow       map[*varEntry]narrowEntry
 }
 
 type pendingFunc struct {
@@ -720,7 +721,75 @@ func (c *checker) resolveType(te ast.TypeExpr) *Type {
 		return PtrType(c.resolveType(t.Elem), t.Mutable)
 
 	case *ast.OptionType:
-		return OptionType(c.resolveType(t.Elem))
+		elem := c.resolveType(t.Elem)
+		if elem.Kind == TypeVoid {
+			c.errorf("E0201", t.Elem.NodeSpan(), "cannot use `void` in optional/union type; use `None` instead")
+			return ErrorType()
+		}
+		return OptionType(elem)
+
+	case *ast.UnionType:
+		var resolved []*Type
+		for _, mt := range t.Members {
+			rm := c.resolveType(mt)
+			if rm.Kind == TypeError {
+				return ErrorType()
+			}
+			if rm.Kind == TypeVoid {
+				c.errorf("E0201", mt.NodeSpan(), "cannot use `void` in union type; use `None` instead")
+				return ErrorType()
+			}
+			if _, isOpt := mt.(*ast.OptionType); isOpt {
+				// Allow `?T | None` or `?T | ?U` flattening without false duplicate diagnostic on None.
+				if rm.Kind == TypeUnion {
+					for _, sub := range rm.Members {
+						dup := false
+						for _, prev := range resolved {
+							if prev.Equal(sub) && sub.Kind != TypeNone {
+								dup = true
+								break
+							}
+						}
+						if dup {
+							c.errorf("E0201", mt.NodeSpan(), fmt.Sprintf("duplicate type `%s` in union", sub.String()))
+						} else {
+							resolved = append(resolved, sub)
+						}
+					}
+					continue
+				}
+			}
+			if rm.Kind == TypeUnion {
+				for _, sub := range rm.Members {
+					dup := false
+					for _, prev := range resolved {
+						if prev.Equal(sub) {
+							dup = true
+							break
+						}
+					}
+					if dup {
+						c.errorf("E0201", mt.NodeSpan(), fmt.Sprintf("duplicate type `%s` in union", sub.String()))
+					} else {
+						resolved = append(resolved, sub)
+					}
+				}
+				continue
+			}
+			dup := false
+			for _, prev := range resolved {
+				if prev.Equal(rm) {
+					dup = true
+					break
+				}
+			}
+			if dup {
+				c.errorf("E0201", mt.NodeSpan(), fmt.Sprintf("duplicate type `%s` in union", rm.String()))
+			} else {
+				resolved = append(resolved, rm)
+			}
+		}
+		return UnionType(resolved...)
 
 	case *ast.TupleType:
 		elems := make([]*Type, len(t.Elems))
@@ -1581,8 +1650,14 @@ func (c *checker) checkBlock(b *ast.BlockExpr, expected *Type, tailInValuePos bo
 		return &Block{Type: VoidType()}
 	}
 	saved := c.scope
-	c.scope = newScope(saved)
-	defer func() { c.scope = saved }()
+	localScope := newScope(saved)
+	c.scope = localScope
+	defer func() {
+		for _, ve := range localScope.vars {
+			delete(c.narrow, ve)
+		}
+		c.scope = saved
+	}()
 
 	var stmts []Stmt
 	diverges := false
@@ -1617,8 +1692,6 @@ func (c *checker) checkBlock(b *ast.BlockExpr, expected *Type, tailInValuePos bo
 func exprDiverges(e Expr) bool {
 	switch x := e.(type) {
 	case *IfExpr:
-		return x.Diverges
-	case *IfLetExpr:
 		return x.Diverges
 	case *SwitchExpr:
 		return x.Diverges
@@ -1731,19 +1804,30 @@ func (c *checker) checkStmt(st ast.Stmt) (Stmt, bool) {
 		return &ContinueStmt{Span: s.Span}, true
 
 	case *ast.WhileStmt:
+		mutated := make(map[string]bool)
+		collectMutatedVarsAST(s.Body, mutated)
+		invalidateNarrowByNames(c.narrow, mutated)
+		preLoop := cloneNarrow(c.narrow)
 		cond := c.checkExprVal(s.Cond, BoolType(), true)
 		if cond.ExprType().Kind != TypeBool && cond.ExprType().Kind != TypeError {
 			c.errorf("E0201", s.Cond.NodeSpan(), fmt.Sprintf("`while` condition must be `bool`, got `%s`", cond.ExprType().String()))
 		}
+		facts := c.extractConditionFacts(cond)
+		c.narrow = applyNarrowFacts(cloneNarrow(preLoop), facts, true)
 		c.loopDepth++
 		body := c.checkBlock(s.Body, nil, false)
 		c.loopDepth--
+		c.narrow = preLoop
 		return &WhileStmt{Cond: cond, Body: body, Span: s.Span}, false
 
 	case *ast.ForInStmt:
 		return c.checkForIn(s), false
 
 	case *ast.ForClauseStmt:
+		mutated := make(map[string]bool)
+		collectMutatedVarsAST(s.Post, mutated)
+		collectMutatedVarsAST(s.Body, mutated)
+		invalidateNarrowByNames(c.narrow, mutated)
 		saved := c.scope
 		c.scope = newScope(saved)
 		var initS, postS Stmt
@@ -1767,8 +1851,22 @@ func (c *checker) checkStmt(st ast.Stmt) (Stmt, bool) {
 		return &ForClauseStmt{Init: initS, Cond: cond, Post: postS, Body: body, Span: s.Span}, false
 
 	case *ast.AssignStmt:
-		lhs := c.checkExprVal(s.LHS, nil, true)
 		op := convertAssignOp(s.Op)
+		if op == AssignEq {
+			if id, ok := s.LHS.(*ast.IdentExpr); ok {
+				if v := c.scope.lookup(id.Name); v != nil {
+					if _, narrowed := c.narrow[v]; narrowed {
+						rhs := c.checkExprVal(s.RHS, v.typ, true)
+						delete(c.narrow, v)
+						lhs := c.checkExprVal(s.LHS, nil, true)
+						c.checkAssignTargetMutability(lhs, s.Span)
+						rhs = c.unifyAssign(lhs.ExprType(), rhs, s.RHS.NodeSpan())
+						return &AssignStmt{LHS: lhs, Op: op, RHS: rhs, Span: s.Span}, false
+					}
+				}
+			}
+		}
+		lhs := c.checkExprVal(s.LHS, nil, true)
 		lhsType := lhs.ExprType()
 		c.checkAssignTargetMutability(lhs, s.Span)
 		exp := lhsType
@@ -1793,6 +1891,9 @@ func (c *checker) checkStmt(st ast.Stmt) (Stmt, bool) {
 }
 
 func (c *checker) checkForIn(s *ast.ForInStmt) *ForInStmt {
+	mutated := make(map[string]bool)
+	collectMutatedVarsAST(s.Body, mutated)
+	invalidateNarrowByNames(c.narrow, mutated)
 	if re, ok := s.Iter.(*ast.RangeExpr); ok {
 		if s.KeyVar != "" {
 			c.errorf("E0201", s.Span, "range `for` loop takes a single loop variable")
@@ -1967,6 +2068,8 @@ func (c *checker) checkAssignTargetMutability(lhs Expr, sp span.Span) {
 		if e.IsConst {
 			c.errorf("E0201", sp, fmt.Sprintf("cannot assign to constant `%s`", e.Name))
 		}
+	case *NarrowMemberExpr:
+		c.checkAssignTargetMutability(e.Base, sp)
 	case *FieldExpr:
 		if e.IsViewField && e.ViewField != nil && e.ViewField.Mode != ModeMut {
 			c.errorf("E0201", sp, fmt.Sprintf("cannot mutate read-only view field `%s`", e.Field))
@@ -2098,11 +2201,7 @@ func (c *checker) checkExpr(expr ast.Expr, expected *Type) Expr {
 		return &BoolLitExpr{Value: e.Value, Type: BoolType(), Span: e.Span}
 
 	case *ast.NoneExpr:
-		t := UntypedOptionType()
-		if expected != nil && expected.Kind == TypeOption && !expected.Untyped {
-			t = expected
-		}
-		return &NoneExpr{Type: t, Span: e.Span}
+		return &NoneExpr{Type: NoneType(), Span: e.Span}
 
 	case *ast.IdentExpr:
 		return c.checkIdent(e)
@@ -2123,6 +2222,9 @@ func (c *checker) checkExpr(expr ast.Expr, expected *Type) Expr {
 
 	case *ast.CoalesceExpr:
 		return c.checkCoalesce(e, expected)
+
+	case *ast.TypeTestExpr:
+		return c.checkTypeTest(e)
 
 	case *ast.CallExpr:
 		return c.checkCall(e, expected)
@@ -2167,9 +2269,6 @@ func (c *checker) checkExpr(expr ast.Expr, expected *Type) Expr {
 	case *ast.IfExpr:
 		return c.checkIf(e, expected)
 
-	case *ast.IfLetExpr:
-		return c.checkIfLet(e, expected)
-
 	case *ast.SwitchExpr:
 		return c.checkSwitch(e, expected)
 
@@ -2211,7 +2310,24 @@ func (c *checker) checkExpr(expr ast.Expr, expected *Type) Expr {
 
 func (c *checker) checkIdent(e *ast.IdentExpr) Expr {
 	if v := c.scope.lookup(e.Name); v != nil {
-		return &IdentExpr{Name: e.Name, IsSelf: v.isSelf, IsLocal: v.isLocal, Type: v.typ, Span: e.Span}
+		base := &IdentExpr{Name: e.Name, IsSelf: v.isSelf, IsLocal: v.isLocal, Type: v.typ, Span: e.Span}
+		if ne, ok := c.narrow[v]; ok && ne.narrowType != nil && !ne.narrowType.Equal(ne.origType) {
+			if ne.narrowType.Kind != TypeUnion {
+				return &NarrowMemberExpr{
+					Base:      base,
+					MemberIdx: ne.origType.UnionIndex(ne.narrowType),
+					Type:      ne.narrowType,
+					Span:      e.Span,
+				}
+			}
+			return &UnionSubsetExpr{
+				Base:     base,
+				OrigType: ne.origType,
+				Type:     ne.narrowType,
+				Span:     e.Span,
+			}
+		}
+		return base
 	}
 	if cd := c.prog.Consts[e.Name]; cd != nil {
 		return &IdentExpr{Name: e.Name, IsConst: true, Type: cd.Type, Span: e.Span}
@@ -2385,13 +2501,19 @@ func isLocalAddress(expr Expr) bool {
 func (c *checker) checkBinary(e *ast.BinaryExpr, expected *Type) Expr {
 	op := convertBinaryOp(e.Op)
 
-	// Logical ops.
+	// Logical ops with short-circuit narrowing.
 	if op == BinLogAnd || op == BinLogOr {
 		left := c.checkExprVal(e.Left, BoolType(), true)
-		right := c.checkExprVal(e.Right, BoolType(), true)
 		if left.ExprType().Kind != TypeBool && left.ExprType().Kind != TypeError {
 			c.errorf("E0201", e.Left.NodeSpan(), fmt.Sprintf("operator `%s` requires `bool` operands, got `%s`", op.String(), left.ExprType().String()))
 		}
+		facts := c.extractConditionFacts(left)
+		saved := c.narrow
+		if len(facts) > 0 {
+			c.narrow = applyNarrowFacts(cloneNarrow(c.narrow), facts, op == BinLogAnd)
+		}
+		right := c.checkExprVal(e.Right, BoolType(), true)
+		c.narrow = saved
 		if right.ExprType().Kind != TypeBool && right.ExprType().Kind != TypeError {
 			c.errorf("E0201", e.Right.NodeSpan(), fmt.Sprintf("operator `%s` requires `bool` operands, got `%s`", op.String(), right.ExprType().String()))
 		}
@@ -2430,6 +2552,11 @@ func (c *checker) checkBinary(e *ast.BinaryExpr, expected *Type) Expr {
 
 	// Comparison ops.
 	if op == BinEq || op == BinNe || op == BinLt || op == BinLe || op == BinGt || op == BinGe {
+		if op == BinEq || op == BinNe {
+			if res := c.checkNoneComparison(op, e.Left, e.Right, e.Span); res != nil {
+				return res
+			}
+		}
 		left := c.checkExprVal(e.Left, nil, true)
 		right := c.checkExprVal(e.Right, nil, true)
 		lt, rt := left.ExprType(), right.ExprType()
@@ -2439,6 +2566,31 @@ func (c *checker) checkBinary(e *ast.BinaryExpr, expected *Type) Expr {
 		// Allow == and != on any combination of String and Str.
 		if (op == BinEq || op == BinNe) && lt.IsStringLike() && rt.IsStringLike() {
 			return &BinaryExpr{Op: op, Left: left, Right: right, Type: BoolType(), Span: e.Span}
+		}
+		// Also handle union vs none returned from arbitrary non-local expressions.
+		if (op == BinEq || op == BinNe) && (lt.Kind == TypeUnion && rt.Kind == TypeNone || rt.Kind == TypeUnion && lt.Kind == TypeNone) {
+			uExpr := left
+			uType := lt
+			if rt.Kind == TypeUnion {
+				uExpr = right
+				uType = rt
+			}
+			noneIdx := uType.UnionIndex(NoneType())
+			if noneIdx < 0 {
+				c.errorf("E0201", e.Span, fmt.Sprintf("union `%s` does not contain `None`", uType.String()))
+				return &BinaryExpr{Op: op, Left: left, Right: right, Type: BoolType(), Span: e.Span}
+			}
+			return &TypeTestExpr{
+				Value:         uExpr,
+				TargetType:    NoneType(),
+				TargetIndices: []int{noneIdx},
+				Negated:       op == BinNe,
+				Type:          BoolType(),
+				Span:          e.Span,
+			}
+		}
+		if (op == BinEq || op == BinNe) && lt.Kind == TypeNone && rt.Kind == TypeNone {
+			return &BoolLitExpr{Value: op == BinEq, Type: BoolType(), Span: e.Span}
 		}
 		lt, rt, ok := c.unifyPair(lt, rt, left, right)
 		if !ok {
@@ -2494,9 +2646,89 @@ func (c *checker) checkBinary(e *ast.BinaryExpr, expected *Type) Expr {
 	return &BinaryExpr{Op: op, Left: left, Right: right, Type: lt, Span: e.Span}
 }
 
+func (c *checker) checkNoneComparison(op BinaryOp, leftAST, rightAST ast.Expr, sp span.Span) Expr {
+	_, leftIsNone := leftAST.(*ast.NoneExpr)
+	_, rightIsNone := rightAST.(*ast.NoneExpr)
+	if !leftIsNone && !rightIsNone {
+		return nil
+	}
+	if leftIsNone && rightIsNone {
+		return &BoolLitExpr{Value: op == BinEq, Type: BoolType(), Span: sp}
+	}
+	otherAST := leftAST
+	if leftIsNone {
+		otherAST = rightAST
+	}
+	base, phys, active, _, ok := c.checkRawUnionPlace(otherAST)
+	if !ok {
+		return nil
+	}
+	if active.Kind == TypeNone {
+		return &BoolLitExpr{Value: op == BinEq, Type: BoolType(), Span: sp}
+	}
+	if active.Kind != TypeUnion || !active.UnionHasNone() {
+		c.errorf("E0201", sp, fmt.Sprintf("type `%s` does not contain `None`", active.String()))
+		return &BoolLitExpr{Value: false, Type: BoolType(), Span: sp}
+	}
+	noneIdx := phys.UnionIndex(NoneType())
+	if noneIdx < 0 {
+		return &BoolLitExpr{Value: false, Type: BoolType(), Span: sp}
+	}
+	return &TypeTestExpr{
+		Value:         base,
+		TargetType:    NoneType(),
+		TargetIndices: []int{noneIdx},
+		Negated:       op == BinNe,
+		Type:          BoolType(),
+		Span:          sp,
+	}
+}
+
+func (c *checker) checkTypeTest(e *ast.TypeTestExpr) Expr {
+	target := c.resolveType(e.Target)
+	var base Expr
+	var physType, activeType *Type
+	if b, pt, at, _, ok := c.checkRawUnionPlace(e.Value); ok {
+		base, physType, activeType = b, pt, at
+	} else {
+		base = c.checkExprVal(e.Value, nil, true)
+		physType = base.ExprType()
+		activeType = physType
+	}
+	if target.Kind == TypeError || activeType.Kind == TypeError {
+		return &TypeTestExpr{Value: base, TargetType: target, Type: BoolType(), Span: e.Span}
+	}
+	if activeType.Kind != TypeUnion {
+		c.errorf("E0201", e.Span, fmt.Sprintf("`is` operator requires a union type on the left-hand side, got `%s`", activeType.String()))
+		return &TypeTestExpr{Value: base, TargetType: target, Type: BoolType(), Span: e.Span}
+	}
+	targets := []*Type{target}
+	if target.Kind == TypeUnion {
+		targets = target.Members
+	}
+	indices := make([]int, 0, len(targets))
+	for _, tm := range targets {
+		if activeType.UnionIndex(tm) < 0 {
+			c.errorf("E0201", e.Target.NodeSpan(), fmt.Sprintf("type `%s` is not a member of union `%s`", tm.String(), activeType.String()))
+			continue
+		}
+		if idx := physType.UnionIndex(tm); idx >= 0 {
+			indices = append(indices, idx)
+		}
+	}
+	return &TypeTestExpr{
+		Value:         base,
+		TargetType:    target,
+		TargetIndices: indices,
+		Negated:       false,
+		Type:          BoolType(),
+		Span:          e.Span,
+	}
+}
+
 func (c *checker) checkCoalesce(e *ast.CoalesceExpr, expected *Type) Expr {
 	var leftExp *Type
-	if expected != nil && expected.Kind != TypeVoid && expected.Kind != TypeError && expected.Kind != TypeOption {
+	if expected != nil && expected.Kind != TypeVoid && expected.Kind != TypeError && !expected.UnionHasNone() {
 		leftExp = OptionType(expected)
 	}
 	left := c.checkExprVal(e.Left, leftExp, true)
@@ -2505,23 +2737,20 @@ func (c *checker) checkCoalesce(e *ast.CoalesceExpr, expected *Type) Expr {
 		right := c.checkExprVal(e.Right, expected, true)
 		return &CoalesceExpr{Left: left, Right: right, Type: right.ExprType(), Span: e.Span}
 	}
-	if lt.Kind != TypeOption {
-		c.errorf("E0201", e.Left.NodeSpan(), fmt.Sprintf("`??` left operand must be an optional `?T`, got `%s`", lt.String()))
+	if lt.Kind == TypeNone {
+		right := c.checkExprVal(e.Right, expected, true)
+		rt := materializeUntypedExpr(right)
+		return &CoalesceExpr{Left: left, Right: right, Type: rt, Span: e.Span}
+	}
+	if !lt.UnionHasNone() {
+		c.errorf("E0201", e.Left.NodeSpan(), fmt.Sprintf("`??` left operand must be a union containing `None`, got `%s`", lt.String()))
 		right := c.checkExprVal(e.Right, expected, true)
 		return &CoalesceExpr{Left: left, Right: right, Type: ErrorType(), Span: e.Span}
 	}
-	if lt.Untyped {
-		right := c.checkExprVal(e.Right, expected, true)
-		rt := materializeUntypedExpr(right)
-		if rt.Kind != TypeError {
-			coerceUntyped(left, OptionType(rt))
-		}
-		return &CoalesceExpr{Left: left, Right: right, Type: rt, Span: e.Span}
-	}
-	inner := lt.Elem
-	right := c.checkExprVal(e.Right, inner, true)
-	right = c.unifyAssign(inner, right, e.Right.NodeSpan())
-	return &CoalesceExpr{Left: left, Right: right, Type: inner, Span: e.Span}
+	resType := lt.UnionWithout(NoneType())
+	right := c.checkExprVal(e.Right, resType, true)
+	right = c.unifyAssign(resType, right, e.Right.NodeSpan())
+	return &CoalesceExpr{Left: left, Right: right, Type: resType, Span: e.Span}
 }
 
 func (c *checker) unifyPair(lt, rt *Type, left, right Expr) (*Type, *Type, bool) {
@@ -2552,25 +2781,86 @@ func (c *checker) unifyPair(lt, rt *Type, left, right Expr) (*Type, *Type, bool)
 		coerceUntyped(right, lt)
 		return lt, lt, true
 	}
-	if lt.Kind == TypeOption && lt.Untyped && rt.Kind == TypeOption && !rt.Untyped {
-		coerceUntyped(left, rt)
-		return rt, rt, true
-	}
-	if rt.Kind == TypeOption && rt.Untyped && lt.Kind == TypeOption && !lt.Untyped {
-		coerceUntyped(right, lt)
-		return lt, lt, true
-	}
-	if lt.Kind == TypeOption && rt.Kind == TypeOption && !lt.Untyped && !rt.Untyped {
-		if lt.Elem.Kind == TypeInt && lt.Elem.Untyped && rt.Elem.Kind == TypeInt && !rt.Elem.Untyped {
-			coerceUntyped(left, rt)
-			return rt, rt, true
-		}
-		if rt.Elem.Kind == TypeInt && rt.Elem.Untyped && lt.Elem.Kind == TypeInt && !lt.Elem.Untyped {
-			coerceUntyped(right, lt)
-			return lt, lt, true
-		}
-	}
 	return lt, rt, false
+}
+
+func (c *checker) tryWrapUnion(expected *Type, expr Expr, sp span.Span) (Expr, bool) {
+	if expected == nil || expected.Kind != TypeUnion || expr == nil {
+		return expr, false
+	}
+	actual := expr.ExprType()
+	if actual == nil || actual.Kind == TypeError {
+		return expr, true
+	}
+	if expected.Equal(actual) {
+		return expr, true
+	}
+	if idx := expected.UnionIndex(actual); idx >= 0 {
+		return &UnionWrapExpr{Value: expr, MemberIdx: idx, Type: expected, Span: sp}, true
+	}
+	// Safe pointer weakening `*mut T` -> `*const T` member if present.
+	if actual.Kind == TypePtr && actual.Mutable {
+		constPtr := PtrType(actual.Elem, false)
+		if idx := expected.UnionIndex(constPtr); idx >= 0 {
+			return &UnionWrapExpr{Value: expr, MemberIdx: idx, Type: expected, Span: sp}, true
+		}
+	}
+	// Untyped integer / float literal matching a unique numeric member.
+	if actual.Kind == TypeInt && actual.Untyped {
+		var matches []int
+		for i, m := range expected.Members {
+			if m.Kind == TypeInt && !m.Untyped {
+				matches = append(matches, i)
+			}
+		}
+		if len(matches) == 1 {
+			m := expected.Members[matches[0]]
+			if !coerceUntyped(expr, m) {
+				c.errorf("E0201", sp, fmt.Sprintf("integer literal does not fit in type `%s`", m.String()))
+			}
+			return &UnionWrapExpr{Value: expr, MemberIdx: matches[0], Type: expected, Span: sp}, true
+		}
+		if len(matches) > 1 {
+			c.errorf("E0201", sp, fmt.Sprintf("ambiguous integer literal for union `%s`", expected.String()))
+			return expr, true
+		}
+		return expr, false
+	}
+	if actual.Kind == TypeFloat && actual.Untyped {
+		var matches []int
+		for i, m := range expected.Members {
+			if m.Kind == TypeFloat && !m.Untyped {
+				matches = append(matches, i)
+			}
+		}
+		if len(matches) == 1 {
+			m := expected.Members[matches[0]]
+			coerceUntyped(expr, m)
+			return &UnionWrapExpr{Value: expr, MemberIdx: matches[0], Type: expected, Span: sp}, true
+		}
+		if len(matches) > 1 {
+			c.errorf("E0201", sp, fmt.Sprintf("ambiguous float literal for union `%s`", expected.String()))
+			return expr, true
+		}
+		return expr, false
+	}
+	// Untyped `some(lit)` wrapping into matching `T | None`.
+	if uw, ok := expr.(*UnionWrapExpr); ok && uw.Value != nil {
+		vt := uw.Value.ExprType()
+		if vt != nil && vt.Untyped {
+			if elem, isOpt := expected.OptionElem(); isOpt {
+				if (vt.IsInt() && elem.IsInt()) || (vt.IsFloat() && elem.IsFloat()) {
+					if !coerceUntyped(uw.Value, elem) {
+						c.errorf("E0201", sp, fmt.Sprintf("value does not fit in type `%s`", elem.String()))
+					}
+					uw.Type = expected
+					uw.MemberIdx = expected.UnionIndex(elem)
+					return uw, true
+				}
+			}
+		}
+	}
+	return expr, false
 }
 
 func (c *checker) unifyAssign(expected *Type, expr Expr, sp span.Span) Expr {
@@ -2588,6 +2878,13 @@ func (c *checker) unifyAssign(expected *Type, expr Expr, sp span.Span) Expr {
 	if expected.Kind == TypePtr && !expected.Mutable && actual.Kind == TypePtr && actual.Mutable && expected.Elem.Equal(actual.Elem) {
 		return expr
 	}
+	if expected.Kind == TypeUnion {
+		if wrapped, ok := c.tryWrapUnion(expected, expr, sp); ok {
+			return wrapped
+		}
+		c.errorf("E0201", sp, fmt.Sprintf("type mismatch: expected `%s`, got `%s`", expected.String(), actual.String()))
+		return expr
+	}
 	if actual.Kind == TypeInt && actual.Untyped && expected.Kind == TypeInt {
 		if !coerceUntyped(expr, expected) {
 			c.errorf("E0201", sp, fmt.Sprintf("integer literal does not fit in type `%s`", expected.String()))
@@ -2597,18 +2894,6 @@ func (c *checker) unifyAssign(expected *Type, expr Expr, sp span.Span) Expr {
 	if actual.Kind == TypeFloat && actual.Untyped && expected.Kind == TypeFloat {
 		coerceUntyped(expr, expected)
 		return expr
-	}
-	if actual.Kind == TypeOption && actual.Untyped && expected.Kind == TypeOption {
-		coerceUntyped(expr, expected)
-		return expr
-	}
-	if actual.Kind == TypeOption && expected.Kind == TypeOption && !actual.Untyped && !expected.Untyped {
-		if actual.Elem.Untyped && ((actual.Elem.IsInt() && expected.Elem.IsInt()) || (actual.Elem.IsFloat() && expected.Elem.IsFloat())) {
-			if !coerceUntyped(expr, expected) {
-				c.errorf("E0201", sp, fmt.Sprintf("value does not fit in type `%s`", expected.String()))
-			}
-			return expr
-		}
 	}
 	c.errorf("E0201", sp, fmt.Sprintf("type mismatch: expected `%s`, got `%s`", expected.String(), actual.String()))
 	return expr
@@ -2636,15 +2921,11 @@ func coerceUntyped(expr Expr, target *Type) bool {
 			e.Type = target
 		}
 		return true
-	case *NoneExpr:
-		if e.Type.Untyped && target.Kind == TypeOption {
+	case *UnionWrapExpr:
+		if elem, ok := target.OptionElem(); ok && e.Value != nil && e.Value.ExprType() != nil && e.Value.ExprType().Untyped {
 			e.Type = target
-		}
-		return true
-	case *SomeExpr:
-		if target.Kind == TypeOption && !target.Untyped && e.Type.Kind == TypeOption && !e.Type.Untyped && e.Type.Elem.Untyped {
-			e.Type = target
-			return coerceUntyped(e.Value, target.Elem)
+			e.MemberIdx = target.UnionIndex(elem)
+			return coerceUntyped(e.Value, elem)
 		}
 		return true
 	case *MoveExpr:
@@ -2675,20 +2956,6 @@ func coerceUntyped(expr Expr, target *Type) bool {
 		}
 		return true
 	case *IfExpr:
-		if e.Type.Untyped {
-			e.Type = target
-			ok := true
-			if e.Then != nil && !e.Then.Diverges && e.Then.TailExpr != nil {
-				e.Then.Type = target
-				ok = coerceUntyped(e.Then.TailExpr, target) && ok
-			}
-			if e.Else != nil {
-				ok = coerceUntyped(e.Else, target) && ok
-			}
-			return ok
-		}
-		return true
-	case *IfLetExpr:
 		if e.Type.Untyped {
 			e.Type = target
 			ok := true
@@ -2733,21 +3000,40 @@ func materializeUntyped(t *Type) *Type {
 	if t.Kind == TypeFloat && t.Untyped {
 		return FloatType(64)
 	}
-	if t.Kind == TypeOption && !t.Untyped && t.Elem != nil && t.Elem.Untyped {
-		return OptionType(materializeUntyped(t.Elem))
+	if t.Kind == TypeUnion {
+		changed := false
+		members := make([]*Type, len(t.Members))
+		for i, m := range t.Members {
+			if m.Untyped {
+				members[i] = materializeUntyped(m)
+				changed = true
+			} else {
+				members[i] = m
+			}
+		}
+		if changed {
+			return UnionType(members...)
+		}
 	}
 	return t
 }
 
 func materializeUntypedExpr(expr Expr) *Type {
 	t := expr.ExprType()
-	if t != nil && (t.Untyped || (t.Kind == TypeOption && !t.Untyped && t.Elem != nil && t.Elem.Untyped)) {
-		if t.Kind == TypeOption && t.Untyped {
-			return t
-		}
+	if t != nil && t.Untyped {
 		mat := materializeUntyped(t)
 		coerceUntyped(expr, mat)
 		return mat
+	}
+	if uw, ok := expr.(*UnionWrapExpr); ok && uw.Value != nil {
+		if vt := uw.Value.ExprType(); vt != nil && vt.Untyped {
+			matElem := materializeUntyped(vt)
+			coerceUntyped(uw.Value, matElem)
+			ut := OptionType(matElem)
+			uw.Type = ut
+			uw.MemberIdx = ut.UnionIndex(matElem)
+			return ut
+		}
 	}
 	return t
 }
@@ -2783,13 +3069,10 @@ func (c *checker) coerceCallArg(paramType *Type, arg Expr, argMode ParamMode, sp
 		coerceUntyped(arg, paramType)
 		return arg, false, ""
 	}
-	if at.Kind == TypeOption && at.Untyped && paramType.Kind == TypeOption {
-		coerceUntyped(arg, paramType)
-		return arg, false, ""
-	}
-	if at.Kind == TypeOption && paramType.Kind == TypeOption && !at.Untyped && !paramType.Untyped && at.Elem.Untyped {
-		coerceUntyped(arg, paramType)
-		return arg, false, ""
+	if paramType.Kind == TypeUnion && argMode != ModeMut {
+		if wrapped, ok := c.tryWrapUnion(paramType, arg, sp); ok {
+			return wrapped, false, ""
+		}
 	}
 	c.errorf("E0201", sp, fmt.Sprintf("argument type mismatch: expected `%s`, got `%s`", paramType.String(), at.String()))
 	return arg, false, ""
@@ -2845,6 +3128,19 @@ func (c *checker) checkConcreteCall(
 		if am != pd.Mode {
 			c.errorf("E0201", arg.Span, fmt.Sprintf("argument %d mode mismatch in call to `%s`: expected `%s`, got `%s`",
 				i+1, name, pd.Mode.String(), am.String()))
+		}
+		var rawUnnarrowed *varEntry
+		if am == ModeMut && pd.Type != nil {
+			if id, ok := arg.Value.(*ast.IdentExpr); ok {
+				if v := c.scope.lookup(id.Name); v != nil {
+					if _, narrowed := c.narrow[v]; narrowed && pd.Type.Equal(v.typ) {
+						rawUnnarrowed = v
+					}
+				}
+			}
+		}
+		if rawUnnarrowed != nil {
+			delete(c.narrow, rawUnnarrowed)
 		}
 		var ae Expr
 		if pd.Type != nil && pd.Type.Kind == TypeView {
@@ -2973,16 +3269,20 @@ func (c *checker) checkSomeCall(args []ast.CallArg, expected *Type, sp span.Span
 		return &ErrorExpr{Type: ErrorType(), Span: sp}
 	}
 	var elemExp *Type
-	if expected != nil && expected.Kind == TypeOption && !expected.Untyped {
-		elemExp = expected.Elem
+	if expected != nil {
+		if elem, ok := expected.OptionElem(); ok {
+			elemExp = elem
+		}
 	}
 	val := c.checkExprVal(args[0].Value, elemExp, true)
 	vt := val.ExprType()
 	if elemExp != nil {
 		val = c.unifyAssign(elemExp, val, args[0].Span)
 		vt = elemExp
+		return &UnionWrapExpr{Value: val, MemberIdx: expected.UnionIndex(vt), Type: expected, Span: sp}
 	}
-	return &SomeExpr{Value: val, Type: OptionType(vt), Span: sp}
+	ut := OptionType(vt)
+	return &UnionWrapExpr{Value: val, MemberIdx: ut.UnionIndex(vt), Type: ut, Span: sp}
 }
 
 func (c *checker) checkEnumCtor(ed *EnumDef, variantName string, args []ast.CallArg, sp span.Span) Expr {
@@ -4108,8 +4408,8 @@ func (c *checker) checkBuiltinUFCS(recv Expr, method string, args []ast.CallArg,
 		}
 	}
 
-	// Optional helpers.
-	if rt.Kind == TypeOption {
+	// Optional helpers on `T | None`.
+	if elem, ok := rt.OptionElem(); ok {
 		switch method {
 		case "is_some":
 			if len(args) != 0 {
@@ -4124,10 +4424,6 @@ func (c *checker) checkBuiltinUFCS(recv Expr, method string, args []ast.CallArg,
 		case "unwrap":
 			if len(args) != 0 {
 				c.errorf("E0201", sp, "`.unwrap` takes no arguments")
-			}
-			elem := rt.Elem
-			if rt.Untyped || elem == nil {
-				elem = ErrorType()
 			}
 			return &OptionOpExpr{Op: OptUnwrap, Receiver: recv, Type: elem, Span: sp}
 		}
@@ -5224,75 +5520,104 @@ func (c *checker) checkElseBranch(el ast.Expr, expected *Type) (Expr, *Type, boo
 	case *ast.IfExpr:
 		ei := c.checkIf(x, expected).(*IfExpr)
 		return ei, ei.Type, ei.Diverges
-	case *ast.IfLetExpr:
-		eil := c.checkIfLet(x, expected).(*IfLetExpr)
-		return eil, eil.Type, eil.Diverges
 	default:
 		ex := c.checkExprVal(el, expected, c.valuePos)
 		return ex, ex.ExprType(), exprDiverges(ex)
 	}
 }
 
-func (c *checker) unifyIfBranches(thenBlk *Block, elseExpr Expr, elseType *Type, elseDiv bool, sp span.Span) (*Type, bool) {
+func wrapBranchExpr(ex Expr, target *Type, c *checker, sp span.Span) Expr {
+	if ex == nil || target == nil || ex.ExprType().Equal(target) {
+		return ex
+	}
+	if be, ok := ex.(*BlockExpr); ok && be.Block != nil && !be.Block.Diverges && be.Block.TailExpr != nil {
+		be.Block.TailExpr = c.unifyAssign(target, be.Block.TailExpr, be.Block.TailExpr.ExprSpan())
+		be.Block.Type = target
+		be.Type = target
+		return be
+	}
+	return c.unifyAssign(target, ex, sp)
+}
+
+func (c *checker) unifyIfBranches(thenBlk *Block, elseExpr Expr, elseType *Type, elseDiv bool, expected *Type, sp span.Span) (*Type, Expr, bool) {
 	diverges := thenBlk.Diverges && elseDiv
 	switch {
 	case thenBlk.Diverges && !elseDiv:
-		return elseType, false
+		return elseType, elseExpr, false
 	case !thenBlk.Diverges && elseDiv:
-		return thenBlk.Type, false
+		return thenBlk.Type, elseExpr, false
 	case thenBlk.Diverges && elseDiv:
-		return VoidType(), true
+		return VoidType(), elseExpr, true
 	}
 	tt := thenBlk.Type
 	if tt.Equal(elseType) || tt.Kind == TypeError || elseType.Kind == TypeError {
 		if tt.Kind == TypeError {
-			return elseType, false
+			return elseType, elseExpr, false
 		}
-		return tt, false
+		return tt, elseExpr, false
+	}
+	if expected != nil && expected.Kind == TypeUnion && c.valuePos {
+		if thenBlk.TailExpr != nil && !tt.Equal(expected) {
+			thenBlk.TailExpr = c.unifyAssign(expected, thenBlk.TailExpr, thenBlk.TailExpr.ExprSpan())
+			thenBlk.Type = expected
+		}
+		elseExpr = wrapBranchExpr(elseExpr, expected, c, sp)
+		return expected, elseExpr, false
 	}
 	if tt.Untyped && tt.Kind == TypeInt && elseType.Kind == TypeInt {
 		coerceUntyped(thenBlk.TailExpr, elseType)
 		thenBlk.Type = elseType
-		return elseType, false
+		return elseType, elseExpr, false
 	}
 	if elseType.Untyped && elseType.Kind == TypeInt && tt.Kind == TypeInt {
 		coerceUntyped(elseExpr, tt)
-		return tt, false
+		return tt, elseExpr, false
 	}
 	if tt.Untyped && tt.Kind == TypeFloat && elseType.Kind == TypeFloat {
 		coerceUntyped(thenBlk.TailExpr, elseType)
 		thenBlk.Type = elseType
-		return elseType, false
+		return elseType, elseExpr, false
 	}
 	if elseType.Untyped && elseType.Kind == TypeFloat && tt.Kind == TypeFloat {
 		coerceUntyped(elseExpr, tt)
-		return tt, false
+		return tt, elseExpr, false
 	}
-	if tt.Kind == TypeOption && tt.Untyped && elseType.Kind == TypeOption {
-		coerceUntyped(thenBlk.TailExpr, elseType)
-		thenBlk.Type = elseType
-		return elseType, false
+	if tt.Kind == TypeUnion && tt.UnionIndex(elseType) >= 0 {
+		elseExpr = wrapBranchExpr(elseExpr, tt, c, sp)
+		return tt, elseExpr, false
 	}
-	if elseType.Kind == TypeOption && elseType.Untyped && tt.Kind == TypeOption {
-		coerceUntyped(elseExpr, tt)
-		return tt, false
-	}
-	if tt.Kind == TypeOption && elseType.Kind == TypeOption && !tt.Untyped && !elseType.Untyped {
-		if tt.Elem.Untyped && elseType.Elem.Kind == tt.Elem.Kind {
-			coerceUntyped(thenBlk.TailExpr, elseType)
+	if elseType.Kind == TypeUnion && elseType.UnionIndex(tt) >= 0 {
+		if thenBlk.TailExpr != nil {
+			thenBlk.TailExpr = c.unifyAssign(elseType, thenBlk.TailExpr, thenBlk.TailExpr.ExprSpan())
 			thenBlk.Type = elseType
-			return elseType, false
 		}
-		if elseType.Elem.Untyped && tt.Elem.Kind == elseType.Elem.Kind {
-			coerceUntyped(elseExpr, tt)
-			return tt, false
+		return elseType, elseExpr, false
+	}
+	if c.valuePos && tt.Kind == TypeNone && elseType.Kind != TypeNone && elseType.Kind != TypeVoid {
+		mat := materializeUntypedExpr(elseExpr)
+		ut := OptionType(mat)
+		if thenBlk.TailExpr != nil {
+			thenBlk.TailExpr = c.unifyAssign(ut, thenBlk.TailExpr, thenBlk.TailExpr.ExprSpan())
+			thenBlk.Type = ut
 		}
+		elseExpr = wrapBranchExpr(elseExpr, ut, c, sp)
+		return ut, elseExpr, false
+	}
+	if c.valuePos && elseType.Kind == TypeNone && tt.Kind != TypeNone && tt.Kind != TypeVoid {
+		mat := materializeUntypedExpr(thenBlk.TailExpr)
+		ut := OptionType(mat)
+		if thenBlk.TailExpr != nil {
+			thenBlk.TailExpr = c.unifyAssign(ut, thenBlk.TailExpr, thenBlk.TailExpr.ExprSpan())
+			thenBlk.Type = ut
+		}
+		elseExpr = wrapBranchExpr(elseExpr, ut, c, sp)
+		return ut, elseExpr, false
 	}
 	if c.valuePos {
 		c.errorf("E0201", sp, fmt.Sprintf("`if`/`else` branches have incompatible types: `%s` vs `%s`", tt.String(), elseType.String()))
-		return tt, diverges
+		return tt, elseExpr, diverges
 	}
-	return VoidType(), diverges
+	return VoidType(), elseExpr, diverges
 }
 
 func (c *checker) checkIf(e *ast.IfExpr, expected *Type) Expr {
@@ -5300,52 +5625,55 @@ func (c *checker) checkIf(e *ast.IfExpr, expected *Type) Expr {
 	if cond.ExprType().Kind != TypeBool && cond.ExprType().Kind != TypeError {
 		c.errorf("E0201", e.Cond.NodeSpan(), fmt.Sprintf("`if` condition must be `bool`, got `%s`", cond.ExprType().String()))
 	}
+	facts := c.extractConditionFacts(cond)
+	base := cloneNarrow(c.narrow)
+
+	c.narrow = applyNarrowFacts(cloneNarrow(base), facts, true)
 	thenBlk := c.checkBlock(e.Then, expected, c.valuePos && e.Else != nil)
+	thenAfter := c.narrow
+
 	if e.Else == nil {
+		if thenBlk.Diverges {
+			c.narrow = applyNarrowFacts(cloneNarrow(base), facts, false)
+		} else {
+			c.narrow = intersectNarrow(base, thenAfter)
+		}
 		return &IfExpr{Cond: cond, Then: thenBlk, Type: VoidType(), Diverges: false, Span: e.Span}
 	}
-	elseExpr, elseType, elseDiv := c.checkElseBranch(e.Else, expected)
-	resType, diverges := c.unifyIfBranches(thenBlk, elseExpr, elseType, elseDiv, e.Span)
-	return &IfExpr{Cond: cond, Then: thenBlk, Else: elseExpr, Type: resType, Diverges: diverges, Span: e.Span}
-}
 
-func (c *checker) checkIfLet(e *ast.IfLetExpr, expected *Type) Expr {
-	val := c.checkExprVal(e.Value, nil, true)
-	vt := val.ExprType()
-	bindType := ErrorType()
-	if vt.Kind == TypeOption {
-		if !vt.Untyped && vt.Elem != nil {
-			bindType = vt.Elem
-		}
-	} else if vt.Kind != TypeError {
-		c.errorf("E0201", e.Value.NodeSpan(), fmt.Sprintf("`if let` requires an optional `?T`, got `%s`", vt.String()))
+	c.narrow = applyNarrowFacts(cloneNarrow(base), facts, false)
+	elseExpr, elseType, elseDiv := c.checkElseBranch(e.Else, expected)
+	elseAfter := c.narrow
+
+	switch {
+	case thenBlk.Diverges && !elseDiv:
+		c.narrow = elseAfter
+	case !thenBlk.Diverges && elseDiv:
+		c.narrow = thenAfter
+	case !thenBlk.Diverges && !elseDiv:
+		c.narrow = intersectNarrow(thenAfter, elseAfter)
+	default:
+		c.narrow = base
 	}
 
-	saved := c.scope
-	c.scope = newScope(saved)
-	c.scope.define(e.Name, bindType, false, false)
-	thenBlk := c.checkBlock(e.Then, expected, c.valuePos && e.Else != nil)
-	c.scope = saved
-
-	if e.Else == nil {
-		return &IfLetExpr{Name: e.Name, BindType: bindType, Value: val, Then: thenBlk, Type: VoidType(), Diverges: false, Span: e.Span}
-	}
-	elseExpr, elseType, elseDiv := c.checkElseBranch(e.Else, expected)
-	resType, diverges := c.unifyIfBranches(thenBlk, elseExpr, elseType, elseDiv, e.Span)
-	return &IfLetExpr{Name: e.Name, BindType: bindType, Value: val, Then: thenBlk, Else: elseExpr, Type: resType, Diverges: diverges, Span: e.Span}
+	resType, updatedElse, diverges := c.unifyIfBranches(thenBlk, elseExpr, elseType, elseDiv, expected, e.Span)
+	return &IfExpr{Cond: cond, Then: thenBlk, Else: updatedElse, Type: resType, Diverges: diverges, Span: e.Span}
 }
 
 func (c *checker) checkSwitch(e *ast.SwitchExpr, expected *Type) Expr {
 	if e.Scrutinee == nil {
 		return c.checkTaglessSwitch(e, expected)
 	}
+	if base, phys, active, ve, ok := c.checkRawUnionPlace(e.Scrutinee); ok && active.Kind == TypeUnion {
+		return c.checkUnionSwitch(e, base, phys, active, ve, expected)
+	}
 	scrut := c.checkExprVal(e.Scrutinee, nil, true)
 	st := scrut.ExprType()
 	if st.Kind == TypeError {
 		return &ErrorExpr{Type: ErrorType(), Span: e.Span}
 	}
-	if st.Kind == TypeOption {
-		return c.checkOptionSwitch(e, scrut, st, expected)
+	if st.Kind == TypeUnion {
+		return c.checkUnionSwitch(e, scrut, st, st, nil, expected)
 	}
 	if st.Kind == TypeEnum {
 		return c.checkEnumSwitch(e, scrut, st, expected)
@@ -5508,8 +5836,8 @@ func (c *checker) checkIntSwitchPattern(p ast.Pattern, width uint8, st *Type, ar
 		c.errorf("E0201", x.Span, fmt.Sprintf("enum pattern `%s.%s` cannot switch on `%s`", x.EnumName, x.VariantName, st.String()))
 		return SwitchItem{Kind: ArmInt, Span: x.Span}, nil, nil, false
 
-	case *ast.SomePattern, *ast.NonePattern:
-		c.errorf("E0201", p.NodeSpan(), fmt.Sprintf("optional pattern cannot switch on `%s`", st.String()))
+	case *ast.SomePattern, *ast.NonePattern, *ast.TypePattern:
+		c.errorf("E0201", p.NodeSpan(), fmt.Sprintf("type/optional pattern cannot switch on `%s`", st.String()))
 		return SwitchItem{Kind: ArmInt, Span: p.NodeSpan()}, nil, nil, false
 
 	default:
@@ -5554,25 +5882,29 @@ func (c *checker) checkTaglessSwitch(e *ast.SwitchExpr, expected *Type) Expr {
 	}
 }
 
-func (c *checker) checkOptionSwitch(e *ast.SwitchExpr, scrut Expr, st *Type, expected *Type) Expr {
-	elemType := ErrorType()
-	if !st.Untyped && st.Elem != nil {
-		elemType = st.Elem
-	}
+func (c *checker) checkUnionSwitch(e *ast.SwitchExpr, scrut Expr, physType, activeType *Type, scrutVar *varEntry, expected *Type) Expr {
 	hasWild := false
-	coveredSome := false
-	coveredNone := false
+	covered := make([]bool, len(activeType.Members))
+	baseNarrow := cloneNarrow(c.narrow)
+	var liveNarrows []map[*varEntry]narrowEntry
 	arms := make([]*SwitchArm, len(e.Arms))
 
 	for i, arm := range e.Arms {
 		sa := &SwitchArm{Index: i, IsDefault: arm.IsDefault, Span: arm.Span}
 		var armBindings []SwitchBinding
+		var armMatched []*Type
+
 		if arm.IsDefault {
 			if hasWild {
 				c.errorf("E0409", arm.Span, "unreachable `default:` arm")
 			}
 			hasWild = true
 			sa.Items = []SwitchItem{{Kind: ArmWildcard, Span: arm.Span}}
+			for mi, mem := range activeType.Members {
+				if !covered[mi] {
+					armMatched = append(armMatched, mem)
+				}
+			}
 		} else {
 			for pi, p := range arm.Patterns {
 				switch x := p.(type) {
@@ -5582,58 +5914,191 @@ func (c *checker) checkOptionSwitch(e *ast.SwitchExpr, scrut Expr, st *Type, exp
 					}
 					hasWild = true
 					sa.Items = append(sa.Items, SwitchItem{Kind: ArmWildcard, Span: x.Span})
+					for mi, mem := range activeType.Members {
+						if !covered[mi] {
+							armMatched = append(armMatched, mem)
+						}
+					}
+
+				case *ast.NonePattern:
+					activeIdx := activeType.UnionIndex(NoneType())
+					if activeIdx < 0 {
+						c.errorf("E0201", x.Span, fmt.Sprintf("union `%s` does not contain `None`", activeType.String()))
+						continue
+					}
+					if hasWild || covered[activeIdx] {
+						c.errorf("E0409", x.Span, "unreachable `none` arm")
+					}
+					covered[activeIdx] = true
+					physIdx := physType.UnionIndex(NoneType())
+					armMatched = append(armMatched, NoneType())
+					sa.Items = append(sa.Items, SwitchItem{
+						Kind:      ArmType,
+						MatchType: NoneType(),
+						MemberIdx: physIdx,
+						Span:      x.Span,
+					})
+
 				case *ast.SomePattern:
-					if hasWild || coveredSome {
+					elem, ok := activeType.OptionElem()
+					if !ok {
+						c.errorf("E0201", x.Span, fmt.Sprintf("`some(...)` pattern requires a `T | None` union, got `%s`", activeType.String()))
+						continue
+					}
+					activeIdx := activeType.UnionIndex(elem)
+					if hasWild || covered[activeIdx] {
 						c.errorf("E0409", x.Span, "unreachable `some(...)` arm")
 					}
-					coveredSome = true
+					covered[activeIdx] = true
+					physIdx := physType.UnionIndex(elem)
+					armMatched = append(armMatched, elem)
 					var binds []SwitchBinding
 					if x.Binding != "" && x.Binding != "_" {
-						binds = append(binds, SwitchBinding{Name: x.Binding, Type: elemType, Index: 0, Span: x.Span})
+						binds = append(binds, SwitchBinding{Name: x.Binding, Type: elem, Index: physIdx, Span: x.Span})
 					}
 					if pi == 0 {
 						armBindings = binds
 					} else if len(binds) > 0 || len(armBindings) > 0 {
 						c.errorf("E0201", x.Span, "multi-pattern switch arm cannot introduce pattern bindings")
 					}
-					sa.Items = append(sa.Items, SwitchItem{Kind: ArmSome, Bindings: binds, Span: x.Span})
-				case *ast.NonePattern:
-					if hasWild || coveredNone {
-						c.errorf("E0409", x.Span, "unreachable `none` arm")
+					sa.Items = append(sa.Items, SwitchItem{
+						Kind:      ArmType,
+						MatchType: elem,
+						MemberIdx: physIdx,
+						Bindings:  binds,
+						Span:      x.Span,
+					})
+
+				case *ast.TypePattern:
+					mt := c.resolveType(x.Type)
+					if mt.Kind == TypeError {
+						continue
 					}
-					coveredNone = true
-					sa.Items = append(sa.Items, SwitchItem{Kind: ArmNone, Span: x.Span})
+					activeIdx := activeType.UnionIndex(mt)
+					if activeIdx < 0 {
+						c.errorf("E0201", x.Span, fmt.Sprintf("type `%s` is not a member of union `%s`", mt.String(), activeType.String()))
+						continue
+					}
+					if hasWild || covered[activeIdx] {
+						c.errorf("E0409", x.Span, fmt.Sprintf("unreachable `%s` arm", mt.String()))
+					}
+					covered[activeIdx] = true
+					physIdx := physType.UnionIndex(mt)
+					armMatched = append(armMatched, mt)
+					var binds []SwitchBinding
+					if x.Binding != "" && x.Binding != "_" {
+						binds = append(binds, SwitchBinding{Name: x.Binding, Type: mt, Index: physIdx, Span: x.Span})
+					}
+					if pi == 0 {
+						armBindings = binds
+					} else if len(binds) > 0 || len(armBindings) > 0 {
+						c.errorf("E0201", x.Span, "multi-pattern switch arm cannot introduce pattern bindings")
+					}
+					sa.Items = append(sa.Items, SwitchItem{
+						Kind:      ArmType,
+						MatchType: mt,
+						MemberIdx: physIdx,
+						Bindings:  binds,
+						Span:      x.Span,
+					})
+
+				case *ast.EnumPattern:
+					if len(x.Bindings) == 0 {
+						qname := c.resolvePkgSymbol(x.EnumName + "." + x.VariantName)
+						if mt := c.resolveNominalType(qname, x.Span); mt.Kind != TypeError {
+							activeIdx := activeType.UnionIndex(mt)
+							if activeIdx < 0 {
+								c.errorf("E0201", x.Span, fmt.Sprintf("type `%s` is not a member of union `%s`", mt.String(), activeType.String()))
+								continue
+							}
+							if hasWild || covered[activeIdx] {
+								c.errorf("E0409", x.Span, fmt.Sprintf("unreachable `%s` arm", mt.String()))
+							}
+							covered[activeIdx] = true
+							physIdx := physType.UnionIndex(mt)
+							armMatched = append(armMatched, mt)
+							sa.Items = append(sa.Items, SwitchItem{
+								Kind:      ArmType,
+								MatchType: mt,
+								MemberIdx: physIdx,
+								Span:      x.Span,
+							})
+							continue
+						}
+					}
+					c.errorf("E0201", p.NodeSpan(), fmt.Sprintf("expected type pattern, `none`, or `_` for union `%s`", activeType.String()))
+
 				default:
-					c.errorf("E0201", p.NodeSpan(), fmt.Sprintf("expected `some(v)`, `none`, or `_` pattern for `%s`", st.String()))
+					c.errorf("E0201", p.NodeSpan(), fmt.Sprintf("expected type pattern, `none`, or `_` for union `%s`", activeType.String()))
 				}
 			}
 		}
 
+		armNarrow := cloneNarrow(baseNarrow)
+		if scrutVar != nil && len(armMatched) > 0 {
+			narrowT := UnionType(armMatched...)
+			if narrowT.Kind != TypeError {
+				if narrowT.Equal(physType) {
+					delete(armNarrow, scrutVar)
+				} else {
+					if armNarrow == nil {
+						armNarrow = make(map[*varEntry]narrowEntry)
+					}
+					armNarrow[scrutVar] = narrowEntry{origType: physType, narrowType: narrowT}
+				}
+			}
+		}
+		c.narrow = armNarrow
+
 		saved := c.scope
-		c.scope = newScope(saved)
+		localScope := newScope(saved)
+		c.scope = localScope
 		for _, b := range armBindings {
 			c.scope.define(b.Name, b.Type, false, false)
 		}
 		sa.Body = c.checkBlock(arm.Body, expected, c.valuePos)
+		for _, ve := range localScope.vars {
+			delete(c.narrow, ve)
+		}
 		c.scope = saved
+		if !sa.Body.Diverges {
+			liveNarrows = append(liveNarrows, c.narrow)
+		}
 		arms[i] = sa
 	}
 
-	if !hasWild && (!coveredSome || !coveredNone) {
-		missing := "some(_)"
-		if coveredSome {
-			missing = "none"
+	if len(liveNarrows) == 0 {
+		c.narrow = baseNarrow
+	} else {
+		merged := liveNarrows[0]
+		for _, m := range liveNarrows[1:] {
+			merged = intersectNarrow(merged, m)
 		}
-		c.errorf("E0410", e.Span, fmt.Sprintf("non-exhaustive switch on `%s`: `%s` is not covered", st.String(), missing))
+		c.narrow = merged
+	}
+
+	allCovered := true
+	var missing []string
+	for mi, mem := range activeType.Members {
+		if !covered[mi] {
+			allCovered = false
+			missing = append(missing, mem.String())
+		}
+	}
+	exhaustive := hasWild || allCovered
+	if !exhaustive {
+		c.errorf("E0410", e.Span, fmt.Sprintf("non-exhaustive switch on `%s`: %s not covered", activeType.String(), strings.Join(missing, ", ")))
 	}
 
 	resType, diverges := c.unifySwitchArms(arms, expected, e.Span)
 	return &SwitchExpr{
-		Scrutinee: scrut,
-		Arms:      arms,
-		Type:      resType,
-		Diverges:  diverges,
-		Span:      e.Span,
+		Scrutinee:          scrut,
+		UnionScrutOrigType: physType,
+		Exhaustive:         exhaustive,
+		Arms:               arms,
+		Type:               resType,
+		Diverges:           diverges,
+		Span:               e.Span,
 	}
 }
 
@@ -5757,6 +6222,14 @@ func (c *checker) unifySwitchArms(arms []*SwitchArm, expected *Type, sp span.Spa
 		if bt.Kind == TypeError {
 			continue
 		}
+		if expected != nil && expected.Kind == TypeUnion && c.valuePos {
+			if a.Body.TailExpr != nil && !bt.Equal(expected) {
+				a.Body.TailExpr = c.unifyAssign(expected, a.Body.TailExpr, a.Body.TailExpr.ExprSpan())
+				a.Body.Type = expected
+			}
+			resType = expected
+			continue
+		}
 		if resType == nil {
 			resType = bt
 			continue
@@ -5773,11 +6246,46 @@ func (c *checker) unifySwitchArms(arms []*SwitchArm, expected *Type, sp span.Spa
 			case bt.Untyped && bt.Kind == TypeFloat && resType.Kind == TypeFloat:
 				coerceUntyped(a.Body.TailExpr, resType)
 				a.Body.Type = resType
-			case resType.Kind == TypeOption && resType.Untyped && bt.Kind == TypeOption:
+			case resType.Kind == TypeUnion && resType.UnionIndex(bt) >= 0:
+				if a.Body.TailExpr != nil {
+					a.Body.TailExpr = c.unifyAssign(resType, a.Body.TailExpr, a.Body.TailExpr.ExprSpan())
+					a.Body.Type = resType
+				}
+			case bt.Kind == TypeUnion && bt.UnionIndex(resType) >= 0:
 				resType = bt
-			case bt.Kind == TypeOption && bt.Untyped && resType.Kind == TypeOption:
-				coerceUntyped(a.Body.TailExpr, resType)
-				a.Body.Type = resType
+				for _, prev := range arms {
+					if prev == a {
+						break
+					}
+					if !prev.Body.Diverges && prev.Body.TailExpr != nil && !prev.Body.Type.Equal(resType) {
+						prev.Body.TailExpr = c.unifyAssign(resType, prev.Body.TailExpr, prev.Body.TailExpr.ExprSpan())
+						prev.Body.Type = resType
+					}
+				}
+			case c.valuePos && resType.Kind == TypeNone && bt.Kind != TypeNone && bt.Kind != TypeVoid:
+				mat := materializeUntypedExpr(a.Body.TailExpr)
+				resType = OptionType(mat)
+				for _, prev := range arms {
+					if !prev.Body.Diverges && prev.Body.TailExpr != nil && !prev.Body.Type.Equal(resType) {
+						prev.Body.TailExpr = c.unifyAssign(resType, prev.Body.TailExpr, prev.Body.TailExpr.ExprSpan())
+						prev.Body.Type = resType
+					}
+					if prev == a {
+						break
+					}
+				}
+			case c.valuePos && bt.Kind == TypeNone && resType.Kind != TypeNone && resType.Kind != TypeVoid:
+				ut := OptionType(materializeUntyped(resType))
+				resType = ut
+				for _, prev := range arms {
+					if !prev.Body.Diverges && prev.Body.TailExpr != nil && !prev.Body.Type.Equal(resType) {
+						prev.Body.TailExpr = c.unifyAssign(resType, prev.Body.TailExpr, prev.Body.TailExpr.ExprSpan())
+						prev.Body.Type = resType
+					}
+					if prev == a {
+						break
+					}
+				}
 			case expected != nil && expected.Kind != TypeVoid:
 				c.errorf("E0201", a.Span, fmt.Sprintf("switch arm type `%s` does not match `%s`", bt.String(), resType.String()))
 			case c.valuePos:
@@ -5793,7 +6301,7 @@ func (c *checker) unifySwitchArms(arms []*SwitchArm, expected *Type, sp span.Spa
 	if resType == nil {
 		return VoidType(), false
 	}
-	if resType.Untyped || (resType.Kind == TypeOption && !resType.Untyped && resType.Elem != nil && resType.Elem.Untyped) {
+	if resType.Untyped {
 		if expected != nil && expected.Kind != TypeVoid && expected.Kind != TypeError {
 			resType = expected
 		}

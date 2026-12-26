@@ -1017,3 +1017,134 @@ pub fn f(a f32, b f32, c f32, d f32) f32 {
 		})
 	}
 }
+
+func TestUnionAndFlowNarrowing(t *testing.T) {
+	// Verify canonicalization, flattening, commutativity, and ?T == T | None identity.
+	tOpt := OptionType(IntType(32, false))
+	tUnion := UnionType(NoneType(), IntType(32, false))
+	if !tOpt.Equal(tUnion) {
+		t.Fatalf("expected ?u32 == None | u32, got %s vs %s", tOpt.String(), tUnion.String())
+	}
+	if got := tOpt.String(); got != "u32 | None" {
+		t.Fatalf("expected canonical string `u32 | None`, got %q", got)
+	}
+	tFlat := UnionType(OptionType(IntType(32, false)), StructType("IoErr"))
+	if len(tFlat.Members) != 3 || tFlat.Members[2].Kind != TypeNone {
+		t.Fatalf("expected flattened 3-member union with None last, got %s", tFlat.String())
+	}
+
+	okSrc := `package t
+struct IoErr { code u32 }
+struct ParseErr { line u32 }
+struct Counter { n u32 }
+
+impl Counter {
+    fn bump(mut self) {
+        self.n += 1
+    }
+}
+
+fn take_u32(v u32) u32 = v
+fn take_union(v u32 | IoErr) u32 = 0
+fn take_opt(v u32 | None) u32 = v ?? 0
+
+fn accept_commuted(x IoErr | u32) u32 = take_union(x)
+fn accept_flat(x ?u32 | IoErr) u32 | IoErr | None = x
+
+fn flow_tests(x u32 | IoErr | ParseErr | None, y ?u32, c_opt Counter | None) u32 {
+    // ?? on 3+ member union containing None
+    let _no_none = x ?? IoErr{code: 0}
+    // Chained narrowing via guard clauses, is, !, &&, ||
+    if x == none {
+        return 0
+    }
+    if x is IoErr || x is ParseErr {
+        let _e IoErr | ParseErr = x
+        return 1
+    }
+    // x is now u32
+    let v = take_u32(x)
+
+    // && narrowing
+    if y != none && y > 0 {
+        let _z u32 = y
+    }
+
+    // mut method on narrowed struct
+    var mc = c_opt
+    if mc != none {
+        mc.bump
+    }
+
+    // Reassignment invalidation (x = x + 1, then x = none)
+    var r u32 | None = 10
+    if r != none {
+        r = r + 1
+    }
+    var r2 u32 | None = 5
+    if r2 != none {
+        r2 = none
+    }
+    let _ = take_opt(r2)
+
+    // Loop pre-invalidation
+    var lp u32 | None = 1
+    if lp != none {
+        var i u32 = 0
+        while i < 2 {
+            lp = none
+            i += 1
+        }
+    }
+
+    // x is still narrowed to u32
+    v
+}
+
+fn switch_remainder(x u32 | IoErr | ParseErr) u32 {
+    switch x {
+    case IoErr: x.code
+    default:
+        if x is ParseErr {
+            x.line
+        } else {
+            x
+        }
+    }
+}
+
+fn switch_shadow(x u32 | IoErr) u32 {
+    switch x {
+    case v u32: v
+    case e IoErr: e.code
+    }
+}
+`
+	if _, d := checkSource(t, "union_ok.slc", okSrc); d.HasErrors() {
+		t.Fatalf("expected 0 errors, got: %+v", d.Items)
+	}
+
+	badCases := []struct {
+		name string
+		code string
+		src  string
+	}{
+		{"dup_member", "E0201", "package t\nfn f(x u32 | u32) {}\n"},
+		{"void_member", "E0201", "package t\nfn f(x u32 | void) {}\n"},
+		{"void_opt", "E0201", "package t\nfn f(x ?void) {}\n"},
+		{"lit_ambiguous", "E0201", "package t\nfn f() u32 | u64 = 1\n"},
+		{"no_implicit_widen", "E0201", "package t\nstruct A { x u32 }\nstruct B { x u32 }\nstruct C { x u32 }\nfn f(x A | B) A | B | C = x\n"},
+		{"is_non_union", "E0201", "package t\nfn f(x u32) bool = x is u32\n"},
+		{"is_non_member", "E0201", "package t\nfn f(x u32 | None) bool = x is i32\n"},
+		{"switch_non_exhaustive", "E0410", "package t\nstruct A { x u32 }\nfn f(x u32 | A) u32 {\n    switch x {\n    case u32: x\n    }\n}\n"},
+		{"switch_unreachable", "E0409", "package t\nstruct A { x u32 }\nfn f(x u32 | A) u32 {\n    switch x {\n    case u32: x\n    case u32: 1\n    case A: x.x\n    }\n}\n"},
+	}
+	for _, tc := range badCases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, d := checkSource(t, tc.name+".slc", tc.src)
+			if !hasDiagCode(d, tc.code) {
+				t.Fatalf("%s: expected %s, got %+v", tc.name, tc.code, d.Items)
+			}
+		})
+	}
+}

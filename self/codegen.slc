@@ -558,13 +558,15 @@ impl Codegen {
     }
 
     fn pop_scope_no_emit(mut self) {
-        if let fr = self.scopes.pop {
+        switch self.scopes.pop {
+        case some(fr):
             while self.owned_stack.len > fr.owned_mark.usize {
                 let _ = self.owned_stack.pop
             }
             while self.locals.len > fr.local_mark.usize {
                 let _ = self.locals.pop
             }
+        case none:
         }
     }
 

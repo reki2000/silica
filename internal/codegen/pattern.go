@@ -21,8 +21,8 @@ func (e *emitter) emitSwitchStmt(me *hir.SwitchExpr, dstVar string, isReturn boo
 	scType := me.Scrutinee.ExprType()
 	scIsOwned := e.isOwnedRValue(me.Scrutinee) && e.prog.NeedsDrop(scType)
 
-	if scType != nil && scType.Kind == hir.TypeOption {
-		e.emitOptionSwitch(me, scType, scIsOwned, dstVar, isReturn)
+	if scType != nil && scType.Kind == hir.TypeUnion {
+		e.emitUnionSwitch(me, scType, scIsOwned, dstVar, isReturn)
 		return
 	}
 	if scType != nil && scType.Kind == hir.TypeEnum {
@@ -118,16 +118,25 @@ func (e *emitter) emitUnreachable(me *hir.SwitchExpr) {
 	e.linef("SLC_UNREACHABLE();")
 }
 
-func (e *emitter) emitOptionSwitch(me *hir.SwitchExpr, scType *hir.Type, scIsOwned bool, dstVar string, isReturn bool) {
-	if scIsOwned {
-		e.pushScope(false)
-	}
-	scVar := e.nextTemp("sc")
-	e.linef("__attribute__((unused)) %s = %s;", e.cDecl(scType, scVar), e.emitExpr(me.Scrutinee))
-	if scIsOwned {
-		e.bindLocal(&localInfo{name: scVar, cName: scVar, typ: scType, isOwned: true})
+func (e *emitter) emitUnionSwitch(me *hir.SwitchExpr, scType *hir.Type, scIsOwned bool, dstVar string, isReturn bool) {
+	scIsLocal := false
+	var scExpr string
+	if id, ok := me.Scrutinee.(*hir.IdentExpr); ok && !scIsOwned {
+		scIsLocal = true
+		scExpr = e.emitExpr(id)
+	} else {
+		if scIsOwned {
+			e.pushScope(false)
+		}
+		scVar := e.nextTemp("sc")
+		e.linef("__attribute__((unused)) %s = %s;", e.cDecl(scType, scVar), e.emitExpr(me.Scrutinee))
+		if scIsOwned {
+			e.bindLocal(&localInfo{name: scVar, cName: scVar, typ: scType, isOwned: true})
+		}
+		scExpr = scVar
 	}
 
+	// Emit an if / else if / else chain (NOT a C switch) so `break` inside a loop breaks the loop.
 	wroteIf := false
 	hasDefault := false
 	for _, arm := range me.Arms {
@@ -139,18 +148,16 @@ func (e *emitter) emitOptionSwitch(me *hir.SwitchExpr, scType *hir.Type, scIsOwn
 				e.linef("{")
 			}
 			e.indent++
-			e.emitOptionArmBody(arm, scType, scVar, scIsOwned, dstVar, isReturn)
+			e.emitUnionArmBody(arm, scType, scExpr, scIsOwned, dstVar, isReturn)
 			e.indent--
 			e.linef("}")
 			break
 		}
 		var conds []string
 		for _, it := range arm.Items {
-			switch it.Kind {
-			case hir.ArmSome:
-				conds = append(conds, fmt.Sprintf("%s.has", scVar))
-			case hir.ArmNone:
-				conds = append(conds, fmt.Sprintf("!%s.has", scVar))
+			if it.Kind == hir.ArmType {
+				tag := hir.UnionMemberTag(scType, it.MemberIdx)
+				conds = append(conds, fmt.Sprintf("%s.tag == %dU", scExpr, tag))
 			}
 		}
 		if len(conds) == 0 {
@@ -164,11 +171,11 @@ func (e *emitter) emitOptionSwitch(me *hir.SwitchExpr, scType *hir.Type, scIsOwn
 			e.linef("} else if (%s) {", cond)
 		}
 		e.indent++
-		e.emitOptionArmBody(arm, scType, scVar, scIsOwned, dstVar, isReturn)
+		e.emitUnionArmBody(arm, scType, scExpr, scIsOwned, dstVar, isReturn)
 		e.indent--
 	}
 	if wroteIf && !hasDefault {
-		if isReturn || me.Diverges {
+		if isReturn || me.Diverges || me.Exhaustive {
 			e.linef("} else {")
 			e.indent++
 			e.emitUnreachable(me)
@@ -176,36 +183,31 @@ func (e *emitter) emitOptionSwitch(me *hir.SwitchExpr, scType *hir.Type, scIsOwn
 		}
 		e.linef("}")
 	}
-	if scIsOwned {
+	if !scIsLocal && scIsOwned {
 		e.emitDropCurrentScope()
 		e.popScopeNoEmit()
 	}
 }
 
-func (e *emitter) emitOptionArmBody(arm *hir.SwitchArm, scType *hir.Type, scVar string, scIsOwned bool, dstVar string, isReturn bool) {
+func (e *emitter) emitUnionArmBody(arm *hir.SwitchArm, scType *hir.Type, scExpr string, scIsOwned bool, dstVar string, isReturn bool) {
 	e.pushScope(false)
-	var item *hir.SwitchItem
-	if len(arm.Items) == 1 && arm.Items[0].Kind == hir.ArmSome {
-		item = &arm.Items[0]
-	}
-	if item != nil && len(item.Bindings) > 0 {
-		for _, b := range item.Bindings {
+	if len(arm.Items) == 1 && arm.Items[0].Kind == hir.ArmType {
+		it := arm.Items[0]
+		for _, b := range it.Bindings {
 			bt := b.Type
-			if bt == nil {
-				bt = scType.Elem
-			}
 			cn := cIdent(b.Name)
-			needsDrop := e.prog.NeedsDrop(bt)
-			if scIsOwned && needsDrop {
-				e.linef("%s = %s(&%s.val);", e.cDecl(bt, cn), e.takeFuncName(bt), scVar)
-				e.linef("%s.has = false;", scVar)
+			if bt.Kind == hir.TypeNone {
+				e.linef("__attribute__((unused)) uint8_t %s = 0U;", cn)
+				e.bindLocal(&localInfo{name: b.Name, cName: cn, typ: bt})
+			} else if scIsOwned && e.prog.NeedsDrop(bt) && bt.Kind != hir.TypeArray {
+				e.linef("__attribute__((unused)) %s = %s_take_%d(&%s);", e.cDecl(bt, cn), unionTypeName(scType), it.MemberIdx, scExpr)
 				e.bindLocal(&localInfo{name: b.Name, cName: cn, typ: bt, isOwned: true})
 			} else if bt.Kind == hir.TypeArray {
-				e.linef("%s = {0};", e.cDecl(bt, cn))
-				e.linef("memcpy(%s, %s.val, sizeof(%s));", cn, scVar, cn)
+				e.linef("__attribute__((unused)) %s = {0};", e.cDecl(bt, cn))
+				e.linef("memcpy(%s, %s.u._%d, sizeof(%s));", cn, scExpr, it.MemberIdx, cn)
 				e.bindLocal(&localInfo{name: b.Name, cName: cn, typ: bt})
 			} else {
-				e.linef("%s = %s.val;", e.cDecl(bt, cn), scVar)
+				e.linef("__attribute__((unused)) %s = %s.u._%d;", e.cDecl(bt, cn), scExpr, it.MemberIdx)
 				e.bindLocal(&localInfo{name: b.Name, cName: cn, typ: bt})
 			}
 		}

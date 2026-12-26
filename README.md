@@ -2,6 +2,13 @@
 
 **Silica** (`.slc`, CLI `slc`) is a statically typed, memory-safe systems and emulator programming language with Go-like simplicity, deterministic C23 and portable-C code generation, first-class Flutter/Dart FFI integration, and a verified Stage 1 self-hosted compiler.
 
+## Design Principles
+
+1. **Predictable hardware-close performance & systems practicality** — No GC, implicit heap allocations, or hidden dynamic dispatch; arbitrary-width integers, explicit endianness, `bitstruct`/`bits(...)`, SIMD, `@interp`/`become` tail calls, C/Wasm FFI, and zero-copy memory handoff out of the box.
+2. **Pragmatic static safety** — Explicit `mut`/`move`, deterministic `drop`, and second-class slices/`view`s without lifetime annotation noise; low-level operations stay inside `unsafe`.
+3. **Minimal symbols & keywords, low real-world boilerplate** — Unified `T | E` + `None` unions, flow-sensitive narrowing, unified `if`/`case`/`else:` branching, colon-free types, optional semicolons, zero-arg call omission, `..` cascades, and `??`.
+4. **Transparent execution & unambiguous grammar for fast compilation** — No hidden conversions or runtime costs; minimal-lookahead grammar and linear local analysis keep compile times fast and the compiler simple enough to self-host (`self/`).
+
 ## Key Features
 
 - **Memory safety without lifetime annotations** — Value ownership, explicit `mut`/`move` parameter modes, second-class slices and `view`s, and deterministic recursive `drop`.

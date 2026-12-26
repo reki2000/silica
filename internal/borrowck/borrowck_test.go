@@ -653,36 +653,36 @@ pub fn bad(gb *mut Gb) {
 }
 
 func TestIfLetAndTaglessSwitchMoveMerge(t *testing.T) {
-	t.Run("if_let_move_merge_bad", func(t *testing.T) {
+	t.Run("narrow_move_merge_bad", func(t *testing.T) {
 		src := `package test
 
 fn consume(move x Own[u64]) {}
 
 pub fn bad(opt ?u32, move x Own[u64]) {
-    if let v = opt {
+    if opt != none {
         consume(move x)
     }
     consume(move x)
 }
 `
-		_, diags, sm := checkSource(t, "if_let_bad.slc", src)
+		_, diags, sm := checkSource(t, "if_narrow_bad.slc", src)
 		assertOnlyCode(t, diags, sm, "E0305")
 	})
 
-	t.Run("if_let_diverge_ok", func(t *testing.T) {
+	t.Run("narrow_diverge_ok", func(t *testing.T) {
 		src := `package test
 
 fn consume(move x Own[u64]) {}
 
 pub fn ok(opt ?u32, move x Own[u64]) {
-    if let v = opt {
+    if opt != none {
         consume(move x)
         return
     }
     consume(move x)
 }
 `
-		_, diags, sm := checkSource(t, "if_let_ok.slc", src)
+		_, diags, sm := checkSource(t, "if_narrow_ok.slc", src)
 		if diags.HasErrors() {
 			t.Fatalf("expected 0 errors, got:\n%s", span.RenderAll(sm, diags))
 		}
@@ -930,7 +930,8 @@ pub fn bad() {
     let ticket = enc.copy_to_readback(buf, 0, 4, mut rb)
     let _sub = dev.submit(move enc)
     let poll = rb.wait(mut dev, ticket)
-    if let guard = poll.take {
+    let guard = poll.take
+    if guard != none {
         let px = guard.slice
         drop_guard(move guard)
         let _x = px[0]
@@ -1261,4 +1262,78 @@ pub fn bad_enum_move() {
 `
 	_, diags, sm := checkSource(t, "tuple_enum_const.slc", src)
 	assertOnlyCode(t, diags, sm, "E0305")
+}
+
+func TestUnionBorrowck(t *testing.T) {
+	t.Run("move_narrowed_owned_twice_bad", func(t *testing.T) {
+		src := `package test
+fn take_s(move s String) {}
+pub fn bad(x String | None) {
+    if x is String {
+        take_s(move x)
+        take_s(move x)
+    }
+}
+`
+		_, diags, sm := checkSource(t, "union_double_move.slc", src)
+		assertOnlyCode(t, diags, sm, "E0305")
+	})
+
+	t.Run("copy_member_from_noncopy_union_ok", func(t *testing.T) {
+		src := `package test
+pub fn ok(x u32 | String) u32 {
+    if x is u32 {
+        let a u32 = x
+        let b u32 = x
+        return a + b
+    }
+    0
+}
+`
+		_, diags, sm := checkSource(t, "union_copy_ok.slc", src)
+		if diags.HasErrors() {
+			t.Fatalf("expected 0 errors, got:\n%s", span.RenderAll(sm, diags))
+		}
+	})
+
+	t.Run("second_class_union_in_struct_bad", func(t *testing.T) {
+		src := `package test
+struct Bad {
+    s []u8 | None
+}
+pub fn main() {}
+`
+		_, diags, sm := checkSource(t, "union_second_class.slc", src)
+		assertOnlyCode(t, diags, sm, "E0301")
+	})
+
+	t.Run("move_narrowed_while_slice_borrowed_bad", func(t *testing.T) {
+		src := `package test
+fn consume_list(move l List[u32]) {}
+pub fn bad() {
+    var x List[u32] | None = List[u32].new
+    if x != none {
+        let s = x.as_slice
+        consume_list(move x)
+        let _ = s[0]
+    }
+}
+`
+		_, diags, sm := checkSource(t, "union_move_while_borrowed.slc", src)
+		assertOnlyCode(t, diags, sm, "E0302")
+	})
+
+	t.Run("become_local_slice_in_union_bad", func(t *testing.T) {
+		src := `package test
+@interp
+fn next(s []u8 | None) {}
+@interp
+pub fn bad() {
+    var buf [4]u8
+    become next(buf[0:2])
+}
+`
+		_, diags, sm := checkSource(t, "union_become_escape.slc", src)
+		assertOnlyCode(t, diags, sm, "E0306")
+	})
 }

@@ -78,8 +78,14 @@ func typeMangleName(t *Type) string {
 			parts[i] = typeMangleName(el)
 		}
 		return "tup_" + strings.Join(parts, "_")
-	case TypeOption:
-		return "opt_" + typeMangleName(t.Elem)
+	case TypeNone:
+		return "None"
+	case TypeUnion:
+		parts := make([]string, len(t.Members))
+		for i, m := range t.Members {
+			parts[i] = typeMangleName(m)
+		}
+		return "union_" + strings.Join(parts, "_")
 	case TypeList:
 		return "List_" + typeMangleName(t.Elem)
 	case TypeMap:
@@ -186,15 +192,22 @@ func (c *checker) substType(t *Type, subst map[string]*Type) *Type {
 			return t
 		}
 		return TupleType(elems)
-	case TypeOption:
-		if t.Untyped {
+	case TypeNone:
+		return t
+	case TypeUnion:
+		changed := false
+		members := make([]*Type, len(t.Members))
+		for i, m := range t.Members {
+			nm := c.substType(m, subst)
+			if nm != m {
+				changed = true
+			}
+			members[i] = nm
+		}
+		if !changed {
 			return t
 		}
-		elem := c.substType(t.Elem, subst)
-		if elem == t.Elem {
-			return t
-		}
-		return OptionType(elem)
+		return UnionType(members...)
 	case TypeList:
 		elem := c.substType(t.Elem, subst)
 		if elem == t.Elem {
@@ -260,8 +273,13 @@ func typeContainsTypeParam(t *Type) bool {
 		return true
 	case TypeArray, TypeSlice, TypePtr, TypeOwn, TypeVec, TypeList:
 		return typeContainsTypeParam(t.Elem)
-	case TypeOption:
-		return !t.Untyped && typeContainsTypeParam(t.Elem)
+	case TypeUnion:
+		for _, m := range t.Members {
+			if typeContainsTypeParam(m) {
+				return true
+			}
+		}
+		return false
 	case TypeMap:
 		return typeContainsTypeParam(t.Key) || typeContainsTypeParam(t.Val)
 	case TypeTuple:
@@ -501,10 +519,41 @@ func (c *checker) matchTypePattern(paramType, argType *Type, subst map[string]*T
 			_, _, ok := c.matchTypePattern(paramType.Elem, argType.Elem, subst, tpBounds, sp)
 			return false, "", ok
 		}
-	case TypeOption:
-		if argType.Kind == TypeOption && !argType.Untyped && !paramType.Untyped {
-			_, _, ok := c.matchTypePattern(paramType.Elem, argType.Elem, subst, tpBounds, sp)
-			return false, "", ok
+	case TypeUnion:
+		if argType.Kind == TypeUnion {
+			matchedArg := make([]bool, len(argType.Members))
+			var unmatchedParam []*Type
+			for _, pm := range paramType.Members {
+				if typeContainsTypeParam(pm) {
+					unmatchedParam = append(unmatchedParam, pm)
+					continue
+				}
+				idx := argType.UnionIndex(pm)
+				if idx < 0 {
+					return false, "", false
+				}
+				matchedArg[idx] = true
+			}
+			var unmatchedArg []*Type
+			for i, am := range argType.Members {
+				if !matchedArg[i] {
+					unmatchedArg = append(unmatchedArg, am)
+				}
+			}
+			if len(unmatchedParam) == 0 && len(unmatchedArg) == 0 {
+				return false, "", true
+			}
+			if len(unmatchedParam) == 1 && len(unmatchedArg) >= 1 {
+				if len(unmatchedArg) == 1 {
+					_, _, ok := c.matchTypePattern(unmatchedParam[0], unmatchedArg[0], subst, tpBounds, sp)
+					return false, "", ok
+				}
+				if unmatchedParam[0].Kind == TypeTypeParam {
+					_, _, ok := c.matchTypePattern(unmatchedParam[0], UnionType(unmatchedArg...), subst, tpBounds, sp)
+					return false, "", ok
+				}
+			}
+			return false, "", false
 		}
 	case TypeMap:
 		if argType.Kind == TypeMap {
@@ -790,6 +839,15 @@ func (c *checker) checkGenericCall(
 			}
 		}
 
+		if am == ModeMut && expected != nil {
+			if id, ok := valNode.(*ast.IdentExpr); ok {
+				if v := c.scope.lookup(id.Name); v != nil {
+					if _, narrowed := c.narrow[v]; narrowed && expected.Equal(v.typ) {
+						delete(c.narrow, v)
+					}
+				}
+			}
+		}
 		var aexpr Expr
 		if expected != nil && expected.Kind == TypeView {
 			aexpr = c.checkExprVal(valNode, nil, true)

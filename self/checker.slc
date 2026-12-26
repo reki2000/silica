@@ -537,10 +537,12 @@ impl CheckerState {
     }
 
     fn pop_scope(mut self) {
-        if let mark = self.scope_marks.pop {
+        switch self.scope_marks.pop {
+        case some(mark):
             while self.vars.len > mark.usize {
                 let _ = self.vars.pop
             }
+        case none:
         }
     }
 
@@ -649,14 +651,20 @@ impl CheckerState {
             if builtin != NO_ID {
                 return builtin
             }
-            if let sid = self.prog.struct_map.get(name) {
+            switch self.prog.struct_map.get(name) {
+            case some(sid):
                 return self.prog.structs[sid].type_id
+            case none:
             }
-            if let eid = self.prog.enum_map.get(name) {
+            switch self.prog.enum_map.get(name) {
+            case some(eid):
                 return self.prog.enums[eid].type_id
+            case none:
             }
-            if let bid = self.prog.bitstruct_map.get(name) {
+            switch self.prog.bitstruct_map.get(name) {
+            case some(bid):
                 return self.prog.bitstructs[bid].type_id
+            case none:
             }
             var msg = String.from("unknown type `")
             msg.push_string(name)
@@ -882,16 +890,23 @@ impl CheckerState {
                     if ast.decls[did].target_name != NO_ID {
                         let tname = ast.strs[ast.decls[did].target_name].clone
                         var owner_tid = NO_ID
-                        if let sid = self.prog.struct_map.get(tname) {
+                        switch self.prog.struct_map.get(tname) {
+                        case some(sid):
                             owner_tid = self.prog.structs[sid].type_id
-                        } else if let eid = self.prog.enum_map.get(tname) {
-                            owner_tid = self.prog.enums[eid].type_id
-                        } else if let bid = self.prog.bitstruct_map.get(tname) {
-                            owner_tid = self.prog.bitstructs[bid].type_id
-                        } else {
-                            let bt = self.prog.types.resolve_builtin_name(tname)
-                            if bt != NO_ID {
-                                owner_tid = bt
+                        case none:
+                            switch self.prog.enum_map.get(tname) {
+                            case some(eid):
+                                owner_tid = self.prog.enums[eid].type_id
+                            case none:
+                                switch self.prog.bitstruct_map.get(tname) {
+                                case some(bid):
+                                    owner_tid = self.prog.bitstructs[bid].type_id
+                                case none:
+                                    let bt = self.prog.types.resolve_builtin_name(tname)
+                                    if bt != NO_ID {
+                                        owner_tid = bt
+                                    }
+                                }
                             }
                         }
                         if owner_tid == NO_ID {
@@ -1497,7 +1512,8 @@ impl CheckerState {
             }
         case ExprKind.StructLit:
             let sname = ast.strs[ex.text_id].clone
-            if let sid = self.prog.struct_map.get(sname) {
+            switch self.prog.struct_map.get(sname) {
+            case some(sid):
                 res = self.prog.structs[sid].type_id
                 for i in 0..<ex.items_len {
                     let siid = ast.u32_pool[(ex.items_start + i).usize]
@@ -1517,18 +1533,21 @@ impl CheckerState {
                         let _ = self.unify_assign(ast, fr.1, si.expr_id, ast.exprs[si.expr_id].sp, mut diags)
                     }
                 }
-            } else if let bid = self.prog.bitstruct_map.get(sname) {
-                res = self.prog.bitstructs[bid].type_id
-                for i in 0..<ex.items_len {
-                    let siid = ast.u32_pool[(ex.items_start + i).usize]
-                    let si = ast.struct_inits[siid]
-                    let _ = self.check_expr(ast, si.expr_id, NO_ID, mut diags)
+            case none:
+                switch self.prog.bitstruct_map.get(sname) {
+                case some(bid):
+                    res = self.prog.bitstructs[bid].type_id
+                    for i in 0..<ex.items_len {
+                        let siid = ast.u32_pool[(ex.items_start + i).usize]
+                        let si = ast.struct_inits[siid]
+                        let _ = self.check_expr(ast, si.expr_id, NO_ID, mut diags)
+                    }
+                case none:
+                    var msg = String.from("unknown struct `")
+                    msg.push_string(sname)
+                    msg.push_byte('`')
+                    self.err(mut diags, ex.sp, move msg)
                 }
-            } else {
-                var msg = String.from("unknown struct `")
-                msg.push_string(sname)
-                msg.push_byte('`')
-                self.err(mut diags, ex.sp, move msg)
             }
         case ExprKind.ArrayLit:
             var elem_t = TY_ERROR
@@ -1667,17 +1686,21 @@ impl CheckerState {
             self.prog.expr_res[eid] = mk_expr_res(ResKind.Local, 0, mflag, false)
             return lv.0
         }
-        if let cid = self.prog.const_map.get(name) {
+        switch self.prog.const_map.get(name) {
+        case some(cid):
             self.prog.expr_res[eid] = mk_expr_res(ResKind.Const, cid, NO_ID, false)
             return self.prog.consts[cid].type_id
+        case none:
         }
-        if let fid = self.prog.fn_map.get(name) {
+        switch self.prog.fn_map.get(name) {
+        case some(fid):
             if self.prog.funcs[fid].params_len == 0 {
                 self.prog.expr_res[eid] = mk_expr_res(ResKind.Func, fid, NO_ID, false)
                 return self.prog.funcs[fid].ret_type
             }
             self.prog.expr_res[eid] = mk_expr_res(ResKind.Func, fid, NO_ID, false)
             return self.prog.funcs[fid].ret_type
+        case none:
         }
         var msg = String.from("undefined identifier `")
         msg.push_string(name)
@@ -1844,10 +1867,12 @@ impl CheckerState {
                 self.prog.expr_res[eid] = mk_expr_res(ResKind.Convert, src_t, dst, false)
                 return dst
             }
-            if let fid = self.prog.fn_map.get(name) {
+            switch self.prog.fn_map.get(name) {
+            case some(fid):
                 self.prog.expr_res[eid] = mk_expr_res(ResKind.Func, fid, NO_ID, false)
                 self.check_call_args_against(ast, fid, false, ex.items_start, ex.items_len, ex.sp, mut diags)
                 return self.prog.funcs[fid].ret_type
+            case none:
             }
             var msg = String.from("undefined function `")
             msg.push_string(name)
@@ -2082,7 +2107,8 @@ impl CheckerState {
                         return ft
                     }
                 }
-                if let enum_id = self.prog.enum_map.get(rname) {
+                switch self.prog.enum_map.get(rname) {
+                case some(enum_id):
                     let vr = self.prog.find_enum_variant(enum_id, method)
                     if vr.1 {
                         let gidx = vr.0
@@ -2104,6 +2130,7 @@ impl CheckerState {
                         self.prog.expr_res[eid] = mk_expr_res(ResKind.EnumCtor, enum_id, gidx, false)
                         return self.prog.enums[enum_id].type_id
                     }
+                case none:
                 }
             }
         }
@@ -2116,10 +2143,12 @@ impl CheckerState {
         var mkey = self.prog.types.mangle_of(rt)
         mkey.push_byte('.')
         mkey.push_string(method)
-        if let fid = self.prog.method_map.get(mkey) {
+        switch self.prog.method_map.get(mkey) {
+        case some(fid):
             self.prog.expr_res[eid] = mk_expr_res(ResKind.Method, fid, NO_ID, false)
             self.check_call_args_against(ast, fid, false, ex.items_start, ex.items_len, ex.sp, mut diags)
             return self.prog.funcs[fid].ret_type
+        case none:
         }
         // Built-in methods
         let bm = self.check_builtin_method(ast, eid, ex.lhs_id, rt, method.clone, ex.items_start, ex.items_len, ex.sp, mut diags)
@@ -2132,10 +2161,12 @@ impl CheckerState {
             return self.check_runtime_call(ast, eid, rh.0, ex.lhs_id, ex.items_start, ex.items_len, ex.sp, mut diags)
         }
         // Free function UFCS
-        if let fid = self.prog.fn_map.get(method) {
+        switch self.prog.fn_map.get(method) {
+        case some(fid):
             self.prog.expr_res[eid] = mk_expr_res(ResKind.Func, fid, NO_ID, true)
             self.check_call_args_against(ast, fid, true, ex.items_start, ex.items_len, ex.sp, mut diags)
             return self.prog.funcs[fid].ret_type
+        case none:
         }
         var msg = String.from("type `")
         msg.push_string(self.prog.types.mangle_of(rt))
@@ -2211,7 +2242,8 @@ impl CheckerState {
                     self.prog.expr_res[eid] = mk_expr_res(ResKind.OsOp, 15, NO_ID, false)
                     return TY_U64
                 }
-                if let enum_id = self.prog.enum_map.get(tname) {
+                switch self.prog.enum_map.get(tname) {
+                case some(enum_id):
                     let vr = self.prog.find_enum_variant(enum_id, field)
                     if vr.1 {
                         let gidx = vr.0
@@ -2229,6 +2261,7 @@ impl CheckerState {
                     msg.push_byte('`')
                     self.err(mut diags, ex.sp, move msg)
                     return TY_ERROR
+                case none:
                 }
             }
         }
@@ -2274,9 +2307,11 @@ impl CheckerState {
         var mkey = self.prog.types.mangle_of(tt)
         mkey.push_byte('.')
         mkey.push_string(field)
-        if let fid = self.prog.method_map.get(mkey) {
+        switch self.prog.method_map.get(mkey) {
+        case some(fid):
             self.prog.expr_res[eid] = mk_expr_res(ResKind.Method, fid, NO_ID, false)
             return self.prog.funcs[fid].ret_type
+        case none:
         }
         // 4. 0-arg built-in method
         let bm = self.check_builtin_method(ast, eid, ex.lhs_id, tt, field.clone, 0, 0, ex.sp, mut diags)
@@ -2289,9 +2324,11 @@ impl CheckerState {
             self.prog.expr_res[eid] = mk_expr_res(ResKind.RuntimeOp, rh.0, NO_ID, true)
             return TY_VOID
         }
-        if let fid = self.prog.fn_map.get(field) {
+        switch self.prog.fn_map.get(field) {
+        case some(fid):
             self.prog.expr_res[eid] = mk_expr_res(ResKind.Func, fid, NO_ID, true)
             return self.prog.funcs[fid].ret_type
+        case none:
         }
         var msg = String.from("type `")
         msg.push_string(self.prog.types.mangle_of(tt))

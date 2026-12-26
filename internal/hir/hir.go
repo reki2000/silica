@@ -696,7 +696,7 @@ func (e *BoolLitExpr) ExprType() *Type     { return e.Type }
 func (e *BoolLitExpr) ExprSpan() span.Span { return e.Span }
 func (e *BoolLitExpr) exprNode()           {}
 
-// NoneExpr represents the optional `none` literal.
+// NoneExpr represents the `none` literal of type `None`.
 type NoneExpr struct {
 	Type *Type
 	Span span.Span
@@ -706,16 +706,55 @@ func (e *NoneExpr) ExprType() *Type     { return e.Type }
 func (e *NoneExpr) ExprSpan() span.Span { return e.Span }
 func (e *NoneExpr) exprNode()           {}
 
-// SomeExpr represents `some(value)`.
-type SomeExpr struct {
-	Value Expr
-	Type  *Type
-	Span  span.Span
+// UnionWrapExpr wraps a value into a member slot of a tagged union type.
+type UnionWrapExpr struct {
+	Value     Expr
+	MemberIdx int
+	Type      *Type
+	Span      span.Span
 }
 
-func (e *SomeExpr) ExprType() *Type     { return e.Type }
-func (e *SomeExpr) ExprSpan() span.Span { return e.Span }
-func (e *SomeExpr) exprNode()           {}
+func (e *UnionWrapExpr) ExprType() *Type     { return e.Type }
+func (e *UnionWrapExpr) ExprSpan() span.Span { return e.Span }
+func (e *UnionWrapExpr) exprNode()           {}
+
+// TypeTestExpr tests whether a union value currently holds one of TargetIndices.
+type TypeTestExpr struct {
+	Value         Expr
+	TargetType    *Type
+	TargetIndices []int
+	Negated       bool
+	Type          *Type
+	Span          span.Span
+}
+
+func (e *TypeTestExpr) ExprType() *Type     { return e.Type }
+func (e *TypeTestExpr) ExprSpan() span.Span { return e.Span }
+func (e *TypeTestExpr) exprNode()           {}
+
+// NarrowMemberExpr accesses member MemberIdx of a flow-narrowed union variable.
+type NarrowMemberExpr struct {
+	Base      Expr
+	MemberIdx int
+	Type      *Type
+	Span      span.Span
+}
+
+func (e *NarrowMemberExpr) ExprType() *Type     { return e.Type }
+func (e *NarrowMemberExpr) ExprSpan() span.Span { return e.Span }
+func (e *NarrowMemberExpr) exprNode()           {}
+
+// UnionSubsetExpr projects a flow-narrowed union variable to a smaller union type.
+type UnionSubsetExpr struct {
+	Base     Expr
+	OrigType *Type
+	Type     *Type
+	Span     span.Span
+}
+
+func (e *UnionSubsetExpr) ExprType() *Type     { return e.Type }
+func (e *UnionSubsetExpr) ExprSpan() span.Span { return e.Span }
+func (e *UnionSubsetExpr) exprNode()           {}
 
 // CoalesceExpr represents `left ?? right`.
 type CoalesceExpr struct {
@@ -1287,7 +1326,7 @@ func (e *BlockExpr) exprNode()           {}
 type IfExpr struct {
 	Cond     Expr
 	Then     *Block
-	Else     Expr // nil, *BlockExpr, *IfExpr, or *IfLetExpr
+	Else     Expr // nil, *BlockExpr, or *IfExpr
 	Type     *Type
 	Diverges bool
 	Span     span.Span
@@ -1297,22 +1336,6 @@ func (e *IfExpr) ExprType() *Type     { return e.Type }
 func (e *IfExpr) ExprSpan() span.Span { return e.Span }
 func (e *IfExpr) exprNode()           {}
 
-// IfLetExpr represents `if let name = opt { ... } (else ...)?`.
-type IfLetExpr struct {
-	Name     string
-	BindType *Type
-	Value    Expr
-	Then     *Block
-	Else     Expr // nil, *BlockExpr, *IfExpr, or *IfLetExpr
-	Type     *Type
-	Diverges bool
-	Span     span.Span
-}
-
-func (e *IfLetExpr) ExprType() *Type     { return e.Type }
-func (e *IfLetExpr) ExprSpan() span.Span { return e.Span }
-func (e *IfLetExpr) exprNode()           {}
-
 // SwitchArmKind classifies a single pattern or condition item inside a SwitchArm.
 type SwitchArmKind uint8
 
@@ -1320,20 +1343,19 @@ const (
 	ArmBitPat SwitchArmKind = iota
 	ArmInt
 	ArmEnum
-	ArmSome
-	ArmNone
+	ArmType
 	ArmWildcard
 	ArmCond
 )
 
-// SwitchBinding describes a bound variable extracted from a `bits(...)`, enum payload, or `some(v)` pattern.
+// SwitchBinding describes a bound variable extracted from a `bits(...)`, enum payload, or union type pattern.
 type SwitchBinding struct {
 	Name   string
 	Type   *Type
 	MSB    uint8 // for ArmBitPat
 	LSB    uint8 // for ArmBitPat
 	Signed bool  // for ArmBitPat
-	Index  int   // payload index for ArmEnum (0-based) or 0 for ArmSome
+	Index  int   // payload index for ArmEnum (0-based) or member index for ArmType
 	Span   span.Span
 }
 
@@ -1349,7 +1371,9 @@ type SwitchItem struct {
 	EnumVariant string
 	EnumTag     int
 	EnumValue   int64
-	Cond        Expr // for ArmCond (tagless switch)
+	MatchType   *Type // for ArmType
+	MemberIdx   int   // member index in scrutinee union for ArmType
+	Cond        Expr  // for ArmCond (tagless switch)
 	Bindings    []SwitchBinding
 	Span        span.Span
 }
@@ -1365,13 +1389,15 @@ type SwitchArm struct {
 
 // SwitchExpr represents a typed tagged or tagless switch expression.
 type SwitchExpr struct {
-	Scrutinee Expr      // nil for tagless switch
-	Tagless   bool
-	PatPlan   *pat.Plan // populated for int / bitstruct switches
-	Arms      []*SwitchArm
-	Type      *Type
-	Diverges  bool
-	Span      span.Span
+	Scrutinee          Expr      // nil for tagless switch
+	Tagless            bool
+	PatPlan            *pat.Plan // populated for int / bitstruct switches
+	UnionScrutOrigType *Type     // physical union type when switching on a narrowed union
+	Exhaustive         bool      // true when switch covers all possible values/members
+	Arms               []*SwitchArm
+	Type               *Type
+	Diverges           bool
+	Span               span.Span
 }
 
 func (e *SwitchExpr) ExprType() *Type     { return e.Type }

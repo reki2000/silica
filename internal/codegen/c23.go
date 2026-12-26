@@ -45,7 +45,7 @@ type tupleKey struct {
 	typ    *hir.Type
 }
 
-type optKey struct {
+type unionKey struct {
 	mangle string
 	typ    *hir.Type
 }
@@ -105,8 +105,8 @@ type emitter struct {
 	sliceOrder   []string
 	usedTuples   map[string]tupleKey
 	tupleOrder   []string
-	usedOpts     map[string]optKey
-	optOrder     []string
+	usedUnions   map[string]unionKey
+	unionOrder   []string
 	usedLists    map[string]listKey
 	listOrder    []string
 	usedMaps     map[string]mapKey
@@ -125,7 +125,7 @@ type emitter struct {
 	usedDrops    map[string]dropKey
 	dropOrder    []string
 
-	usedOptUnwrap map[string]optKey
+	usedUnionUnwrap map[string]unionKey
 	usedOsRead    bool
 	usedOsExecArg bool
 	usedOsListDir bool
@@ -186,7 +186,7 @@ func EmitC(prog *hir.Program, opts EmitOptions) (string, error) {
 		usedVecs:      make(map[string]vecKey),
 		usedSlices:    make(map[string]sliceKey),
 		usedTuples:    make(map[string]tupleKey),
-		usedOpts:      make(map[string]optKey),
+		usedUnions:      make(map[string]unionKey),
 		usedLists:     make(map[string]listKey),
 		usedMaps:      make(map[string]mapKey),
 		usedAlu:       make(map[string]aluKey),
@@ -196,7 +196,7 @@ func EmitC(prog *hir.Program, opts EmitOptions) (string, error) {
 		usedSwizzle:   make(map[string]vecKey),
 		usedVecOps:    make(map[string]vecKey),
 		usedDrops:     make(map[string]dropKey),
-		usedOptUnwrap: make(map[string]optKey),
+		usedUnionUnwrap: make(map[string]unionKey),
 		portable:      opts.PortableC,
 		debug:         opts.Debug,
 		target:        opts.Target,
@@ -229,7 +229,7 @@ func EmitC(prog *hir.Program, opts EmitOptions) (string, error) {
 		e.emitGpuDropForwardDecls()
 	}
 	e.emitDropAndTakeDefs()
-	e.emitOptionUnwrapHelpers()
+	e.emitUnionUnwrapHelpers()
 	e.emitListAndMapHelpers()
 	e.emitOsRuntime()
 	if e.prog.UsesGpu {
@@ -1306,10 +1306,10 @@ func (e *emitter) emitTypeForwardDecls() {
 		e.writef("typedef struct %s %s;\n", tk.mangle, tk.mangle)
 		wrote = true
 	}
-	sort.Strings(e.optOrder)
-	for _, k := range e.optOrder {
-		ok := e.usedOpts[k]
-		e.writef("typedef struct %s %s;\n", ok.mangle, ok.mangle)
+	sort.Strings(e.unionOrder)
+	for _, k := range e.unionOrder {
+		uk := e.usedUnions[k]
+		e.writef("typedef struct %s %s;\n", uk.mangle, uk.mangle)
 		wrote = true
 	}
 	sort.Strings(e.listOrder)
@@ -1616,10 +1616,8 @@ func (e *emitter) emitValueTypeDefs() error {
 			}
 		case hir.TypeTuple:
 			return visit("t:" + tupleTypeName(t))
-		case hir.TypeOption:
-			if !t.Untyped {
-				return visit("o:" + optTypeName(t))
-			}
+		case hir.TypeUnion:
+			return visit("u:" + unionTypeName(t))
 		case hir.TypeArray:
 			return visitType(t.Elem)
 		}
@@ -1663,10 +1661,15 @@ func (e *emitter) emitValueTypeDefs() error {
 					}
 				}
 			}
-		case strings.HasPrefix(key, "o:"):
-			if ok, exists := e.usedOpts[key[2:]]; exists {
-				if err := visitType(ok.typ.Elem); err != nil {
-					return err
+		case strings.HasPrefix(key, "u:"):
+			if uk, exists := e.usedUnions[key[2:]]; exists {
+				for _, m := range uk.typ.Members {
+					if m.Kind == hir.TypeNone {
+						continue
+					}
+					if err := visitType(m); err != nil {
+						return err
+					}
 				}
 			}
 		}
@@ -1692,8 +1695,8 @@ func (e *emitter) emitValueTypeDefs() error {
 			return err
 		}
 	}
-	for _, m := range e.optOrder {
-		if err := visit("o:" + m); err != nil {
+	for _, m := range e.unionOrder {
+		if err := visit("u:" + m); err != nil {
 			return err
 		}
 	}
@@ -1769,14 +1772,30 @@ func (e *emitter) emitValueTypeDefs() error {
 			}
 			e.buf.WriteString("};\n\n")
 
-		case strings.HasPrefix(key, "o:"):
-			ok, exists := e.usedOpts[key[2:]]
+		case strings.HasPrefix(key, "u:"):
+			uk, exists := e.usedUnions[key[2:]]
 			if !exists {
 				continue
 			}
-			e.writef("struct %s {\n", ok.mangle)
-			e.writef("    %s;\n", e.cDecl(ok.typ.Elem, "val"))
-			e.buf.WriteString("    bool has;\n")
+			e.writef("struct %s {\n", uk.mangle)
+			hasPayload := false
+			for _, m := range uk.typ.Members {
+				if m.Kind != hir.TypeNone {
+					hasPayload = true
+					break
+				}
+			}
+			if hasPayload {
+				e.buf.WriteString("    union {\n")
+				for i, m := range uk.typ.Members {
+					if m.Kind == hir.TypeNone {
+						continue
+					}
+					e.writef("        %s;\n", e.cDecl(m, fmt.Sprintf("_%d", i)))
+				}
+				e.buf.WriteString("    } u;\n")
+			}
+			e.buf.WriteString("    uint8_t tag;\n")
 			e.buf.WriteString("};\n\n")
 		}
 	}
@@ -2045,11 +2064,25 @@ func (e *emitter) emitDropAndTakeDefs() {
 			e.writef("    if (p->vals != NULL) free(p->vals);\n")
 			e.writef("    memset(p, 0, sizeof(*p));\n")
 
-		case hir.TypeOption:
-			if e.prog.NeedsDrop(t.Elem) {
-				e.writef("    if (p->has) {\n")
-				e.writef("        %s(&p->val);\n", e.dropFuncName(t.Elem))
-				e.writef("        p->has = false;\n")
+		case hir.TypeUnion:
+			anyDrop := false
+			for _, m := range t.Members {
+				if m.Kind != hir.TypeNone && e.prog.NeedsDrop(m) {
+					anyDrop = true
+					break
+				}
+			}
+			if anyDrop {
+				e.writef("    switch (p->tag) {\n")
+				for i, m := range t.Members {
+					if m.Kind == hir.TypeNone || !e.prog.NeedsDrop(m) {
+						continue
+					}
+					e.writef("    case %dU:\n", hir.UnionMemberTag(t, i))
+					e.writef("        %s(&p->u._%d);\n", e.dropFuncName(m), i)
+					e.writef("        break;\n")
+				}
+				e.writef("    default: break;\n")
 				e.writef("    }\n")
 			}
 			e.writef("    memset(p, 0, sizeof(*p));\n")
@@ -2125,26 +2158,79 @@ func (e *emitter) emitDropAndTakeDefs() {
 	}
 }
 
-func (e *emitter) emitOptionUnwrapHelpers() {
+func (e *emitter) emitUnionUnwrapHelpers() {
+	// Per-member take helpers for drop-bearing unions (emitted after all slc_take_<m>).
+	for _, k := range e.unionOrder {
+		uk := e.usedUnions[k]
+		for i, m := range uk.typ.Members {
+			if m.Kind == hir.TypeNone || !e.prog.NeedsDrop(m) || m.Kind == hir.TypeArray {
+				continue
+			}
+			e.writef("static inline SLC_UNUSED %s %s_take_%d(%s* p) {\n", e.cType(m), uk.mangle, i, uk.mangle)
+			e.writef("    %s v = %s(&p->u._%d);\n", e.cType(m), e.takeFuncName(m), i)
+			e.writef("    p->tag = 0U;\n")
+			e.writef("    return v;\n")
+			e.writef("}\n\n")
+		}
+	}
+
 	var keys []string
-	for k := range e.usedOptUnwrap {
+	for k := range e.usedUnionUnwrap {
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
 	for _, k := range keys {
-		ok := e.usedOptUnwrap[k]
-		et := e.cType(ok.typ.Elem)
-		e.writef("static inline __attribute__((unused)) %s %s_unwrap(%s o) {\n", et, ok.mangle, ok.mangle)
-		e.writef("    if (SLC_UNLIKELY(!o.has)) slc_unwrap_none_fail();\n")
-		e.writef("    return o.val;\n")
+		uk := e.usedUnionUnwrap[k]
+		elem, ok := uk.typ.OptionElem()
+		if !ok {
+			continue
+		}
+		idx := uk.typ.UnionIndex(elem)
+		tag := hir.UnionMemberTag(uk.typ, idx)
+		et := e.cType(elem)
+		e.writef("static inline __attribute__((unused)) %s %s_unwrap(%s o) {\n", et, uk.mangle, uk.mangle)
+		e.writef("    if (SLC_UNLIKELY(o.tag != %dU)) slc_unwrap_none_fail();\n", tag)
+		e.writef("    return o.u._%d;\n", idx)
 		e.writef("}\n\n")
 		if e.debug {
-			e.writef("static inline SLC_UNUSED %s %s_unwrap_loc(%s o, const char* file, int line) {\n", et, ok.mangle, ok.mangle)
-			e.writef("    if (SLC_UNLIKELY(!o.has)) slc_unwrap_none_fail_loc(file, line);\n")
-			e.writef("    return o.val;\n")
+			e.writef("static inline SLC_UNUSED %s %s_unwrap_loc(%s o, const char* file, int line) {\n", et, uk.mangle, uk.mangle)
+			e.writef("    if (SLC_UNLIKELY(o.tag != %dU)) slc_unwrap_none_fail_loc(file, line);\n", tag)
+			e.writef("    return o.u._%d;\n", idx)
 			e.writef("}\n\n")
 		}
 	}
+}
+
+func (e *emitter) emitWrapOptionVal(elem, optType *hir.Type, valExpr string) string {
+	if elem.Kind == hir.TypeNone {
+		return "((uint8_t)0U)"
+	}
+	optName := unionTypeName(optType)
+	if elem.Kind == hir.TypeUnion && elem.UnionHasNone() {
+		return valExpr
+	}
+	if elem.Kind == hir.TypeUnion {
+		var b strings.Builder
+		fmt.Fprintf(&b, "({ %s _ov = (%s); %s _or = { .tag = 0U }; switch (_ov.tag) {", e.cType(elem), valExpr, optName)
+		for i, m := range elem.Members {
+			dstIdx := optType.UnionIndex(m)
+			dstTag := hir.UnionMemberTag(optType, dstIdx)
+			srcTag := hir.UnionMemberTag(elem, i)
+			fmt.Fprintf(&b, " case %dU: _or.u._%d = _ov.u._%d; _or.tag = %dU; break;", srcTag, dstIdx, i, dstTag)
+		}
+		fmt.Fprintf(&b, " default: break; } _or; })")
+		return b.String()
+	}
+	idx := optType.UnionIndex(elem)
+	tag := hir.UnionMemberTag(optType, idx)
+	return fmt.Sprintf("(%s){ .u = { ._%d = %s }, .tag = %dU }", optName, idx, valExpr, tag)
+}
+
+func (e *emitter) emitOptionNoneVal(elem, optType *hir.Type) string {
+	if elem.Kind == hir.TypeNone {
+		return "((uint8_t)0U)"
+	}
+	return fmt.Sprintf("(%s){ .tag = 0U }", unionTypeName(optType))
 }
 
 func (e *emitter) emitListAndMapHelpers() {
@@ -2153,7 +2239,8 @@ func (e *emitter) emitListAndMapHelpers() {
 		ln := lk.mangle
 		elem := lk.typ.Elem
 		et := e.cType(elem)
-		optName := optTypeName(hir.OptionType(elem))
+		optType := hir.OptionType(elem)
+		optName := e.cType(optType)
 		sliceName := sliceTypeName(hir.SliceType(elem, false))
 		elemDrop := e.prog.NeedsDrop(elem)
 
@@ -2180,11 +2267,11 @@ func (e *emitter) emitListAndMapHelpers() {
 		e.writef("}\n")
 
 		e.writef("static inline __attribute__((unused)) %s %s_pop(%s* l) {\n", optName, ln, ln)
-		e.writef("    if (l->len == 0) return (%s){ .has = false };\n", optName)
+		e.writef("    if (l->len == 0) return %s;\n", e.emitOptionNoneVal(elem, optType))
 		e.writef("    l->len--;\n")
 		e.writef("    %s v = l->ptr[l->len];\n", et)
 		e.writef("    memset(&l->ptr[l->len], 0, sizeof(%s));\n", et)
-		e.writef("    return (%s){ .has = true, .val = v };\n", optName)
+		e.writef("    return %s;\n", e.emitWrapOptionVal(elem, optType, "v"))
 		e.writef("}\n")
 
 		e.writef("static inline __attribute__((unused)) size_t %s_len(const %s* l) { return l->len; }\n", ln, ln)
@@ -2231,7 +2318,8 @@ func (e *emitter) emitListAndMapHelpers() {
 		vt := mk.typ.Val
 		ck := e.cType(kt)
 		cv := e.cType(vt)
-		optVal := optTypeName(hir.OptionType(vt))
+		optValType := hir.OptionType(vt)
+		optVal := e.cType(optValType)
 		isStrKey := kt.Kind == hir.TypeString || kt.Kind == hir.TypeStr
 		lookupCType := ck
 		if kt.Kind == hir.TypeString {
@@ -2322,12 +2410,12 @@ func (e *emitter) emitListAndMapHelpers() {
 		e.writef("}\n")
 
 		e.writef("static inline __attribute__((unused)) %s %s_get(const %s* m, %s key) {\n", optVal, mn, mn, lookupCType)
-		e.writef("    if (m->cap == 0) return (%s){ .has = false };\n", optVal)
+		e.writef("    if (m->cap == 0) return %s;\n", e.emitOptionNoneVal(vt, optValType))
 		e.writef("    size_t idx = (size_t)(%s & (uint64_t)(m->cap - 1));\n", hashExpr("key"))
 		e.writef("    for (;;) {\n")
 		e.writef("        uint8_t st = m->states[idx];\n")
-		e.writef("        if (st == 0) return (%s){ .has = false };\n", optVal)
-		e.writef("        if (st == 1 && %s) return (%s){ .has = true, .val = m->vals[idx] };\n", keyEq(keyAsLookup("m->keys[idx]"), "key"), optVal)
+		e.writef("        if (st == 0) return %s;\n", e.emitOptionNoneVal(vt, optValType))
+		e.writef("        if (st == 1 && %s) return %s;\n", keyEq(keyAsLookup("m->keys[idx]"), "key"), e.emitWrapOptionVal(vt, optValType, "m->vals[idx]"))
 		e.writef("        idx = (idx + 1) & (m->cap - 1);\n")
 		e.writef("    }\n")
 		e.writef("}\n")
@@ -2344,11 +2432,11 @@ func (e *emitter) emitListAndMapHelpers() {
 		e.writef("}\n")
 
 		e.writef("static inline __attribute__((unused)) %s %s_remove(%s* m, %s key) {\n", optVal, mn, mn, lookupCType)
-		e.writef("    if (m->cap == 0) return (%s){ .has = false };\n", optVal)
+		e.writef("    if (m->cap == 0) return %s;\n", e.emitOptionNoneVal(vt, optValType))
 		e.writef("    size_t idx = (size_t)(%s & (uint64_t)(m->cap - 1));\n", hashExpr("key"))
 		e.writef("    for (;;) {\n")
 		e.writef("        uint8_t st = m->states[idx];\n")
-		e.writef("        if (st == 0) return (%s){ .has = false };\n", optVal)
+		e.writef("        if (st == 0) return %s;\n", e.emitOptionNoneVal(vt, optValType))
 		e.writef("        if (st == 1 && %s) {\n", keyEq(keyAsLookup("m->keys[idx]"), "key"))
 		e.writef("            %s v = m->vals[idx];\n", cv)
 		e.writef("            memset(&m->vals[idx], 0, sizeof(%s));\n", cv)
@@ -2358,7 +2446,7 @@ func (e *emitter) emitListAndMapHelpers() {
 		e.writef("            m->states[idx] = 2;\n")
 		e.writef("            m->len--;\n")
 		e.writef("            m->tomb++;\n")
-		e.writef("            return (%s){ .has = true, .val = v };\n", optVal)
+		e.writef("            return %s;\n", e.emitWrapOptionVal(vt, optValType, "v"))
 		e.writef("        }\n")
 		e.writef("        idx = (idx + 1) & (m->cap - 1);\n")
 		e.writef("    }\n")
@@ -2407,12 +2495,12 @@ static inline SLC_UNUSED bool slc_os_mkdir_all(slc_str path) { (void)path; retur
 
 `)
 		if e.usedOsListDir {
-			optListStr := optTypeName(hir.OptionType(hir.ListType(hir.StringType())))
-			e.writef("static inline SLC_UNUSED %s slc_os_list_dir(slc_str path) { (void)path; return (%s){ .has = false }; }\n\n", optListStr, optListStr)
+			optListStr := unionTypeName(hir.OptionType(hir.ListType(hir.StringType())))
+			e.writef("static inline SLC_UNUSED %s slc_os_list_dir(slc_str path) { (void)path; return (%s){ .tag = 0U }; }\n\n", optListStr, optListStr)
 		}
 		if e.usedOsRead {
-			optStr := optTypeName(hir.OptionType(hir.StringType()))
-			e.writef("static inline SLC_UNUSED %s slc_os_read_file(slc_str path) { (void)path; return (%s){ .has = false }; }\n\n", optStr, optStr)
+			optStr := unionTypeName(hir.OptionType(hir.StringType()))
+			e.writef("static inline SLC_UNUSED %s slc_os_read_file(slc_str path) { (void)path; return (%s){ .tag = 0U }; }\n\n", optStr, optStr)
 		}
 		if e.usedOsExecArg {
 			listStr := listTypeName(hir.ListType(hir.StringType()))
@@ -2551,7 +2639,7 @@ static inline SLC_UNUSED bool slc_os_mkdir_all(slc_str path) {
 `)
 	if e.usedOsListDir {
 		listStr := listTypeName(hir.ListType(hir.StringType()))
-		optListStr := optTypeName(hir.OptionType(hir.ListType(hir.StringType())))
+		optListStr := unionTypeName(hir.OptionType(hir.ListType(hir.StringType())))
 		e.writef("static SLC_UNUSED int slc_str_cmp_qsort(const void* a, const void* b) {\n")
 		e.writef("    const slc_string* sa = (const slc_string*)a;\n")
 		e.writef("    const slc_string* sb = (const slc_string*)b;\n")
@@ -2569,7 +2657,7 @@ static inline SLC_UNUSED bool slc_os_mkdir_all(slc_str path) {
 		e.writef("    char* cp = slc_cstr_dup(path);\n")
 		e.writef("    DIR* d = opendir(cp);\n")
 		e.writef("    free(cp);\n")
-		e.writef("    if (!d) return (%s){ .has = false };\n", optListStr)
+		e.writef("    if (!d) return (%s){ .tag = 0U };\n", optListStr)
 		e.writef("    %s out = %s_new();\n", listStr, listStr)
 		e.writef("    struct dirent* ent;\n")
 		e.writef("    while ((ent = readdir(d)) != NULL) {\n")
@@ -2580,38 +2668,38 @@ static inline SLC_UNUSED bool slc_os_mkdir_all(slc_str path) {
 		e.writef("    if (out.len > 1) {\n")
 		e.writef("        qsort(out.ptr, out.len, sizeof(slc_string), slc_str_cmp_qsort);\n")
 		e.writef("    }\n")
-		e.writef("    return (%s){ .has = true, .val = out };\n", optListStr)
+		e.writef("    return (%s){ .u = { ._0 = out }, .tag = 1U };\n", optListStr)
 		e.buf.WriteString("#else\n")
 		e.writef("    (void)path;\n")
-		e.writef("    return (%s){ .has = false };\n", optListStr)
+		e.writef("    return (%s){ .tag = 0U };\n", optListStr)
 		e.buf.WriteString("#endif\n")
 		e.writef("}\n\n")
 	}
 	if e.usedOsRead {
-		optStr := optTypeName(hir.OptionType(hir.StringType()))
+		optStr := unionTypeName(hir.OptionType(hir.StringType()))
 		e.writef("static inline __attribute__((unused)) %s slc_os_read_file(slc_str path) {\n", optStr)
 		e.writef("    char* cp = slc_cstr_dup(path);\n")
 		e.writef("    FILE* f = fopen(cp, \"rb\");\n")
 		e.writef("    free(cp);\n")
-		e.writef("    if (!f) return (%s){ .has = false };\n", optStr)
+		e.writef("    if (!f) return (%s){ .tag = 0U };\n", optStr)
 		e.writef("    size_t cap = 4096, len = 0;\n")
 		e.writef("    uint8_t* buf = (uint8_t*)malloc(cap);\n")
-		e.writef("    if (!buf) { fclose(f); return (%s){ .has = false }; }\n", optStr)
+		e.writef("    if (!buf) { fclose(f); return (%s){ .tag = 0U }; }\n", optStr)
 		e.writef("    for (;;) {\n")
 		e.writef("        if (len + 4096 + 1 > cap) {\n")
 		e.writef("            cap *= 2;\n")
 		e.writef("            uint8_t* nb = (uint8_t*)realloc(buf, cap);\n")
-		e.writef("            if (!nb) { free(buf); fclose(f); return (%s){ .has = false }; }\n", optStr)
+		e.writef("            if (!nb) { free(buf); fclose(f); return (%s){ .tag = 0U }; }\n", optStr)
 		e.writef("            buf = nb;\n")
 		e.writef("        }\n")
 		e.writef("        size_t n = fread(buf + len, 1, 4096, f);\n")
 		e.writef("        len += n;\n")
 		e.writef("        if (n < 4096) break;\n")
 		e.writef("    }\n")
-		e.writef("    if (ferror(f)) { free(buf); fclose(f); return (%s){ .has = false }; }\n", optStr)
+		e.writef("    if (ferror(f)) { free(buf); fclose(f); return (%s){ .tag = 0U }; }\n", optStr)
 		e.writef("    fclose(f);\n")
 		e.writef("    buf[len] = 0;\n")
-		e.writef("    return (%s){ .has = true, .val = (slc_string){ .ptr = buf, .len = len, .cap = cap } };\n", optStr)
+		e.writef("    return (%s){ .u = { ._0 = (slc_string){ .ptr = buf, .len = len, .cap = cap } }, .tag = 1U };\n", optStr)
 		e.writef("}\n\n")
 	}
 
@@ -3421,11 +3509,6 @@ func (e *emitter) emitLetStmt(s *hir.LetStmt) {
 		e.emitIfStmt(init, cn, false)
 		e.bindLocal(&localInfo{name: s.Name, cName: cn, typ: t, isOwned: isOwned})
 		return
-	case *hir.IfLetExpr:
-		e.linef("%s = %s;", decl, e.zeroInit(t))
-		e.emitIfLetStmt(init, cn, false)
-		e.bindLocal(&localInfo{name: s.Name, cName: cn, typ: t, isOwned: isOwned})
-		return
 	case *hir.CascadeExpr:
 		e.linef("%s = %s;", decl, e.zeroInit(t))
 		e.emitCascadeStmt(init, cn, false)
@@ -3475,9 +3558,19 @@ func (e *emitter) emitLetStmt(s *hir.LetStmt) {
 	e.bindLocal(&localInfo{name: s.Name, cName: cn, typ: t, isOwned: isOwned})
 }
 
+func (e *emitter) emitTakeLValue(ex hir.Expr, dstType *hir.Type) string {
+	inner := unwrapMove(ex)
+	if nm, ok := inner.(*hir.NarrowMemberExpr); ok {
+		if baseT := nm.Base.ExprType(); baseT != nil && baseT.Kind == hir.TypeUnion {
+			return fmt.Sprintf("%s_take_%d(%s)", unionTypeName(baseT), nm.MemberIdx, e.emitMutAddr(nm.Base))
+		}
+	}
+	return fmt.Sprintf("%s(%s)", e.takeFuncName(dstType), e.emitMutAddr(inner))
+}
+
 func (e *emitter) emitInitVal(dstType *hir.Type, ex hir.Expr) string {
 	if dstType != nil && e.prog.NeedsDrop(dstType) && dstType.Kind != hir.TypeArray && e.isOwnedLocalLValue(ex) {
-		return fmt.Sprintf("%s(%s)", e.takeFuncName(dstType), e.emitMutAddr(unwrapMove(ex)))
+		return e.emitTakeLValue(ex, dstType)
 	}
 	return e.normCastExpr(dstType, e.emitExpr(ex), ex.ExprType())
 }
@@ -3539,13 +3632,6 @@ func (e *emitter) emitReturnExpr(val hir.Expr) {
 			e.linef("return;")
 		}
 		return
-	case *hir.IfLetExpr:
-		e.emitIfLetStmt(v, "", !isVoid)
-		if isVoid && !v.Diverges {
-			e.emitDropAllScopes()
-			e.linef("return;")
-		}
-		return
 	case *hir.UnsafeExpr:
 		if v.Body != nil && len(v.Body.Stmts) == 0 && v.Body.TailExpr != nil {
 			e.emitReturnExpr(v.Body.TailExpr)
@@ -3595,8 +3681,6 @@ func (e *emitter) emitAssignValueExpr(dstVar string, val hir.Expr) {
 		e.emitSwitchStmt(v, dstVar, false)
 	case *hir.IfExpr:
 		e.emitIfStmt(v, dstVar, false)
-	case *hir.IfLetExpr:
-		e.emitIfLetStmt(v, dstVar, false)
 	case *hir.CascadeExpr:
 		e.emitCascadeStmt(v, dstVar, false)
 	case *hir.UnsafeExpr:
@@ -3665,9 +3749,6 @@ func (e *emitter) emitAssignStmt(s *hir.AssignStmt) {
 		case *hir.IfExpr:
 			e.linef("%s = %s;", e.cDecl(lt, tmp), e.zeroInit(lt))
 			e.emitIfStmt(rhs, tmp, false)
-		case *hir.IfLetExpr:
-			e.linef("%s = %s;", e.cDecl(lt, tmp), e.zeroInit(lt))
-			e.emitIfLetStmt(rhs, tmp, false)
 		default:
 			e.linef("%s = %s;", e.cDecl(lt, tmp), e.emitInitVal(lt, s.RHS))
 		}
@@ -3686,9 +3767,6 @@ func (e *emitter) emitAssignStmt(s *hir.AssignStmt) {
 			return
 		case *hir.IfExpr:
 			e.emitIfStmt(rhs, lhs, false)
-			return
-		case *hir.IfLetExpr:
-			e.emitIfLetStmt(rhs, lhs, false)
 			return
 		case *hir.CascadeExpr:
 			e.emitCascadeStmt(rhs, lhs, false)
@@ -3805,8 +3883,6 @@ func (e *emitter) emitExprStmt(ex hir.Expr) {
 		e.emitSwitchStmt(v, "", false)
 	case *hir.IfExpr:
 		e.emitIfStmt(v, "", false)
-	case *hir.IfLetExpr:
-		e.emitIfLetStmt(v, "", false)
 	case *hir.CascadeExpr:
 		e.emitCascadeStmt(v, "", false)
 	case *hir.UnsafeExpr:
@@ -3850,12 +3926,6 @@ func (e *emitter) emitIfStmt(ie *hir.IfExpr, dstVar string, isReturn bool) {
 	switch el := ie.Else.(type) {
 	case *hir.IfExpr:
 		e.writeElseIf(el, dstVar, isReturn)
-	case *hir.IfLetExpr:
-		e.linef("} else {")
-		e.indent++
-		e.emitIfLetStmt(el, dstVar, isReturn)
-		e.indent--
-		e.linef("}")
 	case *hir.BlockExpr:
 		e.linef("} else {")
 		e.indent++
@@ -3890,12 +3960,6 @@ func (e *emitter) writeElseIf(ie *hir.IfExpr, dstVar string, isReturn bool) {
 	switch el := ie.Else.(type) {
 	case *hir.IfExpr:
 		e.writeElseIf(el, dstVar, isReturn)
-	case *hir.IfLetExpr:
-		e.linef("} else {")
-		e.indent++
-		e.emitIfLetStmt(el, dstVar, isReturn)
-		e.indent--
-		e.linef("}")
 	case *hir.BlockExpr:
 		e.linef("} else {")
 		e.indent++
@@ -3914,86 +3978,6 @@ func (e *emitter) writeElseIf(ie *hir.IfExpr, dstVar string, isReturn bool) {
 		}
 		e.indent--
 		e.linef("}")
-	}
-}
-
-func (e *emitter) emitIfLetStmt(ile *hir.IfLetExpr, dstVar string, isReturn bool) {
-	optType := ile.Value.ExprType()
-	optOwned := e.isOwnedRValue(ile.Value) && e.prog.NeedsDrop(optType)
-	if optOwned {
-		e.pushScope(false)
-	}
-	optVar := e.nextTemp("opt")
-	e.linef("__attribute__((unused)) %s = %s;", e.cDecl(optType, optVar), e.emitExpr(ile.Value))
-	if optOwned {
-		e.bindLocal(&localInfo{name: optVar, cName: optVar, typ: optType, isOwned: true})
-	}
-
-	e.linef("if (%s.has) {", optVar)
-	e.indent++
-	e.pushScope(false)
-	bt := ile.BindType
-	if bt == nil && optType != nil {
-		bt = optType.Elem
-	}
-	cn := cIdent(ile.Name)
-	if optOwned && e.prog.NeedsDrop(bt) && bt.Kind != hir.TypeArray {
-		e.linef("__attribute__((unused)) %s = %s(&%s.val);", e.cDecl(bt, cn), e.takeFuncName(bt), optVar)
-		e.linef("%s.has = false;", optVar)
-		e.bindLocal(&localInfo{name: ile.Name, cName: cn, typ: bt, isOwned: true})
-	} else if bt != nil && bt.Kind == hir.TypeArray {
-		e.linef("__attribute__((unused)) %s = {0};", e.cDecl(bt, cn))
-		e.linef("memcpy(%s, %s.val, sizeof(%s));", cn, optVar, cn)
-		e.bindLocal(&localInfo{name: ile.Name, cName: cn, typ: bt})
-	} else {
-		e.linef("__attribute__((unused)) %s = %s.val;", e.cDecl(bt, cn), optVar)
-		e.bindLocal(&localInfo{name: ile.Name, cName: cn, typ: bt})
-	}
-	if ile.Then != nil {
-		e.emitBlockContents(ile.Then, false, dstVar, isReturn)
-		if !ile.Then.Diverges {
-			e.emitDropCurrentScope()
-		}
-	}
-	e.popScopeNoEmit()
-	e.indent--
-
-	if ile.Else == nil {
-		e.linef("}")
-	} else {
-		switch el := ile.Else.(type) {
-		case *hir.IfExpr:
-			e.writeElseIf(el, dstVar, isReturn)
-		case *hir.IfLetExpr:
-			e.linef("} else {")
-			e.indent++
-			e.emitIfLetStmt(el, dstVar, isReturn)
-			e.indent--
-			e.linef("}")
-		case *hir.BlockExpr:
-			e.linef("} else {")
-			e.indent++
-			e.emitScopedBlock(el.Block, dstVar, isReturn, false)
-			e.indent--
-			e.linef("}")
-		default:
-			e.linef("} else {")
-			e.indent++
-			if isReturn {
-				e.emitReturnExpr(el)
-			} else if dstVar != "" {
-				e.emitAssignValueExpr(dstVar, el)
-			} else {
-				e.emitExprStmt(el)
-			}
-			e.indent--
-			e.linef("}")
-		}
-	}
-
-	if optOwned {
-		e.emitDropCurrentScope()
-		e.popScopeNoEmit()
 	}
 }
 
@@ -4093,17 +4077,24 @@ func (e *emitter) registerType(t *hir.Type) {
 				e.registerDrop(t)
 			}
 		}
-	case hir.TypeOption:
-		if t.Untyped {
-			return
-		}
-		m := optTypeName(t)
-		if _, ok := e.usedOpts[m]; !ok {
-			e.usedOpts[m] = optKey{mangle: m, typ: t}
-			e.optOrder = append(e.optOrder, m)
-			e.registerType(t.Elem)
+	case hir.TypeUnion:
+		m := unionTypeName(t)
+		if _, ok := e.usedUnions[m]; !ok {
+			e.usedUnions[m] = unionKey{mangle: m, typ: t}
+			e.unionOrder = append(e.unionOrder, m)
+			for _, mem := range t.Members {
+				if mem.Kind == hir.TypeNone {
+					continue
+				}
+				e.registerType(mem)
+			}
 			if e.prog.NeedsDrop(t) {
 				e.registerDrop(t)
+				for _, mem := range t.Members {
+					if mem.Kind != hir.TypeNone && e.prog.NeedsDrop(mem) {
+						e.registerDrop(mem)
+					}
+				}
 			}
 		}
 	case hir.TypeList:
@@ -4163,9 +4154,11 @@ func (e *emitter) registerDrop(t *hir.Type) {
 	switch t.Kind {
 	case hir.TypeOwn, hir.TypeList, hir.TypeArray:
 		e.registerDrop(t.Elem)
-	case hir.TypeOption:
-		if !t.Untyped {
-			e.registerDrop(t.Elem)
+	case hir.TypeUnion:
+		for _, mem := range t.Members {
+			if mem.Kind != hir.TypeNone {
+				e.registerDrop(mem)
+			}
 		}
 	case hir.TypeMap:
 		e.registerDrop(t.Key)
@@ -4292,8 +4285,16 @@ func (e *emitter) collectExpr(ex hir.Expr) {
 	}
 	e.registerType(ex.ExprType())
 	switch x := ex.(type) {
-	case *hir.SomeExpr:
+	case *hir.UnionWrapExpr:
 		e.collectExpr(x.Value)
+	case *hir.TypeTestExpr:
+		e.registerType(x.TargetType)
+		e.collectExpr(x.Value)
+	case *hir.NarrowMemberExpr:
+		e.collectExpr(x.Base)
+	case *hir.UnionSubsetExpr:
+		e.registerType(x.OrigType)
+		e.collectExpr(x.Base)
 	case *hir.CoalesceExpr:
 		e.collectExpr(x.Left)
 		e.collectExpr(x.Right)
@@ -4414,9 +4415,11 @@ func (e *emitter) collectExpr(ex hir.Expr) {
 		e.collectExpr(x.Receiver)
 		if x.Op == hir.OptUnwrap && x.Receiver != nil {
 			ot := x.Receiver.ExprType()
-			if ot != nil && ot.Kind == hir.TypeOption && !ot.Untyped {
-				m := optTypeName(ot)
-				e.usedOptUnwrap[m] = optKey{mangle: m, typ: ot}
+			if ot != nil && ot.Kind == hir.TypeUnion {
+				if _, ok := ot.OptionElem(); ok {
+					m := unionTypeName(ot)
+					e.usedUnionUnwrap[m] = unionKey{mangle: m, typ: ot}
+				}
 			}
 		}
 	case *hir.CollOpExpr:
@@ -4496,12 +4499,8 @@ func (e *emitter) collectExpr(ex hir.Expr) {
 		e.collectExpr(x.Cond)
 		e.collectBlock(x.Then)
 		e.collectExpr(x.Else)
-	case *hir.IfLetExpr:
-		e.registerType(x.BindType)
-		e.collectExpr(x.Value)
-		e.collectBlock(x.Then)
-		e.collectExpr(x.Else)
 	case *hir.SwitchExpr:
+		e.registerType(x.UnionScrutOrigType)
 		e.collectExpr(x.Scrutinee)
 		for _, arm := range x.Arms {
 			for _, it := range arm.Items {
@@ -4673,8 +4672,10 @@ func (e *emitter) cBaseType(t *hir.Type) string {
 		return sliceTypeName(t)
 	case hir.TypeTuple:
 		return tupleTypeName(t)
-	case hir.TypeOption:
-		return optTypeName(t)
+	case hir.TypeNone:
+		return "uint8_t"
+	case hir.TypeUnion:
+		return unionTypeName(t)
 	case hir.TypeList:
 		return listTypeName(t)
 	case hir.TypeMap:
@@ -4803,7 +4804,7 @@ func (e *emitter) zeroInit(t *hir.Type) string {
 	case hir.TypePtr, hir.TypeOwn, hir.TypeView, hir.TypeFn:
 		return "NULL"
 	case hir.TypeStruct, hir.TypeBitStruct, hir.TypeEndian, hir.TypeSlice, hir.TypeArray,
-		hir.TypeTuple, hir.TypeOption, hir.TypeList, hir.TypeMap, hir.TypeString, hir.TypeStr:
+		hir.TypeTuple, hir.TypeUnion, hir.TypeList, hir.TypeMap, hir.TypeString, hir.TypeStr:
 		return "{0}"
 	case hir.TypeVec:
 		return fmt.Sprintf("(%s)(0)", e.cType(t))
@@ -4843,9 +4844,6 @@ func (e *emitter) normCastExpr(dst *hir.Type, expr string, src *hir.Type) string
 	if dst.Kind == hir.TypePtr && src != nil && src.Kind == hir.TypePtr && !dst.Equal(src) {
 		return fmt.Sprintf("(%s)(%s)", e.cType(dst), expr)
 	}
-	if dst.Kind == hir.TypeOption && src != nil && src.Kind == hir.TypeOption && src.Untyped {
-		return fmt.Sprintf("((%s){ .has = false })", optTypeName(dst))
-	}
 	return expr
 }
 
@@ -4868,7 +4866,7 @@ func tupleTypeName(t *hir.Type) string {
 	return "slc_" + typeMangle(t)
 }
 
-func optTypeName(t *hir.Type) string {
+func unionTypeName(t *hir.Type) string {
 	return "slc_" + typeMangle(t)
 }
 
@@ -4930,11 +4928,14 @@ func typeMangle(t *hir.Type) string {
 			parts[i] = typeMangle(el)
 		}
 		return fmt.Sprintf("tup%d_L%s_R", len(t.Elems), strings.Join(parts, "_C"))
-	case hir.TypeOption:
-		if t.Untyped {
-			return "opt_none"
+	case hir.TypeNone:
+		return "None"
+	case hir.TypeUnion:
+		parts := make([]string, len(t.Members))
+		for i, m := range t.Members {
+			parts[i] = typeMangle(m)
 		}
-		return fmt.Sprintf("opt_L%s_R", typeMangle(t.Elem))
+		return fmt.Sprintf("union_L%s_R", strings.Join(parts, "_C"))
 	case hir.TypeList:
 		return fmt.Sprintf("list_L%s_R", typeMangle(t.Elem))
 	case hir.TypeMap:

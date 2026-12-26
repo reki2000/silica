@@ -581,7 +581,8 @@ pub fn main() {
     assert_true(make_opt(false).is_none)
     assert_eq(make_opt(true).unwrap.u64, 77)
     assert_eq((make_opt(false) ?? 55).u64, 55)
-    if let s = make_str_opt(true) {
+    let s = make_str_opt(true)
+    if s != none {
         assert_true(s == "owned")
     } else {
         assert_true(false)
@@ -620,7 +621,8 @@ pub fn main() {
         str_sum += item.len
     }
     assert_eq(str_sum.u64, 9)
-    if let popped = items.pop {
+    let popped = items.pop
+    if popped != none {
         assert_true(popped == "beta")
     } else {
         assert_true(false)
@@ -716,7 +718,8 @@ pub fn main() {
     assert_true(os.write_file(fb, "b"))
     assert_true(!os.is_dir(fa))
 
-    if let entries = os.list_dir(nested) {
+    let entries = os.list_dir(nested)
+    if entries != none {
         assert_eq(entries.len.u64, 3)
         assert_true(entries[0] == "a.txt")
         assert_true(entries[1] == "b.txt")
@@ -1112,18 +1115,18 @@ func TestCodegenOptimizations(t *testing.T) {
 	if !strings.Contains(cRel, "SLC_COLD") || !strings.Contains(cRel, "SLC_UNLIKELY") {
 		t.Errorf("expected SLC_COLD and SLC_UNLIKELY in generated C")
 	}
-	if idx := strings.Index(cRel, "struct slc_opt_Lu32_R {"); idx >= 0 {
+	if idx := strings.Index(cRel, "struct slc_union_Lu32_CNone_R {"); idx >= 0 {
 		body := cRel[idx:]
 		if end := strings.Index(body, "};"); end > 0 {
 			body = body[:end]
 		}
-		valPos := strings.Index(body, "val;")
-		hasPos := strings.Index(body, "bool has;")
-		if valPos < 0 || hasPos < 0 || valPos >= hasPos {
-			t.Errorf("expected option struct field `val;` before `bool has;`, got:\n%s", body)
+		uPos := strings.Index(body, "} u;")
+		tagPos := strings.Index(body, "uint8_t tag;")
+		if uPos < 0 || tagPos < 0 || uPos >= tagPos {
+			t.Errorf("expected union struct payload `} u;` before `uint8_t tag;`, got:\n%s", body)
 		}
 	} else {
-		t.Errorf("expected struct slc_opt_Lu32_R definition in mini_psp C")
+		t.Errorf("expected struct slc_union_Lu32_CNone_R definition in mini_psp C")
 	}
 	if !strings.Contains(cRel, "SLC_ASSUME(") {
 		t.Errorf("expected SLC_ASSUME for sub-width internal params in release build")
@@ -1484,4 +1487,167 @@ pub fn main() {
 			t.Fatalf("clang wasm32 simd128 failed: %v\n%s", err, string(out))
 		}
 	})
+}
+
+func TestUnionCodegenAndRuntime(t *testing.T) {
+	src := `package unionrt
+
+struct ErrMsg {
+    code u32
+    msg String
+}
+
+fn make_res(kind u32) String | ErrMsg {
+    if kind == 0 {
+        return String.from("hello_owned")
+    }
+    ErrMsg{code: kind, msg: String.from("boom_owned")}
+}
+
+fn take_and_drop_str(move s String) usize = s.len
+
+fn move_out_narrow(kind u32) usize {
+    let r = make_res(kind)
+    if r is String {
+        return take_and_drop_str(move r)
+    }
+    let e = r
+    assert_eq(e.code.u64, kind.u64)
+    assert_true(e.msg == "boom_owned")
+    e.msg.len
+}
+
+fn switch_break_in_loop() u32 {
+    var i u32 = 0
+    var sum u32 = 0
+    while i < 10 {
+        let cur u32 | None = if i == 5 { none } else { i }
+        switch cur {
+        case None:
+            break
+        case v u32:
+            sum += v
+        }
+        i += 1
+    }
+    sum
+}
+
+fn arr_union(flag bool) [4]u8 | ErrMsg {
+    if flag {
+        let a [4]u8 = [10, 20, 30, 40]
+        return a
+    }
+    ErrMsg{code: 9, msg: String.from("err")}
+}
+
+fn coalesce_multi(x u32 | ErrMsg | None) u32 {
+    let r = x ?? 99
+    switch r {
+    case u32: r
+    case ErrMsg: r.code
+    }
+}
+
+pub fn main() {
+    assert_eq(move_out_narrow(0).u64, 11)
+    assert_eq(move_out_narrow(7).u64, 10)
+    assert_eq(switch_break_in_loop().u64, 10)
+
+    let au = arr_union(true)
+    if au is [4]u8 {
+        assert_eq(au[0].u64, 10)
+        assert_eq(au[3].u64, 40)
+    } else {
+        assert_true(false)
+    }
+    let au2 = arr_union(false)
+    if au2 is ErrMsg {
+        assert_eq(au2.code.u64, 9)
+    } else {
+        assert_true(false)
+    }
+
+    // List[u32 | None].pop & Map[String, u32 | None].get
+    var lst = List[u32 | None].new
+    lst.push(42)
+    lst.push(none)
+    let p1 = lst.pop
+    assert_true(p1 == none)
+    let p2 = lst.pop
+    if p2 != none {
+        assert_eq(p2.u64, 42)
+    } else {
+        assert_true(false)
+    }
+
+    var mp = Map[String, u32 | None].new
+    mp.set(String.from("k"), 123)
+    let g1 = mp.get("k")
+    if g1 != none {
+        assert_eq(g1.u64, 123)
+    } else {
+        assert_true(false)
+    }
+    assert_true(mp.get("missing") == none)
+
+    // Multi-member ??
+    assert_eq(coalesce_multi(none).u64, 99)
+    assert_eq(coalesce_multi(7).u64, 7)
+
+    // Switch on owned local union (must inspect tag directly without temp copy)
+    let loc u32 | None = 55
+    let lv = if loc {
+    case v u32: v
+    else: 0
+    }
+    assert_eq(lv.u64, 55)
+
+    // Unified tagless if { case ...: ... else: ... } as expression
+    let sign = if {
+    case lv < 10: 0
+    case lv > 10: 2
+    else: 1
+    }
+    assert_eq(sign.u64, 2)
+
+    // Nested plain if right before outer else: in pattern if
+    var nested_out u32 = 0
+    if loc {
+    case u32:
+        if loc > 50 {
+            nested_out = loc
+        }
+    else:
+        nested_out = 999
+    }
+    assert_eq(nested_out.u64, 55)
+
+    os.println("UNION_RT_OK")
+}
+`
+	prog := parseAndCheckSource(t, "unionrt.slc", src)
+	cDbg, err := EmitC(prog, EmitOptions{Debug: true})
+	if err != nil {
+		t.Fatalf("EmitC debug failed: %v", err)
+	}
+	// Verify zero-copy switch on local union `loc`.
+	if !strings.Contains(cDbg, "if (loc.tag == ") {
+		t.Errorf("expected zero-copy `if (loc.tag == ...)` in generated C")
+	}
+
+	tmp := t.TempDir()
+	bin := filepath.Join(tmp, "unionrt_dbg")
+	if err := CompileC23(cDbg, BuildOptions{OutputPath: bin, Debug: true}); err != nil {
+		t.Fatalf("CompileC23 debug failed: %v", err)
+	}
+	cmd := exec.Command(bin)
+	cmd.Env = append(os.Environ(), "ASAN_OPTIONS=detect_leaks=1")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("run unionrt_dbg (ASan+LSan) failed: %v\n%s", err, string(out))
+	}
+	if !strings.Contains(string(out), "UNION_RT_OK") {
+		t.Fatalf("unexpected output: %s", string(out))
+	}
 }

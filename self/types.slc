@@ -102,8 +102,10 @@ impl TypeArena {
     }
 
     fn intern_type(mut self, info TypeInfo, move mangle String) u32 {
-        if let existing = self.intern.get(mangle) {
+        switch self.intern.get(mangle) {
+        case some(existing):
             return existing
+        case none:
         }
         let id = self.infos.len.u32
         self.infos.push(info)
@@ -212,8 +214,10 @@ impl TypeArena {
             m.push_byte('_')
             m.push_string(self.mangles[elems[i]])
         }
-        if let existing = self.intern.get(m) {
+        switch self.intern.get(m) {
+        case some(existing):
             return existing
+        case none:
         }
         let start = self.elem_pool.len.u32
         for i in 0..<elems.len {

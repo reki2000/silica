@@ -133,9 +133,10 @@ fn run_self_test() {
     assert_true(ast.strs[0] == "main")
 
     // 6. Directory listing check on self/
-    if let entries = os.list_dir("self") {
+    switch os.list_dir("self") {
+    case some(entries):
         assert_true(entries.len >= 5)
-    } else {
+    case none:
         assert_true(false)
     }
 
@@ -231,36 +232,39 @@ fn lex_target(target String) {
     var total_toks u64 = 0
 
     if os.is_dir(target) {
-        if let entries = os.list_dir(target) {
+        switch os.list_dir(target) {
+        case some(entries):
             for i in 0..<entries.len {
                 if ends_with_slc(entries[i]) {
                     let full = join_path(target, entries[i])
-                    if let content = os.read_file(full) {
+                    switch os.read_file(full) {
+                    case some(content):
                         let fid = sm.add_file(move full, move content.clone)
                         var toks = List[Token].new
                         tokenize_file(fid, content, mut toks, mut diags)
                         total_files += 1
                         total_toks += toks.len.u64
-                    } else {
+                    case none:
                         os.eprint("error: failed to read ")
                         os.eprintln(full)
                         os.exit(1)
                     }
                 }
             }
-        } else {
+        case none:
             os.eprint("error: failed to list directory ")
             os.eprintln(target)
             os.exit(1)
         }
     } else {
-        if let content = os.read_file(target) {
+        switch os.read_file(target) {
+        case some(content):
             let fid = sm.add_file(move target.clone, move content.clone)
             var toks = List[Token].new
             tokenize_file(fid, content, mut toks, mut diags)
             total_files = 1
             total_toks = toks.len.u64
-        } else {
+        case none:
             os.eprint("error: failed to read ")
             os.eprintln(target)
             os.exit(1)
@@ -286,34 +290,37 @@ fn parse_target(target String) {
     var ast = new_ast
 
     if os.is_dir(target) {
-        if let entries = os.list_dir(target) {
+        switch os.list_dir(target) {
+        case some(entries):
             for i in 0..<entries.len {
                 if ends_with_slc(entries[i]) {
                     let full = join_path(target, entries[i])
-                    if let content = os.read_file(full) {
+                    switch os.read_file(full) {
+                    case some(content):
                         let fid = sm.add_file(move full, move content.clone)
                         var toks = List[Token].new
                         tokenize_file(fid, content, mut toks, mut diags)
                         let _af = parse_file(sm, fid, toks, mut ast, mut diags)
-                    } else {
+                    case none:
                         os.eprint("error: failed to read ")
                         os.eprintln(full)
                         os.exit(1)
                     }
                 }
             }
-        } else {
+        case none:
             os.eprint("error: failed to list directory ")
             os.eprintln(target)
             os.exit(1)
         }
     } else {
-        if let content = os.read_file(target) {
+        switch os.read_file(target) {
+        case some(content):
             let fid = sm.add_file(move target.clone, move content.clone)
             var toks = List[Token].new
             tokenize_file(fid, content, mut toks, mut diags)
             let _af = parse_file(sm, fid, toks, mut ast, mut diags)
-        } else {
+        case none:
             os.eprint("error: failed to read ")
             os.eprintln(target)
             os.exit(1)
@@ -341,34 +348,37 @@ fn check_target(target String) {
     var ast = new_ast
 
     if os.is_dir(target) {
-        if let entries = os.list_dir(target) {
+        switch os.list_dir(target) {
+        case some(entries):
             for i in 0..<entries.len {
                 if ends_with_slc(entries[i]) {
                     let full = join_path(target, entries[i])
-                    if let content = os.read_file(full) {
+                    switch os.read_file(full) {
+                    case some(content):
                         let fid = sm.add_file(move full, move content.clone)
                         var toks = List[Token].new
                         tokenize_file(fid, content, mut toks, mut diags)
                         let _af = parse_file(sm, fid, toks, mut ast, mut diags)
-                    } else {
+                    case none:
                         os.eprint("error: failed to read ")
                         os.eprintln(full)
                         os.exit(1)
                     }
                 }
             }
-        } else {
+        case none:
             os.eprint("error: failed to list directory ")
             os.eprintln(target)
             os.exit(1)
         }
     } else {
-        if let content = os.read_file(target) {
+        switch os.read_file(target) {
+        case some(content):
             let fid = sm.add_file(move target.clone, move content.clone)
             var toks = List[Token].new
             tokenize_file(fid, content, mut toks, mut diags)
             let _af = parse_file(sm, fid, toks, mut ast, mut diags)
-        } else {
+        case none:
             os.eprint("error: failed to read ")
             os.eprintln(target)
             os.exit(1)
@@ -400,34 +410,37 @@ fn check_target(target String) {
 
 fn load_and_parse(target String, mut sm SourceMap, mut ast Ast, mut diags DiagBag) {
     if os.is_dir(target) {
-        if let entries = os.list_dir(target) {
+        switch os.list_dir(target) {
+        case some(entries):
             for i in 0..<entries.len {
                 if ends_with_slc(entries[i]) {
                     let full = join_path(target, entries[i])
-                    if let content = os.read_file(full) {
+                    switch os.read_file(full) {
+                    case some(content):
                         let fid = sm.add_file(move full, move content.clone)
                         var toks = List[Token].new
                         tokenize_file(fid, content, mut toks, mut diags)
                         let _af = parse_file(sm, fid, toks, mut ast, mut diags)
-                    } else {
+                    case none:
                         os.eprint("error: failed to read ")
                         os.eprintln(full)
                         os.exit(1)
                     }
                 }
             }
-        } else {
+        case none:
             os.eprint("error: failed to list directory ")
             os.eprintln(target)
             os.exit(1)
         }
     } else {
-        if let content = os.read_file(target) {
+        switch os.read_file(target) {
+        case some(content):
             let fid = sm.add_file(move target.clone, move content.clone)
             var toks = List[Token].new
             tokenize_file(fid, content, mut toks, mut diags)
             let _af = parse_file(sm, fid, toks, mut ast, mut diags)
-        } else {
+        case none:
             os.eprint("error: failed to read ")
             os.eprintln(target)
             os.exit(1)

@@ -124,14 +124,16 @@ fn unquote_string(raw String) String {
             case e == '\'': out.push_byte('\'')
             case e == '0': out.push_byte(0)
             case e == 'x' && i + 2 < end:
-                if let h1 = hex_val_u8(raw.byte_at(i + 1)) {
-                    if let h2 = hex_val_u8(raw.byte_at(i + 2)) {
+                switch hex_val_u8(raw.byte_at(i + 1)) {
+                case some(h1):
+                    switch hex_val_u8(raw.byte_at(i + 2)) {
+                    case some(h2):
                         out.push_byte((h1 << 4) | h2)
                         i += 2
-                    } else {
+                    case none:
                         out.push_str("\\x")
                     }
-                } else {
+                case none:
                     out.push_str("\\x")
                 }
             default:
@@ -1571,7 +1573,8 @@ impl ParserState {
     fn parse_simple_assign_or_expr_stmt(mut self, sm SourceMap, toks List[Token], mut ast Ast, mut diags DiagBag) u32 {
         let start = tok_span(self.cur(toks))
         let lhs = self.parse_expr(sm, toks, mut ast, mut diags, false)
-        if let op = parse_assign_op_kind(self.cur(toks).kind) {
+        switch parse_assign_op_kind(self.cur(toks).kind) {
+        case some(op):
             self.advance(toks)
             let rhs = self.parse_expr(sm, toks, mut ast, mut diags, false)
             var s = mk_empty_stmt(StmtKind.Assign, self.span_from(toks, start))
@@ -1579,6 +1582,7 @@ impl ParserState {
             s.lhs_id = lhs
             s.rhs_id = rhs
             return ast.add_stmt(s)
+        case none:
         }
         var s = mk_empty_stmt(StmtKind.Expr, self.span_from(toks, start))
         s.rhs_id = lhs
@@ -1589,7 +1593,8 @@ impl ParserState {
         let start = tok_span(self.cur(toks))
         let lhs = self.parse_expr(sm, toks, mut ast, mut diags, true)
 
-        if let op = parse_assign_op_kind(self.cur(toks).kind) {
+        switch parse_assign_op_kind(self.cur(toks).kind) {
+        case some(op):
             self.advance(toks)
             let rhs = self.parse_expr(sm, toks, mut ast, mut diags, true)
             self.consume_stmt_term(sm, toks, mut diags, stop_mode)
@@ -1598,6 +1603,7 @@ impl ParserState {
             s.lhs_id = lhs
             s.rhs_id = rhs
             return (ast.add_stmt(s), NO_ID)
+        case none:
         }
 
         if self.match_tok(toks, TokKind.Semicolon) {
@@ -1642,10 +1648,11 @@ impl ParserState {
                 self.expect(sm, toks, mut diags, TokKind.RBracket, "`]`")
                 self.paren_depth -= 1
                 var op = AssignOp.Eq
-                if let aop = parse_assign_op_kind(self.cur(toks).kind) {
+                switch parse_assign_op_kind(self.cur(toks).kind) {
+                case some(aop):
                     op = aop
                     self.advance(toks)
-                } else {
+                case none:
                     self.err_cur_plain(toks, mut diags, "expected assignment operator after cascade index")
                 }
                 let val = self.parse_coalesce(sm, toks, mut ast, mut diags, true)
@@ -1666,7 +1673,8 @@ impl ParserState {
                     break
                 }
                 let mname = ast.intern_str(move tok_text(sm, mr.0))
-                if let aop = parse_assign_op_kind(self.cur(toks).kind) {
+                switch parse_assign_op_kind(self.cur(toks).kind) {
+                case some(aop):
                     self.advance(toks)
                     let val = self.parse_coalesce(sm, toks, mut ast, mut diags, true)
                     steps.push(ast.add_cascade_step(CascadeStepNode{
@@ -1680,31 +1688,33 @@ impl ParserState {
                         args_len: 0,
                         sp: self.span_from(toks, sstart),
                     }))
-                } else if self.at(toks, TokKind.LParen) && !self.cur(toks).after_nl {
-                    let arg_sl = self.parse_call_args(sm, toks, mut ast, mut diags)
-                    steps.push(ast.add_cascade_step(CascadeStepNode{
-                        kind: CascadeStepKind.MethodCall,
-                        name: mname,
-                        assign_op: AssignOp.Eq,
-                        has_parens: true,
-                        index_id: NO_ID,
-                        rhs_id: NO_ID,
-                        args_start: arg_sl.0,
-                        args_len: arg_sl.1,
-                        sp: self.span_from(toks, sstart),
-                    }))
-                } else {
-                    steps.push(ast.add_cascade_step(CascadeStepNode{
-                        kind: CascadeStepKind.MethodCall,
-                        name: mname,
-                        assign_op: AssignOp.Eq,
-                        has_parens: false,
-                        index_id: NO_ID,
-                        rhs_id: NO_ID,
-                        args_start: 0,
-                        args_len: 0,
-                        sp: self.span_from(toks, sstart),
-                    }))
+                case none:
+                    if self.at(toks, TokKind.LParen) && !self.cur(toks).after_nl {
+                        let arg_sl = self.parse_call_args(sm, toks, mut ast, mut diags)
+                        steps.push(ast.add_cascade_step(CascadeStepNode{
+                            kind: CascadeStepKind.MethodCall,
+                            name: mname,
+                            assign_op: AssignOp.Eq,
+                            has_parens: true,
+                            index_id: NO_ID,
+                            rhs_id: NO_ID,
+                            args_start: arg_sl.0,
+                            args_len: arg_sl.1,
+                            sp: self.span_from(toks, sstart),
+                        }))
+                    } else {
+                        steps.push(ast.add_cascade_step(CascadeStepNode{
+                            kind: CascadeStepKind.MethodCall,
+                            name: mname,
+                            assign_op: AssignOp.Eq,
+                            has_parens: false,
+                            index_id: NO_ID,
+                            rhs_id: NO_ID,
+                            args_start: 0,
+                            args_len: 0,
+                            sp: self.span_from(toks, sstart),
+                        }))
+                    }
                 }
             }
         }

@@ -117,6 +117,7 @@ func TestASTNodeInterfacesAndSpans(t *testing.T) {
 		&SliceType{Mutable: true, Span: sp},
 		&PtrType{Mutable: false, Span: sp},
 		&TupleType{Span: sp},
+		&UnionType{Span: sp},
 		&OptionType{Span: sp},
 	}
 	for _, ty := range types {
@@ -158,6 +159,7 @@ func TestASTNodeInterfacesAndSpans(t *testing.T) {
 		&UnaryExpr{Op: UnaryNeg, Span: sp},
 		&BinaryExpr{Op: BinAdd, Span: sp},
 		&CoalesceExpr{Span: sp},
+		&TypeTestExpr{Span: sp},
 		&RangeExpr{Inclusive: true, Span: sp},
 		&CallExpr{Span: sp},
 		&FieldExpr{Field: "f", Span: sp},
@@ -173,7 +175,6 @@ func TestASTNodeInterfacesAndSpans(t *testing.T) {
 		&TupleLitExpr{Span: sp},
 		&BlockExpr{Span: sp},
 		&IfExpr{Span: sp},
-		&IfLetExpr{Name: "v", Span: sp},
 		&SwitchExpr{Span: sp},
 		&UnsafeExpr{Span: sp},
 		&AsmExpr{Template: "nop", Span: sp},
@@ -190,6 +191,7 @@ func TestASTNodeInterfacesAndSpans(t *testing.T) {
 		&EnumPattern{EnumName: "E", VariantName: "V", Bindings: []string{"x"}, Span: sp},
 		&SomePattern{Binding: "v", Span: sp},
 		&NonePattern{Span: sp},
+		&TypePattern{Span: sp},
 		&WildcardPattern{Span: sp},
 	}
 	for _, p := range pats {

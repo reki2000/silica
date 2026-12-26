@@ -24,10 +24,11 @@ pub fn main() {
     cpu.exec(0x24220005) // ADDIU r2, r1, 5
     cpu.exec(0x00221821) // ADDU  r3, r1, r2 -> 25
 
-    // Optional: if let, ??, switch some/none
-    if let val = cpu.read_reg(3) {
+    // Optional / union: ??, switch some/none
+    switch cpu.read_reg(3) {
+    case some(val):
         val.u64.assert_eq(25)
-    } else {
+    case none:
         assert_true(false)
     }
     cpu.read_or_default(0, 99).u64.assert_eq(99)

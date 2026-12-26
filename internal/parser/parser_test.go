@@ -321,8 +321,8 @@ fn test_all(gb *mut GameBoy, Tokens []Token, i usize, opt1 ?u32, opt2 ?u32, a u3
 
     if a == 1 {
         return
-    } else if let v = opt1 {
-        v
+    } else if opt1 != none {
+        opt1
     } else {
         0
     }
@@ -461,15 +461,15 @@ fn expr_body(x u32) u32 =
 	if !lt2.Mutable || len(lt2.Names) != 2 {
 		t.Fatalf("lt2 = %+v", lt2)
 	}
-	// if / else if let / void return
+	// if / else if / void return
 	ifStmt := stmts[28].(*ast.ExprStmt).Expr.(*ast.IfExpr)
 	retVoid := ifStmt.Then.Stmts[0].(*ast.ReturnStmt)
 	if retVoid.Value != nil {
 		t.Fatalf("expected void return, got %#v", retVoid.Value)
 	}
-	ifLet := ifStmt.Else.(*ast.IfLetExpr)
-	if ifLet.Name != "v" || ifLet.Then.TailExpr == nil {
-		t.Fatalf("ifLet = %+v", ifLet)
+	elseIf := ifStmt.Else.(*ast.IfExpr)
+	if elseIf.Cond == nil || elseIf.Then.TailExpr == nil {
+		t.Fatalf("elseIf = %+v", elseIf)
 	}
 	// TailExpr of fn
 	if bin, ok := fn.Body.TailExpr.(*ast.BinaryExpr); !ok || bin.Op != ast.BinAdd {
@@ -778,5 +778,181 @@ fn f(mut x u32) usize {
 	}
 	if _, ok := fn.Body.TailExpr.(*ast.OffsetOfExpr); !ok {
 		t.Fatalf("expected OffsetOfExpr tail, got %T", fn.Body.TailExpr)
+	}
+}
+
+func TestUnionAndTypeTestParsing(t *testing.T) {
+	f := parseOK(t, `package p
+struct IoErr { code u32 }
+struct ParseErr { line u32 }
+fn f(a u32 | None, b []u8 | IoErr, c List[u32 | None], d ?u32 | IoErr) u32 | IoErr {
+    if a is IoErr && b is []u8 {
+        return 1
+    }
+    if a is IoErr | ParseErr {
+        return 2
+    }
+    switch a {
+    case IoErr: 1
+    case v u32: v
+    case IoErr, ParseErr: 3
+    case pkg.Err: 4
+    case [4]u8: 5
+    case buf [4]u8: 6
+    case l gpu.Lease[u32]: 7
+    case gpu.Err[u32]: 8
+    default: 0
+    }
+}
+`)
+	fn := f.Decls[2].(*ast.FnDecl)
+	// Parameter type precedence: []u8 | IoErr => UnionType{SliceType{u8}, NamedType{IoErr}}
+	bUnion, ok := fn.Params[1].Type.(*ast.UnionType)
+	if !ok || len(bUnion.Members) != 2 {
+		t.Fatalf("expected UnionType for []u8 | IoErr, got %#v", fn.Params[1].Type)
+	}
+	if _, ok := bUnion.Members[0].(*ast.SliceType); !ok {
+		t.Fatalf("expected SliceType first member, got %#v", bUnion.Members[0])
+	}
+	// List[u32 | None]
+	cNamed := fn.Params[2].Type.(*ast.NamedType)
+	if _, ok := cNamed.TypeArgs[0].Type.(*ast.UnionType); !ok {
+		t.Fatalf("expected UnionType inside List[...], got %#v", cNamed.TypeArgs[0].Type)
+	}
+	// ?u32 | IoErr => UnionType{OptionType{u32}, NamedType{IoErr}}
+	dUnion, ok := fn.Params[3].Type.(*ast.UnionType)
+	if !ok || len(dUnion.Members) != 2 {
+		t.Fatalf("expected UnionType for ?u32 | IoErr, got %#v", fn.Params[3].Type)
+	}
+	if _, ok := dUnion.Members[0].(*ast.OptionType); !ok {
+		t.Fatalf("expected OptionType first member, got %#v", dUnion.Members[0])
+	}
+	// `is` precedence: (a is IoErr) && (b is []u8)
+	if1 := fn.Body.Stmts[0].(*ast.ExprStmt).Expr.(*ast.IfExpr)
+	andE, ok := if1.Cond.(*ast.BinaryExpr)
+	if !ok || andE.Op != ast.BinLogAnd {
+		t.Fatalf("expected BinLogAnd, got %#v", if1.Cond)
+	}
+	if _, ok := andE.Left.(*ast.TypeTestExpr); !ok {
+		t.Fatalf("expected TypeTestExpr on LHS of &&, got %#v", andE.Left)
+	}
+	// `a is IoErr | ParseErr`
+	if2 := fn.Body.Stmts[1].(*ast.ExprStmt).Expr.(*ast.IfExpr)
+	tt2, ok := if2.Cond.(*ast.TypeTestExpr)
+	if !ok {
+		t.Fatalf("expected TypeTestExpr, got %#v", if2.Cond)
+	}
+	if _, ok := tt2.Target.(*ast.UnionType); !ok {
+		t.Fatalf("expected UnionType target of `is`, got %#v", tt2.Target)
+	}
+	// Switch type arms
+	sw := fn.Body.TailExpr.(*ast.SwitchExpr)
+	if len(sw.Arms) != 9 {
+		t.Fatalf("expected 9 switch arms, got %d", len(sw.Arms))
+	}
+	if tp, ok := sw.Arms[0].Patterns[0].(*ast.TypePattern); !ok || tp.Binding != "" {
+		t.Fatalf("arm 0: expected bare TypePattern, got %#v", sw.Arms[0].Patterns[0])
+	}
+	if tp, ok := sw.Arms[1].Patterns[0].(*ast.TypePattern); !ok || tp.Binding != "v" {
+		t.Fatalf("arm 1: expected bound TypePattern v, got %#v", sw.Arms[1].Patterns[0])
+	}
+	if len(sw.Arms[2].Patterns) != 2 {
+		t.Fatalf("arm 2: expected 2 patterns, got %d", len(sw.Arms[2].Patterns))
+	}
+	if tp, ok := sw.Arms[4].Patterns[0].(*ast.TypePattern); !ok || tp.Binding != "" {
+		t.Fatalf("arm 4: expected bare [4]u8 TypePattern, got %#v", sw.Arms[4].Patterns[0])
+	}
+	if tp, ok := sw.Arms[5].Patterns[0].(*ast.TypePattern); !ok || tp.Binding != "buf" {
+		t.Fatalf("arm 5: expected bound buf [4]u8 TypePattern, got %#v", sw.Arms[5].Patterns[0])
+	}
+	if tp, ok := sw.Arms[6].Patterns[0].(*ast.TypePattern); !ok || tp.Binding != "l" {
+		t.Fatalf("arm 6: expected bound l gpu.Lease[u32] TypePattern, got %#v", sw.Arms[6].Patterns[0])
+	}
+	if tp, ok := sw.Arms[7].Patterns[0].(*ast.TypePattern); !ok || tp.Binding != "" {
+		t.Fatalf("arm 7: expected bare gpu.Err[u32] TypePattern, got %#v", sw.Arms[7].Patterns[0])
+	}
+
+	// `if let` must be rejected with clear error.
+	badSrc := `package p
+fn bad(x ?u32) u32 {
+    if let v = x {
+        v
+    } else {
+        0
+    }
+}
+`
+	sm := span.NewSourceMap()
+	sf := sm.AddFile("bad_if_let.slc", badSrc)
+	diags := &span.DiagBag{}
+	Parse(sf, badSrc, diags)
+	if !diags.HasErrors() || !strings.Contains(diags.Items[0].Message, "if let") {
+		t.Fatalf("expected `if let` removal error, got %+v", diags.Items)
+	}
+}
+
+func TestUnifiedIfBranchingParsing(t *testing.T) {
+	f := parseOK(t, `package p
+struct IoErr { code u32 }
+
+fn f(x u32 | IoErr, op u8, a i32) u32 {
+    // 1. Simple if expression
+    let s = if a > 0 { 1 } else { 2 }
+
+    // 2. Pattern if with nested plain if right before outer else:
+    var out u32 = 0
+    if x {
+    case u32:
+        if x > 10 {
+            out = x
+        }
+    else:
+        out = 99
+    }
+
+    // 3. Tagless if expression with else:
+    let sign = if {
+    case a < 0: 0
+    case a > 0: 2
+    else: 1
+    }
+
+    // 4. Bit-pattern if expression + else if pattern
+    let b = if op {
+    case bits(00, lo u6): lo.u32
+    else: s + sign + out
+    }
+
+    // 5. else if branching into pattern if
+    if a == 0 {
+        b
+    } else if x {
+    case u32: x
+    case IoErr: x.code
+    }
+}
+`)
+	fn := f.Decls[1].(*ast.FnDecl)
+	if _, ok := fn.Body.Stmts[0].(*ast.LetStmt).Init.(*ast.IfExpr); !ok {
+		t.Fatalf("stmt 0: expected plain IfExpr")
+	}
+	sw1, ok := fn.Body.Stmts[2].(*ast.ExprStmt).Expr.(*ast.SwitchExpr)
+	if !ok || sw1.Scrutinee == nil || len(sw1.Arms) != 2 || !sw1.Arms[1].IsDefault {
+		t.Fatalf("stmt 2: expected pattern SwitchExpr with 2 arms and else:, got %#v", fn.Body.Stmts[2])
+	}
+	sw2, ok := fn.Body.Stmts[3].(*ast.LetStmt).Init.(*ast.SwitchExpr)
+	if !ok || sw2.Scrutinee != nil || len(sw2.Arms) != 3 || !sw2.Arms[2].IsDefault {
+		t.Fatalf("stmt 3: expected tagless SwitchExpr with 3 arms and else:, got %#v", fn.Body.Stmts[3])
+	}
+	sw3, ok := fn.Body.Stmts[4].(*ast.LetStmt).Init.(*ast.SwitchExpr)
+	if !ok || sw3.Scrutinee == nil || len(sw3.Arms) != 2 || !sw3.Arms[1].IsDefault {
+		t.Fatalf("stmt 4: expected bit-pattern SwitchExpr, got %#v", fn.Body.Stmts[4])
+	}
+	tailIf, ok := fn.Body.TailExpr.(*ast.IfExpr)
+	if !ok {
+		t.Fatalf("tail: expected IfExpr, got %#v", fn.Body.TailExpr)
+	}
+	if _, ok := tailIf.Else.(*ast.SwitchExpr); !ok {
+		t.Fatalf("tail else: expected SwitchExpr, got %#v", tailIf.Else)
 	}
 }

@@ -342,7 +342,16 @@ type TupleType struct {
 func (t *TupleType) NodeSpan() span.Span { return t.Span }
 func (t *TupleType) typeNode()           {}
 
-// OptionType represents `?T`.
+// UnionType represents `T1 | T2 | ...`.
+type UnionType struct {
+	Members []TypeExpr
+	Span    span.Span
+}
+
+func (t *UnionType) NodeSpan() span.Span { return t.Span }
+func (t *UnionType) typeNode()           {}
+
+// OptionType represents `?T` (transition alias for `T | None`).
 type OptionType struct {
 	Elem TypeExpr
 	Span span.Span
@@ -729,6 +738,16 @@ type CoalesceExpr struct {
 func (e *CoalesceExpr) NodeSpan() span.Span { return e.Span }
 func (e *CoalesceExpr) exprNode()           {}
 
+// TypeTestExpr represents `value is TargetType`.
+type TypeTestExpr struct {
+	Value  Expr
+	Target TypeExpr
+	Span   span.Span
+}
+
+func (e *TypeTestExpr) NodeSpan() span.Span { return e.Span }
+func (e *TypeTestExpr) exprNode()           {}
+
 // RangeExpr represents `lo..<hi` or `lo..=hi`.
 type RangeExpr struct {
 	Lo        Expr
@@ -920,24 +939,12 @@ func (e *BlockExpr) exprNode()           {}
 type IfExpr struct {
 	Cond Expr
 	Then *BlockExpr
-	Else Expr // nil, *BlockExpr, *IfExpr, or *IfLetExpr
+	Else Expr // nil, *BlockExpr, or *IfExpr
 	Span span.Span
 }
 
 func (e *IfExpr) NodeSpan() span.Span { return e.Span }
 func (e *IfExpr) exprNode()           {}
-
-// IfLetExpr represents `if let name = opt { ... } (else (if ... | { ... }))?`.
-type IfLetExpr struct {
-	Name  string
-	Value Expr
-	Then  *BlockExpr
-	Else  Expr // nil, *BlockExpr, *IfExpr, or *IfLetExpr
-	Span  span.Span
-}
-
-func (e *IfLetExpr) NodeSpan() span.Span { return e.Span }
-func (e *IfLetExpr) exprNode()           {}
 
 // SwitchExpr represents `switch scrutinee? { arms... }` (`Scrutinee == nil` for tagless switch).
 type SwitchExpr struct {
@@ -1104,6 +1111,16 @@ type NonePattern struct {
 
 func (p *NonePattern) NodeSpan() span.Span { return p.Span }
 func (p *NonePattern) patternNode()        {}
+
+// TypePattern represents `Type` or `binding Type` inside a union `switch`.
+type TypePattern struct {
+	Binding string // empty if no binding
+	Type    TypeExpr
+	Span    span.Span
+}
+
+func (p *TypePattern) NodeSpan() span.Span { return p.Span }
+func (p *TypePattern) patternNode()        {}
 
 // WildcardPattern represents `_` in a switch case.
 type WildcardPattern struct {

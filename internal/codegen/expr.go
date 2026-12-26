@@ -86,6 +86,8 @@ func (e *emitter) isLValueExpr(ex hir.Expr) bool {
 		return true
 	case *hir.TupleIndexExpr:
 		return e.isLValueExpr(x.Target)
+	case *hir.NarrowMemberExpr:
+		return x.Type != nil && x.Type.Kind != hir.TypeNone && e.isLValueExpr(x.Base)
 	case *hir.UnaryExpr:
 		return x.Op == hir.UnaryDeref
 	default:
@@ -104,6 +106,8 @@ func (e *emitter) isOwnedLocalLValue(ex hir.Expr) bool {
 		return e.isOwnedLocalLValue(x.Target)
 	case *hir.TupleIndexExpr:
 		return e.isOwnedLocalLValue(x.Target)
+	case *hir.NarrowMemberExpr:
+		return e.isOwnedLocalLValue(x.Base)
 	case *hir.IdentExpr:
 		name := x.Name
 		if x.IsSelf {
@@ -122,6 +126,8 @@ func (e *emitter) isOwnedRValue(ex hir.Expr) bool {
 	}
 	switch x := ex.(type) {
 	case *hir.MoveExpr:
+		return true
+	case *hir.UnionWrapExpr, *hir.UnionSubsetExpr:
 		return true
 	case *hir.IdentExpr, *hir.FieldExpr, *hir.PtrFieldExpr, *hir.IndexExpr, *hir.TupleIndexExpr:
 		return false
@@ -233,12 +239,32 @@ func (e *emitter) emitExpr(ex hir.Expr) string {
 		}
 		return "false"
 	case *hir.NoneExpr:
-		if x.Type != nil && x.Type.Kind == hir.TypeOption && !x.Type.Untyped {
-			return fmt.Sprintf("((%s){ .has = false })", optTypeName(x.Type))
+		return "((uint8_t)0U)"
+	case *hir.UnionWrapExpr:
+		uName := unionTypeName(x.Type)
+		mt := x.Type.Members[x.MemberIdx]
+		tag := hir.UnionMemberTag(x.Type, x.MemberIdx)
+		if mt.Kind == hir.TypeNone {
+			return fmt.Sprintf("((%s){ .tag = 0U })", uName)
 		}
-		return "0"
-	case *hir.SomeExpr:
-		return fmt.Sprintf("((%s){ .has = true, .val = %s })", optTypeName(x.Type), e.emitInitVal(x.Type.Elem, x.Value))
+		if mt.Kind == hir.TypeArray {
+			if al, ok := x.Value.(*hir.ArrayLitExpr); ok {
+				return fmt.Sprintf("((%s){ .u = { ._%d = %s }, .tag = %dU })", uName, x.MemberIdx, e.emitArrayBraceInit(al), tag)
+			}
+			tmp := e.nextTemp("uw")
+			return fmt.Sprintf("({ %s %s = { .tag = %dU }; memcpy(%s.u._%d, %s, sizeof(%s.u._%d)); %s; })",
+				uName, tmp, tag, tmp, x.MemberIdx, e.emitExpr(x.Value), tmp, x.MemberIdx, tmp)
+		}
+		return fmt.Sprintf("((%s){ .u = { ._%d = %s }, .tag = %dU })", uName, x.MemberIdx, e.emitInitVal(mt, x.Value), tag)
+	case *hir.TypeTestExpr:
+		return e.emitTypeTest(x)
+	case *hir.NarrowMemberExpr:
+		if x.Type != nil && x.Type.Kind == hir.TypeNone {
+			return "((uint8_t)0U)"
+		}
+		return fmt.Sprintf("(%s).u._%d", e.emitExpr(x.Base), x.MemberIdx)
+	case *hir.UnionSubsetExpr:
+		return e.emitUnionSubset(x)
 	case *hir.CoalesceExpr:
 		return e.emitCoalesce(x)
 	case *hir.IdentExpr:
@@ -251,7 +277,7 @@ func (e *emitter) emitExpr(ex hir.Expr) string {
 	case *hir.MoveExpr:
 		vt := x.Value.ExprType()
 		if e.isLValueExpr(x.Value) && vt != nil && e.prog.NeedsDrop(vt) && vt.Kind != hir.TypeArray {
-			return fmt.Sprintf("%s(%s)", e.takeFuncName(vt), e.emitMutAddr(x.Value))
+			return e.emitTakeLValue(x.Value, vt)
 		}
 		return e.emitExpr(x.Value)
 	case *hir.EnumLitExpr:
@@ -317,8 +343,6 @@ func (e *emitter) emitExpr(ex hir.Expr) string {
 		return e.emitBlockExprVal(x.Block, x.Type)
 	case *hir.IfExpr:
 		return e.emitIfExprVal(x)
-	case *hir.IfLetExpr:
-		return e.emitIfLetExprVal(x)
 	case *hir.SwitchExpr:
 		return e.emitSwitchExprVal(x)
 	case *hir.SizeOfExpr:
@@ -351,9 +375,14 @@ func (e *emitter) emitConstInitExpr(ex hir.Expr, dst *hir.Type) string {
 	case *hir.TupleLitExpr:
 		return e.emitTupleLit(x, false)
 	case *hir.NoneExpr:
-		return "{ .has = false }"
-	case *hir.SomeExpr:
-		return fmt.Sprintf("{ .has = true, .val = %s }", e.emitConstInitExpr(x.Value, x.Type.Elem))
+		return "0U"
+	case *hir.UnionWrapExpr:
+		mt := x.Type.Members[x.MemberIdx]
+		if mt.Kind == hir.TypeNone {
+			return "{ .tag = 0U }"
+		}
+		tag := hir.UnionMemberTag(x.Type, x.MemberIdx)
+		return fmt.Sprintf("{ .u = { ._%d = %s }, .tag = %dU }", x.MemberIdx, e.emitConstInitExpr(x.Value, mt), tag)
 	case *hir.EnumCtorExpr:
 		return e.emitEnumCtor(x, false)
 	default:
@@ -361,23 +390,198 @@ func (e *emitter) emitConstInitExpr(ex hir.Expr, dst *hir.Type) string {
 	}
 }
 
-func (e *emitter) emitCoalesce(x *hir.CoalesceExpr) string {
-	optType := x.Left.ExprType()
-	resType := x.Type
-	optVar := e.nextTemp("opt")
-	optOwned := e.isOwnedRValue(x.Left) && e.prog.NeedsDrop(optType)
+func (e *emitter) emitTypeTest(x *hir.TypeTestExpr) string {
+	vt := x.Value.ExprType()
+	if vt == nil || vt.Kind != hir.TypeUnion || len(x.TargetIndices) == 0 {
+		if x.Negated {
+			return "true"
+		}
+		return "false"
+	}
+	owned := e.isOwnedRValue(x.Value) && e.prog.NeedsDrop(vt)
+	buildCond := func(targetExpr string) string {
+		if len(x.TargetIndices) == 1 {
+			tag := hir.UnionMemberTag(vt, x.TargetIndices[0])
+			if x.Negated {
+				return fmt.Sprintf("((%s).tag != %dU)", targetExpr, tag)
+			}
+			return fmt.Sprintf("((%s).tag == %dU)", targetExpr, tag)
+		}
+		var parts []string
+		op := " == "
+		joiner := " || "
+		if x.Negated {
+			op = " != "
+			joiner = " && "
+		}
+		for _, idx := range x.TargetIndices {
+			tag := hir.UnionMemberTag(vt, idx)
+			parts = append(parts, fmt.Sprintf("(%s).tag%s%dU", targetExpr, op, tag))
+		}
+		return "(" + strings.Join(parts, joiner) + ")"
+	}
+	if owned {
+		var temps []tempDrop
+		tv := e.nextTemp("ut")
+		temps = append(temps, tempDrop{
+			decl: fmt.Sprintf("%s = %s", e.cDecl(vt, tv), e.emitExpr(x.Value)),
+			name: tv, typ: vt, drop: true,
+		})
+		return e.wrapTempExpr(hir.BoolType(), temps, buildCond(tv))
+	}
+	if len(x.TargetIndices) > 1 && !e.isLValueExpr(x.Value) {
+		tv := e.nextTemp("ut")
+		return fmt.Sprintf("({ __attribute__((unused)) %s = %s; %s; })", e.cDecl(vt, tv), e.emitExpr(x.Value), buildCond(tv))
+	}
+	return buildCond(e.emitExpr(x.Value))
+}
+
+func (e *emitter) emitUnionSubset(x *hir.UnionSubsetExpr) string {
+	srcT := x.OrigType
+	dstT := x.Type
+	dstName := unionTypeName(dstT)
+	ownedLocal := e.isOwnedLocalLValue(x.Base) && e.prog.NeedsDrop(srcT)
 	var b strings.Builder
+	resVar := e.nextTemp("us")
 	b.WriteString("({ ")
-	fmt.Fprintf(&b, "__attribute__((unused)) %s = %s; ", e.cDecl(optType, optVar), e.emitExpr(x.Left))
-	if optOwned && resType != nil && e.prog.NeedsDrop(resType) && resType.Kind != hir.TypeArray {
-		resVar := e.nextTemp("co")
-		fmt.Fprintf(&b, "%s; ", e.cDecl(resType, resVar))
-		fmt.Fprintf(&b, "if (%s.has) { %s = %s(&%s.val); %s.has = false; } else { %s = %s; } ",
-			optVar, resVar, e.takeFuncName(resType), optVar, optVar, resVar, e.emitInitVal(resType, x.Right))
-		fmt.Fprintf(&b, "%s; })", resVar)
+	if ownedLocal {
+		ptrVar := e.nextTemp("usp")
+		fmt.Fprintf(&b, "%s* %s = %s; ", unionTypeName(srcT), ptrVar, e.emitMutAddr(x.Base))
+		fmt.Fprintf(&b, "%s %s = { .tag = 0U }; ", dstName, resVar)
+		fmt.Fprintf(&b, "switch (%s->tag) {", ptrVar)
+		for i, m := range dstT.Members {
+			if m.Kind == hir.TypeNone {
+				continue
+			}
+			srcIdx := srcT.UnionIndex(m)
+			if srcIdx < 0 {
+				continue
+			}
+			srcTag := hir.UnionMemberTag(srcT, srcIdx)
+			dstTag := hir.UnionMemberTag(dstT, i)
+			if m.Kind == hir.TypeArray {
+				fmt.Fprintf(&b, " case %dU: memcpy(%s.u._%d, %s->u._%d, sizeof(%s.u._%d)); %s.tag = %dU; %s->tag = 0U; break;",
+					srcTag, resVar, i, ptrVar, srcIdx, resVar, i, resVar, dstTag, ptrVar)
+			} else if e.prog.NeedsDrop(m) {
+				fmt.Fprintf(&b, " case %dU: %s.u._%d = %s_take_%d(%s); %s.tag = %dU; break;",
+					srcTag, resVar, i, unionTypeName(srcT), srcIdx, ptrVar, resVar, dstTag)
+			} else {
+				fmt.Fprintf(&b, " case %dU: %s.u._%d = %s->u._%d; %s.tag = %dU; %s->tag = 0U; break;",
+					srcTag, resVar, i, ptrVar, srcIdx, resVar, dstTag, ptrVar)
+			}
+		}
+		fmt.Fprintf(&b, " default: break; } %s; })", resVar)
 		return b.String()
 	}
-	fmt.Fprintf(&b, "%s.has ? %s.val : (%s); })", optVar, optVar, e.emitInitVal(resType, x.Right))
+	srcVar := e.nextTemp("uss")
+	fmt.Fprintf(&b, "__attribute__((unused)) %s = %s; ", e.cDecl(srcT, srcVar), e.emitExpr(x.Base))
+	fmt.Fprintf(&b, "%s %s = { .tag = 0U }; ", dstName, resVar)
+	fmt.Fprintf(&b, "switch (%s.tag) {", srcVar)
+	for i, m := range dstT.Members {
+		if m.Kind == hir.TypeNone {
+			continue
+		}
+		srcIdx := srcT.UnionIndex(m)
+		if srcIdx < 0 {
+			continue
+		}
+		srcTag := hir.UnionMemberTag(srcT, srcIdx)
+		dstTag := hir.UnionMemberTag(dstT, i)
+		if m.Kind == hir.TypeArray {
+			fmt.Fprintf(&b, " case %dU: memcpy(%s.u._%d, %s.u._%d, sizeof(%s.u._%d)); %s.tag = %dU; break;",
+				srcTag, resVar, i, srcVar, srcIdx, resVar, i, resVar, dstTag)
+		} else {
+			fmt.Fprintf(&b, " case %dU: %s.u._%d = %s.u._%d; %s.tag = %dU; break;",
+				srcTag, resVar, i, srcVar, srcIdx, resVar, dstTag)
+		}
+	}
+	fmt.Fprintf(&b, " default: break; } %s; })", resVar)
+	return b.String()
+}
+
+func (e *emitter) emitCoalesce(x *hir.CoalesceExpr) string {
+	leftType := x.Left.ExprType()
+	resType := x.Type
+	if leftType == nil || leftType.Kind == hir.TypeNone {
+		return e.emitInitVal(resType, x.Right)
+	}
+	ownedRVal := e.isOwnedRValue(x.Left) && e.prog.NeedsDrop(leftType)
+	ownedLocal := e.isOwnedLocalLValue(x.Left) && e.prog.NeedsDrop(leftType)
+	var b strings.Builder
+	b.WriteString("({ ")
+
+	if elem, ok := leftType.OptionElem(); ok {
+		idx := leftType.UnionIndex(elem)
+		tag := hir.UnionMemberTag(leftType, idx)
+		if ownedLocal && e.prog.NeedsDrop(elem) && elem.Kind != hir.TypeArray {
+			ptrVar := e.nextTemp("optp")
+			resVar := e.nextTemp("co")
+			fmt.Fprintf(&b, "%s* %s = %s; ", unionTypeName(leftType), ptrVar, e.emitMutAddr(x.Left))
+			fmt.Fprintf(&b, "%s; ", e.cDecl(resType, resVar))
+			fmt.Fprintf(&b, "if (%s->tag == %dU) { %s = %s_take_%d(%s); } else { %s = %s; } ",
+				ptrVar, tag, resVar, unionTypeName(leftType), idx, ptrVar, resVar, e.emitInitVal(resType, x.Right))
+			fmt.Fprintf(&b, "%s; })", resVar)
+			return b.String()
+		}
+		optVar := e.nextTemp("opt")
+		fmt.Fprintf(&b, "__attribute__((unused)) %s = %s; ", e.cDecl(leftType, optVar), e.emitExpr(x.Left))
+		if ownedRVal && e.prog.NeedsDrop(elem) && elem.Kind != hir.TypeArray {
+			resVar := e.nextTemp("co")
+			fmt.Fprintf(&b, "%s; ", e.cDecl(resType, resVar))
+			fmt.Fprintf(&b, "if (%s.tag == %dU) { %s = %s_take_%d(&%s); } else { %s = %s; } ",
+				optVar, tag, resVar, unionTypeName(leftType), idx, optVar, resVar, e.emitInitVal(resType, x.Right))
+			fmt.Fprintf(&b, "%s; })", resVar)
+			return b.String()
+		}
+		fmt.Fprintf(&b, "%s.tag == %dU ? %s.u._%d : (%s); })", optVar, tag, optVar, idx, e.emitInitVal(resType, x.Right))
+		return b.String()
+	}
+
+	// Multi-member union containing None: `A | B | None` ?? `A | B`.
+	resVar := e.nextTemp("co")
+	if ownedLocal && e.prog.NeedsDrop(resType) {
+		ptrVar := e.nextTemp("optp")
+		fmt.Fprintf(&b, "%s* %s = %s; ", unionTypeName(leftType), ptrVar, e.emitMutAddr(x.Left))
+		fmt.Fprintf(&b, "%s = %s; ", e.cDecl(resType, resVar), e.zeroInit(resType))
+		fmt.Fprintf(&b, "if (%s->tag != 0U) { switch (%s->tag) {", ptrVar, ptrVar)
+		for i, m := range resType.Members {
+			srcIdx := leftType.UnionIndex(m)
+			srcTag := hir.UnionMemberTag(leftType, srcIdx)
+			dstTag := hir.UnionMemberTag(resType, i)
+			if m.Kind == hir.TypeArray {
+				fmt.Fprintf(&b, " case %dU: memcpy(%s.u._%d, %s->u._%d, sizeof(%s.u._%d)); %s.tag = %dU; %s->tag = 0U; break;",
+					srcTag, resVar, i, ptrVar, srcIdx, resVar, i, resVar, dstTag, ptrVar)
+			} else if e.prog.NeedsDrop(m) {
+				fmt.Fprintf(&b, " case %dU: %s.u._%d = %s_take_%d(%s); %s.tag = %dU; break;",
+					srcTag, resVar, i, unionTypeName(leftType), srcIdx, ptrVar, resVar, dstTag)
+			} else {
+				fmt.Fprintf(&b, " case %dU: %s.u._%d = %s->u._%d; %s.tag = %dU; %s->tag = 0U; break;",
+					srcTag, resVar, i, ptrVar, srcIdx, resVar, dstTag, ptrVar)
+			}
+		}
+		fmt.Fprintf(&b, " default: break; } } else { %s = %s; } %s; })", resVar, e.emitInitVal(resType, x.Right), resVar)
+		return b.String()
+	}
+	optVar := e.nextTemp("opt")
+	fmt.Fprintf(&b, "__attribute__((unused)) %s = %s; ", e.cDecl(leftType, optVar), e.emitExpr(x.Left))
+	fmt.Fprintf(&b, "%s = %s; ", e.cDecl(resType, resVar), e.zeroInit(resType))
+	fmt.Fprintf(&b, "if (%s.tag != 0U) { switch (%s.tag) {", optVar, optVar)
+	for i, m := range resType.Members {
+		srcIdx := leftType.UnionIndex(m)
+		srcTag := hir.UnionMemberTag(leftType, srcIdx)
+		dstTag := hir.UnionMemberTag(resType, i)
+		if m.Kind == hir.TypeArray {
+			fmt.Fprintf(&b, " case %dU: memcpy(%s.u._%d, %s.u._%d, sizeof(%s.u._%d)); %s.tag = %dU; break;",
+				srcTag, resVar, i, optVar, srcIdx, resVar, i, resVar, dstTag)
+		} else if ownedRVal && e.prog.NeedsDrop(m) {
+			fmt.Fprintf(&b, " case %dU: %s.u._%d = %s_take_%d(&%s); %s.tag = %dU; break;",
+				srcTag, resVar, i, unionTypeName(leftType), srcIdx, optVar, resVar, dstTag)
+		} else {
+			fmt.Fprintf(&b, " case %dU: %s.u._%d = %s.u._%d; %s.tag = %dU; break;",
+				srcTag, resVar, i, optVar, srcIdx, resVar, dstTag)
+		}
+	}
+	fmt.Fprintf(&b, " default: break; } } else { %s = %s; } %s; })", resVar, e.emitInitVal(resType, x.Right), resVar)
 	return b.String()
 }
 
@@ -478,6 +682,11 @@ func (e *emitter) emitAddrImpl(ex hir.Expr, mutable bool) string {
 			}
 			return e.emitExpr(x.Operand)
 		}
+	case *hir.NarrowMemberExpr:
+		if x.Type != nil && x.Type.Kind == hir.TypeArray {
+			return fmt.Sprintf("((%s).u._%d)", e.emitExpr(x.Base), x.MemberIdx)
+		}
+		return fmt.Sprintf("(&((%s).u._%d))", e.emitExpr(x.Base), x.MemberIdx)
 	case *hir.FieldExpr:
 		if x.IsViewField && x.ViewField != nil && x.ViewField.SubView != "" {
 			return e.emitFieldImpl(x, mutable)
@@ -522,6 +731,8 @@ func (e *emitter) emitMutLValue(ex hir.Expr) string {
 	switch x := ex.(type) {
 	case *hir.IndexExpr:
 		return e.emitIndex(x, true)
+	case *hir.NarrowMemberExpr:
+		return fmt.Sprintf("(%s).u._%d", e.emitMutLValue(x.Base), x.MemberIdx)
 	case *hir.FieldExpr:
 		return e.emitFieldImpl(x, true)
 	case *hir.TupleIndexExpr:
@@ -1179,9 +1390,9 @@ func (e *emitter) emitOptionOp(x *hir.OptionOpExpr) string {
 				decl: fmt.Sprintf("%s = %s", e.cDecl(ot, tv), e.emitExpr(x.Receiver)),
 				name: tv, typ: ot, drop: true,
 			})
-			return e.wrapTempExpr(hir.BoolType(), temps, fmt.Sprintf("%s.has", tv))
+			return e.wrapTempExpr(hir.BoolType(), temps, fmt.Sprintf("(%s.tag != 0U)", tv))
 		}
-		return fmt.Sprintf("(%s).has", e.emitExpr(x.Receiver))
+		return fmt.Sprintf("((%s).tag != 0U)", e.emitExpr(x.Receiver))
 	case hir.OptIsNone:
 		if owned {
 			var temps []tempDrop
@@ -1190,15 +1401,17 @@ func (e *emitter) emitOptionOp(x *hir.OptionOpExpr) string {
 				decl: fmt.Sprintf("%s = %s", e.cDecl(ot, tv), e.emitExpr(x.Receiver)),
 				name: tv, typ: ot, drop: true,
 			})
-			return e.wrapTempExpr(hir.BoolType(), temps, fmt.Sprintf("(!%s.has)", tv))
+			return e.wrapTempExpr(hir.BoolType(), temps, fmt.Sprintf("(%s.tag == 0U)", tv))
 		}
-		return fmt.Sprintf("(!(%s).has)", e.emitExpr(x.Receiver))
+		return fmt.Sprintf("((%s).tag == 0U)", e.emitExpr(x.Receiver))
 	case hir.OptUnwrap:
-		if ot != nil && ot.Kind == hir.TypeOption && !ot.Untyped {
-			if e.debug {
-				return fmt.Sprintf("%s_unwrap_loc(%s, %s)", optTypeName(ot), e.emitExpr(x.Receiver), e.cLocArgs(x.Span))
+		if ot != nil && ot.Kind == hir.TypeUnion {
+			if _, ok := ot.OptionElem(); ok {
+				if e.debug {
+					return fmt.Sprintf("%s_unwrap_loc(%s, %s)", unionTypeName(ot), e.emitExpr(x.Receiver), e.cLocArgs(x.Span))
+				}
+				return fmt.Sprintf("%s_unwrap(%s)", unionTypeName(ot), e.emitExpr(x.Receiver))
 			}
-			return fmt.Sprintf("%s_unwrap(%s)", optTypeName(ot), e.emitExpr(x.Receiver))
 		}
 		return "0"
 	default:
@@ -2031,22 +2244,6 @@ func (e *emitter) emitIfExprVal(ie *hir.IfExpr) string {
 	tmp := sub.nextTemp("if")
 	sub.linef("__attribute__((unused)) %s = %s;", sub.cDecl(ie.Type, tmp), sub.zeroInit(ie.Type))
 	sub.emitIfStmt(ie, tmp, false)
-	sub.linef("%s;", tmp)
-	e.syncStateFrom(&sub)
-	return fmt.Sprintf("({\n%s})", sub.buf.String())
-}
-
-func (e *emitter) emitIfLetExprVal(ile *hir.IfLetExpr) string {
-	sub := e.newSubEmitter()
-	isVoid := ile.Type == nil || ile.Type.Kind == hir.TypeVoid
-	if isVoid {
-		sub.emitIfLetStmt(ile, "", false)
-		e.syncStateFrom(&sub)
-		return fmt.Sprintf("({\n%s})", sub.buf.String())
-	}
-	tmp := sub.nextTemp("ifl")
-	sub.linef("__attribute__((unused)) %s = %s;", sub.cDecl(ile.Type, tmp), sub.zeroInit(ile.Type))
-	sub.emitIfLetStmt(ile, tmp, false)
 	sub.linef("%s;", tmp)
 	e.syncStateFrom(&sub)
 	return fmt.Sprintf("({\n%s})", sub.buf.String())

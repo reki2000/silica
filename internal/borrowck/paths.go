@@ -171,6 +171,12 @@ func exprToPath(expr hir.Expr) (AccessPath, bool) {
 	case *hir.MoveExpr:
 		return exprToPath(e.Value)
 
+	case *hir.NarrowMemberExpr:
+		return exprToPath(e.Base)
+
+	case *hir.UnionSubsetExpr:
+		return exprToPath(e.Base)
+
 	case *hir.FieldExpr:
 		base, ok := exprToPath(e.Target)
 		if !ok {
@@ -257,6 +263,10 @@ func rootIdentName(expr hir.Expr) (string, bool) {
 		return e.Name, true
 	case *hir.MoveExpr:
 		return rootIdentName(e.Value)
+	case *hir.NarrowMemberExpr:
+		return rootIdentName(e.Base)
+	case *hir.UnionSubsetExpr:
+		return rootIdentName(e.Base)
 	case *hir.FieldExpr:
 		return rootIdentName(e.Target)
 	case *hir.TupleIndexExpr:

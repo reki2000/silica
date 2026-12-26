@@ -4,6 +4,7 @@ package hir
 
 import (
 	"fmt"
+	"sort"
 	"strconv"
 	"strings"
 )
@@ -23,7 +24,8 @@ const (
 	TypeOwn
 	TypeVec
 	TypeTuple
-	TypeOption
+	TypeNone
+	TypeUnion
 	TypeList
 	TypeMap
 	TypeString
@@ -46,8 +48,9 @@ type Type struct {
 	IsIsize   bool    // true for `isize` (64-bit on this target, distinct from i64)
 	Untyped   bool    // true for untyped integer/float/none literals prior to unification
 	BigEndian bool    // true for `u*be`/`i*be`, false for `u*le`/`i*le`
-	Elem      *Type   // element/pointee type for Array, Slice, Ptr, Own, Vec, Option, List
+	Elem      *Type   // element/pointee type for Array, Slice, Ptr, Own, Vec, List
 	Elems     []*Type // element types for Tuple
+	Members   []*Type // canonicalized member types for Union (flattened, deduped, sorted, None last)
 	Key       *Type   // key type for Map
 	Val       *Type   // value type for Map
 	FnParams  []*Type // parameter types for Fn
@@ -68,8 +71,8 @@ var (
 	f32Type        = &Type{Kind: TypeFloat, Width: 32}
 	f64Type        = &Type{Kind: TypeFloat, Width: 64}
 	stringType     = &Type{Kind: TypeString}
-	strType        = &Type{Kind: TypeStr}
-	untypedOptType = &Type{Kind: TypeOption, Untyped: true}
+	strType    = &Type{Kind: TypeStr}
+	noneType   = &Type{Kind: TypeNone}
 )
 
 // VoidType returns the `void` type.
@@ -93,8 +96,8 @@ func StringType() *Type { return stringType }
 // StrType returns the immutable string literal view `Str` type (Copy).
 func StrType() *Type { return strType }
 
-// UntypedOptionType returns the untyped `none` optional type prior to unification.
-func UntypedOptionType() *Type { return untypedOptType }
+// NoneType returns the built-in `None` unit type.
+func NoneType() *Type { return noneType }
 
 // IntType returns an arbitrary-width integer type (`u1`..`u64` or `i2`..`i64`).
 func IntType(width uint8, signed bool) *Type {
@@ -174,9 +177,127 @@ func TupleType(elems []*Type) *Type {
 	return &Type{Kind: TypeTuple, Elems: cp}
 }
 
-// OptionType returns `?elem`.
+// UnionType constructs a canonical tagged union type from members:
+// nested unions are flattened, duplicates removed, and members sorted
+// deterministically with `None` always placed last.
+func UnionType(members ...*Type) *Type {
+	var flat []*Type
+	for _, m := range members {
+		if m == nil {
+			continue
+		}
+		if m.Kind == TypeError {
+			return ErrorType()
+		}
+		if m.Kind == TypeUnion {
+			flat = append(flat, m.Members...)
+			continue
+		}
+		flat = append(flat, m)
+	}
+	var uniq []*Type
+	for _, m := range flat {
+		dup := false
+		for _, u := range uniq {
+			if u.Equal(m) {
+				dup = true
+				break
+			}
+		}
+		if !dup {
+			uniq = append(uniq, m)
+		}
+	}
+	if len(uniq) == 0 {
+		return ErrorType()
+	}
+	if len(uniq) == 1 {
+		return uniq[0]
+	}
+	sort.Slice(uniq, func(i, j int) bool {
+		ni := uniq[i].Kind == TypeNone
+		nj := uniq[j].Kind == TypeNone
+		if ni != nj {
+			return !ni
+		}
+		return uniq[i].String() < uniq[j].String()
+	})
+	return &Type{Kind: TypeUnion, Members: uniq}
+}
+
+// OptionType returns `elem | None`.
 func OptionType(elem *Type) *Type {
-	return &Type{Kind: TypeOption, Elem: elem}
+	return UnionType(elem, NoneType())
+}
+
+// IsNone reports whether t is the `None` unit type.
+func (t *Type) IsNone() bool {
+	return t != nil && t.Kind == TypeNone
+}
+
+// IsUnion reports whether t is a tagged union type.
+func (t *Type) IsUnion() bool {
+	return t != nil && t.Kind == TypeUnion
+}
+
+// UnionIndex returns the canonical index of m in union t, or -1 if absent.
+func (t *Type) UnionIndex(m *Type) int {
+	if t == nil || t.Kind != TypeUnion || m == nil {
+		return -1
+	}
+	for i, mem := range t.Members {
+		if mem.Equal(m) {
+			return i
+		}
+	}
+	return -1
+}
+
+// UnionHasNone reports whether t is a union containing `None`.
+func (t *Type) UnionHasNone() bool {
+	return t != nil && t.Kind == TypeUnion && t.UnionIndex(NoneType()) >= 0
+}
+
+// OptionElem returns the non-None member if t is a two-member union `T | None`.
+func (t *Type) OptionElem() (*Type, bool) {
+	if t != nil && t.Kind == TypeUnion && len(t.Members) == 2 && t.Members[1].Kind == TypeNone {
+		return t.Members[0], true
+	}
+	return nil, false
+}
+
+// UnionWithout returns the union (or single member) obtained by removing removed from t.
+func (t *Type) UnionWithout(removed ...*Type) *Type {
+	if t == nil || t.Kind != TypeUnion {
+		return t
+	}
+	var rem []*Type
+	for _, mem := range t.Members {
+		drop := false
+		for _, r := range removed {
+			if r != nil && mem.Equal(r) {
+				drop = true
+				break
+			}
+		}
+		if !drop {
+			rem = append(rem, mem)
+		}
+	}
+	return UnionType(rem...)
+}
+
+// UnionMemberTag returns the C runtime tag value for memberIdx in union u.
+// None always receives tag 0 (matching zero-initialization and moved/empty state);
+// all non-None members receive tags 1..k.
+func UnionMemberTag(u *Type, memberIdx int) uint8 {
+	if u == nil || u.Kind != TypeUnion || memberIdx < 0 || memberIdx >= len(u.Members) {
+		return 0
+	}
+	if u.Members[memberIdx].Kind == TypeNone {
+		return 0
+	}
+	return uint8(memberIdx + 1)
 }
 
 // ListType returns `List[elem]`.
@@ -300,11 +421,14 @@ func (t *Type) String() string {
 			parts[i] = el.String()
 		}
 		return "(" + strings.Join(parts, ", ") + ")"
-	case TypeOption:
-		if t.Untyped {
-			return "{none}"
+	case TypeNone:
+		return "None"
+	case TypeUnion:
+		parts := make([]string, len(t.Members))
+		for i, m := range t.Members {
+			parts[i] = m.String()
 		}
-		return "?" + t.Elem.String()
+		return strings.Join(parts, " | ")
 	case TypeList:
 		return fmt.Sprintf("List[%s]", t.Elem.String())
 	case TypeMap:
@@ -348,7 +472,7 @@ func (t *Type) Equal(other *Type) bool {
 		return false
 	}
 	switch t.Kind {
-	case TypeVoid, TypeBool, TypeString, TypeStr, TypeError:
+	case TypeVoid, TypeBool, TypeString, TypeStr, TypeNone, TypeError:
 		return true
 	case TypeInt:
 		return t.Width == other.Width &&
@@ -366,14 +490,16 @@ func (t *Type) Equal(other *Type) bool {
 		return t.Mutable == other.Mutable && t.Elem.Equal(other.Elem)
 	case TypeOwn, TypeList:
 		return t.Elem.Equal(other.Elem)
-	case TypeOption:
-		if t.Untyped != other.Untyped {
+	case TypeUnion:
+		if len(t.Members) != len(other.Members) {
 			return false
 		}
-		if t.Untyped {
-			return true
+		for i := range t.Members {
+			if !t.Members[i].Equal(other.Members[i]) {
+				return false
+			}
 		}
-		return t.Elem.Equal(other.Elem)
+		return true
 	case TypeTuple:
 		if len(t.Elems) != len(other.Elems) {
 			return false
@@ -423,11 +549,13 @@ func (t *Type) IsSecondClass() bool {
 	switch t.Kind {
 	case TypeSlice, TypeView:
 		return true
-	case TypeOption:
-		if t.Untyped {
-			return false
+	case TypeUnion:
+		for _, m := range t.Members {
+			if m.IsSecondClass() {
+				return true
+			}
 		}
-		return t.Elem.IsSecondClass()
+		return false
 	case TypeTuple:
 		for _, el := range t.Elems {
 			if el.IsSecondClass() {
@@ -496,11 +624,13 @@ func needsDropRec(t *Type, prog *Program, visiting map[string]bool) bool {
 	switch t.Kind {
 	case TypeOwn, TypeList, TypeMap, TypeString:
 		return true
-	case TypeOption:
-		if t.Untyped {
-			return false
+	case TypeUnion:
+		for _, m := range t.Members {
+			if needsDropRec(m, prog, visiting) {
+				return true
+			}
 		}
-		return needsDropRec(t.Elem, prog, visiting)
+		return false
 	case TypeArray:
 		return needsDropRec(t.Elem, prog, visiting)
 	case TypeTuple:
@@ -574,13 +704,15 @@ func isCopyRec(t *Type, prog *Program, visiting map[string]bool) bool {
 	switch t.Kind {
 	case TypeOwn, TypeList, TypeMap, TypeString, TypeTypeParam:
 		return false
-	case TypeVoid, TypeBool, TypeInt, TypeFloat, TypeEndian, TypePtr, TypeStr, TypeFn, TypeBitStruct, TypeVec, TypeSlice, TypeView, TypeError:
+	case TypeVoid, TypeBool, TypeInt, TypeFloat, TypeEndian, TypePtr, TypeStr, TypeFn, TypeBitStruct, TypeVec, TypeSlice, TypeView, TypeNone, TypeError:
 		return true
-	case TypeOption:
-		if t.Untyped {
-			return true
+	case TypeUnion:
+		for _, m := range t.Members {
+			if !isCopyRec(m, prog, visiting) {
+				return false
+			}
 		}
-		return isCopyRec(t.Elem, prog, visiting)
+		return true
 	case TypeTuple:
 		for _, el := range t.Elems {
 			if !isCopyRec(el, prog, visiting) {
@@ -718,7 +850,7 @@ func alignOfRec(t *Type, prog *Program, visiting map[string]bool) uint64 {
 		return 1
 	}
 	switch t.Kind {
-	case TypeVoid, TypeError, TypeBool:
+	case TypeVoid, TypeError, TypeBool, TypeNone:
 		return 1
 	case TypeInt, TypeEndian:
 		return storageBytesForBits(t.Width)
@@ -729,11 +861,17 @@ func alignOfRec(t *Type, prog *Program, visiting map[string]bool) uint64 {
 	case TypeTuple:
 		_, a := seqLayout(t.Elems, prog, visiting)
 		return a
-	case TypeOption:
-		if t.Untyped {
-			return 1
+	case TypeUnion:
+		maxA := uint64(1)
+		for _, m := range t.Members {
+			if m.Kind == TypeNone {
+				continue
+			}
+			if ma := alignOfRec(m, prog, visiting); ma > maxA {
+				maxA = ma
+			}
 		}
-		return alignOfRec(t.Elem, prog, visiting)
+		return maxA
 	case TypeEnum:
 		if prog != nil {
 			if ed := prog.Enums[t.Name]; ed != nil && ed.HasPayloads {
@@ -810,7 +948,7 @@ func sizeOfRec(t *Type, prog *Program, visiting map[string]bool) uint64 {
 		return 0
 	}
 	switch t.Kind {
-	case TypeVoid, TypeError:
+	case TypeVoid, TypeError, TypeNone:
 		return 0
 	case TypeBool:
 		return 1
@@ -829,14 +967,22 @@ func sizeOfRec(t *Type, prog *Program, visiting map[string]bool) uint64 {
 	case TypeTuple:
 		sz, _ := seqLayout(t.Elems, prog, visiting)
 		return sz
-	case TypeOption:
-		if t.Untyped {
+	case TypeUnion:
+		maxPayload := uint64(0)
+		maxA := alignOfRec(t, prog, visiting)
+		for _, m := range t.Members {
+			if m.Kind == TypeNone {
+				continue
+			}
+			if ms := sizeOfRec(m, prog, visiting); ms > maxPayload {
+				maxPayload = ms
+			}
+		}
+		if maxPayload == 0 {
 			return 1
 		}
-		ea := alignOfRec(t.Elem, prog, visiting)
-		es := sizeOfRec(t.Elem, prog, visiting)
-		off := alignUp(1, ea)
-		return alignUp(off+es, ea)
+		unionSize := alignUp(maxPayload, maxA)
+		return alignUp(unionSize+1, maxA)
 	case TypeEnum:
 		if prog != nil {
 			if ed := prog.Enums[t.Name]; ed != nil && ed.HasPayloads {
@@ -931,6 +1077,8 @@ func parsePrimitiveType(name string) (*Type, bool) {
 	switch name {
 	case "void":
 		return VoidType(), true
+	case "None":
+		return NoneType(), true
 	case "bool":
 		return BoolType(), true
 	case "usize":

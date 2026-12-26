@@ -775,17 +775,16 @@ impl gpu__Ring[T] {
         gpu__Span[T].make(eoff, cnt, bidx, bgen)
     }
 
-    pub fn push_slice(mut self, src []T) ?gpu__Span[T] {
-        if let l = self.alloc(src.len) {
-            var lease = move l
-            let dst = lease.slice
-            for i in 0..<src.len {
-                dst[i] = src[i]
-            }
-            some(self.commit(move lease))
-        } else {
-            none
+    pub fn push_slice(mut self, src []T) gpu__Span[T] | None {
+        var lease = self.alloc(src.len)
+        if lease == none {
+            return none
         }
+        let dst = lease.slice
+        for i in 0..<src.len {
+            dst[i] = src[i]
+        }
+        self.commit(move lease)
     }
 }
 

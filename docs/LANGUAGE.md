@@ -4,9 +4,22 @@ This guide documents the Silica programming language (`.slc`) as implemented by 
 
 ## 1. Design Principles
 
+Prioritized core principles:
+
+1. **Predictable hardware-close performance & systems practicality (zero-cost abstractions)**:
+   No GC, no implicit heap allocations, and no hidden dynamic dispatch — code maps cleanly to hand-written C / assembly performance. Built-in arbitrary-width integers, explicit endian types, `bitstruct`, exhaustive `bits(...)` patterns, SIMD, `@interp`/`become` tail calls, C/Wasm FFI, and backend-independent zero-copy memory handoff cover systems, emulator, and GPU/Wasm workloads end-to-end.
+2. **Pragmatic static safety (ownership without lifetime complexity)**:
+   Explicit `mut`/`move`, automatic deterministic `drop`, and second-class borrows (slices and `view`s) statically prevent memory errors and aliasing bugs without lifetime annotation noise. Low-level operations are isolated in `unsafe`.
+3. **Minimal symbols & keywords with low real-world boilerplate**:
+   Unify overlapping mechanisms to keep symbols and reserved words small (`T | E` + `None` unions, flow-sensitive narrowing, unified `if` branching with `else:`, contextual `is` and built-in `None` without reserving new keywords) while eliminating frequent boilerplate (colon-free type annotations, optional semicolons, zero-arg parenthesis omission, `..` cascades, and `??` default coalescing).
+4. **"What you see is what runs" transparency & unambiguous grammar for fast compilation**:
+   No implicit numeric conversions or hidden runtime costs (no implicit union-to-union retagging or silent copies); memory layout, control flow, and ownership transfers remain visible in source. An unambiguous grammar (minimal lookahead, local type inference, single-pass linear analysis) keeps compile times fast and the compiler simple enough to self-host (`self/`). `--debug` enables thorough runtime checks with zero release overhead.
+
+### Concrete Syntax Rules
+
 - **No `<...>` in syntax**: Generics, owned values, lists, and maps use square brackets (`List[T]`, `Map[K, V]`, `Own[T]`, `struct Arena[T]`).
 - **`@` only on declarations**: Attributes such as `@repr(c)`, `@export(flutter)`, `@export(wasm)`, `@interp`, `@savestate`, `@noncopy`, and `@cc(interp)` decorate declarations, never expressions.
-- **Minimal colons**: Bindings, struct fields, and parameters write `name Type` without `:`. Colons appear only in `case ...:`, `Struct{field: val}`, and `bitstruct Name : Backing`.
+- **Minimal colons**: Bindings, struct fields, and parameters write `name Type` without `:`. Colons appear only in `case ...:`, `else:`, `Struct{field: val}`, and `bitstruct Name : Backing`.
 - **Optional semicolons (parser-side ASI)**: Statements end at `;` or a newline, except a leading `.` or `..` continues the preceding expression onto the next line. A leading `(` on a new line always begins a new statement.
 - **Explicit `unsafe`**: Raw pointer field access (`ptr->field`), dereference (`*ptr`), pointer indexing (`ptr[i]`), `extern "C"` calls, and inline `asm(...)` require an `unsafe` block or `unsafe fn`.
 
@@ -49,7 +62,9 @@ Top-level constants (`const NAME Type = expr`) support scalars and fixed arrays 
 | Slice | `[]T`, `mut []T` | Second-class borrow (cannot be stored in `struct`/`enum`) |
 | Raw pointer | `*const T`, `*mut T` | Copy (`unsafe` required to dereference/index/`->`) |
 | Tuple | `(T1, T2, ...)` | Move if any element is Move; second-class if any element is second-class |
-| Optional | `?T` | Move if `T` is Move; second-class if `T` is second-class |
+| Tagged union | `T \| E`, `T \| E1 \| E2` | Canonical flattened sum type (`None` last); Move if any member is Move; second-class if any member is second-class |
+| Unit absence | `None` (value `none`) | Copy, 0-byte member inside unions |
+| Optional alias | `?T` | Transition alias for `T \| None` |
 | String literal view | `Str` | Copy, immutable |
 | Owned string | `String` | Move, heap-allocated, NUL-terminated internally |
 | Unique heap pointer | `Own[T]` | Move, auto-dropped |
@@ -156,28 +171,35 @@ impl Bus for CpuBus {
 ## 6. Control Flow
 
 - **Implicit returns**: The trailing expression of a block (`fn`, `if`/`else`, `unsafe`, `switch` arm) is its value in non-`void` contexts. Single-expression functions use `fn name(params) RetType = expr`.
-- **`if` / `else if` / `if let`**:
+- **`if` / `else if` and flow-sensitive type narrowing**:
+  `if let` has been removed. Checking a union variable with `x == none`, `x != none`, `x is Type`, `x.is_some`, or `x.is_none` (including `!`, `&&`, `||`, and diverging guard clauses like `if x == none { return }`) automatically narrows `x` to the proven member or remainder union without introducing a separate variable:
   ```silica
-  if let val = cpu.read_reg(3) {
+  let val = cpu.read_reg(3)
+  if val != none {
       val.u64.assert_eq(25)
   } else {
       assert_true(false)
   }
   ```
+  Direct reassignment (`x = ...`) or passing `mut x` with the full union type invalidates narrowing; loop bodies pre-invalidate variables mutated inside the loop.
 - **`for` loops**:
   - Half-open range: `for i in 0..<n { ... }`
   - Inclusive range: `for i in 0..=n { ... }`
   - Collection: `for x in coll { ... }` or `for i, x in coll { ... }` (`[N]T`, `[]T`, `mut []T`, `List[T]`, `String`)
   - 3-clause: `for var i = 0; i < n; i += 1 { ... }`
 - **`while` loops**: `while cond { ... }` with `break` and `continue`.
-- **Tuples & Optionals**:
+- **Tuples & Unions / Optionals**:
   - Destructuring: `let (hi, lo) = cpu.mul_u32(a, b)` and indexing `t.0`, `t.1`.
-  - Optionals: `some(v)`, `none`, `opt ?? fallback`, `opt.is_some`, `opt.is_none`, `opt.unwrap`.
-- **Unified `switch`** (statement or expression; tagged or tagless):
-  - Supports integers, inclusive ranges (`1..=5`), multi-line comma lists, `Enum.Variant(binds...)`, `some(v)` / `none`, `bits(...)` patterns, tagless boolean `switch { case cond: ... }`, and `default:`.
+  - Unions: `T | E` (implicit member-to-union wrapping only; no implicit union-to-union widening), `x is Type` / `x is A | B`, `None` type / `none` value, and `??` coalescing on any union containing `None` (`A | B | None ?? fallback` yields `A | B`).
+  - `?T` is a transition alias for `T | None` (with `some(v)`, `opt.is_some`, `opt.is_none`, `opt.unwrap` available on two-member `T | None`).
+- **Unified `if` (statement or expression; boolean, pattern/value, or tagless)**:
+  - Simple boolean form: `if cond { ... } else if cond2 { ... } else { ... }`.
+  - Pattern / value / union-type form (when `{` begins with `case` or `else:`): supports integers, inclusive ranges (`1..=5`), multi-line comma lists, `Enum.Variant(binds...)`, union type arms (`case T:`, `case v T:`, `case A, B:`, `case pkg.T:`, `case [4]u8:`, `case buf [4]u8:`), `some(v)` / `none`, `bits(...)` patterns, and `else:` (narrowing the scrutinee to remaining uncovered members).
+  - Tagless conditional form: `if { case cond1: ... case cond2: ... else: ... }`.
+  - `switch` and `default:` remain supported as transition aliases for branching `if` and `else:`.
   - `bits(...)` patterns check total width (`E0401`), unreachable/shadowed arms (`E0409`), and exhaustiveness (`E0410`):
     ```silica
-    switch op {
+    if op {
     case bits(00, dst u3, 110): ...
     case bits(01, dst u3, src u3): ...
     case bits(10_000, src u3): ...

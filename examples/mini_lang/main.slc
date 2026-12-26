@@ -4,24 +4,27 @@ pub fn main() {
     let default_in = "/tmp/minilang_in.expr"
     var src = String.new
     if os.argc > 1 {
-        if let content = os.read_file(os.argv(1)) {
+        switch os.read_file(os.argv(1)) {
+        case some(content):
             src = move content
-        } else {
+        case none:
             os.eprintln("failed to read input file")
             os.exit(1)
         }
     } else {
         assert_true(os.write_file(default_in, "x * 3 + 7"))
-        if let content = os.read_file(default_in) {
+        switch os.read_file(default_in) {
+        case some(content):
             src = move content
-        } else {
+        case none:
             os.eprintln("failed to read temp input")
             os.exit(1)
         }
     }
 
     var arena = new_arena
-    if let root = parse_source(move src, mut arena) {
+    switch parse_source(move src, mut arena) {
+    case some(root):
         var env = Map[String, u64].new
         env.set(String.from("x"), 6)
         let expected = arena.eval(root, env)
@@ -38,7 +41,7 @@ pub fn main() {
 
         expected.print_u64
         os.println("MINI_LANG_OK")
-    } else {
+    case none:
         os.eprintln("parse error")
         os.exit(1)
     }
