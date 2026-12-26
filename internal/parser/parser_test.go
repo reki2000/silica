@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	"silica/internal/ast"
 	"silica/internal/span"
@@ -999,4 +1000,32 @@ func TestRemovedSyntax(t *testing.T) {
 		}
 	}
 	parseOK(t, "package a\nfn f(while u32, default u32) u32 {\n    let switch = while + default\n    switch\n}\n")
+}
+
+// A separator where a member is expected must not stall the parser.
+func TestMemberRecoveryMakesProgress(t *testing.T) {
+	for _, src := range []string{
+		"extern \"C\" {\n    fn a(), fn b()\n}",
+		"interface I {\n    fn a(), fn b()\n}",
+		"fn f() {\n    let s = S{; a: 1}\n}",
+		"extern fn a(v i32) i32\nextern fn b(x u32, y u32) u32",
+		"extern \"C\" fn a(x u32, y u32) u32",
+	} {
+		full := "package a\n" + src + "\nfn g() {}\n"
+		diags := &span.DiagBag{}
+		done := make(chan *ast.File, 1)
+		go func() { done <- Parse(span.NewSourceMap().AddFile("t.slc", full), full, diags) }()
+		select {
+		case file := <-done:
+			if !diags.HasErrors() {
+				t.Errorf("%q was accepted", src)
+			}
+			last, ok := file.Decls[len(file.Decls)-1].(*ast.FnDecl)
+			if !ok || last.Name != "g" {
+				t.Errorf("%q: parser did not recover", src)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("%q: parser stalled", src)
+		}
+	}
 }

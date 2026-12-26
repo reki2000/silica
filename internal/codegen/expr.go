@@ -188,8 +188,15 @@ func (e *emitter) emitPtrForRead(ex hir.Expr, temps *[]tempDrop) string {
 		return e.emitAddr(ex)
 	}
 	tmp := e.nextTemp("arg")
+	init := ""
+	if al, ok := ex.(*hir.ArrayLitExpr); ok {
+		// a braced list, as GCC accepts no compound literal for an array
+		init = e.emitArrayBraceInit(al)
+	} else {
+		init = e.emitExpr(ex)
+	}
 	*temps = append(*temps, tempDrop{
-		decl: fmt.Sprintf("%s = %s", e.cDecl(et, tmp), e.emitExpr(ex)),
+		decl: fmt.Sprintf("%s = %s", e.cDecl(et, tmp), init),
 		name: tmp,
 		typ:  et,
 		drop: et != nil && e.prog.NeedsDrop(et),
