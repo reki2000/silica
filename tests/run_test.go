@@ -55,6 +55,28 @@ func TestRunSyntax(t *testing.T) {
 	}
 }
 
+// TestCopy runs the explicit copies of plain data, and checks the lengths and the bounds
+// that are only known at run time.
+func TestCopy(t *testing.T) {
+	slc := buildSlc(t)
+	for _, opt := range []string{"-O2", "--debug"} {
+		runSLC(t, slc, "run", opt, filepath.Join("run", "copy.slc"))
+	}
+	for name, body := range map[string]string{
+		"copy_from":    "let b = a.clone\n    a[0..<n].copy_from(b[0..<4])",
+		"bounds check": "a.copy_within(0, 6, n)",
+	} {
+		src := filepath.Join(t.TempDir(), "fail.slc")
+		text := "package main\n\npub fn main() {\n    var a [8]u32\n    let n = a[0].usize + 3\n    " + body + "\n}\n"
+		if err := os.WriteFile(src, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if out, err := exec.Command(slc, "run", src).CombinedOutput(); err == nil || !strings.Contains(string(out), name) {
+			t.Errorf("%q: want a %q failure, got:\n%s", body, name, out)
+		}
+	}
+}
+
 // TestMainExitCode checks that the result of `main` is the exit code, also after drops.
 func TestMainExitCode(t *testing.T) {
 	slc := buildSlc(t)

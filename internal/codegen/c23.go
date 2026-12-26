@@ -563,6 +563,12 @@ static SLC_UNUSED SLC_COLD void slc_bounds_fail(size_t off, size_t width, size_t
     slc_wasm_err_cstr("\n");
     __builtin_trap();
 }
+static SLC_UNUSED SLC_COLD void slc_copy_len_fail(size_t dst, size_t src) {
+    slc_wasm_err_cstr("copy_from with different lengths: "); slc_wasm_err_u64((uint64_t)dst);
+    slc_wasm_err_cstr(" from "); slc_wasm_err_u64((uint64_t)src);
+    slc_wasm_err_cstr("\n");
+    __builtin_trap();
+}
 static SLC_UNUSED SLC_COLD void slc_oom_fail(void) {
     slc_wasm_err_cstr("out of memory\n");
     __builtin_trap();
@@ -720,6 +726,11 @@ static SLC_UNUSED SLC_COLD void slc_bounds_fail(size_t off, size_t width, size_t
     exit(1);
 }
 
+static SLC_UNUSED SLC_COLD void slc_copy_len_fail(size_t dst, size_t src) {
+    fprintf(stderr, "copy_from with different lengths: %zu from %zu\n", dst, src);
+    exit(1);
+}
+
 static SLC_UNUSED SLC_COLD void slc_oom_fail(void) {
     fprintf(stderr, "out of memory\n");
     exit(1);
@@ -792,6 +803,17 @@ static inline __attribute__((unused)) double slc_clamp_f64(double x, double lo, 
 
 static inline __attribute__((unused)) void slc_bounds_check(size_t off, size_t width, size_t len) {
     if (SLC_UNLIKELY(off > len || width > len - off)) slc_bounds_fail(off, width, len);
+}
+
+static inline __attribute__((unused)) void slc_copy_from(void* dst, size_t dst_len, const void* src, size_t src_len, size_t size) {
+    if (SLC_UNLIKELY(dst_len != src_len)) slc_copy_len_fail(dst_len, src_len);
+    if (src_len != 0) memmove(dst, src, src_len * size);
+}
+
+static inline __attribute__((unused)) void slc_copy_within(void* p, size_t len, size_t from, size_t to, size_t count, size_t size) {
+    slc_bounds_check(from, count, len);
+    slc_bounds_check(to, count, len);
+    if (count != 0) memmove((uint8_t*)p + to * size, (const uint8_t*)p + from * size, count * size);
 }
 
 static inline __attribute__((unused)) uint16_t slc_read_u16le(const uint8_t* ptr, size_t len, size_t off) {
@@ -3822,6 +3844,12 @@ func isArrayFlowExpr(ex hir.Expr) bool {
 		return true
 	}
 	return false
+}
+
+// isArrayClone reports whether ex is `array.clone`, which C shows as an address.
+func isArrayClone(ex hir.Expr) bool {
+	x, ok := ex.(*hir.CollOpExpr)
+	return ok && x.Op == hir.ValueClone && x.Type.Kind == hir.TypeArray
 }
 
 func (e *emitter) emitAssignValueExpr(dstVar string, val hir.Expr) {

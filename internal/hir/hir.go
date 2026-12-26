@@ -1054,12 +1054,16 @@ const (
 	MapRemove
 	MapLen
 	MapClear
+	ValueClone      // copy of an array or a struct of plain data
+	SliceCopyFrom   // dst.copy_from(src)
+	SliceCopyWithin // s.copy_within(from, to, count)
 )
 
-// CollOpExpr represents a built-in `List[T]` or `Map[K, V]` associated function or method.
+// CollOpExpr represents a built-in associated function or method of `List[T]` and
+// `Map[K, V]`, or a built-in copy of an array, a struct or a slice.
 type CollOpExpr struct {
 	Op         CollOpKind
-	TargetType *Type // full List[T] or Map[K, V] type
+	TargetType *Type // type of the receiver
 	Receiver   Expr  // nil for ListNew/ListWithCap/MapNew
 	Args       []Expr
 	ArgModes   []ParamMode

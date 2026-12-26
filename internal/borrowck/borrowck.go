@@ -212,18 +212,20 @@ type loopCtx struct {
 }
 
 type fnChecker struct {
-	prog         *hir.Program
-	fn           *hir.FuncDef
-	emit         func(span.Diagnostic)
-	inUnsafe     bool
-	nextVarID    int
-	vars         map[int]*varInfo
-	scopes       []map[string]int
-	moves        map[int]varMoveState
-	taint        map[int]span.Span
-	borrowFrames []*borrowFrame
-	loops        []*loopCtx
-	diverged     bool
+	prog      *hir.Program
+	fn        *hir.FuncDef
+	emit      func(span.Diagnostic)
+	inUnsafe  bool
+	nextVarID int
+	vars      map[int]*varInfo
+	scopes    []map[string]int
+	moves     map[int]varMoveState
+	// moves of plain data, which `.clone` would copy, by the place of the move
+	clonableMoves map[span.Span]bool
+	taint         map[int]span.Span
+	borrowFrames  []*borrowFrame
+	loops         []*loopCtx
+	diverged      bool
 }
 
 func newFnChecker(prog *hir.Program, fn *hir.FuncDef, emit func(span.Diagnostic)) *fnChecker {
@@ -1397,6 +1399,14 @@ func (fc *fnChecker) checkCollOpWithRecv(e *hir.CollOpExpr, skipRecvCheck, track
 	case hir.MapClear:
 		name = "Map.clear"
 		recvMode = hir.ModeMut
+	case hir.ValueClone:
+		name = "clone"
+	case hir.SliceCopyFrom:
+		name = "copy_from"
+		recvMode = hir.ModeMut
+	case hir.SliceCopyWithin:
+		name = "copy_within"
+		recvMode = hir.ModeMut
 	}
 
 	fc.checkParticipantCall(name, e.Receiver, recvMode, e.Args, argModes, skipRecvCheck, trackRecv, false, "")
@@ -2133,6 +2143,7 @@ func (fc *fnChecker) checkPathNotMoved(expr hir.Expr, p AccessPath) {
 			Severity: span.SeverityError,
 			Message:  fmt.Sprintf("use of moved value `%s`", p.String()),
 			Labels:   labels,
+			Help:     fc.moveHelp(vm.movedAt),
 		})
 		return
 	}
@@ -2149,10 +2160,19 @@ func (fc *fnChecker) checkPathNotMoved(expr hir.Expr, p AccessPath) {
 				Severity: span.SeverityError,
 				Message:  fmt.Sprintf("use of moved value `%s`", p.String()),
 				Labels:   labels,
+				Help:     fc.moveHelp(mp.span),
 			})
 			return
 		}
 	}
+}
+
+// moveHelp names `.clone` where the value that moved could be copied instead.
+func (fc *fnChecker) moveHelp(movedAt span.Span) string {
+	if fc.clonableMoves[movedAt] {
+		return "write `.clone` where it moves to copy the value instead"
+	}
+	return ""
 }
 
 func (fc *fnChecker) markMoved(expr hir.Expr, p AccessPath) {
@@ -2163,6 +2183,12 @@ func (fc *fnChecker) markMoved(expr hir.Expr, p AccessPath) {
 	v := fc.lookupVar(name)
 	if v == nil {
 		return
+	}
+	if t := expr.ExprType(); t != nil && (t.Kind == hir.TypeArray || t.Kind == hir.TypeStruct) && t.IsPlainData(fc.prog) {
+		if fc.clonableMoves == nil {
+			fc.clonableMoves = make(map[span.Span]bool)
+		}
+		fc.clonableMoves[expr.ExprSpan()] = true
 	}
 	vm := fc.moves[v.id]
 	if len(p.Fields) == 0 {

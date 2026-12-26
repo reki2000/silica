@@ -60,7 +60,7 @@ Top-level constants (`const NAME Type = expr`) support scalars and fixed arrays 
 
 | Kind | Syntax | Ownership |
 | :--- | :--- | :--- |
-| Fixed array | `[N]T` (e.g. `[65536]u8`) | Copy if `T` is Copy (and size <= 64 bytes in Stage 0) |
+| Fixed array | `[N]T` (e.g. `[65536]u8`) | Copy if `T` is Copy and the size is at most 64 bytes, else Move (`.clone` copies it) |
 | Slice | `[]T`, `mut []T` | Second-class borrow (cannot be stored in `struct`/`enum`) |
 | Raw pointer | `*const T`, `*mut T` | Copy (`unsafe` required to dereference/index/`->`) |
 | Tuple | `(T1, T2, ...)` | Move if any element is Move; second-class if any element is second-class |
@@ -250,6 +250,10 @@ fn append(mut dst List[String], move item String) {
 
 - Any type transitively owning `Own[T]`, `List[T]`, `Map[K, V]`, or `String` is Move and receives a generated `slc_drop_*` function called automatically in reverse scope order on block exit, `return`, `?`, `break`, and `continue`.
 - **`defer`**: `defer expr` or `defer { ... }` schedules arbitrary cleanup at the end of the enclosing block in exact LIFO order interleaved with automatic `drop`s (runs on normal exit, `return`, `?`, `break`, and `continue`; `return` is forbidden inside `defer`).
+- **Explicit copies**: Arrays and structs over 64 bytes move on assignment, so a large copy always shows in the source. These methods copy plain data, which owns no memory and is not `@noncopy`:
+  - `value.clone` copies an array or a struct: `self.saved = self.regs.clone`.
+  - `dst.copy_from(src)` copies an array or a slice over another: `b[0..<n].copy_from(a[4..<4 + n])`. The lengths must be equal. This is checked at compile time for two arrays and otherwise at run time, in release builds too.
+  - `s.copy_within(from, to, count)` copies elements inside one array or slice. The ranges may overlap, and their bounds are always checked.
 - Slices (`[]T`, `mut []T`) and `view`s are second-class borrows and cannot be stored inside `struct` or `enum` fields (`E0301`).
 - Overlapping mutable+mutable or mutable+immutable borrows/views are rejected (`E0302`).
 
@@ -261,7 +265,7 @@ fn append(mut dst List[String], move item String) {
 - **C / Flutter / Wasm exports**: `@repr(c)`, `@export(C)`, `@export(flutter)`, `@export(wasm)`, and `extern "C" { fn ... }`.
 - **WebAssembly targets**: `--target=wasm32` (`wasm32-unknown-unknown`) emits freestanding reactor C with `SLC_WASM_FREESTANDING`, SIMD128, tail calls (`return_call`), and exported `slc_alloc`/`slc_free`. `--target=wasm32-wasi` (`wasm32-wasip1`) targets WASI. Use `--target-cpu <cpu>` to pass `-march=<cpu>` (native) or `-mcpu=<cpu>` (`wasm32*`).
 - **Debug runtime checks (`--debug`)**: Enables `-O0 -g` by default, `file:line` diagnostics, bounds checks (fixed array, slice, slice range, SIMD `load`/`store` on slices), integer `/` & `%` zero-division and signed overflow checks (while `+`, `-`, `*`, `<<`, `>>` remain wrapping), `NULL` checks on raw pointer operations in `unsafe`, unreachable traps, `debug_assert` / `debug_assert_eq`, and ASan+UBSan on native non-shared non-Windows executables (on Windows, `-DSLC_DEBUG` runtime checks are enabled without `-fsanitize=address,undefined`).
-- **Bounds checking policy**: Constant out-of-bounds array indices (`[4]T` indexed by `9`) and constant invalid slice bounds (`a[2..<9]`, `a[3..<1]`) are rejected at compile time (`E0201`). Dynamic fixed-array and slice bounds checks run under `--debug` only (omitted in release builds for zero overhead); `List[T]` and `read_u*le` / `write_u*le` always check bounds.
+- **Bounds checking policy**: Constant out-of-bounds array indices (`[4]T` indexed by `9`) and constant invalid slice bounds (`a[2..<9]`, `a[3..<1]`) are rejected at compile time (`E0201`). Dynamic fixed-array and slice bounds checks run under `--debug` only (omitted in release builds for zero overhead); `List[T]`, `read_u*le` / `write_u*le`, `copy_from` and `copy_within` always check bounds.
 - **Compound shift assignments, attributes, and layout queries**: `<<=` and `>>=` compound assignments follow the same wrapping/masked shift rules as `<<` and `>>`. Unknown `@attr` attributes and invalid `@inline` arguments are compile-time errors (`E0201`); supported function attributes include `@inline` / `@inline(always)` / `@inline(never)`, `@interp`, `@cc(...)`, and `@export(...)`. Fixed array lengths accept compile-time constant integer expressions (`[N * 2]T`). `offset_of(StructType, field)` returns the C field byte offset (`usize`).
 - **GPU & WebGPU (`std.gpu`)**: Import `std.gpu` to access `gpu.*` handles (`Device`, `Buffer[T]`, `Ring[T]`, `Lease[T]`, `ParamRing[T]`, `ReadbackRing[T]`, `MappedRead[T]`, `Texture`, `Sampler`, `Surface`, `KernelSet`, `Encoder`, `ComputePass`, `DirtyPages`) as well as backend-independent zero-dependency adapters (`MappedRing[T]`, `MappedLease[T]`, `MappedParamRing[T]`, `CmdTape`). Structs annotated with `@repr(c) @gpu_layout(storage | uniform)` are verified byte-for-byte against WGSL layout (`E0501`). Built-ins `size_of(T)`, `offset_of(T, field)`, and `unsafe { slice_from_raw(ptr, count) }` support zero-copy staging buffers, and `slc bindgen --wgsl` emits matching WGSL structs and `bitstruct : u32` accessors. Use `--target=wasm32-webgpu` to emit the command-tape backend with a sibling `.webgpu.mjs` bridge, or `--gpu=wgpu` to enable the native `webgpu.h` hook.
 

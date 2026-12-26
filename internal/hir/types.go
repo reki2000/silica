@@ -719,10 +719,16 @@ func needsDropRec(t *Type, prog *Program, visiting map[string]bool) bool {
 // Types needing drop, @noncopy structs, structs > 64 bytes, or aggregates containing a
 // non-Copy type are non-Copy. `Str` is Copy.
 func (t *Type) IsCopy(prog *Program) bool {
-	return isCopyRec(t, prog, map[string]bool{})
+	return isCopyRec(t, prog, map[string]bool{}, false)
 }
 
-func isCopyRec(t *Type, prog *Program, visiting map[string]bool) bool {
+// IsPlainData reports whether a value of type t may be copied byte by byte: it is Copy,
+// or it would be if arrays and structs had no size limit.
+func (t *Type) IsPlainData(prog *Program) bool {
+	return isCopyRec(t, prog, map[string]bool{}, true)
+}
+
+func isCopyRec(t *Type, prog *Program, visiting map[string]bool, anySize bool) bool {
 	if t == nil {
 		return true
 	}
@@ -733,23 +739,23 @@ func isCopyRec(t *Type, prog *Program, visiting map[string]bool) bool {
 		return true
 	case TypeUnion:
 		for _, m := range t.Members {
-			if !isCopyRec(m, prog, visiting) {
+			if !isCopyRec(m, prog, visiting, anySize) {
 				return false
 			}
 		}
 		return true
 	case TypeTuple:
 		for _, el := range t.Elems {
-			if !isCopyRec(el, prog, visiting) {
+			if !isCopyRec(el, prog, visiting, anySize) {
 				return false
 			}
 		}
 		return true
 	case TypeArray:
-		if !isCopyRec(t.Elem, prog, visiting) {
+		if !isCopyRec(t.Elem, prog, visiting, anySize) {
 			return false
 		}
-		if prog != nil && prog.SizeOf(t) > 64 {
+		if !anySize && prog != nil && prog.SizeOf(t) > 64 {
 			return false
 		}
 		return true
@@ -769,7 +775,7 @@ func isCopyRec(t *Type, prog *Program, visiting map[string]bool) bool {
 		defer delete(visiting, key)
 		for _, v := range ed.Variants {
 			for _, pt := range v.Payloads {
-				if !isCopyRec(pt, prog, visiting) {
+				if !isCopyRec(pt, prog, visiting, anySize) {
 					return false
 				}
 			}
@@ -790,11 +796,11 @@ func isCopyRec(t *Type, prog *Program, visiting map[string]bool) bool {
 		visiting[key] = true
 		defer delete(visiting, key)
 		for _, fname := range sd.Order {
-			if !isCopyRec(sd.Fields[fname].Type, prog, visiting) {
+			if !isCopyRec(sd.Fields[fname].Type, prog, visiting, anySize) {
 				return false
 			}
 		}
-		return prog.SizeOf(t) <= 64
+		return anySize || prog.SizeOf(t) <= 64
 	default:
 		return false
 	}

@@ -1,0 +1,7 @@
+// expect-error: E0302
+package test
+
+pub fn main() {
+    var a [8]u32
+    a[0..<4].copy_from(a[2..<6])
+}
