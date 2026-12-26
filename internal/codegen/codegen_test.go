@@ -2188,3 +2188,98 @@ pub fn main() {
 		})
 	}
 }
+
+// Arrays as arguments and as the value of `if`, a match and a block. The sanitizers find
+// a read of a branch that has ended.
+func TestArrayExpressions(t *testing.T) {
+	prog := parseAndCheckSource(t, "arrays.slc", `package arrays
+
+fn total(p [2][3]u32) u32 {
+    var n u32 = 0
+    for i in 0..<2.u32 {
+        for j in 0..<3.u32 { n += p[i][j] }
+    }
+    n
+}
+
+fn row(p [3]u32) u32 = p[0] + p[2]
+
+fn fill(mut p [2][3]u32, v u32) {
+    p[1][2] = v
+    p[0] = [v, v, v]
+}
+
+struct Grid {
+    cells [2][3]u32
+}
+
+fn set(mut p [3]u32, v u32) { p[2] = v }
+fn deep(p [2][2][2]u32) u32 = p[1][1][0] + p[1][1][1]
+fn inner(p [2][3]u32) u32 = total(p)
+
+struct Line {
+    cells [3]u32
+    n u32
+}
+
+fn sum(p [2][3]u32) u32 = p[0][0] + p[1][2]
+fn go(n u32) u32 {
+    let x = if n == 2 { [n, 0, 1] } else { [0.u32, 0, 0] }
+    row(x).u64.assert_eq(3)
+    var y = x
+    y = if n == 2 { [y[2], 0, y[0]] } else { x }
+    (y[0] * 10 + y[2]).u64.assert_eq(12)
+    let g = Line{cells: if n == 2 { x } else { y }, n: 1}
+    row(g.cells).u64.assert_eq(3)
+    row(unsafe { [n, n, n] }).u64.assert_eq(4)
+    row(if n { case 2: [n, 0, 1.u32] else: [0.u32, 0, 0] }).u64.assert_eq(3)
+    row(if n == 2 { [n, 0, 1] } else { [0.u32, 0, 0] }) + sum([[n, 1, 1], [1, 1, n * 2]])
+}
+
+pub fn main() {
+    go(2).u64.assert_eq(9)
+    var a [2][3]u32 = [[1, 2, 3], [4, 5, 6]]
+    total(a).u64.assert_eq(21)
+    row(a[1]).u64.assert_eq(10)
+    fill(mut a, 7)
+    total(a).u64.assert_eq(37)
+    var b = Grid{cells: a}
+    var last u32 = 0
+    let n u32 = 9
+    let g = Grid{cells: a}
+    total(g.cells).u64.assert_eq(37)
+    fill(mut b.cells, 1)
+    set(mut b.cells[1], 5)
+    row(b.cells[1]).u64.assert_eq(9)
+    for r in a { last = row(r) }
+    last.u64.assert_eq(11)
+    deep([[[1, 2], [3, 4]], [[5, 6], [7, n]]]).u64.assert_eq(16)
+    let t = (1.u32, [4.u32, 5, 6])
+    row(t.1).u64.assert_eq(10)
+    inner(a).u64.assert_eq(37)
+}
+`)
+	cSrc, err := EmitC(prog, EmitOptions{PortableC: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	cFile := filepath.Join(dir, "arrays.c")
+	if err := os.WriteFile(cFile, []byte(cSrc), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, cc := range []string{"clang", "gcc"} {
+		t.Run(cc, func(t *testing.T) {
+			path, err := exec.LookPath(cc)
+			if err != nil {
+				t.Skip(cc + " not on PATH")
+			}
+			bin := filepath.Join(dir, cc)
+			args := []string{"-std=gnu11", "-Wall", "-Werror", "-Wno-unused-function", "-g", "-fsanitize=address,undefined", "-fno-sanitize-recover=all", cFile, "-lm", "-o", bin}
+			if out, err := exec.Command(path, args...).CombinedOutput(); err != nil {
+				t.Fatalf("%v\n%s", err, out)
+			}
+			runBinary(t, bin)
+		})
+	}
+}
