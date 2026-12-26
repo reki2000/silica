@@ -456,6 +456,7 @@ type FuncDef struct {
 	IsUnsafe        bool
 	IsExportC       bool
 	IsExportFlutter bool
+	IsExportWasm    bool
 	CC              string // "c" or "interp"
 	Pub             bool
 	Attrs           []Attr

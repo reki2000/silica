@@ -105,7 +105,7 @@ Wave 3 lowers `Ast` into an interned `TypeArena` and deterministic declaration/s
     - `MapOp`: `0=new, 1=set, 2=get, 3=has, 4=remove, 5=len, 6=clear` (`aux_id = map_tid`)
     - `StringOp`: `0=new, 1=from, 2=to_string, 3=from_slice, 4=clone, 5=push_byte, 6=push_str, 7=push_string, 8=push_u64, 9=push_i64, 10=push_hex, 11=len, 12=is_empty, 13=byte_at, 14=as_bytes, 15=cstr, 16=eq, 17=eq_str, 18=clear`
     - `OsOp`: `0=argc, 1=argv, 2=read_file, 3=write_file, 4=exec, 5=exec_args, 6=print, 7=println, 8=eprint, 9=eprintln, 10=exit, 11=is_dir, 12=list_dir, 13=remove_file, 14=mkdir_all, 15=pid`
-    - `RuntimeOp`: `0=print_u64, 1=print_i64, 2=print_hex, 3=assert_eq, 4=assert_true`
+    - `RuntimeOp`: `0=print_u64, 1=print_i64, 2=print_hex, 3=assert_eq, 4=assert_true, 5=debug_assert_eq, 6=debug_assert`
     - `MathOp`: `0=sqrt, 1=abs, 2=floor, 3=ceil, 4=trunc, 5=round, 6=is_nan, 7=is_inf, 8=clamp`
     - `EndianMemOp`: `0=read_u16le, 1=read_u32le, 2=read_u16be, 3=read_u32be, 4=write_u16le, 5=write_u32le, 6=write_u16be, 7=write_u32be`
   - `pub fn check_files(sm SourceMap, ast Ast, mut diags DiagBag) CheckedProg`
@@ -114,12 +114,15 @@ Wave 3 lowers `Ast` into an interned `TypeArena` and deterministic declaration/s
 
 - `self/codegen.slc`:
   - `pub fn emit_c(sm SourceMap, ast Ast, mut prog CheckedProg, portable bool) String`
+  - `pub fn emit_c_ex(sm SourceMap, ast Ast, mut prog CheckedProg, portable bool, debug bool) String`
+  - `pub fn emit_c_opts(sm SourceMap, ast Ast, mut prog CheckedProg, portable bool, debug bool, target String) String`
   - Fully deterministic: walks `TypeId`s (`0..<prog.types.infos.len`) and declaration lists in exact insertion order; never iterates `Map` buckets.
-  - Emits both C23 and `--portable-c` output (omitting Clang-only extensions in portable mode, compiling cleanly with both `clang` and `gcc`).
+  - Emits C23, `--portable-c`, `--debug` (with `file:line` checks), and freestanding `wasm32` (`SLC_WASM_FREESTANDING` + `SLC_EXPORT_WASM`) output.
+  - Optimization parity with Stage 0: `{ T val; bool has; }` Option layout, `SLC_UNLIKELY` + `SLC_COLD` out-of-line failure helpers, and `SLC_ASSUME` for non-exported sub-width integer parameters in release builds.
   - Precomputes `drop_flags` once, uses unique numbered local C names to avoid shadowing collisions, drops owned locals in reverse scope order on exit/`return`/`break`/`continue`, wraps owned read-only rvalues in temporary-cleanup statement expressions, and uses `slc_take_*` on owned local lvalue moves.
 - `self/main.slc`:
-  - `slc build <file.slc | dir> [-o out] [--shared] [--emit-c] [--emit-asm] [--portable-c] [-O0|-O1|-O2|-O3]`
-  - `slc run <file.slc | dir> [-O0|-O2] [-- args...]`
+  - `slc build <file.slc | dir> [-o out] [--target native|wasm32|wasm32-wasi] [--target-cpu <cpu>] [--shared] [--emit-c] [--emit-asm] [--portable-c] [--debug] [-O0|-O1|-O2|-O3]`
+  - `slc run <file.slc | dir> [--target-cpu <cpu>] [--debug] [-O0|-O2] [-- args...]`
 - Zero-Go Bootstrap (`bootstrap/slc_boot.c` + `Makefile`):
   - `bootstrap/slc_boot.c` is frozen from the verified fixed-point `--portable-c` output (`slc1 == slc2`).
   - `make bootstrap` (with default `CC=clang` or `CC=gcc`) compiles `bin/slc0` directly from `bootstrap/slc_boot.c`, builds `bin/slc1` and `bin/slc2`, and verifies byte-for-byte convergence without Go.

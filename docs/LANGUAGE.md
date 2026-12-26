@@ -5,7 +5,7 @@ This guide documents the Silica programming language (`.slc`) as implemented by 
 ## 1. Design Principles
 
 - **No `<...>` in syntax**: Generics, owned values, lists, and maps use square brackets (`List[T]`, `Map[K, V]`, `Own[T]`, `struct Arena[T]`).
-- **`@` only on declarations**: Attributes such as `@repr(c)`, `@export(flutter)`, `@interp`, `@savestate`, `@noncopy`, and `@cc(interp)` decorate declarations, never expressions.
+- **`@` only on declarations**: Attributes such as `@repr(c)`, `@export(flutter)`, `@export(wasm)`, `@interp`, `@savestate`, `@noncopy`, and `@cc(interp)` decorate declarations, never expressions.
 - **Minimal colons**: Bindings, struct fields, and parameters write `name Type` without `:`. Colons appear only in `case ...:`, `Struct{field: val}`, and `bitstruct Name : Backing`.
 - **Optional semicolons (parser-side ASI)**: Statements end at `;` or a newline, except a leading `.` or `..` continues the preceding expression onto the next line. A leading `(` on a new line always begins a new statement.
 - **Explicit `unsafe`**: Raw pointer field access (`ptr->field`), dereference (`*ptr`), pointer indexing (`ptr[i]`), `extern "C"` calls, and inline `asm(...)` require an `unsafe` block or `unsafe fn`.
@@ -204,7 +204,9 @@ fn append(mut dst List[String], move item String) {
 - **Raw pointers**: `ptr->field`, `*ptr`, and `ptr[i]` require `unsafe` (`E0308`). `.` never auto-dereferences raw pointers.
 - **Inline assembly**: `asm("template", in("reg") x, out("reg") y)` inside `unsafe`.
 - **Tail-call dispatch**: `@interp` functions use `become callee(args...)` to guarantee tail calls (`__attribute__((preserve_none))` + `__attribute__((musttail))` under Clang C23; plain `return` under `--portable-c`). `become` forbids escaping local borrows or skipping live `Own[T]` drops (`E0306`).
-- **C / Flutter exports**: `@repr(c)`, `@export(C)`, `@export(flutter)`, and `extern "C" { fn ... }`.
+- **C / Flutter / Wasm exports**: `@repr(c)`, `@export(C)`, `@export(flutter)`, `@export(wasm)`, and `extern "C" { fn ... }`.
+- **WebAssembly targets**: `--target=wasm32` (`wasm32-unknown-unknown`) emits freestanding reactor C with `SLC_WASM_FREESTANDING`, SIMD128, tail calls (`return_call`), and exported `slc_alloc`/`slc_free`. `--target=wasm32-wasi` (`wasm32-wasip1`) targets WASI. Use `--target-cpu <cpu>` to pass `-march=<cpu>` (native) or `-mcpu=<cpu>` (`wasm32*`).
+- **Debug runtime checks (`--debug`)**: Enables `-O0 -g` by default, `file:line` diagnostics, bounds checks (fixed array, slice, slice range, SIMD `load`/`store` on slices), integer `/` & `%` zero-division and signed overflow checks (while `+`, `-`, `*`, `<<`, `>>` remain wrapping), `NULL` checks on raw pointer operations in `unsafe`, unreachable traps, `debug_assert` / `debug_assert_eq`, and ASan+UBSan on native non-shared executables.
 
 ## 9. Built-in Helpers & Diagnostic Codes
 
@@ -216,7 +218,7 @@ fn append(mut dst List[String], move item String) {
 - `os.print(s)`, `os.println(s)`, `os.eprint(s)`, `os.eprintln(s)`, `os.exit(code)`
 - `os.is_dir(path)` (`bool`), `os.list_dir(path)` (`?List[String]`, sorted, excluding `.` and `..`)
 - `os.remove_file(path)` (`bool`), `os.mkdir_all(path)` (`bool`), `os.pid` (`u64`)
-- Runtime helpers: `print_u64`, `print_i64`, `print_hex`, `assert_eq`, `assert_true`
+- Runtime helpers: `print_u64`, `print_i64`, `print_hex`, `assert_eq`, `assert_true`, `debug_assert` (eliminated in release), `debug_assert_eq` (eliminated in release)
 
 ### Diagnostic Error Codes
 

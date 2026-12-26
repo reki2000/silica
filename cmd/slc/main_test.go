@@ -98,6 +98,51 @@ func TestRunCLISubcommands(t *testing.T) {
 	}
 }
 
+func TestParseArgsDebugTargetAndCPU(t *testing.T) {
+	buildSpec := flagSpec{
+		allowOutput:    true,
+		allowShared:    true,
+		allowEmitC:     true,
+		allowEmitAsm:   true,
+		allowPortableC: true,
+		allowDebug:     true,
+		allowOpt:       true,
+		allowTarget:    true,
+		allowTargetCPU: true,
+	}
+	pf, err := parseArgs("build", []string{"--debug", "--target", "wasm32", "--target-cpu", "native", "foo.slc"}, buildSpec)
+	if err != nil {
+		t.Fatalf("parseArgs failed: %v", err)
+	}
+	if !pf.debug || pf.target != "wasm32" || pf.targetCPU != "native" || pf.file != "foo.slc" {
+		t.Fatalf("unexpected parsedFlags: %+v", pf)
+	}
+
+	pf2, err := parseArgs("build", []string{"--target=wasm32-wasi", "--target-cpu=x86-64-v2", "foo.slc"}, buildSpec)
+	if err != nil {
+		t.Fatalf("parseArgs(=) failed: %v", err)
+	}
+	if pf2.target != "wasm32-wasi" || pf2.targetCPU != "x86-64-v2" {
+		t.Fatalf("unexpected parsedFlags: %+v", pf2)
+	}
+
+	if _, err := parseArgs("build", []string{"--target", "sparc64", "foo.slc"}, buildSpec); err == nil {
+		t.Fatalf("expected invalid --target to fail")
+	}
+	if _, err := parseArgs("build", []string{"--target-cpu=", "foo.slc"}, buildSpec); err == nil {
+		t.Fatalf("expected empty --target-cpu= to fail")
+	}
+
+	runSpec := flagSpec{allowDebug: true, allowOpt: true, allowTargetCPU: true}
+	pfr, err := parseArgs("run", []string{"--debug", "--target-cpu=x86-64-v2", "foo.slc"}, runSpec)
+	if err != nil {
+		t.Fatalf("parseArgs(run) failed: %v", err)
+	}
+	if !pfr.debug || pfr.targetCPU != "x86-64-v2" {
+		t.Fatalf("unexpected run parsedFlags: %+v", pfr)
+	}
+}
+
 func TestSplitRunArgsAndForwarding(t *testing.T) {
 	cli, run := splitRunArgs([]string{"-O2", "examples/mini_lang", "--", "-v", "--help", "--", "arg2"})
 	wantCLI := []string{"-O2", "examples/mini_lang"}

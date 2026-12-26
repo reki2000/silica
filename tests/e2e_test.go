@@ -623,3 +623,249 @@ func TestSelfHostFixedPoint(t *testing.T) {
 		}
 	}
 }
+
+func TestDebugRuntimeChecks(t *testing.T) {
+	slc0 := buildSlc(t)
+	cwd, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("getwd: %v", err)
+	}
+	root := filepath.Join(cwd, "..")
+	tmp := t.TempDir()
+
+	// Compile Stage 1 from bootstrap/slc_boot.c so both Stage 0 and Stage 1 are verified.
+	slc1 := filepath.Join(tmp, "slc_boot")
+	bootC := filepath.Join(root, "bootstrap", "slc_boot.c")
+	if out, err := exec.Command("/usr/bin/clang", "-std=c23", "-O2", "-Wall", "-Wextra", "-Wno-unused-parameter", "-Wno-unused-function", bootC, "-lm", "-o", slc1).CombinedOutput(); err != nil {
+		t.Fatalf("clang build bootstrap/slc_boot.c failed: %v\n%s", err, string(out))
+	}
+
+	compilers := []struct {
+		name  string
+		bin   string
+		stage int
+	}{
+		{"stage0", slc0, 0},
+		{"stage1", slc1, 1},
+	}
+
+	trapCases := []struct {
+		name      string
+		src       string
+		wantSub   string
+		stage0Only bool
+	}{
+		{
+			name:    "array_oob_read",
+			src:     "package t\npub fn main() {\n    let a = [1.u32, 2, 3]\n    let i usize = 3\n    let _ = a[i]\n}\n",
+			wantSub: "index out of bounds",
+		},
+		{
+			name:    "array_oob_write",
+			src:     "package t\npub fn main() {\n    var a = [1.u32, 2, 3]\n    let i usize = 4\n    a[i] = 9\n}\n",
+			wantSub: "index out of bounds",
+		},
+		{
+			name:    "array_oob_compound_assign",
+			src:     "package t\npub fn main() {\n    var a = [1.u32, 2, 3]\n    let i usize = 3\n    a[i] += 1\n}\n",
+			wantSub: "index out of bounds",
+		},
+		{
+			name:    "slice_oob_read",
+			src:     "package t\nfn get(s []u32, i usize) u32 = s[i]\npub fn main() {\n    let a = [1.u32, 2]\n    let _ = get(a[0:2], 2)\n}\n",
+			wantSub: "index out of bounds",
+		},
+		{
+			name:    "slice_oob_write",
+			src:     "package t\nfn put(s mut []u32, i usize) { s[i] = 7 }\npub fn main() {\n    var a = [1.u32, 2]\n    put(a[0:2], 2)\n}\n",
+			wantSub: "index out of bounds",
+		},
+		{
+			name:    "slice_range_lo_gt_hi",
+			src:     "package t\npub fn main() {\n    let a = [1.u32, 2, 3]\n    let lo usize = 2\n    let hi usize = 1\n    let _ = a[lo:hi]\n}\n",
+			wantSub: "slice bounds out of range",
+		},
+		{
+			name:    "slice_range_hi_gt_len",
+			src:     "package t\npub fn main() {\n    let a = [1.u32, 2, 3]\n    let hi usize = 4\n    let _ = a[0:hi]\n}\n",
+			wantSub: "slice bounds out of range",
+		},
+		{
+			name:       "simd_load_short_slice",
+			src:        "package t\npub fn main() {\n    let a = [1.u8, 2, 3, 4]\n    let _v = u8x16.load(a[0:4])\n}\n",
+			wantSub:    "bounds check failed",
+			stage0Only: true,
+		},
+		{
+			name:       "simd_store_short_slice",
+			src:        "package t\nfn put_vec(s mut []u8) {\n    let v = u8x16.splat(5)\n    v.store(mut s)\n}\npub fn main() {\n    var a = [1.u8, 2, 3, 4]\n    put_vec(a[0:4])\n}\n",
+			wantSub:    "bounds check failed",
+			stage0Only: true,
+		},
+		{
+			name:    "div_by_zero",
+			src:     "package t\nfn d(a u32, b u32) u32 = a / b\npub fn main() {\n    let _ = d(10, 0)\n}\n",
+			wantSub: "division by zero",
+		},
+		{
+			name:    "mod_by_zero",
+			src:     "package t\nfn m(a u32, b u32) u32 = a % b\npub fn main() {\n    let _ = m(10, 0)\n}\n",
+			wantSub: "modulo by zero",
+		},
+		{
+			name:    "sdiv_overflow_i8",
+			src:     "package t\nfn d(a i8, b i8) i8 = a / b\npub fn main() {\n    let x i8 = -128\n    let y i8 = -1\n    let _ = d(x, y)\n}\n",
+			wantSub: "division overflow",
+		},
+		{
+			name:    "sdiv_overflow_i64",
+			src:     "package t\nfn d(a i64, b i64) i64 = a / b\npub fn main() {\n    let x i64 = -9223372036854775807 - 1\n    let y i64 = -1\n    let _ = d(x, y)\n}\n",
+			wantSub: "division overflow",
+		},
+		{
+			name:    "smod_overflow_i32",
+			src:     "package t\nfn m(a i32, b i32) i32 = a % b\npub fn main() {\n    let x i32 = -2147483647 - 1\n    let y i32 = -1\n    let _ = m(x, y)\n}\n",
+			wantSub: "modulo overflow",
+		},
+		{
+			name:    "null_deref",
+			src:     "package t\npub fn main() {\n    let z usize = 0\n    unsafe {\n        let p = bitcast(*const u32, z)\n        let _ = *p\n    }\n}\n",
+			wantSub: "null pointer",
+		},
+		{
+			name:    "null_ptr_field",
+			src:     "package t\nstruct S { x u32 }\npub fn main() {\n    let z usize = 0\n    unsafe {\n        let p = bitcast(*const S, z)\n        let _ = p->x\n    }\n}\n",
+			wantSub: "null pointer",
+		},
+		{
+			name:    "null_ptr_index",
+			src:     "package t\npub fn main() {\n    let z usize = 0\n    unsafe {\n        let p = bitcast(*const u32, z)\n        let _ = p[0]\n    }\n}\n",
+			wantSub: "null pointer",
+		},
+		{
+			name:    "debug_assert",
+			src:     "package t\npub fn main() {\n    let x u32 = 1\n    debug_assert(x == 2)\n}\n",
+			wantSub: "debug_assert failed",
+		},
+		{
+			name:    "debug_assert_eq",
+			src:     "package t\npub fn main() {\n    let x u32 = 3\n    debug_assert_eq(x.u64, 4)\n}\n",
+			wantSub: "debug_assert_eq failed",
+		},
+		{
+			name:    "list_oob_loc",
+			src:     "package t\npub fn main() {\n    var xs = List[u32].new\n    xs.push(1)\n    let _ = xs[1]\n}\n",
+			wantSub: "list index out of bounds",
+		},
+		{
+			name:    "str_byte_at_loc",
+			src:     "package t\npub fn main() {\n    let s = \"hi\"\n    let _ = s.byte_at(2)\n}\n",
+			wantSub: "string index out of bounds",
+		},
+		{
+			name:    "opt_unwrap_loc",
+			src:     "package t\nfn mk() ?u32 = none\npub fn main() {\n    let _ = mk().unwrap\n}\n",
+			wantSub: "unwrap called on none",
+		},
+		{
+			name:    "read_u32le_loc",
+			src:     "package t\npub fn main() {\n    let b = [1.u8, 2]\n    let _ = b.read_u32le(0)\n}\n",
+			wantSub: "bounds check failed",
+		},
+		{
+			name:    "os_argv_loc",
+			src:     "package t\npub fn main() {\n    let _ = os.argv(5)\n}\n",
+			wantSub: "os.argv index out of bounds",
+		},
+	}
+
+	okSrc := `package okdbg
+pub fn main() {
+    // Empty slice under UBSan must not perform NULL + 0 UB.
+    let arr = [1.u32, 2, 3]
+    let _empty = arr[0:0]
+    // Wrapping arithmetic remains wrapping in debug builds.
+    let a u8 = 250
+    let b u8 = 10
+    assert_eq((a + b).u64, 4)
+    assert_eq((b - a).u64, 16)
+    assert_eq((a * b).u64, 196)
+    assert_eq((1.u8 << 8).u64, 1)
+    assert_eq((255.u8 >> 8).u64, 255)
+    os.println("OK_DBG")
+}
+`
+	relSrc := `package reldbg
+fn boom() bool {
+    os.println("BOOM_CALLED")
+    false
+}
+pub fn main() {
+    debug_assert(boom())
+    debug_assert_eq(1, 2)
+    os.println("REL_OK")
+}
+`
+
+	for _, c := range compilers {
+		t.Run(c.name, func(t *testing.T) {
+			okFile := filepath.Join(tmp, c.name+"_ok.slc")
+			if err := os.WriteFile(okFile, []byte(okSrc), 0o644); err != nil {
+				t.Fatalf("write okFile: %v", err)
+			}
+			out, err := exec.Command(c.bin, "run", "--debug", okFile).CombinedOutput()
+			if err != nil {
+				t.Fatalf("%s run --debug ok failed: %v\n%s", c.name, err, string(out))
+			}
+			if !strings.Contains(string(out), "OK_DBG") {
+				t.Fatalf("%s ok output missing OK_DBG:\n%s", c.name, string(out))
+			}
+
+			relFile := filepath.Join(tmp, c.name+"_rel.slc")
+			if err := os.WriteFile(relFile, []byte(relSrc), 0o644); err != nil {
+				t.Fatalf("write relFile: %v", err)
+			}
+			relOut, err := exec.Command(c.bin, "run", relFile).CombinedOutput()
+			if err != nil {
+				t.Fatalf("%s run release failed: %v\n%s", c.name, err, string(relOut))
+			}
+			if strings.Contains(string(relOut), "BOOM_CALLED") || !strings.Contains(string(relOut), "REL_OK") {
+				t.Fatalf("%s release did not eliminate debug_assert:\n%s", c.name, string(relOut))
+			}
+
+			for _, tc := range trapCases {
+				if tc.stage0Only && c.stage != 0 {
+					continue
+				}
+				t.Run(tc.name, func(t *testing.T) {
+					f := filepath.Join(tmp, c.name+"_"+tc.name+".slc")
+					if err := os.WriteFile(f, []byte(tc.src), 0o644); err != nil {
+						t.Fatalf("write %s: %v", f, err)
+					}
+					cmd := exec.Command(c.bin, "run", "--debug", f)
+					var stdout, stderr bytes.Buffer
+					cmd.Stdout = &stdout
+					cmd.Stderr = &stderr
+					err := cmd.Run()
+					if err == nil {
+						t.Fatalf("%s/%s: expected non-zero exit, got 0 (stdout=%q stderr=%q)", c.name, tc.name, stdout.String(), stderr.String())
+					}
+					exitErr, ok := err.(*exec.ExitError)
+					if !ok || exitErr.ExitCode() != 1 {
+						t.Fatalf("%s/%s: exit code = %v, want 1 (stderr=%q)", c.name, tc.name, err, stderr.String())
+					}
+					es := stderr.String()
+					if !strings.Contains(es, tc.wantSub) {
+						t.Errorf("%s/%s: stderr missing %q:\n%s", c.name, tc.name, tc.wantSub, es)
+					}
+					if !strings.Contains(es, f+":") {
+						t.Errorf("%s/%s: stderr missing file:line (%s:):\n%s", c.name, tc.name, f, es)
+					}
+					if strings.Contains(es, "LeakSanitizer") {
+						t.Errorf("%s/%s: unexpected LeakSanitizer noise on intentional trap:\n%s", c.name, tc.name, es)
+					}
+				})
+			}
+		})
+	}
+}

@@ -131,6 +131,7 @@ type emitter struct {
 
 	portable bool
 	debug    bool
+	target   string
 	sm       *span.SourceMap
 	hasMain  bool
 }
@@ -162,6 +163,7 @@ var standardLibcSkip = map[string]bool{
 type EmitOptions struct {
 	PortableC bool
 	Debug     bool
+	Target    string
 	SourceMap *span.SourceMap
 }
 
@@ -195,6 +197,7 @@ func EmitC(prog *hir.Program, opts EmitOptions) (string, error) {
 		usedOptUnwrap: make(map[string]optKey),
 		portable:      opts.PortableC,
 		debug:         opts.Debug,
+		target:        opts.Target,
 		sm:            opts.SourceMap,
 	}
 
@@ -278,7 +281,302 @@ func (e *emitter) emitPreamble() {
 	if e.debug {
 		e.buf.WriteString("#ifndef SLC_DEBUG\n#define SLC_DEBUG 1\n#endif\n")
 	}
-	e.buf.WriteString(`#if defined(_MSC_VER) && !defined(__clang__)
+	if e.target == "wasm32" {
+		e.buf.WriteString("#ifndef SLC_WASM_FREESTANDING\n#define SLC_WASM_FREESTANDING 1\n#endif\n#ifndef SLC_WASM_REACTOR\n#define SLC_WASM_REACTOR 1\n#endif\n")
+		e.buf.WriteString(`#include <stdint.h>
+#include <stdbool.h>
+#include <stddef.h>
+
+#define SLC_UNUSED __attribute__((unused))
+#define SLC_NORETURN __attribute__((noreturn))
+#define SLC_UNLIKELY(x) __builtin_expect(!!(x), 0)
+#define SLC_COLD __attribute__((noinline, cold, noreturn))
+#define SLC_UNREACHABLE() __builtin_trap()
+#define SLC_PRESERVE_NONE
+#define SLC_EXPORT __attribute__((visibility("default")))
+#define SLC_EXPORT_WASM(name) __attribute__((export_name(name)))
+#define SLC_WASM_IMPORT(mod, name) __attribute__((import_module(mod), import_name(name)))
+#ifdef SLC_DEBUG
+#define SLC_ASSUME(x) ((void)0)
+#else
+#define SLC_ASSUME(x) __builtin_assume(x)
+#endif
+#define SLC_BSWAP16(x) __builtin_bswap16(x)
+#define SLC_BSWAP32(x) __builtin_bswap32(x)
+#define SLC_BSWAP64(x) __builtin_bswap64(x)
+
+SLC_WASM_IMPORT("env", "slc_write_stdout") extern void slc_wasm_write_stdout(const uint8_t* ptr, size_t len);
+SLC_WASM_IMPORT("env", "slc_write_stderr") extern void slc_wasm_write_stderr(const uint8_t* ptr, size_t len);
+SLC_WASM_IMPORT("env", "slc_exit") extern void slc_wasm_exit(int32_t code);
+
+static inline SLC_UNUSED void* slc_wasm_memcpy(void* dst, const void* src, size_t n) {
+    unsigned char* d = (unsigned char*)dst;
+    const unsigned char* s = (const unsigned char*)src;
+    for (size_t i = 0; i < n; i++) d[i] = s[i];
+    return dst;
+}
+static inline SLC_UNUSED void* slc_wasm_memmove(void* dst, const void* src, size_t n) {
+    unsigned char* d = (unsigned char*)dst;
+    const unsigned char* s = (const unsigned char*)src;
+    if (d < s) {
+        for (size_t i = 0; i < n; i++) d[i] = s[i];
+    } else if (d > s) {
+        for (size_t i = n; i > 0; i--) d[i - 1] = s[i - 1];
+    }
+    return dst;
+}
+static inline SLC_UNUSED void* slc_wasm_memset(void* dst, int val, size_t n) {
+    unsigned char* d = (unsigned char*)dst;
+    unsigned char v = (unsigned char)val;
+    for (size_t i = 0; i < n; i++) d[i] = v;
+    return dst;
+}
+static inline SLC_UNUSED int slc_wasm_memcmp(const void* a, const void* b, size_t n) {
+    const unsigned char* pa = (const unsigned char*)a;
+    const unsigned char* pb = (const unsigned char*)b;
+    for (size_t i = 0; i < n; i++) {
+        if (pa[i] != pb[i]) return (int)pa[i] - (int)pb[i];
+    }
+    return 0;
+}
+static inline SLC_UNUSED size_t slc_wasm_strlen(const char* s) {
+    size_t n = 0;
+    while (s[n] != '\0') n++;
+    return n;
+}
+static inline SLC_UNUSED int slc_wasm_strcmp(const char* a, const char* b) {
+    size_t i = 0;
+    while (a[i] != '\0' && a[i] == b[i]) i++;
+    return (int)(unsigned char)a[i] - (int)(unsigned char)b[i];
+}
+#define memcpy slc_wasm_memcpy
+#define memmove slc_wasm_memmove
+#define memset slc_wasm_memset
+#define memcmp slc_wasm_memcmp
+#define strlen slc_wasm_strlen
+#define strcmp slc_wasm_strcmp
+
+#define sqrtf(x) __builtin_sqrtf(x)
+#define sqrt(x) __builtin_sqrt(x)
+#define fabsf(x) __builtin_fabsf(x)
+#define fabs(x) __builtin_fabs(x)
+#define floorf(x) __builtin_floorf(x)
+#define floor(x) __builtin_floor(x)
+#define ceilf(x) __builtin_ceilf(x)
+#define ceil(x) __builtin_ceil(x)
+#define truncf(x) __builtin_truncf(x)
+#define trunc(x) __builtin_trunc(x)
+#define roundf(x) __builtin_roundf(x)
+#define round(x) __builtin_round(x)
+#define isnan(x) ((x) != (x))
+#define isinf(x) __builtin_isinf(x)
+
+extern unsigned char __heap_base;
+typedef struct slc_wasm_blk {
+    size_t size;
+    size_t free_flag;
+    struct slc_wasm_blk* next;
+    size_t _pad;
+} slc_wasm_blk;
+static slc_wasm_blk* slc_wasm_free_head = NULL;
+static size_t slc_wasm_heap_cur = 0;
+
+static inline size_t slc_wasm_align16(size_t n) {
+    return (n + 15U) & ~((size_t)15U);
+}
+static inline SLC_UNUSED void* slc_wasm_malloc(size_t n) {
+    if (n == 0) n = 1;
+    size_t need = slc_wasm_align16(n);
+    slc_wasm_blk* prev = NULL;
+    slc_wasm_blk* cur = slc_wasm_free_head;
+    while (cur != NULL) {
+        if (cur->free_flag && cur->size >= need) {
+            cur->free_flag = 0;
+            if (prev == NULL) slc_wasm_free_head = cur->next;
+            else prev->next = cur->next;
+            cur->next = NULL;
+            return (void*)(cur + 1);
+        }
+        prev = cur;
+        cur = cur->next;
+    }
+    if (slc_wasm_heap_cur == 0) {
+        slc_wasm_heap_cur = slc_wasm_align16((size_t)(uintptr_t)&__heap_base);
+    }
+    size_t hdr = sizeof(slc_wasm_blk);
+    size_t total = hdr + need;
+    size_t mem_bytes = (size_t)__builtin_wasm_memory_size(0) * 65536U;
+    if (slc_wasm_heap_cur + total > mem_bytes) {
+        size_t missing = (slc_wasm_heap_cur + total) - mem_bytes;
+        size_t pages = (missing + 65535U) / 65536U;
+        if (__builtin_wasm_memory_grow(0, pages) == (size_t)-1) return NULL;
+    }
+    slc_wasm_blk* blk = (slc_wasm_blk*)(uintptr_t)slc_wasm_heap_cur;
+    slc_wasm_heap_cur += total;
+    blk->size = need;
+    blk->free_flag = 0;
+    blk->next = NULL;
+    blk->_pad = 0;
+    return (void*)(blk + 1);
+}
+static inline SLC_UNUSED void slc_wasm_free(void* p) {
+    if (p == NULL) return;
+    slc_wasm_blk* blk = ((slc_wasm_blk*)p) - 1;
+    if (blk->free_flag) return;
+    blk->free_flag = 1;
+    blk->next = slc_wasm_free_head;
+    slc_wasm_free_head = blk;
+}
+static inline SLC_UNUSED void* slc_wasm_calloc(size_t count, size_t size) {
+    if (count != 0 && size > ((size_t)-1) / count) return NULL;
+    size_t total = count * size;
+    void* p = slc_wasm_malloc(total);
+    if (p != NULL) slc_wasm_memset(p, 0, total);
+    return p;
+}
+static inline SLC_UNUSED void* slc_wasm_realloc(void* p, size_t n) {
+    if (p == NULL) return slc_wasm_malloc(n);
+    if (n == 0) { slc_wasm_free(p); return NULL; }
+    slc_wasm_blk* blk = ((slc_wasm_blk*)p) - 1;
+    if (blk->size >= n) return p;
+    void* np = slc_wasm_malloc(n);
+    if (np == NULL) return NULL;
+    slc_wasm_memcpy(np, p, blk->size);
+    slc_wasm_free(p);
+    return np;
+}
+#define malloc slc_wasm_malloc
+#define calloc slc_wasm_calloc
+#define realloc slc_wasm_realloc
+#define free slc_wasm_free
+
+SLC_EXPORT SLC_EXPORT_WASM("slc_alloc") void* slc_alloc(size_t n) { return slc_wasm_malloc(n); }
+SLC_EXPORT SLC_EXPORT_WASM("slc_free") void slc_free(void* p) { slc_wasm_free(p); }
+
+static inline SLC_UNUSED size_t slc_fmt_u64(char* buf, uint64_t v) {
+    char tmp[24];
+    size_t k = 0;
+    if (v == 0) { buf[0] = '0'; return 1; }
+    while (v > 0) { tmp[k++] = (char)('0' + (v % 10ULL)); v /= 10ULL; }
+    for (size_t i = 0; i < k; i++) buf[i] = tmp[k - 1 - i];
+    return k;
+}
+static inline SLC_UNUSED size_t slc_fmt_i64(char* buf, int64_t v) {
+    if (v < 0) {
+        buf[0] = '-';
+        uint64_t mag = (uint64_t)(-(v + 1)) + 1ULL;
+        return 1 + slc_fmt_u64(buf + 1, mag);
+    }
+    return slc_fmt_u64(buf, (uint64_t)v);
+}
+static inline SLC_UNUSED size_t slc_fmt_hex(char* buf, uint64_t v) {
+    static const char hex[] = "0123456789abcdef";
+    char tmp[24];
+    size_t k = 0;
+    buf[0] = '0'; buf[1] = 'x';
+    if (v == 0) { buf[2] = '0'; return 3; }
+    while (v > 0) { tmp[k++] = hex[v & 0xFU]; v >>= 4U; }
+    for (size_t i = 0; i < k; i++) buf[2 + i] = tmp[k - 1 - i];
+    return 2 + k;
+}
+static inline SLC_UNUSED void slc_wasm_err_cstr(const char* s) {
+    slc_wasm_write_stderr((const uint8_t*)s, slc_wasm_strlen(s));
+}
+static inline SLC_UNUSED void slc_wasm_err_u64(uint64_t v) {
+    char b[32];
+    slc_wasm_write_stderr((const uint8_t*)b, slc_fmt_u64(b, v));
+}
+static inline SLC_UNUSED void slc_wasm_err_hex(uint64_t v) {
+    char b[32];
+    slc_wasm_write_stderr((const uint8_t*)b, slc_fmt_hex(b, v));
+}
+static inline SLC_UNUSED void slc_wasm_err_loc(const char* file, int line) {
+    slc_wasm_err_cstr(file);
+    slc_wasm_err_cstr(":");
+    slc_wasm_err_u64((uint64_t)(line < 0 ? 0 : line));
+    slc_wasm_err_cstr(": ");
+}
+
+static int slc_g_argc SLC_UNUSED = 0;
+static char** slc_g_argv SLC_UNUSED = NULL;
+
+typedef struct { const uint8_t* ptr; size_t len; } slc_str;
+typedef struct { uint8_t* ptr; size_t len; size_t cap; } slc_string;
+
+static inline SLC_UNUSED void slc_print_u64(uint64_t v) {
+    char b[32];
+    size_t n = slc_fmt_u64(b, v);
+    b[n++] = '\n';
+    slc_wasm_write_stdout((const uint8_t*)b, n);
+}
+static inline SLC_UNUSED void slc_print_i64(int64_t v) {
+    char b[32];
+    size_t n = slc_fmt_i64(b, v);
+    b[n++] = '\n';
+    slc_wasm_write_stdout((const uint8_t*)b, n);
+}
+static inline SLC_UNUSED void slc_print_hex(uint64_t v) {
+    char b[32];
+    size_t n = slc_fmt_hex(b, v);
+    b[n++] = '\n';
+    slc_wasm_write_stdout((const uint8_t*)b, n);
+}
+
+static SLC_UNUSED SLC_COLD void slc_assert_eq_fail(uint64_t got, uint64_t want) {
+    slc_wasm_err_cstr("assertion failed: got "); slc_wasm_err_u64(got);
+    slc_wasm_err_cstr(" ("); slc_wasm_err_hex(got);
+    slc_wasm_err_cstr("), want "); slc_wasm_err_u64(want);
+    slc_wasm_err_cstr(" ("); slc_wasm_err_hex(want);
+    slc_wasm_err_cstr(")\n");
+    __builtin_trap();
+}
+static SLC_UNUSED SLC_COLD void slc_assert_true_fail(void) {
+    slc_wasm_err_cstr("assertion failed: condition is false\n");
+    __builtin_trap();
+}
+static SLC_UNUSED SLC_COLD void slc_bounds_fail(size_t off, size_t width, size_t len) {
+    slc_wasm_err_cstr("bounds check failed: offset "); slc_wasm_err_u64((uint64_t)off);
+    slc_wasm_err_cstr(" + "); slc_wasm_err_u64((uint64_t)width);
+    slc_wasm_err_cstr(" > len "); slc_wasm_err_u64((uint64_t)len);
+    slc_wasm_err_cstr("\n");
+    __builtin_trap();
+}
+static SLC_UNUSED SLC_COLD void slc_oom_fail(void) {
+    slc_wasm_err_cstr("out of memory\n");
+    __builtin_trap();
+}
+static SLC_UNUSED SLC_COLD void slc_str_oob_fail(size_t i, size_t len) {
+    slc_wasm_err_cstr("string index out of bounds: "); slc_wasm_err_u64((uint64_t)i);
+    slc_wasm_err_cstr(" >= "); slc_wasm_err_u64((uint64_t)len);
+    slc_wasm_err_cstr("\n");
+    __builtin_trap();
+}
+static SLC_UNUSED SLC_COLD void slc_str_slice_fail(size_t lo, size_t hi, size_t len) {
+    slc_wasm_err_cstr("string slice bounds out of range: "); slc_wasm_err_u64((uint64_t)lo);
+    slc_wasm_err_cstr(".."); slc_wasm_err_u64((uint64_t)hi);
+    slc_wasm_err_cstr(" (len "); slc_wasm_err_u64((uint64_t)len);
+    slc_wasm_err_cstr(")\n");
+    __builtin_trap();
+}
+static SLC_UNUSED SLC_COLD void slc_list_oob_fail(size_t i, size_t len) {
+    slc_wasm_err_cstr("list index out of bounds: "); slc_wasm_err_u64((uint64_t)i);
+    slc_wasm_err_cstr(" >= "); slc_wasm_err_u64((uint64_t)len);
+    slc_wasm_err_cstr("\n");
+    __builtin_trap();
+}
+static SLC_UNUSED SLC_COLD void slc_unwrap_none_fail(void) {
+    slc_wasm_err_cstr("unwrap called on none\n");
+    __builtin_trap();
+}
+static SLC_UNUSED SLC_COLD void slc_argv_oob_fail(size_t i, size_t argc) {
+    slc_wasm_err_cstr("os.argv index out of bounds: "); slc_wasm_err_u64((uint64_t)i);
+    slc_wasm_err_cstr(" >= "); slc_wasm_err_u64((uint64_t)argc);
+    slc_wasm_err_cstr("\n");
+    __builtin_trap();
+}
+`)
+	} else {
+		e.buf.WriteString(`#if defined(_MSC_VER) && !defined(__clang__)
 #error "Silica needs Clang on Windows: MSVC has no statement expressions and vector types"
 #endif
 #define _POSIX_C_SOURCE 200809L
@@ -290,7 +588,7 @@ func (e *emitter) emitPreamble() {
 #include <string.h>
 #include <math.h>
 #include <errno.h>
-#if !defined(_WIN32)
+#if !defined(_WIN32) && !defined(__wasm__)
 #include <dirent.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
@@ -306,6 +604,8 @@ func (e *emitter) emitPreamble() {
 #if defined(__GNUC__) || defined(__clang__)
 #define SLC_UNUSED __attribute__((unused))
 #define SLC_NORETURN __attribute__((noreturn))
+#define SLC_UNLIKELY(x) __builtin_expect(!!(x), 0)
+#define SLC_COLD __attribute__((noinline, cold, noreturn))
 #define SLC_UNREACHABLE() __builtin_unreachable()
 #define SLC_BSWAP16(x) __builtin_bswap16(x)
 #define SLC_BSWAP32(x) __builtin_bswap32(x)
@@ -313,6 +613,8 @@ func (e *emitter) emitPreamble() {
 #else
 #define SLC_UNUSED
 #define SLC_NORETURN _Noreturn
+#define SLC_UNLIKELY(x) (x)
+#define SLC_COLD _Noreturn
 #define SLC_UNREACHABLE() abort()
 static inline uint16_t SLC_BSWAP16(uint16_t x) { return (uint16_t)((x << 8) | (x >> 8)); }
 static inline uint32_t SLC_BSWAP32(uint32_t x) {
@@ -323,6 +625,28 @@ static inline uint64_t SLC_BSWAP64(uint64_t x) {
     return ((uint64_t)SLC_BSWAP32((uint32_t)x) << 32) | (uint64_t)SLC_BSWAP32((uint32_t)(x >> 32));
 }
 #endif
+`)
+		if e.portable {
+			e.buf.WriteString("\n#define SLC_PRESERVE_NONE\n")
+		} else {
+			e.buf.WriteString(`
+#if defined(__clang__) && !defined(__wasm__)
+#define SLC_PRESERVE_NONE __attribute__((preserve_none))
+#else
+#define SLC_PRESERVE_NONE
+#endif
+`)
+		}
+		e.buf.WriteString(`
+#ifdef SLC_DEBUG
+#define SLC_ASSUME(x) ((void)0)
+#elif defined(__clang__)
+#define SLC_ASSUME(x) __builtin_assume(x)
+#elif defined(__GNUC__)
+#define SLC_ASSUME(x) do { if (!(x)) __builtin_unreachable(); } while (0)
+#else
+#define SLC_ASSUME(x) ((void)0)
+#endif
 
 // A Windows DLL exports only the functions that are marked with dllexport.
 #if defined(_WIN32)
@@ -331,6 +655,12 @@ static inline uint64_t SLC_BSWAP64(uint64_t x) {
 #define SLC_EXPORT __attribute__((visibility("default")))
 #else
 #define SLC_EXPORT
+#endif
+
+#if defined(__wasm__)
+#define SLC_EXPORT_WASM(name) __attribute__((export_name(name)))
+#else
+#define SLC_EXPORT_WASM(name)
 #endif
 
 static int slc_g_argc SLC_UNUSED = 0;
@@ -351,20 +681,61 @@ static inline __attribute__((unused)) void slc_print_hex(uint64_t v) {
     printf("0x%llx\n", (unsigned long long)v);
 }
 
+static SLC_UNUSED SLC_COLD void slc_assert_eq_fail(uint64_t got, uint64_t want) {
+    fprintf(stderr, "assertion failed: got %llu (0x%llx), want %llu (0x%llx)\n",
+            (unsigned long long)got, (unsigned long long)got,
+            (unsigned long long)want, (unsigned long long)want);
+    exit(1);
+}
+
+static SLC_UNUSED SLC_COLD void slc_assert_true_fail(void) {
+    fprintf(stderr, "assertion failed: condition is false\n");
+    exit(1);
+}
+
+static SLC_UNUSED SLC_COLD void slc_bounds_fail(size_t off, size_t width, size_t len) {
+    fprintf(stderr, "bounds check failed: offset %zu + %zu > len %zu\n", off, width, len);
+    exit(1);
+}
+
+static SLC_UNUSED SLC_COLD void slc_oom_fail(void) {
+    fprintf(stderr, "out of memory\n");
+    exit(1);
+}
+
+static SLC_UNUSED SLC_COLD void slc_str_oob_fail(size_t i, size_t len) {
+    fprintf(stderr, "string index out of bounds: %zu >= %zu\n", i, len);
+    exit(1);
+}
+
+static SLC_UNUSED SLC_COLD void slc_str_slice_fail(size_t lo, size_t hi, size_t len) {
+    fprintf(stderr, "string slice bounds out of range: %zu..%zu (len %zu)\n", lo, hi, len);
+    exit(1);
+}
+
+static SLC_UNUSED SLC_COLD void slc_list_oob_fail(size_t i, size_t len) {
+    fprintf(stderr, "list index out of bounds: %zu >= %zu\n", i, len);
+    exit(1);
+}
+
+static SLC_UNUSED SLC_COLD void slc_unwrap_none_fail(void) {
+    fprintf(stderr, "unwrap called on none\n");
+    exit(1);
+}
+
+static SLC_UNUSED SLC_COLD void slc_argv_oob_fail(size_t i, size_t argc) {
+    fprintf(stderr, "os.argv index out of bounds: %zu >= %zu\n", i, argc);
+    exit(1);
+}
+`)
+	}
+	e.buf.WriteString(`
 static inline __attribute__((unused)) void slc_assert_eq(uint64_t got, uint64_t want) {
-    if (got != want) {
-        fprintf(stderr, "assertion failed: got %llu (0x%llx), want %llu (0x%llx)\n",
-                (unsigned long long)got, (unsigned long long)got,
-                (unsigned long long)want, (unsigned long long)want);
-        exit(1);
-    }
+    if (SLC_UNLIKELY(got != want)) slc_assert_eq_fail(got, want);
 }
 
 static inline __attribute__((unused)) void slc_assert_true(bool cond) {
-    if (!cond) {
-        fprintf(stderr, "assertion failed: condition is false\n");
-        exit(1);
-    }
+    if (SLC_UNLIKELY(!cond)) slc_assert_true_fail();
 }
 
 static inline __attribute__((unused)) int64_t slc_sx(uint64_t val, unsigned bits) {
@@ -402,10 +773,7 @@ static inline __attribute__((unused)) double slc_clamp_f64(double x, double lo, 
 }
 
 static inline __attribute__((unused)) void slc_bounds_check(size_t off, size_t width, size_t len) {
-    if (off > len || width > len - off) {
-        fprintf(stderr, "bounds check failed: offset %zu + %zu > len %zu\n", off, width, len);
-        exit(1);
-    }
+    if (SLC_UNLIKELY(off > len || width > len - off)) slc_bounds_fail(off, width, len);
 }
 
 static inline __attribute__((unused)) uint16_t slc_read_u16le(const uint8_t* ptr, size_t len, size_t off) {
@@ -500,16 +868,96 @@ static inline __attribute__((unused)) uint64_t slc_hash_str(slc_str s) {
 
 `)
 	if e.debug {
-		e.buf.WriteString(`static inline SLC_UNUSED SLC_NORETURN void slc_trap_exit(void) {
+		if e.target == "wasm32" {
+			e.buf.WriteString(`static SLC_UNUSED SLC_COLD void slc_trap(const char* file, int line, const char* msg) {
+    slc_wasm_err_loc(file, line);
+    slc_wasm_err_cstr("runtime check failed: ");
+    slc_wasm_err_cstr(msg);
+    slc_wasm_err_cstr("\n");
+    __builtin_trap();
+}
+#undef SLC_UNREACHABLE
+#define SLC_UNREACHABLE() slc_trap(__FILE__, __LINE__, "entered unreachable code")
+#define SLC_UNREACHABLE_AT(file, line) slc_trap((file), (line), "entered unreachable code")
+
+static SLC_UNUSED SLC_COLD void slc_assert_eq_fail_loc(uint64_t got, uint64_t want, const char* file, int line) {
+    slc_wasm_err_loc(file, line);
+    slc_wasm_err_cstr("assertion failed: got "); slc_wasm_err_u64(got);
+    slc_wasm_err_cstr(" ("); slc_wasm_err_hex(got);
+    slc_wasm_err_cstr("), want "); slc_wasm_err_u64(want);
+    slc_wasm_err_cstr(" ("); slc_wasm_err_hex(want);
+    slc_wasm_err_cstr(")\n");
+    __builtin_trap();
+}
+static SLC_UNUSED SLC_COLD void slc_assert_true_fail_loc(const char* file, int line) {
+    slc_wasm_err_loc(file, line); slc_wasm_err_cstr("assertion failed: condition is false\n"); __builtin_trap();
+}
+static SLC_UNUSED SLC_COLD void slc_debug_assert_eq_fail_loc(uint64_t got, uint64_t want, const char* file, int line) {
+    slc_wasm_err_loc(file, line);
+    slc_wasm_err_cstr("debug_assert_eq failed: got "); slc_wasm_err_u64(got);
+    slc_wasm_err_cstr(" ("); slc_wasm_err_hex(got);
+    slc_wasm_err_cstr("), want "); slc_wasm_err_u64(want);
+    slc_wasm_err_cstr(" ("); slc_wasm_err_hex(want);
+    slc_wasm_err_cstr(")\n");
+    __builtin_trap();
+}
+static SLC_UNUSED SLC_COLD void slc_debug_assert_fail_loc(const char* file, int line) {
+    slc_wasm_err_loc(file, line); slc_wasm_err_cstr("debug_assert failed: condition is false\n"); __builtin_trap();
+}
+static SLC_UNUSED SLC_COLD void slc_index_oob_fail_loc(size_t idx, size_t len, const char* file, int line) {
+    slc_wasm_err_loc(file, line); slc_wasm_err_cstr("index out of bounds: ");
+    slc_wasm_err_u64((uint64_t)idx); slc_wasm_err_cstr(" >= "); slc_wasm_err_u64((uint64_t)len);
+    slc_wasm_err_cstr("\n"); __builtin_trap();
+}
+static SLC_UNUSED SLC_COLD void slc_slice_range_fail_loc(size_t lo, size_t hi, size_t len, const char* file, int line) {
+    slc_wasm_err_loc(file, line); slc_wasm_err_cstr("slice bounds out of range: ");
+    slc_wasm_err_u64((uint64_t)lo); slc_wasm_err_cstr(".."); slc_wasm_err_u64((uint64_t)hi);
+    slc_wasm_err_cstr(" (len "); slc_wasm_err_u64((uint64_t)len); slc_wasm_err_cstr(")\n"); __builtin_trap();
+}
+static SLC_UNUSED SLC_COLD void slc_bounds_fail_loc(size_t off, size_t width, size_t len, const char* file, int line) {
+    slc_wasm_err_loc(file, line); slc_wasm_err_cstr("bounds check failed: offset ");
+    slc_wasm_err_u64((uint64_t)off); slc_wasm_err_cstr(" + "); slc_wasm_err_u64((uint64_t)width);
+    slc_wasm_err_cstr(" > len "); slc_wasm_err_u64((uint64_t)len); slc_wasm_err_cstr("\n"); __builtin_trap();
+}
+static SLC_UNUSED SLC_COLD void slc_nonnull_fail_loc(const char* what, const char* file, int line) {
+    slc_wasm_err_loc(file, line); slc_wasm_err_cstr("null pointer error (");
+    slc_wasm_err_cstr(what); slc_wasm_err_cstr(")\n"); __builtin_trap();
+}
+static SLC_UNUSED SLC_COLD void slc_list_oob_fail_loc(size_t i, size_t len, const char* file, int line) {
+    slc_wasm_err_loc(file, line); slc_wasm_err_cstr("list index out of bounds: ");
+    slc_wasm_err_u64((uint64_t)i); slc_wasm_err_cstr(" >= "); slc_wasm_err_u64((uint64_t)len);
+    slc_wasm_err_cstr("\n"); __builtin_trap();
+}
+static SLC_UNUSED SLC_COLD void slc_str_oob_fail_loc(size_t i, size_t len, const char* file, int line) {
+    slc_wasm_err_loc(file, line); slc_wasm_err_cstr("string index out of bounds: ");
+    slc_wasm_err_u64((uint64_t)i); slc_wasm_err_cstr(" >= "); slc_wasm_err_u64((uint64_t)len);
+    slc_wasm_err_cstr("\n"); __builtin_trap();
+}
+static SLC_UNUSED SLC_COLD void slc_str_slice_fail_loc(size_t lo, size_t hi, size_t len, const char* file, int line) {
+    slc_wasm_err_loc(file, line); slc_wasm_err_cstr("string slice bounds out of range: ");
+    slc_wasm_err_u64((uint64_t)lo); slc_wasm_err_cstr(".."); slc_wasm_err_u64((uint64_t)hi);
+    slc_wasm_err_cstr(" (len "); slc_wasm_err_u64((uint64_t)len); slc_wasm_err_cstr(")\n"); __builtin_trap();
+}
+static SLC_UNUSED SLC_COLD void slc_unwrap_none_fail_loc(const char* file, int line) {
+    slc_wasm_err_loc(file, line); slc_wasm_err_cstr("unwrap called on none\n"); __builtin_trap();
+}
+static SLC_UNUSED SLC_COLD void slc_argv_oob_fail_loc(size_t i, size_t argc, const char* file, int line) {
+    slc_wasm_err_loc(file, line); slc_wasm_err_cstr("os.argv index out of bounds: ");
+    slc_wasm_err_u64((uint64_t)i); slc_wasm_err_cstr(" >= "); slc_wasm_err_u64((uint64_t)argc);
+    slc_wasm_err_cstr("\n"); __builtin_trap();
+}
+`)
+		} else {
+			e.buf.WriteString(`static inline SLC_UNUSED SLC_NORETURN void slc_trap_exit(void) {
     fflush(stderr);
-#if !defined(_WIN32)
+#if !defined(_WIN32) && !defined(__wasm__)
     _exit(1);
 #else
     exit(1);
 #endif
 }
 
-static inline SLC_UNUSED SLC_NORETURN void slc_trap(const char* file, int line, const char* msg) {
+static SLC_UNUSED SLC_COLD void slc_trap(const char* file, int line, const char* msg) {
     fprintf(stderr, "%s:%d: runtime check failed: %s\n", file, line, msg);
     slc_trap_exit();
 }
@@ -518,116 +966,114 @@ static inline SLC_UNUSED SLC_NORETURN void slc_trap(const char* file, int line, 
 #define SLC_UNREACHABLE() slc_trap(__FILE__, __LINE__, "entered unreachable code")
 #define SLC_UNREACHABLE_AT(file, line) slc_trap((file), (line), "entered unreachable code")
 
+static SLC_UNUSED SLC_COLD void slc_assert_eq_fail_loc(uint64_t got, uint64_t want, const char* file, int line) {
+    fprintf(stderr, "%s:%d: assertion failed: got %llu (0x%llx), want %llu (0x%llx)\n",
+            file, line,
+            (unsigned long long)got, (unsigned long long)got,
+            (unsigned long long)want, (unsigned long long)want);
+    slc_trap_exit();
+}
+static SLC_UNUSED SLC_COLD void slc_assert_true_fail_loc(const char* file, int line) {
+    fprintf(stderr, "%s:%d: assertion failed: condition is false\n", file, line);
+    slc_trap_exit();
+}
+static SLC_UNUSED SLC_COLD void slc_debug_assert_eq_fail_loc(uint64_t got, uint64_t want, const char* file, int line) {
+    fprintf(stderr, "%s:%d: debug_assert_eq failed: got %llu (0x%llx), want %llu (0x%llx)\n",
+            file, line,
+            (unsigned long long)got, (unsigned long long)got,
+            (unsigned long long)want, (unsigned long long)want);
+    slc_trap_exit();
+}
+static SLC_UNUSED SLC_COLD void slc_debug_assert_fail_loc(const char* file, int line) {
+    fprintf(stderr, "%s:%d: debug_assert failed: condition is false\n", file, line);
+    slc_trap_exit();
+}
+static SLC_UNUSED SLC_COLD void slc_index_oob_fail_loc(size_t idx, size_t len, const char* file, int line) {
+    fprintf(stderr, "%s:%d: index out of bounds: %zu >= %zu\n", file, line, idx, len);
+    slc_trap_exit();
+}
+static SLC_UNUSED SLC_COLD void slc_slice_range_fail_loc(size_t lo, size_t hi, size_t len, const char* file, int line) {
+    fprintf(stderr, "%s:%d: slice bounds out of range: %zu..%zu (len %zu)\n", file, line, lo, hi, len);
+    slc_trap_exit();
+}
+static SLC_UNUSED SLC_COLD void slc_bounds_fail_loc(size_t off, size_t width, size_t len, const char* file, int line) {
+    fprintf(stderr, "%s:%d: bounds check failed: offset %zu + %zu > len %zu\n", file, line, off, width, len);
+    slc_trap_exit();
+}
+static SLC_UNUSED SLC_COLD void slc_nonnull_fail_loc(const char* what, const char* file, int line) {
+    fprintf(stderr, "%s:%d: null pointer error (%s)\n", file, line, what);
+    slc_trap_exit();
+}
+static SLC_UNUSED SLC_COLD void slc_list_oob_fail_loc(size_t i, size_t len, const char* file, int line) {
+    fprintf(stderr, "%s:%d: list index out of bounds: %zu >= %zu\n", file, line, i, len);
+    slc_trap_exit();
+}
+static SLC_UNUSED SLC_COLD void slc_str_oob_fail_loc(size_t i, size_t len, const char* file, int line) {
+    fprintf(stderr, "%s:%d: string index out of bounds: %zu >= %zu\n", file, line, i, len);
+    slc_trap_exit();
+}
+static SLC_UNUSED SLC_COLD void slc_str_slice_fail_loc(size_t lo, size_t hi, size_t len, const char* file, int line) {
+    fprintf(stderr, "%s:%d: string slice bounds out of range: %zu..%zu (len %zu)\n", file, line, lo, hi, len);
+    slc_trap_exit();
+}
+static SLC_UNUSED SLC_COLD void slc_unwrap_none_fail_loc(const char* file, int line) {
+    fprintf(stderr, "%s:%d: unwrap called on none\n", file, line);
+    slc_trap_exit();
+}
+static SLC_UNUSED SLC_COLD void slc_argv_oob_fail_loc(size_t i, size_t argc, const char* file, int line) {
+    fprintf(stderr, "%s:%d: os.argv index out of bounds: %zu >= %zu\n", file, line, i, argc);
+    slc_trap_exit();
+}
+`)
+		}
+		e.buf.WriteString(`
 static inline SLC_UNUSED void slc_assert_eq_loc(uint64_t got, uint64_t want, const char* file, int line) {
-    if (got != want) {
-        fprintf(stderr, "%s:%d: assertion failed: got %llu (0x%llx), want %llu (0x%llx)\n",
-                file, line,
-                (unsigned long long)got, (unsigned long long)got,
-                (unsigned long long)want, (unsigned long long)want);
-        slc_trap_exit();
-    }
+    if (SLC_UNLIKELY(got != want)) slc_assert_eq_fail_loc(got, want, file, line);
 }
-
 static inline SLC_UNUSED void slc_assert_true_loc(bool cond, const char* file, int line) {
-    if (!cond) {
-        fprintf(stderr, "%s:%d: assertion failed: condition is false\n", file, line);
-        slc_trap_exit();
-    }
+    if (SLC_UNLIKELY(!cond)) slc_assert_true_fail_loc(file, line);
 }
-
 static inline SLC_UNUSED void slc_debug_assert_eq_loc(uint64_t got, uint64_t want, const char* file, int line) {
-    if (got != want) {
-        fprintf(stderr, "%s:%d: debug_assert_eq failed: got %llu (0x%llx), want %llu (0x%llx)\n",
-                file, line,
-                (unsigned long long)got, (unsigned long long)got,
-                (unsigned long long)want, (unsigned long long)want);
-        slc_trap_exit();
-    }
+    if (SLC_UNLIKELY(got != want)) slc_debug_assert_eq_fail_loc(got, want, file, line);
 }
-
 static inline SLC_UNUSED void slc_debug_assert_loc(bool cond, const char* file, int line) {
-    if (!cond) {
-        fprintf(stderr, "%s:%d: debug_assert failed: condition is false\n", file, line);
-        slc_trap_exit();
-    }
+    if (SLC_UNLIKELY(!cond)) slc_debug_assert_fail_loc(file, line);
 }
-
 static inline SLC_UNUSED void slc_check_index(size_t idx, size_t len, const char* file, int line) {
-    if (idx >= len) {
-        fprintf(stderr, "%s:%d: index out of bounds: %zu >= %zu\n", file, line, idx, len);
-        slc_trap_exit();
-    }
+    if (SLC_UNLIKELY(idx >= len)) slc_index_oob_fail_loc(idx, len, file, line);
 }
-
 static inline SLC_UNUSED void slc_check_slice_range(size_t lo, size_t hi, size_t len, const char* file, int line) {
-    if (lo > hi || hi > len) {
-        fprintf(stderr, "%s:%d: slice bounds out of range: %zu..%zu (len %zu)\n", file, line, lo, hi, len);
-        slc_trap_exit();
-    }
+    if (SLC_UNLIKELY(lo > hi || hi > len)) slc_slice_range_fail_loc(lo, hi, len, file, line);
 }
-
 static inline SLC_UNUSED void slc_bounds_check_loc(size_t off, size_t width, size_t len, const char* file, int line) {
-    if (off > len || width > len - off) {
-        fprintf(stderr, "%s:%d: bounds check failed: offset %zu + %zu > len %zu\n", file, line, off, width, len);
-        slc_trap_exit();
-    }
+    if (SLC_UNLIKELY(off > len || width > len - off)) slc_bounds_fail_loc(off, width, len, file, line);
 }
-
 static inline SLC_UNUSED const void* slc_check_nonnull_const(const void* p, const char* what, const char* file, int line) {
-    if (p == NULL) {
-        fprintf(stderr, "%s:%d: null pointer error (%s)\n", file, line, what);
-        slc_trap_exit();
-    }
+    if (SLC_UNLIKELY(p == NULL)) slc_nonnull_fail_loc(what, file, line);
     return p;
 }
-
 static inline SLC_UNUSED void* slc_check_nonnull_mut(void* p, const char* what, const char* file, int line) {
-    if (p == NULL) {
-        fprintf(stderr, "%s:%d: null pointer error (%s)\n", file, line, what);
-        slc_trap_exit();
-    }
+    if (SLC_UNLIKELY(p == NULL)) slc_nonnull_fail_loc(what, file, line);
     return p;
 }
-
 static inline SLC_UNUSED uint64_t slc_checked_udiv(uint64_t a, uint64_t b, const char* file, int line) {
-    if (b == 0ULL) {
-        fprintf(stderr, "%s:%d: runtime check failed: integer division by zero\n", file, line);
-        slc_trap_exit();
-    }
+    if (SLC_UNLIKELY(b == 0ULL)) slc_trap(file, line, "integer division by zero");
     return a / b;
 }
-
 static inline SLC_UNUSED uint64_t slc_checked_umod(uint64_t a, uint64_t b, const char* file, int line) {
-    if (b == 0ULL) {
-        fprintf(stderr, "%s:%d: runtime check failed: integer modulo by zero\n", file, line);
-        slc_trap_exit();
-    }
+    if (SLC_UNLIKELY(b == 0ULL)) slc_trap(file, line, "integer modulo by zero");
     return a % b;
 }
-
 static inline SLC_UNUSED int64_t slc_checked_sdiv(int64_t a, int64_t b, unsigned bits, const char* file, int line) {
-    if (b == 0) {
-        fprintf(stderr, "%s:%d: runtime check failed: integer division by zero\n", file, line);
-        slc_trap_exit();
-    }
+    if (SLC_UNLIKELY(b == 0)) slc_trap(file, line, "integer division by zero");
     int64_t min_val = (bits == 0U || bits >= 64U) ? (-9223372036854775807LL - 1LL) : slc_sx(1ULL << (bits - 1U), bits);
-    if (a == min_val && b == -1) {
-        fprintf(stderr, "%s:%d: runtime check failed: signed integer division overflow\n", file, line);
-        slc_trap_exit();
-    }
+    if (SLC_UNLIKELY(a == min_val && b == -1)) slc_trap(file, line, "signed integer division overflow");
     return a / b;
 }
-
 static inline SLC_UNUSED int64_t slc_checked_smod(int64_t a, int64_t b, unsigned bits, const char* file, int line) {
-    if (b == 0) {
-        fprintf(stderr, "%s:%d: runtime check failed: integer modulo by zero\n", file, line);
-        slc_trap_exit();
-    }
+    if (SLC_UNLIKELY(b == 0)) slc_trap(file, line, "integer modulo by zero");
     int64_t min_val = (bits == 0U || bits >= 64U) ? (-9223372036854775807LL - 1LL) : slc_sx(1ULL << (bits - 1U), bits);
-    if (a == min_val && b == -1) {
-        fprintf(stderr, "%s:%d: runtime check failed: signed integer modulo overflow\n", file, line);
-        slc_trap_exit();
-    }
+    if (SLC_UNLIKELY(a == min_val && b == -1)) slc_trap(file, line, "signed integer modulo overflow");
     return a % b;
 }
 
@@ -1133,8 +1579,8 @@ func (e *emitter) emitValueTypeDefs() error {
 				continue
 			}
 			e.writef("struct %s {\n", ok.mangle)
-			e.buf.WriteString("    bool has;\n")
 			e.writef("    %s;\n", e.cDecl(ok.typ.Elem, "val"))
+			e.buf.WriteString("    bool has;\n")
 			e.buf.WriteString("};\n\n")
 		}
 	}
@@ -1220,10 +1666,7 @@ static inline __attribute__((unused)) void slc_string_reserve(slc_string* s, siz
         new_cap *= 2;
     }
     uint8_t* np = (uint8_t*)realloc(s->ptr, new_cap);
-    if (!np) {
-        fprintf(stderr, "out of memory\n");
-        exit(1);
-    }
+    if (SLC_UNLIKELY(!np)) slc_oom_fail();
     s->ptr = np;
     s->cap = new_cap;
     s->ptr[s->len] = 0;
@@ -1234,10 +1677,7 @@ static inline __attribute__((unused)) slc_string slc_string_from_ptr(const uint8
         return slc_string_new();
     }
     uint8_t* buf = (uint8_t*)malloc(len + 1);
-    if (!buf) {
-        fprintf(stderr, "out of memory\n");
-        exit(1);
-    }
+    if (SLC_UNLIKELY(!buf)) slc_oom_fail();
     memcpy(buf, ptr, len);
     buf[len] = 0;
     return (slc_string){ .ptr = buf, .len = len, .cap = len + 1 };
@@ -1248,10 +1688,7 @@ static inline __attribute__((unused)) slc_string slc_string_from_str(slc_str s) 
 }
 
 static inline __attribute__((unused)) slc_string slc_string_from_slice_str(slc_str s, size_t lo, size_t hi) {
-    if (lo > hi || hi > s.len) {
-        fprintf(stderr, "string slice bounds out of range: %zu..%zu (len %zu)\n", lo, hi, s.len);
-        exit(1);
-    }
+    if (SLC_UNLIKELY(lo > hi || hi > s.len)) slc_str_slice_fail(lo, hi, s.len);
     return slc_string_from_ptr(s.ptr + lo, hi - lo);
 }
 
@@ -1276,26 +1713,41 @@ static inline __attribute__((unused)) void slc_string_push_str(slc_string* s, sl
 
 static inline __attribute__((unused)) void slc_string_push_u64(slc_string* s, uint64_t n) {
     char tmp[32];
+#ifdef SLC_WASM_FREESTANDING
+    size_t k = slc_fmt_u64(tmp, n);
+    if (k > 0) slc_string_push_str(s, (slc_str){ .ptr = (const uint8_t*)tmp, .len = k });
+#else
     int k = snprintf(tmp, sizeof(tmp), "%llu", (unsigned long long)n);
     if (k > 0) {
         slc_string_push_str(s, (slc_str){ .ptr = (const uint8_t*)tmp, .len = (size_t)k });
     }
+#endif
 }
 
 static inline __attribute__((unused)) void slc_string_push_i64(slc_string* s, int64_t n) {
     char tmp[32];
+#ifdef SLC_WASM_FREESTANDING
+    size_t k = slc_fmt_i64(tmp, n);
+    if (k > 0) slc_string_push_str(s, (slc_str){ .ptr = (const uint8_t*)tmp, .len = k });
+#else
     int k = snprintf(tmp, sizeof(tmp), "%lld", (long long)n);
     if (k > 0) {
         slc_string_push_str(s, (slc_str){ .ptr = (const uint8_t*)tmp, .len = (size_t)k });
     }
+#endif
 }
 
 static inline __attribute__((unused)) void slc_string_push_hex(slc_string* s, uint64_t n) {
     char tmp[32];
+#ifdef SLC_WASM_FREESTANDING
+    size_t k = slc_fmt_hex(tmp, n);
+    if (k > 0) slc_string_push_str(s, (slc_str){ .ptr = (const uint8_t*)tmp, .len = k });
+#else
     int k = snprintf(tmp, sizeof(tmp), "0x%llx", (unsigned long long)n);
     if (k > 0) {
         slc_string_push_str(s, (slc_str){ .ptr = (const uint8_t*)tmp, .len = (size_t)k });
     }
+#endif
 }
 
 static inline __attribute__((unused)) size_t slc_str_len(slc_str s) {
@@ -1307,10 +1759,7 @@ static inline __attribute__((unused)) bool slc_str_is_empty(slc_str s) {
 }
 
 static inline __attribute__((unused)) uint8_t slc_str_byte_at(slc_str s, size_t i) {
-    if (i >= s.len) {
-        fprintf(stderr, "string index out of bounds: %zu >= %zu\n", i, s.len);
-        exit(1);
-    }
+    if (SLC_UNLIKELY(i >= s.len)) slc_str_oob_fail(i, s.len);
     return s.ptr[i];
 }
 
@@ -1328,10 +1777,7 @@ static inline __attribute__((unused)) bool slc_str_eq(slc_str a, slc_str b) {
 
 static inline __attribute__((unused)) char* slc_cstr_dup(slc_str s) {
     char* buf = (char*)malloc(s.len + 1);
-    if (!buf) {
-        fprintf(stderr, "out of memory\n");
-        exit(1);
-    }
+    if (SLC_UNLIKELY(!buf)) slc_oom_fail();
     if (s.len > 0) {
         memcpy(buf, s.ptr, s.len);
     }
@@ -1342,18 +1788,12 @@ static inline __attribute__((unused)) char* slc_cstr_dup(slc_str s) {
 `)
 	if e.debug {
 		e.buf.WriteString(`static inline SLC_UNUSED slc_string slc_string_from_slice_str_loc(slc_str s, size_t lo, size_t hi, const char* file, int line) {
-    if (lo > hi || hi > s.len) {
-        fprintf(stderr, "%s:%d: string slice bounds out of range: %zu..%zu (len %zu)\n", file, line, lo, hi, s.len);
-        slc_trap_exit();
-    }
+    if (SLC_UNLIKELY(lo > hi || hi > s.len)) slc_str_slice_fail_loc(lo, hi, s.len, file, line);
     return slc_string_from_ptr(s.ptr + lo, hi - lo);
 }
 
 static inline SLC_UNUSED uint8_t slc_str_byte_at_loc(slc_str s, size_t i, const char* file, int line) {
-    if (i >= s.len) {
-        fprintf(stderr, "%s:%d: string index out of bounds: %zu >= %zu\n", file, line, i, s.len);
-        slc_trap_exit();
-    }
+    if (SLC_UNLIKELY(i >= s.len)) slc_str_oob_fail_loc(i, s.len, file, line);
     return s.ptr[i];
 }
 
@@ -1496,18 +1936,12 @@ func (e *emitter) emitOptionUnwrapHelpers() {
 		ok := e.usedOptUnwrap[k]
 		et := e.cType(ok.typ.Elem)
 		e.writef("static inline __attribute__((unused)) %s %s_unwrap(%s o) {\n", et, ok.mangle, ok.mangle)
-		e.writef("    if (!o.has) {\n")
-		e.writef("        fprintf(stderr, \"unwrap called on none\\n\");\n")
-		e.writef("        exit(1);\n")
-		e.writef("    }\n")
+		e.writef("    if (SLC_UNLIKELY(!o.has)) slc_unwrap_none_fail();\n")
 		e.writef("    return o.val;\n")
 		e.writef("}\n\n")
 		if e.debug {
 			e.writef("static inline SLC_UNUSED %s %s_unwrap_loc(%s o, const char* file, int line) {\n", et, ok.mangle, ok.mangle)
-			e.writef("    if (!o.has) {\n")
-			e.writef("        fprintf(stderr, \"%%s:%%d: unwrap called on none\\n\", file, line);\n")
-			e.writef("        slc_trap_exit();\n")
-			e.writef("    }\n")
+			e.writef("    if (SLC_UNLIKELY(!o.has)) slc_unwrap_none_fail_loc(file, line);\n")
 			e.writef("    return o.val;\n")
 			e.writef("}\n\n")
 		}
@@ -1531,7 +1965,7 @@ func (e *emitter) emitListAndMapHelpers() {
 		e.writef("static inline __attribute__((unused)) %s %s_with_cap(size_t cap) {\n", ln, ln)
 		e.writef("    if (cap == 0) return %s_new();\n", ln)
 		e.writef("    %s* ptr = (%s*)calloc(cap, sizeof(%s));\n", et, et, et)
-		e.writef("    if (!ptr) { fprintf(stderr, \"out of memory\\n\"); exit(1); }\n")
+		e.writef("    if (SLC_UNLIKELY(!ptr)) slc_oom_fail();\n")
 		e.writef("    return (%s){ .ptr = ptr, .len = 0, .cap = cap };\n", ln)
 		e.writef("}\n")
 
@@ -1539,7 +1973,7 @@ func (e *emitter) emitListAndMapHelpers() {
 		e.writef("    if (l->len == l->cap) {\n")
 		e.writef("        size_t new_cap = l->cap == 0 ? 8 : l->cap * 2;\n")
 		e.writef("        %s* np = (%s*)realloc(l->ptr, new_cap * sizeof(%s));\n", et, et, et)
-		e.writef("        if (!np) { fprintf(stderr, \"out of memory\\n\"); exit(1); }\n")
+		e.writef("        if (SLC_UNLIKELY(!np)) slc_oom_fail();\n")
 		e.writef("        l->ptr = np;\n")
 		e.writef("        l->cap = new_cap;\n")
 		e.writef("    }\n")
@@ -1571,21 +2005,21 @@ func (e *emitter) emitListAndMapHelpers() {
 		e.writef("}\n")
 
 		e.writef("static inline __attribute__((unused)) const %s* %s_at_const(const %s* l, size_t i) {\n", et, ln, ln)
-		e.writef("    if (i >= l->len) { fprintf(stderr, \"list index out of bounds: %%zu >= %%zu\\n\", i, l->len); exit(1); }\n")
+		e.writef("    if (SLC_UNLIKELY(i >= l->len)) slc_list_oob_fail(i, l->len);\n")
 		e.writef("    return &l->ptr[i];\n")
 		e.writef("}\n")
 
 		e.writef("static inline __attribute__((unused)) %s* %s_at_mut(%s* l, size_t i) {\n", et, ln, ln)
-		e.writef("    if (i >= l->len) { fprintf(stderr, \"list index out of bounds: %%zu >= %%zu\\n\", i, l->len); exit(1); }\n")
+		e.writef("    if (SLC_UNLIKELY(i >= l->len)) slc_list_oob_fail(i, l->len);\n")
 		e.writef("    return &l->ptr[i];\n")
 		e.writef("}\n\n")
 		if e.debug {
 			e.writef("static inline SLC_UNUSED const %s* %s_at_const_loc(const %s* l, size_t i, const char* file, int line) {\n", et, ln, ln)
-			e.writef("    if (i >= l->len) { fprintf(stderr, \"%%s:%%d: list index out of bounds: %%zu >= %%zu\\n\", file, line, i, l->len); slc_trap_exit(); }\n")
+			e.writef("    if (SLC_UNLIKELY(i >= l->len)) slc_list_oob_fail_loc(i, l->len, file, line);\n")
 			e.writef("    return &l->ptr[i];\n")
 			e.writef("}\n")
 			e.writef("static inline SLC_UNUSED %s* %s_at_mut_loc(%s* l, size_t i, const char* file, int line) {\n", et, ln, ln)
-			e.writef("    if (i >= l->len) { fprintf(stderr, \"%%s:%%d: list index out of bounds: %%zu >= %%zu\\n\", file, line, i, l->len); slc_trap_exit(); }\n")
+			e.writef("    if (SLC_UNLIKELY(i >= l->len)) slc_list_oob_fail_loc(i, l->len, file, line);\n")
 			e.writef("    return &l->ptr[i];\n")
 			e.writef("}\n\n")
 		}
@@ -1640,7 +2074,7 @@ func (e *emitter) emitListAndMapHelpers() {
 		e.writef("    uint8_t* ns = (uint8_t*)calloc(new_cap, 1);\n")
 		e.writef("    %s* nk = (%s*)calloc(new_cap, sizeof(%s));\n", ck, ck, ck)
 		e.writef("    %s* nv = (%s*)calloc(new_cap, sizeof(%s));\n", cv, cv, cv)
-		e.writef("    if (!ns || !nk || !nv) { fprintf(stderr, \"out of memory\\n\"); exit(1); }\n")
+		e.writef("    if (SLC_UNLIKELY(!ns || !nk || !nv)) slc_oom_fail();\n")
 		e.writef("    for (size_t i = 0; i < m->cap; i++) {\n")
 		e.writef("        if (m->states[i] == 1) {\n")
 		e.writef("            size_t idx = (size_t)(%s & (uint64_t)(new_cap - 1));\n", hashExpr(keyAsLookup("m->keys[i]")))
@@ -1754,24 +2188,51 @@ func (e *emitter) emitListAndMapHelpers() {
 }
 
 func (e *emitter) emitOsRuntime() {
+	if e.target == "wasm32" {
+		e.buf.WriteString(`static inline SLC_UNUSED size_t slc_os_argc(void) { return 0; }
+static inline SLC_UNUSED slc_string slc_os_argv(size_t i) { slc_argv_oob_fail(i, 0); }
+#ifdef SLC_DEBUG
+static inline SLC_UNUSED slc_string slc_os_argv_loc(size_t i, const char* file, int line) { slc_argv_oob_fail_loc(i, 0, file, line); }
+#endif
+static inline SLC_UNUSED bool slc_os_write_file(slc_str path, slc_str content) { (void)path; (void)content; return false; }
+static inline SLC_UNUSED int32_t slc_os_exec(slc_str cmd) { (void)cmd; return -1; }
+static inline SLC_UNUSED void slc_os_print(slc_str s) { if (s.len > 0) slc_wasm_write_stdout(s.ptr, s.len); }
+static inline SLC_UNUSED void slc_os_println(slc_str s) { slc_os_print(s); const uint8_t nl = '\n'; slc_wasm_write_stdout(&nl, 1); }
+static inline SLC_UNUSED void slc_os_eprint(slc_str s) { if (s.len > 0) slc_wasm_write_stderr(s.ptr, s.len); }
+static inline SLC_UNUSED void slc_os_eprintln(slc_str s) { slc_os_eprint(s); const uint8_t nl = '\n'; slc_wasm_write_stderr(&nl, 1); }
+static inline SLC_UNUSED SLC_NORETURN void slc_os_exit(int32_t code) { slc_wasm_exit(code); __builtin_trap(); }
+static inline SLC_UNUSED uint64_t slc_os_pid(void) { return 0ULL; }
+static inline SLC_UNUSED bool slc_os_is_dir(slc_str path) { (void)path; return false; }
+static inline SLC_UNUSED bool slc_os_remove_file(slc_str path) { (void)path; return false; }
+static inline SLC_UNUSED bool slc_os_mkdir_all(slc_str path) { (void)path; return false; }
+
+`)
+		if e.usedOsListDir {
+			optListStr := optTypeName(hir.OptionType(hir.ListType(hir.StringType())))
+			e.writef("static inline SLC_UNUSED %s slc_os_list_dir(slc_str path) { (void)path; return (%s){ .has = false }; }\n\n", optListStr, optListStr)
+		}
+		if e.usedOsRead {
+			optStr := optTypeName(hir.OptionType(hir.StringType()))
+			e.writef("static inline SLC_UNUSED %s slc_os_read_file(slc_str path) { (void)path; return (%s){ .has = false }; }\n\n", optStr, optStr)
+		}
+		if e.usedOsExecArg {
+			listStr := listTypeName(hir.ListType(hir.StringType()))
+			e.writef("static inline SLC_UNUSED int32_t slc_os_exec_args(const %s* args) { (void)args; return -1; }\n\n", listStr)
+		}
+		return
+	}
 	e.buf.WriteString(`static inline __attribute__((unused)) size_t slc_os_argc(void) {
     return slc_g_argc > 0 ? (size_t)slc_g_argc : 0;
 }
 
 static inline __attribute__((unused)) slc_string slc_os_argv(size_t i) {
-    if (slc_g_argv == NULL || i >= slc_os_argc()) {
-        fprintf(stderr, "os.argv index out of bounds: %zu >= %zu\n", i, slc_os_argc());
-        exit(1);
-    }
+    if (SLC_UNLIKELY(slc_g_argv == NULL || i >= slc_os_argc())) slc_argv_oob_fail(i, slc_os_argc());
     return slc_string_from_ptr((const uint8_t*)slc_g_argv[i], strlen(slc_g_argv[i]));
 }
 
 #ifdef SLC_DEBUG
 static inline SLC_UNUSED slc_string slc_os_argv_loc(size_t i, const char* file, int line) {
-    if (slc_g_argv == NULL || i >= slc_os_argc()) {
-        fprintf(stderr, "%s:%d: os.argv index out of bounds: %zu >= %zu\n", file, line, i, slc_os_argc());
-        slc_trap_exit();
-    }
+    if (SLC_UNLIKELY(slc_g_argv == NULL || i >= slc_os_argc())) slc_argv_oob_fail_loc(i, slc_os_argc(), file, line);
     return slc_string_from_ptr((const uint8_t*)slc_g_argv[i], strlen(slc_g_argv[i]));
 }
 #endif
@@ -1787,8 +2248,8 @@ static inline __attribute__((unused)) bool slc_os_write_file(slc_str path, slc_s
 }
 
 static inline __attribute__((unused)) int32_t slc_os_exec(slc_str cmd) {
-#if defined(__APPLE__) && TARGET_OS_IPHONE
-    // the iOS SDK marks system() as unavailable
+#if (defined(__APPLE__) && TARGET_OS_IPHONE) || defined(__wasm__)
+    // the iOS SDK marks system() as unavailable; wasm has no shell
     (void)cmd;
     return -1;
 #else
@@ -1829,7 +2290,7 @@ static inline SLC_UNUSED SLC_NORETURN void slc_os_exit(int32_t code) {
 }
 
 static inline SLC_UNUSED uint64_t slc_os_pid(void) {
-#if !defined(_WIN32)
+#if !defined(_WIN32) && !defined(__wasm__)
     return (uint64_t)getpid();
 #else
     return 0ULL;
@@ -1837,7 +2298,7 @@ static inline SLC_UNUSED uint64_t slc_os_pid(void) {
 }
 
 static inline SLC_UNUSED bool slc_os_is_dir(slc_str path) {
-#if !defined(_WIN32)
+#if !defined(_WIN32) && !defined(__wasm__)
     char* cp = slc_cstr_dup(path);
     struct stat st;
     int rc = stat(cp, &st);
@@ -1857,7 +2318,7 @@ static inline SLC_UNUSED bool slc_os_remove_file(slc_str path) {
 }
 
 static inline SLC_UNUSED bool slc_os_mkdir_all(slc_str path) {
-#if !defined(_WIN32)
+#if !defined(_WIN32) && !defined(__wasm__)
     if (path.len == 0) return false;
     char* cp = slc_cstr_dup(path);
     size_t n = strlen(cp);
@@ -1905,7 +2366,7 @@ static inline SLC_UNUSED bool slc_os_mkdir_all(slc_str path) {
 		e.writef("    return 0;\n")
 		e.writef("}\n\n")
 		e.writef("static inline SLC_UNUSED %s slc_os_list_dir(slc_str path) {\n", optListStr)
-		e.buf.WriteString("#if !defined(_WIN32)\n")
+		e.buf.WriteString("#if !defined(_WIN32) && !defined(__wasm__)\n")
 		e.writef("    char* cp = slc_cstr_dup(path);\n")
 		e.writef("    DIR* d = opendir(cp);\n")
 		e.writef("    free(cp);\n")
@@ -1959,7 +2420,7 @@ static inline SLC_UNUSED bool slc_os_mkdir_all(slc_str path) {
 		listStr := listTypeName(hir.ListType(hir.StringType()))
 		e.writef("static inline __attribute__((unused)) int32_t slc_os_exec_args(const %s* args) {\n", listStr)
 		e.writef("    if (args == NULL || args->len == 0) return -1;\n")
-		e.buf.WriteString("#if !defined(_WIN32)\n")
+		e.buf.WriteString("#if !defined(_WIN32) && !defined(__wasm__)\n")
 		e.writef("    char** argv = (char**)calloc(args->len + 1, sizeof(char*));\n")
 		e.writef("    if (!argv) return -1;\n")
 		e.writef("    for (size_t i = 0; i < args->len; i++) {\n")
@@ -2250,7 +2711,7 @@ func (e *emitter) funcCName(fn *hir.FuncDef) string {
 	switch {
 	case !fn.IsMethod && fn.MangledName == "main":
 		return "slc_main"
-	case fn.IsMethod || fn.IsExportC || fn.IsExportFlutter:
+	case fn.IsMethod || fn.IsExportC || fn.IsExportFlutter || fn.IsExportWasm:
 		return fn.MangledName
 	default:
 		return "slc_fn_" + fn.MangledName
@@ -2268,12 +2729,16 @@ func (e *emitter) calledCName(mangled string) string {
 func (e *emitter) funcSignature(fn *hir.FuncDef) string {
 	var b strings.Builder
 	if fn.CC == "interp" && !e.portable {
-		b.WriteString("__attribute__((preserve_none)) ")
+		b.WriteString("SLC_PRESERVE_NONE ")
 	}
 	if !fn.IsMethod && fn.MangledName == "main" {
 		b.WriteString("__attribute__((unused)) ")
 	}
-	if fn.IsExportC || fn.IsExportFlutter {
+	isWasmTarget := strings.HasPrefix(e.target, "wasm32")
+	if fn.IsExportWasm || (isWasmTarget && (fn.IsExportC || fn.IsExportFlutter)) {
+		fmt.Fprintf(&b, "SLC_EXPORT_WASM(%s) ", escapeCString(fn.Name))
+	}
+	if fn.IsExportC || fn.IsExportFlutter || fn.IsExportWasm {
 		b.WriteString("SLC_EXPORT ")
 	} else {
 		b.WriteString("static ")
@@ -2321,6 +2786,26 @@ func (e *emitter) emitFuncDefs() error {
 			info := e.makeParamInfo(p, name)
 			e.bindLocal(info)
 		}
+		if !e.debug && !fn.IsExportC && !fn.IsExportFlutter && !fn.IsExportWasm {
+			for _, p := range fn.Params {
+				if p.Mode != hir.ModeMut && !e.isReadByPtr(p.Type) && p.Type != nil && p.Type.Kind == hir.TypeInt && !p.Type.IsUsize && !p.Type.IsIsize {
+					cb := e.containerBits(p.Type)
+					if p.Type.Width > 0 && p.Type.Width < cb {
+						cn := cIdent(p.Name)
+						if p.IsSelf {
+							cn = "self"
+						}
+						ct := e.cType(p.Type)
+						if p.Type.Signed {
+							half := uint64(1) << (p.Type.Width - 1)
+							e.linef("SLC_ASSUME(%s >= (%s)(-%dLL) && %s <= (%s)%dLL);", cn, ct, half, cn, ct, half-1)
+						} else {
+							e.linef("SLC_ASSUME(%s <= (%s)0x%XULL);", cn, ct, pat.FullMask(p.Type.Width))
+						}
+					}
+				}
+			}
+		}
 
 		isVoid := fn.ReturnType == nil || fn.ReturnType.Kind == hir.TypeVoid
 		if fn.Body != nil {
@@ -2345,7 +2830,7 @@ func (e *emitter) emitMainWrapper() {
 	if !e.hasMain {
 		return
 	}
-	e.buf.WriteString("#ifndef SLC_SHARED_LIB\n")
+	e.buf.WriteString("#if !defined(SLC_SHARED_LIB) && !defined(SLC_WASM_REACTOR)\n")
 	e.buf.WriteString("int main(int argc, char** argv) {\n")
 	e.buf.WriteString("    slc_g_argc = argc;\n")
 	e.buf.WriteString("    slc_g_argv = argv;\n")
@@ -2947,15 +3432,16 @@ func (e *emitter) emitAssignStmt(s *hir.AssignStmt) {
 	// Fixed-array assignment via memcpy.
 	if lt != nil && lt.Kind == hir.TypeArray && s.Op == hir.AssignEq {
 		lhsPtr := e.emitAddr(s.LHS)
+		szExpr := e.cSizeOfExpr(lt)
 		if al, ok := s.RHS.(*hir.ArrayLitExpr); ok {
-			e.linef("memcpy(%s, (const %s[])%s, %dULL);", lhsPtr, e.cType(lt.Elem), e.emitArrayBraceInit(al), e.prog.SizeOf(lt))
+			e.linef("memcpy(%s, (const %s[])%s, %s);", lhsPtr, e.cType(lt.Elem), e.emitArrayBraceInit(al), szExpr)
 		} else {
 			if e.prog.NeedsDrop(lt) {
 				e.linef("%s((%s)%s);", e.dropFuncName(lt), e.cDeclarator(lt, "*", ""), lhsPtr)
 			}
-			e.linef("memcpy(%s, %s, %dULL);", lhsPtr, e.emitAddr(s.RHS), e.prog.SizeOf(lt))
+			e.linef("memcpy(%s, %s, %s);", lhsPtr, e.emitAddr(s.RHS), szExpr)
 			if isMoveExpr(s.RHS) && e.prog.NeedsDrop(lt) {
-				e.linef("memset(%s, 0, %dULL);", e.emitAddr(unwrapMove(s.RHS)), e.prog.SizeOf(lt))
+				e.linef("memset(%s, 0, %s);", e.emitAddr(unwrapMove(s.RHS)), szExpr)
 			}
 		}
 		return
@@ -3787,6 +4273,13 @@ func ptrIntPair(a, b *hir.Type) bool {
 
 func (e *emitter) cType(t *hir.Type) string {
 	return e.cDeclarator(t, "", "")
+}
+
+func (e *emitter) cSizeOfExpr(t *hir.Type) string {
+	if t != nil && t.Kind == hir.TypeArray {
+		return fmt.Sprintf("(%dULL * %s)", t.Len, e.cSizeOfExpr(t.Elem))
+	}
+	return fmt.Sprintf("sizeof(%s)", e.cType(t))
 }
 
 func (e *emitter) cDecl(t *hir.Type, name string) string {

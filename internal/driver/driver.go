@@ -50,13 +50,16 @@ type BuildOptions struct {
 	PortableC  bool
 	Debug      bool
 	OptLevel   string
+	Target     string
+	TargetCPU  string
 }
 
 // RunOptions controls compilation and execution for RunFileWithOptions.
 type RunOptions struct {
-	OptLevel string
-	Debug    bool
-	Args     []string
+	OptLevel  string
+	Debug     bool
+	TargetCPU string
+	Args      []string
 }
 
 func collectSLCFiles(path string) (paths []string, isDir bool, err error) {
@@ -144,6 +147,10 @@ func CheckFile(path string) (*Result, error) {
 // BuildFile checks path (file or directory), emits C23 source, and either
 // writes the C file or compiles it via Clang according to opts.
 func BuildFile(path string, opts BuildOptions) (*Result, error) {
+	normTarget, err := codegen.NormalizeTarget(opts.Target)
+	if err != nil {
+		return nil, err
+	}
 	res, err := CheckFile(path)
 	if err != nil {
 		return res, err
@@ -159,6 +166,7 @@ func BuildFile(path string, opts BuildOptions) (*Result, error) {
 		PortableC: opts.PortableC,
 		Debug:     opts.Debug,
 		SourceMap: res.SourceMap,
+		Target:    normTarget,
 	})
 	if err != nil {
 		return res, err
@@ -166,7 +174,7 @@ func BuildFile(path string, opts BuildOptions) (*Result, error) {
 
 	outPath := opts.OutputPath
 	if outPath == "" {
-		outPath = defaultOutputPath(path, opts)
+		outPath = defaultOutputPath(path, opts, normTarget)
 	}
 
 	if opts.EmitC {
@@ -182,6 +190,8 @@ func BuildFile(path string, opts BuildOptions) (*Result, error) {
 		EmitAsm:    opts.EmitAsm,
 		Debug:      opts.Debug,
 		OptLevel:   opts.OptLevel,
+		Target:     normTarget,
+		TargetCPU:  opts.TargetCPU,
 	}); err != nil {
 		return res, err
 	}
@@ -219,6 +229,7 @@ func RunFileWithOptions(path string, opts RunOptions, stdout, stderr io.Writer) 
 		OutputPath: binPath,
 		Debug:      opts.Debug,
 		OptLevel:   opts.OptLevel,
+		TargetCPU:  opts.TargetCPU,
 	})
 	if err != nil {
 		return res, 1, err
@@ -312,7 +323,7 @@ func fileStem(path string) string {
 	return stem
 }
 
-func defaultOutputPath(path string, opts BuildOptions) string {
+func defaultOutputPath(path string, opts BuildOptions, normTarget string) string {
 	stem := targetStem(path)
 	switch {
 	case opts.EmitC:
@@ -321,6 +332,8 @@ func defaultOutputPath(path string, opts BuildOptions) string {
 		return stem + ".so"
 	case opts.EmitAsm:
 		return stem + ".s"
+	case strings.HasPrefix(normTarget, "wasm32"):
+		return stem + ".wasm"
 	default:
 		return stem
 	}

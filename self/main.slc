@@ -461,7 +461,37 @@ fn target_stem(target String) String {
     base
 }
 
-fn compile_c_with_clang(c_src String, out_path String, shared bool, emit_asm bool, opt String, debug bool) i32 {
+fn normalize_target(t String) String {
+    if t.len == 0 || t == "native" {
+        return String.new
+    }
+    if t == "wasm32" || t == "wasm32-unknown-unknown" {
+        return String.from("wasm32")
+    }
+    if t == "wasm32-wasi" || t == "wasm32-wasip1" {
+        return String.from("wasm32-wasi")
+    }
+    os.eprint("error: unknown target ")
+    os.eprintln(t)
+    os.exit(1)
+    String.new
+}
+
+fn starts_with_str(s String, pfx Str) bool {
+    if s.len < pfx.len {
+        return false
+    }
+    for i in 0..<pfx.len {
+        if s.byte_at(i) != pfx.byte_at(i) {
+            return false
+        }
+    }
+    true
+}
+
+fn slice_after(s String, start usize) String = String.from_slice(s, start, s.len)
+
+fn compile_c_with_clang(c_src String, out_path String, shared bool, emit_asm bool, opt String, debug bool, target String, target_cpu String) i32 {
     var tmp_c = String.from("/tmp/slc_build_")
     tmp_c.push_u64(os.pid)
     tmp_c.push_str(".c")
@@ -470,10 +500,39 @@ fn compile_c_with_clang(c_src String, out_path String, shared bool, emit_asm boo
         os.eprintln(tmp_c)
         return 1
     }
+    let is_wasm = target == "wasm32"
+    let is_wasi = target == "wasm32-wasi"
     var args = List[String].new
     args.push(move String.from("/usr/bin/clang"))
+    if is_wasm {
+        args.push(move String.from("--target=wasm32"))
+    } else if is_wasi {
+        args.push(move String.from("--target=wasm32-wasi"))
+    }
     args.push(move String.from("-std=c23"))
     args.push(move opt.clone)
+    args.push(move String.from("-fno-math-errno"))
+    if target_cpu.len > 0 {
+        if is_wasm || is_wasi {
+            var mc = String.from("-mcpu=")
+            mc.push_string(target_cpu)
+            args.push(move mc)
+        } else {
+            var ma = String.from("-march=")
+            ma.push_string(target_cpu)
+            args.push(move ma)
+        }
+    }
+    if is_wasm || is_wasi {
+        args.push(move String.from("-msimd128"))
+        args.push(move String.from("-mtail-call"))
+        args.push(move String.from("-mbulk-memory"))
+    }
+    if is_wasm {
+        args.push(move String.from("-nostdlib"))
+        args.push(move String.from("-DSLC_WASM_FREESTANDING"))
+        args.push(move String.from("-DSLC_WASM_REACTOR"))
+    }
     args.push(move String.from("-Wall"))
     args.push(move String.from("-Wextra"))
     args.push(move String.from("-Wno-unused-parameter"))
@@ -481,24 +540,30 @@ fn compile_c_with_clang(c_src String, out_path String, shared bool, emit_asm boo
     if debug {
         args.push(move String.from("-DSLC_DEBUG"))
         args.push(move String.from("-g"))
-        args.push(move String.from("-fno-omit-frame-pointer"))
-        if !emit_asm && !shared {
-            args.push(move String.from("-fsanitize=address,undefined"))
-            args.push(move String.from("-fno-sanitize-recover=all"))
+        if !is_wasm && !is_wasi {
+            args.push(move String.from("-fno-omit-frame-pointer"))
+            if !emit_asm && !shared {
+                args.push(move String.from("-fsanitize=address,undefined"))
+                args.push(move String.from("-fno-sanitize-recover=all"))
+            }
         }
     }
-    if shared {
+    if !is_wasm && !is_wasi && shared {
         args.push(move String.from("-shared"))
         args.push(move String.from("-fPIC"))
         args.push(move String.from("-DSLC_SHARED_LIB"))
     }
     if emit_asm {
         args.push(move String.from("-S"))
+    } else if is_wasm {
+        args.push(move String.from("-Wl,--no-entry"))
+        args.push(move String.from("-Wl,--export-dynamic"))
+        args.push(move String.from("-Wl,--allow-undefined"))
     }
     args.push(move tmp_c.clone)
     args.push(move String.from("-o"))
     args.push(move out_path.clone)
-    if !emit_asm {
+    if !emit_asm && !is_wasm && !is_wasi {
         args.push(move String.from("-lm"))
     }
     let rc = os.exec_args(args)
@@ -516,6 +581,8 @@ fn build_target() {
     var debug = false
     var has_opt = false
     var opt = String.from("-O2")
+    var triple = String.new
+    var target_cpu = String.new
 
     var i usize = 2
     while i < os.argc {
@@ -527,6 +594,24 @@ fn build_target() {
             }
             i += 1
             out_path = os.argv(i)
+        } else if arg == "--target" {
+            if i + 1 >= os.argc {
+                os.eprintln("error: build: --target requires a value")
+                os.exit(1)
+            }
+            i += 1
+            triple = normalize_target(os.argv(i))
+        } else if starts_with_str(arg, "--target=") {
+            triple = normalize_target(slice_after(arg, 9))
+        } else if arg == "--target-cpu" {
+            if i + 1 >= os.argc {
+                os.eprintln("error: build: --target-cpu requires a value")
+                os.exit(1)
+            }
+            i += 1
+            target_cpu = os.argv(i)
+        } else if starts_with_str(arg, "--target-cpu=") {
+            target_cpu = slice_after(arg, 13)
         } else if arg == "--shared" || arg == "-shared" {
             shared = true
         } else if arg == "--emit-c" || arg == "-emit-c" {
@@ -550,7 +635,7 @@ fn build_target() {
         i += 1
     }
     if target.len == 0 {
-        os.eprintln("usage: slc build <file.slc | dir> [-o out] [--shared] [--emit-c] [--emit-asm] [--portable-c] [--debug] [-O0|-O2]")
+        os.eprintln("usage: slc build <file.slc | dir> [-o out] [--target native|wasm32|wasm32-wasi] [--target-cpu <cpu>] [--shared] [--emit-c] [--emit-asm] [--portable-c] [--debug] [-O0|-O2]")
         os.exit(1)
     }
     if !has_opt && debug {
@@ -561,6 +646,7 @@ fn build_target() {
         if emit_c_flag { out_path.push_str(".c") }
         else if shared { out_path.push_str(".so") }
         else if emit_asm { out_path.push_str(".s") }
+        else if triple == "wasm32" || triple == "wasm32-wasi" { out_path.push_str(".wasm") }
     }
 
     var sm = new_source_map
@@ -576,7 +662,7 @@ fn build_target() {
         os.eprint(diags.render_all(sm))
         os.exit(1)
     }
-    let c_src = emit_c_ex(sm, ast, mut prog, portable, debug)
+    let c_src = emit_c_opts(sm, ast, mut prog, portable, debug, triple)
     if emit_c_flag {
         if !os.write_file(out_path, c_src) {
             os.eprint("error: failed to write ")
@@ -585,7 +671,7 @@ fn build_target() {
         }
         return
     }
-    let rc = compile_c_with_clang(c_src, out_path, shared, emit_asm, opt, debug)
+    let rc = compile_c_with_clang(c_src, out_path, shared, emit_asm, opt, debug, triple, target_cpu)
     if rc != 0 {
         os.exit(rc)
     }
@@ -596,6 +682,7 @@ fn run_target() {
     var opt = String.from("-O2")
     var has_opt = false
     var debug = false
+    var target_cpu = String.new
     var run_args = List[String].new
     var after_dash = false
 
@@ -606,6 +693,15 @@ fn run_target() {
             run_args.push(move arg)
         } else if arg == "--" {
             after_dash = true
+        } else if arg == "--target-cpu" {
+            if i + 1 >= os.argc {
+                os.eprintln("error: run: --target-cpu requires a value")
+                os.exit(1)
+            }
+            i += 1
+            target_cpu = os.argv(i)
+        } else if starts_with_str(arg, "--target-cpu=") {
+            target_cpu = slice_after(arg, 13)
         } else if arg == "--debug" || arg == "-debug" {
             debug = true
         } else if arg == "-O0" || arg == "-O1" || arg == "-O2" || arg == "-O3" {
@@ -621,7 +717,7 @@ fn run_target() {
         i += 1
     }
     if target.len == 0 {
-        os.eprintln("usage: slc run <file.slc | dir> [--debug] [-O0|-O2] [-- args...]")
+        os.eprintln("usage: slc run <file.slc | dir> [--target-cpu <cpu>] [--debug] [-O0|-O2] [-- args...]")
         os.exit(1)
     }
     if !has_opt && debug {
@@ -644,7 +740,7 @@ fn run_target() {
     let c_src = emit_c_ex(sm, ast, mut prog, false, debug)
     var bin_path = String.from("/tmp/slc_run_")
     bin_path.push_u64(os.pid)
-    let crc = compile_c_with_clang(c_src, bin_path, false, false, opt, debug)
+    let crc = compile_c_with_clang(c_src, bin_path, false, false, opt, debug, String.new, target_cpu)
     if crc != 0 {
         os.exit(crc)
     }

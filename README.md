@@ -86,10 +86,14 @@ make test     # go test -p 1 ./...
 
 ```sh
 slc check <file.slc | dir>
-slc build <file.slc | dir> [-o out] [--shared] [--emit-c] [--emit-asm] [--portable-c] [-O0|-O1|-O2|-O3]
-slc run <file.slc | dir> [-O0|-O2] [-- args...]
+slc build <file.slc | dir> [-o out] [--target native|wasm32|wasm32-wasi] [--target-cpu <cpu>] [--shared] [--emit-c] [--emit-asm] [--portable-c] [--debug] [-O0|-O1|-O2|-O3]
+slc run <file.slc | dir> [--target-cpu <cpu>] [--debug] [-O0|-O2] [-- args...]
 slc bindgen --flutter <file.slc | dir> -o <outdir>
 ```
+
+- `--debug`: builds with `-O0 -g` by default, enables runtime safety checks with `file:line` diagnostics (array/slice/SIMD bounds, `/` & `%` zero-div and signed overflow, `NULL` pointer checks, `debug_assert` / `debug_assert_eq`, unreachable traps), and enables ASan/UBSan on native executable builds.
+- `--target wasm32` (freestanding reactor with 16B free-list linear-memory allocator, SIMD128, tail-call, and `@export(wasm)` exports) and `--target wasm32-wasi` (requires WASI sysroot for linking; `--emit-c`/`--emit-asm` work with Clang alone).
+- `--target-cpu <cpu>`: forwards `-march=<cpu>` (native) or `-mcpu=<cpu>` (`wasm32*`).
 
 > Note: The Stage 1 self-hosted compiler (`bin/slc2`) implements `check`, `build`, `run`, `lex`, `parse`, and `--self-test`. The Stage 0 Go compiler (`bin/slc`) additionally provides `bindgen --flutter` and full `pat`/`borrowck` diagnostics (planned for Stage 2 in `self/`).
 
@@ -117,6 +121,9 @@ Run examples with either `bin/slc` or bootstrapped `bin/slc2`:
 - [Compiler Architecture](docs/ARCHITECTURE.md) — Two-stage compiler design, flat-arena IR, C23 / `--portable-c` backend, zero-Go bootstrap, and Flutter FFI workflow.
 - [Compiler Contracts (Stage 0)](docs/CONTRACTS.md) — Shared specification, EBNF grammar, error codes, and v0.3 extensions.
 - [Self-Hosting Contracts (Stage 1)](docs/SELF_HOST_CONTRACTS.md) — Module map, arena conventions, determinism rules, and public APIs for `self/`.
+- [Concurrency Specification](docs/CONCURRENCY.md) — Design specification for Go-channel-like safe structured concurrency.
+- [GPU & WebGPU Standard Library](docs/GPU_STDLIB.md) — Design specification for `std.gpu` compute and rendering (including Wasm WebGPU).
+- [Language Proposals](docs/PROPOSALS.md) — Future language and toolchain proposals.
 
 ## License
 

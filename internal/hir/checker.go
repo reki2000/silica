@@ -1278,6 +1278,7 @@ func (c *checker) buildConcreteFunc(d *ast.FnDecl, owner, iface string, isMethod
 		IsUnsafe:        d.Unsafe,
 		IsExportC:       hasExport(attrs, "C"),
 		IsExportFlutter: hasExport(attrs, "flutter"),
+		IsExportWasm:    hasExport(attrs, "wasm"),
 		CC:              parseCC(attrs),
 		Pub:             d.Pub,
 		Attrs:           attrs,
@@ -1923,7 +1924,7 @@ func (c *checker) checkExpr(expr ast.Expr, expected *Type) Expr {
 		return c.checkIndex(e)
 
 	case *ast.SliceExpr:
-		return c.checkSlice(e)
+		return c.checkSlice(e, expected)
 
 	case *ast.TupleLitExpr:
 		return c.checkTupleLit(e, expected)
@@ -4309,7 +4310,7 @@ func (c *checker) checkIndex(e *ast.IndexExpr) Expr {
 	}
 }
 
-func (c *checker) checkSlice(e *ast.SliceExpr) Expr {
+func (c *checker) checkSlice(e *ast.SliceExpr, expected *Type) Expr {
 	target := c.checkExprVal(e.Target, nil, true)
 	tt := target.ExprType()
 	if tt.Kind == TypeError {
@@ -4333,11 +4334,12 @@ func (c *checker) checkSlice(e *ast.SliceExpr) Expr {
 				c.errorf("E0201", e.Hi.NodeSpan(), fmt.Sprintf("slice end bound must be an unsigned integer, got `%s`", ht.String()))
 			}
 		}
+		isMut := (tt.Kind == TypeSlice && tt.Mutable) || (tt.Kind == TypeArray && expected != nil && expected.Kind == TypeSlice && expected.Mutable && c.isMutableLValue(target))
 		return &SliceRangeExpr{
 			Target: target,
 			Lo:     lo,
 			Hi:     hi,
-			Type:   SliceType(tt.Elem, tt.Kind == TypeSlice && tt.Mutable),
+			Type:   SliceType(tt.Elem, isMut),
 			Span:   e.Span,
 		}
 	}

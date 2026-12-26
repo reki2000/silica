@@ -270,3 +270,47 @@ func TestRunFileWithArgsMiniLang(t *testing.T) {
 		t.Fatalf("unexpected stdout:\n%s", out)
 	}
 }
+
+func TestRunDebugExamplesAndShared(t *testing.T) {
+	cases := []struct {
+		name string
+		path string
+		want string
+	}{
+		{"mini_psp", "examples/mini_psp", "MINI_PSP_OK"},
+		{"mini_lang", "examples/mini_lang", "MINI_LANG_OK"},
+		{"threaded", "examples/interp/threaded.slc", "25"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var stdout, stderr bytes.Buffer
+			res, code, err := RunFileWithOptions(repoPath(tc.path), RunOptions{
+				Debug: true,
+			}, &stdout, &stderr)
+			if err != nil {
+				t.Fatalf("RunFileWithOptions(%s, debug) failed: %v\nstderr:\n%s", tc.path, err, stderr.String())
+			}
+			if res == nil || res.Diags.HasErrors() {
+				t.Fatalf("unexpected diagnostics for %s", tc.path)
+			}
+			if code != 0 {
+				t.Fatalf("exit code = %d, want 0\nstderr:\n%s", code, stderr.String())
+			}
+			if !strings.Contains(stdout.String(), tc.want) {
+				t.Fatalf("stdout missing %q:\n%s", tc.want, stdout.String())
+			}
+		})
+	}
+
+	soOut := filepath.Join(t.TempDir(), "libsm83_dbg.so")
+	if _, err := BuildFile(repoPath("examples/sm83/sm83.slc"), BuildOptions{
+		OutputPath: soOut,
+		Shared:     true,
+		Debug:      true,
+	}); err != nil {
+		t.Fatalf("BuildFile sm83 --debug --shared failed: %v", err)
+	}
+	if info, err := os.Stat(soOut); err != nil || info.Size() == 0 {
+		t.Fatalf("expected non-empty debug shared library (err=%v)", err)
+	}
+}

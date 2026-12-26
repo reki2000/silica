@@ -75,6 +75,7 @@ struct FuncInfo {
     is_method bool
     is_pub bool
     is_extern bool
+    is_export_wasm bool
     params_start u32
     params_len u32
     ret_type u32
@@ -364,6 +365,27 @@ fn os_op_code(name String) (u32, bool) {
     case name == "pid": (15, true)
     default: (0, false)
     }
+}
+
+fn decl_has_export_wasm(ast Ast, did u32) bool {
+    let as_start = ast.decls[did].attrs_start
+    let as_len = ast.decls[did].attrs_len
+    for i in 0..<as_len {
+        let aid = ast.u32_pool[(as_start + i).usize]
+        let attr = ast.attrs[aid]
+        if attr.name != NO_ID && ast.strs[attr.name] == "export" {
+            for j in 0..<attr.args_len {
+                let eid = ast.u32_pool[(attr.args_start + j).usize]
+                let ex = ast.exprs[eid]
+                if (ex.kind == ExprKind.Ident || ex.kind == ExprKind.StringLit) && ex.text_id != NO_ID {
+                    if ast.strs[ex.text_id] == "wasm" {
+                        return true
+                    }
+                }
+            }
+        }
+    }
+    false
 }
 
 fn runtime_op_code(name String) (u32, bool) {
@@ -934,6 +956,7 @@ impl CheckerState {
         let fidx = self.prog.funcs.len.u32
         let nid = self.prog.intern_str(move nm.clone)
         let mid = self.prog.intern_str(move mangled)
+        let is_exp_wasm = decl_has_export_wasm(ast, did)
         self.prog.funcs.push(FuncInfo{
             name_id: nid,
             mangled_id: mid,
@@ -942,6 +965,7 @@ impl CheckerState {
             is_method: is_method,
             is_pub: d_is_pub,
             is_extern: is_extern,
+            is_export_wasm: is_exp_wasm,
             params_start: pstart,
             params_len: d_items_len,
             ret_type: ret_tid,
@@ -1466,7 +1490,9 @@ impl CheckerState {
             if tt != TY_ERROR {
                 let ti = self.prog.types.infos[tt]
                 if ti.kind == TyKind.Array || ti.kind == TyKind.Slice {
-                    res = self.prog.types.make_slice(ti.elem, ti.is_mut)
+                    let want_mut = expected != NO_ID && expected.usize < self.prog.types.infos.len && self.prog.types.infos[expected].kind == TyKind.Slice && self.prog.types.infos[expected].is_mut
+                    let is_mut = if ti.kind == TyKind.Slice { ti.is_mut } else { want_mut }
+                    res = self.prog.types.make_slice(ti.elem, is_mut)
                 }
             }
         case ExprKind.StructLit:

@@ -739,8 +739,17 @@ func (e *emitter) emitBinaryStrAt(op hir.BinaryOp, resType *hir.Type, l, r strin
 		}
 		return e.normIntStr(resType, fmt.Sprintf("((uint64_t)(%s) %% (uint64_t)(%s))", l, r))
 	case hir.BinShl:
+		if resType != nil && (resType.IsUsize || resType.IsIsize) {
+			return e.normIntStr(resType, fmt.Sprintf("((size_t)(%s) << ((size_t)(%s) & ((sizeof(size_t) * 8U) - 1U)))", l, r))
+		}
 		return e.normIntStr(resType, fmt.Sprintf("((uint64_t)(%s) << (unsigned)%s)", l, shiftExpr(r)))
 	case hir.BinShr:
+		if resType != nil && resType.IsUsize {
+			return fmt.Sprintf("((size_t)(%s) >> ((size_t)(%s) & ((sizeof(size_t) * 8U) - 1U)))", l, r)
+		}
+		if resType != nil && resType.IsIsize {
+			return fmt.Sprintf("((ptrdiff_t)(%s) >> ((size_t)(%s) & ((sizeof(size_t) * 8U) - 1U)))", l, r)
+		}
 		if resType != nil && resType.Signed {
 			return e.normIntStr(resType, fmt.Sprintf("(slc_sx((uint64_t)(%s), %dU) >> (unsigned)%s)", l, w, shiftExpr(r)))
 		}
@@ -954,11 +963,15 @@ func (e *emitter) emitBuiltin(x *hir.BuiltinExpr) string {
 		return fmt.Sprintf("%s(%s)", fn, e.emitExpr(x.Args[0]))
 
 	case "bit":
+		at := x.Args[0].ExprType()
+		n := e.emitExpr(x.Args[1])
+		if at != nil && (at.IsUsize || at.IsIsize) {
+			return fmt.Sprintf("((((size_t)(%s) >> ((size_t)(%s) & ((sizeof(size_t) * 8U) - 1U))) & 1U) != 0)", e.emitExpr(x.Args[0]), n)
+		}
 		w := uint8(64)
-		if at := x.Args[0].ExprType(); at != nil && at.Kind == hir.TypeInt && at.Width > 0 {
+		if at != nil && at.Kind == hir.TypeInt && at.Width > 0 {
 			w = at.Width
 		}
-		n := e.emitExpr(x.Args[1])
 		var shift string
 		if w&(w-1) == 0 {
 			shift = fmt.Sprintf("((uint64_t)(%s) & %dULL)", n, w-1)

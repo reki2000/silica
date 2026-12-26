@@ -5,9 +5,26 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strings"
 )
+
+// NormalizeTarget validates and canonicalizes a target triple string.
+// Supported values are ""/"native" (canonical ""), "wasm32"/"wasm32-unknown-unknown"
+// (canonical "wasm32"), and "wasm32-wasi"/"wasm32-wasip1" (canonical "wasm32-wasi").
+func NormalizeTarget(target string) (string, error) {
+	switch target {
+	case "", "native":
+		return "", nil
+	case "wasm32", "wasm32-unknown-unknown":
+		return "wasm32", nil
+	case "wasm32-wasi", "wasm32-wasip1":
+		return "wasm32-wasi", nil
+	default:
+		return "", fmt.Errorf("unknown target %q (expected native, wasm32, wasm32-unknown-unknown, wasm32-wasi, or wasm32-wasip1)", target)
+	}
+}
 
 // BuildOptions controls Clang 21 compilation of emitted C23 source.
 type BuildOptions struct {
@@ -16,13 +33,20 @@ type BuildOptions struct {
 	EmitAsm    bool
 	Debug      bool
 	OptLevel   string
+	Target     string
+	TargetCPU  string
 	ExtraFlags []string
 	ClangPath  string
 }
 
 // CompileC23 writes cSource to a temporary .c file and invokes Clang 21 with
-// `-std=c23 -Wall -Wextra` to produce a native executable, shared library, or assembly file.
+// `-std=c23 -Wall -Wextra` to produce a native executable, shared library,
+// WebAssembly module, or assembly file.
 func CompileC23(cSource string, opts BuildOptions) error {
+	normTarget, err := NormalizeTarget(opts.Target)
+	if err != nil {
+		return fmt.Errorf("codegen: %w", err)
+	}
 	clang := opts.ClangPath
 	if clang == "" {
 		clang = "/usr/bin/clang"
@@ -61,35 +85,108 @@ func CompileC23(cSource string, opts BuildOptions) error {
 		opt = "-" + opt
 	}
 
-	args := []string{
-		"-std=c23",
-		opt,
-		"-Wall",
-		"-Wextra",
-		"-Wno-unused-parameter",
-	}
-	if opts.Debug {
-		args = append(args, "-DSLC_DEBUG", "-g", "-fno-omit-frame-pointer")
-		if !opts.EmitAsm && !opts.Shared {
-			args = append(args, "-fsanitize=address,undefined", "-fno-sanitize-recover=all")
+	var args []string
+	switch normTarget {
+	case "wasm32":
+		args = []string{
+			"--target=wasm32",
+			"-std=c23",
+			opt,
+			"-fno-math-errno",
+			"-msimd128",
+			"-mtail-call",
+			"-mbulk-memory",
+			"-nostdlib",
+			"-Wall",
+			"-Wextra",
+			"-Wno-unused-parameter",
+			"-Wno-unused-function",
+			"-DSLC_WASM_FREESTANDING",
+			"-DSLC_WASM_REACTOR",
 		}
-	}
-	if opts.Shared {
-		args = append(args, "-shared", "-DSLC_SHARED_LIB")
-		if runtime.GOOS != "windows" {
-			args = append(args, "-fPIC")
+		if opts.TargetCPU != "" {
+			args = append(args, "-mcpu="+opts.TargetCPU)
 		}
-	}
-	if opts.EmitAsm {
-		args = append(args, "-S")
-	}
-	if len(opts.ExtraFlags) > 0 {
-		args = append(args, opts.ExtraFlags...)
-	}
-	args = append(args, tmpPath, "-o", opts.OutputPath)
-	// The math functions are part of the C runtime on Windows.
-	if !opts.EmitAsm && runtime.GOOS != "windows" {
-		args = append(args, "-lm")
+		if opts.Debug {
+			args = append(args, "-DSLC_DEBUG", "-g")
+		}
+		if opts.EmitAsm {
+			args = append(args, "-S")
+		} else {
+			if _, err := exec.LookPath("wasm-ld"); err != nil {
+				return fmt.Errorf("codegen: wasm-ld (from lld) is required to link .wasm output; install lld or use --emit-c / --emit-asm")
+			}
+			args = append(args, "-Wl,--no-entry", "-Wl,--export-dynamic", "-Wl,--allow-undefined")
+		}
+		if len(opts.ExtraFlags) > 0 {
+			args = append(args, opts.ExtraFlags...)
+		}
+		args = append(args, tmpPath, "-o", opts.OutputPath)
+	case "wasm32-wasi":
+		args = []string{
+			"--target=wasm32-wasi",
+			"-std=c23",
+			opt,
+			"-fno-math-errno",
+			"-msimd128",
+			"-mtail-call",
+			"-mbulk-memory",
+			"-Wall",
+			"-Wextra",
+			"-Wno-unused-parameter",
+			"-Wno-unused-function",
+		}
+		if wasiSDK := os.Getenv("WASI_SDK_PATH"); wasiSDK != "" {
+			args = append(args, "--sysroot="+filepath.Join(wasiSDK, "share", "wasi-sysroot"))
+		}
+		if opts.TargetCPU != "" {
+			args = append(args, "-mcpu="+opts.TargetCPU)
+		}
+		if opts.Debug {
+			args = append(args, "-DSLC_DEBUG", "-g")
+		}
+		if opts.EmitAsm {
+			args = append(args, "-S")
+		}
+		if len(opts.ExtraFlags) > 0 {
+			args = append(args, opts.ExtraFlags...)
+		}
+		args = append(args, tmpPath, "-o", opts.OutputPath)
+	default:
+		args = []string{
+			"-std=c23",
+			opt,
+			"-fno-math-errno",
+			"-Wall",
+			"-Wextra",
+			"-Wno-unused-parameter",
+		}
+		if opts.TargetCPU != "" {
+			args = append(args, "-march="+opts.TargetCPU)
+		}
+		if opts.Debug {
+			args = append(args, "-DSLC_DEBUG", "-g", "-fno-omit-frame-pointer")
+			if !opts.EmitAsm && !opts.Shared {
+				args = append(args, "-fsanitize=address,undefined", "-fno-sanitize-recover=all")
+			}
+		}
+		if opts.Shared {
+			args = append(args, "-shared", "-DSLC_SHARED_LIB")
+			if runtime.GOOS != "windows" {
+				args = append(args, "-fPIC")
+			}
+		}
+		if opts.EmitAsm {
+			args = append(args, "-S")
+		}
+		if len(opts.ExtraFlags) > 0 {
+			args = append(args, opts.ExtraFlags...)
+		}
+		args = append(args, tmpPath, "-o", opts.OutputPath)
+		// The math functions are part of the C runtime on Windows.
+		if !opts.EmitAsm && runtime.GOOS != "windows" {
+			args = append(args, "-lm")
+		}
 	}
 
 	cmd := exec.Command(clang, args...)

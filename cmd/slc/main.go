@@ -6,6 +6,7 @@ import (
 	"os"
 	"strings"
 
+	"silica/internal/codegen"
 	"silica/internal/driver"
 	"silica/internal/span"
 )
@@ -45,8 +46,8 @@ func printUsage() {
 
 Usage:
   slc check <file.slc | dir>
-  slc build <file.slc | dir> [-o out] [--shared] [--emit-c] [--emit-asm] [--portable-c] [--debug] [-O0|-O2]
-  slc run <file.slc | dir> [--debug] [-O0|-O2] [-- args...]
+  slc build <file.slc | dir> [-o out] [--target native|wasm32|wasm32-wasi] [--target-cpu <cpu>] [--shared] [--emit-c] [--emit-asm] [--portable-c] [--debug] [-O0|-O2]
+  slc run <file.slc | dir> [--target-cpu <cpu>] [--debug] [-O0|-O2] [-- args...]
   slc bindgen --flutter <file.slc | dir> -o <outdir>
 
 Subcommands:
@@ -68,6 +69,8 @@ type parsedFlags struct {
 	debug      bool
 	flutter    bool
 	optLevel   string
+	target     string
+	targetCPU  string
 	help       bool
 }
 
@@ -80,6 +83,8 @@ type flagSpec struct {
 	allowDebug     bool
 	allowFlutter   bool
 	allowOpt       bool
+	allowTarget    bool
+	allowTargetCPU bool
 }
 
 func parseArgs(sub string, args []string, spec flagSpec) (parsedFlags, error) {
@@ -117,6 +122,49 @@ func parseArgs(sub string, args []string, spec flagSpec) (parsedFlags, error) {
 					return pf, fmt.Errorf("%s: flag %s requires a non-empty value", sub, arg)
 				}
 				pf.outputPath = val
+				continue
+			}
+			if spec.allowTarget && arg == "--target" {
+				if i+1 >= len(args) {
+					return pf, fmt.Errorf("%s: flag %s requires a value", sub, arg)
+				}
+				i++
+				norm, err := codegen.NormalizeTarget(args[i])
+				if err != nil {
+					return pf, fmt.Errorf("%s: %w", sub, err)
+				}
+				pf.target = norm
+				continue
+			}
+			if spec.allowTarget && strings.HasPrefix(arg, "--target=") {
+				val := arg[strings.IndexByte(arg, '=')+1:]
+				if val == "" {
+					return pf, fmt.Errorf("%s: flag --target= requires a non-empty value", sub)
+				}
+				norm, err := codegen.NormalizeTarget(val)
+				if err != nil {
+					return pf, fmt.Errorf("%s: %w", sub, err)
+				}
+				pf.target = norm
+				continue
+			}
+			if spec.allowTargetCPU && arg == "--target-cpu" {
+				if i+1 >= len(args) {
+					return pf, fmt.Errorf("%s: flag %s requires a value", sub, arg)
+				}
+				i++
+				if args[i] == "" {
+					return pf, fmt.Errorf("%s: flag --target-cpu requires a non-empty value", sub)
+				}
+				pf.targetCPU = args[i]
+				continue
+			}
+			if spec.allowTargetCPU && strings.HasPrefix(arg, "--target-cpu=") {
+				val := arg[strings.IndexByte(arg, '=')+1:]
+				if val == "" {
+					return pf, fmt.Errorf("%s: flag --target-cpu= requires a non-empty value", sub)
+				}
+				pf.targetCPU = val
 				continue
 			}
 
@@ -204,13 +252,15 @@ func cmdBuild(args []string) int {
 		allowPortableC: true,
 		allowDebug:     true,
 		allowOpt:       true,
+		allowTarget:    true,
+		allowTargetCPU: true,
 	})
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
 		return 1
 	}
 	if pf.help {
-		fmt.Fprintln(os.Stderr, "Usage: slc build <file.slc | dir> [-o out] [--shared] [--emit-c] [--emit-asm] [--portable-c] [--debug] [-O0|-O2]")
+		fmt.Fprintln(os.Stderr, "Usage: slc build <file.slc | dir> [-o out] [--target native|wasm32|wasm32-wasi] [--target-cpu <cpu>] [--shared] [--emit-c] [--emit-asm] [--portable-c] [--debug] [-O0|-O2]")
 		return 0
 	}
 
@@ -222,6 +272,8 @@ func cmdBuild(args []string) int {
 		PortableC:  pf.portableC,
 		Debug:      pf.debug,
 		OptLevel:   pf.optLevel,
+		Target:     pf.target,
+		TargetCPU:  pf.targetCPU,
 	})
 	if err != nil {
 		reportError(res, err)
@@ -243,22 +295,24 @@ func splitRunArgs(args []string) (cliArgs, runArgs []string) {
 func cmdRun(args []string) int {
 	cliArgs, runArgs := splitRunArgs(args)
 	pf, err := parseArgs("run", cliArgs, flagSpec{
-		allowDebug: true,
-		allowOpt:   true,
+		allowDebug:     true,
+		allowOpt:       true,
+		allowTargetCPU: true,
 	})
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
 		return 1
 	}
 	if pf.help {
-		fmt.Fprintln(os.Stderr, "Usage: slc run <file.slc | dir> [--debug] [-O0|-O2] [-- args...]")
+		fmt.Fprintln(os.Stderr, "Usage: slc run <file.slc | dir> [--target-cpu <cpu>] [--debug] [-O0|-O2] [-- args...]")
 		return 0
 	}
 
 	res, code, err := driver.RunFileWithOptions(pf.file, driver.RunOptions{
-		OptLevel: pf.optLevel,
-		Debug:    pf.debug,
-		Args:     runArgs,
+		OptLevel:  pf.optLevel,
+		Debug:     pf.debug,
+		TargetCPU: pf.targetCPU,
+		Args:      runArgs,
 	}, os.Stdout, os.Stderr)
 	if err != nil {
 		reportError(res, err)

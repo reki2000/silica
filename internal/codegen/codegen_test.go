@@ -985,3 +985,272 @@ func TestDecisionTreeCodegenAndRun(t *testing.T) {
 		t.Fatalf("output = %q, want %q", out, "123")
 	}
 }
+
+func TestWasm32ExportSIMDInterpAndFreestanding(t *testing.T) {
+	src := `package wasmtest
+
+@export(wasm)
+pub fn add_u32(a u32, b u32) u32 = a + b
+
+@export(wasm)
+pub fn simd_add(p []u8, q []u8, out mut []u8) {
+    let a = u8x16.load(p)
+    let b = u8x16.load(q)
+    let c = a + b
+    c.store(mut out)
+}
+
+@interp
+fn step_a(n u32, acc u32) u32 {
+    if n == 0 {
+        return acc
+    }
+    become step_b(n - 1, acc + n)
+}
+
+@interp
+fn step_b(n u32, acc u32) u32 {
+    if n == 0 {
+        return acc
+    }
+    become step_a(n - 1, acc ^ n)
+}
+
+@export(wasm)
+pub fn run_interp(n u32) u32 = step_a(n, 0)
+
+@export(wasm)
+pub fn use_alloc_and_shift(n usize, s usize) usize {
+    var xs = List[u8].new
+    xs.push((n & 255).u8)
+    var msg = String.from("val=")
+    msg.push_u64(n.u64)
+    let _b = msg.byte_at(0)
+    let arr = [1.u8, 2, 3, 4]
+    let _v = arr[0]
+    let shifted = (n << s) | (n >> 1)
+    let _bit = n.bit(1)
+    shifted + xs.len + msg.len
+}
+
+pub fn main() {
+    let _ = add_u32(1, 2)
+}
+`
+	prog := parseAndCheckSource(t, "wasmtest.slc", src)
+	tmp := t.TempDir()
+
+	for _, dbg := range []bool{false, true} {
+		cSrc, err := EmitC(prog, EmitOptions{Target: "wasm32", Debug: dbg})
+		if err != nil {
+			t.Fatalf("EmitC(wasm32, debug=%v) failed: %v", dbg, err)
+		}
+		if !strings.Contains(cSrc, `SLC_EXPORT_WASM("add_u32")`) || !strings.Contains(cSrc, "SLC_WASM_FREESTANDING") {
+			t.Fatalf("debug=%v: generated wasm32 C missing export or freestanding markers", dbg)
+		}
+		if strings.Contains(cSrc, "#include <stdio.h>") || strings.Contains(cSrc, "#include <stdlib.h>") {
+			t.Fatalf("debug=%v: freestanding wasm32 C must not include stdio.h or stdlib.h", dbg)
+		}
+		cPath := filepath.Join(tmp, "wasm.c")
+		objPath := filepath.Join(tmp, "wasm.o")
+		if err := os.WriteFile(cPath, []byte(cSrc), 0o644); err != nil {
+			t.Fatalf("write wasm.c: %v", err)
+		}
+		opt := "-O2"
+		args := []string{"--target=wasm32", "-std=c23", opt, "-fno-math-errno", "-msimd128", "-mtail-call", "-mbulk-memory", "-nostdlib", "-Wall", "-Wextra", "-Werror", "-Wno-unused-parameter", "-Wno-unused-function"}
+		if dbg {
+			args[2] = "-O0"
+			args = append(args, "-g", "-DSLC_DEBUG")
+		}
+		args = append(args, "-c", cPath, "-o", objPath)
+		if out, err := exec.Command("/usr/bin/clang", args...).CombinedOutput(); err != nil {
+			t.Fatalf("clang wasm32 -Werror failed (debug=%v): %v\n%s", dbg, err, string(out))
+		}
+	}
+
+	cRel, err := EmitC(prog, EmitOptions{Target: "wasm32"})
+	if err != nil {
+		t.Fatalf("EmitC failed: %v", err)
+	}
+	asmRel := filepath.Join(tmp, "wasm_rel.s")
+	if err := CompileC23(cRel, BuildOptions{OutputPath: asmRel, EmitAsm: true, OptLevel: "-O2", Target: "wasm32"}); err != nil {
+		t.Fatalf("CompileC23 wasm32 -O2 asm failed: %v", err)
+	}
+	sRelBytes, err := os.ReadFile(asmRel)
+	if err != nil {
+		t.Fatalf("read wasm_rel.s: %v", err)
+	}
+	sRel := string(sRelBytes)
+	for _, want := range []string{"v128.load", "v128.store", ".export_name\tadd_u32", ".export_name\tsimd_add", ".export_name\trun_interp", ".export_name\tslc_alloc", ".export_name\tslc_free"} {
+		if !strings.Contains(sRel, want) {
+			t.Errorf("wasm_rel.s missing %q", want)
+		}
+	}
+
+	asmO0 := filepath.Join(tmp, "wasm_o0.s")
+	if err := CompileC23(cRel, BuildOptions{OutputPath: asmO0, EmitAsm: true, OptLevel: "-O0", Target: "wasm32"}); err != nil {
+		t.Fatalf("CompileC23 wasm32 -O0 asm failed: %v", err)
+	}
+	sO0Bytes, err := os.ReadFile(asmO0)
+	if err != nil {
+		t.Fatalf("read wasm_o0.s: %v", err)
+	}
+	if !strings.Contains(string(sO0Bytes), "return_call") {
+		t.Errorf("expected return_call in wasm32 -O0 asm")
+	}
+}
+
+func TestCodegenOptimizations(t *testing.T) {
+	prog := parseAndCheckFiles(t, []string{
+		"examples/mini_psp/cpu.slc",
+		"examples/mini_psp/vfpu.slc",
+	})
+	cRel, err := EmitC(prog, EmitOptions{})
+	if err != nil {
+		t.Fatalf("EmitC release failed: %v", err)
+	}
+	if !strings.Contains(cRel, "SLC_COLD") || !strings.Contains(cRel, "SLC_UNLIKELY") {
+		t.Errorf("expected SLC_COLD and SLC_UNLIKELY in generated C")
+	}
+	if idx := strings.Index(cRel, "struct slc_opt_Lu32_R {"); idx >= 0 {
+		body := cRel[idx:]
+		if end := strings.Index(body, "};"); end > 0 {
+			body = body[:end]
+		}
+		valPos := strings.Index(body, "val;")
+		hasPos := strings.Index(body, "bool has;")
+		if valPos < 0 || hasPos < 0 || valPos >= hasPos {
+			t.Errorf("expected option struct field `val;` before `bool has;`, got:\n%s", body)
+		}
+	} else {
+		t.Errorf("expected struct slc_opt_Lu32_R definition in mini_psp C")
+	}
+	if !strings.Contains(cRel, "SLC_ASSUME(") {
+		t.Errorf("expected SLC_ASSUME for sub-width internal params in release build")
+	}
+
+	// Ensure exported functions and debug builds do NOT emit SLC_ASSUME in their body.
+	expSrc := `package assumetest
+@export(c)
+pub fn pub_u5(x u5) u32 = x.u32
+fn priv_u5(x u5) u32 = x.u32
+pub fn main() {
+    assert_eq(priv_u5(3).u64, 3)
+}
+`
+	expProg := parseAndCheckSource(t, "assumetst.slc", expSrc)
+	expRel, err := EmitC(expProg, EmitOptions{})
+	if err != nil {
+		t.Fatalf("EmitC assumetst release failed: %v", err)
+	}
+	if i := strings.Index(expRel, "SLC_EXPORT uint32_t pub_u5("); i < 0 {
+		t.Fatalf("missing exported pub_u5 definition")
+	} else {
+		pubBody := expRel[i:]
+		if end := strings.Index(pubBody, "\n}"); end > 0 {
+			pubBody = pubBody[:end]
+		}
+		if strings.Contains(pubBody, "SLC_ASSUME(") {
+			t.Errorf("exported function must not contain SLC_ASSUME:\n%s", pubBody)
+		}
+	}
+	if i := strings.Index(expRel, "static uint32_t slc_fn_priv_u5(uint8_t x) {"); i < 0 {
+		t.Fatalf("missing priv_u5 definition")
+	} else {
+		privBody := expRel[i:]
+		if end := strings.Index(privBody, "\n}"); end > 0 {
+			privBody = privBody[:end]
+		}
+		if !strings.Contains(privBody, "SLC_ASSUME(") {
+			t.Errorf("internal sub-width function should contain SLC_ASSUME:\n%s", privBody)
+		}
+	}
+	expDbg, err := EmitC(expProg, EmitOptions{Debug: true})
+	if err != nil {
+		t.Fatalf("EmitC assumetst debug failed: %v", err)
+	}
+	if strings.Contains(expDbg, "\n    SLC_ASSUME(") {
+		t.Errorf("debug build must not emit SLC_ASSUME calls")
+	}
+
+	// Verify --target-cpu=x86-64-v2 builds cleanly and inspect mini_psp asm optimizations.
+	tmp := t.TempDir()
+	asmPath := filepath.Join(tmp, "mini_psp.s")
+	if err := CompileC23(cRel, BuildOptions{
+		OutputPath: asmPath,
+		EmitAsm:    true,
+		OptLevel:   "-O2",
+		TargetCPU:  "x86-64-v2",
+	}); err != nil {
+		t.Fatalf("CompileC23 mini_psp asm (-march=x86-64-v2) failed: %v", err)
+	}
+	asmBytes, err := os.ReadFile(asmPath)
+	if err != nil {
+		t.Fatalf("read mini_psp.s: %v", err)
+	}
+	asmStr := string(asmBytes)
+	if i := strings.Index(asmStr, "Allegrex__read_or_default:"); i >= 0 {
+		fnAsm := asmStr[i:]
+		if end := strings.Index(fnAsm, ".Lfunc_end"); end > 0 {
+			fnAsm = fnAsm[:end]
+		}
+		if strings.Contains(fnAsm, "shlq\t$32") || strings.Contains(fnAsm, "shrq\t$32") {
+			t.Errorf("Allegrex__read_or_default still contains 32-bit pack shifts:\n%s", fnAsm)
+		}
+	}
+	// Verify an exported ?u32 + ?? function is present in asm and has no 32-bit pack shifts.
+	optProg := parseAndCheckSource(t, "opt_t.slc", `package optt
+@export(c)
+pub fn read_opt_or(flag bool, v u32) u32 {
+    let o ?u32 = if flag { some(v) } else { none }
+    o ?? 99
+}
+pub fn main() {
+    assert_eq(read_opt_or(true, 7).u64, 7)
+}
+`)
+	optC, err := EmitC(optProg, EmitOptions{})
+	if err != nil {
+		t.Fatalf("EmitC opt_t failed: %v", err)
+	}
+	optS := filepath.Join(tmp, "opt_t.s")
+	if err := CompileC23(optC, BuildOptions{OutputPath: optS, EmitAsm: true, OptLevel: "-O2"}); err != nil {
+		t.Fatalf("CompileC23 opt_t asm failed: %v", err)
+	}
+	optAsmBytes, err := os.ReadFile(optS)
+	if err != nil {
+		t.Fatalf("read opt_t.s: %v", err)
+	}
+	optAsm := string(optAsmBytes)
+	optIdx := strings.Index(optAsm, "read_opt_or:")
+	if optIdx < 0 {
+		t.Fatalf("expected exported symbol read_opt_or in opt_t.s:\n%s", optAsm)
+	}
+	optFnAsm := optAsm[optIdx:]
+	if end := strings.Index(optFnAsm, ".Lfunc_end"); end > 0 {
+		optFnAsm = optFnAsm[:end]
+	}
+	if strings.Contains(optFnAsm, "shlq\t$32") || strings.Contains(optFnAsm, "shrq\t$32") || strings.Contains(optFnAsm, "shl ") || strings.Contains(optFnAsm, "shr ") {
+		t.Errorf("read_opt_or contains unexpected pack shifts:\n%s", optFnAsm)
+	}
+	// Verify -fno-math-errno removes libm errno branch for raw sqrtf.
+	sqrtProg := parseAndCheckSource(t, "sqrt_t.slc", `package sqrtt
+pub fn my_sqrt(x f32) f32 = x.sqrt
+pub fn main() { let _ = my_sqrt(4.0); }
+`)
+	sqrtC, err := EmitC(sqrtProg, EmitOptions{})
+	if err != nil {
+		t.Fatalf("EmitC sqrt failed: %v", err)
+	}
+	sqrtS := filepath.Join(tmp, "sqrt.s")
+	if err := CompileC23(sqrtC, BuildOptions{OutputPath: sqrtS, EmitAsm: true, OptLevel: "-O2"}); err != nil {
+		t.Fatalf("CompileC23 sqrt asm failed: %v", err)
+	}
+	sqrtAsmBytes, err := os.ReadFile(sqrtS)
+	if err != nil {
+		t.Fatalf("read sqrt.s: %v", err)
+	}
+	if strings.Contains(string(sqrtAsmBytes), "sqrtf@PLT") {
+		t.Errorf("expected -fno-math-errno to eliminate sqrtf@PLT branch:\n%s", string(sqrtAsmBytes))
+	}
+}
