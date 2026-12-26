@@ -3636,7 +3636,7 @@ func (e *emitter) emitLetStmt(s *hir.LetStmt) {
 
 	if t != nil && t.Kind == hir.TypeArray {
 		decl := unusedPrefix + e.cDecl(t, cn)
-		if al, ok := s.Init.(*hir.ArrayLitExpr); ok {
+		if al, ok := s.Init.(*hir.ArrayLitExpr); ok && isBraceInit(al) {
 			e.linef("%s = %s;", decl, e.emitArrayBraceInit(al))
 		} else if isArrayFlowExpr(s.Init) {
 			e.linef("%s = {0};", decl)
@@ -3832,16 +3832,41 @@ func (e *emitter) emitReturnExpr(val hir.Expr) {
 	e.linef("return %s;", rendered)
 }
 
-// isArrayFlowExpr reports whether ex gives an array out of a block. As a C statement
-// expression it would give a pointer to a local of that block, which is dead by the time
-// it is read, so the branches must fill a variable of the enclosing scope instead.
+// isBraceInit reports whether al can be written as one C initializer. An element that is an
+// array but not a literal cannot be a part of it.
+func isBraceInit(al *hir.ArrayLitExpr) bool {
+	for _, el := range al.Elems {
+		if inner, ok := el.(*hir.ArrayLitExpr); ok {
+			if !isBraceInit(inner) {
+				return false
+			}
+		} else if t := el.ExprType(); t != nil && t.Kind == hir.TypeArray {
+			return false
+		}
+	}
+	return true
+}
+
+// arrayLitCast returns the type of a compound literal for the array type t.
+func (e *emitter) arrayLitCast(t *hir.Type) string {
+	if t.Elem.Kind == hir.TypeArray {
+		return e.cDecl(t, "")
+	}
+	return e.cType(t.Elem) + "[]"
+}
+
+// isArrayFlowExpr reports whether ex gives an array that must fill a variable of the
+// enclosing scope. As a C statement expression, a block would give a pointer to a local
+// that is dead by the time it is read. A literal may have elements that C cannot initialize.
 func isArrayFlowExpr(ex hir.Expr) bool {
 	if ex == nil || ex.ExprType() == nil || ex.ExprType().Kind != hir.TypeArray {
 		return false
 	}
-	switch ex.(type) {
+	switch x := ex.(type) {
 	case *hir.IfExpr, *hir.SwitchExpr, *hir.BlockExpr, *hir.UnsafeExpr:
 		return true
+	case *hir.ArrayLitExpr:
+		return !isBraceInit(x)
 	}
 	return false
 }
@@ -3875,10 +3900,17 @@ func (e *emitter) emitAssignValueExpr(dstVar string, val hir.Expr) {
 	default:
 		vt := val.ExprType()
 		if vt != nil && vt.Kind == hir.TypeArray {
-			if al, ok := val.(*hir.ArrayLitExpr); ok {
-				e.linef("memcpy(%s, (%s[])%s, sizeof(%s));", dstVar, e.cType(vt.Elem), e.emitArrayBraceInit(al), dstVar)
+			if al, ok := val.(*hir.ArrayLitExpr); ok && !isBraceInit(al) {
+				for i, el := range al.Elems {
+					e.emitAssignValueExpr(fmt.Sprintf("%s[%d]", dstVar, i), el)
+				}
+			} else if ok {
+				e.linef("memcpy(%s, (%s)%s, sizeof(%s));", dstVar, e.arrayLitCast(vt), e.emitArrayBraceInit(al), dstVar)
 			} else {
-				e.linef("memcpy(%s, %s, sizeof(%s));", dstVar, e.emitAddr(val), dstVar)
+				e.linef("memcpy(%s, %s, sizeof(%s));", dstVar, e.emitAddr(unwrapMove(val)), dstVar)
+				if e.prog.NeedsDrop(vt) && e.isOwnedLocalLValue(val) {
+					e.linef("memset(%s, 0, %s);", e.emitAddr(unwrapMove(val)), e.cSizeOfExpr(vt))
+				}
 			}
 			return
 		}
@@ -3902,26 +3934,29 @@ func (e *emitter) emitAssignStmt(s *hir.AssignStmt) {
 	if lt != nil && lt.Kind == hir.TypeArray && s.Op == hir.AssignEq {
 		lhsPtr := e.emitAddr(s.LHS)
 		szExpr := e.cSizeOfExpr(lt)
-		if al, ok := s.RHS.(*hir.ArrayLitExpr); ok {
-			e.linef("memcpy(%s, (const %s[])%s, %s);", lhsPtr, e.cType(lt.Elem), e.emitArrayBraceInit(al), szExpr)
-		} else {
-			if e.prog.NeedsDrop(lt) {
-				e.linef("%s((%s)%s);", e.dropFuncName(lt), e.cDeclarator(lt, "*", ""), lhsPtr)
-			}
-			src := ""
-			if isArrayFlowExpr(s.RHS) {
-				// a temp, as the branches may read the array that is assigned
-				src = e.nextTemp("arr")
+		drops := e.prog.NeedsDrop(lt)
+		al, isLit := s.RHS.(*hir.ArrayLitExpr)
+		if isLit && !drops && isBraceInit(al) {
+			e.linef("memcpy(%s, (const %s)%s, %s);", lhsPtr, e.arrayLitCast(lt), e.emitArrayBraceInit(al), szExpr)
+			return
+		}
+		src := ""
+		if drops || isArrayFlowExpr(s.RHS) {
+			// a temp, as the value may read the array that is assigned
+			src = e.nextTemp("arr")
+			if isLit && isBraceInit(al) {
+				e.linef("%s = %s;", e.cDecl(lt, src), e.emitArrayBraceInit(al))
+			} else {
 				e.linef("%s = {0};", e.cDecl(lt, src))
 				e.emitAssignValueExpr(src, s.RHS)
-			} else {
-				src = e.emitAddr(s.RHS)
 			}
-			e.linef("memcpy(%s, %s, %s);", lhsPtr, src, szExpr)
-			if isMoveExpr(s.RHS) && e.prog.NeedsDrop(lt) {
-				e.linef("memset(%s, 0, %s);", e.emitAddr(unwrapMove(s.RHS)), szExpr)
-			}
+		} else {
+			src = e.emitAddr(s.RHS)
 		}
+		if drops {
+			e.linef("%s((%s)%s);", e.dropFuncName(lt), e.cDeclarator(lt, "*", ""), lhsPtr)
+		}
+		e.linef("memcpy(%s, %s, %s);", lhsPtr, src, szExpr)
 		return
 	}
 

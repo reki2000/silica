@@ -473,14 +473,19 @@ impl ParserState {
         }
     }
 
+    // Skips a malformed member and the separator after it. It always consumes a token, except at
+    // the closing token or the end of the file, so a loop over members that calls it cannot stall.
     fn sync_member(mut self, sm SourceMap, toks List[Token], close_kind TokKind) {
         let k = self.cur(toks).kind
         if k != TokKind.Comma && k != TokKind.Semicolon && k != close_kind && k != TokKind.EOF {
             self.advance(toks)
         }
         for !self.at(toks, TokKind.EOF) {
+            if self.match_tok(toks, TokKind.Comma) || self.match_tok(toks, TokKind.Semicolon) {
+                return
+            }
             let ck = self.cur(toks).kind
-            if ck == TokKind.Comma || ck == TokKind.Semicolon || ck == close_kind || self.cur(toks).after_nl || self.at_top_decl_start(sm, toks) {
+            if ck == close_kind || self.cur(toks).after_nl || self.at_top_decl_start(sm, toks) {
                 return
             }
             self.advance(toks)
@@ -869,8 +874,6 @@ impl ParserState {
             let fr = self.expect_member_name(sm, toks, mut diags, "expected field name")
             if !fr.1 {
                 self.sync_member(sm, toks, TokKind.RBrace)
-                self.match_tok(toks, TokKind.Comma)
-                self.match_tok(toks, TokKind.Semicolon)
             } else {
                 let fname = ast.intern_str(move tok_text(sm, fr.0))
                 let ftid = self.parse_type(sm, toks, mut ast, mut diags)
@@ -908,8 +911,6 @@ impl ParserState {
             let vr = self.expect_member_name(sm, toks, mut diags, "expected enum variant name")
             if !vr.1 {
                 self.sync_member(sm, toks, TokKind.RBrace)
-                self.match_tok(toks, TokKind.Comma)
-                self.match_tok(toks, TokKind.Semicolon)
             } else {
                 let vname = ast.intern_str(move tok_text(sm, vr.0))
                 var payloads = List[u32].new
@@ -986,8 +987,6 @@ impl ParserState {
             } else {
                 self.err_cur(sm, toks, mut diags, "expected bitfield name or `_`")
                 self.sync_member(sm, toks, TokKind.RBrace)
-                self.match_tok(toks, TokKind.Comma)
-                self.match_tok(toks, TokKind.Semicolon)
                 ok_name = false
             }
             if ok_name {
@@ -1081,8 +1080,6 @@ impl ParserState {
             let fr = self.expect_member_name(sm, toks, mut diags, "expected view field name")
             if !fr.1 {
                 self.sync_member(sm, toks, TokKind.RBrace)
-                self.match_tok(toks, TokKind.Comma)
-                self.match_tok(toks, TokKind.Semicolon)
             } else {
                 let fname = ast.intern_str(move tok_text(sm, fr.0))
                 var sub_view u32 = NO_ID
@@ -1130,13 +1127,11 @@ impl ParserState {
             if !self.at(toks, TokKind.Fn) {
                 self.err_cur_plain(toks, mut diags, "expected `fn` signature inside interface")
                 self.sync_member(sm, toks, TokKind.RBrace)
-                self.match_tok(toks, TokKind.Semicolon)
             } else {
                 sigs.push(self.parse_fn_sig(sm, toks, mut ast, mut diags))
                 if !self.match_tok(toks, TokKind.Semicolon) && !self.cur(toks).after_nl && !self.at(toks, TokKind.RBrace) && !self.at(toks, TokKind.EOF) {
                     self.err_cur_plain(toks, mut diags, "expected `;` or newline after `fn` signature")
                     self.sync_member(sm, toks, TokKind.RBrace)
-                    self.match_tok(toks, TokKind.Semicolon)
                 }
             }
         }
@@ -1213,24 +1208,36 @@ impl ParserState {
 
     fn parse_extern_block(mut self, sm SourceMap, toks List[Token], mut ast Ast, mut diags DiagBag, start Span, attr_sl (u32, u32), is_pub bool) u32 {
         self.advance(toks) // extern
+        if self.at(toks, TokKind.Fn) {
+            self.err_cur_plain(toks, mut diags, "expected an `extern` block, as in `extern \"C\" { fn ... }`")
+            self.sync_top_level(sm, toks)
+            var bad = mk_empty_decl(DeclKind.ExternBlock, self.span_from(toks, start))
+            bad.is_pub = is_pub
+            return ast.add_decl(bad)
+        }
         var abi u32 = NO_ID
         let ar = self.expect(sm, toks, mut diags, TokKind.StringLit, "ABI string literal")
         if ar.1 {
             abi = ast.intern_str(move unquote_string(tok_text(sm, ar.0)))
         }
-        self.expect(sm, toks, mut diags, TokKind.LBrace, "`{`")
+        let lb = self.expect(sm, toks, mut diags, TokKind.LBrace, "`{`")
+        if !lb.1 {
+            self.sync_top_level(sm, toks)
+            var bad = mk_empty_decl(DeclKind.ExternBlock, self.span_from(toks, start))
+            bad.is_pub = is_pub
+            bad.target_name = abi
+            return ast.add_decl(bad)
+        }
         var sigs = List[u32].new
         for !self.at(toks, TokKind.RBrace) && !self.at(toks, TokKind.EOF) {
             if !self.at(toks, TokKind.Fn) {
                 self.err_cur_plain(toks, mut diags, "expected `fn` signature inside `extern` block")
                 self.sync_member(sm, toks, TokKind.RBrace)
-                self.match_tok(toks, TokKind.Semicolon)
             } else {
                 sigs.push(self.parse_fn_sig(sm, toks, mut ast, mut diags))
                 if !self.match_tok(toks, TokKind.Semicolon) && !self.cur(toks).after_nl && !self.at(toks, TokKind.RBrace) && !self.at(toks, TokKind.EOF) {
                     self.err_cur_plain(toks, mut diags, "expected `;` or newline after `fn` signature")
                     self.sync_member(sm, toks, TokKind.RBrace)
-                    self.match_tok(toks, TokKind.Semicolon)
                 }
             }
         }
@@ -2553,7 +2560,6 @@ impl ParserState {
             let fr = self.expect_member_name(sm, toks, mut diags, "expected struct field name")
             if !fr.1 {
                 self.sync_member(sm, toks, TokKind.RBrace)
-                self.match_tok(toks, TokKind.Comma)
             } else {
                 let fname = ast.intern_str(move tok_text(sm, fr.0))
                 var val = NO_ID

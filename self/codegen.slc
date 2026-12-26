@@ -333,6 +333,20 @@ fn c_decl_str(prog CheckedProg, tid u32, name String) String {
     out
 }
 
+// A pointer to a value of the type. The star of a pointer to an array is in parentheses.
+fn c_ptr_decl(prog CheckedProg, tid u32, name String) String {
+    let is_arr = prog.types.infos[tid].kind == TyKind.Array
+    var inner = String.from(if is_arr { "(*" } else { "* " })
+    inner.push_string(name)
+    if is_arr {
+        inner.push_byte(')')
+        return c_decl_str(prog, tid, inner)
+    }
+    var out = c_type_str(prog, tid)
+    out.push_string(inner)
+    out
+}
+
 fn c_zero_init(prog CheckedProg, tid u32) String {
     if tid == NO_ID || tid.usize >= prog.types.infos.len {
         return String.from("0")
@@ -1068,8 +1082,8 @@ impl Codegen {
             if !ti.is_mut {
                 out.push_str("const ")
             }
-            out.push_string(c_type_str(prog, ti.elem))
-            out.push_str("* ptr; size_t len; };\n")
+            out.push_string(c_ptr_decl(prog, ti.elem, String.from("ptr")))
+            out.push_str("; size_t len; };\n")
         }
         for i in 0..<self.list_tids.len {
             let tid = self.list_tids[i]
@@ -1162,8 +1176,11 @@ impl Codegen {
             out.push_str("static inline SLC_UNUSED void ")
             out.push_string(drop_fn_name(prog, tid))
             out.push_byte('(')
-            out.push_string(ct)
-            out.push_str("* p);\n")
+            out.push_string(c_ptr_decl(prog, tid, String.from("p")))
+            out.push_str(");\n")
+            if prog.types.infos[tid].kind == TyKind.Array {
+                continue // C cannot return an array
+            }
             out.push_str("static inline SLC_UNUSED ")
             out.push_string(ct)
             out.push_byte(' ')
@@ -1216,8 +1233,8 @@ impl Codegen {
             out.push_str("static inline SLC_UNUSED void ")
             out.push_string(drop_fn_name(prog, tid))
             out.push_byte('(')
-            out.push_string(ct)
-            out.push_str("* p) {\n    if (p == NULL) return;\n")
+            out.push_string(c_ptr_decl(prog, tid, String.from("p")))
+            out.push_str(") {\n    if (p == NULL) return;\n")
             if ti.kind {
             case TyKind.Own:
                 out.push_str("    if (*p != NULL) {\n")
@@ -1322,6 +1339,9 @@ impl Codegen {
             else:
             }
             out.push_str("}\n")
+            if ti.kind == TyKind.Array {
+                continue // C cannot return an array
+            }
             out.push_str("static inline SLC_UNUSED ")
             out.push_string(ct)
             out.push_byte(' ')
@@ -1822,9 +1842,7 @@ impl Codegen {
                 let pname = c_ident(prog.strs[p.name_id])
                 if p.mode == ParamMode.Mut {
                     if pti.kind == TyKind.Array {
-                        s.push_string(c_type_str(prog, pti.elem))
-                        s.push_str("* ")
-                        s.push_string(pname)
+                        s.push_string(c_ptr_decl(prog, pti.elem, pname))
                     } else {
                         s.push_string(c_type_str(prog, p.type_id))
                         s.push_str("* ")
@@ -1833,9 +1851,7 @@ impl Codegen {
                 } else if p.mode == ParamMode.Read && pass_by_ref_read(prog, p.type_id) {
                     if pti.kind == TyKind.Array {
                         s.push_str("const ")
-                        s.push_string(c_type_str(prog, pti.elem))
-                        s.push_str("* ")
-                        s.push_string(pname)
+                        s.push_string(c_ptr_decl(prog, pti.elem, pname))
                     } else {
                         s.push_str("const ")
                         s.push_string(c_type_str(prog, p.type_id))
@@ -2103,6 +2119,90 @@ impl Codegen {
         out.push_str(";\n")
     }
 
+    fn is_array(self, prog CheckedProg, tid u32) bool =
+        tid != NO_ID && tid.usize < prog.types.infos.len && prog.types.infos[tid].kind == TyKind.Array
+
+    // Reports whether an expression gives a new array. C has no array values, so the array
+    // needs a variable of the enclosing scope.
+    fn is_new_array(self, ast Ast, prog CheckedProg, eid u32) bool {
+        if !self.is_array(prog, prog.expr_types[eid]) {
+            return false
+        }
+        if ast.exprs[eid].kind {
+        case ExprKind.ArrayLit, ExprKind.If, ExprKind.Switch, ExprKind.Block, ExprKind.Unsafe: true
+        else: self.is_clone(prog, eid)
+        }
+    }
+
+    // Reports whether an array literal can be written as one C initializer. An element that is
+    // an array but not a literal cannot be a part of it.
+    fn is_brace_init(self, ast Ast, prog CheckedProg, eid u32) bool {
+        let ex = ast.exprs[eid]
+        if ex.kind != ExprKind.ArrayLit {
+            return !self.is_array(prog, prog.expr_types[eid])
+        }
+        for i in 0..<ex.items_len {
+            if !self.is_brace_init(ast, prog, ast.u32_pool[(ex.items_start + i).usize]) {
+                return false
+            }
+        }
+        true
+    }
+
+    // Declares a variable that holds an array.
+    fn emit_array_decl(mut self, ast Ast, prog CheckedProg, tid u32, name String, eid u32, mut out String, ind u32) {
+        out.push_string(c_decl_str(prog, tid, name.clone))
+        if ast.exprs[eid].kind == ExprKind.ArrayLit && self.is_brace_init(ast, prog, eid) {
+            out.push_str(" = ")
+            out.push_string(self.emit_const_init(ast, prog, eid, tid))
+            out.push_str(";\n")
+            return
+        }
+        out.push_str(" = {0};\n")
+        self.emit_array_into(ast, prog, tid, name, eid, mut out, ind)
+    }
+
+    // Fills the array `dst`, which must not overlap the value.
+    fn emit_array_into(mut self, ast Ast, prog CheckedProg, tid u32, dst String, eid u32, mut out String, ind u32) {
+        let ex = ast.exprs[eid]
+        if ex.kind == ExprKind.Unary && ex.u_op == UnaryOp.Move {
+            self.emit_array_into(ast, prog, tid, dst, ex.lhs_id, mut out, ind)
+            return
+        }
+        if ex.kind {
+        case ExprKind.If, ExprKind.Switch, ExprKind.Block, ExprKind.Unsafe:
+            self.emit_assign_val(ast, prog, dst, eid, mut out, ind)
+            return
+        else:
+        }
+        if ex.kind == ExprKind.ArrayLit && !self.is_brace_init(ast, prog, eid) {
+            for i in 0..<ex.items_len {
+                var el = dst.clone
+                el.push_byte('[')
+                el.push_u64(i.u64)
+                el.push_byte(']')
+                self.emit_array_into(ast, prog, prog.types.infos[tid].elem, el, ast.u32_pool[(ex.items_start + i).usize], mut out, ind)
+            }
+            return
+        }
+        write_indent(mut out, ind)
+        out.push_str("memcpy(")
+        out.push_string(dst)
+        out.push_str(", ")
+        out.push_string(self.emit_addr_impl(ast, prog, eid, false))
+        out.push_str(", sizeof(")
+        out.push_string(dst)
+        out.push_str("));\n")
+        if self.needs_drop(tid) && self.is_owned_local_lvalue(ast, prog, eid) {
+            write_indent(mut out, ind)
+            out.push_str("memset(")
+            out.push_string(self.emit_addr_impl(ast, prog, eid, true))
+            out.push_str(", 0, sizeof(")
+            out.push_string(c_decl_str(prog, tid, String.new))
+            out.push_str("));\n")
+        }
+    }
+
     fn emit_assign_val(mut self, ast Ast, prog CheckedProg, dst_var String, eid u32, mut out String, ind u32) {
         let k = ast.exprs[eid].kind
         if k == ExprKind.If {
@@ -2131,6 +2231,10 @@ impl Codegen {
             return
         }
         let vt = prog.expr_types[eid]
+        if prog.expr_wrap[eid] == NO_ID && self.is_array(prog, vt) {
+            self.emit_array_into(ast, prog, vt, dst_var, eid, mut out, ind)
+            return
+        }
         write_indent(mut out, ind)
         out.push_string(dst_var)
         out.push_str(" = ")
@@ -2165,23 +2269,11 @@ impl Codegen {
             if is_arr {
                 write_indent(mut out, ind)
                 out.push_str("SLC_UNUSED ")
-                out.push_string(c_decl_str(prog, tid, cnm.clone))
-                if s_rhs != NO_ID && ast.exprs[s_rhs].kind == ExprKind.ArrayLit {
-                    out.push_str(" = ")
-                    out.push_string(self.emit_const_init(ast, prog, s_rhs, tid))
-                    out.push_str(";\n")
+                if s_rhs != NO_ID {
+                    self.emit_array_decl(ast, prog, tid, cnm.clone, s_rhs, mut out, ind)
                 } else {
+                    out.push_string(c_decl_str(prog, tid, cnm.clone))
                     out.push_str(" = {0};\n")
-                    if s_rhs != NO_ID {
-                        write_indent(mut out, ind)
-                        out.push_str("memcpy(")
-                        out.push_string(cnm)
-                        out.push_str(", ")
-                        out.push_string(self.emit_addr_impl(ast, prog, s_rhs, false))
-                        out.push_str(", sizeof(")
-                        out.push_string(cnm)
-                        out.push_str("));\n")
-                    }
                 }
                 self.bind_local(move raw_name, move cnm, tid, false, false, is_own, false)
                 return
@@ -2361,7 +2453,7 @@ impl Codegen {
             let ptr_v = self.next_temp("ptr")
             if iter_kind == 2 {
                 write_indent(mut out, ind + 1)
-                out.push_str("const "); out.push_string(c_type_str(prog, vt)); out.push_str("* "); out.push_string(ptr_v); out.push_str(" = "); out.push_string(self.emit_addr_impl(ast, prog, iter_id, false)); out.push_str(";\n")
+                out.push_str("const "); out.push_string(c_ptr_decl(prog, vt, ptr_v.clone)); out.push_str(" = "); out.push_string(self.emit_addr_impl(ast, prog, iter_id, false)); out.push_str(";\n")
                 write_indent(mut out, ind + 1)
                 out.push_str("size_t "); out.push_string(len_v); out.push_str(" = "); out.push_u64(prog.types.infos[ct].arr_len); out.push_str("ULL;\n")
             } else if iter_kind == 5 {
@@ -2375,10 +2467,18 @@ impl Codegen {
                 out.push_str("const uint8_t* "); out.push_string(ptr_v); out.push_str(" = "); out.push_string(sv); out.push_str(".ptr;\n")
                 write_indent(mut out, ind + 1)
                 out.push_str("size_t "); out.push_string(len_v); out.push_str(" = "); out.push_string(sv); out.push_str(".len;\n")
+            } else if prog.types.infos[ct].kind == TyKind.Slice {
+                let sv = self.next_temp("seq")
+                write_indent(mut out, ind + 1)
+                out.push_string(c_decl_str(prog, ct, sv.clone)); out.push_str(" = "); out.push_string(self.emit_expr(ast, prog, iter_id)); out.push_str(";\n")
+                write_indent(mut out, ind + 1)
+                out.push_str("const "); out.push_string(c_ptr_decl(prog, vt, ptr_v.clone)); out.push_str(" = "); out.push_string(sv.clone); out.push_str(".ptr;\n")
+                write_indent(mut out, ind + 1)
+                out.push_str("size_t "); out.push_string(len_v); out.push_str(" = "); out.push_string(sv); out.push_str(".len;\n")
             } else {
                 let cv = self.emit_addr_impl(ast, prog, iter_id, false)
                 write_indent(mut out, ind + 1)
-                out.push_str("const "); out.push_string(c_type_str(prog, vt)); out.push_str("* "); out.push_string(ptr_v); out.push_str(" = ("); out.push_string(cv); out.push_str(")->ptr;\n")
+                out.push_str("const "); out.push_string(c_ptr_decl(prog, vt, ptr_v.clone)); out.push_str(" = ("); out.push_string(cv); out.push_str(")->ptr;\n")
                 write_indent(mut out, ind + 1)
                 out.push_str("size_t "); out.push_string(len_v); out.push_str(" = ("); out.push_string(cv); out.push_str(")->len;\n")
             }
@@ -2393,7 +2493,11 @@ impl Codegen {
                 out.push_str("SLC_UNUSED size_t "); out.push_string(kcn); out.push_str(" = "); out.push_string(idx_v); out.push_str(";\n")
                 self.bind_local(move kraw, move kcn, TY_USIZE, false, false, false, false)
             }
-            if pass_by_ref_read(prog, vt) {
+            if prog.types.infos[vt].kind == TyKind.Array {
+                write_indent(mut out, ind + 2)
+                out.push_str("SLC_UNUSED const "); out.push_string(c_ptr_decl(prog, prog.types.infos[vt].elem, vcn.clone)); out.push_str(" = "); out.push_string(ptr_v); out.push_byte('['); out.push_string(idx_v); out.push_str("];\n")
+                self.bind_local(move vraw, move vcn, vt, false, true, false, false)
+            } else if pass_by_ref_read(prog, vt) {
                 write_indent(mut out, ind + 2)
                 out.push_str("SLC_UNUSED const "); out.push_string(c_type_str(prog, vt)); out.push_str("* "); out.push_string(vcn); out.push_str(" = &"); out.push_string(ptr_v); out.push_byte('['); out.push_string(idx_v); out.push_str("];\n")
                 self.bind_local(move vraw, move vcn, vt, true, false, false, false)
@@ -2474,16 +2578,26 @@ impl Codegen {
             out.push_str(";\n")
             return
         }
-        if op == AssignOp.Eq && prog.types.infos[lt].kind == TyKind.Array && !self.needs_drop(lt) {
+        if op == AssignOp.Eq && self.is_array(prog, lt) {
             // C has no assignment of arrays
+            let sz = c_decl_str(prog, lt, String.new)
+            let drops = self.needs_drop(lt)
+            var src = String.new
+            if drops || (self.is_new_array(ast, prog, rhs_id) && !self.is_clone(prog, rhs_id)) {
+                // the value is made first, as it may read the old one
+                src = self.next_temp("arr")
+                write_indent(mut out, ind)
+                self.emit_array_decl(ast, prog, lt, src.clone, rhs_id, mut out, ind)
+            } else {
+                src = self.emit_addr_impl(ast, prog, rhs_id, false)
+            }
+            let dst = self.emit_addr_impl(ast, prog, lhs_id, true)
+            if drops {
+                write_indent(mut out, ind)
+                out.push_string(drop_fn_name(prog, lt)); out.push_str("((void*)"); out.push_string(dst.clone); out.push_str(");\n")
+            }
             write_indent(mut out, ind)
-            out.push_str("memcpy(")
-            out.push_string(self.emit_addr_impl(ast, prog, lhs_id, true))
-            out.push_str(", ")
-            out.push_string(self.emit_addr_impl(ast, prog, rhs_id, false))
-            out.push_str(", sizeof(")
-            out.push_string(c_decl_str(prog, lt, String.new))
-            out.push_str("));\n")
+            out.push_str("memcpy("); out.push_string(dst); out.push_str(", "); out.push_string(src); out.push_str(", sizeof("); out.push_string(sz); out.push_str("));\n")
             return
         }
         var lhs_s = self.emit_mut_lvalue(ast, prog, lhs_id)
@@ -3217,7 +3331,7 @@ impl Codegen {
             }
             var r = String.from("(&(")
             r.push_string(self.emit_index(ast, prog, eid, mutable))
-            r.push_str("))")
+            r.push_str(if self.is_array(prog, prog.expr_types[eid]) { ")[0])" } else { "))" })
             r
         case ExprKind.Field:
             let f = self.emit_field_impl(ast, prog, eid, mutable)
@@ -3245,8 +3359,10 @@ impl Codegen {
             }
             r.push_str(")._")
             r.push_u64(ast.exprs[eid].extra_id.u64)
-            r.push_byte(')')
+            r.push_str(if self.is_array(prog, prog.expr_types[eid]) { "[0])" } else { ")" })
             r
+        case ExprKind.ArrayLit:
+            self.emit_expr(ast, prog, eid)
         else:
             var r = String.from("(&(")
             r.push_string(self.emit_expr(ast, prog, eid))
@@ -3469,10 +3585,11 @@ impl Codegen {
                 return r
             }
             if pti.kind == TyKind.Array {
-                let addr = self.emit_addr_impl(ast, prog, aid, false)
-                if !self.is_clone(prog, aid) { return addr }
-                let tv = self.next_temp("cp")
-                decls.push_string(c_decl_str(prog, ptid, tv.clone)); decls.push_str("; memcpy("); decls.push_string(tv.clone); decls.push_str(", "); decls.push_string(addr); decls.push_str(", sizeof("); decls.push_string(tv.clone); decls.push_str(")); ")
+                if !self.is_new_array(ast, prog, aid) {
+                    return self.emit_addr_impl(ast, prog, aid, false)
+                }
+                let tv = self.next_temp("arr")
+                self.emit_array_decl(ast, prog, ptid, tv.clone, aid, mut decls, 0)
                 return tv
             }
             return self.emit_ptr_for_read(ast, prog, aid, mut decls, mut temps)
@@ -4062,7 +4179,7 @@ impl Codegen {
                 else { tlen = String.from("("); tlen.push_string(self.emit_expr(ast, prog, tgt_id)); tlen.push_str(").len") }
                 var s = String.from("({ ")
                 if !is_mut_sl { s.push_str("const ") }
-                s.push_string(c_type_str(prog, prog.types.infos[tid].elem)); s.push_str("* "); s.push_string(bv); s.push_str(" = ("); s.push_string(base)
+                s.push_string(c_ptr_decl(prog, prog.types.infos[tid].elem, bv.clone)); s.push_str(" = ("); s.push_string(base)
                 s.push_str("); size_t "); s.push_string(len_v); s.push_str(" = (size_t)("); s.push_string(tlen)
                 s.push_str("); size_t "); s.push_string(lov); s.push_str(" = (size_t)("); s.push_string(lo)
                 s.push_str("); size_t "); s.push_string(hiv); s.push_str(" = (size_t)("); s.push_string(hi)
@@ -4093,15 +4210,16 @@ impl Codegen {
                 let fr = prog.find_struct_field(ti.decl_id, fnm.clone)
                 s.push_byte('.'); s.push_string(c_ident(fnm.clone)); s.push_str(" = ")
                 if prog.types.infos[fr.1].kind == TyKind.Array {
-                    if ast.exprs[si.expr_id].kind == ExprKind.ArrayLit {
+                    if self.is_brace_init(ast, prog, si.expr_id) {
                         s.push_string(self.emit_const_init(ast, prog, si.expr_id, fr.1))
                     } else {
                         // C cannot initialize an array member from another array
                         if lit.is_empty { lit = self.next_temp("lit") }
                         s.push_str("{0}")
-                        copies.push_str("memcpy("); copies.push_string(lit.clone); copies.push_byte('.'); copies.push_string(c_ident(fnm))
-                        copies.push_str(", "); copies.push_string(self.emit_addr_impl(ast, prog, si.expr_id, false))
-                        copies.push_str(", sizeof("); copies.push_string(c_decl_str(prog, fr.1, String.new)); copies.push_str(")); ")
+                        var dst = lit.clone
+                        dst.push_byte('.')
+                        dst.push_string(c_ident(fnm))
+                        self.emit_array_into(ast, prog, fr.1, dst, si.expr_id, mut copies, 0)
                     }
                 } else {
                     s.push_string(self.emit_init_val(ast, prog, fr.1, si.expr_id))
@@ -4114,14 +4232,8 @@ impl Codegen {
             r.push_string(copies); r.push_string(lit); r.push_str("; })")
             r
         case ExprKind.ArrayLit:
-            var s = String.from("(("); s.push_string(c_type_str(prog, prog.types.infos[tid].elem)); s.push_str("[]){ ")
-            let start = ast.exprs[eid].items_start
-            let len = ast.exprs[eid].items_len
-            for i in 0..<len {
-                if i > 0 { s.push_str(", ") }
-                s.push_string(self.emit_init_val(ast, prog, prog.types.infos[tid].elem, ast.u32_pool[(start + i).usize]))
-            }
-            s.push_str(" })"); s
+            var s = String.from("(("); s.push_string(c_decl_str(prog, tid, String.new)); s.push_byte(')')
+            s.push_string(self.emit_const_init(ast, prog, eid, tid)); s.push_byte(')'); s
         case ExprKind.TupleLit:
             var s = String.from("(("); s.push_string(tup_cname(prog, tid)); s.push_str("){ ")
             let start = ast.exprs[eid].items_start
@@ -4130,7 +4242,7 @@ impl Codegen {
                 if i > 0 { s.push_str(", ") }
                 let el_id = ast.u32_pool[(start + i).usize]
                 let et = prog.types.elem_pool[(prog.types.infos[tid].elems_start + i).usize]
-                s.push_str("._"); s.push_u64(i.u64); s.push_str(" = "); s.push_string(self.emit_init_val(ast, prog, et, el_id))
+                s.push_str("._"); s.push_u64(i.u64); s.push_str(" = "); s.push_string(self.emit_const_init(ast, prog, el_id, et))
             }
             s.push_str(" })"); s
         case ExprKind.Block:

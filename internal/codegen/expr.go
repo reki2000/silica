@@ -189,7 +189,7 @@ func (e *emitter) emitPtrForRead(ex hir.Expr, temps *[]tempDrop) string {
 	}
 	tmp := e.nextTemp("arg")
 	init := ""
-	if al, ok := ex.(*hir.ArrayLitExpr); ok {
+	if al, ok := ex.(*hir.ArrayLitExpr); ok && isBraceInit(al) {
 		// a braced list, as GCC accepts no compound literal for an array
 		init = e.emitArrayBraceInit(al)
 	} else if isArrayFlowExpr(ex) || isArrayClone(ex) {
@@ -338,11 +338,11 @@ func (e *emitter) emitExpr(ex hir.Expr) string {
 	case *hir.StructLitExpr:
 		return e.emitStructInitExpr(x, true)
 	case *hir.ArrayLitExpr:
-		elem := "uint8_t"
+		cast := "uint8_t[]"
 		if x.Type != nil && x.Type.Kind == hir.TypeArray {
-			elem = e.cType(x.Type.Elem)
+			cast = e.arrayLitCast(x.Type)
 		}
-		return fmt.Sprintf("(%s[])%s", elem, e.emitArrayBraceInit(x))
+		return fmt.Sprintf("(%s)%s", cast, e.emitArrayBraceInit(x))
 	case *hir.UnsafeExpr:
 		return e.emitBlockExprVal(x.Body, x.Type)
 	case *hir.BlockExpr:
@@ -2191,7 +2191,7 @@ func (e *emitter) emitStructInitExpr(x *hir.StructLitExpr, compound bool) string
 		if sd != nil && sd.Fields[f.Name] != nil {
 			ft = sd.Fields[f.Name].Type
 		}
-		if al, ok := f.Value.(*hir.ArrayLitExpr); ok {
+		if al, ok := f.Value.(*hir.ArrayLitExpr); ok && isBraceInit(al) {
 			fields = append(fields, fmt.Sprintf(".%s = %s", cIdent(f.Name), e.emitArrayBraceInit(al)))
 			continue
 		}
