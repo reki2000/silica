@@ -3868,6 +3868,19 @@ impl Codegen {
                 cmp.push_string(a); cmp.push_str(", "); cmp.push_string(b); cmp.push_byte(')')
                 return self.wrap_temps_with_decls(TY_BOOL, prog, decls, cmp, temps)
             }
+            let l_none = ast.exprs[lid].kind == ExprKind.NoneLit
+            let r_none = ast.exprs[rid].kind == ExprKind.NoneLit
+            if l_none && r_none {
+                return String.from(if bop == BinOp.Eq { "true" } else { "false" })
+            }
+            if l_none || r_none {
+                var decls = String.new
+                var temps = List[TempDrop].new
+                var test = String.from(if bop == BinOp.Eq { "(!(" } else { "((" })
+                test.push_string(self.emit_ptr_for_read(ast, prog, if l_none { rid } else { lid }, mut decls, mut temps))
+                test.push_str(")->has)")
+                return self.wrap_temps_with_decls(TY_BOOL, prog, decls, test, temps)
+            }
             let ls = self.emit_expr(ast, prog, lid)
             let rs = self.emit_expr(ast, prog, rid)
             self.emit_binary_str_at(prog, bop, tid, ls, rs, lt, rt, ast.exprs[eid].sp)
@@ -3921,8 +3934,7 @@ impl Codegen {
             case ResKind.MapOp: self.emit_map_op(ast, prog, eid, er.target_id, er.aux_id, recv_id, a_start, a_len)
             case ResKind.OptionOp:
                 let ov = self.emit_expr(ast, prog, recv_id)
-                if er.target_id == 0 { var s = String.from("("); s.push_string(ov); s.push_str(").has"); s }
-                else if er.target_id == 1 { var s = String.from("(!("); s.push_string(ov); s.push_str(").has)"); s }
+                if er.target_id == 1 { var s = String.from("(!("); s.push_string(ov); s.push_str(").has)"); s }
                 else if self.debug { var s = opt_cname(prog, er.aux_id); s.push_str("_unwrap_loc("); s.push_string(ov); s.push_str(", "); s.push_string(self.c_loc_args(ast.exprs[eid].sp)); s.push_byte(')'); s }
                 else { var s = opt_cname(prog, er.aux_id); s.push_str("_unwrap("); s.push_string(ov); s.push_byte(')'); s }
             case ResKind.EndianMemOp: self.emit_endian_mem_op(ast, prog, er.target_id, recv_id, a_start, a_len)
@@ -3962,8 +3974,7 @@ impl Codegen {
             case ResKind.MapOp: self.emit_map_op(ast, prog, eid, er.target_id, er.aux_id, recv_id, 0, 0)
             case ResKind.OptionOp:
                 let ov = self.emit_expr(ast, prog, recv_id)
-                if er.target_id == 0 { var s = String.from("("); s.push_string(ov); s.push_str(").has"); s }
-                else if er.target_id == 1 { var s = String.from("(!("); s.push_string(ov); s.push_str(").has)"); s }
+                if er.target_id == 1 { var s = String.from("(!("); s.push_string(ov); s.push_str(").has)"); s }
                 else if self.debug { var s = opt_cname(prog, er.aux_id); s.push_str("_unwrap_loc("); s.push_string(ov); s.push_str(", "); s.push_string(self.c_loc_args(ast.exprs[eid].sp)); s.push_byte(')'); s }
                 else { var s = opt_cname(prog, er.aux_id); s.push_str("_unwrap("); s.push_string(ov); s.push_byte(')'); s }
             case ResKind.MathOp: self.emit_math_op(ast, prog, er.target_id, er.aux_id, recv_id, 0, 0)

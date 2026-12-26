@@ -702,7 +702,7 @@ pub fn demo() {
 
     let o u32 | None = none
     assert_true(o.is_none)
-    assert_true(!o.is_some)
+    assert_true(!(o != none))
     let t = (1, 2)
     let _ = t.0
     let _ = t.1
@@ -760,16 +760,10 @@ pub fn f(o u32 | None) u32 =
 		}
 	}
 
-	// `some(v)` is not a pattern: it reads as the name `some` with the type `(v)`.
-	_, diags = checkSource(t, "some_pattern.slc", "package test\npub fn f(o u32 | None) u32 { if o { case some(v): v; case none: 0 } }\n")
+	// A union compares only with `none`.
+	_, diags = checkSource(t, "union_eq.slc", "package test\npub fn f(a u32 | None, b u32 | None) bool = a == b\n")
 	if !hasDiagCode(diags, "E0201") {
-		t.Errorf("expected E0201 for `case some(v)`, got %+v", diags.Items)
-	}
-
-	// `some` is an ordinary name.
-	_, diags = checkSource(t, "some_name.slc", "package test\nfn some(v u32) u32 = v\npub fn f() u32 = some(1)\n")
-	if diags.HasErrors() {
-		t.Errorf("`some` as a function name: %+v", diags.Items)
+		t.Errorf("expected E0201 for comparing two unions, got %+v", diags.Items)
 	}
 
 	// Non-exhaustive tagged enum switch -> E0410

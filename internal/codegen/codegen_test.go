@@ -577,7 +577,7 @@ pub fn main() {
     assert_eq(tup.0.u64, 4)
     assert_eq(tup.1.u64, 6)
 
-    assert_true(make_opt(true).is_some)
+    assert_true(make_opt(true) != none)
     assert_true(make_opt(false).is_none)
     assert_eq(make_opt(true).unwrap.u64, 77)
     assert_eq((make_opt(false) ?? 55).u64, 55)
@@ -1695,7 +1695,7 @@ pub fn main() {
 
     let o1 = make_opt_own(77, true)
     assert_true(o1 != none)
-    assert_true(o1.is_some)
+    assert_true(o1 != none)
     if o1 != none {
         assert_eq(*o1, 77)
     } else {

@@ -17,7 +17,8 @@ func cIdent(name string) string { return bindgen.CIdent(name) }
 // parentheses (avoiding Clang's -Wparentheses-equality warning).
 func (e *emitter) emitCond(ex hir.Expr) string {
 	s := e.emitExpr(ex)
-	for len(s) >= 2 && s[0] == '(' && s[len(s)-1] == ')' && outerParensMatch(s) {
+	// `({ ... })` is a statement expression and needs its parentheses.
+	for len(s) >= 2 && s[0] == '(' && s[1] != '{' && s[len(s)-1] == ')' && outerParensMatch(s) {
 		s = s[1 : len(s)-1]
 	}
 	return s
@@ -1622,24 +1623,6 @@ func (e *emitter) emitOptionOp(x *hir.OptionOpExpr) string {
 	ot := x.Receiver.ExprType()
 	owned := e.isOwnedRValue(x.Receiver) && e.prog.NeedsDrop(ot)
 	switch x.Op {
-	case hir.OptIsSome:
-		_, isNiche := ot.IsNicheOwnNone()
-		if owned {
-			var temps []tempDrop
-			tv := e.nextTemp("opt")
-			temps = append(temps, tempDrop{
-				decl: fmt.Sprintf("%s = %s", e.cDecl(ot, tv), e.emitExpr(x.Receiver)),
-				name: tv, typ: ot, drop: true,
-			})
-			if isNiche {
-				return e.wrapTempExpr(hir.BoolType(), temps, fmt.Sprintf("(%s != NULL)", tv))
-			}
-			return e.wrapTempExpr(hir.BoolType(), temps, fmt.Sprintf("(%s.tag != 0U)", tv))
-		}
-		if isNiche {
-			return fmt.Sprintf("((%s) != NULL)", e.emitExpr(x.Receiver))
-		}
-		return fmt.Sprintf("((%s).tag != 0U)", e.emitExpr(x.Receiver))
 	case hir.OptIsNone:
 		_, isNiche := ot.IsNicheOwnNone()
 		if owned {

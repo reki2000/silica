@@ -69,8 +69,8 @@ fn run_self_test() {
     assert_true(tok_text(sm, toks[31]) == "0")
     assert_true(toks[32].kind == TokKind.EOF)
 
-    // 3. Keywords vs contextual identifiers (in, some, bits, asm) & comments/escapes/radices
-    let extra = String.from("/* outer /* inner */ end */\n0xFF_00 0b1010 0o77 1..=5 .. \"hi\\n\" 'a' '\\'' in some bits asm _ _x")
+    // 3. Keywords vs contextual identifiers (in, is, bits, asm) & comments/escapes/radices
+    let extra = String.from("/* outer /* inner */ end */\n0xFF_00 0b1010 0o77 1..=5 .. \"hi\\n\" 'a' '\\'' in is bits asm _ _x")
     var sm2 = new_source_map()
     let fid2 = sm2.add_file(move String.from("extra.slc"), move extra.clone)
     var toks2 = List[Token].new
@@ -88,7 +88,7 @@ fn run_self_test() {
     assert_true(toks2[8].kind == TokKind.CharLit)
     assert_true(toks2[9].kind == TokKind.CharLit)
     assert_true(toks2[10].kind == TokKind.Ident) // in
-    assert_true(toks2[11].kind == TokKind.Ident) // some
+    assert_true(toks2[11].kind == TokKind.Ident) // is
     assert_true(toks2[12].kind == TokKind.Ident) // bits
     assert_true(toks2[13].kind == TokKind.Ident) // asm
     assert_true(toks2[14].kind == TokKind.Underscore)

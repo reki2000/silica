@@ -62,7 +62,7 @@ fn has(o u32 | None) bool {
     }
 }
 
-fn main() i32 {
+fn main() {
     show(half(8))
     show(half(7))
     for i in 0..<6 { show(early(i.u32)) }
@@ -124,5 +124,20 @@ fn main() i32 {
     case Color: os.println("color")
     case none: os.println("none")
     }
-    0
+
+    // Comparison with `none`, also on temporary values that own memory.
+    assert_true(!(half(7) != none))
+    assert_true(!(none == half(8)))
+    assert_true(!(label(1) == none))
+    assert_true(!(label(0) != none))
+    assert_true(!(n.name == none || n.size == none))
+    var stack = List[u32].new
+    stack.push(1)
+    assert_true(stack.pop() != none)
+    assert_true(stack.pop() == none)
+    var i u32 = 0
+    for label(i) == none { i += 1 }
+    num(i.u64)
+    let known = label(1) != none && none == none
+    os.println(if known { "known" } else { "unknown" })
 }

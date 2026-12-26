@@ -212,7 +212,7 @@ func (c *checker) extractConditionFacts(cond Expr) []narrowFact {
 		}}
 
 	case *OptionOpExpr:
-		if x.Op != OptIsSome && x.Op != OptIsNone {
+		if x.Op != OptIsNone {
 			return nil
 		}
 		recv := x.Receiver
@@ -232,15 +232,11 @@ func (c *checker) extractConditionFacts(cond Expr) []narrowFact {
 		if !ok {
 			return nil
 		}
-		thenT, elseT := elem, NoneType()
-		if x.Op == OptIsNone {
-			thenT, elseT = NoneType(), elem
-		}
 		return []narrowFact{{
 			entry:    v,
 			origType: v.typ,
-			thenType: thenT,
-			elseType: elseT,
+			thenType: NoneType(),
+			elseType: elem,
 		}}
 
 	case *UnaryExpr:

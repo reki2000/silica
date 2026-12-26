@@ -24,7 +24,7 @@ pub fn main() {
     cpu.exec(0x24220005) // ADDIU r2, r1, 5
     cpu.exec(0x00221821) // ADDU  r3, r1, r2 -> 25
 
-    // Optional / union: ??, switch some/none
+    // Optional / union: ??, `if` on a `T | None`
     if cpu.read_reg(3) {
     case val u32:
         val.u64.assert_eq(25)

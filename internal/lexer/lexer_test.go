@@ -52,7 +52,7 @@ func assertTokens(t *testing.T, src string, wants []wantTok) []Token {
 }
 
 func TestKeywordsAndIdents(t *testing.T) {
-	src := `package import pub struct enum bitstruct interface impl for fn unsafe extern let var return become if else case break continue move mut const self true false none in some match inout _ _foo foo_bar _0`
+	src := `package import pub struct enum bitstruct interface impl for fn unsafe extern let var return become if else case break continue move mut const self true false none in is match inout _ _foo foo_bar _0`
 	wants := []wantTok{
 		{kind: TokenPackage, text: "package"},
 		{kind: TokenImport, text: "import"},
@@ -83,7 +83,7 @@ func TestKeywordsAndIdents(t *testing.T) {
 		{kind: TokenFalse, text: "false"},
 		{kind: TokenNone, text: "none"},
 		{kind: TokenIdent, text: "in"},
-		{kind: TokenIdent, text: "some"},
+		{kind: TokenIdent, text: "is"},
 		{kind: TokenIdent, text: "match"},
 		{kind: TokenIdent, text: "inout"},
 		{kind: TokenUnderscore, text: "_"},
@@ -104,7 +104,7 @@ func TestKeywordsAndIdents(t *testing.T) {
 			t.Errorf("%s.String() = %q, want %q", w.kind, w.kind.String(), w.text)
 		}
 	}
-	for _, id := range []string{"in", "view", "of", "as", "default", "some", "match", "inout", "u8", "asm", "bits"} {
+	for _, id := range []string{"in", "view", "of", "as", "default", "is", "match", "inout", "u8", "asm", "bits"} {
 		if LookupIdent(id) != TokenIdent {
 			t.Errorf("LookupIdent(%q) = %s, want TokenIdent", id, LookupIdent(id))
 		}

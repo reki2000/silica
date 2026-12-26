@@ -25,7 +25,7 @@ func runSLC(t *testing.T, bin string, args ...string) string {
 }
 
 // optionalOut is the output of run/optional.slc.
-const optionalOut = "4 none none 10 20 none 2 none 5 none 1 0 3 none 3 none 7 none 4 5 0 0 4 none other 12 2 104 green none"
+const optionalOut = "4 none none 10 20 none 2 none 5 none 1 0 3 none 3 none 7 none 4 5 0 0 4 none other 12 2 104 green none 1 known"
 
 // TestRunSyntax runs programs that use the current syntax. syntax_core.slc uses only what the
 // self-hosted compiler implements, so both compilers must run it with the same result.

@@ -100,7 +100,7 @@ Wave 3 lowers `Ast` into an interned `TypeArena` and deterministic declaration/s
     - `stmt_types List[u32]`, `stmt_aux List[u32]` (`ForIn` iter kind `0=range_excl, 1=range_incl, 2=array, 3=slice, 4=list, 5=string`; `LetTuple` elem `TypeId` list start in `CheckedProg.u32_pool`).
     - `case_res List[CaseRes]` (`enum_id`, `variant_id`, binding `TypeId` slice in `CheckedProg.u32_pool`).
   - `ResKind` op codes:
-    - `OptionOp`: `0=is_some, 1=is_none, 2=unwrap` (`aux_id = opt_tid`)
+    - `OptionOp`: `1=is_none, 2=unwrap` (`aux_id = opt_tid`)
     - `ListOp`: `0=new, 1=with_cap, 2=push, 3=pop, 4=len, 5=is_empty, 6=clear, 7=as_slice` (`aux_id = list_tid`)
     - `MapOp`: `0=new, 1=set, 2=get, 3=has, 4=remove, 5=len, 6=clear` (`aux_id = map_tid`)
     - `StringOp`: `0=new, 1=from, 2=to_string, 3=from_slice, 4=clone, 5=push_byte, 6=push_str, 7=push_string, 8=push_u64, 9=push_i64, 10=push_hex, 11=len, 12=is_empty, 13=byte_at, 14=as_bytes, 15=cstr, 16=eq, 17=eq_str, 18=clear`
@@ -132,7 +132,7 @@ Wave 3 lowers `Ast` into an interned `TypeArena` and deterministic declaration/s
 The Stage 1 parser accepts the whole grammar. For syntax that the checker or code generator does not implement, it reports `E0199` ("not supported by the self-hosted compiler yet"):
 
 - user-defined generics, constant generic parameters, and explicit type arguments
-- unions other than `T | None`, `error` declarations, `is`, and postfix `?`
+- unions other than `T | None`, `pop`/`get`/`remove` on a collection of `T | None`, `error` declarations, `is`, and postfix `?`
 - `defer`, f-strings, and `return`/`break`/`continue` as expressions
 - `size_of`, `offset_of`, array lengths other than a literal, and qualified type names
 

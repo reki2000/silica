@@ -2671,6 +2671,9 @@ func (c *checker) checkBinary(e *ast.BinaryExpr, expected *Type) Expr {
 			c.errorf("E0201", e.Span, fmt.Sprintf("mismatched types in comparison `%s`: `%s` vs `%s`", op.String(), lt.String(), rt.String()))
 			return &BinaryExpr{Op: op, Left: left, Right: right, Type: BoolType(), Span: e.Span}
 		}
+		if lt.Kind == TypeUnion {
+			c.errorf("E0201", e.Span, fmt.Sprintf("values of union type `%s` compare only with `none`", lt.String()))
+		}
 		if op == BinLt || op == BinLe || op == BinGt || op == BinGe {
 			if lt.Kind == TypeEndian {
 				c.errorf("E0201", e.Span, fmt.Sprintf("direct comparison on endian type `%s` is forbidden; call `.native` first", lt.String()))
@@ -4619,11 +4622,6 @@ func (c *checker) checkBuiltinUFCS(recv Expr, method string, args []ast.CallArg,
 	// Optional helpers on `T | None`.
 	if elem, ok := rt.OptionElem(); ok {
 		switch method {
-		case "is_some":
-			if len(args) != 0 {
-				c.errorf("E0201", sp, "`.is_some` takes no arguments")
-			}
-			return &OptionOpExpr{Op: OptIsSome, Receiver: recv, Type: BoolType(), Span: sp}
 		case "is_none":
 			if len(args) != 0 {
 				c.errorf("E0201", sp, "`.is_none` takes no arguments")

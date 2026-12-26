@@ -255,8 +255,8 @@ pub fn main() {
     pr.next_frame()
     assert_eq(ring.current_frame.u64, 1)
     assert_eq(ring.frame_byte_offset.u64, 64)
-    assert_true(ring.alloc(2).is_some)
-    assert_true(pr.push(DrawParams{prim_count: 1, stride: 4, _pad0: 0, _pad1: 0}).is_some)
+    assert_true(ring.alloc(2) != none)
+    assert_true(pr.push(DrawParams{prim_count: 1, stride: 4, _pad0: 0, _pad1: 0}) != none)
 
     var tape = gpu.CmdTape.new(8)
     tape.push4(1, 0, off1, 3)

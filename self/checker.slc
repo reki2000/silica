@@ -1226,6 +1226,15 @@ impl CheckerState {
         }
     }
 
+    // Returns the `T | None` result of `pop`, `get`, and `remove`.
+    fn optional_result(mut self, t u32, sp Span, mut diags DiagBag) u32 {
+        if self.prog.types.kind_of(t) == TyKind.Option {
+            diags.error_str("E0199", sp, "taking a `T | None` out of a collection is not supported by the self-hosted compiler yet")
+            return t
+        }
+        self.prog.types.make_option(t)
+    }
+
     fn option_of(mut self, t u32) u32 {
         let elem = if t {
         case TY_UNTYPED_INT: TY_U64
@@ -1888,6 +1897,12 @@ impl CheckerState {
             self.err(mut diags, ex.sp, move msg)
         }
         if is_cmp {
+            if up.1 && self.prog.types.kind_of(up.0) == TyKind.Option {
+                let has_none = ast.exprs[ex.lhs_id].kind == ExprKind.NoneLit || ast.exprs[ex.rhs_id].kind == ExprKind.NoneLit
+                if !has_none || (ex.b_op != BinOp.Eq && ex.b_op != BinOp.Ne) {
+                    self.err(mut diags, ex.sp, move String.from("a union value compares only with `none`, using `==` or `!=`"))
+                }
+            }
             return TY_BOOL
         }
         up.0
@@ -2076,7 +2091,7 @@ impl CheckerState {
             var ret = TY_VOID
             if {
             case method == "push": lop = 2; ret = TY_VOID
-            case method == "pop": lop = 3; ret = self.prog.types.make_option(rti.elem)
+            case method == "pop": lop = 3; ret = self.optional_result(rti.elem, sp, mut diags)
             case method == "len": lop = 4; ret = TY_USIZE
             case method == "is_empty": lop = 5; ret = TY_BOOL
             case method == "clear": lop = 6; ret = TY_VOID
@@ -2102,9 +2117,9 @@ impl CheckerState {
             var ret = TY_VOID
             if {
             case method == "set": mop = 1; ret = TY_VOID
-            case method == "get": mop = 2; ret = self.prog.types.make_option(rti.val)
+            case method == "get": mop = 2; ret = self.optional_result(rti.val, sp, mut diags)
             case method == "has": mop = 3; ret = TY_BOOL
-            case method == "remove": mop = 4; ret = self.prog.types.make_option(rti.val)
+            case method == "remove": mop = 4; ret = self.optional_result(rti.val, sp, mut diags)
             case method == "len": mop = 5; ret = TY_USIZE
             case method == "clear": mop = 6; ret = TY_VOID
             else:
@@ -2132,9 +2147,6 @@ impl CheckerState {
         // T | None
         if rti.kind == TyKind.Option {
             if {
-            case method == "is_some":
-                self.prog.expr_res[eid] = mk_expr_res(ResKind.OptionOp, 0, rt, false)
-                return (TY_BOOL, true)
             case method == "is_none":
                 self.prog.expr_res[eid] = mk_expr_res(ResKind.OptionOp, 1, rt, false)
                 return (TY_BOOL, true)
