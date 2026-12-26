@@ -1039,11 +1039,10 @@ func (e *VecOpExpr) exprNode()           {}
 type OptionOpKind uint8
 
 const (
-	OptIsNone OptionOpKind = iota
-	OptUnwrap
+	OptUnwrap OptionOpKind = iota
 )
 
-// OptionOpExpr represents `opt.is_none` or `opt.unwrap`.
+// OptionOpExpr represents `opt.unwrap`.
 type OptionOpExpr struct {
 	Op       OptionOpKind
 	Receiver Expr

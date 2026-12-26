@@ -4622,11 +4622,6 @@ func (c *checker) checkBuiltinUFCS(recv Expr, method string, args []ast.CallArg,
 	// Optional helpers on `T | None`.
 	if elem, ok := rt.OptionElem(); ok {
 		switch method {
-		case "is_none":
-			if len(args) != 0 {
-				c.errorf("E0201", sp, "`.is_none` takes no arguments")
-			}
-			return &OptionOpExpr{Op: OptIsNone, Receiver: recv, Type: BoolType(), Span: sp}
 		case "unwrap":
 			if len(args) != 0 {
 				c.errorf("E0201", sp, "`.unwrap` takes no arguments")

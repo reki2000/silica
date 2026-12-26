@@ -675,7 +675,7 @@ impl Codegen {
                     let _ = prog.types.make_slice(TY_U8, false)
                 }
             case ResKind.OptionOp:
-                if er.target_id == 2 && er.aux_id != NO_ID && er.aux_id.usize < prog.types.infos.len {
+                if er.aux_id != NO_ID && er.aux_id.usize < prog.types.infos.len {
                     for self.opt_unwraps.len <= er.aux_id.usize {
                         self.opt_unwraps.push(0)
                     }
@@ -3934,8 +3934,7 @@ impl Codegen {
             case ResKind.MapOp: self.emit_map_op(ast, prog, eid, er.target_id, er.aux_id, recv_id, a_start, a_len)
             case ResKind.OptionOp:
                 let ov = self.emit_expr(ast, prog, recv_id)
-                if er.target_id == 1 { var s = String.from("(!("); s.push_string(ov); s.push_str(").has)"); s }
-                else if self.debug { var s = opt_cname(prog, er.aux_id); s.push_str("_unwrap_loc("); s.push_string(ov); s.push_str(", "); s.push_string(self.c_loc_args(ast.exprs[eid].sp)); s.push_byte(')'); s }
+                if self.debug { var s = opt_cname(prog, er.aux_id); s.push_str("_unwrap_loc("); s.push_string(ov); s.push_str(", "); s.push_string(self.c_loc_args(ast.exprs[eid].sp)); s.push_byte(')'); s }
                 else { var s = opt_cname(prog, er.aux_id); s.push_str("_unwrap("); s.push_string(ov); s.push_byte(')'); s }
             case ResKind.EndianMemOp: self.emit_endian_mem_op(ast, prog, er.target_id, recv_id, a_start, a_len)
             case ResKind.BitTest:
@@ -3974,8 +3973,7 @@ impl Codegen {
             case ResKind.MapOp: self.emit_map_op(ast, prog, eid, er.target_id, er.aux_id, recv_id, 0, 0)
             case ResKind.OptionOp:
                 let ov = self.emit_expr(ast, prog, recv_id)
-                if er.target_id == 1 { var s = String.from("(!("); s.push_string(ov); s.push_str(").has)"); s }
-                else if self.debug { var s = opt_cname(prog, er.aux_id); s.push_str("_unwrap_loc("); s.push_string(ov); s.push_str(", "); s.push_string(self.c_loc_args(ast.exprs[eid].sp)); s.push_byte(')'); s }
+                if self.debug { var s = opt_cname(prog, er.aux_id); s.push_str("_unwrap_loc("); s.push_string(ov); s.push_str(", "); s.push_string(self.c_loc_args(ast.exprs[eid].sp)); s.push_byte(')'); s }
                 else { var s = opt_cname(prog, er.aux_id); s.push_str("_unwrap("); s.push_string(ov); s.push_byte(')'); s }
             case ResKind.MathOp: self.emit_math_op(ast, prog, er.target_id, er.aux_id, recv_id, 0, 0)
             case ResKind.RuntimeOp: self.emit_runtime_op(ast, prog, er.target_id, recv_id, 0, 0, ast.exprs[eid].sp)

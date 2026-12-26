@@ -1621,26 +1621,7 @@ func (e *emitter) emitVecOp(x *hir.VecOpExpr) string {
 
 func (e *emitter) emitOptionOp(x *hir.OptionOpExpr) string {
 	ot := x.Receiver.ExprType()
-	owned := e.isOwnedRValue(x.Receiver) && e.prog.NeedsDrop(ot)
 	switch x.Op {
-	case hir.OptIsNone:
-		_, isNiche := ot.IsNicheOwnNone()
-		if owned {
-			var temps []tempDrop
-			tv := e.nextTemp("opt")
-			temps = append(temps, tempDrop{
-				decl: fmt.Sprintf("%s = %s", e.cDecl(ot, tv), e.emitExpr(x.Receiver)),
-				name: tv, typ: ot, drop: true,
-			})
-			if isNiche {
-				return e.wrapTempExpr(hir.BoolType(), temps, fmt.Sprintf("(%s == NULL)", tv))
-			}
-			return e.wrapTempExpr(hir.BoolType(), temps, fmt.Sprintf("(%s.tag == 0U)", tv))
-		}
-		if isNiche {
-			return fmt.Sprintf("((%s) == NULL)", e.emitExpr(x.Receiver))
-		}
-		return fmt.Sprintf("((%s).tag == 0U)", e.emitExpr(x.Receiver))
 	case hir.OptUnwrap:
 		if ot != nil && ot.Kind == hir.TypeUnion {
 			if _, ok := ot.OptionElem(); ok {

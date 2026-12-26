@@ -66,12 +66,12 @@ pub fn main() {
     s[0] = 0x11223344
     s[1] = 0x55667788
     let span = ring.commit(move lease)
-    assert_true(ring.alloc(100).is_none)
+    assert_true(ring.alloc(100) == none)
     let _off = pr.push(Params{count: 2, _pad0: 0, _pad1: 0, _pad2: 0}).unwrap
     let _o1 = pr.push(Params{count: 3, _pad0: 0, _pad1: 0, _pad2: 0}).unwrap
     let _o2 = pr.push(Params{count: 4, _pad0: 0, _pad1: 0, _pad2: 0}).unwrap
     let _o3 = pr.push(Params{count: 5, _pad0: 0, _pad1: 0, _pad2: 0}).unwrap
-    assert_true(pr.push(Params{count: 6, _pad0: 0, _pad1: 0, _pad2: 0}).is_none)
+    assert_true(pr.push(Params{count: 6, _pad0: 0, _pad1: 0, _pad2: 0}) == none)
 
     var enc = dev.encoder()
     enc.copy_buffer(span, mut dst, 0)
@@ -242,14 +242,14 @@ pub fn main() {
     assert_eq(lease.elem_offset.u64, 0)
     assert_eq(lease.byte_offset.u64, 0)
     assert_eq(ring.used_bytes.u64, 12)
-    assert_true(ring.alloc(100).is_none)
-    assert_true(ring.alloc(0xFFFFFFFFFFFFFFFF).is_none)
+    assert_true(ring.alloc(100) == none)
+    assert_true(ring.alloc(0xFFFFFFFFFFFFFFFF) == none)
 
     let off0 = pr.push(DrawParams{prim_count: 3, stride: 4, _pad0: 0, _pad1: 0}).unwrap
     let off1 = pr.push(DrawParams{prim_count: 7, stride: 4, _pad0: 0, _pad1: 0}).unwrap
     assert_eq(off0.u64, 0)
     assert_eq(off1.u64, 256)
-    assert_true(pr.push(DrawParams{prim_count: 9, stride: 4, _pad0: 0, _pad1: 0}).is_none)
+    assert_true(pr.push(DrawParams{prim_count: 9, stride: 4, _pad0: 0, _pad1: 0}) == none)
 
     ring.next_frame()
     pr.next_frame()

@@ -211,34 +211,6 @@ func (c *checker) extractConditionFacts(cond Expr) []narrowFact {
 			elseType: elseT,
 		}}
 
-	case *OptionOpExpr:
-		if x.Op != OptIsNone {
-			return nil
-		}
-		recv := x.Receiver
-		if sub, ok := recv.(*UnionSubsetExpr); ok {
-			recv = sub.Base
-		}
-		id, ok := recv.(*IdentExpr)
-		if !ok || !id.IsLocal || id.IsConst {
-			return nil
-		}
-		v := c.scope.lookup(id.Name)
-		if v == nil || !v.isLocal || v.typ == nil || v.typ.Kind != TypeUnion {
-			return nil
-		}
-		active := c.activeVarType(v)
-		elem, ok := active.OptionElem()
-		if !ok {
-			return nil
-		}
-		return []narrowFact{{
-			entry:    v,
-			origType: v.typ,
-			thenType: NoneType(),
-			elseType: elem,
-		}}
-
 	case *UnaryExpr:
 		if x.Op != UnaryNot {
 			return nil

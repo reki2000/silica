@@ -701,7 +701,7 @@ pub fn demo() {
     }
 
     let o u32 | None = none
-    assert_true(o.is_none)
+    assert_true(o == none)
     assert_true(!(o != none))
     let t = (1, 2)
     let _ = t.0

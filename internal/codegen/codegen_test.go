@@ -578,7 +578,7 @@ pub fn main() {
     assert_eq(tup.1.u64, 6)
 
     assert_true(make_opt(true) != none)
-    assert_true(make_opt(false).is_none)
+    assert_true(make_opt(false) == none)
     assert_eq(make_opt(true).unwrap.u64, 77)
     assert_eq((make_opt(false) ?? 55).u64, 55)
     let s = make_str_opt(true)
@@ -1704,7 +1704,7 @@ pub fn main() {
 
     let o2 = make_opt_own(0, false)
     assert_true(o2 == none)
-    assert_true(o2.is_none)
+    assert_true(o2 == none)
     let fb = o2 ?? Own[u64].new(99)
     assert_eq(*fb, 99)
 

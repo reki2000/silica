@@ -2147,11 +2147,8 @@ impl CheckerState {
         // T | None
         if rti.kind == TyKind.Option {
             if {
-            case method == "is_none":
-                self.prog.expr_res[eid] = mk_expr_res(ResKind.OptionOp, 1, rt, false)
-                return (TY_BOOL, true)
             case method == "unwrap":
-                self.prog.expr_res[eid] = mk_expr_res(ResKind.OptionOp, 2, rt, false)
+                self.prog.expr_res[eid] = mk_expr_res(ResKind.OptionOp, 0, rt, false)
                 return (rti.elem, true)
             else:
             }
