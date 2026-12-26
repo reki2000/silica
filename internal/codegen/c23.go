@@ -3616,6 +3616,9 @@ func (e *emitter) emitLetStmt(s *hir.LetStmt) {
 		decl := unusedPrefix + e.cDecl(t, cn)
 		if al, ok := s.Init.(*hir.ArrayLitExpr); ok {
 			e.linef("%s = %s;", decl, e.emitArrayBraceInit(al))
+		} else if isArrayFlowExpr(s.Init) {
+			e.linef("%s = {0};", decl)
+			e.emitAssignValueExpr(cn, s.Init)
 		} else if s.Init != nil {
 			e.linef("%s = {0};", decl)
 			e.linef("memcpy(%s, %s, sizeof(%s));", cn, e.emitAddr(s.Init), cn)
@@ -3807,6 +3810,20 @@ func (e *emitter) emitReturnExpr(val hir.Expr) {
 	e.linef("return %s;", rendered)
 }
 
+// isArrayFlowExpr reports whether ex gives an array out of a block. As a C statement
+// expression it would give a pointer to a local of that block, which is dead by the time
+// it is read, so the branches must fill a variable of the enclosing scope instead.
+func isArrayFlowExpr(ex hir.Expr) bool {
+	if ex == nil || ex.ExprType() == nil || ex.ExprType().Kind != hir.TypeArray {
+		return false
+	}
+	switch ex.(type) {
+	case *hir.IfExpr, *hir.SwitchExpr, *hir.BlockExpr, *hir.UnsafeExpr:
+		return true
+	}
+	return false
+}
+
 func (e *emitter) emitAssignValueExpr(dstVar string, val hir.Expr) {
 	switch v := val.(type) {
 	case *hir.SwitchExpr:
@@ -3863,7 +3880,16 @@ func (e *emitter) emitAssignStmt(s *hir.AssignStmt) {
 			if e.prog.NeedsDrop(lt) {
 				e.linef("%s((%s)%s);", e.dropFuncName(lt), e.cDeclarator(lt, "*", ""), lhsPtr)
 			}
-			e.linef("memcpy(%s, %s, %s);", lhsPtr, e.emitAddr(s.RHS), szExpr)
+			src := ""
+			if isArrayFlowExpr(s.RHS) {
+				// a temp, as the branches may read the array that is assigned
+				src = e.nextTemp("arr")
+				e.linef("%s = {0};", e.cDecl(lt, src))
+				e.emitAssignValueExpr(src, s.RHS)
+			} else {
+				src = e.emitAddr(s.RHS)
+			}
+			e.linef("memcpy(%s, %s, %s);", lhsPtr, src, szExpr)
 			if isMoveExpr(s.RHS) && e.prog.NeedsDrop(lt) {
 				e.linef("memset(%s, 0, %s);", e.emitAddr(unwrapMove(s.RHS)), szExpr)
 			}
@@ -4695,13 +4721,19 @@ func (e *emitter) cDeclarator(t *hir.Type, inner string, quals string) string {
 	}
 	switch t.Kind {
 	case hir.TypeArray:
+		// A pointer to an array has its star in parentheses, and `const` belongs to
+		// the innermost element: `const T (*p)[N]`.
 		decl := inner
-		if strings.HasPrefix(inner, "*") || strings.HasPrefix(inner, "const *") {
-			decl = "(" + quals + inner + ")"
-			quals = ""
-		} else {
-			decl = quals + inner
-			quals = ""
+		if strings.HasSuffix(quals, "*") {
+			decl = "*" + decl
+			quals = strings.TrimSuffix(quals, "*")
+		}
+		if rest, ok := strings.CutPrefix(decl, "const *"); ok {
+			decl = "*" + rest
+			quals = "const "
+		}
+		if strings.HasPrefix(decl, "*") {
+			decl = "(" + decl + ")"
 		}
 		return e.cDeclarator(t.Elem, fmt.Sprintf("%s[%d]", decl, t.Len), quals)
 	case hir.TypeFn:

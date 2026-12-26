@@ -192,6 +192,11 @@ func (e *emitter) emitPtrForRead(ex hir.Expr, temps *[]tempDrop) string {
 	if al, ok := ex.(*hir.ArrayLitExpr); ok {
 		// a braced list, as GCC accepts no compound literal for an array
 		init = e.emitArrayBraceInit(al)
+	} else if isArrayFlowExpr(ex) {
+		sub := e.newSubEmitter()
+		sub.emitAssignValueExpr(tmp, ex)
+		e.syncStateFrom(&sub)
+		init = e.zeroInit(et) + ";\n" + sub.buf.String()
 	} else {
 		init = e.emitExpr(ex)
 	}
@@ -953,8 +958,17 @@ func (e *emitter) emitAddrImpl(ex hir.Expr, mutable bool) string {
 			}
 			return fmt.Sprintf("%s(%s, (size_t)(%s))", fn, e.emitAddrImpl(x.Target, mutable), e.emitExpr(x.Index))
 		}
+		if x.Type != nil && x.Type.Kind == hir.TypeArray {
+			return "(&" + e.emitIndex(x, mutable) + "[0])"
+		}
 		return "(&" + e.emitIndex(x, mutable) + ")"
 	case *hir.TupleIndexExpr:
+		if x.ExprType() != nil && x.ExprType().Kind == hir.TypeArray {
+			if mutable {
+				return fmt.Sprintf("(&(%s)._%d[0])", e.emitMutLValue(x.Target), x.Index)
+			}
+			return fmt.Sprintf("(&(%s)._%d[0])", e.emitExpr(x.Target), x.Index)
+		}
 		if mutable {
 			return fmt.Sprintf("(&(%s)._%d)", e.emitMutLValue(x.Target), x.Index)
 		}
@@ -2165,8 +2179,15 @@ func (e *emitter) emitStructInitExpr(x *hir.StructLitExpr, compound bool) string
 			if tmp == "" {
 				tmp = e.nextTemp("lit")
 			}
-			src := e.emitExpr(f.Value)
 			dst := tmp + "." + cIdent(f.Name)
+			if isArrayFlowExpr(f.Value) {
+				sub := e.newSubEmitter()
+				sub.emitAssignValueExpr(dst, f.Value)
+				e.syncStateFrom(&sub)
+				copies = append(copies, sub.buf.String())
+				continue
+			}
+			src := e.emitExpr(f.Value)
 			copies = append(copies, fmt.Sprintf("memcpy(%s, %s, sizeof(%s));", dst, src, dst))
 			if e.prog.NeedsDrop(ft) && e.isOwnedLocalLValue(f.Value) {
 				copies = append(copies, fmt.Sprintf("memset(%s, 0, sizeof(%s));", src, dst))
