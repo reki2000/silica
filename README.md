@@ -130,7 +130,7 @@ Run examples with either `bin/slc` or bootstrapped `bin/slc2`:
 
 ## Documentation
 
-- [Language Guide](docs/LANGUAGE.md) — Complete reference for Silica v0.4.0 syntax, types, control flow, ownership, low-level features, and diagnostics.
+- [Language Guide](docs/LANGUAGE.md) — Complete reference for Silica syntax, types, control flow, ownership, low-level features, and diagnostics.
 - [Grammar](docs/GRAMMAR.md) — The complete EBNF, line rules, and the format of `slc fmt`.
 - [Compiler Architecture](docs/ARCHITECTURE.md) — Two-stage compiler design, flat-arena IR, C23 / `--portable-c` backend, zero-Go bootstrap, and Flutter FFI workflow.
 - [Compiler Contracts (Stage 0)](docs/CONTRACTS.md) — Shared specification, error codes, and v0.3 extensions.

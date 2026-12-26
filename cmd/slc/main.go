@@ -1,4 +1,4 @@
-// Command slc is the Silica v0.4.0 compiler CLI.
+// Command slc is the Silica compiler CLI.
 package main
 
 import (
@@ -10,6 +10,7 @@ import (
 	"silica/internal/driver"
 	"silica/internal/format"
 	"silica/internal/span"
+	"silica/self"
 )
 
 func main() {
@@ -45,7 +46,7 @@ func runCLI(args []string) int {
 }
 
 func printUsage() {
-	fmt.Fprint(os.Stderr, `Silica v0.4.0 compiler (slc)
+	fmt.Fprint(os.Stderr, "Silica "+self.Version+` compiler (slc)
 
 Usage:
   slc check <file.slc | dir>
