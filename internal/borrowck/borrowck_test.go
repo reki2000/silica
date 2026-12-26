@@ -1369,3 +1369,44 @@ pub fn bad() {
 		assertOnlyCode(t, diags, sm, "E0306")
 	})
 }
+
+func TestScalarArgumentFromMutReceiver(t *testing.T) {
+	const decls = `package args
+
+struct Big { v [32]u32 }
+
+struct Cpu {
+    pc u32
+    big Big
+    sub [4]u32
+}
+
+impl Cpu {
+    fn add(mut self, n u32) { self.pc += n }
+    fn load(mut self, b Big) { self.pc = b.v[0] }
+    fn swap(mut self, mut n u32) { n += self.pc }
+    fn read(self, i u32) u32 = self.sub[i]
+}
+
+fn both(mut c Cpu, n u32) { c.pc += n }
+`
+	for _, tc := range []struct {
+		name, body string
+		ok         bool
+	}{
+		{"field", "c.add(c.pc)", true},
+		{"index", "c.add(c.sub[c.pc & 3])", true},
+		{"method", "c.add(c.read(1))", true},
+		{"large struct", "c.load(c.big)", false},
+		{"mut argument", "c.swap(mut c.pc)", false},
+		{"mut parameter of a function", "both(mut c, c.pc)", false},
+	} {
+		_, diags, sm := checkSource(t, "args.slc", decls+"\nfn run(mut c Cpu) { "+tc.body+" }\n")
+		if tc.ok && diags.HasErrors() {
+			t.Errorf("%s: unexpected errors:\n%s", tc.name, span.RenderAll(sm, diags))
+		}
+		if !tc.ok && !hasDiagCode(diags, "E0302") {
+			t.Errorf("%s: expected E0302, got:\n%s", tc.name, span.RenderAll(sm, diags))
+		}
+	}
+}

@@ -12,6 +12,12 @@ impl State {
         self.regs[1] += 1
         self.n += 1
     }
+    // The argument is read before the call, so it may be a part of the receiver.
+    fn move_to(mut self, value u64, i u32) {
+        self.regs[1] = 0
+        self.n = 9
+        self.regs[i] = value
+    }
     fn restore(mut self) { self.regs.copy_from(self.saved) }
 }
 
@@ -69,6 +75,12 @@ pub fn main() {
     s.regs[1] = 7
     s.save()
     s.saved[1].assert_eq(7)
+    s.regs[1].assert_eq(8)
+
+    s.n = 2
+    s.move_to(s.regs[1], s.n)
+    s.regs[2].assert_eq(8)
+    s.move_to(s.regs[2], 1)
     s.regs[1].assert_eq(8)
 
     // A clone of a struct and of an array are values of their own.
