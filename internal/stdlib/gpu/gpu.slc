@@ -23,9 +23,9 @@ extern "C" {
     fn slc_gpu_rt_create_buffer(dev_idx u32, dev_gen u32, byte_size usize, usage u32, label Str, out_idx *mut u32, out_gen *mut u32)
     fn slc_gpu_rt_create_ring(dev_idx u32, dev_gen u32, cap_bytes usize, stride usize, frames u32, is_uniform bool, label Str, out_idx *mut u32, out_gen *mut u32)
     fn slc_gpu_rt_ring_next_frame(idx u32, gen u32)
-    fn slc_gpu_rt_ring_alloc(idx u32, gen u32, elem_count usize, elem_size usize, out_lease_idx *mut u32, out_lease_gen *mut u32, out_ptr *mut usize, out_elem_off *mut u32)
+    fn slc_gpu_rt_ring_alloc(idx u32, gen u32, elem_count usize, elem_size usize, out_lease_idx *mut u32, out_lease_gen *mut u32, out_ptr *mut usize, out_elem_off *mut u32) bool
     fn slc_gpu_rt_ring_commit(ring_idx u32, ring_gen u32, lease_idx u32, lease_gen u32, out_elem_off *mut u32, out_count *mut u32, out_buf_idx *mut u32, out_buf_gen *mut u32)
-    fn slc_gpu_rt_param_push(ring_idx u32, ring_gen u32, src *const u8, byte_len usize) u32
+    fn slc_gpu_rt_param_push(ring_idx u32, ring_gen u32, src *const u8, byte_len usize, out_off *mut u32) bool
 
     fn slc_gpu_rt_create_readback(dev_idx u32, dev_gen u32, max_bytes usize, slots u32, label Str, out_idx *mut u32, out_gen *mut u32)
     fn slc_gpu_rt_readback_poll(rb_idx u32, rb_gen u32, dev_idx u32, dev_gen u32, slot u32, seq u64, count usize, elem_size usize, wait bool, out_map_idx *mut u32, out_map_gen *mut u32, out_ptr *mut usize) u32
@@ -754,13 +754,16 @@ impl gpu__Ring[T] {
         unsafe { slc_gpu_rt_ring_next_frame(self.h_idx, self.h_gen) }
     }
 
-    pub fn alloc(mut self, count usize) gpu__Lease[T] {
+    pub fn alloc(mut self, count usize) ?gpu__Lease[T] {
         var lidx u32 = 0
         var lgen u32 = 0
         var ptr usize = 0
         var off u32 = 0
-        unsafe { slc_gpu_rt_ring_alloc(self.h_idx, self.h_gen, count, self.stride, &mut lidx, &mut lgen, &mut ptr, &mut off) }
-        gpu__Lease[T].make(lidx, lgen, ptr, count, off)
+        let ok = unsafe { slc_gpu_rt_ring_alloc(self.h_idx, self.h_gen, count, self.stride, &mut lidx, &mut lgen, &mut ptr, &mut off) }
+        if !ok {
+            return none
+        }
+        some(gpu__Lease[T].make(lidx, lgen, ptr, count, off))
     }
 
     pub fn commit(mut self, move lease gpu__Lease[T]) gpu__Span[T] {
@@ -772,13 +775,17 @@ impl gpu__Ring[T] {
         gpu__Span[T].make(eoff, cnt, bidx, bgen)
     }
 
-    pub fn push_slice(mut self, src []T) gpu__Span[T] {
-        var lease = self.alloc(src.len)
-        let dst = lease.slice
-        for i in 0..<src.len {
-            dst[i] = src[i]
+    pub fn push_slice(mut self, src []T) ?gpu__Span[T] {
+        if let l = self.alloc(src.len) {
+            var lease = move l
+            let dst = lease.slice
+            for i in 0..<src.len {
+                dst[i] = src[i]
+            }
+            some(self.commit(move lease))
+        } else {
+            none
         }
-        self.commit(move lease)
     }
 }
 
@@ -801,8 +808,13 @@ impl gpu__ParamRing[T] {
         unsafe { slc_gpu_rt_ring_next_frame(self.h_idx, self.h_gen) }
     }
 
-    pub fn push(mut self, val T) u32 {
-        unsafe { slc_gpu_rt_param_push(self.h_idx, self.h_gen, bitcast(*const u8, &val), size_of(T)) }
+    pub fn push(mut self, val T) ?u32 {
+        var off u32 = 0
+        let ok = unsafe { slc_gpu_rt_param_push(self.h_idx, self.h_gen, bitcast(*const u8, &val), size_of(T), &mut off) }
+        if !ok {
+            return none
+        }
+        some(off)
     }
 }
 
@@ -1078,14 +1090,20 @@ impl gpu__MappedRing[T] {
         self.cursor = 0
     }
 
-    pub fn alloc(mut self, count usize) gpu__MappedLease[T] {
+    pub fn alloc(mut self, count usize) ?gpu__MappedLease[T] {
+        let rem = self.cap_bytes - self.cursor
+        if self.stride != 0 && count > rem / self.stride {
+            return none
+        }
         let bytes = count * self.stride
-        assert_true(self.cursor + bytes <= self.cap_bytes)
+        if bytes > rem {
+            return none
+        }
         let frame_off = self.cur_frame.usize * self.cap_bytes
         let off = self.cursor
         self.cursor += bytes
         let eoff = if self.stride == 0 { 0.u32 } else { (off / self.stride).u32 }
-        gpu__MappedLease[T].make(self.base + frame_off + off, count, eoff, off)
+        some(gpu__MappedLease[T].make(self.base + frame_off + off, count, eoff, off))
     }
 
     pub fn used_bytes(self) usize = self.cursor
@@ -1123,14 +1141,16 @@ impl gpu__MappedParamRing[T] {
         self.cursor = 0
     }
 
-    pub fn push(mut self, val T) u32 {
-        assert_true(self.cursor + self.stride <= self.cap_bytes)
+    pub fn push(mut self, val T) ?u32 {
+        if self.stride > self.cap_bytes - self.cursor {
+            return none
+        }
         let frame_off = self.cur_frame.usize * self.cap_bytes
         let off = self.cursor
         let dst = bitcast(*mut T, self.base + frame_off + off)
         unsafe { *dst = val }
         self.cursor += self.stride
-        off.u32
+        some(off.u32)
     }
 
     pub fn used_bytes(self) usize = self.cursor

@@ -169,16 +169,20 @@ static inline SLC_UNUSED void slc_gpu_rt_ring_next_frame(uint32_t idx, uint32_t 
     slc_gpu_wslots[idx].cur_frame = (slc_gpu_wslots[idx].cur_frame + 1U) % slc_gpu_wslots[idx].frames;
     slc_gpu_wslots[idx].cursor = 0;
 }
-static inline SLC_UNUSED void slc_gpu_rt_ring_alloc(uint32_t idx, uint32_t gen, size_t elem_count, size_t elem_size, uint32_t* lidx, uint32_t* lgen, size_t* out_ptr, uint32_t* out_eoff) {
+static inline SLC_UNUSED bool slc_gpu_rt_ring_alloc(uint32_t idx, uint32_t gen, size_t elem_count, size_t elem_size, uint32_t* lidx, uint32_t* lgen, size_t* out_ptr, uint32_t* out_eoff) {
     (void)gen;
     slc_gpu_wslot_t* r = &slc_gpu_wslots[idx];
+    size_t rem = r->cap - r->cursor;
+    if (SLC_UNLIKELY(elem_size != 0 && elem_count > rem / elem_size)) return false;
     size_t bytes = elem_count * elem_size;
+    if (SLC_UNLIKELY(bytes > rem)) return false;
+    uint32_t ls = slc_gpu_walloc_slot();
+    if (SLC_UNLIKELY(ls == 0)) return false;
     size_t off = r->cursor;
     uint8_t* base = slc_gpu_walign256_ptr(r->arena) + (size_t)r->cur_frame * r->cap;
     r->cursor += bytes;
     r->active_off = (uint32_t)off;
     r->active_len = (uint32_t)bytes;
-    uint32_t ls = slc_gpu_walloc_slot();
     slc_gpu_wslots[ls].host_id = idx;
     slc_gpu_wslots[ls].active_off = (uint32_t)off;
     slc_gpu_wslots[ls].active_len = (uint32_t)bytes;
@@ -186,6 +190,7 @@ static inline SLC_UNUSED void slc_gpu_rt_ring_alloc(uint32_t idx, uint32_t gen, 
     *lidx = ls; *lgen = slc_gpu_wslots[ls].gen;
     *out_ptr = (size_t)(uintptr_t)(base + off);
     *out_eoff = elem_size ? (uint32_t)(off / elem_size) : 0U;
+    return true;
 }
 static inline SLC_UNUSED void slc_gpu_rt_ring_commit(uint32_t ridx, uint32_t rgen, uint32_t lidx, uint32_t lgen, uint32_t* eoff, uint32_t* cnt, uint32_t* bidx, uint32_t* bgen) {
     (void)rgen; (void)lgen;
@@ -197,15 +202,17 @@ static inline SLC_UNUSED void slc_gpu_rt_ring_commit(uint32_t ridx, uint32_t rge
     *bidx = ridx; *bgen = r->gen;
     l->used = false;
 }
-static inline SLC_UNUSED uint32_t slc_gpu_rt_param_push(uint32_t ridx, uint32_t rgen, const uint8_t* src, size_t byte_len) {
+static inline SLC_UNUSED bool slc_gpu_rt_param_push(uint32_t ridx, uint32_t rgen, const uint8_t* src, size_t byte_len, uint32_t* out_off) {
     (void)rgen;
     slc_gpu_wslot_t* r = &slc_gpu_wslots[ridx];
+    if (SLC_UNLIKELY(r->stride > r->cap - r->cursor || byte_len > r->stride)) return false;
     size_t off = r->cursor;
     uint8_t* base = slc_gpu_walign256_ptr(r->arena) + (size_t)r->cur_frame * r->cap;
     memcpy(base + off, src, byte_len);
     r->cursor += r->stride;
     r->dirty = true;
-    return (uint32_t)off;
+    *out_off = (uint32_t)off;
+    return true;
 }
 static inline SLC_UNUSED void slc_gpu_rt_create_readback(uint32_t dev_idx, uint32_t dev_gen, size_t max_bytes, uint32_t slots, slc_str label, uint32_t* out_idx, uint32_t* out_gen) {
     (void)dev_gen; (void)label;
@@ -538,17 +545,18 @@ static inline SLC_UNUSED void slc_gpu_rt_ring_next_frame(uint32_t idx, uint32_t 
     r->cur_frame = (r->cur_frame + 1U) % r->frames;
     r->cursor = 0;
 }
-static inline SLC_UNUSED void slc_gpu_rt_ring_alloc(uint32_t idx, uint32_t gen, size_t elem_count, size_t elem_size, uint32_t* lidx, uint32_t* lgen, size_t* out_ptr, uint32_t* out_eoff) {
+static inline SLC_UNUSED bool slc_gpu_rt_ring_alloc(uint32_t idx, uint32_t gen, size_t elem_count, size_t elem_size, uint32_t* lidx, uint32_t* lgen, size_t* out_ptr, uint32_t* out_eoff) {
     (void)gen;
     slc_gpu_nslot_t* r = &slc_gpu_nslots[idx];
+    size_t rem = r->cap - r->cursor;
+    if (SLC_UNLIKELY(elem_size != 0 && elem_count > rem / elem_size)) return false;
     size_t bytes = elem_count * elem_size;
-    if (SLC_UNLIKELY(r->cursor + bytes > r->cap)) {
-        slc_bounds_fail(r->cursor, bytes, r->cap);
-    }
+    if (SLC_UNLIKELY(bytes > rem)) return false;
+    uint32_t ls = slc_gpu_nalloc(4);
+    if (SLC_UNLIKELY(ls == 0)) return false;
     size_t off = r->cursor;
     uint8_t* ptr = r->data + (size_t)r->cur_frame * r->cap + off;
     r->cursor += bytes;
-    uint32_t ls = slc_gpu_nalloc(4);
     slc_gpu_nslots[ls].owner_idx = idx;
     slc_gpu_nslots[ls].lease_off = off;
     slc_gpu_nslots[ls].lease_len = bytes;
@@ -556,6 +564,7 @@ static inline SLC_UNUSED void slc_gpu_rt_ring_alloc(uint32_t idx, uint32_t gen, 
     *lidx = ls; *lgen = slc_gpu_nslots[ls].gen;
     *out_ptr = (size_t)(uintptr_t)ptr;
     *out_eoff = elem_size ? (uint32_t)(off / elem_size) : 0U;
+    return true;
 }
 static inline SLC_UNUSED void slc_gpu_rt_ring_commit(uint32_t ridx, uint32_t rgen, uint32_t lidx, uint32_t lgen, uint32_t* eoff, uint32_t* cnt, uint32_t* bidx, uint32_t* bgen) {
     (void)rgen; (void)lgen;
@@ -570,12 +579,10 @@ static inline SLC_UNUSED void slc_gpu_rt_ring_commit(uint32_t ridx, uint32_t rge
     *bidx = ridx; *bgen = r->gen;
     slc_gpu_nfree_slot(lidx, l->gen);
 }
-static inline SLC_UNUSED uint32_t slc_gpu_rt_param_push(uint32_t ridx, uint32_t rgen, const uint8_t* src, size_t byte_len) {
+static inline SLC_UNUSED bool slc_gpu_rt_param_push(uint32_t ridx, uint32_t rgen, const uint8_t* src, size_t byte_len, uint32_t* out_off) {
     (void)rgen;
     slc_gpu_nslot_t* r = &slc_gpu_nslots[ridx];
-    if (SLC_UNLIKELY(r->cursor + r->stride > r->cap)) {
-        slc_bounds_fail(r->cursor, r->stride, r->cap);
-    }
+    if (SLC_UNLIKELY(r->stride > r->cap - r->cursor || byte_len > r->stride)) return false;
     size_t off = r->cursor;
     memcpy(r->data + (size_t)r->cur_frame * r->cap + off, src, byte_len);
     r->cursor += r->stride;
@@ -583,7 +590,8 @@ static inline SLC_UNUSED uint32_t slc_gpu_rt_param_push(uint32_t ridx, uint32_t 
     d->upload_calls++;
     d->upload_bytes += (uint64_t)byte_len;
     d->ring_direct_bytes += (uint64_t)byte_len;
-    return (uint32_t)off;
+    *out_off = (uint32_t)off;
+    return true;
 }
 static inline SLC_UNUSED void slc_gpu_rt_create_readback(uint32_t dev_idx, uint32_t dev_gen, size_t max_bytes, uint32_t slots, slc_str label, uint32_t* out_idx, uint32_t* out_gen) {
     (void)dev_gen; (void)label;

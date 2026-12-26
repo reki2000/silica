@@ -889,7 +889,7 @@ pub fn bad() {
     var cfg = gpu.DeviceConfig.defaults
     var dev = gpu.open(cfg).unwrap
     var ring = gpu.Ring[u32].new(mut dev, 8, 2, "r")
-    var lease = ring.alloc(2)
+    var lease = ring.alloc(2).unwrap
     let s = lease.slice
     let _span = ring.commit(move lease)
     s[0] = 42
@@ -906,7 +906,7 @@ pub fn bad() {
     var cfg = gpu.DeviceConfig.defaults
     var dev = gpu.open(cfg).unwrap
     var ring = gpu.Ring[u32].new(mut dev, 8, 2, "r")
-    var lease = ring.alloc(2)
+    var lease = ring.alloc(2).unwrap
     let s = lease.slice
     let s2 = lease.slice
     s[0] = 1
@@ -948,7 +948,7 @@ pub fn bad() {
     var cfg = gpu.DeviceConfig.defaults
     var dev = gpu.open(cfg).unwrap
     var ring = gpu.Ring[u32].new(mut dev, 8, 2, "r")
-    var lease = ring.alloc(2)
+    var lease = ring.alloc(2).unwrap
     let _span = ring.commit(move lease)
     let _s = lease.slice
 }
@@ -980,7 +980,7 @@ pub fn bad(p *const u32) []u32 = slice_from_raw(p, 4)
 import std.gpu
 pub fn bad(raw *mut u8) {
     var ring = gpu.MappedRing[u32].from_raw(raw, 8, 2)
-    var lease = ring.alloc(2)
+    var lease = ring.alloc(2).unwrap
     let s1 = lease.slice
     let s2 = lease.slice
     s1[0] = 1

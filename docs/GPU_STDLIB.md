@@ -27,6 +27,16 @@
 - **ネイティブビルド（Linux / macOS / Windows）**: 標準の C23 ツールチェイン（`clang`）のみで完結し、`wgpu-native` の事前導入は**不要**（外部 `wgpu` ラッパを明示的に使う場合のみ `--gpu=wgpu` + `WGPU_NATIVE_DIR` を指定）。
 - **Wasm WebGPU ビルド（`--target=wasm32-webgpu`）**: `.wasm` リンクには `clang --target=wasm32` と `wasm-ld`（`lld`）が必要。`--emit-c` / `--emit-asm` および `.webgpu.mjs` 出力は `clang` 単体で動作する。
 
+### リングバッファの契約（オーバーフロー・フレーム同期・オフセット）
+
+- **オーバーフローは `Option`（`none`）で返却**: 容量不足・乗算オーバーフロー・スロット枯渇時にプロセスを終了（`assert_true` / abort）しない。Flutter 等の組み込みホストでも安全にエラー回復できる。
+  - `MappedRing[T].alloc(count) -> ?MappedLease[T]`
+  - `MappedParamRing[T].push(val) -> ?u32`
+  - `Ring[T].alloc(count) -> ?Lease[T]` / `Ring[T].push_slice(src) -> ?Span[T]`
+  - `ParamRing[T].push(val) -> ?u32`
+- **`next_frame()` の GPU 同期はホスト責務**: `next_frame()` は CPU 側のフレームインデックスを進めて `cursor` を 0 に戻すだけで、**GPU が次のフレーム領域を使い終わったかは検証しない**。再利用前にフェンス / タイムラインセマフォ / コマンド完了待ちで同期を取るのはホスト側の責任である。
+- **オフセットはフレーム内相対値**: `MappedLease[T].elem_offset`、`MappedLease[T].byte_offset`、および `MappedParamRing[T].push` が返す `?u32` は**現在のフレームスロット先頭からの相対オフセット**である。複数フレームを 1 つのバッファに連続配置して `base` からの絶対位置を参照する場合は、`ring.frame_byte_offset + lease.byte_offset` のように `frame_byte_offset` を加算すること。
+
 ---
 
 ## 目次

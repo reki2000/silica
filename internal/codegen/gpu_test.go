@@ -61,12 +61,17 @@ pub fn main() {
 
     ring.next_frame
     pr.next_frame
-    var lease = ring.alloc(2)
+    var lease = ring.alloc(2).unwrap
     let s = lease.slice
     s[0] = 0x11223344
     s[1] = 0x55667788
     let span = ring.commit(move lease)
-    let _off = pr.push(Params{count: 2, _pad0: 0, _pad1: 0, _pad2: 0})
+    assert_true(ring.alloc(100).is_none)
+    let _off = pr.push(Params{count: 2, _pad0: 0, _pad1: 0, _pad2: 0}).unwrap
+    let _o1 = pr.push(Params{count: 3, _pad0: 0, _pad1: 0, _pad2: 0}).unwrap
+    let _o2 = pr.push(Params{count: 4, _pad0: 0, _pad1: 0, _pad2: 0}).unwrap
+    let _o3 = pr.push(Params{count: 5, _pad0: 0, _pad1: 0, _pad2: 0}).unwrap
+    assert_true(pr.push(Params{count: 6, _pad0: 0, _pad1: 0, _pad2: 0}).is_none)
 
     var enc = dev.encoder
     enc.copy_buffer(span, mut dst, 0)
@@ -228,7 +233,7 @@ pub fn main() {
     var ring = gpu.MappedRing[u32].from_raw(&mut backing[0], 16, 2)
     var pr = gpu.MappedParamRing[DrawParams].from_raw(&mut pbacking[0], 2, 2)
 
-    var lease = ring.alloc(3)
+    var lease = ring.alloc(3).unwrap
     let dst = lease.slice
     dst[0] = 0x11112222
     dst[1] = 0x33334444
@@ -236,15 +241,21 @@ pub fn main() {
     assert_eq(lease.elem_offset.u64, 0)
     assert_eq(lease.byte_offset.u64, 0)
     assert_eq(ring.used_bytes.u64, 12)
+    assert_true(ring.alloc(100).is_none)
+    assert_true(ring.alloc(0xFFFFFFFFFFFFFFFF).is_none)
 
-    let off0 = pr.push(DrawParams{prim_count: 3, stride: 4, _pad0: 0, _pad1: 0})
-    let off1 = pr.push(DrawParams{prim_count: 7, stride: 4, _pad0: 0, _pad1: 0})
+    let off0 = pr.push(DrawParams{prim_count: 3, stride: 4, _pad0: 0, _pad1: 0}).unwrap
+    let off1 = pr.push(DrawParams{prim_count: 7, stride: 4, _pad0: 0, _pad1: 0}).unwrap
     assert_eq(off0.u64, 0)
     assert_eq(off1.u64, 256)
+    assert_true(pr.push(DrawParams{prim_count: 9, stride: 4, _pad0: 0, _pad1: 0}).is_none)
 
     ring.next_frame
+    pr.next_frame
     assert_eq(ring.current_frame.u64, 1)
     assert_eq(ring.frame_byte_offset.u64, 64)
+    assert_true(ring.alloc(2).is_some)
+    assert_true(pr.push(DrawParams{prim_count: 1, stride: 4, _pad0: 0, _pad1: 0}).is_some)
 
     var tape = gpu.CmdTape.new(8)
     tape.push4(1, 0, off1, 3)

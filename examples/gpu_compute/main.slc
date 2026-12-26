@@ -41,7 +41,7 @@ pub fn gpu_smoke_wasm() u32 {
         var d = move dev
         var prim_ring = gpu.Ring[GpuPrim].new(mut d, 16, 3, "prims")
         prim_ring.next_frame
-        var lease = prim_ring.alloc(2)
+        var lease = prim_ring.alloc(2).unwrap
         let dst = lease.slice
         dst[0] = GpuPrim{xy0: [1.0, 2.0], xy1: [3.0, 4.0], rgba0: 0xFF0000FF, rgba1: 0x00FF00FF, flags: PrimFlags{textured: 1, gouraud: 0, alpha_test: 0, blend_mode: 1, psm: 0}, _pad: 0}
         dst[1] = GpuPrim{xy0: [5.0, 6.0], xy1: [7.0, 8.0], rgba0: 0x11223344, rgba1: 0x55667788, flags: PrimFlags{textured: 0, gouraud: 1, alpha_test: 0, blend_mode: 0, psm: 0}, _pad: 0}
@@ -89,14 +89,14 @@ pub fn main() {
     vram_stage.next_frame
     param_ring.next_frame
 
-    var lease = prim_ring.alloc(2)
+    var lease = prim_ring.alloc(2).unwrap
     let dst = lease.slice
     dst[0] = GpuPrim{xy0: [1.0, 2.0], xy1: [3.0, 4.0], rgba0: 0xDEADBEEF, rgba1: 0xCAFEBABE, flags: PrimFlags{textured: 1, gouraud: 1, alpha_test: 0, blend_mode: 1, psm: 0}, _pad: 0}
     dst[1] = GpuPrim{xy0: [5.0, 6.0], xy1: [7.0, 8.0], rgba0: 0x11223344, rgba1: 0x55667788, flags: PrimFlags{textured: 0, gouraud: 0, alpha_test: 1, blend_mode: 0, psm: 2}, _pad: 0}
     let prim_span = prim_ring.commit(move lease)
     assert_eq(prim_span.count.u64, 2)
 
-    var vlease = vram_stage.alloc(4)
+    var vlease = vram_stage.alloc(4).unwrap
     let vdst = vlease.slice
     vdst[0] = 0x10203040
     vdst[1] = 0x50607080
@@ -109,7 +109,7 @@ pub fn main() {
         fb_stride_px: 4,
         prim_start: prim_span.elem_offset,
         prim_count: prim_span.count,
-    })
+    }).unwrap
 
     // 4. Encode copy + compute pass cascade + integrated readback in a single submit
     var enc = dev.encoder
