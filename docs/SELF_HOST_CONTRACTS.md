@@ -136,6 +136,4 @@ The Stage 1 parser accepts the whole grammar. For syntax that the checker or cod
 - `defer`, f-strings, and `return`/`break`/`continue` as expressions
 - `size_of`, `offset_of`, array lengths other than a literal, and qualified type names
 
-The checker does not know `.clone` of an array or a struct, `copy_from`, and `copy_within`, and reports `E0201` for them.
-
-`self/*.slc` therefore uses the rest of the language only. `tests/syntax/` holds programs that both parsers accept or reject, and `syntax_core.slc` and `optional.slc` in `tests/run/` must print the same result with both compilers.
+`self/*.slc` therefore uses the rest of the language only. `tests/syntax/` holds programs that both parsers accept or reject, and `syntax_core.slc`, `optional.slc` and `copy.slc` in `tests/run/` must print the same result with both compilers.

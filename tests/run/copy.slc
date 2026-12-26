@@ -25,7 +25,46 @@ fn first(a [32]u64) u64 = a[1]
 
 fn fill(dst mut []u32, src []u32) { dst.copy_from(src) }
 
+struct Regs {
+    a [16]u64
+}
+
+impl Regs {
+    fn sum(self) u64 = self.a[0] + self.a[1]
+}
+
+fn mix(dst mut []u64, src [16]u64) u64 {
+    dst[0] = 100
+    src[0]
+}
+
+fn mix2(mut dst Regs, src Regs) u64 {
+    dst.a[0] = 100
+    src.a[0]
+}
+
+fn take(move s Regs) u64 {
+    var t = move s
+    t.a[0] = 50
+    t.sum
+}
+
+// A clone as an argument does not see a write to the original.
+fn values_of_their_own() {
+    var s = Regs{a: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]}
+    let c = s.a.clone
+    mix(s.a[0..<16], c.clone).assert_eq(1)
+    s.a[0] = 1
+    mix2(mut s, s.clone).assert_eq(1)
+    s.a[0].assert_eq(100)
+    s.a.copy_from(c)
+    s.clone.sum.assert_eq(3)
+    take(move s.clone).assert_eq(52)
+    s.sum.assert_eq(3)
+}
+
 pub fn main() {
+    values_of_their_own()
     var s State
     s.regs[1] = 7
     s.save()

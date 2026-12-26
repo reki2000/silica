@@ -103,6 +103,7 @@ enum ResKind {
     EndianMemOp
     BitTest
     SliceLen
+    CopyOp
 }
 
 struct ExprRes {
@@ -2192,12 +2193,67 @@ impl CheckerState {
                 return (rt, true)
             }
         }
+        // Explicit copies: `value.clone`, `dst.copy_from(src)`, `s.copy_within(from, to, count)`
+        let is_seq = rti.kind == TyKind.Array || rti.kind == TyKind.Slice
+        var cop u32 = NO_ID
+        var want u32 = 0
+        if {
+        case method == "clone" && (rti.kind == TyKind.Array || rti.kind == TyKind.Struct): cop = 0
+        case method == "copy_from" && is_seq: cop = 1; want = 1
+        case method == "copy_within" && is_seq: cop = 2; want = 3
+        else:
+        }
+        if cop != NO_ID {
+            return (self.check_copy_method(ast, eid, recv_id, rt, cop, want, args_start, args_len, sp, mut diags), true)
+        }
         // Array / Slice `.len`
         if (rti.kind == TyKind.Array || rti.kind == TyKind.Slice) && method == "len" && args_len == 0 {
             self.prog.expr_res[eid] = mk_expr_res(ResKind.SliceLen, 0, rt, false)
             return (TY_USIZE, true)
         }
         (TY_ERROR, false)
+    }
+
+    fn check_copy_method(mut self, ast Ast, eid u32, recv_id u32, rt u32, cop u32, want u32, args_start u32, args_len u32, sp Span, mut diags DiagBag) u32 {
+        let rti = self.prog.types.infos[rt]
+        if args_len != want {
+            self.err(mut diags, sp, move String.from("wrong number of arguments for a copy"))
+            return TY_ERROR
+        }
+        if self.prog.needs_drop(if cop == 0 { rt } else { rti.elem }) {
+            self.err(mut diags, sp, move String.from("cannot copy a type that owns memory"))
+            return TY_ERROR
+        }
+        self.prog.expr_res[eid] = mk_expr_res(ResKind.CopyOp, cop, rt, false)
+        if cop == 0 { return rt }
+        if rti.kind == TyKind.Slice && !rti.is_mut {
+            let rex = ast.exprs[recv_id]
+            if rex.kind != ExprKind.SliceRange || self.prog.types.kind_of(self.prog.expr_types[rex.lhs_id]) != TyKind.Array {
+                self.err(mut diags, sp, move String.from("cannot copy into an immutable slice"))
+                return TY_ERROR
+            }
+            // a range of an array borrows the array mutably
+            self.prog.expr_types[recv_id] = self.prog.types.make_slice(rti.elem, true)
+        }
+        if cop == 2 {
+            for i in 0..<args_len {
+                let aid = ast.call_args[ast.u32_pool[(args_start + i).usize]].expr_id
+                let _ = self.check_expr(ast, aid, TY_USIZE, mut diags)
+                let _ = self.unify_assign(ast, TY_USIZE, aid, ast.exprs[aid].sp, mut diags)
+            }
+            return TY_VOID
+        }
+        let aid = ast.call_args[ast.u32_pool[args_start]].expr_id
+        let exp = if rti.kind == TyKind.Array { rt } else { self.prog.types.make_slice(rti.elem, false) }
+        let st = self.check_expr(ast, aid, exp, mut diags)
+        if st == TY_ERROR { return TY_ERROR }
+        let sti = self.prog.types.infos[st]
+        if (sti.kind != TyKind.Array && sti.kind != TyKind.Slice) || sti.elem != rti.elem {
+            self.err(mut diags, sp, move String.from("`.copy_from` expects an array or a slice of the same element type"))
+        } else if sti.kind == TyKind.Array && rti.kind == TyKind.Array && sti.arr_len != rti.arr_len {
+            self.err(mut diags, sp, move String.from("`.copy_from` needs equal lengths"))
+        }
+        TY_VOID
     }
 
     fn check_method_call(mut self, ast Ast, eid u32, ex ExprNode, expected u32, mut diags DiagBag) u32 {
