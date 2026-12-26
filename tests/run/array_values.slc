@@ -1,0 +1,224 @@
+package main
+
+// A function returns an array.
+fn ret_f(n u32) [3]u32 = [n, 2, 3]
+fn ret_g(n u32) [3]u32 {
+    if n == 0 { return ret_f(9) }
+    var a = ret_f(n)
+    a[1] = 7
+    a
+}
+fn ret_h(p [3]u32) u32 = p[0] + p[1]
+fn test_ret() {
+    let a = ret_f(1)
+    var b = ret_g(4)
+    b = ret_f(b[1])
+    (a[0] + b[0]).u64.assert_eq(8)
+    ret_h(ret_g(4)).u64.assert_eq(11)
+    ret_f(5)[0].u64.assert_eq(5)
+    ret_h(ret_g(0)).u64.assert_eq(11)
+}
+
+// The array owns its elements.
+fn retown_f(s Str) [2]String {
+    let t = "tmp".to_string
+    t.len.u64.assert_eq(3)
+    [s.to_string, "b".to_string]
+}
+fn test_retown() {
+    var a = retown_f("abc")
+    a = retown_f("xy")
+    a[0].len.u64.assert_eq(2)
+}
+
+// The array comes from a branch or a field.
+fn retif_f(n u32) [2]u32 = if n == 1 { [1, 2] } else { [3, 4] }
+fn retif_g(n u32) [2]u32 { if n { case 1: retif_f(n) else: [n, n] } }
+struct RetifS { a [2]u32 }
+impl RetifS { fn get(self) [2]u32 = self.a }
+fn test_retif() {
+    retif_f(1)[1].u64.assert_eq(2)
+    retif_g(6)[1].u64.assert_eq(6)
+    let s = RetifS{a: retif_f(2)}
+    s.get[0].u64.assert_eq(3)
+    var n u32 = 0
+    for x in s.get { n += x }
+    n.u64.assert_eq(7)
+}
+
+// Nested arrays.
+fn nest_f() [2][3]u32 = [[1, 2, 3], [4, 5, 6]]
+fn test_nest() {
+    let a = nest_f()
+    a[1][2].u64.assert_eq(6)
+}
+
+// A list of arrays.
+fn test_list() {
+    var l = List[[3]u32].new
+    l.push([1, 2, 3])
+    let a [3]u32 = [4, 5, 6]
+    l.push(a)
+    l[0][0].u64.assert_eq(1)
+    l[1][1] = 9
+    ret_h(l[1]).u64.assert_eq(13)
+    l[0] = a
+    l[0][2].u64.assert_eq(6)
+    var n u32 = 0
+    for x in l { n += x[1] }
+    n.u64.assert_eq(14)
+}
+
+// `pop` gives an optional array.
+fn test_pop() {
+    var l = List[[3]u32].new
+    l.push([1, 2, 3])
+    if l.pop() {
+    case x [3]u32: x[1].u64.assert_eq(2)
+    case none: 0.u64.assert_eq(1)
+    }
+    l.len.u64.assert_eq(0)
+}
+
+// A list drops the arrays that own their elements.
+fn test_listown() {
+    var l = List[[2]String].new
+    l.push(["a".to_string, "bc".to_string])
+    l[0][1].len.u64.assert_eq(2)
+}
+
+// An optional array.
+fn opt_f(n u32) [2]u32 | None {
+    if n == 0 { return none }
+    [n, 2]
+}
+fn test_opt() {
+    if opt_f(3) {
+    case x [2]u32: x[0].u64.assert_eq(3)
+    case none: 0.u64.assert_eq(1)
+    }
+}
+
+// A map of arrays.
+fn test_map() {
+    var m = Map[u32, [2]u32].new
+    m.set(1, [5, 6])
+    if m.get(1) {
+    case x [2]u32: x[1].u64.assert_eq(6)
+    case none: 0.u64.assert_eq(1)
+    }
+}
+
+// An array in a tuple.
+fn tup_f() ([2]u32, u32) = ([1, 2], 3)
+fn test_tup() {
+    let t = tup_f()
+    t.0[1].u64.assert_eq(2)
+    let a [2]u32 = [7, 8]
+    let u = (a, 1.u32)
+    u.0[0].u64.assert_eq(7)
+}
+
+// An array in an enum payload.
+enum EnumE {
+    A([2]u32)
+    B
+}
+fn test_enum() {
+    let e = EnumE.A([1, 2])
+    if e {
+    case .A(x): x[1].u64.assert_eq(2)
+    case .B: 0.u64.assert_eq(1)
+    }
+}
+
+// A pointer to an array.
+fn ptr_f(p *const [3]u32) u32 { unsafe { (*p)[1] } }
+fn test_ptr() {
+    var a [2][3]u32 = [[1, 2, 3], [4, 5, 6]]
+    var b [3]u32 = [7, 8, 9]
+    unsafe {
+        let p = &a[1]
+        (*p)[0].u64.assert_eq(4)
+        let q = &b
+        (*q)[2].u64.assert_eq(9)
+        ptr_f(&b).u64.assert_eq(8)
+        ret_h(*q).u64.assert_eq(15)
+    }
+}
+
+// An array as a `move` argument.
+fn mv_f(move a [2]String) u32 = a[0].len.u32
+fn test_mv() {
+    let a = ["abc".to_string, "d".to_string]
+    mv_f(move a).u64.assert_eq(3)
+    mv_f(move ["x".to_string, "y".to_string]).u64.assert_eq(1)
+}
+
+// `??` with arrays.
+struct CoS {
+    a [2]u32
+}
+
+fn co_pick(mut l List[[2]u32]) [2]u32 = l.pop() ?? [8, 9]
+
+fn test_co() {
+    var l = List[[2]u32].new
+    let a [2]u32 = [1, 2]
+    l.push(a)
+    co_pick(mut l)[1].u64.assert_eq(2)
+    let b = co_pick(mut l)
+    b[1].u64.assert_eq(9)
+    let c = l.pop() ?? a
+    c[0].u64.assert_eq(1)
+    let s = CoS{a: l.pop() ?? co_pick(mut l)}
+    s.a[0].u64.assert_eq(8)
+}
+
+// Owned arrays leave a list, a map, an optional and a branch once.
+fn owned_pair(s Str) [2]String {
+    let a = [s.to_string, "z".to_string]
+    move a
+}
+
+fn test_owned() {
+    var l = List[[2]String].new
+    l.push(owned_pair("one"))
+    l.push(owned_pair("three"))
+    l[0] = owned_pair("four")
+    let a = l.pop() ?? owned_pair("x")
+    a[0].len.u64.assert_eq(5)
+    let b = l.pop() ?? owned_pair("x")
+    b[0].len.u64.assert_eq(4)
+    let c = l.pop() ?? owned_pair("x")
+    c[0].len.u64.assert_eq(1)
+    var n u32 = 0
+    for s in owned_pair("ab") { n += s.len.u32 }
+    n.u64.assert_eq(3)
+    var m = Map[u32, [2]String].new
+    m.set(1, owned_pair("m"))
+    m.set(1, owned_pair("mm"))
+    if m.remove(1) {
+    case p [2]String: p[0].len.u64.assert_eq(2)
+    case none: 0.u64.assert_eq(1)
+    }
+    m.set(2, owned_pair("left"))
+}
+
+pub fn main() {
+    test_ret()
+    test_retown()
+    test_retif()
+    test_nest()
+    test_list()
+    test_pop()
+    test_listown()
+    test_opt()
+    test_map()
+    test_tup()
+    test_enum()
+    test_ptr()
+    test_mv()
+    test_co()
+    test_owned()
+}
