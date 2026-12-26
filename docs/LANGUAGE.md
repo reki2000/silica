@@ -1,4 +1,4 @@
-# Silica Language Guide (v0.4.0)
+# Silica Language Guide (v0.5.0)
 
 This guide documents the Silica programming language (`.slc`) as implemented by the Stage 0 Go compiler. The Stage 1 self-hosted compiler implements a [subset](SELF_HOST_CONTRACTS.md#8-language-coverage). [GRAMMAR.md](GRAMMAR.md) has the complete grammar.
 
