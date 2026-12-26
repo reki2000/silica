@@ -192,7 +192,7 @@ func (e *emitter) emitPtrForRead(ex hir.Expr, temps *[]tempDrop) string {
 	if al, ok := ex.(*hir.ArrayLitExpr); ok {
 		// a braced list, as GCC accepts no compound literal for an array
 		init = e.emitArrayBraceInit(al)
-	} else if isArrayFlowExpr(ex) {
+	} else if isArrayFlowExpr(ex) || isArrayClone(ex) {
 		sub := e.newSubEmitter()
 		sub.emitAssignValueExpr(tmp, ex)
 		e.syncStateFrom(&sub)
@@ -1690,9 +1690,38 @@ func (e *emitter) emitCollOp(x *hir.CollOpExpr) string {
 		return e.wrapTempExpr(x.Type, temps, fmt.Sprintf("%s_len(%s)", mapTypeName(x.TargetType), e.emitPtrForRead(x.Receiver, &temps)))
 	case hir.MapClear:
 		return fmt.Sprintf("%s_clear(%s)", mapTypeName(x.TargetType), e.emitMutAddr(x.Receiver))
+	case hir.ValueClone:
+		// an array gives its address, and the place that takes the value copies it
+		if x.Type.Kind == hir.TypeArray {
+			return e.emitAddr(x.Receiver)
+		}
+		return e.emitExpr(x.Receiver)
+	case hir.SliceCopyFrom:
+		dst, dstLen := e.emitSeqParts(x.Receiver, true, &temps)
+		src, srcLen := e.emitSeqParts(x.Args[0], false, &temps)
+		return e.wrapTempExpr(x.Type, temps, fmt.Sprintf("slc_copy_from(%s, %s, %s, %s, %s)", dst, dstLen, src, srcLen, e.cSizeOfExpr(x.TargetType.Elem)))
+	case hir.SliceCopyWithin:
+		ptr, n := e.emitSeqParts(x.Receiver, true, &temps)
+		return e.wrapTempExpr(x.Type, temps, fmt.Sprintf("slc_copy_within(%s, %s, %s, %s, %s, %s)", ptr, n,
+			e.emitExpr(x.Args[0]), e.emitExpr(x.Args[1]), e.emitExpr(x.Args[2]), e.cSizeOfExpr(x.TargetType.Elem)))
 	default:
 		return "0"
 	}
+}
+
+// emitSeqParts returns the pointer and the length of an array or a slice.
+func (e *emitter) emitSeqParts(ex hir.Expr, mutable bool, temps *[]tempDrop) (ptr, n string) {
+	t := ex.ExprType()
+	if t.Kind == hir.TypeArray {
+		n = fmt.Sprintf("%dULL", t.Len)
+		if mutable {
+			return e.emitMutAddr(ex), n
+		}
+		return e.emitPtrForRead(ex, temps), n
+	}
+	tmp := e.nextTemp("seq")
+	*temps = append(*temps, tempDrop{decl: fmt.Sprintf("%s = %s", e.cDecl(t, tmp), e.emitExpr(ex)), name: tmp, typ: t})
+	return tmp + ".ptr", tmp + ".len"
 }
 
 func (e *emitter) emitMapLookupKey(kt *hir.Type, arg hir.Expr, temps *[]tempDrop) string {

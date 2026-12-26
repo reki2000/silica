@@ -58,7 +58,7 @@ func TestUIFixtures(t *testing.T) {
 	}
 
 	expectedCodes := map[string]bool{
-		"E0301": true, "E0302": true, "E0305": true, "E0306": true,
+		"E0201": true, "E0301": true, "E0302": true, "E0305": true, "E0306": true,
 		"E0308": true, "E0401": true, "E0409": true, "E0410": true, "E0412": true,
 	}
 

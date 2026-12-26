@@ -805,6 +805,7 @@ impl Codegen {
             out.push_str("static SLC_UNUSED SLC_COLD void slc_assert_eq_fail(uint64_t got, uint64_t want) { slc_wasm_err_cstr(\"assertion failed: got \"); slc_wasm_err_u64(got); slc_wasm_err_cstr(\" (\"); slc_wasm_err_hex(got); slc_wasm_err_cstr(\"), want \"); slc_wasm_err_u64(want); slc_wasm_err_cstr(\" (\"); slc_wasm_err_hex(want); slc_wasm_err_cstr(\")\\n\"); __builtin_trap(); }\n")
             out.push_str("static SLC_UNUSED SLC_COLD void slc_assert_true_fail(void) { slc_wasm_err_cstr(\"assertion failed: condition is false\\n\"); __builtin_trap(); }\n")
             out.push_str("static SLC_UNUSED SLC_COLD void slc_bounds_fail(size_t off, size_t width, size_t len) { slc_wasm_err_cstr(\"bounds check failed: offset \"); slc_wasm_err_u64((uint64_t)off); slc_wasm_err_cstr(\" + \"); slc_wasm_err_u64((uint64_t)width); slc_wasm_err_cstr(\" > len \"); slc_wasm_err_u64((uint64_t)len); slc_wasm_err_cstr(\"\\n\"); __builtin_trap(); }\n")
+            out.push_str("static SLC_UNUSED SLC_COLD void slc_copy_len_fail(size_t dst, size_t src) { slc_wasm_err_cstr(\"copy_from with different lengths: \"); slc_wasm_err_u64((uint64_t)dst); slc_wasm_err_cstr(\" from \"); slc_wasm_err_u64((uint64_t)src); slc_wasm_err_cstr(\"\\n\"); __builtin_trap(); }\n")
             out.push_str("static SLC_UNUSED SLC_COLD void slc_oom_fail(void) { slc_wasm_err_cstr(\"out of memory\\n\"); __builtin_trap(); }\n")
             out.push_str("static SLC_UNUSED SLC_COLD void slc_str_oob_fail(size_t i, size_t len) { slc_wasm_err_cstr(\"string index out of bounds: \"); slc_wasm_err_u64((uint64_t)i); slc_wasm_err_cstr(\" >= \"); slc_wasm_err_u64((uint64_t)len); slc_wasm_err_cstr(\"\\n\"); __builtin_trap(); }\n")
             out.push_str("static SLC_UNUSED SLC_COLD void slc_str_slice_fail(size_t lo, size_t hi, size_t len) { slc_wasm_err_cstr(\"string slice bounds out of range: \"); slc_wasm_err_u64((uint64_t)lo); slc_wasm_err_cstr(\"..\"); slc_wasm_err_u64((uint64_t)hi); slc_wasm_err_cstr(\" (len \"); slc_wasm_err_u64((uint64_t)len); slc_wasm_err_cstr(\")\\n\"); __builtin_trap(); }\n")
@@ -844,6 +845,7 @@ impl Codegen {
             out.push_str("static SLC_UNUSED SLC_COLD void slc_assert_eq_fail(uint64_t got, uint64_t want) { fprintf(stderr, \"assertion failed: got %llu (0x%llx), want %llu (0x%llx)\\n\", (unsigned long long)got, (unsigned long long)got, (unsigned long long)want, (unsigned long long)want); exit(1); }\n")
             out.push_str("static SLC_UNUSED SLC_COLD void slc_assert_true_fail(void) { fprintf(stderr, \"assertion failed: condition is false\\n\"); exit(1); }\n")
             out.push_str("static SLC_UNUSED SLC_COLD void slc_bounds_fail(size_t off, size_t width, size_t len) { fprintf(stderr, \"bounds check failed: offset %zu + %zu > len %zu\\n\", off, width, len); exit(1); }\n")
+            out.push_str("static SLC_UNUSED SLC_COLD void slc_copy_len_fail(size_t dst, size_t src) { fprintf(stderr, \"copy_from with different lengths: %zu from %zu\\n\", dst, src); exit(1); }\n")
             out.push_str("static SLC_UNUSED SLC_COLD void slc_oom_fail(void) { fprintf(stderr, \"out of memory\\n\"); exit(1); }\n")
             out.push_str("static SLC_UNUSED SLC_COLD void slc_str_oob_fail(size_t i, size_t len) { fprintf(stderr, \"string index out of bounds: %zu >= %zu\\n\", i, len); exit(1); }\n")
             out.push_str("static SLC_UNUSED SLC_COLD void slc_str_slice_fail(size_t lo, size_t hi, size_t len) { fprintf(stderr, \"string slice bounds out of range: %zu..%zu (len %zu)\\n\", lo, hi, len); exit(1); }\n")
@@ -856,6 +858,8 @@ impl Codegen {
         out.push_str("static inline SLC_UNUSED float slc_clamp_f32(float x, float lo, float hi) { return x < lo ? lo : (x > hi ? hi : x); }\n")
         out.push_str("static inline SLC_UNUSED double slc_clamp_f64(double x, double lo, double hi) { return x < lo ? lo : (x > hi ? hi : x); }\n")
         out.push_str("static inline SLC_UNUSED void slc_bounds_check(size_t off, size_t width, size_t len) { if (SLC_UNLIKELY(off > len || width > len - off)) slc_bounds_fail(off, width, len); }\n")
+        out.push_str("static inline SLC_UNUSED void slc_copy_from(void* dst, size_t dst_len, const void* src, size_t src_len, size_t size) { if (SLC_UNLIKELY(dst_len != src_len)) slc_copy_len_fail(dst_len, src_len); if (src_len != 0) memmove(dst, src, src_len * size); }\n")
+        out.push_str("static inline SLC_UNUSED void slc_copy_within(void* p, size_t len, size_t from, size_t to, size_t count, size_t size) { slc_bounds_check(from, count, len); slc_bounds_check(to, count, len); if (count != 0) memmove((uint8_t*)p + to * size, (const uint8_t*)p + from * size, count * size); }\n")
         out.push_str("static inline SLC_UNUSED uint16_t slc_read_u16le(const uint8_t* ptr, size_t len, size_t off) { slc_bounds_check(off, 2, len); uint16_t v = 0; memcpy(&v, ptr + off, 2);\n#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__\nv = SLC_BSWAP16(v);\n#endif\nreturn v; }\n")
         out.push_str("static inline SLC_UNUSED uint32_t slc_read_u32le(const uint8_t* ptr, size_t len, size_t off) { slc_bounds_check(off, 4, len); uint32_t v = 0; memcpy(&v, ptr + off, 4);\n#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__\nv = SLC_BSWAP32(v);\n#endif\nreturn v; }\n")
         out.push_str("static inline SLC_UNUSED uint16_t slc_read_u16be(const uint8_t* ptr, size_t len, size_t off) { slc_bounds_check(off, 2, len); uint16_t v = 0; memcpy(&v, ptr + off, 2);\n#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__\nv = SLC_BSWAP16(v);\n#endif\nreturn v; }\n")
@@ -2470,6 +2474,18 @@ impl Codegen {
             out.push_str(";\n")
             return
         }
+        if op == AssignOp.Eq && prog.types.infos[lt].kind == TyKind.Array && !self.needs_drop(lt) {
+            // C has no assignment of arrays
+            write_indent(mut out, ind)
+            out.push_str("memcpy(")
+            out.push_string(self.emit_addr_impl(ast, prog, lhs_id, true))
+            out.push_str(", ")
+            out.push_string(self.emit_addr_impl(ast, prog, rhs_id, false))
+            out.push_str(", sizeof(")
+            out.push_string(c_decl_str(prog, lt, String.new))
+            out.push_str("));\n")
+            return
+        }
         var lhs_s = self.emit_mut_lvalue(ast, prog, lhs_id)
         if op == AssignOp.Eq {
             self.emit_assign_val(ast, prog, lhs_s, rhs_id, mut out, ind)
@@ -3068,7 +3084,67 @@ impl Codegen {
         s
     }
 
+    fn is_clone(self, prog CheckedProg, eid u32) bool {
+        prog.expr_res[eid].kind == ResKind.CopyOp && prog.expr_res[eid].target_id == 0
+    }
+
+    // The pointer and the length of an array or a slice. A slice is evaluated once.
+    fn emit_seq_parts(mut self, ast Ast, prog CheckedProg, eid u32, mutable bool, mut decls String) (String, String) {
+        let tid = prog.expr_types[eid]
+        let ti = prog.types.infos[tid]
+        if ti.kind == TyKind.Array {
+            var n = String.new
+            n.push_u64(ti.arr_len)
+            n.push_str("ULL")
+            return (self.emit_addr_impl(ast, prog, eid, mutable), move n)
+        }
+        let tv = self.next_temp("seq")
+        decls.push_string(c_decl_str(prog, tid, tv.clone)); decls.push_str(" = "); decls.push_string(self.emit_expr(ast, prog, eid)); decls.push_str("; ")
+        var p = tv.clone
+        p.push_str(".ptr")
+        var n = tv
+        n.push_str(".len")
+        (move p, move n)
+    }
+
+    fn emit_copy_op(mut self, ast Ast, prog CheckedProg, eid u32, op u32, recv_id u32, args_start u32) String {
+        let rti = prog.types.infos[prog.expr_types[recv_id]]
+        if op == 0 {
+            // an array gives its address, and the place that takes the value copies it
+            if rti.kind == TyKind.Array { return self.emit_addr_impl(ast, prog, recv_id, false) }
+            return self.emit_expr(ast, prog, recv_id)
+        }
+        var s = String.from("({ ")
+        let dst = self.emit_seq_parts(ast, prog, recv_id, true, mut s)
+        if op == 1 {
+            let src = self.emit_seq_parts(ast, prog, ast.call_args[ast.u32_pool[args_start]].expr_id, false, mut s)
+            s.push_str("slc_copy_from("); s.push_string(dst.0); s.push_str(", "); s.push_string(dst.1); s.push_str(", ")
+            s.push_string(src.0); s.push_str(", "); s.push_string(src.1)
+        } else {
+            s.push_str("slc_copy_within("); s.push_string(dst.0); s.push_str(", "); s.push_string(dst.1)
+            for i in 0..<3.u32 {
+                s.push_str(", ")
+                s.push_string(self.emit_expr(ast, prog, ast.call_args[ast.u32_pool[(args_start + i).usize]].expr_id))
+            }
+        }
+        s.push_str(", sizeof("); s.push_string(c_decl_str(prog, rti.elem, String.new)); s.push_str(")); })")
+        s
+    }
+
     fn emit_addr_impl(mut self, ast Ast, prog CheckedProg, eid u32, mutable bool) String {
+        if self.is_clone(prog, eid) {
+            let tid = prog.expr_types[eid]
+            if prog.types.infos[tid].kind == TyKind.Array {
+                return self.emit_addr_impl(ast, prog, ast.exprs[eid].lhs_id, false)
+            }
+            // a copy in a compound literal, which lives as long as the enclosing block
+            var r = String.from("(&((struct { ")
+            r.push_string(c_decl_str(prog, tid, String.from("v")))
+            r.push_str("; }){ .v = ")
+            r.push_string(self.emit_expr(ast, prog, eid))
+            r.push_str(" }).v)")
+            return r
+        }
         let k = ast.exprs[eid].kind
         if k {
         case ExprKind.Ident:
@@ -3393,7 +3469,11 @@ impl Codegen {
                 return r
             }
             if pti.kind == TyKind.Array {
-                return self.emit_addr_impl(ast, prog, aid, false)
+                let addr = self.emit_addr_impl(ast, prog, aid, false)
+                if !self.is_clone(prog, aid) { return addr }
+                let tv = self.next_temp("cp")
+                decls.push_string(c_decl_str(prog, ptid, tv.clone)); decls.push_str("; memcpy("); decls.push_string(tv.clone); decls.push_str(", "); decls.push_string(addr); decls.push_str(", sizeof("); decls.push_string(tv.clone); decls.push_str(")); ")
+                return tv
             }
             return self.emit_ptr_for_read(ast, prog, aid, mut decls, mut temps)
         }
@@ -3902,6 +3982,7 @@ impl Codegen {
             case ResKind.StringOp: self.emit_string_op(ast, prog, eid, er.target_id, recv_id, a_start, a_len)
             case ResKind.ListOp: self.emit_list_op(ast, prog, er.target_id, er.aux_id, recv_id, a_start, a_len)
             case ResKind.MapOp: self.emit_map_op(ast, prog, eid, er.target_id, er.aux_id, recv_id, a_start, a_len)
+            case ResKind.CopyOp: self.emit_copy_op(ast, prog, eid, er.target_id, recv_id, a_start)
             case ResKind.EndianMemOp: self.emit_endian_mem_op(ast, prog, er.target_id, recv_id, a_start, a_len)
             case ResKind.BitTest:
                 let a0 = ast.call_args[ast.u32_pool[a_start]].expr_id
@@ -3936,6 +4017,7 @@ impl Codegen {
                 self.emit_call_to_func(ast, prog, er.target_id, recv_id, 0, 0)
             case ResKind.StringOp: self.emit_string_op(ast, prog, eid, er.target_id, recv_id, 0, 0)
             case ResKind.ListOp: self.emit_list_op(ast, prog, er.target_id, er.aux_id, recv_id, 0, 0)
+            case ResKind.CopyOp: self.emit_copy_op(ast, prog, eid, er.target_id, recv_id, 0)
             case ResKind.MapOp: self.emit_map_op(ast, prog, eid, er.target_id, er.aux_id, recv_id, 0, 0)
             case ResKind.MathOp: self.emit_math_op(ast, prog, er.target_id, er.aux_id, recv_id, 0, 0)
             case ResKind.RuntimeOp: self.emit_runtime_op(ast, prog, er.target_id, recv_id, 0, 0, ast.exprs[eid].sp)
@@ -4001,16 +4083,36 @@ impl Codegen {
             if st_len == 0 {
                 var s = String.from("(("); s.push_string(sname); s.push_str("){0})"); return s
             }
-            var s = String.from("(("); s.push_string(sname); s.push_str("){ ")
+            var s = String.from("(("); s.push_string(sname.clone); s.push_str("){ ")
+            var copies = String.new
+            var lit = String.new
             for i in 0..<st_len {
                 if i > 0 { s.push_str(", ") }
                 let si = ast.struct_inits[ast.u32_pool[(st_start + i).usize]]
                 let fnm = ast.strs[si.field_name].clone
                 let fr = prog.find_struct_field(ti.decl_id, fnm.clone)
-                s.push_byte('.'); s.push_string(c_ident(fnm)); s.push_str(" = ")
-                s.push_string(self.emit_init_val(ast, prog, fr.1, si.expr_id))
+                s.push_byte('.'); s.push_string(c_ident(fnm.clone)); s.push_str(" = ")
+                if prog.types.infos[fr.1].kind == TyKind.Array {
+                    if ast.exprs[si.expr_id].kind == ExprKind.ArrayLit {
+                        s.push_string(self.emit_const_init(ast, prog, si.expr_id, fr.1))
+                    } else {
+                        // C cannot initialize an array member from another array
+                        if lit.is_empty { lit = self.next_temp("lit") }
+                        s.push_str("{0}")
+                        copies.push_str("memcpy("); copies.push_string(lit.clone); copies.push_byte('.'); copies.push_string(c_ident(fnm))
+                        copies.push_str(", "); copies.push_string(self.emit_addr_impl(ast, prog, si.expr_id, false))
+                        copies.push_str(", sizeof("); copies.push_string(c_decl_str(prog, fr.1, String.new)); copies.push_str(")); ")
+                    }
+                } else {
+                    s.push_string(self.emit_init_val(ast, prog, fr.1, si.expr_id))
+                }
             }
-            s.push_str(" })"); s
+            s.push_str(" })")
+            if lit.is_empty { return s }
+            var r = String.from("({ ")
+            r.push_string(sname); r.push_byte(' '); r.push_string(lit.clone); r.push_str(" = "); r.push_string(s); r.push_str("; ")
+            r.push_string(copies); r.push_string(lit); r.push_str("; })")
+            r
         case ExprKind.ArrayLit:
             var s = String.from("(("); s.push_string(c_type_str(prog, prog.types.infos[tid].elem)); s.push_str("[]){ ")
             let start = ast.exprs[eid].items_start

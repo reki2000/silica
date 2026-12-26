@@ -4633,6 +4633,10 @@ func (c *checker) checkBuiltinUFCS(recv Expr, method string, args []ast.CallArg,
 		}
 	}
 
+	if res := c.checkCopyMethod(recv, method, args, sp); res != nil {
+		return res
+	}
+
 	// List[T] methods.
 	if rt.Kind == TypeList {
 		switch method {
@@ -4946,6 +4950,69 @@ func isByteContainer(t *Type) bool {
 	default:
 		return false
 	}
+}
+
+// checkCopyMethod checks the explicit copies of plain data: `value.clone`,
+// `dst.copy_from(src)` and `s.copy_within(from, to, count)`.
+func (c *checker) checkCopyMethod(recv Expr, method string, args []ast.CallArg, sp span.Span) Expr {
+	rt := recv.ExprType()
+	isSeq := rt.Kind == TypeArray || rt.Kind == TypeSlice
+	want := 0
+	switch {
+	case method == "clone" && (rt.Kind == TypeArray || rt.Kind == TypeStruct):
+	case method == "copy_from" && isSeq:
+		want = 1
+	case method == "copy_within" && isSeq:
+		want = 3
+	default:
+		return nil
+	}
+	if len(args) != want {
+		c.errorf("E0201", sp, fmt.Sprintf("`.%s` expects %d argument(s), got %d", method, want, len(args)))
+		return &ErrorExpr{Type: ErrorType(), Span: sp}
+	}
+	data := rt
+	if method != "clone" {
+		data = rt.Elem
+	}
+	if !data.IsPlainData(c.prog) {
+		c.errorf("E0201", sp, fmt.Sprintf("`.%s` cannot copy `%s`, which owns memory or is `@noncopy`", method, data.String()))
+		return &ErrorExpr{Type: ErrorType(), Span: sp}
+	}
+	if method == "clone" {
+		return &CollOpExpr{Op: ValueClone, TargetType: rt, Receiver: recv, Type: rt, Span: sp}
+	}
+	if sr, ok := recv.(*SliceRangeExpr); ok && sr.Target.ExprType().Kind == TypeArray && c.isMutableLValue(sr.Target) {
+		// `a[lo..<hi].copy_from(src)` borrows `a` mutably without a `mut []T` binding
+		cp := *sr
+		cp.Type = SliceType(rt.Elem, true)
+		recv, rt = &cp, cp.Type
+	}
+	if (rt.Kind == TypeSlice && !rt.Mutable) || (rt.Kind == TypeArray && !c.isMutableLValue(recv)) {
+		c.errorf("E0201", sp, fmt.Sprintf("cannot call `.%s` on immutable `%s`", method, rt.String()))
+	}
+	if method == "copy_within" {
+		vals := make([]Expr, len(args))
+		for i, a := range args {
+			vals[i] = c.unifyAssign(UsizeType(), c.checkExprVal(a.Value, UsizeType(), true), a.Span)
+		}
+		return &CollOpExpr{Op: SliceCopyWithin, TargetType: rt, Receiver: recv, Args: vals, ArgModes: make([]ParamMode, len(vals)), Type: VoidType(), Span: sp}
+	}
+	srcType := rt
+	if rt.Kind == TypeSlice {
+		srcType = SliceType(rt.Elem, false)
+	}
+	src := c.checkExprVal(args[0].Value, srcType, true)
+	st := src.ExprType()
+	if st.Kind == TypeError {
+		return src
+	}
+	if (st.Kind != TypeArray && st.Kind != TypeSlice) || !st.Elem.Equal(rt.Elem) || convertParamMode(args[0].Mode) != ModeRead {
+		c.errorf("E0201", args[0].Span, fmt.Sprintf("`.copy_from` expects an array or a slice of `%s`, got `%s`", rt.Elem.String(), st.String()))
+	} else if st.Kind == TypeArray && rt.Kind == TypeArray && st.Len != rt.Len {
+		c.errorf("E0201", args[0].Span, fmt.Sprintf("`.copy_from` needs equal lengths: `%s` from `%s`", rt.String(), st.String()))
+	}
+	return &CollOpExpr{Op: SliceCopyFrom, TargetType: rt, Receiver: recv, Args: []Expr{src}, ArgModes: []ParamMode{ModeRead}, Type: VoidType(), Span: sp}
 }
 
 func (c *checker) checkEndianMemMethod(recv Expr, method string, args []ast.CallArg, sp span.Span) Expr {
@@ -5622,7 +5689,7 @@ func cascadeCallMutates(call Expr) bool {
 		return len(x.ArgModes) > 0 && x.ArgModes[0] == ModeMut
 	case *CollOpExpr:
 		switch x.Op {
-		case ListPush, ListPop, ListClear, MapSet, MapRemove, MapClear:
+		case ListPush, ListPop, ListClear, MapSet, MapRemove, MapClear, SliceCopyFrom, SliceCopyWithin:
 			return true
 		}
 	case *StringOpExpr:

@@ -1,0 +1,13 @@
+// expect-error: E0201
+package test
+
+struct S {
+    names List[u32]
+}
+
+pub fn test(s S) {
+    let t = s.clone
+    t.names.len.u64.assert_eq(0)
+}
+
+pub fn main() {}
