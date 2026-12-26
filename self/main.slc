@@ -19,7 +19,7 @@ fn join_path(dir String, name String) String {
 
 fn run_self_test() {
     // 1. SourceMap & line_col / line_text
-    var sm = new_source_map
+    var sm = new_source_map()
     let sample = String.from("package demo\n// comment\nlet x = 0..<10\nlet f = 3.14\nlet y = a ?? b->c\nlet z = 1.u32\nlet t = p.0\n")
     let fid = sm.add_file(move String.from("demo.slc"), move sample.clone)
     let lc1 = sm.line_col(fid, 0)
@@ -33,7 +33,7 @@ fn run_self_test() {
 
     // 2. Lexer token stream, ASI after_nl, float vs range/UFCS/tuple, operators
     var toks = List[Token].new
-    var diags = new_diag_bag
+    var diags = new_diag_bag()
     tokenize_file(fid, sample, mut toks, mut diags)
     assert_true(!diags.has_errors)
 
@@ -71,10 +71,10 @@ fn run_self_test() {
 
     // 3. Keywords vs contextual identifiers (in, some, bits, asm) & comments/escapes/radices
     let extra = String.from("/* outer /* inner */ end */\n0xFF_00 0b1010 0o77 1..=5 .. \"hi\\n\" 'a' '\\'' in some bits asm _ _x")
-    var sm2 = new_source_map
+    var sm2 = new_source_map()
     let fid2 = sm2.add_file(move String.from("extra.slc"), move extra.clone)
     var toks2 = List[Token].new
-    var diags2 = new_diag_bag
+    var diags2 = new_diag_bag()
     tokenize_file(fid2, extra, mut toks2, mut diags2)
     assert_true(!diags2.has_errors)
     assert_true(toks2[0].kind == TokKind.IntLit && toks2[0].after_nl)
@@ -96,11 +96,11 @@ fn run_self_test() {
     assert_true(toks2[16].kind == TokKind.EOF)
 
     // 4. Error reporting (E0101) & DiagBag rendering
-    var sm3 = new_source_map
+    var sm3 = new_source_map()
     let bad = String.from("let a = 0x\nlet b = $")
     let fid3 = sm3.add_file(move String.from("bad.slc"), move bad.clone)
     var toks3 = List[Token].new
-    var diags3 = new_diag_bag
+    var diags3 = new_diag_bag()
     tokenize_file(fid3, bad, mut toks3, mut diags3)
     assert_true(diags3.has_errors)
     assert_eq(diags3.err_count.u64, 2)
@@ -108,7 +108,7 @@ fn run_self_test() {
     assert_true(rendered.len > 0)
 
     // 5. Flat-Arena Ast allocation
-    var ast = new_ast
+    var ast = new_ast()
     let s_name = ast.intern_str(move String.from("main"))
     let p_id = ast.push_u32(s_name)
     assert_eq(p_id.u64, 0)
@@ -133,7 +133,7 @@ fn run_self_test() {
     assert_true(ast.strs[0] == "main")
 
     // 6. Directory listing check on self/
-    switch os.list_dir("self") {
+    if os.list_dir("self") {
     case some(entries):
         assert_true(entries.len >= 5)
     case none:
@@ -143,12 +143,12 @@ fn run_self_test() {
     os.println("SLC1_WAVE1_SELF_TEST_OK")
 
     // 7. Wave 2 Parser self-test covering rich v0.2+v0.3 constructs + error recovery
-    var psm = new_source_map
-    let psrc = String.from("package testpkg\nconst LIM u32 = 16\nstruct Pair[T] { a T\n b u32 }\nenum Expr { Num(u64), None }\nbitstruct Flags : u8 { z u1\n _ u7 = 0 }\nview Bus of Pair { mut b }\ninterface Step { fn tick(mut self) }\nimpl Step for Pair { fn tick(mut self) { self.b += 1 } }\npub fn demo(op u8, p *const u8) u32 {\n    var list = List[u32].new\n    let tup = (1, 2)\n    let _x = tup.0\n    for i in 0..<4 { list.push(i.u32) }\n    let _y = list[0] ?? 9\n    list..push(5)\n    if let v = list.pop { let _z = v }\n    switch op {\n    case bits(01??, lo u4): lo.u32\n    default: unsafe { (*p).u32 }\n    }\n}\n")
+    var psm = new_source_map()
+    let psrc = String.from("package testpkg\nconst LIM u32 = 16\nstruct Pair { a u64\n b u32 }\nenum Expr { Num(u64), None }\nbitstruct Flags : u8 { z u1\n _ u7 = 0 }\nview Bus of Pair { mut b }\ninterface Step { fn tick(mut self) }\nimpl Step for Pair { fn tick(mut self) { self.b += 1 } }\npub fn demo(op u8, p *const u8) u32 {\n    var list = List[u32].new\n    let tup = (1, 2)\n    let _x = tup.0\n    for i in 0..<4 { list.push(i.u32) }\n    let _y = list[0] ?? 9\n    list..push(5)\n    if list.pop() {\n    case some(v): let _z = v\n    case none:\n    }\n    if op {\n    case bits(01??, lo u4): lo.u32\n    else: unsafe { (*p).u32 }\n    }\n}\n")
     let pfid = psm.add_file(move String.from("parser_test.slc"), move psrc.clone)
     var ptoks = List[Token].new
-    var pdiags = new_diag_bag
-    var past = new_ast
+    var pdiags = new_diag_bag()
+    var past = new_ast()
     tokenize_file(pfid, psrc, mut ptoks, mut pdiags)
     assert_true(!pdiags.has_errors)
     let _af = parse_file(psm, pfid, ptoks, mut past, mut pdiags)
@@ -161,12 +161,12 @@ fn run_self_test() {
     assert_true(past.exprs.len > 10)
 
     // Verify invalid syntax emits E0101 and terminates cleanly without looping.
-    var bsm = new_source_map
+    var bsm = new_source_map()
     let bsrc = String.from("package bad\nfn broken( { let x = }\n")
     let bfid = bsm.add_file(move String.from("broken.slc"), move bsrc.clone)
     var btoks = List[Token].new
-    var bdiags = new_diag_bag
-    var bast = new_ast
+    var bdiags = new_diag_bag()
+    var bast = new_ast()
     tokenize_file(bfid, bsrc, mut btoks, mut bdiags)
     let _baf = parse_file(bsm, bfid, btoks, mut bast, mut bdiags)
     assert_true(bdiags.has_errors)
@@ -174,12 +174,12 @@ fn run_self_test() {
     os.println("SLC1_WAVE2_SELF_TEST_OK")
 
     // 8. Wave 3 Checker self-test: positive multi-feature + E0201 + E0410
-    var csm = new_source_map
-    let csrc = String.from("package chktest\nconst MAX_N u32 = 4\nenum Val { Num(u64), Empty }\nstruct Box { items List[u32]\n map Map[String, u64]\n count u32 }\nimpl Box {\n    fn total(self) u64 { self.count.u64 }\n}\nfn helper(x u32) u32 = x + 1\npub fn main() {\n    var b = Box{items: List[u32].new, map: Map[String, u64].new, count: MAX_N}\n    b.items.push(7)\n    b.map.set(String.from(\"k\"), 99)\n    let _t = (b.total, b.items[0].helper)\n    let _v = b.map.get(\"k\") ?? 0\n    if let top = b.items.pop { assert_eq(top.u64, 7) }\n    let e = Val.Num(42)\n    let _n = switch e {\n    case Val.Num(n): n\n    case Val.Empty: 0\n    }\n    for i in 0..<MAX_N { let _k = i }\n}\n")
+    var csm = new_source_map()
+    let csrc = String.from("package chktest\nconst MAX_N u32 = 4\nenum Val { Num(u64), Empty }\nstruct Box { items List[u32]\n map Map[String, u64]\n count u32 }\nimpl Box {\n    fn total(self) u64 { self.count.u64 }\n}\nfn helper(x u32) u32 = x + 1\npub fn main() {\n    var b = Box{items: List[u32].new, map: Map[String, u64].new, count: MAX_N}\n    b.items.push(7)\n    b.map.set(String.from(\"k\"), 99)\n    let _t = (b.total, b.items[0].helper)\n    let _v = b.map.get(\"k\") ?? 0\n    if b.items.pop() {\n    case some(top): assert_eq(top.u64, 7)\n    case none:\n    }\n    let e Val = .Num(42)\n    let _n = if e {\n    case .Num(n): n\n    case Val.Empty: 0\n    }\n    for i in 0..<MAX_N { let _k = i }\n}\n")
     let cfid = csm.add_file(move String.from("chktest.slc"), move csrc.clone)
     var ctoks = List[Token].new
-    var cdiags = new_diag_bag
-    var cast = new_ast
+    var cdiags = new_diag_bag()
+    var cast = new_ast()
     tokenize_file(cfid, csrc, mut ctoks, mut cdiags)
     let _caf = parse_file(csm, cfid, ctoks, mut cast, mut cdiags)
     let cprog = check_files(csm, cast, mut cdiags)
@@ -192,25 +192,25 @@ fn run_self_test() {
     assert_true(cprog.funcs.len >= 3)
 
     // Negative E0201: type mismatch
-    var esm = new_source_map
+    var esm = new_source_map()
     let esrc = String.from("package badtype\nfn f() {\n    let x u32 = true\n}\n")
     let efid = esm.add_file(move String.from("badtype.slc"), move esrc.clone)
     var etoks = List[Token].new
-    var ediags = new_diag_bag
-    var east = new_ast
+    var ediags = new_diag_bag()
+    var east = new_ast()
     tokenize_file(efid, esrc, mut etoks, mut ediags)
     let _eaf = parse_file(esm, efid, etoks, mut east, mut ediags)
     let _eprog = check_files(esm, east, mut ediags)
     assert_true(ediags.has_errors)
     assert_true(ediags.items[0].code == "E0201")
 
-    // Negative E0410: non-exhaustive enum switch
-    var nsm = new_source_map
-    let nsrc = String.from("package nonex\nenum Color { Red, Blue }\nfn g(c Color) u32 {\n    switch c {\n    case Color.Red: 1\n    }\n}\n")
+    // Negative E0410: non-exhaustive enum `if`
+    var nsm = new_source_map()
+    let nsrc = String.from("package nonex\nenum Color { Red, Blue }\nfn g(c Color) u32 {\n    if c {\n    case .Red: 1\n    }\n}\n")
     let nfid = nsm.add_file(move String.from("nonex.slc"), move nsrc.clone)
     var ntoks = List[Token].new
-    var ndiags = new_diag_bag
-    var nast = new_ast
+    var ndiags = new_diag_bag()
+    var nast = new_ast()
     tokenize_file(nfid, nsrc, mut ntoks, mut ndiags)
     let _naf = parse_file(nsm, nfid, ntoks, mut nast, mut ndiags)
     let _nprog = check_files(nsm, nast, mut ndiags)
@@ -226,18 +226,18 @@ fn run_self_test() {
 }
 
 fn lex_target(target String) {
-    var sm = new_source_map
-    var diags = new_diag_bag
+    var sm = new_source_map()
+    var diags = new_diag_bag()
     var total_files u64 = 0
     var total_toks u64 = 0
 
     if os.is_dir(target) {
-        switch os.list_dir(target) {
+        if os.list_dir(target) {
         case some(entries):
             for i in 0..<entries.len {
                 if ends_with_slc(entries[i]) {
                     let full = join_path(target, entries[i])
-                    switch os.read_file(full) {
+                    if os.read_file(full) {
                     case some(content):
                         let fid = sm.add_file(move full, move content.clone)
                         var toks = List[Token].new
@@ -257,7 +257,7 @@ fn lex_target(target String) {
             os.exit(1)
         }
     } else {
-        switch os.read_file(target) {
+        if os.read_file(target) {
         case some(content):
             let fid = sm.add_file(move target.clone, move content.clone)
             var toks = List[Token].new
@@ -271,10 +271,7 @@ fn lex_target(target String) {
         }
     }
 
-    if diags.has_errors {
-        os.eprint(diags.render_all(sm))
-        os.exit(1)
-    }
+    exit_on_errors(sm, diags)
 
     var msg = String.from("lexed ")
     msg.push_u64(total_files)
@@ -284,18 +281,33 @@ fn lex_target(target String) {
     os.println(msg)
 }
 
+fn exit_on_errors(sm SourceMap, diags DiagBag) {
+    if diags.has_errors {
+        os.eprint(diags.render_all(sm))
+        os.exit(1)
+    }
+}
+
+// Prints every diagnostic, warnings included, and stops if one of them is an error.
+fn report_diags(sm SourceMap, diags DiagBag) {
+    exit_on_errors(sm, diags)
+    if !diags.items.is_empty {
+        os.eprint(diags.render_all(sm))
+    }
+}
+
 fn parse_target(target String) {
-    var sm = new_source_map
-    var diags = new_diag_bag
-    var ast = new_ast
+    var sm = new_source_map()
+    var diags = new_diag_bag()
+    var ast = new_ast()
 
     if os.is_dir(target) {
-        switch os.list_dir(target) {
+        if os.list_dir(target) {
         case some(entries):
             for i in 0..<entries.len {
                 if ends_with_slc(entries[i]) {
                     let full = join_path(target, entries[i])
-                    switch os.read_file(full) {
+                    if os.read_file(full) {
                     case some(content):
                         let fid = sm.add_file(move full, move content.clone)
                         var toks = List[Token].new
@@ -314,7 +326,7 @@ fn parse_target(target String) {
             os.exit(1)
         }
     } else {
-        switch os.read_file(target) {
+        if os.read_file(target) {
         case some(content):
             let fid = sm.add_file(move target.clone, move content.clone)
             var toks = List[Token].new
@@ -327,10 +339,7 @@ fn parse_target(target String) {
         }
     }
 
-    if diags.has_errors {
-        os.eprint(diags.render_all(sm))
-        os.exit(1)
-    }
+    exit_on_errors(sm, diags)
 
     var msg = String.from("parsed ")
     msg.push_u64(ast.files.len.u64)
@@ -343,17 +352,17 @@ fn parse_target(target String) {
 }
 
 fn check_target(target String) {
-    var sm = new_source_map
-    var diags = new_diag_bag
-    var ast = new_ast
+    var sm = new_source_map()
+    var diags = new_diag_bag()
+    var ast = new_ast()
 
     if os.is_dir(target) {
-        switch os.list_dir(target) {
+        if os.list_dir(target) {
         case some(entries):
             for i in 0..<entries.len {
                 if ends_with_slc(entries[i]) {
                     let full = join_path(target, entries[i])
-                    switch os.read_file(full) {
+                    if os.read_file(full) {
                     case some(content):
                         let fid = sm.add_file(move full, move content.clone)
                         var toks = List[Token].new
@@ -372,7 +381,7 @@ fn check_target(target String) {
             os.exit(1)
         }
     } else {
-        switch os.read_file(target) {
+        if os.read_file(target) {
         case some(content):
             let fid = sm.add_file(move target.clone, move content.clone)
             var toks = List[Token].new
@@ -385,16 +394,10 @@ fn check_target(target String) {
         }
     }
 
-    if diags.has_errors {
-        os.eprint(diags.render_all(sm))
-        os.exit(1)
-    }
+    exit_on_errors(sm, diags)
 
     let prog = check_files(sm, ast, mut diags)
-    if diags.has_errors {
-        os.eprint(diags.render_all(sm))
-        os.exit(1)
-    }
+    report_diags(sm, diags)
 
     var msg = String.from("checked ")
     msg.push_u64(ast.files.len.u64)
@@ -410,12 +413,12 @@ fn check_target(target String) {
 
 fn load_and_parse(target String, mut sm SourceMap, mut ast Ast, mut diags DiagBag) {
     if os.is_dir(target) {
-        switch os.list_dir(target) {
+        if os.list_dir(target) {
         case some(entries):
             for i in 0..<entries.len {
                 if ends_with_slc(entries[i]) {
                     let full = join_path(target, entries[i])
-                    switch os.read_file(full) {
+                    if os.read_file(full) {
                     case some(content):
                         let fid = sm.add_file(move full, move content.clone)
                         var toks = List[Token].new
@@ -434,7 +437,7 @@ fn load_and_parse(target String, mut sm SourceMap, mut ast Ast, mut diags DiagBa
             os.exit(1)
         }
     } else {
-        switch os.read_file(target) {
+        if os.read_file(target) {
         case some(content):
             let fid = sm.add_file(move target.clone, move content.clone)
             var toks = List[Token].new
@@ -450,7 +453,7 @@ fn load_and_parse(target String, mut sm SourceMap, mut ast Ast, mut diags DiagBa
 
 fn target_stem(target String) String {
     var s = target.clone
-    while s.len > 1 && s.byte_at(s.len - 1) == '/' {
+    for s.len > 1 && s.byte_at(s.len - 1) == '/' {
         s = String.from_slice(s, 0, s.len - 1)
     }
     var last_slash usize = 0
@@ -598,7 +601,7 @@ fn build_target() {
     var target_cpu = String.new
 
     var i usize = 2
-    while i < os.argc {
+    for i < os.argc {
         let arg = os.argv(i)
         if arg == "-o" || arg == "--output" {
             if i + 1 >= os.argc {
@@ -662,19 +665,13 @@ fn build_target() {
         else if triple == "wasm32" || triple == "wasm32-wasi" { out_path.push_str(".wasm") }
     }
 
-    var sm = new_source_map
-    var ast = new_ast
-    var diags = new_diag_bag
+    var sm = new_source_map()
+    var ast = new_ast()
+    var diags = new_diag_bag()
     load_and_parse(target, mut sm, mut ast, mut diags)
-    if diags.has_errors {
-        os.eprint(diags.render_all(sm))
-        os.exit(1)
-    }
+    exit_on_errors(sm, diags)
     var prog = check_files(sm, ast, mut diags)
-    if diags.has_errors {
-        os.eprint(diags.render_all(sm))
-        os.exit(1)
-    }
+    report_diags(sm, diags)
     let c_src = emit_c_opts(sm, ast, mut prog, portable, debug, triple)
     if emit_c_flag {
         if !os.write_file(out_path, c_src) {
@@ -700,7 +697,7 @@ fn run_target() {
     var after_dash = false
 
     var i usize = 2
-    while i < os.argc {
+    for i < os.argc {
         let arg = os.argv(i)
         if after_dash {
             run_args.push(move arg)
@@ -737,19 +734,13 @@ fn run_target() {
         opt = String.from("-O0")
     }
 
-    var sm = new_source_map
-    var ast = new_ast
-    var diags = new_diag_bag
+    var sm = new_source_map()
+    var ast = new_ast()
+    var diags = new_diag_bag()
     load_and_parse(target, mut sm, mut ast, mut diags)
-    if diags.has_errors {
-        os.eprint(diags.render_all(sm))
-        os.exit(1)
-    }
+    exit_on_errors(sm, diags)
     var prog = check_files(sm, ast, mut diags)
-    if diags.has_errors {
-        os.eprint(diags.render_all(sm))
-        os.exit(1)
-    }
+    report_diags(sm, diags)
     let c_src = emit_c_ex(sm, ast, mut prog, false, debug)
     var bin_path = String.from("/tmp/slc_run_")
     bin_path.push_u64(os.pid)
@@ -776,7 +767,7 @@ pub fn main() {
     }
     let cmd = os.argv(1)
     if cmd == "--self-test" {
-        run_self_test
+        run_self_test()
         return
     }
     if cmd == "lex" {
@@ -804,11 +795,11 @@ pub fn main() {
         return
     }
     if cmd == "build" {
-        build_target
+        build_target()
         return
     }
     if cmd == "run" {
-        run_target
+        run_target()
         return
     }
     os.eprint("error: unknown subcommand ")

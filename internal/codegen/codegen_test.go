@@ -366,15 +366,15 @@ fn swap[T](mut a T, mut b T) {
 fn double_u32(x u32) u32 = x * 2
 
 fn classify(x u32) u32 =
-    switch {
+    if {
     case x < 10: 1
     case x < 20: 2
-    default: 3
+    else: 3
     }
 
 fn sign_ext_rel(rel u8, pc u16) u16 = (pc.i16 + rel.i8.i16).u16
 
-fn make_opt(flag bool) ?u32 {
+fn make_opt(flag bool) u32 | None {
     if flag {
         some(77)
     } else {
@@ -382,7 +382,7 @@ fn make_opt(flag bool) ?u32 {
     }
 }
 
-fn make_str_opt(flag bool) ?String {
+fn make_str_opt(flag bool) String | None {
     if flag {
         some(String.from("owned"))
     } else {
@@ -590,7 +590,7 @@ pub fn main() {
 
     // 12. Tagged enum & recursive drop
     let ev = Value.Pair(9, String.from("hi"))
-    switch ev {
+    if ev {
     case Value.Empty:
         assert_true(false)
     case Value.Num(n):
@@ -621,7 +621,7 @@ pub fn main() {
         str_sum += item.len
     }
     assert_eq(str_sum.u64, 9)
-    let popped = items.pop
+    let popped = items.pop()
     if popped != none {
         assert_true(popped == "beta")
     } else {
@@ -648,7 +648,7 @@ pub fn main() {
     var nodes = List[Node].new
     nodes.push(make_node(1, "one"))
     nodes.push(make_node(2, "two"))
-    nodes.clear
+    nodes.clear()
 
     // 15. os.exec_args safe POSIX spawn
     var args = List[String].new
@@ -740,7 +740,7 @@ pub fn main() {
 
     var s = String.from("hello")
     assert_eq(s.len.u64, 5)
-    s.clear
+    s.clear()
     assert_eq(s.len.u64, 0)
     assert_true(s.is_empty)
     assert_true(s == "")
@@ -1205,7 +1205,7 @@ pub fn main() {
 	optProg := parseAndCheckSource(t, "opt_t.slc", `package optt
 @export(c)
 pub fn read_opt_or(flag bool, v u32) u32 {
-    let o ?u32 = if flag { some(v) } else { none }
+    let o u32 | None = if flag { some(v) } else { none }
     o ?? 99
 }
 pub fn main() {
@@ -1520,9 +1520,9 @@ fn move_out_narrow(kind u32) usize {
 fn switch_break_in_loop() u32 {
     var i u32 = 0
     var sum u32 = 0
-    while i < 10 {
+    for i < 10 {
         let cur u32 | None = if i == 5 { none } else { i }
-        switch cur {
+        if cur {
         case None:
             break
         case v u32:
@@ -1543,7 +1543,7 @@ fn arr_union(flag bool) [4]u8 | ErrMsg {
 
 fn coalesce_multi(x u32 | ErrMsg | None) u32 {
     let r = x ?? 99
-    switch r {
+    if r {
     case u32: r
     case ErrMsg: r.code
     }
@@ -1572,9 +1572,9 @@ pub fn main() {
     var lst = List[u32 | None].new
     lst.push(42)
     lst.push(none)
-    let p1 = lst.pop
+    let p1 = lst.pop()
     assert_true(p1 == none)
-    let p2 = lst.pop
+    let p2 = lst.pop()
     if p2 != none {
         assert_eq(p2.u64, 42)
     } else {
@@ -2110,7 +2110,7 @@ pub fn main() {
     assert_true(!s.starts_with_byte('x'.u8))
 
     var msg = String.from("hi")
-    msg.push_bang
+    msg.push_bang()
     assert_true(msg.eq_str("hi!"))
 
     os.println("EXT_IMPL_OK")

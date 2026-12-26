@@ -109,8 +109,11 @@ type StructDecl struct {
 	Pub        bool
 	Name       string
 	TypeParams []string
-	Fields     []FieldDecl
-	Span       span.Span
+	// TypeParamTypes is nil when every parameter is a type; otherwise it is parallel to
+	// TypeParams and holds the integer type of each constant parameter (`[N usize]`).
+	TypeParamTypes []TypeExpr
+	Fields         []FieldDecl
+	Span           span.Span
 }
 
 func (d *StructDecl) NodeSpan() span.Span { return d.Span }
@@ -229,7 +232,8 @@ type ImplDecl struct {
 	Attrs          []Attr
 	Pub            bool
 	TypeParams     []string
-	InterfaceName  string // empty for inherent impl
+	TypeParamTypes []TypeExpr // see StructDecl.TypeParamTypes
+	InterfaceName  string     // empty for inherent impl
 	TargetName     string
 	TargetTypeArgs []TypeArg
 	Methods        []*FnDecl
@@ -243,16 +247,17 @@ func (d *ImplDecl) declNode()           {}
 // For expression-bodied functions `fn name(...) T = expr`, Body is
 // `&BlockExpr{TailExpr: expr}` and IsExprBody is true.
 type FnDecl struct {
-	Attrs      []Attr
-	Pub        bool
-	Unsafe     bool
-	Name       string
-	TypeParams []string
-	Params     []Param
-	ReturnType TypeExpr // nil if omitted
-	Body       *BlockExpr
-	IsExprBody bool
-	Span       span.Span
+	Attrs          []Attr
+	Pub            bool
+	Unsafe         bool
+	Name           string
+	TypeParams     []string
+	TypeParamTypes []TypeExpr // see StructDecl.TypeParamTypes
+	Params         []Param
+	ReturnType     TypeExpr // nil if omitted
+	Body           *BlockExpr
+	IsExprBody     bool
+	Span           span.Span
 }
 
 func (d *FnDecl) NodeSpan() span.Span { return d.Span }
@@ -872,7 +877,7 @@ type IndexExpr struct {
 func (e *IndexExpr) NodeSpan() span.Span { return e.Span }
 func (e *IndexExpr) exprNode()           {}
 
-// SliceExpr represents `target[lo:hi]`.
+// SliceExpr represents `target[lo..<hi]`.
 type SliceExpr struct {
 	Target Expr
 	Lo     Expr // may be nil
@@ -1130,11 +1135,16 @@ type BitPattern struct {
 func (p *BitPattern) NodeSpan() span.Span { return p.Span }
 func (p *BitPattern) patternNode()        {}
 
-// IntPattern represents `val` or `val..=endVal` (supports optional leading `-`).
+// IntPattern represents `lo`, `lo..=hi`, or `lo..<hi`, where each bound is an integer
+// literal (optionally negated), a character literal, or a constant name. Val and EndVal
+// hold the source text of the bounds.
 type IntPattern struct {
 	Val      string
+	Lo       Expr
 	HasRange bool
+	HalfOpen bool
 	EndVal   string
+	Hi       Expr
 	Span     span.Span
 }
 
@@ -1142,6 +1152,7 @@ func (p *IntPattern) NodeSpan() span.Span { return p.Span }
 func (p *IntPattern) patternNode()        {}
 
 // EnumPattern represents `EnumName.VariantName` or `EnumName.VariantName(b1, b2)`.
+// EnumName is empty for the shorthand `.VariantName`.
 type EnumPattern struct {
 	EnumName    string
 	VariantName string

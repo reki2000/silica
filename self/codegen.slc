@@ -37,24 +37,24 @@ struct Codegen {
     has_main bool
     cur_ret u32
 
-    drop_flags List[u8]     // indexed by TypeId: 0=false, 1=true
-    opt_unwraps List[u8]    // indexed by TypeId: 1 if unwrap helper needed
-    type_seen List[u8]      // indexed by TypeId: 0=unseen, 1=visiting, 2=emitted
+    drop_flags List[u8]  // indexed by TypeId: 0=false, 1=true
+    opt_unwraps List[u8] // indexed by TypeId: 1 if unwrap helper needed
+    type_seen List[u8]   // indexed by TypeId: 0=unseen, 1=visiting, 2=emitted
     slice_tids List[u32]
     list_tids List[u32]
     map_tids List[u32]
     drop_tids List[u32]
-    value_order List[u32]   // topological order of Struct/tagged Enum/Tuple/Option
+    value_order List[u32] // topological order of Struct/tagged Enum/Tuple/Option
 
     locals List[LocalSlot]
-    owned_stack List[u32]   // indices into locals
+    owned_stack List[u32] // indices into locals
     scopes List[ScopeFrame]
     strs List[String]
     loc_files List[LocFile]
 }
 
 fn is_c_keyword(s String) bool {
-    switch {
+    if {
     case s == "auto" || s == "break" || s == "case" || s == "char" || s == "const": true
     case s == "continue" || s == "default" || s == "do" || s == "double" || s == "else": true
     case s == "enum" || s == "extern" || s == "float" || s == "for" || s == "goto": true
@@ -65,17 +65,17 @@ fn is_c_keyword(s String) bool {
     case s == "bool" || s == "true" || s == "false" || s == "nullptr" || s == "constexpr": true
     case s == "typeof" || s == "typeof_unqual" || s == "static_assert" || s == "thread_local": true
     case s == "alignas" || s == "alignof" || s == "asm": true
-    default: false
+    else: false
     }
 }
 
 fn is_std_libc_name(s String) bool {
-    switch {
+    if {
     case s == "calloc" || s == "malloc" || s == "realloc" || s == "free": true
     case s == "memcpy" || s == "memset" || s == "memmove" || s == "memcmp": true
     case s == "exit" || s == "abort" || s == "printf" || s == "fprintf": true
     case s == "snprintf" || s == "puts" || s == "putchar" || s == "strlen" || s == "strcmp": true
-    default: false
+    else: false
     }
 }
 
@@ -98,14 +98,14 @@ fn write_c_escaped(mut out String, s String) {
     out.push_byte('"')
     for i in 0..<s.len {
         let b = s.byte_at(i)
-        switch {
+        if {
         case b == '\\': out.push_str("\\\\")
         case b == '"': out.push_str("\\\"")
         case b == '\n': out.push_str("\\n")
         case b == '\r': out.push_str("\\r")
         case b == '\t': out.push_str("\\t")
         case b >= 32 && b <= 126: out.push_byte(b)
-        default:
+        else:
             let hi = (b >> 4) & 0xF
             let lo = b & 0xF
             out.push_str("\\x")
@@ -128,7 +128,7 @@ fn parse_char_lit_u8(raw String) u8 {
         return 0
     }
     let e = raw.byte_at(2)
-    switch {
+    if {
     case e == 'n': '\n'
     case e == 'r': '\r'
     case e == 't': '\t'
@@ -140,17 +140,33 @@ fn parse_char_lit_u8(raw String) u8 {
         let h1 = hex_val_u8(raw.byte_at(3)) ?? 0
         let h2 = hex_val_u8(raw.byte_at(4)) ?? 0
         (h1 << 4) | h2
-    default: e
+    else: e
     }
 }
 
+// Writes a `case` bound as a C constant of the scrutinee's type.
+fn case_bound_c(prog CheckedProg, tid u32, v u64) String {
+    var s = String.new
+    if prog.types.is_signed_int(tid) {
+        s.push_str("((")
+        s.push_string(c_type_str(prog, tid))
+        s.push_byte(')')
+        s.push_u64(v)
+        s.push_str("ULL)")
+    } else {
+        s.push_u64(v)
+        s.push_str("ULL")
+    }
+    s
+}
+
 fn container_bits_of(ti TypeInfo) u8 {
-    switch {
+    if {
     case ti.is_usize: 64
     case ti.width <= 8: 8
     case ti.width <= 16: 16
     case ti.width <= 32: 32
-    default: 64
+    else: 64
     }
 }
 
@@ -233,18 +249,18 @@ fn c_int_type(ti TypeInfo) Str {
     }
     let cb = container_bits_of(ti)
     if ti.is_signed {
-        switch cb {
+        if cb {
         case 8: "int8_t"
         case 16: "int16_t"
         case 32: "int32_t"
-        default: "int64_t"
+        else: "int64_t"
         }
     } else {
-        switch cb {
+        if cb {
         case 8: "uint8_t"
         case 16: "uint16_t"
         case 32: "uint32_t"
-        default: "uint64_t"
+        else: "uint64_t"
         }
     }
 }
@@ -254,7 +270,7 @@ fn c_type_str(prog CheckedProg, tid u32) String {
         return String.from("void")
     }
     let ti = prog.types.infos[tid]
-    switch ti.kind {
+    if ti.kind {
     case TyKind.Error, TyKind.Void: String.from("void")
     case TyKind.Bool: String.from("bool")
     case TyKind.Int: c_int_type(ti).to_string
@@ -294,7 +310,7 @@ fn c_type_str(prog CheckedProg, tid u32) String {
         var s = String.from("slc_")
         s.push_string(prog.types.mangles[tid])
         s
-    default: String.from("uint64_t")
+    else: String.from("uint64_t")
     }
 }
 
@@ -322,7 +338,7 @@ fn c_zero_init(prog CheckedProg, tid u32) String {
         return String.from("0")
     }
     let ti = prog.types.infos[tid]
-    switch ti.kind {
+    if ti.kind {
     case TyKind.Bool: String.from("false")
     case TyKind.Int, TyKind.UntypedInt:
         var s = String.from("((")
@@ -343,7 +359,7 @@ fn c_zero_init(prog CheckedProg, tid u32) String {
         s.push_string(c_type_str(prog, tid))
         s.push_str("){0})")
         s
-    default:
+    else:
         var s = String.from("((")
         s.push_string(c_type_str(prog, tid))
         s.push_str("){0})")
@@ -356,10 +372,10 @@ fn pass_by_ref_read(prog CheckedProg, tid u32) bool {
         return false
     }
     let ti = prog.types.infos[tid]
-    switch ti.kind {
+    if ti.kind {
     case TyKind.Struct, TyKind.BitStruct, TyKind.String, TyKind.List, TyKind.Map, TyKind.Tuple, TyKind.Option, TyKind.Array: true
     case TyKind.Enum: ti.decl_id != NO_ID && prog.enums[ti.decl_id].has_payloads
-    default: false
+    else: false
     }
 }
 
@@ -378,13 +394,15 @@ fn fn_c_name(prog CheckedProg, fid u32) String {
 }
 
 fn assign_to_bin(op AssignOp) BinOp {
-    switch op {
+    if op {
     case AssignOp.PlusEq: BinOp.Add
     case AssignOp.MinusEq: BinOp.Sub
     case AssignOp.PipeEq: BinOp.BitOr
     case AssignOp.AmpEq: BinOp.BitAnd
     case AssignOp.CaretEq: BinOp.BitXor
-    default: BinOp.Add
+    case AssignOp.ShlEq: BinOp.Shl
+    case AssignOp.ShrEq: BinOp.Shr
+    else: BinOp.Add
     }
 }
 
@@ -416,7 +434,7 @@ impl Codegen {
             return false
         }
         let k = ast.exprs[eid].kind
-        switch k {
+        if k {
         case ExprKind.Ident:
             prog.expr_res[eid].kind == ResKind.Func
         case ExprKind.Field:
@@ -428,7 +446,7 @@ impl Codegen {
             false
         case ExprKind.Unary:
             ast.exprs[eid].u_op != UnaryOp.Deref
-        default:
+        else:
             true
         }
     }
@@ -438,7 +456,7 @@ impl Codegen {
             return false
         }
         let k = ast.exprs[eid].kind
-        switch k {
+        if k {
         case ExprKind.Unary:
             if ast.exprs[eid].u_op == UnaryOp.Move {
                 return self.is_owned_local_lvalue(ast, prog, ast.exprs[eid].lhs_id)
@@ -464,7 +482,7 @@ impl Codegen {
                 return slot.is_owned && !slot.is_ptr_param
             }
             false
-        default:
+        else:
             false
         }
     }
@@ -497,7 +515,7 @@ impl Codegen {
 
     fn lookup_local(self, name String) (u32, bool) {
         var i = self.locals.len
-        while i > 0 {
+        for i > 0 {
             i -= 1
             if self.strs[self.locals[i].name_id] == name {
                 return (i.u32, true)
@@ -508,7 +526,7 @@ impl Codegen {
 
     fn lookup_self(self) (u32, bool) {
         var i = self.locals.len
-        while i > 0 {
+        for i > 0 {
             i -= 1
             if self.locals[i].is_self {
                 return (i.u32, true)
@@ -519,7 +537,7 @@ impl Codegen {
 
     fn emit_drop_from(self, prog CheckedProg, mut out String, ind u32, mark usize) {
         var i = self.owned_stack.len
-        while i > mark {
+        for i > mark {
             i -= 1
             let slot = self.locals[self.owned_stack[i]]
             if slot.is_owned && self.needs_drop(slot.type_id) {
@@ -547,7 +565,7 @@ impl Codegen {
     fn emit_drop_loop_scopes(self, prog CheckedProg, mut out String, ind u32) {
         var mark usize = 0
         var i = self.scopes.len
-        while i > 0 {
+        for i > 0 {
             i -= 1
             if self.scopes[i].is_loop {
                 mark = self.scopes[i].owned_mark.usize
@@ -558,13 +576,13 @@ impl Codegen {
     }
 
     fn pop_scope_no_emit(mut self) {
-        switch self.scopes.pop {
+        if self.scopes.pop() {
         case some(fr):
-            while self.owned_stack.len > fr.owned_mark.usize {
-                let _ = self.owned_stack.pop
+            for self.owned_stack.len > fr.owned_mark.usize {
+                let _ = self.owned_stack.pop()
             }
-            while self.locals.len > fr.local_mark.usize {
-                let _ = self.locals.pop
+            for self.locals.len > fr.local_mark.usize {
+                let _ = self.locals.pop()
             }
         case none:
         }
@@ -583,11 +601,11 @@ impl Codegen {
             return
         }
         if ti.kind != TyKind.Struct && ti.kind != TyKind.Tuple && ti.kind != TyKind.Option &&
-           !(ti.kind == TyKind.Enum && ti.decl_id != NO_ID && prog.enums[ti.decl_id].has_payloads) {
+            !(ti.kind == TyKind.Enum && ti.decl_id != NO_ID && prog.enums[ti.decl_id].has_payloads) {
             return
         }
         self.type_seen[tid] = 1
-        switch ti.kind {
+        if ti.kind {
         case TyKind.Struct:
             let fs = prog.structs[ti.decl_id].fields_start
             let fl = prog.structs[ti.decl_id].fields_len
@@ -610,7 +628,7 @@ impl Codegen {
             for i in 0..<ti.elems_len {
                 self.visit_value_type(prog, prog.types.elem_pool[(ti.elems_start + i).usize])
             }
-        default:
+        else:
         }
         self.type_seen[tid] = 2
         self.value_order.push(tid)
@@ -626,7 +644,7 @@ impl Codegen {
         // Scan expressions in deterministic order for implicit runtime types/flags.
         for ei in 0..<ast.exprs.len {
             let er = prog.expr_res[ei]
-            switch er.kind {
+            if er.kind {
             case ResKind.OsOp:
                 if er.target_id == 2 {
                     self.used_os_read = true
@@ -658,12 +676,12 @@ impl Codegen {
                 }
             case ResKind.OptionOp:
                 if er.target_id == 2 && er.aux_id != NO_ID && er.aux_id.usize < prog.types.infos.len {
-                    while self.opt_unwraps.len <= er.aux_id.usize {
+                    for self.opt_unwraps.len <= er.aux_id.usize {
                         self.opt_unwraps.push(0)
                     }
                     self.opt_unwraps[er.aux_id] = 1
                 }
-            default:
+            else:
             }
         }
         // Compute drop flags & deterministic type lists in exact TypeId order.
@@ -677,7 +695,7 @@ impl Codegen {
                 self.drop_flags.push(0)
             }
             self.type_seen.push(0)
-            while self.opt_unwraps.len <= i {
+            for self.opt_unwraps.len <= i {
                 self.opt_unwraps.push(0)
             }
             let k = prog.types.infos[tid].kind
@@ -722,7 +740,7 @@ impl Codegen {
         if n > 0 {
             var lo usize = 0
             var hi usize = n
-            while lo + 1 < hi {
+            for lo + 1 < hi {
                 let mid = lo + (hi - lo) / 2
                 if self.loc_files[sp.file_id].line_starts[mid] <= sp.start {
                     lo = mid
@@ -1095,7 +1113,7 @@ impl Codegen {
             out.push_str("struct ")
             out.push_string(cn)
             out.push_str(" {\n")
-            switch ti.kind {
+            if ti.kind {
             case TyKind.Struct:
                 let fs = prog.structs[ti.decl_id].fields_start
                 let fl = prog.structs[ti.decl_id].fields_len
@@ -1142,7 +1160,7 @@ impl Codegen {
                     out.push_string(c_decl_str(prog, et, fnm))
                     out.push_str(";\n")
                 }
-            default:
+            else:
             }
             out.push_str("};\n\n")
         }
@@ -1211,7 +1229,7 @@ impl Codegen {
             out.push_byte('(')
             out.push_string(ct)
             out.push_str("* p) {\n    if (p == NULL) return;\n")
-            switch ti.kind {
+            if ti.kind {
             case TyKind.Own:
                 out.push_str("    if (*p != NULL) {\n")
                 if self.needs_drop(ti.elem) {
@@ -1312,7 +1330,7 @@ impl Codegen {
                 out.push_str("; i++) ")
                 out.push_string(drop_fn_name(prog, ti.elem))
                 out.push_str("(&(*p)[i]);\n")
-            default:
+            else:
             }
             out.push_str("}\n")
             out.push_str("static inline SLC_UNUSED ")
@@ -1802,9 +1820,9 @@ impl Codegen {
             let cti = prog.types.infos[cinfo.type_id]
             let is_scalar = cti.kind == TyKind.Int || cti.kind == TyKind.Float || cti.kind == TyKind.Bool || cti.kind == TyKind.Enum
             if !self.portable && is_scalar {
-                out.push_str("static constexpr ")
+                out.push_str("SLC_UNUSED static constexpr ")
             } else {
-                out.push_str("static const ")
+                out.push_str("SLC_UNUSED static const ")
             }
             out.push_string(c_decl_str(prog, cinfo.type_id, c_ident(prog.strs[cinfo.name_id])))
             out.push_str(" = ")
@@ -1942,7 +1960,7 @@ impl Codegen {
             if is_void {
                 self.emit_drop_current_scope(prog, mut out, 1)
             }
-            self.pop_scope_no_emit
+            self.pop_scope_no_emit()
             out.push_str("}\n\n")
         }
     }
@@ -1975,7 +1993,7 @@ impl Codegen {
         if !is_ret {
             self.emit_drop_current_scope(prog, mut out, ind)
         }
-        self.pop_scope_no_emit
+        self.pop_scope_no_emit()
     }
 
     fn emit_expr_stmt(mut self, ast Ast, prog CheckedProg, eid u32, mut out String, ind u32) {
@@ -1985,10 +2003,6 @@ impl Codegen {
         let k = ast.exprs[eid].kind
         if k == ExprKind.If {
             self.emit_if_stmt(ast, prog, eid, String.new, false, mut out, ind)
-            return
-        }
-        if k == ExprKind.IfLet {
-            self.emit_if_let_stmt(ast, prog, eid, String.new, false, mut out, ind)
             return
         }
         if k == ExprKind.Switch {
@@ -2066,11 +2080,6 @@ impl Codegen {
             if is_void { self.emit_drop_all_scopes(prog, mut out, ind); write_indent(mut out, ind); out.push_str("return;\n") }
             return
         }
-        if k == ExprKind.IfLet {
-            self.emit_if_let_stmt(ast, prog, eid, String.new, !is_void, mut out, ind)
-            if is_void { self.emit_drop_all_scopes(prog, mut out, ind); write_indent(mut out, ind); out.push_str("return;\n") }
-            return
-        }
         if k == ExprKind.Switch {
             self.emit_switch_stmt(ast, prog, eid, String.new, !is_void, mut out, ind)
             if is_void { self.emit_drop_all_scopes(prog, mut out, ind); write_indent(mut out, ind); out.push_str("return;\n") }
@@ -2119,10 +2128,6 @@ impl Codegen {
             self.emit_if_stmt(ast, prog, eid, dst_var, false, mut out, ind)
             return
         }
-        if k == ExprKind.IfLet {
-            self.emit_if_let_stmt(ast, prog, eid, dst_var, false, mut out, ind)
-            return
-        }
         if k == ExprKind.Switch {
             self.emit_switch_stmt(ast, prog, eid, dst_var, false, mut out, ind)
             return
@@ -2157,7 +2162,7 @@ impl Codegen {
         let s_aux = ast.stmts[sid].aux_start
         let s_aop = ast.stmts[sid].assign_op
         let s_key = ast.stmts[sid].key_name
-        switch sk {
+        if sk {
         case StmtKind.Let, StmtKind.Var:
             let tid = prog.stmt_types[sid]
             let raw_name = if s_name != NO_ID { ast.strs[s_name].clone } else { String.from("_") }
@@ -2306,7 +2311,7 @@ impl Codegen {
             write_indent(mut out, ind + 1)
             out.push_str("}\n")
             self.emit_drop_current_scope(prog, mut out, ind + 1)
-            self.pop_scope_no_emit
+            self.pop_scope_no_emit()
             write_indent(mut out, ind)
             out.push_str("}\n")
         case StmtKind.Assign:
@@ -2342,7 +2347,7 @@ impl Codegen {
             write_indent(mut out, ind + 1)
             out.push_str("for ("); out.push_string(vct); out.push_byte(' '); out.push_string(cur_v); out.push_str(" = "); out.push_string(lo_v); out.push_str("; ; ) {\n")
             write_indent(mut out, ind + 2)
-            out.push_str("if ("); out.push_string(step_v); out.push_str(") { ");
+            out.push_str("if ("); out.push_string(step_v); out.push_str(") { ")
             if iter_kind == 1 {
                 out.push_str("if ("); out.push_string(cur_v); out.push_str(" == "); out.push_string(hi_v); out.push_str(") break; ");
             }
@@ -2361,7 +2366,7 @@ impl Codegen {
             self.bind_local(move vraw, move vcn, vt, false, false, false, false)
             self.emit_block_contents(ast, prog, body_id, String.new, false, mut out, ind + 2)
             self.emit_drop_current_scope(prog, mut out, ind + 2)
-            self.pop_scope_no_emit
+            self.pop_scope_no_emit()
             write_indent(mut out, ind + 1)
             out.push_str("}\n")
         } else {
@@ -2414,7 +2419,7 @@ impl Codegen {
             }
             self.emit_block_contents(ast, prog, body_id, String.new, false, mut out, ind + 2)
             self.emit_drop_current_scope(prog, mut out, ind + 2)
-            self.pop_scope_no_emit
+            self.pop_scope_no_emit()
             write_indent(mut out, ind + 1)
             out.push_str("}\n")
         }
@@ -2528,7 +2533,7 @@ impl Codegen {
             let sid = ast.u32_pool[(st_start + i).usize]
             let st = ast.cascade_steps[sid]
             let sname = if st.name != NO_ID { ast.strs[st.name].clone } else { String.new }
-            switch st.kind {
+            if st.kind {
             case CascadeStepKind.FieldAssign:
                 write_indent(mut out, ind)
                 out.push_string(tname)
@@ -2585,7 +2590,7 @@ impl Codegen {
                 self.emit_if_stmt(ast, prog, else_id, dst_var, is_ret, mut sub, ind)
                 // trim leading indent before `if`
                 var k usize = 0
-                while k < sub.len && sub.byte_at(k) == ' ' { k += 1 }
+                for k < sub.len && sub.byte_at(k) == ' ' { k += 1 }
                 out.push_string(String.from_slice(sub, k, sub.len))
                 return
             }
@@ -2594,70 +2599,6 @@ impl Codegen {
         }
         write_indent(mut out, ind)
         out.push_str("}\n")
-    }
-
-    fn emit_if_let_stmt(mut self, ast Ast, prog CheckedProg, eid u32, dst_var String, is_ret bool, mut out String, ind u32) {
-        let val_id = ast.exprs[eid].lhs_id
-        let then_id = ast.exprs[eid].rhs_id
-        let else_id = ast.exprs[eid].extra_id
-        let bname_id = ast.exprs[eid].text_id
-        let opt_tid = prog.expr_types[val_id]
-        let inner = prog.expr_res[eid].aux_id
-        let owned = self.is_owned_rvalue(ast, prog, val_id) && self.needs_drop(opt_tid)
-        let opt_v = self.next_temp("opt")
-        write_indent(mut out, ind)
-        out.push_str("SLC_UNUSED ")
-        out.push_string(c_decl_str(prog, opt_tid, opt_v.clone))
-        out.push_str(" = ")
-        out.push_string(self.emit_expr(ast, prog, val_id))
-        out.push_str(";\n")
-        write_indent(mut out, ind)
-        out.push_str("if (")
-        out.push_string(opt_v)
-        out.push_str(".has) {\n")
-        self.push_scope(false)
-        let braw = if bname_id != NO_ID { ast.strs[bname_id].clone } else { String.from("_") }
-        var bcn = String.new
-        if braw == "_" { bcn = self.next_temp("ifl") } else { bcn = c_ident(braw.clone); bcn.push_byte('_'); self.temp_id += 1; bcn.push_u64(self.temp_id.u64) }
-        write_indent(mut out, ind + 1)
-        out.push_str("SLC_UNUSED ")
-        out.push_string(c_decl_str(prog, inner, bcn.clone))
-        out.push_str(" = ")
-        if owned && self.needs_drop(inner) {
-            out.push_string(take_fn_name(prog, inner))
-            out.push_str("(&")
-            out.push_string(opt_v)
-            out.push_str(".val);\n")
-            write_indent(mut out, ind + 1)
-            out.push_string(opt_v)
-            out.push_str(".has = false;\n")
-            self.bind_local(move braw, move bcn, inner, false, false, true, false)
-        } else {
-            out.push_string(opt_v)
-            out.push_str(".val;\n")
-            self.bind_local(move braw, move bcn, inner, false, false, false, false)
-        }
-        self.emit_block_contents(ast, prog, then_id, dst_var.clone, is_ret, mut out, ind + 1)
-        if !is_ret { self.emit_drop_current_scope(prog, mut out, ind + 1) }
-        self.pop_scope_no_emit
-        if else_id != NO_ID {
-            write_indent(mut out, ind)
-            out.push_str("} else {\n")
-            if ast.exprs[else_id].kind == ExprKind.If || ast.exprs[else_id].kind == ExprKind.IfLet {
-                self.emit_expr_stmt(ast, prog, else_id, mut out, ind + 1)
-            } else {
-                self.emit_scoped_block(ast, prog, else_id, dst_var, is_ret, false, mut out, ind + 1)
-            }
-        }
-        write_indent(mut out, ind)
-        out.push_str("}\n")
-        if owned && !is_ret {
-            write_indent(mut out, ind)
-            out.push_string(drop_fn_name(prog, opt_tid))
-            out.push_str("(&")
-            out.push_string(opt_v)
-            out.push_str(");\n")
-        }
     }
 
     fn emit_switch_stmt(mut self, ast Ast, prog CheckedProg, eid u32, dst_var String, is_ret bool, mut out String, ind u32) {
@@ -2772,7 +2713,7 @@ impl Codegen {
                 }
                 self.emit_block_contents(ast, prog, arm.body_id, dst_var.clone, is_ret, mut out, ind + 1)
                 if !is_ret { self.emit_drop_current_scope(prog, mut out, ind + 1) }
-                self.pop_scope_no_emit
+                self.pop_scope_no_emit()
                 if is_def { break }
             }
             if wrote_if || has_def {
@@ -2840,7 +2781,7 @@ impl Codegen {
                     if self.debug { out.push_str("SLC_UNREACHABLE_AT("); out.push_string(self.c_loc_args(ast.exprs[eid].sp)); out.push_str(");\n") }
                     else { out.push_str("SLC_UNREACHABLE();\n") }
                 }
-                self.pop_scope_no_emit
+                self.pop_scope_no_emit()
                 write_indent(mut out, ind); out.push_str("}\n")
             }
             if !has_def {
@@ -2873,10 +2814,11 @@ impl Codegen {
                         if ci.kind == CaseItemKind.Wildcard { is_def = true }
                         else if ci.kind == CaseItemKind.Int {
                             if cond.len > 0 { cond.push_str(" || ") }
-                            cond.push_string(sc_v); cond.push_str(" == "); cond.push_u64(parse_int_lit_u64(ast.strs[ci.text_id])); cond.push_str("ULL")
+                            cond.push_string(sc_v); cond.push_str(" == "); cond.push_string(case_bound_c(prog, sc_tid, case_bound_value(ast, ci.text_id).0))
                         } else if ci.kind == CaseItemKind.IntRange {
                             if cond.len > 0 { cond.push_str(" || ") }
-                            cond.push_byte('('); cond.push_string(sc_v); cond.push_str(" >= "); cond.push_u64(parse_int_lit_u64(ast.strs[ci.text_id])); cond.push_str("ULL && "); cond.push_string(sc_v); cond.push_str(" <= "); cond.push_u64(parse_int_lit_u64(ast.strs[ci.aux_text_id])); cond.push_str("ULL)")
+                            cond.push_byte('('); cond.push_string(sc_v); cond.push_str(" >= "); cond.push_string(case_bound_c(prog, sc_tid, case_bound_value(ast, ci.text_id).0)); cond.push_str(" && "); cond.push_string(sc_v)
+                            cond.push_str(if ci.half_open { " < " } else { " <= " }); cond.push_string(case_bound_c(prog, sc_tid, case_bound_value(ast, ci.aux_text_id).0)); cond.push_byte(')')
                         }
                     }
                     write_indent(mut out, ind)
@@ -2911,8 +2853,7 @@ impl Codegen {
                                 out.push_byte('_')
                                 out.push_string(prog.strs[prog.enum_variants[cr.variant_id].name_id])
                             } else {
-                                out.push_u64(parse_int_lit_u64(ast.strs[ci.text_id]))
-                                out.push_str("ULL")
+                                out.push_string(case_bound_c(prog, sc_tid, case_bound_value(ast, ci.text_id).0))
                             }
                             out.push_str(":\n")
                         }
@@ -2941,7 +2882,7 @@ impl Codegen {
 
         if sc_owned {
             if !is_ret { self.emit_drop_current_scope(prog, mut out, ind) }
-            self.pop_scope_no_emit
+            self.pop_scope_no_emit()
         }
     }
 
@@ -2951,7 +2892,7 @@ impl Codegen {
 
     fn emit_binary_str_at(self, prog CheckedProg, op BinOp, res_tid u32, ls String, rs String, lt u32, rt u32, sp Span) String {
         let rti = prog.types.infos[res_tid]
-        switch op {
+        if op {
         case BinOp.LogAnd:
             var s = String.from("(("); s.push_string(ls); s.push_str(") && ("); s.push_string(rs); s.push_str("))"); s
         case BinOp.LogOr:
@@ -2968,14 +2909,14 @@ impl Codegen {
             var s = String.from("("); s.push_string(ls); s.push_str(") > ("); s.push_string(rs); s.push_byte(')'); s
         case BinOp.Ge:
             var s = String.from("("); s.push_string(ls); s.push_str(") >= ("); s.push_string(rs); s.push_byte(')'); s
-        default:
+        else:
             if rti.kind == TyKind.Float {
-                let sym = switch op {
+                let sym = if op {
                 case BinOp.Add: "+"
                 case BinOp.Sub: "-"
                 case BinOp.Mul: "*"
                 case BinOp.Div: "/"
-                default: "+"
+                else: "+"
                 }
                 var s = String.from("(("); s.push_string(ls); s.push_str(") "); s.push_str(sym); s.push_str(" ("); s.push_string(rs); s.push_str("))"); return s
             }
@@ -3026,14 +2967,14 @@ impl Codegen {
                 let sym = if op == BinOp.Div { "/" } else { "%" }
                 var s = String.from("(("); s.push_string(ct); s.push_str(")(("); s.push_string(ct); s.push_str(")("); s.push_string(ls); s.push_str(") "); s.push_str(sym); s.push_str(" ("); s.push_string(ct); s.push_str(")("); s.push_string(rs); s.push_str(")))"); return s
             }
-            let sym = switch op {
+            let sym = if op {
             case BinOp.Add: "+"
             case BinOp.Sub: "-"
             case BinOp.Mul: "*"
             case BinOp.BitAnd: "&"
             case BinOp.BitOr: "|"
             case BinOp.BitXor: "^"
-            default: "+"
+            else: "+"
             }
             var s = String.from("(("); s.push_string(ct); s.push_str(")(")
             if rti.is_signed && w < 64 {
@@ -3147,7 +3088,7 @@ impl Codegen {
 
     fn emit_addr_impl(mut self, ast Ast, prog CheckedProg, eid u32, mutable bool) String {
         let k = ast.exprs[eid].kind
-        switch k {
+        if k {
         case ExprKind.Ident:
             let nm = ast.strs[ast.exprs[eid].text_id].clone
             let lr = self.lookup_local(nm)
@@ -3248,7 +3189,7 @@ impl Codegen {
             r.push_u64(ast.exprs[eid].extra_id.u64)
             r.push_byte(')')
             r
-        default:
+        else:
             var r = String.from("(&(")
             r.push_string(self.emit_expr(ast, prog, eid))
             r.push_str("))")
@@ -3258,7 +3199,7 @@ impl Codegen {
 
     fn emit_mut_lvalue(mut self, ast Ast, prog CheckedProg, eid u32) String {
         let k = ast.exprs[eid].kind
-        switch k {
+        if k {
         case ExprKind.Index: self.emit_index(ast, prog, eid, true)
         case ExprKind.Field: self.emit_field_impl(ast, prog, eid, true)
         case ExprKind.TupleIndex:
@@ -3267,7 +3208,7 @@ impl Codegen {
             s.push_str(")._")
             s.push_u64(ast.exprs[eid].extra_id.u64)
             s
-        default: self.emit_expr(ast, prog, eid)
+        else: self.emit_expr(ast, prog, eid)
         }
     }
 
@@ -3473,7 +3414,7 @@ impl Codegen {
         }
         let a0 = if recv_id != NO_ID { recv_id } else if args_len >= 1 { ast.call_args[ast.u32_pool[args_start]].expr_id } else { NO_ID }
         let a1 = if recv_id != NO_ID && args_len >= 1 { ast.call_args[ast.u32_pool[args_start]].expr_id } else if recv_id == NO_ID && args_len >= 2 { ast.call_args[ast.u32_pool[(args_start + 1).usize]].expr_id } else { NO_ID }
-        switch op {
+        if op {
         case 0:
             var s = String.from("slc_print_u64((uint64_t)("); s.push_string(self.emit_expr(ast, prog, a0)); s.push_str("))"); s
         case 1:
@@ -3492,7 +3433,7 @@ impl Codegen {
             var s = String.from("slc_assert_true("); s.push_string(self.emit_expr(ast, prog, a0)); s.push_byte(')'); s
         case 5:
             var s = String.from("slc_debug_assert_eq_loc((uint64_t)("); s.push_string(self.emit_expr(ast, prog, a0)); s.push_str("), (uint64_t)("); s.push_string(self.emit_expr(ast, prog, a1)); s.push_str("), "); s.push_string(self.c_loc_args(sp)); s.push_byte(')'); s
-        default:
+        else:
             var s = String.from("slc_debug_assert_loc("); s.push_string(self.emit_expr(ast, prog, a0)); s.push_str(", "); s.push_string(self.c_loc_args(sp)); s.push_byte(')'); s
         }
     }
@@ -3501,7 +3442,7 @@ impl Codegen {
         var decls = String.new
         var temps = List[TempDrop].new
         let rt = prog.expr_types[eid]
-        switch op {
+        if op {
         case 0: String.from("slc_os_argc()")
         case 1:
             let a0 = ast.call_args[ast.u32_pool[args_start]].expr_id
@@ -3528,7 +3469,7 @@ impl Codegen {
             self.wrap_temps_with_decls(rt, prog, decls, s, temps)
         case 6, 7, 8, 9:
             let a0 = ast.call_args[ast.u32_pool[args_start]].expr_id
-            let fn_s = switch op { case 6: "slc_os_print" case 7: "slc_os_println" case 8: "slc_os_eprint" default: "slc_os_eprintln" }
+            let fn_s = if op { case 6: "slc_os_print" case 7: "slc_os_println" case 8: "slc_os_eprint" else: "slc_os_eprintln" }
             var s = fn_s.to_string; s.push_byte('('); s.push_string(self.emit_as_str(ast, prog, a0, mut decls, mut temps)); s.push_byte(')')
             self.wrap_temps_with_decls(TY_VOID, prog, decls, s, temps)
         case 10:
@@ -3550,7 +3491,7 @@ impl Codegen {
             let a0 = ast.call_args[ast.u32_pool[args_start]].expr_id
             var s = String.from("slc_os_mkdir_all("); s.push_string(self.emit_as_str(ast, prog, a0, mut decls, mut temps)); s.push_byte(')')
             self.wrap_temps_with_decls(rt, prog, decls, s, temps)
-        default: String.from("slc_os_pid()")
+        else: String.from("slc_os_pid()")
         }
     }
 
@@ -3558,7 +3499,7 @@ impl Codegen {
         var decls = String.new
         var temps = List[TempDrop].new
         let rt = prog.expr_types[eid]
-        switch op {
+        if op {
         case 0: String.from("slc_string_new()")
         case 1:
             let a0 = ast.call_args[ast.u32_pool[args_start]].expr_id
@@ -3612,7 +3553,7 @@ impl Codegen {
             let a0 = ast.call_args[ast.u32_pool[args_start]].expr_id
             var s = String.from("slc_str_eq("); s.push_string(self.emit_as_str(ast, prog, recv_id, mut decls, mut temps)); s.push_str(", "); s.push_string(self.emit_as_str(ast, prog, a0, mut decls, mut temps)); s.push_byte(')')
             self.wrap_temps_with_decls(TY_BOOL, prog, decls, s, temps)
-        default:
+        else:
             var s = String.from("slc_string_clear("); s.push_string(self.emit_addr_impl(ast, prog, recv_id, true)); s.push_byte(')'); s
         }
     }
@@ -3620,7 +3561,7 @@ impl Codegen {
     fn emit_list_op(mut self, ast Ast, prog CheckedProg, op u32, ltid u32, recv_id u32, args_start u32, args_len u32) String {
         let ln = list_cname(prog, ltid)
         let elem = prog.types.infos[ltid].elem
-        switch op {
+        if op {
         case 0:
             var s = ln; s.push_str("_new()"); s
         case 1:
@@ -3637,7 +3578,7 @@ impl Codegen {
             var s = ln; s.push_str("_is_empty("); s.push_string(self.emit_addr_impl(ast, prog, recv_id, false)); s.push_byte(')'); s
         case 6:
             var s = ln; s.push_str("_clear("); s.push_string(self.emit_addr_impl(ast, prog, recv_id, true)); s.push_byte(')'); s
-        default:
+        else:
             var s = ln; s.push_str("_as_slice("); s.push_string(self.emit_addr_impl(ast, prog, recv_id, false)); s.push_byte(')'); s
         }
     }
@@ -3648,7 +3589,7 @@ impl Codegen {
         var decls = String.new
         var temps = List[TempDrop].new
         let rt = prog.expr_types[eid]
-        switch op {
+        if op {
         case 0:
             var s = mn; s.push_str("_new()"); s
         case 1:
@@ -3664,7 +3605,7 @@ impl Codegen {
             self.wrap_temps_with_decls(rt, prog, decls, s, temps)
         case 5:
             var s = mn; s.push_str("_len("); s.push_string(self.emit_addr_impl(ast, prog, recv_id, false)); s.push_byte(')'); s
-        default:
+        else:
             var s = mn; s.push_str("_clear("); s.push_string(self.emit_addr_impl(ast, prog, recv_id, true)); s.push_byte(')'); s
         }
     }
@@ -3673,7 +3614,7 @@ impl Codegen {
         let is_f32 = ft == TY_F32
         let a0 = if recv_id != NO_ID { recv_id } else { ast.call_args[ast.u32_pool[args_start]].expr_id }
         let s0 = self.emit_expr(ast, prog, a0)
-        switch op {
+        if op {
         case 0:
             var s = if is_f32 { String.from("sqrtf(") } else { String.from("sqrt(") }; s.push_string(s0); s.push_byte(')'); s
         case 1:
@@ -3690,7 +3631,7 @@ impl Codegen {
             var s = String.from("((bool)(isnan("); s.push_string(s0); s.push_str(") != 0))"); s
         case 7:
             var s = String.from("((bool)(isinf("); s.push_string(s0); s.push_str(") != 0))"); s
-        default:
+        else:
             let a1 = if recv_id != NO_ID { ast.call_args[ast.u32_pool[args_start]].expr_id } else { ast.call_args[ast.u32_pool[(args_start + 1).usize]].expr_id }
             let a2 = if recv_id != NO_ID { ast.call_args[ast.u32_pool[(args_start + 1).usize]].expr_id } else { ast.call_args[ast.u32_pool[(args_start + 2).usize]].expr_id }
             var s = if is_f32 { String.from("slc_clamp_f32(") } else { String.from("slc_clamp_f64(") }
@@ -3715,7 +3656,7 @@ impl Codegen {
             len_s = String.from("("); len_s.push_string(rp); len_s.push_str(")->len")
         }
         let off = self.emit_expr(ast, prog, ast.call_args[ast.u32_pool[args_start]].expr_id)
-        let fn_s = switch op {
+        let fn_s = if op {
         case 0: "slc_read_u16le"
         case 1: "slc_read_u32le"
         case 2: "slc_read_u16be"
@@ -3723,7 +3664,7 @@ impl Codegen {
         case 4: "slc_write_u16le"
         case 5: "slc_write_u32le"
         case 6: "slc_write_u16be"
-        default: "slc_write_u32be"
+        else: "slc_write_u32be"
         }
         var s = fn_s.to_string
         if self.debug { s.push_str("_loc") }
@@ -3759,6 +3700,44 @@ impl Codegen {
         var s = String.from("(("); s.push_string(dt); s.push_str(")("); s.push_string(sv); s.push_str("))"); s
     }
 
+    // Emits `Enum.Variant`, `Enum.Variant(args...)`, or their `.Variant` shorthand.
+    fn emit_enum_value(mut self, ast Ast, prog CheckedProg, eid u32) String {
+        let er = prog.expr_res[eid]
+        let v = prog.enum_variants[er.aux_id]
+        let ename = prog.strs[prog.enums[er.target_id].name_id].clone
+        let a_start = ast.exprs[eid].items_start
+        let a_len = ast.exprs[eid].items_len
+        if er.kind == ResKind.EnumLit {
+            var s = move ename
+            s.push_byte('_')
+            s.push_string(prog.strs[v.name_id])
+            return s
+        }
+        var s = String.from("((")
+        s.push_string(ename)
+        s.push_str("){ .tag = ")
+        s.push_u64(v.tag.u64)
+        if a_len > 0 {
+            s.push_str(", .data = { .v")
+            s.push_u64(v.tag.u64)
+            s.push_str(" = { ")
+            for i in 0..<a_len {
+                if i > 0 {
+                    s.push_str(", ")
+                }
+                let aid = ast.call_args[ast.u32_pool[(a_start + i).usize]].expr_id
+                let pt = prog.u32_pool[(v.payloads_start + i).usize]
+                s.push_str("._")
+                s.push_u64(i.u64)
+                s.push_str(" = ")
+                s.push_string(self.emit_init_val(ast, prog, pt, aid))
+            }
+            s.push_str(" } }")
+        }
+        s.push_str(" })")
+        s
+    }
+
     fn emit_expr(mut self, ast Ast, prog CheckedProg, eid u32) String {
         if eid == NO_ID || eid.usize >= ast.exprs.len {
             return String.from("0")
@@ -3766,7 +3745,7 @@ impl Codegen {
         let k = ast.exprs[eid].kind
         let tid = prog.expr_types[eid]
         let er = prog.expr_res[eid]
-        switch k {
+        if k {
         case ExprKind.IntLit:
             let v = parse_int_lit_u64(ast.strs[ast.exprs[eid].text_id])
             let ct = c_type_str(prog, tid)
@@ -3833,7 +3812,7 @@ impl Codegen {
                 var s = String.from("(("); s.push_string(ct); s.push_str(")(0ULL - "); s.push_u64(v); s.push_str("ULL))"); return s
             }
             let ov = self.emit_expr(ast, prog, opd_id)
-            switch op {
+            if op {
             case UnaryOp.Neg:
                 var s = String.from("(-("); s.push_string(ov); s.push_str("))"); s
             case UnaryOp.Not:
@@ -3848,7 +3827,7 @@ impl Codegen {
                     var s = String.from("(*"); s.push_string(self.emit_checked_ptr(ast, prog, opd_id, false, "null pointer dereference", ast.exprs[eid].sp)); s.push_byte(')'); return s
                 }
                 var s = String.from("(*("); s.push_string(ov); s.push_str("))"); s
-            default: ov
+            else: ov
             }
         case ExprKind.Binary:
             let bop = ast.exprs[eid].b_op
@@ -3891,7 +3870,7 @@ impl Codegen {
         case ExprKind.Call:
             let a_start = ast.exprs[eid].items_start
             let a_len = ast.exprs[eid].items_len
-            switch er.kind {
+            if er.kind {
             case ResKind.OptionSome:
                 let aid = ast.call_args[ast.u32_pool[a_start]].expr_id
                 let inner = prog.types.infos[er.target_id].elem
@@ -3903,27 +3882,18 @@ impl Codegen {
                 self.emit_convert(ast, prog, er.target_id, er.aux_id, aid)
             case ResKind.Func:
                 self.emit_call_to_func(ast, prog, er.target_id, NO_ID, a_start, a_len)
-            default: String.from("0")
+            else: String.from("0")
             }
         case ExprKind.MethodCall:
             let recv_id = ast.exprs[eid].lhs_id
             let a_start = ast.exprs[eid].items_start
             let a_len = ast.exprs[eid].items_len
-            switch er.kind {
+            if er.kind {
             case ResKind.OsOp: self.emit_os_op(ast, prog, eid, er.target_id, a_start, a_len)
             case ResKind.MathOp:
                 let r_id = if er.is_ufcs { recv_id } else { NO_ID }
                 self.emit_math_op(ast, prog, er.target_id, er.aux_id, r_id, a_start, a_len)
-            case ResKind.EnumCtor:
-                let v = prog.enum_variants[er.aux_id]
-                var s = String.from("(("); s.push_string(prog.strs[prog.enums[er.target_id].name_id]); s.push_str("){ .tag = "); s.push_u64(v.tag.u64); s.push_str(", .data = { .v"); s.push_u64(v.tag.u64); s.push_str(" = { ")
-                for i in 0..<a_len {
-                    if i > 0 { s.push_str(", ") }
-                    let aid = ast.call_args[ast.u32_pool[(a_start + i).usize]].expr_id
-                    let pt = prog.u32_pool[(v.payloads_start + i).usize]
-                    s.push_str("._"); s.push_u64(i.u64); s.push_str(" = "); s.push_string(self.emit_init_val(ast, prog, pt, aid))
-                }
-                s.push_str(" } } })"); s
+            case ResKind.EnumCtor, ResKind.EnumLit: self.emit_enum_value(ast, prog, eid)
             case ResKind.Method, ResKind.Func:
                 self.emit_call_to_func(ast, prog, er.target_id, recv_id, a_start, a_len)
             case ResKind.StringOp: self.emit_string_op(ast, prog, eid, er.target_id, recv_id, a_start, a_len)
@@ -3946,26 +3916,23 @@ impl Codegen {
                 let w = if rw > 0 { rw } else { 64 }
                 var s = String.from("((((uint64_t)("); s.push_string(self.emit_expr(ast, prog, recv_id)); s.push_str(") >> ((uint64_t)("); s.push_string(self.emit_expr(ast, prog, a0)); s.push_str(") & "); s.push_u64((w - 1).u64); s.push_str("ULL)) & 1ULL) != 0)"); s
             case ResKind.RuntimeOp: self.emit_runtime_op(ast, prog, er.target_id, recv_id, a_start, a_len, ast.exprs[eid].sp)
-            default: String.from("0")
+            else: String.from("0")
             }
         case ExprKind.TypeAssoc:
             let a_start = ast.exprs[eid].items_start
             let a_len = ast.exprs[eid].items_len
-            switch er.kind {
+            if er.kind {
             case ResKind.ListOp: self.emit_list_op(ast, prog, er.target_id, er.aux_id, NO_ID, a_start, a_len)
             case ResKind.MapOp: self.emit_map_op(ast, prog, eid, er.target_id, er.aux_id, NO_ID, a_start, a_len)
             case ResKind.StringOp: self.emit_string_op(ast, prog, eid, er.target_id, NO_ID, a_start, a_len)
-            default: String.from("0")
+            else: String.from("0")
             }
         case ExprKind.Field:
             let recv_id = ast.exprs[eid].lhs_id
-            switch er.kind {
+            if er.kind {
             case ResKind.OsOp:
                 if er.target_id == 0 { String.from("slc_os_argc()") } else { String.from("slc_os_pid()") }
-            case ResKind.EnumLit:
-                var s = prog.strs[prog.enums[er.target_id].name_id].clone; s.push_byte('_'); s.push_string(prog.strs[prog.enum_variants[er.aux_id].name_id]); s
-            case ResKind.EnumCtor:
-                var s = String.from("(("); s.push_string(prog.strs[prog.enums[er.target_id].name_id]); s.push_str("){ .tag = "); s.push_u64(prog.enum_variants[er.aux_id].tag.u64); s.push_str(" })"); s
+            case ResKind.EnumCtor, ResKind.EnumLit: self.emit_enum_value(ast, prog, eid)
             case ResKind.Convert:
                 self.emit_convert(ast, prog, er.target_id, er.aux_id, recv_id)
             case ResKind.Method, ResKind.Func:
@@ -3987,9 +3954,11 @@ impl Codegen {
                     var s = String.new; s.push_u64(rti.arr_len); s.push_str("ULL"); return s
                 }
                 var s = String.from("("); s.push_string(self.emit_expr(ast, prog, recv_id)); s.push_str(").len"); s
-            default:
+            else:
                 self.emit_field_impl(ast, prog, eid, false)
             }
+        case ExprKind.EnumShorthand:
+            self.emit_enum_value(ast, prog, eid)
         case ExprKind.PtrField:
             let fname = ast.strs[ast.exprs[eid].text_id].clone
             let ptr_s = if self.debug { self.emit_checked_ptr(ast, prog, ast.exprs[eid].lhs_id, false, "null pointer field access", ast.exprs[eid].sp) } else { self.emit_expr(ast, prog, ast.exprs[eid].lhs_id) }
@@ -4098,17 +4067,6 @@ impl Codegen {
             self.emit_if_stmt(ast, prog, eid, if is_v { String.new } else { tmp.clone }, false, mut sub, 1)
             if !is_v { sub.push_str("    "); sub.push_string(tmp); sub.push_str(";\n") }
             sub.push_str("})"); sub
-        case ExprKind.IfLet:
-            var sub = String.new
-            let tmp = self.next_temp("ifl")
-            let is_v = tid == TY_VOID
-            sub.push_str("({\n")
-            if !is_v {
-                sub.push_str("    SLC_UNUSED "); sub.push_string(c_decl_str(prog, tid, tmp.clone)); sub.push_str(" = "); sub.push_string(c_zero_init(prog, tid)); sub.push_str(";\n")
-            }
-            self.emit_if_let_stmt(ast, prog, eid, if is_v { String.new } else { tmp.clone }, false, mut sub, 1)
-            if !is_v { sub.push_str("    "); sub.push_string(tmp); sub.push_str(";\n") }
-            sub.push_str("})"); sub
         case ExprKind.Switch:
             var sub = String.new
             let tmp = self.next_temp("sw")
@@ -4140,7 +4098,7 @@ impl Codegen {
             var s = String.from("({ ")
             s.push_string(c_decl_str(prog, src_tid, bs.clone)); s.push_str(" = "); s.push_string(self.emit_expr(ast, prog, src_eid)); s.push_str("; ")
             s.push_string(c_decl_str(prog, dst_tid, bd.clone)); s.push_str(" = "); s.push_string(c_zero_init(prog, dst_tid)); s.push_str("; memcpy(&"); s.push_string(bd); s.push_str(", &"); s.push_string(bs); s.push_str(", sizeof("); s.push_string(bd); s.push_str(")); "); s.push_string(bd); s.push_str("; })"); s
-        default:
+        else:
             String.from("0")
         }
     }

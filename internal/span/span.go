@@ -90,3 +90,13 @@ func (b *DiagBag) Errorf(code string, sp Span, msg string) {
 		Labels:   []Label{{Span: sp, Primary: true}},
 	})
 }
+
+// Warnf is a convenience helper to add a single-span warning diagnostic.
+func (b *DiagBag) Warnf(code string, sp Span, msg string) {
+	b.Add(Diagnostic{
+		Code:     code,
+		Severity: SeverityWarning,
+		Message:  msg,
+		Labels:   []Label{{Span: sp, Primary: true}},
+	})
+}

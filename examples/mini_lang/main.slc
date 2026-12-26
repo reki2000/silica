@@ -4,7 +4,7 @@ pub fn main() {
     let default_in = "/tmp/minilang_in.expr"
     var src = String.new
     if os.argc > 1 {
-        switch os.read_file(os.argv(1)) {
+        if os.read_file(os.argv(1)) {
         case some(content):
             src = move content
         case none:
@@ -13,7 +13,7 @@ pub fn main() {
         }
     } else {
         assert_true(os.write_file(default_in, "x * 3 + 7"))
-        switch os.read_file(default_in) {
+        if os.read_file(default_in) {
         case some(content):
             src = move content
         case none:
@@ -22,8 +22,8 @@ pub fn main() {
         }
     }
 
-    var arena = new_arena
-    switch parse_source(move src, mut arena) {
+    var arena = new_arena()
+    if parse_source(move src, mut arena) {
     case some(root):
         var env = Map[String, u64].new
         env.set(String.from("x"), 6)

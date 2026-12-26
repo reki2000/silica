@@ -1,0 +1,112 @@
+package main
+
+const LIMIT u32 = 40 + 2
+const LO u8 = 'a'
+
+enum Color {
+    Red
+    Green
+}
+
+enum Val {
+    Num(u64)
+    Text(String)
+    Empty
+}
+
+struct P {
+    x u32
+    type_ Color
+    for u8
+}
+
+impl P {
+    fn sum(self) u32 = self.x + self.for.u32
+    fn bump(mut self) { self.x += 1 }
+}
+
+fn classify(x u32) u32 {
+    if x {
+    case 0: 10
+    case 1..<5: 11
+    case 5..=9: 12
+    case LIMIT: 13
+    case 'z': 14
+    else: 15
+    }
+}
+
+fn neg(x i32) u32 {
+    if x {
+    case -3..=-1: 1
+    case -10: 2
+    case 0: 3
+    else: 4
+    }
+}
+
+fn label(x i32) u32 {
+    if x {
+    case -10: 2
+    case 7: 3
+    else: 4
+    }
+}
+
+fn pick(c Color) u64 {
+    if c == .Red { return 1 }
+    if c {
+    case .Red: 1
+    case .Green: 2
+    }
+}
+
+fn val(v Val) u64 {
+    if v {
+    case .Num(n): n
+    case .Text(t): t.len.u64
+    case .Empty: 0
+    }
+}
+
+fn find(xs []u32, k u32) usize | None {
+    for i, x in xs {
+        if x == k { return some(i) }
+    }
+    none
+}
+
+fn show(v u64) {
+    var s = String.new
+    s.push_u64(v)
+    os.println(s)
+}
+
+pub fn main() {
+    show(classify(0).u64); show(classify(4).u64); show(classify(5).u64); show(classify(42).u64); show(classify(122).u64); show(classify(43).u64)
+    show(neg(-3).u64); show(neg(-10).u64); show(neg(0).u64); show(neg(8).u64); show(label(-10).u64); show(label(7).u64)
+    let x u32 = 5
+    var p = P{x, type_: .Green, for: 3}
+    p.bump()
+    show(p.sum.u64)
+    show(pick(p.type_)); show(pick(.Red))
+    show(val(.Num(77))); show(val(.Text(String.from("four")))); show(val(.Empty))
+    let arr = [1.u32, 2, 3, 4]
+    let mid = arr[1..<3]
+    show(mid.len.u64 + arr[2..<].len.u64 * 10 + arr[..<1].len.u64 * 100)
+    show((find(arr[..<], 3) ?? 9).u64)
+    var n u32 = 1
+    n <<= 5
+    n >>= 1
+    let long = n
+        + 1
+        ^ 3
+        | 8
+    show(long.u64)
+    for {
+        n -= 1
+        if n == 3 { break }
+    }
+    for n > 0 { n -= 1 }
+    show(n.u64)
+}

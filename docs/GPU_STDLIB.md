@@ -1,5 +1,7 @@
 # Silica GPU 標準ライブラリ設計仕様書 (`std.gpu`)
 
+> 本書のコード例は旧構文（`switch` / `default:` / `while` / `?T` / `if let` / `a[lo:hi]`）で書かれている。現行の構文は [GRAMMAR.md](GRAMMAR.md) を参照。
+
 本ドキュメントは、システム・エミュレータ記述言語 **Silica** (`.slc`) 向けの標準 GPU コンピュート＆レンダリングライブラリ **`std.gpu`** (`import std.gpu`) の設計仕様を定義する。
 
 **Wasm WebGPU (`wasm32-webgpu`)**、**Native GPU バックエンド (`wgpu-native` / Dawn `webgpu.h` 経由の Vulkan / Metal / Direct3D 12)**、および **Flutter / Dart FFI (`@export(flutter)`)** を単一のイディオマティックな Silica コードベースで統合し、CPU↔GPU↔Display 間の**不要なメモリコピー・シリアライズ・毎フレーム動的割り当てを物理的下限（ゼロ無駄転送）まで削減**することを中核目標とする。

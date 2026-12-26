@@ -25,7 +25,7 @@ impl Allegrex {
         ((prod >> 32).u32, prod.u32)
     }
 
-    fn read_reg(self, id u5) ?u32 {
+    fn read_reg(self, id u5) u32 | None {
         if id == 0 {
             none
         } else {
@@ -36,9 +36,9 @@ impl Allegrex {
     fn exec(mut self, w u32) {
         var ins = MipsInsn{}
         ins.raw = w
-        switch ins.op {
+        if ins.op {
         case 0x00, // SPECIAL
-             0x1C: // SPECIAL2
+                0x1C: // SPECIAL2
             if ins.fn == 0x21 {
                 self.r[ins.rd] = self.r[ins.rs] + self.r[ins.rt]
             } else if ins.fn == 0x23 {
@@ -46,7 +46,7 @@ impl Allegrex {
             }
         case 0x09: // ADDIU
             self.r[ins.rt] = self.r[ins.rs] + ins.raw.u16.i16.i32.u32
-        default:
+        else:
         }
         self.r[0] = 0
     }

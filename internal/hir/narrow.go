@@ -391,6 +391,10 @@ func collectMutatedVarsAST(node ast.Node, out map[string]bool) {
 			}
 			collectMutatedVarsAST(a.Value, out)
 		}
+	case *ast.EnumShorthandExpr:
+		for _, a := range n.Args {
+			collectMutatedVarsAST(a.Value, out)
+		}
 	case *ast.TypeAssocExpr:
 		for _, a := range n.Args {
 			if a.Mode == ast.ModeMut {

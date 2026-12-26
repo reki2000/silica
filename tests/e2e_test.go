@@ -59,7 +59,7 @@ func TestUIFixtures(t *testing.T) {
 
 	expectedCodes := map[string]bool{
 		"E0301": true, "E0302": true, "E0305": true, "E0306": true,
-		"E0308": true, "E0401": true, "E0409": true, "E0410": true,
+		"E0308": true, "E0401": true, "E0409": true, "E0410": true, "E0412": true,
 	}
 
 	for _, entry := range entries {
@@ -783,7 +783,7 @@ func TestDebugRuntimeChecks(t *testing.T) {
 pub fn main() {
     // Empty slice under UBSan must not perform NULL + 0 UB.
     let arr = [1.u32, 2, 3]
-    let _empty = arr[0:0]
+    let _empty = arr[0..<0]
     // Wrapping arithmetic remains wrapping in debug builds.
     let a u8 = 250
     let b u8 = 10

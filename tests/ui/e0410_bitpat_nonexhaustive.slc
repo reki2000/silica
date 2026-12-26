@@ -2,7 +2,7 @@
 package test
 
 pub fn foo(x u8) u32 =
-    switch x {
+    if x {
     case 0x00: 1
     case 0x76: 2
     }

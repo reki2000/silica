@@ -1727,12 +1727,12 @@ func (e *emitter) emitValueTypeDefs() error {
 					fd := sd.Fields[fname]
 					if i == 0 && sd.GpuLayout == "uniform" {
 						if e.portable {
-							e.writef("    _Alignas(16) %s;\n", e.cDecl(fd.Type, fd.Name))
+							e.writef("    _Alignas(16) %s;\n", e.cDecl(fd.Type, cIdent(fd.Name)))
 						} else {
-							e.writef("    alignas(16) %s;\n", e.cDecl(fd.Type, fd.Name))
+							e.writef("    alignas(16) %s;\n", e.cDecl(fd.Type, cIdent(fd.Name)))
 						}
 					} else {
-						e.writef("    %s;\n", e.cDecl(fd.Type, fd.Name))
+						e.writef("    %s;\n", e.cDecl(fd.Type, cIdent(fd.Name)))
 					}
 				}
 			}
@@ -2247,7 +2247,7 @@ func (e *emitter) emitDropAndTakeDefs() {
 				for _, fname := range sd.Order {
 					ft := sd.Fields[fname].Type
 					if e.prog.NeedsDrop(ft) {
-						e.writef("    %s(&p->%s);\n", e.dropFuncName(ft), fname)
+						e.writef("    %s(&p->%s);\n", e.dropFuncName(ft), cIdent(fname))
 					}
 				}
 			}

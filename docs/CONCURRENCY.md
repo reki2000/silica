@@ -1,5 +1,7 @@
 # Silica Concurrency Specification (v0.4)
 
+> 本書のコード例は旧構文（`switch` / `default:` / `while` / `?T` / `if let` / `a[lo:hi]`）で書かれている。現行の構文は [GRAMMAR.md](GRAMMAR.md) を参照。
+
 本仕様書は、Silica プログラミング言語（`.slc`）における安全・直感的・高可読な Go チャネル風並行処理機構の言語仕様、型・借用検査規則、および Stage 0（Go 実装）/ Stage 1（自己ホスト実装 `self/`）における決定論的 C23 / `--portable-c` ローワリング仕様を定義する。
 
 ---

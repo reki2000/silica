@@ -59,10 +59,10 @@ pub fn main() {
     var pr = gpu.ParamRing[Params].new(mut dev, 4, 2, "params")
     var rb = gpu.ReadbackRing[u32].new(mut dev, 4, 2, "rb")
 
-    ring.next_frame
-    pr.next_frame
+    ring.next_frame()
+    pr.next_frame()
     var lease = ring.alloc(2).unwrap
-    let s = lease.slice
+    let s = lease.slice()
     s[0] = 0x11223344
     s[1] = 0x55667788
     let span = ring.commit(move lease)
@@ -73,14 +73,14 @@ pub fn main() {
     let _o3 = pr.push(Params{count: 5, _pad0: 0, _pad1: 0, _pad2: 0}).unwrap
     assert_true(pr.push(Params{count: 6, _pad0: 0, _pad1: 0, _pad2: 0}).is_none)
 
-    var enc = dev.encoder
+    var enc = dev.encoder()
     enc.copy_buffer(span, mut dst, 0)
     let ticket = enc.copy_to_readback(dst, 0, 2, mut rb)
     let _sub = dev.submit(move enc)
 
     let poll = rb.wait(mut dev, ticket)
     assert_true(poll.is_ready)
-    let guard = poll.take
+    let guard = poll.take()
     if guard != none {
         let px = guard.slice
         assert_eq(px[0].u64, 0x11223344)
@@ -235,7 +235,7 @@ pub fn main() {
     var pr = gpu.MappedParamRing[DrawParams].from_raw(&mut pbacking[0], 2, 2)
 
     var lease = ring.alloc(3).unwrap
-    let dst = lease.slice
+    let dst = lease.slice()
     dst[0] = 0x11112222
     dst[1] = 0x33334444
     dst[2] = 0x55556666
@@ -251,8 +251,8 @@ pub fn main() {
     assert_eq(off1.u64, 256)
     assert_true(pr.push(DrawParams{prim_count: 9, stride: 4, _pad0: 0, _pad1: 0}).is_none)
 
-    ring.next_frame
-    pr.next_frame
+    ring.next_frame()
+    pr.next_frame()
     assert_eq(ring.current_frame.u64, 1)
     assert_eq(ring.frame_byte_offset.u64, 64)
     assert_true(ring.alloc(2).is_some)

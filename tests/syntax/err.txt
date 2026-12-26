@@ -1,0 +1,59 @@
+Programs that both compilers must reject with E0101. Each starts with a `=== name` line.
+=== leading_zero
+package a
+const X u32 = 010
+=== leading_zero_pattern
+package a
+fn f(x u32) { if x { case 07: 1; else: 2 } }
+=== leading_zero_array
+package a
+struct S { a [04]u8 }
+=== inclusive_slice
+package a
+fn f() { let a = xs[1..=2] }
+=== if_let
+package a
+fn f() { if let x = y { } }
+=== minus_starts_line
+package a
+fn f() u32 {
+    let x = (a
+        - b)
+    let y = a ^
+    let z = 1
+}
+=== reserved_name
+package a
+fn f() { let while = 1 }
+=== is_none_literal
+package a
+fn f() { let x = y is none }
+=== else_without_colon
+package a
+fn f() { if x { case 1: 2; else 3 } }
+=== missing_brace
+package a
+fn f( { let x = }
+=== bad_variant
+package a
+fn f() { let x = . }
+=== two_statements
+package a
+fn f() { let x = 1 let y = 2 }
+=== type_missing
+package a
+fn f(x) {}
+=== unterminated_string
+package a
+fn f() { let x = "abc
+}
+=== unterminated_fstring
+package a
+fn f() { let x = f"a{b
+}
+=== stray_top
+package a
+view of
+=== case_outside
+package a
+fn f() { case 1: 2 }

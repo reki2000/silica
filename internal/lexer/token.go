@@ -28,15 +28,12 @@ const (
 	TokenStruct
 	TokenEnum
 	TokenBitStruct
-	TokenView
-	TokenOf
 	TokenInterface
 	TokenImpl
 	TokenFor
 	TokenFn
 	TokenUnsafe
 	TokenExtern
-	TokenAs
 	TokenLet
 	TokenVar
 	TokenReturn
@@ -46,7 +43,6 @@ const (
 	TokenWhile
 	TokenSwitch
 	TokenCase
-	TokenDefault
 	TokenBreak
 	TokenContinue
 	TokenDefer
@@ -89,26 +85,26 @@ const (
 	TokenShrEq   // >>=
 
 	// Arithmetic, bitwise, logical, and comparison operators
-	TokenPlus   // +
-	TokenMinus  // -
-	TokenStar   // *
-	TokenSlash  // /
+	TokenPlus    // +
+	TokenMinus   // -
+	TokenStar    // *
+	TokenSlash   // /
 	TokenPercent // %
-	TokenShl    // <<
-	TokenShr    // >>
-	TokenAmp    // &
-	TokenPipe   // |
-	TokenCaret  // ^
-	TokenAndAnd // &&
-	TokenOrOr   // ||
-	TokenBang   // !
-	TokenTilde  // ~
-	TokenEqEq   // ==
-	TokenBangEq // !=
-	TokenLT     // <
-	TokenLE     // <=
-	TokenGT     // >
-	TokenGE     // >=
+	TokenShl     // <<
+	TokenShr     // >>
+	TokenAmp     // &
+	TokenPipe    // |
+	TokenCaret   // ^
+	TokenAndAnd  // &&
+	TokenOrOr    // ||
+	TokenBang    // !
+	TokenTilde   // ~
+	TokenEqEq    // ==
+	TokenBangEq  // !=
+	TokenLT      // <
+	TokenLE      // <=
+	TokenGT      // >
+	TokenGE      // >=
 )
 
 // Token represents a single lexical unit produced by the Lexer.
@@ -122,45 +118,41 @@ type Token struct {
 }
 
 var kindNames = [...]string{
-	TokenInvalid:    "Invalid",
-	TokenEOF:        "EOF",
-	TokenIdent:      "Ident",
-	TokenIntLit:     "IntLit",
-	TokenFloatLit:   "FloatLit",
-	TokenStringLit:  "StringLit",
-	TokenFStringLit: "FStringLit",
-	TokenCharLit:    "CharLit",
-	TokenPackage:    "package",
-	TokenImport:     "import",
-	TokenPub:        "pub",
-	TokenStruct:     "struct",
-	TokenEnum:       "enum",
-	TokenBitStruct:  "bitstruct",
-	TokenView:       "view",
-	TokenOf:         "of",
-	TokenInterface:  "interface",
-	TokenImpl:       "impl",
-	TokenFor:        "for",
-	TokenFn:         "fn",
-	TokenUnsafe:     "unsafe",
-	TokenExtern:     "extern",
-	TokenAs:         "as",
-	TokenLet:        "let",
-	TokenVar:        "var",
-	TokenReturn:     "return",
-	TokenBecome:     "become",
-	TokenIf:         "if",
-	TokenElse:       "else",
-	TokenWhile:      "while",
-	TokenSwitch:     "switch",
-	TokenCase:       "case",
-	TokenDefault:    "default",
-	TokenBreak:      "break",
-	TokenContinue:   "continue",
-	TokenDefer:      "defer",
-	TokenMove:       "move",
-	TokenMut:        "mut",
-	TokenConst:      "const",
+	TokenInvalid:          "Invalid",
+	TokenEOF:              "EOF",
+	TokenIdent:            "Ident",
+	TokenIntLit:           "IntLit",
+	TokenFloatLit:         "FloatLit",
+	TokenStringLit:        "StringLit",
+	TokenFStringLit:       "FStringLit",
+	TokenCharLit:          "CharLit",
+	TokenPackage:          "package",
+	TokenImport:           "import",
+	TokenPub:              "pub",
+	TokenStruct:           "struct",
+	TokenEnum:             "enum",
+	TokenBitStruct:        "bitstruct",
+	TokenInterface:        "interface",
+	TokenImpl:             "impl",
+	TokenFor:              "for",
+	TokenFn:               "fn",
+	TokenUnsafe:           "unsafe",
+	TokenExtern:           "extern",
+	TokenLet:              "let",
+	TokenVar:              "var",
+	TokenReturn:           "return",
+	TokenBecome:           "become",
+	TokenIf:               "if",
+	TokenElse:             "else",
+	TokenWhile:            "while",
+	TokenSwitch:           "switch",
+	TokenCase:             "case",
+	TokenBreak:            "break",
+	TokenContinue:         "continue",
+	TokenDefer:            "defer",
+	TokenMove:             "move",
+	TokenMut:              "mut",
+	TokenConst:            "const",
 	TokenSelf:             "self",
 	TokenTrue:             "true",
 	TokenFalse:            "false",
@@ -183,34 +175,34 @@ var kindNames = [...]string{
 	TokenUnderscore:       "_",
 	TokenQuestion:         "?",
 	TokenQuestionQuestion: "??",
-	TokenEq:         "=",
-	TokenPlusEq:     "+=",
-	TokenMinusEq:    "-=",
-	TokenPipeEq:     "|=",
-	TokenAmpEq:      "&=",
-	TokenCaretEq:    "^=",
-	TokenShlEq:      "<<=",
-	TokenShrEq:      ">>=",
-	TokenPlus:       "+",
-	TokenMinus:      "-",
-	TokenStar:       "*",
-	TokenSlash:      "/",
-	TokenPercent:    "%",
-	TokenShl:        "<<",
-	TokenShr:        ">>",
-	TokenAmp:        "&",
-	TokenPipe:       "|",
-	TokenCaret:      "^",
-	TokenAndAnd:     "&&",
-	TokenOrOr:       "||",
-	TokenBang:       "!",
-	TokenTilde:      "~",
-	TokenEqEq:       "==",
-	TokenBangEq:     "!=",
-	TokenLT:         "<",
-	TokenLE:         "<=",
-	TokenGT:         ">",
-	TokenGE:         ">=",
+	TokenEq:               "=",
+	TokenPlusEq:           "+=",
+	TokenMinusEq:          "-=",
+	TokenPipeEq:           "|=",
+	TokenAmpEq:            "&=",
+	TokenCaretEq:          "^=",
+	TokenShlEq:            "<<=",
+	TokenShrEq:            ">>=",
+	TokenPlus:             "+",
+	TokenMinus:            "-",
+	TokenStar:             "*",
+	TokenSlash:            "/",
+	TokenPercent:          "%",
+	TokenShl:              "<<",
+	TokenShr:              ">>",
+	TokenAmp:              "&",
+	TokenPipe:             "|",
+	TokenCaret:            "^",
+	TokenAndAnd:           "&&",
+	TokenOrOr:             "||",
+	TokenBang:             "!",
+	TokenTilde:            "~",
+	TokenEqEq:             "==",
+	TokenBangEq:           "!=",
+	TokenLT:               "<",
+	TokenLE:               "<=",
+	TokenGT:               ">",
+	TokenGE:               ">=",
 }
 
 // String returns a human-readable representation of k.
@@ -233,15 +225,12 @@ var keywords = map[string]Kind{
 	"struct":    TokenStruct,
 	"enum":      TokenEnum,
 	"bitstruct": TokenBitStruct,
-	"view":      TokenView,
-	"of":        TokenOf,
 	"interface": TokenInterface,
 	"impl":      TokenImpl,
 	"for":       TokenFor,
 	"fn":        TokenFn,
 	"unsafe":    TokenUnsafe,
 	"extern":    TokenExtern,
-	"as":        TokenAs,
 	"let":       TokenLet,
 	"var":       TokenVar,
 	"return":    TokenReturn,
@@ -251,7 +240,6 @@ var keywords = map[string]Kind{
 	"while":     TokenWhile,
 	"switch":    TokenSwitch,
 	"case":      TokenCase,
-	"default":   TokenDefault,
 	"break":     TokenBreak,
 	"continue":  TokenContinue,
 	"defer":     TokenDefer,

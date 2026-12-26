@@ -444,9 +444,10 @@ type ImplDef struct {
 
 // TypeParamDef describes a generic type parameter (`[T]` or synthesized `__T0` with interface bound).
 type TypeParamDef struct {
-	Name  string
-	Bound string
-	Span  span.Span
+	Name      string
+	Bound     string
+	ConstType *Type // integer type of a constant parameter such as `N usize`; nil for a type parameter
+	Span      span.Span
 }
 
 // ParamDef describes a function or method parameter.
@@ -1446,7 +1447,7 @@ type SwitchArm struct {
 
 // SwitchExpr represents a typed tagged or tagless switch expression.
 type SwitchExpr struct {
-	Scrutinee          Expr      // nil for tagless switch
+	Scrutinee          Expr // nil for tagless switch
 	Tagless            bool
 	PatPlan            *pat.Plan // populated for int / bitstruct switches
 	UnionScrutOrigType *Type     // physical union type when switching on a narrowed union

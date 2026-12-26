@@ -5,33 +5,13 @@ import (
 	"strconv"
 	"strings"
 
+	"silica/internal/bindgen"
 	"silica/internal/hir"
 	"silica/internal/pat"
 	"silica/internal/span"
 )
 
-var cKeywords = map[string]bool{
-	"auto": true, "break": true, "case": true, "char": true, "const": true,
-	"continue": true, "default": true, "do": true, "double": true, "else": true,
-	"enum": true, "extern": true, "float": true, "for": true, "goto": true,
-	"if": true, "inline": true, "int": true, "long": true, "register": true,
-	"restrict": true, "return": true, "short": true, "signed": true, "sizeof": true,
-	"static": true, "struct": true, "switch": true, "typedef": true, "union": true,
-	"unsigned": true, "void": true, "volatile": true, "while": true,
-	"bool": true, "true": true, "false": true, "alignas": true, "alignof": true,
-	"constexpr": true, "nullptr": true, "static_assert": true, "thread_local": true,
-	"typeof": true, "typeof_unqual": true,
-}
-
-func cIdent(name string) string {
-	if name == "self" {
-		return "self"
-	}
-	if cKeywords[name] {
-		return "slc_v_" + name
-	}
-	return name
-}
+func cIdent(name string) string { return bindgen.CIdent(name) }
 
 // emitCond renders a boolean condition expression without redundant outer
 // parentheses (avoiding Clang's -Wparentheses-equality warning).
@@ -2030,7 +2010,7 @@ func (e *emitter) emitPtrField(x *hir.PtrFieldExpr) string {
 	if x.IsRaw {
 		return fmt.Sprintf("((%s)->raw)", ptr)
 	}
-	return fmt.Sprintf("((%s)->%s)", ptr, x.Field)
+	return fmt.Sprintf("((%s)->%s)", ptr, cIdent(x.Field))
 }
 
 func (e *emitter) fieldAccess(target hir.Expr, field string) string {
@@ -2038,6 +2018,7 @@ func (e *emitter) fieldAccess(target hir.Expr, field string) string {
 }
 
 func (e *emitter) fieldAccessImpl(target hir.Expr, field string, mutable bool) string {
+	field = cIdent(field)
 	if id, ok := target.(*hir.IdentExpr); ok {
 		name := id.Name
 		if id.IsSelf {
@@ -2209,29 +2190,46 @@ func (e *emitter) emitStructInitExpr(x *hir.StructLitExpr, compound bool) string
 	}
 
 	sd := e.prog.Structs[x.Name]
-	var fields []string
+	var fields, copies []string
+	tmp := ""
 	for _, f := range x.Fields {
 		var ft *hir.Type
 		if sd != nil && sd.Fields[f.Name] != nil {
 			ft = sd.Fields[f.Name].Type
 		}
 		if al, ok := f.Value.(*hir.ArrayLitExpr); ok {
-			fields = append(fields, fmt.Sprintf(".%s = %s", f.Name, e.emitArrayBraceInit(al)))
+			fields = append(fields, fmt.Sprintf(".%s = %s", cIdent(f.Name), e.emitArrayBraceInit(al)))
 			continue
 		}
 		if sl, ok := f.Value.(*hir.StructLitExpr); ok {
-			fields = append(fields, fmt.Sprintf(".%s = %s", f.Name, e.emitStructInitExpr(sl, false)))
+			fields = append(fields, fmt.Sprintf(".%s = %s", cIdent(f.Name), e.emitStructInitExpr(sl, false)))
 			continue
 		}
 		if tl, ok := f.Value.(*hir.TupleLitExpr); ok && !compound {
-			fields = append(fields, fmt.Sprintf(".%s = %s", f.Name, e.emitTupleLit(tl, false)))
+			fields = append(fields, fmt.Sprintf(".%s = %s", cIdent(f.Name), e.emitTupleLit(tl, false)))
 			continue
 		}
-		fields = append(fields, fmt.Sprintf(".%s = %s", f.Name, e.emitInitVal(ft, f.Value)))
+		if ft != nil && ft.Kind == hir.TypeArray {
+			// C cannot initialize an array member from another array.
+			if tmp == "" {
+				tmp = e.nextTemp("lit")
+			}
+			src := e.emitExpr(f.Value)
+			dst := tmp + "." + cIdent(f.Name)
+			copies = append(copies, fmt.Sprintf("memcpy(%s, %s, sizeof(%s));", dst, src, dst))
+			if e.prog.NeedsDrop(ft) && e.isOwnedLocalLValue(f.Value) {
+				copies = append(copies, fmt.Sprintf("memset(%s, 0, sizeof(%s));", src, dst))
+			}
+			continue
+		}
+		fields = append(fields, fmt.Sprintf(".%s = %s", cIdent(f.Name), e.emitInitVal(ft, f.Value)))
 	}
 	init := "{0}"
 	if len(fields) > 0 {
 		init = "{ " + strings.Join(fields, ", ") + " }"
+	}
+	if tmp != "" {
+		return fmt.Sprintf("({ %s %s = %s; %s %s; })", x.Name, tmp, init, strings.Join(copies, " "), tmp)
 	}
 	if compound {
 		return fmt.Sprintf("((%s)%s)", x.Name, init)

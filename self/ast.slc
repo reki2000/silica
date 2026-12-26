@@ -52,13 +52,14 @@ enum ExprKind {
     TupleLit
     Block
     If
-    IfLet
     Switch
     Unsafe
     Cascade
     Asm
     Range
     Bitcast
+    EnumShorthand // `.Variant`: text_id, has_parens, items
+    TypeArg       // a type inside brackets: extra_id
 }
 
 enum TypeKind {
@@ -111,6 +112,8 @@ enum AssignOp {
     PipeEq
     AmpEq
     CaretEq
+    ShlEq
+    ShrEq
 }
 
 enum ParamMode {
@@ -164,18 +167,18 @@ struct DeclNode {
     kind DeclKind
     is_pub bool
     is_unsafe bool
-    name u32          // decl name, or impl iface name (NO_ID if inherent impl)
-    target_name u32   // impl target / view `of` target / extern ABI string
-    type_id u32       // bitstruct backing / const type / fn ret type (NO_ID if omitted)
+    name u32        // decl name, or impl iface name (NO_ID if inherent impl)
+    target_name u32 // impl target / view `of` target / extern ABI string
+    type_id u32     // bitstruct backing / const type / fn ret type (NO_ID if omitted)
     attrs_start u32
     attrs_len u32
     tparams_start u32 // strs IDs in u32_pool
     tparams_len u32
-    targs_start u32   // types IDs in u32_pool (for impl Target[T])
+    targs_start u32 // types IDs in u32_pool (for impl Target[T])
     targs_len u32
-    items_start u32   // fields / variants / bit_fields / view_fields / params / decls IDs in u32_pool
+    items_start u32 // fields / variants / bit_fields / view_fields / params / decls IDs in u32_pool
     items_len u32
-    body_id u32       // block or expr id (for fn / const), NO_ID for sig
+    body_id u32 // block or expr id (for fn / const), NO_ID for sig
     is_expr_body bool
     sp Span
 }
@@ -201,8 +204,8 @@ struct BitFieldNode {
     is_wild bool
     type_id u32
     has_range bool
-    msb_id u32   // raw int text str id (NO_ID if omitted)
-    lsb_id u32   // raw int text str id (NO_ID if omitted)
+    msb_id u32 // raw int text str id (NO_ID if omitted)
+    lsb_id u32 // raw int text str id (NO_ID if omitted)
     has_fixed bool
     fixed_id u32 // raw int text str id (NO_ID if omitted)
     sp Span
@@ -227,10 +230,10 @@ struct ParamNode {
 struct TypeNode {
     kind TypeKind
     is_mut bool
-    name u32        // Named ident or Array raw length text str id
-    elem_id u32     // Array / Slice / Ptr / Option element type
-    key_id u32      // reserved for Map
-    args_start u32  // type args or tuple element type_ids in u32_pool
+    name u32       // Named ident or Array raw length text str id
+    elem_id u32    // Array / Slice / Ptr / Option element type
+    key_id u32     // reserved for Map
+    args_start u32 // type args or tuple element type_ids in u32_pool
     args_len u32
     sp Span
 }
@@ -238,29 +241,29 @@ struct TypeNode {
 struct StmtNode {
     kind StmtKind
     is_mut bool
-    name u32       // Let/Var/ForIn val var (NO_ID if absent)
-    key_name u32   // ForIn key var or NO_ID
-    type_id u32    // Let/Var type or NO_ID
-    lhs_id u32     // Assign LHS / ForIn iter / ForClause init / LetTuple names start
-    rhs_id u32     // init / cond / return / become / assign RHS / ForIn body
-    extra_id u32   // ForClause post stmt / LetTuple names len
-    aux_start u32  // ForClause body block expr id
+    name u32      // Let/Var/ForIn val var (NO_ID if absent)
+    key_name u32  // ForIn key var or NO_ID
+    type_id u32   // Let/Var type or NO_ID
+    lhs_id u32    // Assign LHS / ForIn iter / ForClause init / LetTuple names start
+    rhs_id u32    // init / cond / return / become / assign RHS / ForIn body
+    extra_id u32  // ForClause post stmt / LetTuple names len
+    aux_start u32 // ForClause body block expr id
     assign_op AssignOp
     sp Span
 }
 
 struct ExprNode {
     kind ExprKind
-    text_id u32      // lit value / ident / field / method / member / struct name / asm template
-    aux_text_id u32  // raw lit text (StringLit/CharLit) or index text (TupleIndex)
+    text_id u32     // lit value / ident / field / method / member / struct name / asm template
+    aux_text_id u32 // raw lit text (StringLit/CharLit) or index text (TupleIndex)
     u_op UnaryOp
     b_op BinOp
     bool_val bool
     has_parens bool
-    lhs_id u32       // operand / left / callee / target / cond / scrutinee / opt / bitcast src
-    rhs_id u32       // right / index / hi / then / block tail / fallback / asm opts len
-    extra_id u32     // else / lo / type_id / tuple idx / asm opts start
-    items_start u32  // IDs in u32_pool
+    lhs_id u32      // operand / left / callee / target / cond / scrutinee / opt / bitcast src
+    rhs_id u32      // right / index / hi / then / block tail / fallback / asm opts len
+    extra_id u32    // else / lo / type_id / tuple idx / asm opts start
+    items_start u32 // IDs in u32_pool
     items_len u32
     tagless bool
     inclusive bool
@@ -283,17 +286,18 @@ struct SwitchArmNode {
     is_default bool
     items_start u32 // CaseItemNode IDs in u32_pool
     items_len u32
-    body_id u32     // Block expr id
+    body_id u32 // Block expr id
     sp Span
 }
 
 struct CaseItemNode {
     kind CaseItemKind
-    text_id u32     // enum name / some binding / lo int text
-    aux_text_id u32 // variant name / hi int text
+    text_id u32     // enum name (NO_ID for `.Variant`) / some binding / lo bound text
+    aux_text_id u32 // variant name / hi bound text
+    half_open bool  // IntRange `lo..<hi`
     segs_start u32  // BitSegNode IDs or EnumPat binding str IDs in u32_pool
     segs_len u32
-    expr_id u32     // tagless cond expr
+    expr_id u32 // tagless cond expr
     sp Span
 }
 

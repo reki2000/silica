@@ -290,7 +290,7 @@ impl gpu__DirtyPages {
             return
         }
         var p = first
-        while p <= last {
+        for p <= last {
             let w = (p >> 6).usize
             let mask = 1.u64 << (p & 63).u64
             self.cpu_bits[w] = self.cpu_bits[w] | mask
@@ -315,7 +315,7 @@ impl gpu__DirtyPages {
             return
         }
         var p = first
-        while p <= last {
+        for p <= last {
             let w = (p >> 6).usize
             let mask = 1.u64 << (p & 63).u64
             self.gpu_bits[w] = self.gpu_bits[w] | mask
@@ -346,7 +346,7 @@ impl gpu__DirtyPages {
             last = self.page_count - 1
         }
         var p = first
-        while p <= last {
+        for p <= last {
             let w = (p >> 6).usize
             let mask = 1.u64 << (p & 63).u64
             if (self.gpu_bits[w] & mask) != 0 {
@@ -360,7 +360,7 @@ impl gpu__DirtyPages {
         false
     }
 
-    pub fn pop_next_cpu_dirty(mut self) ?gpu__PageSpan {
+    pub fn pop_next_cpu_dirty(mut self) gpu__PageSpan | None {
         var found = false
         var start_p u32 = 0
         var end_p u32 = 0
@@ -400,7 +400,7 @@ impl gpu__DirtyPages {
         some(gpu__PageSpan{byte_offset: off, byte_len: len})
     }
 
-    pub fn pop_next_gpu_newer(mut self, first_page u32, last_page u32) ?gpu__PageSpan {
+    pub fn pop_next_gpu_newer(mut self, first_page u32, last_page u32) gpu__PageSpan | None {
         if self.page_count == 0 || first_page >= self.page_count {
             return none
         }
@@ -415,7 +415,7 @@ impl gpu__DirtyPages {
         var start_p u32 = 0
         var end_p u32 = 0
         var p = first_page
-        while p <= lim {
+        for p <= lim {
             let w = (p >> 6).usize
             let mask = 1.u64 << (p & 63).u64
             if (self.gpu_bits[w] & mask) != 0 {
@@ -482,7 +482,7 @@ impl gpu__Poll[T] {
     pub fn is_ready(self) bool = self.state == gpu__PollState.Ready
     pub fn is_pending(self) bool = self.state == gpu__PollState.Pending
     pub fn is_failed(self) bool = self.state == gpu__PollState.Failed
-    pub fn take(move self) ?T {
+    pub fn take(move self) T | None {
         if self.state == gpu__PollState.Ready {
             some(move self.val)
         } else {
@@ -588,7 +588,7 @@ pub struct gpu__ComputePass {
     h_gen u32
 }
 
-pub fn gpu__open(cfg gpu__DeviceConfig) ?gpu__Device {
+pub fn gpu__open(cfg gpu__DeviceConfig) gpu__Device | None {
     var idx u32 = 0
     var gen u32 = 0
     let ok = unsafe {
@@ -679,7 +679,7 @@ impl gpu__Device {
         gpu__Sampler{h_idx: idx, h_gen: gen}
     }
 
-    pub fn surface_from_canvas(mut self, selector Str) ?gpu__Surface {
+    pub fn surface_from_canvas(mut self, selector Str) gpu__Surface | None {
         var idx u32 = 0
         var gen u32 = 0
         let ok = unsafe { slc_gpu_rt_surface_canvas(self.h_idx, self.h_gen, selector, &mut idx, &mut gen) }
@@ -689,7 +689,7 @@ impl gpu__Device {
         some(gpu__Surface{h_idx: idx, h_gen: gen})
     }
 
-    pub fn kernel_set(mut self, wgsl Str, entries []Str, bindings []gpu__BindEntry, label Str) ?gpu__KernelSet {
+    pub fn kernel_set(mut self, wgsl Str, entries []Str, bindings []gpu__BindEntry, label Str) gpu__KernelSet | None {
         var idx u32 = 0
         var gen u32 = 0
         let ok = unsafe { slc_gpu_rt_ks_begin(self.h_idx, self.h_gen, wgsl, label, &mut idx, &mut gen) }
@@ -754,7 +754,7 @@ impl gpu__Ring[T] {
         unsafe { slc_gpu_rt_ring_next_frame(self.h_idx, self.h_gen) }
     }
 
-    pub fn alloc(mut self, count usize) ?gpu__Lease[T] {
+    pub fn alloc(mut self, count usize) gpu__Lease[T] | None {
         var lidx u32 = 0
         var lgen u32 = 0
         var ptr usize = 0
@@ -807,7 +807,7 @@ impl gpu__ParamRing[T] {
         unsafe { slc_gpu_rt_ring_next_frame(self.h_idx, self.h_gen) }
     }
 
-    pub fn push(mut self, val T) ?u32 {
+    pub fn push(mut self, val T) u32 | None {
         var off u32 = 0
         let ok = unsafe { slc_gpu_rt_param_push(self.h_idx, self.h_gen, bitcast(*const u8, &val), size_of(T), &mut off) }
         if !ok {
@@ -879,7 +879,7 @@ impl gpu__Encoder {
             pass.kernel_dyn(ks, st.kernel_idx, st.dyn_param_offset)
             pass.dispatch(st.wg_x, st.wg_y, st.wg_z)
         }
-        pass.end
+        pass.end()
     }
 
     pub fn copy_buffer[T](mut self, src gpu__Span[T], mut dst gpu__Buffer[T], dst_elem_offset usize) {
@@ -1089,7 +1089,7 @@ impl gpu__MappedRing[T] {
         self.cursor = 0
     }
 
-    pub fn alloc(mut self, count usize) ?gpu__MappedLease[T] {
+    pub fn alloc(mut self, count usize) gpu__MappedLease[T] | None {
         let rem = self.cap_bytes - self.cursor
         if self.stride != 0 && count > rem / self.stride {
             return none
@@ -1140,7 +1140,7 @@ impl gpu__MappedParamRing[T] {
         self.cursor = 0
     }
 
-    pub fn push(mut self, val T) ?u32 {
+    pub fn push(mut self, val T) u32 | None {
         if self.stride > self.cap_bytes - self.cursor {
             return none
         }
@@ -1164,7 +1164,7 @@ impl gpu__CmdTape {
     pub fn new(cap usize) gpu__CmdTape = gpu__CmdTape{buf: List[u32].with_cap(cap)}
 
     pub fn clear(mut self) {
-        self.buf.clear
+        self.buf.clear()
     }
 
     pub fn push(mut self, w u32) {

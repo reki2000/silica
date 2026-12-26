@@ -6,14 +6,14 @@
 
 1. **Predictable hardware-close performance & systems practicality** — No GC, implicit heap allocations, or hidden dynamic dispatch; arbitrary-width integers, explicit endianness, `bitstruct`/`bits(...)`, SIMD, `@interp`/`become` tail calls, C/Wasm FFI, and zero-copy memory handoff out of the box.
 2. **Pragmatic static safety** — Explicit `mut`/`move`, deterministic `drop`, and second-class slices/`view`s without lifetime annotation noise; low-level operations stay inside `unsafe`.
-3. **Minimal symbols & keywords, low real-world boilerplate** — Unified `T | E` + `None` unions, flow-sensitive narrowing, unified `if`/`case`/`else:` branching, colon-free types, optional semicolons, zero-arg call omission, `..` cascades, and `??`.
+3. **Minimal symbols & keywords, low real-world boilerplate** — Unified `T | E` + `None` unions, flow-sensitive narrowing, unified `if`/`case`/`else:` branching, colon-free types, optional semicolons, `()` omission on reads, `..` cascades, and `??`.
 4. **Transparent execution & unambiguous grammar for fast compilation** — No hidden conversions or runtime costs; minimal-lookahead grammar and linear local analysis keep compile times fast and the compiler simple enough to self-host (`self/`).
 
 ## Key Features
 
 - **Memory safety without lifetime annotations** — Value ownership, explicit `mut`/`move` parameter modes, second-class slices and `view`s, and deterministic recursive `drop`.
-- **Simple, readable syntax** — No `<...>` angle brackets (generics use `[T]`), optional semicolons via parser-side ASI, `@` restricted to declaration attributes, UFCS with zero-argument call parenthesis omission, implicit block returns, and Dart-style `..` cascades.
-- **Built for emulators and binary protocols** — Arbitrary-width integers (`u1`..`u64`, `i2`..`i64`), default two's-complement wrapping arithmetic, explicit endian types (`u16le`..`u64be`, `i16le`..`i64be`), SIMD vectors (`u8x16`..`f64x2`), auto-packed `bitstruct`s, and exhaustive `switch bits(...)` instruction decoders.
+- **Simple, readable syntax** — No `<...>` angle brackets (generics use `[T]`), optional semicolons via parser-side ASI, `@` restricted to declaration attributes, UFCS where reads need no `()`, implicit block returns, and Dart-style `..` cascades.
+- **Built for emulators and binary protocols** — Arbitrary-width integers (`u1`..`u64`, `i2`..`i64`), default two's-complement wrapping arithmetic, explicit endian types (`u16le`..`u64be`, `i16le`..`i64be`), SIMD vectors (`u8x16`..`f64x2`), auto-packed `bitstruct`s, and exhaustive `case bits(...)` instruction decoders.
 - **Disjoint `view` borrowing** — Split a composite machine struct (e.g., `GameBoy`) into non-overlapping subsystem views (`view CpuBus of GameBoy`) with compile-time exclusivity checking.
 - **Fast dispatch & low-level control** — `@interp` + `become` tail-call dispatch (`preserve_none` + `musttail` on Clang C23), explicit `unsafe` blocks for raw pointers (`ptr->field`), `extern "C"`, and inline `asm(...)`.
 - **Flutter & Dart FFI** — Annotate exported APIs with `@export(flutter)` and run `slc bindgen --flutter` to emit a C header, Dart FFI bindings, and a Flutter Native Assets `hook/build.dart`.
@@ -43,7 +43,7 @@ impl Sm83 {
     fn step_one(mut self, mut bus Bus) u32 {
         let op = bus.read8(self.pc)
         self.pc += 1
-        switch op {
+        if op {
         case bits(00, dst u3, 110):
             let imm = bus.read8(self.pc)
             self.pc += 1
@@ -95,22 +95,24 @@ make test     # go test -p 1 ./...
 slc check <file.slc | dir>
 slc build <file.slc | dir> [-o out] [--target native|wasm32|wasm32-webgpu|wasm32-wasi] [--target-cpu <cpu>] [--gpu=wgpu] [--shared] [--emit-c] [--emit-asm] [--portable-c] [--debug] [-O0|-O1|-O2|-O3]
 slc run <file.slc | dir> [--target-cpu <cpu>] [--gpu=wgpu] [--debug] [-O0|-O2] [-- args...]
+slc fmt <file.slc | dir>...
 slc bindgen --flutter <file.slc | dir> -o <outdir>
 slc bindgen --wgsl <file.slc | dir> -o <out.wgsl>
 ```
 
+- `fmt`: rewrites files in the one Silica format and replaces deprecated syntax. It has no options.
 - `--debug`: builds with `-O0 -g` by default, enables runtime safety checks with `file:line` diagnostics (array/slice/SIMD bounds, `/` & `%` zero-div and signed overflow, `NULL` pointer checks, `debug_assert` / `debug_assert_eq`, unreachable traps), and enables ASan/UBSan on native executable builds.
 - `--target wasm32` (freestanding reactor with 16B free-list linear-memory allocator, SIMD128, tail-call, and `@export(wasm)` exports), `--target wasm32-webgpu` (adds `std.gpu` command-tape encoder and emits a sibling zero-allocation `.webgpu.mjs` ES module bridge), and `--target wasm32-wasi` (requires WASI sysroot for linking; `--emit-c`/`--emit-asm` work with Clang alone).
 - `--gpu=wgpu`: enables the `#ifdef SLC_GPU_WGPU` `webgpu.h` backend hook instead of the default native verification backend for programs importing `std.gpu`.
 - `--target-cpu <cpu>`: forwards `-march=<cpu>` (native) or `-mcpu=<cpu>` (`wasm32*`).
 
-> Note: The Stage 1 self-hosted compiler (`bin/slc2`) implements `check`, `build`, `run`, `lex`, `parse`, and `--self-test`. The Stage 0 Go compiler (`bin/slc`) additionally provides `bindgen --flutter` and full `pat`/`borrowck` diagnostics (planned for Stage 2 in `self/`).
+> Note: The Stage 1 self-hosted compiler (`bin/slc2`) implements `check`, `build`, `run`, `lex`, `parse`, and `--self-test`. The Stage 0 Go compiler (`bin/slc`) additionally provides `fmt`, `bindgen` and full `pat`/`borrowck` diagnostics (planned for Stage 2 in `self/`).
 
 ## Examples
 
 | Example | Description |
 | :--- | :--- |
-| [`examples/sm83/`](examples/sm83/) | SM83 (Game Boy) CPU core with `bitstruct`, `view`, `switch bits(...)`, `alu_add`, `@export(flutter)`, and Dart FFI host ([`dart_host/`](examples/sm83/dart_host/)) |
+| [`examples/sm83/`](examples/sm83/) | SM83 (Game Boy) CPU core with `bitstruct`, `view`, `case bits(...)`, `alu_add`, `@export(flutter)`, and Dart FFI host ([`dart_host/`](examples/sm83/dart_host/)) |
 | [`examples/mini_psp/`](examples/mini_psp/) | Multi-file Allegrex/VFPU subset using split `impl`, tuples, optionals, `bit(n)`, unaligned endian ops, and `math.*` |
 | [`examples/mini_lang/`](examples/mini_lang/) | Multi-file mini language lexer/AST/evaluator using tagged `enum`s, `List[T]`, `Map[K, V]`, and `String` |
 | [`examples/interp/threaded.slc`](examples/interp/threaded.slc) | Direct-threaded bytecode interpreter using `@interp` and `become` tail calls |
@@ -129,8 +131,9 @@ Run examples with either `bin/slc` or bootstrapped `bin/slc2`:
 ## Documentation
 
 - [Language Guide](docs/LANGUAGE.md) — Complete reference for Silica v0.4.0 syntax, types, control flow, ownership, low-level features, and diagnostics.
+- [Grammar](docs/GRAMMAR.md) — The complete EBNF, line rules, deprecated forms, and the format of `slc fmt`.
 - [Compiler Architecture](docs/ARCHITECTURE.md) — Two-stage compiler design, flat-arena IR, C23 / `--portable-c` backend, zero-Go bootstrap, and Flutter FFI workflow.
-- [Compiler Contracts (Stage 0)](docs/CONTRACTS.md) — Shared specification, EBNF grammar, error codes, and v0.3 extensions.
+- [Compiler Contracts (Stage 0)](docs/CONTRACTS.md) — Shared specification, error codes, and v0.3 extensions.
 - [Self-Hosting Contracts (Stage 1)](docs/SELF_HOST_CONTRACTS.md) — Module map, arena conventions, determinism rules, and public APIs for `self/`.
 - [Concurrency Specification](docs/CONCURRENCY.md) — Design specification for Go-channel-like safe structured concurrency.
 - [GPU & WebGPU Standard Library](docs/GPU_STDLIB.md) — Design specification for `std.gpu` compute and rendering (including Wasm WebGPU).

@@ -25,7 +25,7 @@ pub fn main() {
     cpu.exec(0x00221821) // ADDU  r3, r1, r2 -> 25
 
     // Optional / union: ??, switch some/none
-    switch cpu.read_reg(3) {
+    if cpu.read_reg(3) {
     case some(val):
         val.u64.assert_eq(25)
     case none:
@@ -33,7 +33,7 @@ pub fn main() {
     }
     cpu.read_or_default(0, 99).u64.assert_eq(99)
     cpu.read_or_default(2, 99).u64.assert_eq(15)
-    switch cpu.read_reg(0) {
+    if cpu.read_reg(0) {
     case some(v):
         v.u64.assert_eq(0)
         assert_true(false)
