@@ -1247,6 +1247,25 @@ type callParticipant struct {
 	span   span.Span
 	reads  []borrowPath
 	writes []borrowPath
+	// byValue is set for an argument that the callee takes as a copy. A `mut self`
+	// receiver may overlap such an argument, as in `s.push(s.last)`.
+	byValue    bool
+	isReceiver bool
+}
+
+// isScalarType reports whether a read-mode parameter of type t takes a copy.
+func (fc *fnChecker) isScalarType(t *hir.Type) bool {
+	if t == nil {
+		return false
+	}
+	switch t.Kind {
+	case hir.TypeBool, hir.TypeInt, hir.TypeFloat, hir.TypeEndian, hir.TypePtr, hir.TypeBitStruct:
+		return true
+	case hir.TypeEnum:
+		ed := fc.prog.Enums[t.Name]
+		return ed != nil && !ed.HasPayloads
+	}
+	return false
 }
 
 func (fc *fnChecker) checkCall(e *hir.CallExpr) {
@@ -1273,10 +1292,11 @@ func (fc *fnChecker) checkCallWithRecv(e *hir.CallExpr, skipRecvCheck, trackRecv
 		}
 		r, w := fc.extractCallAccess(e.Receiver, e.ReceiverMode, e.ReceiverViewProjected, e.ReceiverViewName)
 		participants = append(participants, callParticipant{
-			label:  "receiver",
-			span:   e.Receiver.ExprSpan(),
-			reads:  r,
-			writes: w,
+			label:      "receiver",
+			span:       e.Receiver.ExprSpan(),
+			reads:      r,
+			writes:     w,
+			isReceiver: true,
 		})
 	}
 
@@ -1293,10 +1313,11 @@ func (fc *fnChecker) checkCallWithRecv(e *hir.CallExpr, skipRecvCheck, trackRecv
 		}
 		r, w := fc.extractCallAccess(arg, mode, isViewProj, viewName)
 		participants = append(participants, callParticipant{
-			label:  fmt.Sprintf("argument %d", i+1),
-			span:   arg.ExprSpan(),
-			reads:  r,
-			writes: w,
+			label:   fmt.Sprintf("argument %d", i+1),
+			span:    arg.ExprSpan(),
+			reads:   r,
+			writes:  w,
+			byValue: mode == hir.ModeRead && fc.isScalarType(arg.ExprType()),
 		})
 	}
 
@@ -1504,10 +1525,11 @@ func (fc *fnChecker) checkParticipantCall(
 		}
 		r, w := fc.extractCallAccess(recv, recvMode, recvViewProj, recvViewName)
 		participants = append(participants, callParticipant{
-			label:  "receiver",
-			span:   recv.ExprSpan(),
-			reads:  r,
-			writes: w,
+			label:      "receiver",
+			span:       recv.ExprSpan(),
+			reads:      r,
+			writes:     w,
+			isReceiver: true,
 		})
 	}
 
@@ -1519,10 +1541,11 @@ func (fc *fnChecker) checkParticipantCall(
 		}
 		r, w := fc.extractCallAccess(arg, mode, false, "")
 		participants = append(participants, callParticipant{
-			label:  fmt.Sprintf("argument %d", i+1),
-			span:   arg.ExprSpan(),
-			reads:  r,
-			writes: w,
+			label:   fmt.Sprintf("argument %d", i+1),
+			span:    arg.ExprSpan(),
+			reads:   r,
+			writes:  w,
+			byValue: mode == hir.ModeRead && fc.isScalarType(arg.ExprType()),
 		})
 	}
 
@@ -1762,15 +1785,23 @@ func (fc *fnChecker) extractCallAccess(e hir.Expr, mode hir.ParamMode, isViewPro
 	}
 }
 
+// readsBeside returns the reads of p that conflict with the writes of writer.
+func (p callParticipant) readsBeside(writer callParticipant) []borrowPath {
+	if p.byValue && writer.isReceiver {
+		return nil
+	}
+	return p.reads
+}
+
 func (fc *fnChecker) checkCallPairConflicts(parts []callParticipant, callee string) {
 	for i := 0; i < len(parts); i++ {
 		for j := i + 1; j < len(parts); j++ {
 			a, b := parts[i], parts[j]
-			if w, other, conflict := findConflict(a.writes, b.reads, b.writes); conflict {
+			if w, other, conflict := findConflict(a.writes, b.readsBeside(a), b.writes); conflict {
 				fc.emitConflict(callee, a, b, w, other)
 				continue
 			}
-			if w, other, conflict := findConflict(b.writes, a.reads, a.writes); conflict {
+			if w, other, conflict := findConflict(b.writes, a.readsBeside(b), a.writes); conflict {
 				fc.emitConflict(callee, b, a, w, other)
 			}
 		}

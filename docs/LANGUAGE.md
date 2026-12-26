@@ -256,7 +256,7 @@ fn append(mut dst List[String], move item String) {
   - `dst.copy_from(src)` copies an array or a slice over another: `b[0..<n].copy_from(a[4..<4 + n])`. The lengths must be equal. This is checked at compile time for two arrays and otherwise at run time, in release builds too.
   - `s.copy_within(from, to, count)` copies elements inside one array or slice. The ranges may overlap, and their bounds are always checked.
 - Slices (`[]T`, `mut []T`) and `view`s are second-class borrows and cannot be stored inside `struct` or `enum` fields (`E0301`).
-- Overlapping mutable+mutable or mutable+immutable borrows/views are rejected (`E0302`).
+- Overlapping mutable+mutable or mutable+immutable borrows/views are rejected (`E0302`). A number, `bool`, raw pointer or enum without payload that a call takes as a copy may come from a `mut self` receiver, as in `self.push(self.last)`. It is read before the call.
 
 ## 8. Low-Level & FFI Features
 
