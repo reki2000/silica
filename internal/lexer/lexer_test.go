@@ -52,7 +52,7 @@ func assertTokens(t *testing.T, src string, wants []wantTok) []Token {
 }
 
 func TestKeywordsAndIdents(t *testing.T) {
-	src := `package import pub struct enum bitstruct interface impl for fn unsafe extern let var return become if else case break continue move mut const self true false none in is match inout _ _foo foo_bar _0`
+	src := `package import pub struct enum bitstruct interface impl for fn unsafe extern let var return become if else break continue move mut const self true false none in is match case inout _ _foo foo_bar _0`
 	wants := []wantTok{
 		{kind: TokenPackage, text: "package"},
 		{kind: TokenImport, text: "import"},
@@ -72,7 +72,6 @@ func TestKeywordsAndIdents(t *testing.T) {
 		{kind: TokenBecome, text: "become"},
 		{kind: TokenIf, text: "if"},
 		{kind: TokenElse, text: "else"},
-		{kind: TokenCase, text: "case"},
 		{kind: TokenBreak, text: "break"},
 		{kind: TokenContinue, text: "continue"},
 		{kind: TokenMove, text: "move"},
@@ -85,6 +84,7 @@ func TestKeywordsAndIdents(t *testing.T) {
 		{kind: TokenIdent, text: "in"},
 		{kind: TokenIdent, text: "is"},
 		{kind: TokenIdent, text: "match"},
+		{kind: TokenIdent, text: "case"},
 		{kind: TokenIdent, text: "inout"},
 		{kind: TokenUnderscore, text: "_"},
 		{kind: TokenIdent, text: "_foo"},
@@ -93,7 +93,7 @@ func TestKeywordsAndIdents(t *testing.T) {
 	}
 	assertTokens(t, src, wants)
 
-	for _, w := range wants[:28] {
+	for _, w := range wants[:27] {
 		if !w.kind.IsKeyword() {
 			t.Errorf("%s should be keyword", w.kind)
 		}

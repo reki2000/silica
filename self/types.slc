@@ -103,9 +103,9 @@ impl TypeArena {
 
     mut fn intern_type(info TypeInfo, move mangle String) u32 {
         if self.intern.get(mangle) {
-        case existing u32:
-            return existing
-        case none:
+        existing u32:
+                return existing
+        none: {}
         }
         let id = self.infos.len.u32
         self.infos.push(info)
@@ -131,15 +131,15 @@ impl TypeArena {
 
     mut fn make_int(width u8, signed bool) u32 {
         if {
-        case !signed && width == 8: return TY_U8
-        case !signed && width == 16: return TY_U16
-        case !signed && width == 32: return TY_U32
-        case !signed && width == 64: return TY_U64
-        case signed && width == 8: return TY_I8
-        case signed && width == 16: return TY_I16
-        case signed && width == 32: return TY_I32
-        case signed && width == 64: return TY_I64
-        else:
+        !signed && width == 8: return TY_U8
+        !signed && width == 16: return TY_U16
+        !signed && width == 32: return TY_U32
+        !signed && width == 64: return TY_U64
+        signed && width == 8: return TY_I8
+        signed && width == 16: return TY_I16
+        signed && width == 32: return TY_I32
+        signed && width == 64: return TY_I64
+        else: {}
         }
         var m = String.new
         if signed {
@@ -215,9 +215,9 @@ impl TypeArena {
             m.push_string(self.mangles[elems[i]])
         }
         if self.intern.get(m) {
-        case existing u32:
-            return existing
-        case none:
+        existing u32:
+                return existing
+        none: {}
         }
         let start = self.elem_pool.len.u32
         for i in 0..<elems.len {
@@ -292,39 +292,39 @@ impl TypeArena {
 
     mut fn resolve_builtin_name(name String) u32 {
         if {
-        case name == "void": return TY_VOID
-        case name == "bool": return TY_BOOL
-        case name == "u8": return TY_U8
-        case name == "u16": return TY_U16
-        case name == "u32": return TY_U32
-        case name == "u64": return TY_U64
-        case name == "i8": return TY_I8
-        case name == "i16": return TY_I16
-        case name == "i32": return TY_I32
-        case name == "i64": return TY_I64
-        case name == "usize": return TY_USIZE
-        case name == "isize": return TY_ISIZE
-        case name == "f32": return TY_F32
-        case name == "f64": return TY_F64
-        case name == "Str": return TY_STR
-        case name == "String": return TY_STRING
-        case name == "u16le": return self.make_endian(16, false, false)
-        case name == "u16be": return self.make_endian(16, false, true)
-        case name == "u32le": return self.make_endian(32, false, false)
-        case name == "u32be": return self.make_endian(32, false, true)
-        case name == "u64le": return self.make_endian(64, false, false)
-        case name == "u64be": return self.make_endian(64, false, true)
-        case name == "u8x16": return self.make_vec(TY_U8, 16, "u8x16")
-        case name == "u16x8": return self.make_vec(TY_U16, 8, "u16x8")
-        case name == "u32x4": return self.make_vec(TY_U32, 4, "u32x4")
-        case name == "u64x2": return self.make_vec(TY_U64, 2, "u64x2")
-        case name == "i8x16": return self.make_vec(TY_I8, 16, "i8x16")
-        case name == "i16x8": return self.make_vec(TY_I16, 8, "i16x8")
-        case name == "i32x4": return self.make_vec(TY_I32, 4, "i32x4")
-        case name == "i64x2": return self.make_vec(TY_I64, 2, "i64x2")
-        case name == "f32x4": return self.make_vec(TY_F32, 4, "f32x4")
-        case name == "f64x2": return self.make_vec(TY_F64, 2, "f64x2")
-        else:
+        name == "void": return TY_VOID
+        name == "bool": return TY_BOOL
+        name == "u8": return TY_U8
+        name == "u16": return TY_U16
+        name == "u32": return TY_U32
+        name == "u64": return TY_U64
+        name == "i8": return TY_I8
+        name == "i16": return TY_I16
+        name == "i32": return TY_I32
+        name == "i64": return TY_I64
+        name == "usize": return TY_USIZE
+        name == "isize": return TY_ISIZE
+        name == "f32": return TY_F32
+        name == "f64": return TY_F64
+        name == "Str": return TY_STR
+        name == "String": return TY_STRING
+        name == "u16le": return self.make_endian(16, false, false)
+        name == "u16be": return self.make_endian(16, false, true)
+        name == "u32le": return self.make_endian(32, false, false)
+        name == "u32be": return self.make_endian(32, false, true)
+        name == "u64le": return self.make_endian(64, false, false)
+        name == "u64be": return self.make_endian(64, false, true)
+        name == "u8x16": return self.make_vec(TY_U8, 16, "u8x16")
+        name == "u16x8": return self.make_vec(TY_U16, 8, "u16x8")
+        name == "u32x4": return self.make_vec(TY_U32, 4, "u32x4")
+        name == "u64x2": return self.make_vec(TY_U64, 2, "u64x2")
+        name == "i8x16": return self.make_vec(TY_I8, 16, "i8x16")
+        name == "i16x8": return self.make_vec(TY_I16, 8, "i16x8")
+        name == "i32x4": return self.make_vec(TY_I32, 4, "i32x4")
+        name == "i64x2": return self.make_vec(TY_I64, 2, "i64x2")
+        name == "f32x4": return self.make_vec(TY_F32, 4, "f32x4")
+        name == "f64x2": return self.make_vec(TY_F64, 2, "f64x2")
+        else: {}
         }
         if name.len >= 2 {
             let c0 = name.byte_at(0)

@@ -17,7 +17,7 @@ Comment   := "//" ... newline | "/*" ... "*/"  // block comments nest
 ```
 
 - A decimal literal has no leading zero: `010` is an error, and octal is `0o10`.
-- **Keywords**: `package` `import` `pub` `struct` `enum` `bitstruct` `interface` `impl` `for` `fn` `unsafe` `extern` `let` `var` `return` `become` `if` `else` `case` `break` `continue` `defer` `move` `mut` `const` `self` `true` `false` `none`.
+- **Keywords**: `package` `import` `pub` `struct` `enum` `bitstruct` `interface` `impl` `for` `fn` `unsafe` `extern` `let` `var` `return` `become` `if` `else` `break` `continue` `defer` `move` `mut` `const` `self` `true` `false` `none`.
 - **Contextual words** are ordinary identifiers elsewhere: `view` `of` `as` `error` `static` `in` `is` `not` `bits` `asm` `bitcast` `size_of` `offset_of`.
 - A **member name** may be any identifier or keyword: `x.if`, `S{for: 1}`.
 
@@ -171,9 +171,10 @@ AsmOperand := ( "in" | "out" | "inout" | "lateout" ) "(" StringLit ")" Expr
 
 ```ebnf
 If        := "if" Cond Block ( "else" ( If | Block ) )?
-           | "if" Cond "{" ( "case" Pattern % "," ":" Stmt* )* ElseArm? "}"
-           | "if" "{" ( "case" Expr % "," ":" Stmt* )* ElseArm? "}"
-ElseArm   := "else" ":" Stmt*
+           | "if" Cond "{" ( Pattern % "|" ":" ArmBody ) % Sep ElseArm? "}"
+           | "if" "{" ( Expr % "," ":" ArmBody ) % Sep ElseArm? "}"
+ElseArm   := "else" ":" ArmBody
+ArmBody   := Block | Expr | Expr AssignOp Expr | "return" Expr? | "break" | "continue" | "become" Expr | /* empty before `,`, `;`, `}` */
 
 Pattern   := "_" | "none"
            | Bound ( ( "..=" | "..<" ) Bound )?
@@ -184,13 +185,13 @@ Bound     := "-"? IntLit | CharLit | Ident ( "." Ident )?          // `Ident` is
 BitSeg    := bits of `0` `1` `?` `_` | ( Ident | "_" ) Type
 ```
 
-The arm form is chosen when the token after `{` is `case`, or `else` followed by `:`. In a pattern, a lone name is a type if a type of that name exists, and otherwise a constant.
+The arm form is chosen when `{` immediately follows `if` (tagless), or when the first item inside `{ ... }` has a top-level `:` (or `else:`). Arms are separated by `,`, `;`, or a newline; multi-statement arm bodies (or `let`/`var`/`for`/`defer`) are wrapped in `{ ... }`. In a pattern, a lone name is a type if a type of that name exists, and otherwise a constant.
 
 ## 8. Formatter
 
 `slc fmt <file.slc | dir>...` rewrites files in place. It has no options, so there is one format:
 
-- Four spaces for each level. `case` and `else:` align with their `if`. A continued line has one more level.
+- Four spaces for each level. Branch arms and `else:` align with their `if`. A continued line has one more level.
 - One space around binary operators, none inside brackets, and at most one blank line in a row.
 - Trailing comments on neighbouring lines align.
 - Line breaks stay where the author put them, and a `;` at the end of a line goes away unless it discards a value.
