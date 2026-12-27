@@ -3,7 +3,7 @@ STD ?= gnu11
 CFLAGS ?= -O2 -Wall -Wextra -Wno-unused-parameter -Wno-unused-function
 LDFLAGS ?= -lm
 
-.PHONY: stage0 bootstrap clean-bootstrap test
+.PHONY: stage0 bootstrap bootstrap-debug clean-bootstrap test test-selfhost test-selfhost-debug
 
 stage0:
 	@mkdir -p bin
@@ -20,8 +20,20 @@ bootstrap:
 	diff -u bin/s1_port.c bin/s2_port.c
 	@echo "Bootstrap fixed point verified (CC=$(CC)): bin/slc2"
 
+bootstrap-debug: bootstrap
+	./bin/slc1 build --debug self -o bin/slc1_debug
+	./bin/slc1_debug --self-test
+	@echo "Debug self-hosted compiler verified: bin/slc1_debug"
+
 clean-bootstrap:
-	rm -f bin/slc0 bin/slc1 bin/slc2 bin/s1_port.c bin/s2_port.c
+	rm -f bin/slc0 bin/slc1 bin/slc1_debug bin/slc2 bin/s1_port.c bin/s2_port.c
 
 test:
 	go test -p 1 ./...
+
+test-selfhost:
+	@if [ ! -x bin/slc1 ]; then $(MAKE) bootstrap; fi
+	./scripts/test-selfhost.sh ./bin/slc1
+
+test-selfhost-debug: bootstrap-debug
+	./scripts/test-selfhost.sh ./bin/slc1_debug
