@@ -947,7 +947,7 @@ impl GsRenderer {
 
         // 4A. Surface 接続時: CPU へ 1 バイトも戻さず同一 Submit で直接画面提示！
         if self.surface {
-        s gpu.Surface: {
+        s gpu.Surface => {
             var surf = s
             enc.present_buffer(
                 self.scan_buf,
@@ -973,7 +973,7 @@ impl GsRenderer {
     // ヘッドレス E2E テスト用: マップ済みバッファを []u32 として追加 memcpy なしで直接 CRC 計算
     pub mut fn verify_headless_crc(ticket gpu.ReadTicket[u32]) u32 | None {
         if self.readback.wait(mut self.dev, ticket) {
-        .Ready(guard): {
+        .Ready(guard) => {
             let px = guard.slice // []u32: getConstMappedRange 直結の第2級借用！
             var hash u32 = 0x811C9DC5
             for i in 0..<px.len {
@@ -982,9 +982,9 @@ impl GsRenderer {
             // スコープ終了時に guard が自動 drop -> wgpuBufferUnmap & スロット返却
             hash
         }
-        .Pending:
+        .Pending =>
             none
-        .Failed(_err):
+        .Failed(_err) =>
             none
         }
     }
@@ -1082,8 +1082,8 @@ pub fn app_init() bool {
 @export(wasm)
 pub fn app_frame(prim_ptr *const emugpu.GpuPrim, prim_count usize) {
     if move g_renderer {
-    none: {}
-    r GsRenderer: {
+    none => {}
+    r GsRenderer => {
         var renderer = move r
         var stage = renderer.dev.ring[u32](65536, 3, "vram_stage")
         let prims = unsafe { gpu.slice_from_raw(prim_ptr, prim_count) }

@@ -514,6 +514,10 @@ func (l *Lexer) scanPunct() Token {
 			l.pos += 2
 			return l.makeToken(TokenEqEq, start)
 		}
+		if l.hasPrefix("=>") {
+			l.pos += 2
+			return l.makeToken(TokenFatArrow, start)
+		}
 		l.pos++
 		return l.makeToken(TokenEq, start)
 	case '+':

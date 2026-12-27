@@ -66,6 +66,7 @@ const (
 	TokenDotDotLT         // ..<
 	TokenDotDotEq         // ..=
 	TokenArrow            // ->
+	TokenFatArrow         // =>
 	TokenAt               // @
 	TokenUnderscore       // _
 	TokenQuestion         // ?
@@ -165,6 +166,7 @@ var kindNames = [...]string{
 	TokenDotDotLT:         "..<",
 	TokenDotDotEq:         "..=",
 	TokenArrow:            "->",
+	TokenFatArrow:         "=>",
 	TokenAt:               "@",
 	TokenUnderscore:       "_",
 	TokenQuestion:         "?",

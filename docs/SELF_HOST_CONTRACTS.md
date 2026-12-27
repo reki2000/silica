@@ -48,7 +48,7 @@ All compiler modules live in `self/` and share `package slc`:
 ## 4. Stage 0 Compatibility Notes
 
 - Avoid `for x in list` over non-Copy element types (`String`, structs containing `List`/`String`); use `for i in 0..<list.len` and index `list[i]` directly.
-- Every branching `if x { ... }` over an `enum` must be exhaustive (cover all variants or include `else:`).
+- Every branching `if x { ... }` over an `enum` must be exhaustive (cover all variants or include `_ =>`).
 - Pass `mut` at call sites for mutable non-`self` parameters, and `move` when transferring owned locals into `move` parameters or `List.push`.
 - Bootstrap artifact target (later waves): `slc1 build --emit-c --portable-c self -o bootstrap/slc_boot.c` must compile cleanly under both `clang` and `gcc`.
 

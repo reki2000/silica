@@ -2691,13 +2691,13 @@ func (p *parser) looksLikeDotArmStart() bool {
 		}
 	}
 	k := p.peek(off).Kind
-	if k == lexer.TokenColon {
+	if k == lexer.TokenFatArrow {
 		return true
 	}
 	if k != lexer.TokenPipe {
 		return false
 	}
-	// Multi-pattern arm starting with `.Variant | ... :`
+	// Multi-pattern arm starting with `.Variant | ... =>`
 	paren, bracket, brace := 0, 0, 0
 	prev := k
 	for off++; ; off++ {
@@ -2707,7 +2707,7 @@ func (p *parser) looksLikeDotArmStart() bool {
 			return false
 		}
 		if paren == 0 && bracket == 0 && brace == 0 {
-			if tk == lexer.TokenColon {
+			if tk == lexer.TokenFatArrow {
 				return true
 			}
 			if tk == lexer.TokenRBrace || tk == lexer.TokenSemicolon {
@@ -2745,11 +2745,7 @@ func (p *parser) looksLikeBranchArmsBlock() bool {
 	if !p.at(lexer.TokenLBrace) {
 		return false
 	}
-	next := p.peek(1)
-	if next.Kind == lexer.TokenElse && p.peek(2).Kind == lexer.TokenColon {
-		return true
-	}
-	// Scan the first item at nesting depth 0 to check whether it is followed by `:`.
+	// Scan the first item at nesting depth 0 to check whether it is followed by `=>`.
 	paren, bracket, brace := 0, 0, 0
 	var prevKind lexer.Kind
 	for off := 1; ; off++ {
@@ -2759,7 +2755,7 @@ func (p *parser) looksLikeBranchArmsBlock() bool {
 			return false
 		}
 		if paren == 0 && bracket == 0 && brace == 0 {
-			if k == lexer.TokenColon {
+			if k == lexer.TokenFatArrow {
 				return true
 			}
 			if k == lexer.TokenRBrace || k == lexer.TokenSemicolon {
@@ -2824,7 +2820,7 @@ func (p *parser) parseIfExpr() ast.Expr {
 		p.errorAtCur("expected `{` after `if` condition")
 	}
 	var elseExpr ast.Expr
-	if p.at(lexer.TokenElse) && p.peek(1).Kind != lexer.TokenColon {
+	if p.at(lexer.TokenElse) {
 		p.advance()
 		if p.at(lexer.TokenIf) {
 			elseExpr = p.parseIfExpr()
@@ -2850,9 +2846,9 @@ func (p *parser) parseSwitchBody(start span.Span, scrutinee ast.Expr) ast.Expr {
 	for !p.at(lexer.TokenRBrace) && !p.at(lexer.TokenEOF) {
 		aStart := p.cur().Span
 		p.mark(p.pos, lineStart|armStart)
-		if p.at(lexer.TokenElse) {
-			p.advance()
-			p.expect(lexer.TokenColon, "`:`")
+		if p.at(lexer.TokenUnderscore) && p.peek(1).Kind == lexer.TokenFatArrow {
+			p.advance() // consume `_`
+			p.advance() // consume `=>`
 			body := p.parseSwitchArmBody()
 			arms = append(arms, ast.SwitchArm{
 				IsDefault: true,
@@ -2866,21 +2862,21 @@ func (p *parser) parseSwitchBody(start span.Span, scrutinee ast.Expr) ast.Expr {
 		var patterns []ast.Pattern
 		var conds []ast.Expr
 		if scrutinee == nil {
-			for !p.at(lexer.TokenColon) && !p.at(lexer.TokenEOF) {
+			for !p.at(lexer.TokenFatArrow) && !p.at(lexer.TokenEOF) {
 				conds = append(conds, p.parseExpr(false))
 				if !p.match(lexer.TokenComma) {
 					break
 				}
 			}
 		} else {
-			for !p.at(lexer.TokenColon) && !p.at(lexer.TokenEOF) {
+			for !p.at(lexer.TokenFatArrow) && !p.at(lexer.TokenEOF) {
 				patterns = append(patterns, p.parsePattern())
 				if !p.match(lexer.TokenPipe) {
 					break
 				}
 			}
 		}
-		if _, ok := p.expect(lexer.TokenColon, "`:`"); !ok {
+		if _, ok := p.expect(lexer.TokenFatArrow, "`=>`"); !ok {
 			p.synchronizeSwitchArm()
 			continue
 		}
@@ -2962,7 +2958,7 @@ func (p *parser) parseSwitchArmBody() *ast.BlockExpr {
 
 func (p *parser) synchronizeSwitchArm() {
 	for !p.at(lexer.TokenEOF) {
-		if p.atAny(lexer.TokenElse, lexer.TokenRBrace, lexer.TokenComma, lexer.TokenSemicolon) {
+		if p.atAny(lexer.TokenRBrace, lexer.TokenComma, lexer.TokenSemicolon) {
 			p.match(lexer.TokenComma)
 			p.match(lexer.TokenSemicolon)
 			return
@@ -3008,7 +3004,7 @@ func (p *parser) parsePattern() ast.Pattern {
 		switch p1.Kind {
 		case lexer.TokenDotDotEq, lexer.TokenDotDotLT:
 			return p.parseValuePattern()
-		case lexer.TokenColon, lexer.TokenPipe:
+		case lexer.TokenFatArrow, lexer.TokenPipe:
 			tok := p.advance()
 			return &ast.TypePattern{
 				Type: &ast.NamedType{Name: tok.Text, Span: tok.Span},
@@ -3067,7 +3063,7 @@ func (p *parser) parsePattern() ast.Pattern {
 					off++
 				}
 				next := p.peek(off)
-				if next.Kind == lexer.TokenColon || next.Kind == lexer.TokenPipe {
+				if next.Kind == lexer.TokenFatArrow || next.Kind == lexer.TokenPipe {
 					typ := p.parseTypeAtom()
 					return &ast.TypePattern{
 						Type: typ,
@@ -3222,7 +3218,7 @@ func (p *parser) parseBitPattern() ast.Pattern {
 			})
 		default:
 			p.errorAtCur(fmt.Sprintf("unexpected token %s inside `bits(...)` pattern", tokenDesc(cur)))
-			if p.atAny(lexer.TokenColon, lexer.TokenRBrace) {
+			if p.atAny(lexer.TokenFatArrow, lexer.TokenRBrace) {
 				goto done
 			}
 			p.advance()

@@ -65,26 +65,26 @@ impl Bus for CpuBus {
 impl Sm83 {
     fn get_reg8(id u3, bus Bus) u8 =
         if id {
-        0: self.bc.hi
-        1: self.bc.lo
-        2: self.de.hi
-        3: self.de.lo
-        4: self.hl.hi
-        5: self.hl.lo
-        6: bus.read8(self.hl.raw)
-        7: self.a
+        0 => self.bc.hi
+        1 => self.bc.lo
+        2 => self.de.hi
+        3 => self.de.lo
+        4 => self.hl.hi
+        5 => self.hl.lo
+        6 => bus.read8(self.hl.raw)
+        7 => self.a
         }
 
     mut fn set_reg8(id u3, val u8, mut bus Bus) {
         if id {
-        0: self.bc.hi = val
-        1: self.bc.lo = val
-        2: self.de.hi = val
-        3: self.de.lo = val
-        4: self.hl.hi = val
-        5: self.hl.lo = val
-        6: bus.write8(self.hl.raw, val)
-        7: self.a = val
+        0 => self.bc.hi = val
+        1 => self.bc.lo = val
+        2 => self.de.hi = val
+        3 => self.de.lo = val
+        4 => self.hl.hi = val
+        5 => self.hl.lo = val
+        6 => bus.write8(self.hl.raw, val)
+        7 => self.a = val
         }
     }
 
@@ -92,12 +92,12 @@ impl Sm83 {
         let op = bus.read8(self.pc)
         self.pc += 1
         if op {
-        0x00: 4
-        0x76: {
+        0x00 => 4
+        0x76 => {
             self.halted = true
             4
         }
-        0xC3: {
+        0xC3 => {
             let lo_b = bus.read8(self.pc)
             self.pc += 1
             let hi_b = bus.read8(self.pc)
@@ -105,39 +105,39 @@ impl Sm83 {
             self.pc = bits.concat(hi_b, lo_b)
             16
         }
-        bits(00, dst u3, 110): {
+        bits(00, dst u3, 110) => {
             let imm = bus.read8(self.pc)
             self.pc += 1
             self.set_reg8(dst, imm, mut bus)
             8
         }
-        bits(01, dst u3, src u3): {
+        bits(01, dst u3, src u3) => {
             let v = self.get_reg8(src, bus)
             self.set_reg8(dst, v, mut bus)
             if dst == 6 || src == 6 { 8 } else { 4 }
         }
-        bits(10_000, src u3): {
+        bits(10_000, src u3) => {
             let v = self.get_reg8(src, bus)
             let r = self.a.alu_add(v, 0)
             self.a = r.val
             self.f ..z = r.z ..n = 0 ..h = r.h ..c = r.c
             if src == 6 { 8 } else { 4 }
         }
-        bits(10_001, src u3): {
+        bits(10_001, src u3) => {
             let v = self.get_reg8(src, bus)
             let r = self.a.alu_add(v, self.f.c)
             self.a = r.val
             self.f ..z = r.z ..n = 0 ..h = r.h ..c = r.c
             if src == 6 { 8 } else { 4 }
         }
-        bits(10_010, src u3): {
+        bits(10_010, src u3) => {
             let v = self.get_reg8(src, bus)
             let r = self.a.alu_sub(v, 0)
             self.a = r.val
             self.f ..z = r.z ..n = 1 ..h = r.h ..c = r.c
             if src == 6 { 8 } else { 4 }
         }
-        bits(00, dst u3, 100): {
+        bits(00, dst u3, 100) => {
             let v = self.get_reg8(dst, bus)
             let r = v.alu_add(1, 0)
             let old_c = self.f.c
@@ -145,14 +145,14 @@ impl Sm83 {
             self.f ..z = r.z ..n = 0 ..h = r.h ..c = old_c
             if dst == 6 { 12 } else { 4 }
         }
-        bits(00_1, cond u2, 000): {
+        bits(00_1, cond u2, 000) => {
             let rel = bus.read8(self.pc)
             self.pc += 1
             let take = if cond {
-            0: self.f.z == 0
-            1: self.f.z == 1
-            2: self.f.c == 0
-            3: self.f.c == 1
+            0 => self.f.z == 0
+            1 => self.f.z == 1
+            2 => self.f.c == 0
+            3 => self.f.c == 1
             }
             if take {
                 self.pc = (self.pc.i16 + rel.i8.i16).u16
@@ -161,7 +161,7 @@ impl Sm83 {
                 8
             }
         }
-        else: 4
+        _ => 4
         }
     }
 }

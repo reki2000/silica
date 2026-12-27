@@ -92,9 +92,9 @@ fn zero[T]() List[T] {
 
 fn texel[PSM u32](x u32) u32 {
     if PSM {
-    PSMCT32: x * 4
-    PSMT8: x
-    else: 0
+    PSMCT32 => x * 4
+    PSMT8 => x
+    _ => 0
     }
 }
 
@@ -108,17 +108,17 @@ fn sum[N usize](a [N]u32) u32 {
 
 fn area(s Shape) u32 {
     if s {
-    .Circle(r): r * r * 3
-    .Rect(w, h): w * h
-    .Dot: 0
+    .Circle(r) => r * r * 3
+    .Rect(w, h) => w * h
+    .Dot => 0
     }
 }
 
 fn next(c Color) Color {
     if c {
-    .Red: .Green
-    .Green: .Blue
-    .Blue: .Red
+    .Red => .Green
+    .Green => .Blue
+    .Blue => .Red
     }
 }
 
@@ -132,18 +132,18 @@ fn load(ok bool) u32 | IoErr {
 
 fn classify(b u8) u32 {
     if b {
-    'a'..='z' | 'A'..='Z' | '_': 1
-    '0'..<':': 2
-    FAST: 3
-    else: 0
+    'a'..='z' | 'A'..='Z' | '_' => 1
+    '0'..<':' => 2
+    FAST => 3
+    _ => 0
     }
 }
 
 fn below(x u32) u32 {
     if x {
-    0..<LIMIT: 1
-    LIMIT: 2
-    else: 3
+    0..<LIMIT => 1
+    LIMIT => 2
+    _ => 3
     }
 }
 

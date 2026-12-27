@@ -171,9 +171,9 @@ AsmOperand := ( "in" | "out" | "inout" | "lateout" ) "(" StringLit ")" Expr
 
 ```ebnf
 If        := "if" Cond Block ( "else" ( If | Block ) )?
-           | "if" Cond "{" ( Pattern % "|" ":" ArmBody ) % Sep ElseArm? "}"
-           | "if" "{" ( Expr % "," ":" ArmBody ) % Sep ElseArm? "}"
-ElseArm   := "else" ":" ArmBody
+           | "if" Cond "{" ( Pattern % "|" "=>" ArmBody ) % Sep DefaultArm? "}"
+           | "if" "{" ( Expr % "," "=>" ArmBody ) % Sep DefaultArm? "}"
+DefaultArm := "_" "=>" ArmBody
 ArmBody   := Block | Expr | Expr AssignOp Expr | "return" Expr? | "break" | "continue" | "become" Expr | /* empty before `,`, `;`, `}` */
 
 Pattern   := "_" | "none"
@@ -185,13 +185,13 @@ Bound     := "-"? IntLit | CharLit | Ident ( "." Ident )?          // `Ident` is
 BitSeg    := bits of `0` `1` `?` `_` | ( Ident | "_" ) Type
 ```
 
-The arm form is chosen when `{` immediately follows `if` (tagless), or when the first item inside `{ ... }` has a top-level `:` (or `else:`). Arms are separated by `,`, `;`, or a newline; multi-statement arm bodies (or `let`/`var`/`for`/`defer`) are wrapped in `{ ... }`. In a pattern, a lone name is a type if a type of that name exists, and otherwise a constant.
+The arm form is chosen when `{` immediately follows `if` (tagless), or when the first item inside `{ ... }` has a top-level `=>`. Arms are separated by `,`, `;`, or a newline; `_ => ...` is the catch-all/default arm (and narrows the scrutinee to remaining uncovered union members). Multi-statement arm bodies (or `let`/`var`/`for`/`defer`) are wrapped in `{ ... }`. In a pattern, a lone name is a type if a type of that name exists, and otherwise a constant.
 
 ## 8. Formatter
 
 `slc fmt <file.slc | dir>...` rewrites files in place. It has no options, so there is one format:
 
-- Four spaces for each level. Branch arms and `else:` align with their `if`. A continued line has one more level.
+- Four spaces for each level. Branch arms and `_ =>` align with their `if`. A continued line has one more level.
 - One space around binary operators, none inside brackets, and at most one blank line in a row.
 - Trailing comments on neighbouring lines align.
 - Line breaks stay where the author put them, and a `;` at the end of a line goes away unless it discards a value.

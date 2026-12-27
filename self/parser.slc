@@ -23,16 +23,16 @@ fn is_keyword_kind(k TokKind) bool {
             TokKind.StringLit | TokKind.FStringLit | TokKind.CharLit | TokKind.LParen | TokKind.RParen |
             TokKind.LBrace | TokKind.RBrace | TokKind.LBracket | TokKind.RBracket |
             TokKind.Comma | TokKind.Colon | TokKind.Semicolon | TokKind.Dot |
-            TokKind.DotDot | TokKind.DotDotLT | TokKind.DotDotEq | TokKind.Arrow |
+            TokKind.DotDot | TokKind.DotDotLT | TokKind.DotDotEq | TokKind.Arrow | TokKind.FatArrow |
             TokKind.At | TokKind.Underscore | TokKind.Question | TokKind.QuestionQuestion |
             TokKind.Eq | TokKind.PlusEq | TokKind.MinusEq | TokKind.PipeEq |
             TokKind.AmpEq | TokKind.CaretEq | TokKind.ShlEq | TokKind.ShrEq | TokKind.Plus | TokKind.Minus |
             TokKind.Star | TokKind.Slash | TokKind.Percent | TokKind.Shl | TokKind.Shr |
             TokKind.Amp | TokKind.Pipe | TokKind.Caret | TokKind.AndAnd | TokKind.OrOr |
             TokKind.Bang | TokKind.Tilde | TokKind.EqEq | TokKind.BangEq |
-            TokKind.LT | TokKind.LE | TokKind.GT | TokKind.GE:
+            TokKind.LT | TokKind.LE | TokKind.GT | TokKind.GE =>
             false
-    else:
+    _ =>
             true
     }
 }
@@ -41,57 +41,57 @@ fn is_top_decl_start(k TokKind) bool {
     if k {
     TokKind.At | TokKind.Pub | TokKind.Const | TokKind.Struct |
             TokKind.Enum | TokKind.BitStruct | TokKind.Interface |
-            TokKind.Impl | TokKind.Fn | TokKind.Unsafe | TokKind.Extern:
+            TokKind.Impl | TokKind.Fn | TokKind.Unsafe | TokKind.Extern =>
             true
-    else:
+    _ =>
             false
     }
 }
 
 fn parse_assign_op_kind(k TokKind) AssignOp | None {
     if k {
-    TokKind.Eq: AssignOp.Eq
-    TokKind.PlusEq: AssignOp.PlusEq
-    TokKind.MinusEq: AssignOp.MinusEq
-    TokKind.PipeEq: AssignOp.PipeEq
-    TokKind.AmpEq: AssignOp.AmpEq
-    TokKind.CaretEq: AssignOp.CaretEq
-    TokKind.ShlEq: AssignOp.ShlEq
-    TokKind.ShrEq: AssignOp.ShrEq
-    else: none
+    TokKind.Eq => AssignOp.Eq
+    TokKind.PlusEq => AssignOp.PlusEq
+    TokKind.MinusEq => AssignOp.MinusEq
+    TokKind.PipeEq => AssignOp.PipeEq
+    TokKind.AmpEq => AssignOp.AmpEq
+    TokKind.CaretEq => AssignOp.CaretEq
+    TokKind.ShlEq => AssignOp.ShlEq
+    TokKind.ShrEq => AssignOp.ShrEq
+    _ => none
     }
 }
 
 fn bin_op_info(k TokKind) (BinOp, u32, bool) {
     if k {
-    TokKind.OrOr: (BinOp.LogOr, 1, true)
-    TokKind.AndAnd: (BinOp.LogAnd, 2, true)
-    TokKind.EqEq: (BinOp.Eq, 3, true)
-    TokKind.BangEq: (BinOp.Ne, 3, true)
-    TokKind.LT: (BinOp.Lt, 3, true)
-    TokKind.LE: (BinOp.Le, 3, true)
-    TokKind.GT: (BinOp.Gt, 3, true)
-    TokKind.GE: (BinOp.Ge, 3, true)
-    TokKind.Pipe: (BinOp.BitOr, 4, true)
-    TokKind.Caret: (BinOp.BitXor, 5, true)
-    TokKind.Amp: (BinOp.BitAnd, 6, true)
-    TokKind.Shl: (BinOp.Shl, 7, true)
-    TokKind.Shr: (BinOp.Shr, 7, true)
-    TokKind.Plus: (BinOp.Add, 8, true)
-    TokKind.Minus: (BinOp.Sub, 8, true)
-    TokKind.Star: (BinOp.Mul, 9, true)
-    TokKind.Slash: (BinOp.Div, 9, true)
-    TokKind.Percent: (BinOp.Mod, 9, true)
-    else: (BinOp.Add, 0, false)
+    TokKind.OrOr => (BinOp.LogOr, 1, true)
+    TokKind.AndAnd => (BinOp.LogAnd, 2, true)
+    TokKind.EqEq => (BinOp.Eq, 3, true)
+    TokKind.BangEq => (BinOp.Ne, 3, true)
+    TokKind.LT => (BinOp.Lt, 3, true)
+    TokKind.LE => (BinOp.Le, 3, true)
+    TokKind.GT => (BinOp.Gt, 3, true)
+    TokKind.GE => (BinOp.Ge, 3, true)
+    TokKind.Pipe => (BinOp.BitOr, 4, true)
+    TokKind.Caret => (BinOp.BitXor, 5, true)
+    TokKind.Amp => (BinOp.BitAnd, 6, true)
+    TokKind.Shl => (BinOp.Shl, 7, true)
+    TokKind.Shr => (BinOp.Shr, 7, true)
+    TokKind.Plus => (BinOp.Add, 8, true)
+    TokKind.Minus => (BinOp.Sub, 8, true)
+    TokKind.Star => (BinOp.Mul, 9, true)
+    TokKind.Slash => (BinOp.Div, 9, true)
+    TokKind.Percent => (BinOp.Mod, 9, true)
+    _ => (BinOp.Add, 0, false)
     }
 }
 
 fn hex_val_u8(b u8) u8 | None {
     if {
-    b >= '0' && b <= '9': b - '0'
-    b >= 'a' && b <= 'f': b - 'a' + 10
-    b >= 'A' && b <= 'F': b - 'A' + 10
-    else: none
+    b >= '0' && b <= '9' => b - '0'
+    b >= 'a' && b <= 'f' => b - 'a' + 10
+    b >= 'A' && b <= 'F' => b - 'A' + 10
+    _ => none
     }
 }
 
@@ -111,28 +111,28 @@ fn unquote_string(raw String) String {
             i += 1
             let e = raw.byte_at(i)
             if {
-            e == 'n': out.push_byte('\n')
-            e == 'r': out.push_byte('\r')
-            e == 't': out.push_byte('\t')
-            e == '\\': out.push_byte('\\')
-            e == '"': out.push_byte('"')
-            e == '\'': out.push_byte('\'')
-            e == '0': out.push_byte(0)
-            e == 'x' && i + 2 < end:
+            e == 'n' => out.push_byte('\n')
+            e == 'r' => out.push_byte('\r')
+            e == 't' => out.push_byte('\t')
+            e == '\\' => out.push_byte('\\')
+            e == '"' => out.push_byte('"')
+            e == '\'' => out.push_byte('\'')
+            e == '0' => out.push_byte(0)
+            e == 'x' && i + 2 < end =>
                     if hex_val_u8(raw.byte_at(i + 1)) {
-                    h1 u8:
+                    h1 u8 =>
                             if hex_val_u8(raw.byte_at(i + 2)) {
-                            h2 u8: {
+                            h2 u8 => {
                                 out.push_byte((h1 << 4) | h2)
                                 i += 2
                             }
-                            none:
+                            none =>
                                     out.push_str("\\x")
                             }
-                    none:
+                    none =>
                             out.push_str("\\x")
                     }
-            else:
+            _ =>
                     out.push_byte(e)
             }
             i += 1
@@ -187,13 +187,13 @@ fn is_builtin_type_name(s String) bool {
         return true
     }
     if {
-    s == "void" || s == "bool" || s == "usize" || s == "isize" || s == "f32" || s == "f64": true
-    s == "u16le" || s == "u16be" || s == "u32le" || s == "u32be" || s == "u64le" || s == "u64be": true
-    s == "u8x16" || s == "u16x8" || s == "u32x4" || s == "u64x2": true
-    s == "i8x16" || s == "i16x8" || s == "i32x4" || s == "i64x2": true
-    s == "f32x4" || s == "f64x2": true
-    s == "Own" || s == "List" || s == "Map" || s == "String" || s == "Str": true
-    else: false
+    s == "void" || s == "bool" || s == "usize" || s == "isize" || s == "f32" || s == "f64" => true
+    s == "u16le" || s == "u16be" || s == "u32le" || s == "u32be" || s == "u64le" || s == "u64be" => true
+    s == "u8x16" || s == "u16x8" || s == "u32x4" || s == "u64x2" => true
+    s == "i8x16" || s == "i16x8" || s == "i32x4" || s == "i64x2" => true
+    s == "f32x4" || s == "f64x2" => true
+    s == "Own" || s == "List" || s == "Map" || s == "String" || s == "Str" => true
+    _ => false
     }
 }
 
@@ -571,8 +571,8 @@ impl ParserState {
             return false
         }
         if ast.exprs[expr_id].kind {
-        ExprKind.If | ExprKind.Switch | ExprKind.Unsafe | ExprKind.Block: true
-        else: false
+        ExprKind.If | ExprKind.Switch | ExprKind.Unsafe | ExprKind.Block => true
+        _ => false
         }
     }
 
@@ -677,23 +677,23 @@ impl ParserState {
         let is_pub = self.match_tok(toks, TokKind.Pub)
 
         if self.cur(toks).kind {
-        TokKind.Const: {
+        TokKind.Const => {
             if attr_sl.1 > 0 {
                 self.err_cur_plain(toks, mut diags, "attributes are not allowed on `const` declarations")
             }
             self.parse_const_decl(sm, toks, mut ast, mut diags, start, is_pub)
         }
-        TokKind.Struct:
+        TokKind.Struct =>
                 self.parse_struct_decl(sm, toks, mut ast, mut diags, start, attr_sl, is_pub)
-        TokKind.Enum:
+        TokKind.Enum =>
                 self.parse_enum_decl(sm, toks, mut ast, mut diags, start, attr_sl, is_pub)
-        TokKind.BitStruct:
+        TokKind.BitStruct =>
                 self.parse_bitstruct_decl(sm, toks, mut ast, mut diags, start, attr_sl, is_pub)
-        TokKind.Interface:
+        TokKind.Interface =>
                 self.parse_interface_decl(sm, toks, mut ast, mut diags, start, attr_sl, is_pub)
-        TokKind.Impl:
+        TokKind.Impl =>
                 self.parse_impl_decl(sm, toks, mut ast, mut diags, start, attr_sl, is_pub)
-        TokKind.Unsafe: {
+        TokKind.Unsafe => {
             if self.peek(toks, 1).kind != TokKind.Fn {
                 self.err_cur_plain(toks, mut diags, "`unsafe` is only allowed before `fn` in top-level declarations")
                 self.sync_top_level(sm, toks)
@@ -701,11 +701,11 @@ impl ParserState {
             }
             self.parse_fn_decl(sm, toks, mut ast, mut diags, start, attr_sl, is_pub)
         }
-        TokKind.Fn:
+        TokKind.Fn =>
                 self.parse_fn_decl(sm, toks, mut ast, mut diags, start, attr_sl, is_pub)
-        TokKind.Extern:
+        TokKind.Extern =>
                 self.parse_extern_block(sm, toks, mut ast, mut diags, start, attr_sl, is_pub)
-        else: {
+        _ => {
             if self.at_decl_word(sm, toks) {
                 if self.at_word(sm, toks, "view") {
                     return self.parse_view_decl(sm, toks, mut ast, mut diags, start, attr_sl, is_pub)
@@ -803,14 +803,14 @@ impl ParserState {
     mut fn expr_to_type(mut ast Ast, mut diags DiagBag, eid u32) u32 {
         let ex = ast.exprs[eid]
         if ex.kind {
-        ExprKind.TypeArg:
+        ExprKind.TypeArg =>
                 return ex.extra_id
-        ExprKind.Ident: {
+        ExprKind.Ident => {
             var tn = mk_empty_type(TypeKind.Named, ex.sp)
             tn.name = ex.text_id
             return ast.add_type(tn)
         }
-        ExprKind.TupleLit: {
+        ExprKind.TupleLit => {
             var elems = List[u32].new
             for i in 0..<ex.items_len {
                 let item = ast.u32_pool[(ex.items_start + i).usize]
@@ -822,24 +822,24 @@ impl ParserState {
             tn.args_len = sl.1
             return ast.add_type(tn)
         }
-        ExprKind.Binary:
+        ExprKind.Binary =>
                 if ex.b_op == BinOp.BitOr {
                     var members = List[u32].new
                     members.push(self.expr_to_type(mut ast, mut diags, ex.lhs_id))
                     members.push(self.expr_to_type(mut ast, mut diags, ex.rhs_id))
                     return self.union_type(mut ast, mut diags, members, ex.sp)
                 }
-        ExprKind.Index: {
+        ExprKind.Index => {
             self.unsupported(mut diags, ex.sp, "user-defined generic types are")
             return self.expr_to_type(mut ast, mut diags, ex.lhs_id)
         }
-        ExprKind.Field: {
+        ExprKind.Field => {
             self.unsupported(mut diags, ex.sp, "qualified type names are")
             var tn = mk_empty_type(TypeKind.Named, ex.sp)
             tn.name = ex.text_id
             return ast.add_type(tn)
         }
-        else: {}
+        _ => {}
         }
         self.unsupported(mut diags, ex.sp, "constant generic arguments are")
         var tn = mk_empty_type(TypeKind.Named, ex.sp)
@@ -1495,7 +1495,7 @@ impl ParserState {
     mut fn parse_type_atom(sm SourceMap, toks List[Token], mut ast Ast, mut diags DiagBag) u32 {
         let start = tok_span(self.cur(toks))
         if self.cur(toks).kind {
-        TokKind.Mut: {
+        TokKind.Mut => {
             self.advance(toks)
             self.expect(sm, toks, mut diags, TokKind.LBracket, "`[`")
             self.expect(sm, toks, mut diags, TokKind.RBracket, "`]`")
@@ -1505,7 +1505,7 @@ impl ParserState {
             tn.elem_id = elem
             ast.add_type(tn)
         }
-        TokKind.LBracket: {
+        TokKind.LBracket => {
             self.advance(toks)
             if self.match_tok(toks, TokKind.RBracket) {
                 let elem = self.parse_type_atom(sm, toks, mut ast, mut diags)
@@ -1541,7 +1541,7 @@ impl ParserState {
             tn.elem_id = elem
             ast.add_type(tn)
         }
-        TokKind.Star: {
+        TokKind.Star => {
             self.advance(toks)
             var is_mut = false
             if self.match_tok(toks, TokKind.Const) {
@@ -1557,7 +1557,7 @@ impl ParserState {
             tn.elem_id = elem
             ast.add_type(tn)
         }
-        TokKind.Fn: {
+        TokKind.Fn => {
             self.advance(toks)
             self.expect(sm, toks, mut diags, TokKind.LParen, "`(`")
             self.paren_depth += 1
@@ -1581,7 +1581,7 @@ impl ParserState {
             self.unsupported(mut diags, sp, "function pointer types are")
             ast.add_type(mk_empty_type(TypeKind.Named, sp))
         }
-        TokKind.LParen: {
+        TokKind.LParen => {
             self.advance(toks)
             var elems = List[u32].new
             var has_comma = false
@@ -1605,7 +1605,7 @@ impl ParserState {
             tn.args_len = e_sl.1
             ast.add_type(tn)
         }
-        TokKind.Ident: {
+        TokKind.Ident => {
             var tok = self.advance(toks)
             if self.at(toks, TokKind.Dot) && !self.cur(toks).after_nl && self.peek(toks, 1).kind == TokKind.Ident {
                 self.advance(toks) // .
@@ -1622,7 +1622,7 @@ impl ParserState {
             tn.args_len = targs.1
             ast.add_type(tn)
         }
-        else: {
+        _ => {
             self.err_cur(sm, toks, mut diags, "expected type")
             var tn = mk_empty_type(TypeKind.Named, start)
             tn.name = ast.intern_str(move String.from("<error>"))
@@ -1662,25 +1662,25 @@ impl ParserState {
         for !self.at_stmt_stop(sm, toks, stop_mode) && !self.at(toks, TokKind.EOF) {
             let before = self.pos
             if self.cur(toks).kind {
-            TokKind.Let:
+            TokKind.Let =>
                     stmts.push(self.parse_let_stmt(sm, toks, mut ast, mut diags, false, true, stop_mode))
-            TokKind.Var:
+            TokKind.Var =>
                     stmts.push(self.parse_let_stmt(sm, toks, mut ast, mut diags, true, true, stop_mode))
-            TokKind.Return:
+            TokKind.Return =>
                     stmts.push(self.parse_return_stmt(sm, toks, mut ast, mut diags, stop_mode))
-            TokKind.Become:
+            TokKind.Become =>
                     stmts.push(self.parse_become_stmt(sm, toks, mut ast, mut diags, stop_mode))
-            TokKind.Break: {
+            TokKind.Break => {
                 let bsp = tok_span(self.advance(toks))
                 self.consume_stmt_term(sm, toks, mut diags, stop_mode)
                 stmts.push(ast.add_stmt(mk_empty_stmt(StmtKind.Break, bsp)))
             }
-            TokKind.Continue: {
+            TokKind.Continue => {
                 let csp = tok_span(self.advance(toks))
                 self.consume_stmt_term(sm, toks, mut diags, stop_mode)
                 stmts.push(ast.add_stmt(mk_empty_stmt(StmtKind.Continue, csp)))
             }
-            TokKind.Defer: {
+            TokKind.Defer => {
                 self.unsupported(mut diags, tok_span(self.advance(toks)), "`defer` is")
                 if self.at(toks, TokKind.LBrace) {
                     let _ = self.parse_block(sm, toks, mut ast, mut diags)
@@ -1689,11 +1689,11 @@ impl ParserState {
                     self.consume_stmt_term(sm, toks, mut diags, stop_mode)
                 }
             }
-            TokKind.For:
+            TokKind.For =>
                     stmts.push(self.parse_for_stmt(sm, toks, mut ast, mut diags))
-            TokKind.Semicolon:
+            TokKind.Semicolon =>
                     self.advance(toks)
-            else: {
+            _ => {
                 let r = self.parse_assign_or_expr_stmt(sm, toks, mut ast, mut diags, stop_mode)
                 if r.1 != NO_ID {
                     tail_id = r.1
@@ -1923,7 +1923,7 @@ impl ParserState {
         let start = tok_span(self.cur(toks))
         let lhs = self.parse_expr(sm, toks, mut ast, mut diags, false)
         if parse_assign_op_kind(self.cur(toks).kind) {
-        op AssignOp: {
+        op AssignOp => {
             self.advance(toks)
             let rhs = self.parse_expr(sm, toks, mut ast, mut diags, false)
             var s = mk_empty_stmt(StmtKind.Assign, self.span_from(toks, start))
@@ -1932,7 +1932,7 @@ impl ParserState {
             s.rhs_id = rhs
             return ast.add_stmt(s)
         }
-        none: {}
+        none => {}
         }
         var s = mk_empty_stmt(StmtKind.Expr, self.span_from(toks, start))
         s.rhs_id = lhs
@@ -1944,7 +1944,7 @@ impl ParserState {
         let lhs = self.parse_expr(sm, toks, mut ast, mut diags, true)
 
         if parse_assign_op_kind(self.cur(toks).kind) {
-        op AssignOp: {
+        op AssignOp => {
             self.advance(toks)
             let rhs = self.parse_expr(sm, toks, mut ast, mut diags, true)
             self.consume_stmt_term(sm, toks, mut diags, stop_mode)
@@ -1954,7 +1954,7 @@ impl ParserState {
             s.rhs_id = rhs
             return (ast.add_stmt(s), NO_ID)
         }
-        none: {}
+        none => {}
         }
 
         if self.match_tok(toks, TokKind.Semicolon) {
@@ -2014,14 +2014,14 @@ impl ParserState {
             }
             var step = CascadeStepNode{kind: CascadeStepKind.Call, assign_op: AssignOp.Eq, expr_id: NO_ID, rhs_id: NO_ID, sp: sstart}
             if parse_assign_op_kind(self.cur(toks).kind) {
-            aop AssignOp: {
+            aop AssignOp => {
                 self.advance(toks)
                 place.sp = self.span_from(toks, sstart)
                 step.kind = CascadeStepKind.Assign
                 step.assign_op = aop
                 step.rhs_id = self.parse_coalesce(sm, toks, mut ast, mut diags, true)
             }
-            none: {
+            none => {
                 if is_index {
                     self.err_cur_plain(toks, mut diags, "expected assignment operator after cascade index")
                 } else if self.at(toks, TokKind.LParen) && !self.cur(toks).after_nl {
@@ -2124,7 +2124,7 @@ impl ParserState {
             return self.parse_bracket_type(sm, toks, mut ast, mut diags)
         }
         if self.cur(toks).kind {
-        TokKind.Minus: {
+        TokKind.Minus => {
             self.advance(toks)
             let opd = self.parse_unary(sm, toks, mut ast, mut diags, allow_struct_lit)
             var ex = mk_empty_expr(ExprKind.Unary, self.span_from(toks, start))
@@ -2132,7 +2132,7 @@ impl ParserState {
             ex.lhs_id = opd
             ast.add_expr(ex)
         }
-        TokKind.Bang: {
+        TokKind.Bang => {
             self.advance(toks)
             let opd = self.parse_unary(sm, toks, mut ast, mut diags, allow_struct_lit)
             var ex = mk_empty_expr(ExprKind.Unary, self.span_from(toks, start))
@@ -2140,7 +2140,7 @@ impl ParserState {
             ex.lhs_id = opd
             ast.add_expr(ex)
         }
-        TokKind.Tilde: {
+        TokKind.Tilde => {
             self.advance(toks)
             let opd = self.parse_unary(sm, toks, mut ast, mut diags, allow_struct_lit)
             var ex = mk_empty_expr(ExprKind.Unary, self.span_from(toks, start))
@@ -2148,7 +2148,7 @@ impl ParserState {
             ex.lhs_id = opd
             ast.add_expr(ex)
         }
-        TokKind.Star: {
+        TokKind.Star => {
             self.advance(toks)
             let opd = self.parse_unary(sm, toks, mut ast, mut diags, allow_struct_lit)
             var ex = mk_empty_expr(ExprKind.Unary, self.span_from(toks, start))
@@ -2156,7 +2156,7 @@ impl ParserState {
             ex.lhs_id = opd
             ast.add_expr(ex)
         }
-        TokKind.Amp: {
+        TokKind.Amp => {
             self.advance(toks)
             var uop = UnaryOp.Addr
             if self.match_tok(toks, TokKind.Mut) {
@@ -2168,7 +2168,7 @@ impl ParserState {
             ex.lhs_id = opd
             ast.add_expr(ex)
         }
-        TokKind.Move: {
+        TokKind.Move => {
             self.advance(toks)
             let opd = self.parse_unary(sm, toks, mut ast, mut diags, allow_struct_lit)
             var ex = mk_empty_expr(ExprKind.Unary, self.span_from(toks, start))
@@ -2176,7 +2176,7 @@ impl ParserState {
             ex.lhs_id = opd
             ast.add_expr(ex)
         }
-        else:
+        _ =>
                 self.parse_postfix(sm, toks, mut ast, mut diags, allow_struct_lit)
         }
     }
@@ -2186,7 +2186,7 @@ impl ParserState {
         for {
             let cur = self.cur(toks)
             if cur.kind {
-            TokKind.LParen: {
+            TokKind.LParen => {
                 if cur.after_nl {
                     return expr
                 }
@@ -2199,7 +2199,7 @@ impl ParserState {
                 ex.has_parens = true
                 expr = ast.add_expr(ex)
             }
-            TokKind.Dot: {
+            TokKind.Dot => {
                 if cur.after_nl && self.paren_depth == 0 && self.looks_like_dot_arm_start(toks) {
                     return expr
                 }
@@ -2286,7 +2286,7 @@ impl ParserState {
                     }
                 }
             }
-            TokKind.Arrow: {
+            TokKind.Arrow => {
                 self.advance(toks)
                 let mr = self.expect_member_name(sm, toks, mut diags, "expected field name after `->`")
                 if !mr.1 {
@@ -2298,19 +2298,19 @@ impl ParserState {
                 ex.text_id = ast.intern_str(move tok_text(sm, mr.0))
                 expr = ast.add_expr(ex)
             }
-            TokKind.LBracket: {
+            TokKind.LBracket => {
                 if cur.after_nl {
                     return expr
                 }
                 expr = self.parse_brackets(sm, toks, mut ast, mut diags, expr)
             }
-            TokKind.Question: {
+            TokKind.Question => {
                 if cur.after_nl {
                     return expr
                 }
                 self.unsupported(mut diags, tok_span(self.advance(toks)), "the `?` operator is")
             }
-            TokKind.LBrace: {
+            TokKind.LBrace => {
                 let tgt = ast.exprs[expr]
                 if !allow_struct_lit || cur.after_nl || tgt.kind != ExprKind.Field || ast.exprs[tgt.lhs_id].kind != ExprKind.Ident {
                     return expr
@@ -2322,7 +2322,7 @@ impl ParserState {
                 self.unsupported(mut diags, tgt.sp, "qualified type names are")
                 expr = self.parse_struct_lit(sm, toks, mut ast, mut diags, self.prev(toks))
             }
-            else:
+            _ =>
                     return expr
             }
         }
@@ -2452,14 +2452,14 @@ impl ParserState {
             return self.parse_bracket_type(sm, toks, mut ast, mut diags)
         }
         if kind {
-        TokKind.Dot:
+        TokKind.Dot =>
                 self.parse_enum_shorthand(sm, toks, mut ast, mut diags)
-        TokKind.FStringLit: {
+        TokKind.FStringLit => {
             let tok = self.advance(toks)
             self.unsupported(mut diags, tok_span(tok), "f-strings are")
             ast.add_expr(mk_empty_expr(ExprKind.StringLit, tok_span(tok)))
         }
-        TokKind.Return: {
+        TokKind.Return => {
             self.advance(toks)
             self.unsupported(mut diags, start, "`return` as an expression is")
             let k = self.cur(toks).kind
@@ -2469,25 +2469,25 @@ impl ParserState {
             }
             ast.add_expr(mk_empty_expr(ExprKind.NoneLit, start))
         }
-        TokKind.Break | TokKind.Continue: {
+        TokKind.Break | TokKind.Continue => {
             self.advance(toks)
             self.unsupported(mut diags, start, "`break` and `continue` as expressions are")
             ast.add_expr(mk_empty_expr(ExprKind.NoneLit, start))
         }
-        TokKind.IntLit: {
+        TokKind.IntLit => {
             let ir = self.int_lit(sm, toks, mut diags, "integer literal")
             let tok = ir.0
             var ex = mk_empty_expr(ExprKind.IntLit, tok_span(tok))
             ex.text_id = ast.intern_str(move tok_text(sm, tok))
             ast.add_expr(ex)
         }
-        TokKind.FloatLit: {
+        TokKind.FloatLit => {
             let tok = self.advance(toks)
             var ex = mk_empty_expr(ExprKind.FloatLit, tok_span(tok))
             ex.text_id = ast.intern_str(move tok_text(sm, tok))
             ast.add_expr(ex)
         }
-        TokKind.StringLit: {
+        TokKind.StringLit => {
             let tok = self.advance(toks)
             let raw = tok_text(sm, tok)
             let unq = unquote_string(raw)
@@ -2496,34 +2496,34 @@ impl ParserState {
             ex.aux_text_id = ast.intern_str(move raw)
             ast.add_expr(ex)
         }
-        TokKind.CharLit: {
+        TokKind.CharLit => {
             let tok = self.advance(toks)
             let raw = tok_text(sm, tok)
             var ex = mk_empty_expr(ExprKind.CharLit, tok_span(tok))
             ex.text_id = ast.intern_str(move raw)
             ast.add_expr(ex)
         }
-        TokKind.True: {
+        TokKind.True => {
             let tok = self.advance(toks)
             var ex = mk_empty_expr(ExprKind.BoolLit, tok_span(tok))
             ex.bool_val = true
             ast.add_expr(ex)
         }
-        TokKind.False: {
+        TokKind.False => {
             let tok = self.advance(toks)
             var ex = mk_empty_expr(ExprKind.BoolLit, tok_span(tok))
             ex.bool_val = false
             ast.add_expr(ex)
         }
-        TokKind.None: {
+        TokKind.None => {
             let tok = self.advance(toks)
             ast.add_expr(mk_empty_expr(ExprKind.NoneLit, tok_span(tok)))
         }
-        TokKind.SelfKw: {
+        TokKind.SelfKw => {
             let tok = self.advance(toks)
             ast.add_expr(mk_empty_expr(ExprKind.SelfRef, tok_span(tok)))
         }
-        TokKind.LParen: {
+        TokKind.LParen => {
             self.advance(toks)
             self.paren_depth += 1
             if self.at(toks, TokKind.RParen) {
@@ -2554,13 +2554,13 @@ impl ParserState {
             self.paren_depth -= 1
             first
         }
-        TokKind.LBracket:
+        TokKind.LBracket =>
                 self.parse_array_lit(sm, toks, mut ast, mut diags)
-        TokKind.LBrace:
+        TokKind.LBrace =>
                 self.parse_block(sm, toks, mut ast, mut diags)
-        TokKind.If:
+        TokKind.If =>
                 self.parse_if_expr(sm, toks, mut ast, mut diags)
-        TokKind.Unsafe: {
+        TokKind.Unsafe => {
             self.advance(toks)
             var body u32 = NO_ID
             if self.at(toks, TokKind.LBrace) {
@@ -2572,7 +2572,7 @@ impl ParserState {
             ex.lhs_id = body
             ast.add_expr(ex)
         }
-        TokKind.Pipe | TokKind.OrOr: {
+        TokKind.Pipe | TokKind.OrOr => {
             self.unsupported(mut diags, start, "closures are")
             if self.match_tok(toks, TokKind.OrOr) {
                 // zero-param closure
@@ -2601,7 +2601,7 @@ impl ParserState {
                 self.parse_expr(sm, toks, mut ast, mut diags, allow_struct_lit)
             }
         }
-        TokKind.Ident: {
+        TokKind.Ident => {
             let cur = self.cur(toks)
             if tok_eq_str(sm, cur, "asm") && self.peek(toks, 1).kind == TokKind.LParen && !self.peek(toks, 1).after_nl {
                 return self.parse_asm_expr(sm, toks, mut ast, mut diags)
@@ -2653,7 +2653,7 @@ impl ParserState {
             ex.text_id = ast.intern_str(move ttxt)
             ast.add_expr(ex)
         }
-        else: {
+        _ => {
             self.err_cur(sm, toks, mut diags, "expected expression")
             let ck = self.cur(toks).kind
             if ck != TokKind.Semicolon && ck != TokKind.RBrace && ck != TokKind.RParen &&
@@ -2806,7 +2806,7 @@ impl ParserState {
             }
         }
         let k = self.peek(toks, off).kind
-        if k == TokKind.Colon {
+        if k == TokKind.FatArrow {
             return true
         }
         if k != TokKind.Pipe {
@@ -2824,7 +2824,7 @@ impl ParserState {
                 return false
             }
             if paren == 0 && bracket == 0 && brace == 0 {
-                if tk == TokKind.Colon {
+                if tk == TokKind.FatArrow {
                     return true
                 }
                 if tk == TokKind.RBrace || tk == TokKind.Semicolon {
@@ -2857,10 +2857,6 @@ impl ParserState {
         if !self.at(toks, TokKind.LBrace) {
             return false
         }
-        let next = self.peek(toks, 1)
-        if next.kind == TokKind.Else && self.peek(toks, 2).kind == TokKind.Colon {
-            return true
-        }
         var paren u32 = 0
         var bracket u32 = 0
         var brace u32 = 0
@@ -2873,7 +2869,7 @@ impl ParserState {
                 return false
             }
             if paren == 0 && bracket == 0 && brace == 0 {
-                if k == TokKind.Colon {
+                if k == TokKind.FatArrow {
                     return true
                 }
                 if k == TokKind.RBrace || k == TokKind.Semicolon {
@@ -2927,7 +2923,7 @@ impl ParserState {
             self.err_cur_plain(toks, mut diags, "expected `{` after `if` condition")
         }
         var else_id u32 = NO_ID
-        if self.at(toks, TokKind.Else) && self.peek(toks, 1).kind != TokKind.Colon {
+        if self.at(toks, TokKind.Else) {
             self.advance(toks) // else
             if self.at(toks, TokKind.If) {
                 else_id = self.parse_if_expr(sm, toks, mut ast, mut diags)
@@ -2951,9 +2947,9 @@ impl ParserState {
         var arm_ids = List[u32].new
         for !self.at(toks, TokKind.RBrace) && !self.at(toks, TokKind.EOF) {
             let astart = tok_span(self.cur(toks))
-            if self.at(toks, TokKind.Else) {
+            if self.at(toks, TokKind.Underscore) && self.peek(toks, 1).kind == TokKind.FatArrow {
                 self.advance(toks)
-                self.expect(sm, toks, mut diags, TokKind.Colon, "`:`")
+                self.advance(toks)
                 let body = self.parse_switch_arm_body(sm, toks, mut ast, mut diags)
                 arm_ids.push(ast.add_arm(SwitchArmNode{
                     is_default: true,
@@ -2966,7 +2962,7 @@ impl ParserState {
             } else {
                 var items = List[u32].new
                 if tagless {
-                    for !self.at(toks, TokKind.Colon) && !self.at(toks, TokKind.EOF) {
+                    for !self.at(toks, TokKind.FatArrow) && !self.at(toks, TokKind.EOF) {
                         let cond = self.parse_expr(sm, toks, mut ast, mut diags, false)
                         var item = mk_case_item(CaseItemKind.Cond, ast.exprs[cond].sp)
                         item.expr_id = cond
@@ -2976,14 +2972,14 @@ impl ParserState {
                         }
                     }
                 } else {
-                    for !self.at(toks, TokKind.Colon) && !self.at(toks, TokKind.EOF) {
+                    for !self.at(toks, TokKind.FatArrow) && !self.at(toks, TokKind.EOF) {
                         items.push(self.parse_pattern(sm, toks, mut ast, mut diags))
                         if !self.match_tok(toks, TokKind.Pipe) {
                             break
                         }
                     }
                 }
-                let cr = self.expect(sm, toks, mut diags, TokKind.Colon, "`:`")
+                let cr = self.expect(sm, toks, mut diags, TokKind.FatArrow, "`=>`")
                 if !cr.1 {
                     for !self.at(toks, TokKind.EOF) && !self.at(toks, TokKind.RBrace) && !self.at(toks, TokKind.Comma) && !self.at(toks, TokKind.Semicolon) && !self.cur(toks).after_nl {
                         self.advance(toks)
@@ -3060,7 +3056,7 @@ impl ParserState {
             let ex = self.parse_expr(sm, toks, mut ast, mut diags, true)
             let aop = parse_assign_op_kind(self.cur(toks).kind)
             if aop {
-            op AssignOp: {
+            op AssignOp => {
                 self.advance(toks)
                 let rhs = self.parse_expr(sm, toks, mut ast, mut diags, true)
                 var st = mk_empty_stmt(StmtKind.Assign, self.span_from(toks, start))
@@ -3069,7 +3065,7 @@ impl ParserState {
                 st.assign_op = op
                 stmts.push(ast.add_stmt(st))
             }
-            none: {
+            none => {
                 tail = ex
             }
             }
@@ -3152,10 +3148,10 @@ impl ParserState {
         for {
             let k = self.peek(toks, off).kind
             if k {
-            TokKind.EOF: return false
-            TokKind.LBracket: depth += 1
-            TokKind.RBracket: depth -= 1
-            else: {}
+            TokKind.EOF => return false
+            TokKind.LBracket => depth += 1
+            TokKind.RBracket => depth -= 1
+            _ => {}
             }
             off += 1
             if depth == 0 {
@@ -3163,22 +3159,22 @@ impl ParserState {
             }
         }
         let end = self.peek(toks, off).kind
-        end == TokKind.Colon || end == TokKind.Pipe
+        end == TokKind.FatArrow || end == TokKind.Pipe
     }
 
     fn is_bit_lit_tok(sm SourceMap, tok Token) bool {
         if tok.kind {
-        TokKind.IntLit | TokKind.Question | TokKind.QuestionQuestion | TokKind.Underscore: true
-        TokKind.Ident: is_bits_only_str(tok_text(sm, tok))
-        else: false
+        TokKind.IntLit | TokKind.Question | TokKind.QuestionQuestion | TokKind.Underscore => true
+        TokKind.Ident => is_bits_only_str(tok_text(sm, tok))
+        _ => false
         }
     }
 
     fn is_bit_lit_head(sm SourceMap, cur Token, next Token) bool {
         if cur.kind {
-        TokKind.IntLit | TokKind.Question | TokKind.QuestionQuestion: true
-        TokKind.Underscore: self.is_bit_lit_tok(sm, next) && cur.end == next.start
-        TokKind.Ident: {
+        TokKind.IntLit | TokKind.Question | TokKind.QuestionQuestion => true
+        TokKind.Underscore => self.is_bit_lit_tok(sm, next) && cur.end == next.start
+        TokKind.Ident => {
             if !is_bits_only_str(tok_text(sm, cur)) {
                 return false
             }
@@ -3187,7 +3183,7 @@ impl ParserState {
             }
             self.is_bit_lit_tok(sm, next) && cur.end == next.start
         }
-        else: false
+        _ => false
         }
     }
 
@@ -3236,7 +3232,7 @@ impl ParserState {
                 }))
             } else {
                 self.err_cur(sm, toks, mut diags, "unexpected token inside `bits(...)` pattern")
-                if self.at(toks, TokKind.Colon) || self.at(toks, TokKind.RBrace) {
+                if self.at(toks, TokKind.FatArrow) || self.at(toks, TokKind.RBrace) {
                     break
                 }
                 self.advance(toks)
@@ -3258,30 +3254,30 @@ impl ParserState {
         let start = tok_span(self.cur(toks))
         let next = self.peek(toks, 1)
         if self.cur(toks).kind {
-        TokKind.Underscore: {
+        TokKind.Underscore => {
             self.advance(toks)
             ast.add_case_item(mk_case_item(CaseItemKind.Wildcard, start))
         }
-        TokKind.None: {
+        TokKind.None => {
             self.advance(toks)
             ast.add_case_item(mk_case_item(CaseItemKind.NonePat, start))
         }
-        TokKind.IntLit | TokKind.Minus | TokKind.CharLit:
+        TokKind.IntLit | TokKind.Minus | TokKind.CharLit =>
                 self.parse_value_pattern(sm, toks, mut ast, mut diags)
-        TokKind.Dot: {
+        TokKind.Dot => {
             self.advance(toks) // .
             self.parse_enum_pattern(sm, toks, mut ast, mut diags, start, NO_ID)
         }
-        TokKind.LBracket | TokKind.Mut | TokKind.Star | TokKind.LParen | TokKind.Fn:
+        TokKind.LBracket | TokKind.Mut | TokKind.Star | TokKind.LParen | TokKind.Fn =>
                 self.parse_type_pattern(sm, toks, mut ast, mut diags)
-        TokKind.Ident: {
+        TokKind.Ident => {
             if self.at_word(sm, toks, "bits") && next.kind == TokKind.LParen && !next.after_nl {
                 return self.parse_bit_pattern(sm, toks, mut ast, mut diags)
             }
             if next.kind {
-            TokKind.DotDotEq | TokKind.DotDotLT:
+            TokKind.DotDotEq | TokKind.DotDotLT =>
                     self.parse_value_pattern(sm, toks, mut ast, mut diags)
-            TokKind.Colon | TokKind.Pipe: { // a constant or a type
+            TokKind.FatArrow | TokKind.Pipe => { // a constant or a type
                 var tn = mk_empty_type(TypeKind.Named, start)
                 tn.name = ast.intern_str(move tok_text(sm, self.advance(toks)))
                 var item = mk_case_item(CaseItemKind.Int, start)
@@ -3289,9 +3285,9 @@ impl ParserState {
                 item.type_id = ast.add_type(tn)
                 ast.add_case_item(item)
             }
-            TokKind.LBracket | TokKind.Ident | TokKind.Star | TokKind.Mut | TokKind.LParen | TokKind.Fn:
+            TokKind.LBracket | TokKind.Ident | TokKind.Star | TokKind.Mut | TokKind.LParen | TokKind.Fn =>
                     self.parse_type_pattern(sm, toks, mut ast, mut diags)
-            else: {
+            _ => {
                 let after = self.peek(toks, 3).kind
                 if next.kind == TokKind.Dot && self.peek(toks, 2).kind == TokKind.Ident && (after == TokKind.DotDotEq || after == TokKind.DotDotLT) {
                     return self.parse_value_pattern(sm, toks, mut ast, mut diags)
@@ -3302,7 +3298,7 @@ impl ParserState {
             }
             }
         }
-        else: {
+        _ => {
             self.err_cur(sm, toks, mut diags, "expected pattern")
             self.advance(toks)
             ast.add_case_item(mk_case_item(CaseItemKind.Wildcard, start))
@@ -3384,11 +3380,11 @@ impl ParserState {
                 var ok_dir = true
                 if cur.kind == TokKind.Ident {
                     if {
-                    tok_eq_str(sm, cur, "in"): dir = 0
-                    tok_eq_str(sm, cur, "out"): dir = 1
-                    tok_eq_str(sm, cur, "inout"): dir = 2
-                    tok_eq_str(sm, cur, "lateout"): dir = 3
-                    else: ok_dir = false
+                    tok_eq_str(sm, cur, "in") => dir = 0
+                    tok_eq_str(sm, cur, "out") => dir = 1
+                    tok_eq_str(sm, cur, "inout") => dir = 2
+                    tok_eq_str(sm, cur, "lateout") => dir = 3
+                    _ => ok_dir = false
                     }
                 } else {
                     ok_dir = false
