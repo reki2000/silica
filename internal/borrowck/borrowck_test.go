@@ -695,10 +695,10 @@ fn consume(move x Own[u64]) {}
 
 pub fn bad(a bool, b bool, move x Own[u64]) {
     if {
-    a:
+    a =>
         consume(move x)
-    b: {}
-    else: {}
+    b => {}
+    _ => {}
     }
     consume(move x)
 }
@@ -714,7 +714,7 @@ fn consume(move x Own[u64]) {}
 
 pub fn bad(a bool, move x Own[u64]) {
     if {
-    a:
+    a =>
         consume(move x)
     }
     consume(move x)
@@ -735,9 +735,9 @@ fn next() u64 = 0
 @interp
 pub fn ok(a bool, move x Own[u64]) u64 {
     if {
-    a:
+    a =>
         consume(move x)
-    else:
+    _ =>
         consume(move x)
     }
     become next()
@@ -1273,12 +1273,12 @@ pub fn ok() {
     n.u64.print_u64
     let m = Msg.Text(String.from("ok"))
     if m {
-    Msg.Text(txt): os.println(txt)
-    Msg.Pair(x, y): {
+    Msg.Text(txt) => os.println(txt)
+    Msg.Pair(x, y) => {
         os.println(x)
         os.println(y)
     }
-    Msg.Empty: {}
+    Msg.Empty => {}
     }
 }
 
@@ -1287,9 +1287,9 @@ pub fn bad_enum_move() {
     let m = Msg.Text(move s)
     os.println(s)
     if m {
-    Msg.Text(txt): os.println(txt)
-    Msg.Pair(x, y): {}
-    Msg.Empty: {}
+    Msg.Text(txt) => os.println(txt)
+    Msg.Pair(x, y) => {}
+    Msg.Empty => {}
     }
 }
 `

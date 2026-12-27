@@ -8,11 +8,11 @@ fn is_oct_digit(c u8) bool = c >= '0' && c <= '7'
 
 fn utf8_char_width(b u8) usize {
     if {
-    (b & 0x80) == 0: 1
-    (b & 0xE0) == 0xC0: 2
-    (b & 0xF0) == 0xE0: 3
-    (b & 0xF8) == 0xF0: 4
-    else: 1
+    (b & 0x80) == 0 => 1
+    (b & 0xE0) == 0xC0 => 2
+    (b & 0xF0) == 0xE0 => 3
+    (b & 0xF8) == 0xF0 => 4
+    _ => 1
     }
 }
 
@@ -286,36 +286,36 @@ impl LexerState {
         for self.pos < self.len {
             let c = self.at(src)
             if {
-            c == '\n' || c == '\r':
+            c == '\n' || c == '\r' =>
                     break
-            depth == 0 && c == '"': {
+            depth == 0 && c == '"' => {
                 self.pos += 1
                 return self.make_tok(TokKind.FStringLit, start, after_nl)
             }
-            depth == 0 && c == '\\': {
+            depth == 0 && c == '\\' => {
                 let _ = self.scan_escape(src, mut diags)
             }
-            depth == 0 && (self.has2(src, '{', '{') || self.has2(src, '}', '}')):
+            depth == 0 && (self.has2(src, '{', '{') || self.has2(src, '}', '}')) =>
                     self.pos += 2
-            depth > 0 && c == '"': {
+            depth > 0 && c == '"' => {
                 let _ = self.scan_string(src, mut diags, false)
             }
-            depth > 0 && c == '\'': {
+            depth > 0 && c == '\'' => {
                 let _ = self.scan_char(src, mut diags, false)
             }
-            c == '{': {
+            c == '{' => {
                 depth += 1
                 self.pos += 1
             }
-            c == '}' && depth > 0: {
+            c == '}' && depth > 0 => {
                 depth -= 1
                 self.pos += 1
             }
-            c == '}': {
+            c == '}' => {
                 self.pos += 1
                 self.err(mut diags, start, "unmatched `}` in f-string literal")
             }
-            else:
+            _ =>
                     self.scan_utf8_step(src)
             }
         }
@@ -368,51 +368,51 @@ impl LexerState {
         let start = self.pos
         let c = self.at(src)
         if {
-        c == '(': {
+        c == '(' => {
             self.pos += 1
             self.make_tok(TokKind.LParen, start, after_nl)
         }
-        c == ')': {
+        c == ')' => {
             self.pos += 1
             self.make_tok(TokKind.RParen, start, after_nl)
         }
-        c == '{': {
+        c == '{' => {
             self.pos += 1
             self.make_tok(TokKind.LBrace, start, after_nl)
         }
-        c == '}': {
+        c == '}' => {
             self.pos += 1
             self.make_tok(TokKind.RBrace, start, after_nl)
         }
-        c == '[': {
+        c == '[' => {
             self.pos += 1
             self.make_tok(TokKind.LBracket, start, after_nl)
         }
-        c == ']': {
+        c == ']' => {
             self.pos += 1
             self.make_tok(TokKind.RBracket, start, after_nl)
         }
-        c == ',': {
+        c == ',' => {
             self.pos += 1
             self.make_tok(TokKind.Comma, start, after_nl)
         }
-        c == ':': {
+        c == ':' => {
             self.pos += 1
             self.make_tok(TokKind.Colon, start, after_nl)
         }
-        c == ';': {
+        c == ';' => {
             self.pos += 1
             self.make_tok(TokKind.Semicolon, start, after_nl)
         }
-        c == '@': {
+        c == '@' => {
             self.pos += 1
             self.make_tok(TokKind.At, start, after_nl)
         }
-        c == '~': {
+        c == '~' => {
             self.pos += 1
             self.make_tok(TokKind.Tilde, start, after_nl)
         }
-        c == '?':
+        c == '?' =>
                 if self.has2(src, '?', '?') {
                     self.pos += 2
                     self.make_tok(TokKind.QuestionQuestion, start, after_nl)
@@ -420,7 +420,7 @@ impl LexerState {
                     self.pos += 1
                     self.make_tok(TokKind.Question, start, after_nl)
                 }
-        c == '.':
+        c == '.' =>
                 if self.has3(src, '.', '.', '=') {
                     self.pos += 3
                     self.make_tok(TokKind.DotDotEq, start, after_nl)
@@ -434,15 +434,18 @@ impl LexerState {
                     self.pos += 1
                     self.make_tok(TokKind.Dot, start, after_nl)
                 }
-        c == '=':
+        c == '=' =>
                 if self.has2(src, '=', '=') {
                     self.pos += 2
                     self.make_tok(TokKind.EqEq, start, after_nl)
+                } else if self.has2(src, '=', '>') {
+                    self.pos += 2
+                    self.make_tok(TokKind.FatArrow, start, after_nl)
                 } else {
                     self.pos += 1
                     self.make_tok(TokKind.Eq, start, after_nl)
                 }
-        c == '+':
+        c == '+' =>
                 if self.has2(src, '+', '=') {
                     self.pos += 2
                     self.make_tok(TokKind.PlusEq, start, after_nl)
@@ -450,7 +453,7 @@ impl LexerState {
                     self.pos += 1
                     self.make_tok(TokKind.Plus, start, after_nl)
                 }
-        c == '-':
+        c == '-' =>
                 if self.has2(src, '-', '=') {
                     self.pos += 2
                     self.make_tok(TokKind.MinusEq, start, after_nl)
@@ -461,19 +464,19 @@ impl LexerState {
                     self.pos += 1
                     self.make_tok(TokKind.Minus, start, after_nl)
                 }
-        c == '*': {
+        c == '*' => {
             self.pos += 1
             self.make_tok(TokKind.Star, start, after_nl)
         }
-        c == '/': {
+        c == '/' => {
             self.pos += 1
             self.make_tok(TokKind.Slash, start, after_nl)
         }
-        c == '%': {
+        c == '%' => {
             self.pos += 1
             self.make_tok(TokKind.Percent, start, after_nl)
         }
-        c == '<':
+        c == '<' =>
                 if self.has3(src, '<', '<', '=') {
                     self.pos += 3
                     self.make_tok(TokKind.ShlEq, start, after_nl)
@@ -487,7 +490,7 @@ impl LexerState {
                     self.pos += 1
                     self.make_tok(TokKind.LT, start, after_nl)
                 }
-        c == '>':
+        c == '>' =>
                 if self.has3(src, '>', '>', '=') {
                     self.pos += 3
                     self.make_tok(TokKind.ShrEq, start, after_nl)
@@ -501,7 +504,7 @@ impl LexerState {
                     self.pos += 1
                     self.make_tok(TokKind.GT, start, after_nl)
                 }
-        c == '&':
+        c == '&' =>
                 if self.has2(src, '&', '&') {
                     self.pos += 2
                     self.make_tok(TokKind.AndAnd, start, after_nl)
@@ -512,7 +515,7 @@ impl LexerState {
                     self.pos += 1
                     self.make_tok(TokKind.Amp, start, after_nl)
                 }
-        c == '|':
+        c == '|' =>
                 if self.has2(src, '|', '|') {
                     self.pos += 2
                     self.make_tok(TokKind.OrOr, start, after_nl)
@@ -523,7 +526,7 @@ impl LexerState {
                     self.pos += 1
                     self.make_tok(TokKind.Pipe, start, after_nl)
                 }
-        c == '^':
+        c == '^' =>
                 if self.has2(src, '^', '=') {
                     self.pos += 2
                     self.make_tok(TokKind.CaretEq, start, after_nl)
@@ -531,7 +534,7 @@ impl LexerState {
                     self.pos += 1
                     self.make_tok(TokKind.Caret, start, after_nl)
                 }
-        c == '!':
+        c == '!' =>
                 if self.has2(src, '!', '=') {
                     self.pos += 2
                     self.make_tok(TokKind.BangEq, start, after_nl)
@@ -539,7 +542,7 @@ impl LexerState {
                     self.pos += 1
                     self.make_tok(TokKind.Bang, start, after_nl)
                 }
-        else: {
+        _ => {
             self.scan_utf8_step(src)
             var msg = String.from("unexpected character '")
             msg.push_string(String.from_slice(src, start, self.pos))

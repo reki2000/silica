@@ -27,45 +27,45 @@ impl P {
 
 fn classify(x u32) u32 {
     if x {
-    0: 10
-    1..<5: 11
-    5..=9: 12
-    LIMIT: 13
-    'z': 14
-    else: 15
+    0 => 10
+    1..<5 => 11
+    5..=9 => 12
+    LIMIT => 13
+    'z' => 14
+    _ => 15
     }
 }
 
 fn neg(x i32) u32 {
     if x {
-    -3..=-1: 1
-    -10: 2
-    0: 3
-    else: 4
+    -3..=-1 => 1
+    -10 => 2
+    0 => 3
+    _ => 4
     }
 }
 
 fn label(x i32) u32 {
     if x {
-    -10: 2
-    7: 3
-    else: 4
+    -10 => 2
+    7 => 3
+    _ => 4
     }
 }
 
 fn pick(c Color) u64 {
     if c == .Red { return 1 }
     if c {
-    .Red: 1
-    .Green: 2
+    .Red => 1
+    .Green => 2
     }
 }
 
 fn val(v Val) u64 {
     if v {
-    .Num(n): n
-    .Text(t): t.len.u64
-    .Empty: 0
+    .Num(n) => n
+    .Text(t) => t.len.u64
+    .Empty => 0
     }
 }
 

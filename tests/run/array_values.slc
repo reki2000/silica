@@ -33,7 +33,7 @@ fn test_retown() {
 
 // The array comes from a branch or a field.
 fn retif_f(n u32) [2]u32 = if n == 1 { [1, 2] } else { [3, 4] }
-fn retif_g(n u32) [2]u32 { if n { 1: retif_f(n), else: [n, n] } }
+fn retif_g(n u32) [2]u32 { if n { 1 => retif_f(n), _ => [n, n] } }
 struct RetifS { a [2]u32 }
 impl RetifS { fn get() [2]u32 = self.a }
 fn test_retif() {
@@ -74,8 +74,8 @@ fn test_pop() {
     var l = List[[3]u32].new
     l.push([1, 2, 3])
     if l.pop() {
-    x [3]u32: x[1].u64.assert_eq(2)
-    none: 0.u64.assert_eq(1)
+    x [3]u32 => x[1].u64.assert_eq(2)
+    none => 0.u64.assert_eq(1)
     }
     l.len.u64.assert_eq(0)
 }
@@ -94,8 +94,8 @@ fn opt_f(n u32) [2]u32 | None {
 }
 fn test_opt() {
     if opt_f(3) {
-    x [2]u32: x[0].u64.assert_eq(3)
-    none: 0.u64.assert_eq(1)
+    x [2]u32 => x[0].u64.assert_eq(3)
+    none => 0.u64.assert_eq(1)
     }
 }
 
@@ -104,8 +104,8 @@ fn test_map() {
     var m = Map[u32, [2]u32].new
     m.set(1, [5, 6])
     if m.get(1) {
-    x [2]u32: x[1].u64.assert_eq(6)
-    none: 0.u64.assert_eq(1)
+    x [2]u32 => x[1].u64.assert_eq(6)
+    none => 0.u64.assert_eq(1)
     }
 }
 
@@ -127,8 +127,8 @@ enum EnumE {
 fn test_enum() {
     let e = EnumE.A([1, 2])
     if e {
-    .A(x): x[1].u64.assert_eq(2)
-    .B: 0.u64.assert_eq(1)
+    .A(x) => x[1].u64.assert_eq(2)
+    .B => 0.u64.assert_eq(1)
     }
 }
 
@@ -223,8 +223,8 @@ fn test_owned() {
     m.set(1, owned_pair("m"))
     m.set(1, owned_pair("mm"))
     if m.remove(1) {
-    p [2]String: p[0].len.u64.assert_eq(2)
-    none: 0.u64.assert_eq(1)
+    p [2]String => p[0].len.u64.assert_eq(2)
+    none => 0.u64.assert_eq(1)
     }
     m.set(2, owned_pair("left"))
 }

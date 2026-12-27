@@ -38,15 +38,15 @@ impl Allegrex {
         ins.raw = w
         if ins.op {
         0x00 | // SPECIAL
-                0x1C: // SPECIAL2
+                0x1C => // SPECIAL2
                 if ins.fn == 0x21 {
                     self.r[ins.rd] = self.r[ins.rs] + self.r[ins.rt]
                 } else if ins.fn == 0x23 {
                     self.r[ins.rd] = self.r[ins.rs] - self.r[ins.rt]
                 }
-        0x09: // ADDIU
+        0x09 => // ADDIU
                 self.r[ins.rt] = self.r[ins.rs] + ins.raw.u16.i16.i32.u32
-        else: {}
+        _ => {}
         }
         self.r[0] = 0
     }

@@ -42,44 +42,44 @@ impl Parser {
 
     mut fn parse_term(mut arena Arena) u32 | None {
         if self.parse_factor(mut arena) {
-        first u32: {
+        first u32 => {
             var left = first
             self.skip_ws()
             for self.pos < self.src.len && self.src.byte_at(self.pos) == 42 { // '*'
                 self.pos += 1
                 if self.parse_factor(mut arena) {
-                right u32:
+                right u32 =>
                         left = arena.add(move Expr.Mul(left, right))
-                none:
+                none =>
                         return none
                 }
                 self.skip_ws()
             }
             return left
         }
-        none: {}
+        none => {}
         }
         none
     }
 
     mut fn parse_expr(mut arena Arena) u32 | None {
         if self.parse_term(mut arena) {
-        first u32: {
+        first u32 => {
             var left = first
             self.skip_ws()
             for self.pos < self.src.len && self.src.byte_at(self.pos) == 43 { // '+'
                 self.pos += 1
                 if self.parse_term(mut arena) {
-                right u32:
+                right u32 =>
                         left = arena.add(move Expr.Add(left, right))
-                none:
+                none =>
                         return none
                 }
                 self.skip_ws()
             }
             return left
         }
-        none: {}
+        none => {}
         }
         none
     }

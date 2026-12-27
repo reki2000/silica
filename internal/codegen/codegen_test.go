@@ -367,9 +367,9 @@ fn double_u32(x u32) u32 = x * 2
 
 fn classify(x u32) u32 =
     if {
-    x < 10: 1
-    x < 20: 2
-    else: 3
+    x < 10 => 1
+    x < 20 => 2
+    _ => 3
     }
 
 fn sign_ext_rel(rel u8, pc u16) u16 = (pc.i16 + rel.i8.i16).u16
@@ -591,13 +591,13 @@ pub fn main() {
     // 12. Tagged enum & recursive drop
     let ev = Value.Pair(9, String.from("hi"))
     if ev {
-    Value.Empty:
+    Value.Empty =>
         assert_true(false)
-    Value.Num(n): {
+    Value.Num(n) => {
         n.assert_eq(0)
         assert_true(false)
     }
-    Value.Pair(k, txt): {
+    Value.Pair(k, txt) => {
         k.u64.assert_eq(9)
         assert_true(txt == "hi")
     }
@@ -1525,9 +1525,9 @@ fn switch_break_in_loop() u32 {
     for i < 10 {
         let cur u32 | None = if i == 5 { none } else { i }
         if cur {
-        None:
+        None =>
             break
-        v u32:
+        v u32 =>
             sum += v
         }
         i += 1
@@ -1546,8 +1546,8 @@ fn arr_union(flag bool) [4]u8 | ErrMsg {
 fn coalesce_multi(x u32 | ErrMsg | None) u32 {
     let r = x ?? 99
     if r {
-    u32: r
-    ErrMsg: r.code
+    u32 => r
+    ErrMsg => r.code
     }
 }
 
@@ -1600,27 +1600,27 @@ pub fn main() {
     // Switch on owned local union (must inspect tag directly without temp copy)
     let loc u32 | None = 55
     let lv = if loc {
-    v u32: v
-    else: 0
+    v u32 => v
+    _ => 0
     }
     assert_eq(lv.u64, 55)
 
-    // Unified tagless if { ...: ... else: ... } as expression
+    // Unified tagless if { ... => ... _ => ... } as expression
     let sign = if {
-    lv < 10: 0
-    lv > 10: 2
-    else: 1
+    lv < 10 => 0
+    lv > 10 => 2
+    _ => 1
     }
     assert_eq(sign.u64, 2)
 
-    // Nested plain if right before outer else: in pattern if
+    // Nested plain if right before outer _ => in pattern if
     var nested_out u32 = 0
     if loc {
-    u32:
+    u32 =>
         if loc > 50 {
             nested_out = loc
         }
-    else:
+    _ =>
         nested_out = 999
     }
     assert_eq(nested_out.u64, 55)
@@ -1719,9 +1719,9 @@ pub fn main() {
     }
     let n2 = head.next
     if n2 {
-    Own[Node]:
+    Own[Node] =>
         assert_eq(n2.val.u64, 20)
-    else:
+    _ =>
         assert_true(false)
     }
 
@@ -1853,21 +1853,21 @@ pub fn main() {
     let r2 = load_chained(false, true)
     assert_true(r2 is Error)
     if r2 {
-    v u64: assert_true(false)
-    e Error:
+    v u64 => assert_true(false)
+    e Error =>
         assert_true(e is IoErr)
     }
 
     let r3 = load_chained(true, false)
     assert_true(r3 is Error)
     if r3 {
-    v u64: assert_true(false)
-    e Error:
+    v u64 => assert_true(false)
+    e Error =>
         if e {
-        IoErr: assert_true(false)
-        pe ParseErr:
+        IoErr => assert_true(false)
+        pe ParseErr =>
             if pe {
-            ParseErr.BadLine(line): assert_eq(line.u64, 7)
+            ParseErr.BadLine(line) => assert_eq(line.u64, 7)
             }
         }
     }
@@ -2234,7 +2234,7 @@ fn go(n u32) u32 {
     let g = Line{cells: if n == 2 { x } else { y }, n: 1}
     row(g.cells).u64.assert_eq(3)
     row(unsafe { [n, n, n] }).u64.assert_eq(4)
-    row(if n { 2: [n, 0, 1.u32], else: [0.u32, 0, 0] }).u64.assert_eq(3)
+    row(if n { 2 => [n, 0, 1.u32], _ => [0.u32, 0, 0] }).u64.assert_eq(3)
     row(if n == 2 { [n, 0, 1] } else { [0.u32, 0, 0] }) + sum([[n, 1, 1], [1, 1, n * 2]])
 }
 

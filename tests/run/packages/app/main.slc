@@ -19,16 +19,16 @@ fn scale(n u32) u32 = n * 100
 
 fn kind(n u32) u32 {
     if n {
-    units.LIMIT: 1
-    0..<units.LIMIT: 2
-    else: 3
+    units.LIMIT => 1
+    0..<units.LIMIT => 2
+    _ => 3
     }
 }
 
 fn name(c shapes.Color) Str {
     if c {
-    shapes.Color.Red: "red"
-    .Green: "green"
+    shapes.Color.Red => "red"
+    .Green => "green"
     }
 }
 
@@ -38,8 +38,8 @@ fn either(green bool) shapes.Color | units.Mode {
 
 fn describe(green bool) u32 {
     if either(green) {
-    shapes.Color: 1
-    m units.Mode: m.level.u32
+    shapes.Color => 1
+    m units.Mode => m.level.u32
     }
 }
 

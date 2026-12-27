@@ -6,7 +6,7 @@
 
 1. **Predictable hardware-close performance & systems practicality** — No GC, implicit heap allocations, or hidden dynamic dispatch; arbitrary-width integers, explicit endianness, `bitstruct`/`bits(...)`, SIMD, `@interp`/`become` tail calls, C/Wasm FFI, and zero-copy memory handoff out of the box.
 2. **Pragmatic static safety** — Explicit `mut`/`move`, deterministic `drop`, and second-class slices/`view`s without lifetime annotation noise; low-level operations stay inside `unsafe`.
-3. **Minimal symbols & keywords, low real-world boilerplate** — Unified `T | E` + `None` unions, flow-sensitive narrowing, unified `if` branching (`pat: expr`, `cond: expr`, `else:`), colon-free types, optional semicolons, `()` omission on reads, `..` cascades, and `??`.
+3. **Minimal symbols & keywords, low real-world boilerplate** — Unified `T | E` + `None` unions, flow-sensitive narrowing, unified `if` branching (`pat => expr`, `cond => expr`, `_ => expr`), colon-free types, optional semicolons, `()` omission on reads, `..` cascades, and `??`.
 4. **Transparent execution & unambiguous grammar for fast compilation** — No hidden conversions or runtime costs; minimal-lookahead grammar and linear local analysis keep compile times fast and the compiler simple enough to self-host (`self/`).
 
 ## Key Features
@@ -45,18 +45,18 @@ impl Sm83 {
         let op = bus.read8(self.pc)
         self.pc += 1
         if op {
-        bits(00, dst u3, 110): {
+        bits(00, dst u3, 110) => {
             let imm = bus.read8(self.pc)
             self.pc += 1
             self.set_reg8(dst, imm, mut bus)
             8
         }
-        bits(01, dst u3, src u3): {
+        bits(01, dst u3, src u3) => {
             let v = self.get_reg8(src, bus)
             self.set_reg8(dst, v, mut bus)
             if dst == 6 || src == 6 { 8 } else { 4 }
         }
-        bits(10_000, src u3): {
+        bits(10_000, src u3) => {
             let v = self.get_reg8(src, bus)
             let r = self.a.alu_add(v, 0)
             self.a = r.val

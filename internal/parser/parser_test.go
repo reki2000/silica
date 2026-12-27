@@ -508,34 +508,34 @@ fn loops_and_switches(op u8, opt u32 | None, e Expr, cond1 bool, cond2 bool, arr
 
     if {
     cond1,
-            cond2:
+            cond2 =>
         1
-    else:
+    _ =>
         0
     }
 
     if opt {
-    v u8: v
-    none: 0
+    v u8 => v
+    none => 0
     }
 
     if e {
-    Expr.IntLit(v): v
-    Expr.Binary(op_b, l, r): l + r
-    Expr.Empty: 0
+    Expr.IntLit(v) => v
+    Expr.Binary(op_b, l, r) => l + r
+    Expr.Empty => 0
     }
 
     if op {
     0x00 | // zero
-            0x01: // one
+            0x01 => // one
         1
-    -128..=-1:
+    -128..=-1 =>
         2
-    bits(01??, dst u3, _ u1):
+    bits(01??, dst u3, _ u1) =>
         dst.u32
-    bits(_01, _ u5):
+    bits(_01, _ u5) =>
         3
-    else:
+    _ =>
         4
     }
 }
@@ -794,15 +794,15 @@ fn f(a u32 | None, b []u8 | IoErr, c List[u32 | None], d (u32 | None) | IoErr) u
         return 2
     }
     if a {
-    IoErr: 1
-    v u32: v
-    IoErr | ParseErr: 3
-    pkg.Err: 4
-    [4]u8: 5
-    buf [4]u8: 6
-    l gpu.Lease[u32]: 7
-    gpu.Err[u32]: 8
-    else: 0
+    IoErr => 1
+    v u32 => v
+    IoErr | ParseErr => 3
+    pkg.Err => 4
+    [4]u8 => 5
+    buf [4]u8 => 6
+    l gpu.Lease[u32] => 7
+    gpu.Err[u32] => 8
+    _ => 0
     }
 }
 `)
@@ -882,36 +882,36 @@ fn f(x u32 | IoErr, op u8, a i32) u32 {
     // 1. Simple if expression
     let s = if a > 0 { 1 } else { 2 }
 
-    // 2. Pattern if with nested plain if right before outer else:
+    // 2. Pattern if with nested plain if right before outer _ =>
     var out u32 = 0
     if x {
-    u32:
+    u32 =>
         if x > 10 {
             out = x
         }
-    else:
+    _ =>
         out = 99
     }
 
-    // 3. Tagless if expression with else:
+    // 3. Tagless if expression with _ =>
     let sign = if {
-    a < 0: 0
-    a > 0: 2
-    else: 1
+    a < 0 => 0
+    a > 0 => 2
+    _ => 1
     }
 
     // 4. Bit-pattern if expression + else if pattern
     let b = if op {
-    bits(00, lo u6): lo.u32
-    else: s + sign + out
+    bits(00, lo u6) => lo.u32
+    _ => s + sign + out
     }
 
     // 5. else if branching into pattern if
     if a == 0 {
         b
     } else if x {
-    u32: x
-    IoErr: x.code
+    u32 => x
+    IoErr => x.code
     }
 }
 `)
