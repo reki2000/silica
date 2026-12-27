@@ -117,7 +117,7 @@ func TestArrays(t *testing.T) {
 	slc := buildSlc(t)
 	slc1 := filepath.Join(t.TempDir(), "slc1")
 	runSLC(t, slc, "build", filepath.Join("..", "self"), "-o", slc1)
-	for _, src := range []string{"arrays.slc", "array_values.slc", "cascade.slc", "evaluation_order.slc"} {
+	for _, src := range []string{"arrays.slc", "array_values.slc", "cascade.slc", "evaluation_order.slc", "loop_exits.slc"} {
 		for _, bin := range []string{slc, slc1} {
 			checkArrays(t, bin, filepath.Join("run", src))
 		}
