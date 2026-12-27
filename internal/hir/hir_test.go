@@ -1162,3 +1162,30 @@ fn switch_shadow(x u32 | IoErr) u32 {
 		})
 	}
 }
+
+func TestGenericStructLitExpectedAndGenericFnAddr(t *testing.T) {
+	okSrc := `package t
+struct Ring[T, N usize] {
+    items [N]T
+}
+fn main() {
+    let r Ring[u32, 2] = Ring{items: [1, 2]}
+    r.items[0].u64.assert_eq(1)
+}
+`
+	if _, d := checkSource(t, "gen_lit_ok.slc", okSrc); d.HasErrors() {
+		t.Fatalf("expected 0 errors, got: %+v", d.Items)
+	}
+
+	badSrc := `package t
+fn id[T](x T) T = x
+fn main() {
+    let f fn(u32) u32 = &id
+    let _ = f(1)
+}
+`
+	_, d := checkSource(t, "gen_fn_addr.slc", badSrc)
+	if len(d.Items) != 1 || d.Items[0].Code != "E0201" || !strings.Contains(d.Items[0].Message, "generic function") {
+		t.Fatalf("expected single generic function address E0201, got: %+v", d.Items)
+	}
+}

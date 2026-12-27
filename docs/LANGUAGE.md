@@ -95,7 +95,7 @@ Top-level constants (`const NAME Type = expr`) support scalars and fixed arrays 
 
 ### Order of Evaluation
 
-The receiver and the arguments of a call are evaluated from left to right, so `f(next(mut c), next(mut c))` passes the first result first, and `f(c.n, next(mut c))` passes the old value of `c.n`. An assignment evaluates its value before its place. A compound assignment such as `a[f()] += g()` finds its place first, once.
+The receiver and the arguments of a call, and the operands of a binary operator, are evaluated from left to right, so `f(next(mut c), next(mut c))` passes the first result first, `f(c.n, next(mut c))` passes the old value of `c.n`, and `next(mut c) * 10 + next(mut c)` evaluates the left operand first. An assignment evaluates its value before its place. A compound assignment such as `a[f()] += g()` finds its place first, once.
 
 ### Wrapping Arithmetic & Explicit Conversions
 
