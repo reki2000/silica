@@ -198,11 +198,12 @@ v0.3 adds the following features. [GRAMMAR.md](GRAMMAR.md) has the current synta
 - `slc build --portable-c` (typically combined with `--emit-c`) emits portable C suitable for compiling with both `clang` and `gcc` to bootstrap `bootstrap/slc_boot.c`.
 - In `--portable-c` mode, Clang-only `__attribute__((preserve_none))` and `__attribute__((musttail))` are omitted (`become` lowers to a plain `return`), vector typedefs guard `ext_vector_type` vs GCC `vector_size` with a portable splat helper, and compiler-specific attributes/builtins/bswap/carry operations are wrapped in portable macros/fallbacks.
 
-### 6.7 v0.6 Borrowing Extensions
+### 6.7 v0.6 Borrowing Extensions & Implicit `self`
+- **Implicit `self` in `impl` and `interface` methods**: `fn` (immutable `self`), `mut fn` (`mut self`), `move fn` (`move self`), and `static fn` (associated function without `self`; `static` is contextual). Explicit `self` in parameter lists and `mut`/`move`/`static` outside `impl`/`interface` are `E0101`.
 - **Last-use borrow release (NLL)**: Local borrows (including tuple bindings from `split_at` / `split_at_mut`) expire after their last use in the enclosing block; re-assigning a borrow variable recomputes its last use.
 - **Disjoint slicing, swapping & endian reinterpret views**: `split_at(mid)`, `split_at_mut(mid)`, `swap_at(i, j)` (all bounds-checked in release builds too), and `.as_u16le`..`.as_i64be` (plus `_mut()`) on byte slices/arrays backed by `packed, may_alias` endian structs.
-- **Single-receiver borrow returns**: Methods on `self` / `mut self` (and free functions with at most one borrowed parameter) may return `[]T`, `mut []T`, or a `view` (`E0301` on local escape or ambiguous origin).
+- **Single-receiver borrow returns**: Methods (`fn` / `mut fn`, and free functions with at most one borrowed parameter) may return `[]T`, `mut []T`, or a `view` (`E0301` on local escape or ambiguous origin).
 - **Field-level partial move & refill**: Plain `=` assignment to a moved field refills it without requiring the whole struct to be reassigned.
-- **`@linear` resources**: `@linear` structs (implying `@noncopy`) must be consumed (`move`) on every non-diverging path (`E0315`); a `move self` method on a `@linear` struct consumes `self` when its fields are not `@linear`.
+- **`@linear` resources**: `@linear` structs (implying `@noncopy`) must be consumed (`move`) on every non-diverging path (`E0315`); a `move fn` method on a `@linear` struct consumes `self` when its fields are not `@linear`.
 - **Second-class closures**: Non-capturing `|...| ...` / `|| ...` lower to plain `fn(...) R` pointers; capturing closures are second-class (`E0301` if escaping) and specialize direct calls with a stack environment struct.
 - **Scoped parallel borrowing (`thread.scope`)**: `thread.scope { ... }` permits `spawn` to borrow outer variables (`[]T`, `mut []T`, `view`, read/`mut` params) while forbidding handle escape (`E0310`) and enforcing cross-thread disjointness (`E0302`).

@@ -160,13 +160,13 @@ struct CheckedProg {
 }
 
 impl CheckedProg {
-    fn intern_str(mut self, move s String) u32 {
+    mut fn intern_str(move s String) u32 {
         let id = self.strs.len.u32
         self.strs.push(move s)
         id
     }
 
-    fn push_u32(mut self, v u32) u32 {
+    mut fn push_u32(v u32) u32 {
         let id = self.u32_pool.len.u32
         self.u32_pool.push(v)
         id
@@ -174,7 +174,7 @@ impl CheckedProg {
 
     // Reports whether the expression is `os.exit(code)`, which does not return.
     // Reports whether an expression reads a part of another value.
-    fn is_part(self, ast Ast, eid u32) bool {
+    fn is_part(ast Ast, eid u32) bool {
         let rk = self.expr_res[eid].kind
         if ast.exprs[eid].kind {
         case ExprKind.TupleIndex, ExprKind.Index: true
@@ -184,7 +184,7 @@ impl CheckedProg {
     }
 
     // Reports whether an expression, or the value that it is a part of, has no variable.
-    fn is_temporary(self, ast Ast, eid u32) bool {
+    fn is_temporary(ast Ast, eid u32) bool {
         let ex = ast.exprs[eid]
         if ex.kind == ExprKind.Ident || ex.kind == ExprKind.SelfRef || ex.kind == ExprKind.PtrField { return false }
         if ex.kind == ExprKind.Unary { return ex.u_op != UnaryOp.Deref }
@@ -195,11 +195,11 @@ impl CheckedProg {
         }
     }
 
-    fn is_exit_call(self, eid u32) bool {
+    fn is_exit_call(eid u32) bool {
         self.expr_res[eid].kind == ResKind.OsOp && self.expr_res[eid].target_id == 10
     }
 
-    fn needs_drop(mut self, tid u32) bool {
+    mut fn needs_drop(tid u32) bool {
         if tid == NO_ID || tid.usize >= self.types.infos.len {
             return false
         }
@@ -273,9 +273,9 @@ impl CheckedProg {
         res
     }
 
-    fn is_copy(mut self, tid u32) bool = !self.needs_drop(tid)
+    mut fn is_copy(tid u32) bool = !self.needs_drop(tid)
 
-    fn find_struct_field(self, sid u32, name String) (u32, u32, bool) {
+    fn find_struct_field(sid u32, name String) (u32, u32, bool) {
         if sid == NO_ID || sid.usize >= self.structs.len {
             return (0, TY_ERROR, false)
         }
@@ -290,7 +290,7 @@ impl CheckedProg {
         (0, TY_ERROR, false)
     }
 
-    fn find_bitstruct_field(self, bid u32, name String) (u32, u32, bool) {
+    fn find_bitstruct_field(bid u32, name String) (u32, u32, bool) {
         if bid == NO_ID || bid.usize >= self.bitstructs.len {
             return (0, TY_ERROR, false)
         }
@@ -305,7 +305,7 @@ impl CheckedProg {
         (0, TY_ERROR, false)
     }
 
-    fn find_enum_variant(self, eid u32, name String) (u32, bool) {
+    fn find_enum_variant(eid u32, name String) (u32, bool) {
         if eid == NO_ID || eid.usize >= self.enums.len {
             return (NO_ID, false)
         }
@@ -610,19 +610,19 @@ fn new_checked_prog(ast Ast) CheckedProg {
 }
 
 impl CheckerState {
-    fn err(self, mut diags DiagBag, sp Span, move msg String) {
+    fn err(mut diags DiagBag, sp Span, move msg String) {
         diags.error("E0201", sp, move msg)
     }
 
-    fn err_code(self, mut diags DiagBag, code Str, sp Span, move msg String) {
+    fn err_code(mut diags DiagBag, code Str, sp Span, move msg String) {
         diags.error(code, sp, move msg)
     }
 
-    fn push_scope(mut self) {
+    mut fn push_scope() {
         self.scope_marks.push(self.vars.len.u32)
     }
 
-    fn pop_scope(mut self) {
+    mut fn pop_scope() {
         if self.scope_marks.pop() {
         case mark u32:
             for self.vars.len > mark.usize {
@@ -632,12 +632,12 @@ impl CheckerState {
         }
     }
 
-    fn define_var(mut self, move name String, tid u32, is_mut bool, is_self bool) {
+    mut fn define_var(move name String, tid u32, is_mut bool, is_self bool) {
         let nid = self.prog.intern_str(move name)
         self.vars.push(ScopeVar{name_id: nid, type_id: tid, is_mut: is_mut, is_self: is_self})
     }
 
-    fn lookup_var(self, name String) (u32, bool, bool) {
+    fn lookup_var(name String) (u32, bool, bool) {
         // Returns (type_id, is_mut, found)
         var i = self.vars.len
         for i > 0 {
@@ -650,7 +650,7 @@ impl CheckerState {
         (TY_ERROR, false, false)
     }
 
-    fn lookup_self(self) (u32, bool, bool) {
+    fn lookup_self() (u32, bool, bool) {
         var i = self.vars.len
         for i > 0 {
             i -= 1
@@ -662,7 +662,7 @@ impl CheckerState {
         (TY_ERROR, false, false)
     }
 
-    fn resolve_type(mut self, ast Ast, tid u32, mut diags DiagBag) u32 {
+    mut fn resolve_type(ast Ast, tid u32, mut diags DiagBag) u32 {
         if tid == NO_ID || tid.usize >= ast.types.len {
             return TY_VOID
         }
@@ -762,7 +762,7 @@ impl CheckerState {
         }
     }
 
-    fn collect_decls(mut self, ast Ast, mut diags DiagBag) {
+    mut fn collect_decls(ast Ast, mut diags DiagBag) {
         // Check package names across files & Pass 1a: register struct/enum/bitstruct names.
         for fi in 0..<ast.files.len {
             let af = ast.files[fi]
@@ -1015,7 +1015,7 @@ impl CheckerState {
         }
     }
 
-    fn register_func(mut self, ast Ast, did u32, owner_tid u32, owner_name String, is_method bool, is_extern bool, mut diags DiagBag) {
+    mut fn register_func(ast Ast, did u32, owner_tid u32, owner_name String, is_method bool, is_extern bool, mut diags DiagBag) {
         let d_name = ast.decls[did].name
         if d_name == NO_ID {
             return
@@ -1085,7 +1085,7 @@ impl CheckerState {
         }
     }
 
-    fn coerce_expr(mut self, ast Ast, eid u32, target u32) {
+    mut fn coerce_expr(ast Ast, eid u32, target u32) {
         if eid == NO_ID || eid.usize >= ast.exprs.len {
             return
         }
@@ -1135,7 +1135,7 @@ impl CheckerState {
         }
     }
 
-    fn materialize_untyped(mut self, ast Ast, eid u32) u32 {
+    mut fn materialize_untyped(ast Ast, eid u32) u32 {
         if eid == NO_ID || eid.usize >= self.prog.expr_types.len {
             return TY_ERROR
         }
@@ -1151,7 +1151,7 @@ impl CheckerState {
         tid
     }
 
-    fn unify_assign(mut self, ast Ast, expected u32, eid u32, sp Span, mut diags DiagBag) bool {
+    mut fn unify_assign(ast Ast, expected u32, eid u32, sp Span, mut diags DiagBag) bool {
         if eid == NO_ID {
             return true
         }
@@ -1177,7 +1177,7 @@ impl CheckerState {
         false
     }
 
-    fn type_mismatch(self, expected u32, got u32, sp Span, mut diags DiagBag) {
+    fn type_mismatch(expected u32, got u32, sp Span, mut diags DiagBag) {
         var msg = String.from("type mismatch: expected `")
         msg.push_string(self.prog.types.mangle_of(expected))
         msg.push_str("`, got `")
@@ -1188,7 +1188,7 @@ impl CheckerState {
 
     // Unifies an expression with the `T | None` type `opt`. Every value that the expression can
     // produce must be `none`, a `T | None`, or a `T`. The code generator wraps a `T`.
-    fn unify_option(mut self, ast Ast, opt u32, eid u32, sp Span, mut diags DiagBag) bool {
+    mut fn unify_option(ast Ast, opt u32, eid u32, sp Span, mut diags DiagBag) bool {
         let ex = ast.exprs[eid]
         if ex.kind {
         case ExprKind.Block:
@@ -1240,7 +1240,7 @@ impl CheckerState {
     }
 
     // Returns the common type of two branches. `T` and `none` give `T | None`.
-    fn join_types(mut self, a u32, b u32) u32 {
+    mut fn join_types(a u32, b u32) u32 {
         if a == b || a == TY_ERROR || a == TY_VOID || b == TY_ERROR || b == TY_VOID {
             return a
         }
@@ -1257,7 +1257,7 @@ impl CheckerState {
     }
 
     // Returns the `T | None` result of `pop`, `get`, and `remove`.
-    fn optional_result(mut self, t u32, sp Span, mut diags DiagBag) u32 {
+    mut fn optional_result(t u32, sp Span, mut diags DiagBag) u32 {
         if self.prog.types.kind_of(t) == TyKind.Option {
             diags.error_str("E0199", sp, "taking a `T | None` out of a collection is not supported by the self-hosted compiler yet")
             return t
@@ -1265,7 +1265,7 @@ impl CheckerState {
         self.prog.types.make_option(t)
     }
 
-    fn option_of(mut self, t u32) u32 {
+    mut fn option_of(t u32) u32 {
         let elem = if t {
         case TY_UNTYPED_INT: TY_U64
         case TY_UNTYPED_FLOAT: TY_F64
@@ -1274,7 +1274,7 @@ impl CheckerState {
         self.prog.types.make_option(elem)
     }
 
-    fn unify_pair(mut self, ast Ast, lid u32, rid u32) (u32, bool) {
+    mut fn unify_pair(ast Ast, lid u32, rid u32) (u32, bool) {
         var lt = self.prog.expr_types[lid]
         var rt = self.prog.expr_types[rid]
         if lt == TY_ERROR || rt == TY_ERROR {
@@ -1310,7 +1310,7 @@ impl CheckerState {
         (lt, false)
     }
 
-    fn check_bodies(mut self, ast Ast, mut diags DiagBag) {
+    mut fn check_bodies(ast Ast, mut diags DiagBag) {
         for ci in 0..<self.prog.consts.len {
             let cinfo = self.prog.consts[ci]
             if cinfo.val_expr != NO_ID {
@@ -1347,7 +1347,7 @@ impl CheckerState {
         }
     }
 
-    fn check_block(mut self, ast Ast, eid u32, expected u32, mut diags DiagBag) u32 {
+    mut fn check_block(ast Ast, eid u32, expected u32, mut diags DiagBag) u32 {
         if eid == NO_ID || eid.usize >= ast.exprs.len {
             return TY_VOID
         }
@@ -1366,7 +1366,7 @@ impl CheckerState {
         res
     }
 
-    fn check_stmt(mut self, ast Ast, sid u32, mut diags DiagBag) {
+    mut fn check_stmt(ast Ast, sid u32, mut diags DiagBag) {
         if sid == NO_ID || sid.usize >= ast.stmts.len {
             return
         }
@@ -1552,7 +1552,7 @@ impl CheckerState {
         }
     }
 
-    fn check_expr(mut self, ast Ast, eid u32, expected u32, mut diags DiagBag) u32 {
+    mut fn check_expr(ast Ast, eid u32, expected u32, mut diags DiagBag) u32 {
         if eid == NO_ID || eid.usize >= ast.exprs.len {
             return TY_ERROR
         }
@@ -1840,7 +1840,7 @@ impl CheckerState {
         res
     }
 
-    fn check_ident(mut self, ast Ast, eid u32, ex ExprNode, mut diags DiagBag) u32 {
+    mut fn check_ident(ast Ast, eid u32, ex ExprNode, mut diags DiagBag) u32 {
         let name = ast.strs[ex.text_id].clone
         let lv = self.lookup_var(name)
         if lv.2 {
@@ -1871,7 +1871,7 @@ impl CheckerState {
         TY_ERROR
     }
 
-    fn check_unary(mut self, ast Ast, eid u32, ex ExprNode, expected u32, mut diags DiagBag) u32 {
+    mut fn check_unary(ast Ast, eid u32, ex ExprNode, expected u32, mut diags DiagBag) u32 {
         let exp = if ex.u_op == UnaryOp.Neg || ex.u_op == UnaryOp.BitNot { expected } else { NO_ID }
         let ot = self.check_expr(ast, ex.lhs_id, exp, mut diags)
         if ex.u_op {
@@ -1889,7 +1889,7 @@ impl CheckerState {
         }
     }
 
-    fn check_binary(mut self, ast Ast, eid u32, ex ExprNode, expected u32, mut diags DiagBag) u32 {
+    mut fn check_binary(ast Ast, eid u32, ex ExprNode, expected u32, mut diags DiagBag) u32 {
         if ex.b_op == BinOp.LogAnd || ex.b_op == BinOp.LogOr {
             let _ = self.check_expr(ast, ex.lhs_id, TY_BOOL, mut diags)
             let _ = self.check_expr(ast, ex.rhs_id, TY_BOOL, mut diags)
@@ -1939,7 +1939,7 @@ impl CheckerState {
         up.0
     }
 
-    fn check_runtime_call(mut self, ast Ast, eid u32, op_code u32, recv_id u32, args_start u32, args_len u32, sp Span, mut diags DiagBag) u32 {
+    mut fn check_runtime_call(ast Ast, eid u32, op_code u32, recv_id u32, args_start u32, args_len u32, sp Span, mut diags DiagBag) u32 {
         let is_ufcs = recv_id != NO_ID
         self.prog.expr_res[eid] = mk_expr_res(ResKind.RuntimeOp, op_code, NO_ID, is_ufcs)
         if op_code == 3 || op_code == 5 {
@@ -1980,7 +1980,7 @@ impl CheckerState {
         TY_VOID
     }
 
-    fn check_call_args_against(mut self, ast Ast, fid u32, is_ufcs bool, args_start u32, args_len u32, sp Span, mut diags DiagBag) {
+    mut fn check_call_args_against(ast Ast, fid u32, is_ufcs bool, args_start u32, args_len u32, sp Span, mut diags DiagBag) {
         let fi = self.prog.funcs[fid]
         var p_off u32 = 0
         if fi.is_method || is_ufcs {
@@ -2012,7 +2012,7 @@ impl CheckerState {
         }
     }
 
-    fn check_call(mut self, ast Ast, eid u32, ex ExprNode, expected u32, mut diags DiagBag) u32 {
+    mut fn check_call(ast Ast, eid u32, ex ExprNode, expected u32, mut diags DiagBag) u32 {
         let callee = ast.exprs[ex.lhs_id]
         if callee.kind == ExprKind.Ident {
             let name = ast.strs[callee.text_id].clone
@@ -2047,7 +2047,7 @@ impl CheckerState {
         TY_ERROR
     }
 
-    fn check_os_call(mut self, ast Ast, eid u32, member String, args_start u32, args_len u32, sp Span, mut diags DiagBag) u32 {
+    mut fn check_os_call(ast Ast, eid u32, member String, args_start u32, args_len u32, sp Span, mut diags DiagBag) u32 {
         let ocr = os_op_code(member)
         if !ocr.1 {
             var msg = String.from("unknown `os.` function `")
@@ -2077,7 +2077,7 @@ impl CheckerState {
         }
     }
 
-    fn check_builtin_method(mut self, ast Ast, eid u32, recv_id u32, rt u32, method String, args_start u32, args_len u32, sp Span, mut diags DiagBag) (u32, bool) {
+    mut fn check_builtin_method(ast Ast, eid u32, recv_id u32, rt u32, method String, args_start u32, args_len u32, sp Span, mut diags DiagBag) (u32, bool) {
         let rti = self.prog.types.infos[rt]
         // String / Str
         if rti.kind == TyKind.String || rti.kind == TyKind.Str {
@@ -2237,7 +2237,7 @@ impl CheckerState {
         (TY_ERROR, false)
     }
 
-    fn check_copy_method(mut self, ast Ast, eid u32, recv_id u32, rt u32, cop u32, want u32, args_start u32, args_len u32, sp Span, mut diags DiagBag) u32 {
+    mut fn check_copy_method(ast Ast, eid u32, recv_id u32, rt u32, cop u32, want u32, args_start u32, args_len u32, sp Span, mut diags DiagBag) u32 {
         let rti = self.prog.types.infos[rt]
         if args_len != want {
             self.err(mut diags, sp, move String.from("wrong number of arguments for a copy"))
@@ -2281,7 +2281,7 @@ impl CheckerState {
 
     // Reports a read that a temporary value does not outlive: a part of a temporary that owns
     // memory, which nothing would drop, and a slice of a temporary.
-    fn reject_temporary_read(mut self, ast Ast, eid u32, mut diags DiagBag) {
+    mut fn reject_temporary_read(ast Ast, eid u32, mut diags DiagBag) {
         let ex = ast.exprs[eid]
         let er = self.prog.expr_res[eid]
         let is_slice = ex.kind == ExprKind.SliceRange || (er.kind == ResKind.ListOp && er.target_id == 7)
@@ -2296,7 +2296,7 @@ impl CheckerState {
         }
     }
 
-    fn check_method_call(mut self, ast Ast, eid u32, ex ExprNode, expected u32, mut diags DiagBag) u32 {
+    mut fn check_method_call(ast Ast, eid u32, ex ExprNode, expected u32, mut diags DiagBag) u32 {
         let method = ast.strs[ex.text_id].clone
         let recv_ex = ast.exprs[ex.lhs_id]
         if recv_ex.kind == ExprKind.Ident {
@@ -2377,7 +2377,7 @@ impl CheckerState {
         TY_ERROR
     }
 
-    fn check_enum_ctor(mut self, ast Ast, eid u32, enum_id u32, gidx u32, ex ExprNode, mut diags DiagBag) u32 {
+    mut fn check_enum_ctor(ast Ast, eid u32, enum_id u32, gidx u32, ex ExprNode, mut diags DiagBag) u32 {
         let rv = self.prog.enum_variants[gidx]
         if ex.items_len != rv.payloads_len {
             self.err(mut diags, ex.sp, move String.from("enum variant payload arity mismatch"))
@@ -2398,7 +2398,7 @@ impl CheckerState {
         self.prog.enums[enum_id].type_id
     }
 
-    fn check_enum_shorthand(mut self, ast Ast, eid u32, ex ExprNode, expected u32, mut diags DiagBag) u32 {
+    mut fn check_enum_shorthand(ast Ast, eid u32, ex ExprNode, expected u32, mut diags DiagBag) u32 {
         let name = ast.strs[ex.text_id].clone
         if expected == NO_ID || expected == TY_ERROR || self.prog.types.kind_of(expected) != TyKind.Enum {
             var msg = String.from("cannot infer the enum of `.")
@@ -2425,14 +2425,14 @@ impl CheckerState {
 
     // Reports a call written without `()`. Only a receiver method that reads its receiver may
     // drop them.
-    fn require_parens(self, mut diags DiagBag, sp Span, name String) {
+    fn require_parens(mut diags DiagBag, sp Span, name String) {
         var msg = String.from("write `")
         msg.push_string(name)
         msg.push_str("()`; only a method that reads its receiver may be called without `()`")
         self.err(mut diags, sp, move msg)
     }
 
-    fn check_dropped_parens(self, fid u32, sp Span, name String, mut diags DiagBag) {
+    fn check_dropped_parens(fid u32, sp Span, name String, mut diags DiagBag) {
         let fi = self.prog.funcs[fid]
         if fi.params_len == 0 || self.prog.func_params[fi.params_start].mode != ParamMode.Read {
             self.require_parens(mut diags, sp, name)
@@ -2440,7 +2440,7 @@ impl CheckerState {
     }
 
     // Reports whether evaluating an already checked expression only computes a value.
-    fn is_pure_expr(self, ast Ast, eid u32) bool {
+    fn is_pure_expr(ast Ast, eid u32) bool {
         if eid == NO_ID {
             return true
         }
@@ -2467,7 +2467,7 @@ impl CheckerState {
     }
 
     // Checks `case T:` or `case x T:` and defines `x`. Returns whether the pattern is valid.
-    fn check_type_pattern(mut self, ast Ast, cid u32, multi bool, scrut u32, mut diags DiagBag) bool {
+    mut fn check_type_pattern(ast Ast, cid u32, multi bool, scrut u32, mut diags DiagBag) bool {
         let ci = ast.case_items[cid]
         let binds = ci.kind == CaseItemKind.TypePat && ci.text_id != NO_ID
         var elem = TY_ERROR
@@ -2505,7 +2505,7 @@ impl CheckerState {
     }
 
     // Checks one bound of a value pattern: a literal or the name of an integer constant.
-    fn check_case_bound(self, ast Ast, sid u32, sp Span, mut diags DiagBag) {
+    fn check_case_bound(ast Ast, sid u32, sp Span, mut diags DiagBag) {
         let name = ast.strs[sid].clone
         let b0 = name.byte_at(0)
         if b0 == '-' || b0 == '\'' || is_digit(b0) {
@@ -2529,7 +2529,7 @@ impl CheckerState {
         }
     }
 
-    fn check_type_assoc(mut self, ast Ast, eid u32, ex ExprNode, mut diags DiagBag) u32 {
+    mut fn check_type_assoc(ast Ast, eid u32, ex ExprNode, mut diags DiagBag) u32 {
         let tid = self.resolve_type(ast, ex.extra_id, mut diags)
         if tid == TY_ERROR {
             return TY_ERROR
@@ -2579,7 +2579,7 @@ impl CheckerState {
         TY_ERROR
     }
 
-    fn check_field(mut self, ast Ast, eid u32, ex ExprNode, expected u32, mut diags DiagBag) u32 {
+    mut fn check_field(ast Ast, eid u32, ex ExprNode, expected u32, mut diags DiagBag) u32 {
         let field = ast.strs[ex.text_id].clone
         let target_ex = ast.exprs[ex.lhs_id]
         if target_ex.kind == ExprKind.Ident {
@@ -2696,7 +2696,7 @@ impl CheckerState {
         TY_ERROR
     }
 
-    fn check_switch(mut self, ast Ast, ex ExprNode, expected u32, mut diags DiagBag) u32 {
+    mut fn check_switch(ast Ast, ex ExprNode, expected u32, mut diags DiagBag) u32 {
         var res = TY_VOID
         var set_res = false
         if ex.tagless || ex.lhs_id == NO_ID {
@@ -2853,7 +2853,7 @@ impl CheckerState {
         res
     }
 
-    fn check_cascade(mut self, ast Ast, ex ExprNode, mut diags DiagBag) u32 {
+    mut fn check_cascade(ast Ast, ex ExprNode, mut diags DiagBag) u32 {
         let tt = self.check_expr(ast, ex.lhs_id, NO_ID, mut diags)
         self.push_scope()
         self.define_var(move String.from(CASCADE_TARGET), tt, true, false)

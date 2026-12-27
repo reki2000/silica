@@ -41,25 +41,25 @@ struct Ring[T, N usize] {
 }
 
 impl Ring[T, N] {
-    fn new(items [N]T) Self {
+    static fn new(items [N]T) Self {
         Ring{items: items, head: N - 1}
     }
 
-    fn last(self) T {
+    fn last() T {
         self.items[self.head]
     }
 }
 
 impl Buf[N] {
-    fn new(data [N]u8) Self {
+    static fn new(data [N]u8) Self {
         Buf{data: data}
     }
 
-    fn cap(self) usize {
+    fn cap() usize {
         N
     }
 
-    fn first(self) u8 {
+    fn first() u8 {
         self.data[0]
     }
 }
@@ -69,11 +69,11 @@ struct Counter {
 }
 
 impl Counter {
-    fn inc(mut self) {
+    mut fn inc() {
         self.n += 1
     }
 
-    fn get(self) u32 {
+    fn get() u32 {
         self.n
     }
 }

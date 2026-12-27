@@ -10,7 +10,7 @@ struct Ticket {
 fn open_ticket(code u32) Ticket = Ticket{code: code}
 
 impl Ticket {
-    fn redeem(move self) u32 = self.code * 2
+    move fn redeem() u32 = self.code * 2
 }
 
 // --- 2. Partial move & refill ---
@@ -36,17 +36,17 @@ view CpuBus of Machine {
 }
 
 impl CpuBus {
-    fn write_ram(mut self, i usize, v u8) {
+    mut fn write_ram(i usize, v u8) {
         self.ram[i] = v
     }
 }
 
 impl Machine {
-    fn ram_window(self, lo usize, hi usize) []u8 = self.ram[lo..<hi]
+    fn ram_window(lo usize, hi usize) []u8 = self.ram[lo..<hi]
 
-    fn ram_window_mut(mut self, lo usize, hi usize) mut []u8 = self.ram[lo..<hi]
+    mut fn ram_window_mut(lo usize, hi usize) mut []u8 = self.ram[lo..<hi]
 
-    fn cpu_bus(mut self) CpuBus = self
+    mut fn cpu_bus() CpuBus = self
 }
 
 // --- 4. Second-class closures ---

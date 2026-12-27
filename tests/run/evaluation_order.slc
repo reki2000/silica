@@ -14,11 +14,11 @@ struct Counter {
 }
 
 impl Counter {
-    fn step(mut self) u32 {
+    mut fn step() u32 {
         self.n += 1
         self.n
     }
-    fn join(self, a u32, b u32) u32 = self.n * 100 + a * 10 + b
+    fn join(a u32, b u32) u32 = self.n * 100 + a * 10 + b
 }
 
 @inline(never)

@@ -84,4 +84,17 @@ package a
 fn f(g fn u32) {}
 === impl_for_type_of_package
 package a
-impl y.T { fn f(self) {} }
+impl y.T { fn f() {} }
+=== explicit_self_param
+package a
+struct S { n u32 }
+impl S { fn f(self) u32 = self.n }
+=== top_level_mut_fn
+package a
+mut fn f() {}
+=== top_level_static_fn
+package a
+static fn f() {}
+=== extern_static_fn
+package a
+extern "C" { static fn f() }

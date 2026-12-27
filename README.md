@@ -41,7 +41,7 @@ view CpuBus of GameBoy {
 }
 
 impl Sm83 {
-    fn step_one(mut self, mut bus Bus) u32 {
+    mut fn step_one(mut bus Bus) u32 {
         let op = bus.read8(self.pc)
         self.pc += 1
         if op {

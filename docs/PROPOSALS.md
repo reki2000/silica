@@ -68,7 +68,7 @@ A larger inline limit (`-mllvm -inline-threshold=5000`) made the same source 4 t
 A renderer needs one copy of its inner loop for each pixel format. `struct A[N usize]` and `fn f[N usize]` are not accepted, so the port declares one empty `struct` with an `interface` implementation for each format.
 
 ```silica
-fn texel[PSM u32](self, c State, u u32, v u32) u32 { ... }
+fn texel[PSM u32](c State, u u32, v u32) u32 { ... }
 self.texel[T4](c, u, v)
 ```
 

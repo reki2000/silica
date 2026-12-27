@@ -467,7 +467,7 @@ view OuterRo of Outer { inner as InnerMut }
 package test
 struct S { val u8 }
 impl S {
-    fn val(self) u8 = self.val
+    fn val() u8 = self.val
 }
 `)
 	if !hasDiagCode(diags, "E0201") {
@@ -479,7 +479,7 @@ impl S {
 package test
 bitstruct B : u8 { hi u4, lo u4 }
 impl B {
-    fn raw(self) u8 = 0
+    fn raw() u8 = 0
 }
 `)
 	if !hasDiagCode(diags, "E0201") {
@@ -492,7 +492,7 @@ package test
 struct S { a u8 }
 view V of S { a }
 impl V {
-    fn a(self) u8 = 0
+    fn a() u8 = 0
 }
 `)
 	if !hasDiagCode(diags, "E0201") {
@@ -645,7 +645,7 @@ struct Box[T] {
 
 impl Box[T] {
     fn make(move v T) Box[T] = Box{val: move v}
-    fn get(self) T = self.val
+    fn get() T = self.val
 }
 
 fn swap[T](mut a T, mut b T) {
@@ -1053,7 +1053,7 @@ struct ParseErr { line u32 }
 struct Counter { n u32 }
 
 impl Counter {
-    fn bump(mut self) {
+    mut fn bump() {
         self.n += 1
     }
 }

@@ -695,12 +695,12 @@ func (p *parser) parseInterfaceDecl(start span.Span, attrs []ast.Attr, pub bool)
 	var methods []ast.FnSig
 	for !p.at(lexer.TokenRBrace) && !p.at(lexer.TokenEOF) {
 		p.mark(p.pos, lineStart)
-		if !p.at(lexer.TokenFn) {
+		if !p.atMethodSigStart() {
 			p.errorAtCur("expected `fn` signature inside interface")
 			p.synchronizeMember(lexer.TokenRBrace)
 			continue
 		}
-		methods = append(methods, p.parseFnSig())
+		methods = append(methods, p.parseMethodSig())
 		if !p.match(lexer.TokenSemicolon) && !p.cur().AfterNL && !p.at(lexer.TokenRBrace) && !p.at(lexer.TokenEOF) {
 			p.errorAtCur("expected `;` or newline after `fn` signature")
 			p.synchronizeMember(lexer.TokenRBrace)
@@ -759,17 +759,12 @@ func (p *parser) parseImplDecl(start span.Span, attrs []ast.Attr, pub bool) *ast
 		mAttrs := p.parseAttrs()
 		p.mark(p.pos, lineStart)
 		mPub := p.match(lexer.TokenPub)
-		if !p.at(lexer.TokenFn) && !p.at(lexer.TokenUnsafe) {
+		if !p.atMethodFnStart() {
 			p.errorAtCur("expected `fn` declaration inside `impl` block")
 			p.synchronizeDelim(lexer.TokenRBrace, lexer.TokenRBrace)
 			break
 		}
-		if p.at(lexer.TokenUnsafe) && p.peek(1).Kind != lexer.TokenFn {
-			p.errorAtCur("expected `fn` after `unsafe`")
-			p.synchronizeDelim(lexer.TokenRBrace, lexer.TokenRBrace)
-			break
-		}
-		methods = append(methods, p.parseFnDecl(mStart, mAttrs, mPub))
+		methods = append(methods, p.parseMethodDecl(mStart, mAttrs, mPub))
 	}
 	p.expect(lexer.TokenRBrace, "`}`")
 
@@ -852,8 +847,91 @@ func (p *parser) parseFnSig() ast.FnSig {
 	}
 }
 
+func (p *parser) atMethodQual() bool {
+	if p.at(lexer.TokenMut) || p.at(lexer.TokenMove) {
+		return p.peek(1).Kind == lexer.TokenFn
+	}
+	if p.at(lexer.TokenIdent) && p.cur().Text == "static" {
+		return p.peek(1).Kind == lexer.TokenFn
+	}
+	return false
+}
+
+func (p *parser) atMethodSigStart() bool {
+	return p.at(lexer.TokenFn) || p.atMethodQual()
+}
+
+func (p *parser) atMethodFnStart() bool {
+	if p.at(lexer.TokenUnsafe) {
+		next := p.peek(1)
+		if next.Kind == lexer.TokenFn {
+			return true
+		}
+		if (next.Kind == lexer.TokenMut || next.Kind == lexer.TokenMove || (next.Kind == lexer.TokenIdent && next.Text == "static")) &&
+			p.peek(2).Kind == lexer.TokenFn {
+			return true
+		}
+		return false
+	}
+	return p.atMethodSigStart()
+}
+
+func (p *parser) parseMethodQual() (isStatic bool, mode ast.ParamMode, hasExplicit bool) {
+	if p.match(lexer.TokenMut) {
+		return false, ast.ModeMut, true
+	}
+	if p.match(lexer.TokenMove) {
+		return false, ast.ModeMove, true
+	}
+	if p.at(lexer.TokenIdent) && p.cur().Text == "static" {
+		p.advance()
+		return true, ast.ModeRead, false
+	}
+	return false, ast.ModeRead, false
+}
+
+func (p *parser) parseMethodSig() ast.FnSig {
+	start := p.cur().Span
+	isStatic, selfMode, hasExplicit := p.parseMethodQual()
+	sig := p.parseFnSig()
+	sig.Span = p.spanFrom(start)
+	if !isStatic {
+		selfParam := ast.Param{
+			Name:            "self",
+			Mode:            selfMode,
+			IsSelf:          true,
+			HasExplicitMode: hasExplicit,
+			Span:            start,
+		}
+		sig.Params = append([]ast.Param{selfParam}, sig.Params...)
+	}
+	return sig
+}
+
+func (p *parser) parseMethodDecl(start span.Span, attrs []ast.Attr, pub bool) *ast.FnDecl {
+	isUnsafe := p.match(lexer.TokenUnsafe)
+	qStart := p.cur().Span
+	isStatic, selfMode, hasExplicit := p.parseMethodQual()
+	fn := p.parseFnDeclBody(start, attrs, pub, isUnsafe)
+	if !isStatic {
+		selfParam := ast.Param{
+			Name:            "self",
+			Mode:            selfMode,
+			IsSelf:          true,
+			HasExplicitMode: hasExplicit,
+			Span:            qStart,
+		}
+		fn.Params = append([]ast.Param{selfParam}, fn.Params...)
+	}
+	return fn
+}
+
 func (p *parser) parseFnDecl(start span.Span, attrs []ast.Attr, pub bool) *ast.FnDecl {
 	isUnsafe := p.match(lexer.TokenUnsafe)
+	return p.parseFnDeclBody(start, attrs, pub, isUnsafe)
+}
+
+func (p *parser) parseFnDeclBody(start span.Span, attrs []ast.Attr, pub bool, isUnsafe bool) *ast.FnDecl {
 	p.expect(lexer.TokenFn, "`fn`")
 	var name string
 	if tok, ok := p.expect(lexer.TokenIdent, "function name"); ok {
@@ -949,19 +1027,12 @@ func (p *parser) parseParamList() []ast.Param {
 			hasExplicit = true
 		}
 
-		if p.match(lexer.TokenSelf) {
-			var typ ast.TypeExpr
-			if !p.at(lexer.TokenComma) && !p.at(lexer.TokenRParen) {
-				typ = p.parseType()
+		if p.at(lexer.TokenSelf) {
+			p.errorAtCur("explicit `self` parameter is not allowed; use `fn`, `mut fn`, `move fn`, or `static fn`")
+			p.advance()
+			if !p.at(lexer.TokenComma) && !p.at(lexer.TokenRParen) && !p.at(lexer.TokenEOF) {
+				p.parseType()
 			}
-			params = append(params, ast.Param{
-				Name:            "self",
-				Mode:            mode,
-				Type:            typ,
-				IsSelf:          true,
-				HasExplicitMode: hasExplicit,
-				Span:            p.spanFrom(pStart),
-			})
 		} else {
 			tok, ok := p.expect(lexer.TokenIdent, "parameter name")
 			if !ok {

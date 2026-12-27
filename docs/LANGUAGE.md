@@ -214,17 +214,18 @@ view CpuBus of GameBoy {
 }
 
 interface Bus {
-    fn read8(self, addr u16) u8
-    fn write8(mut self, addr u16, val u8)
+    fn read8(addr u16) u8
+    mut fn write8(addr u16, val u8)
 }
 
 impl Bus for CpuBus {
-    fn read8(self, addr u16) u8 = ...
-    fn write8(mut self, addr u16, val u8) { ... }
+    fn read8(addr u16) u8 = ...
+    mut fn write8(addr u16, val u8) { ... }
 }
 ```
 
-- `impl` blocks can be split across multiple files in the same package, and can target primitive and built-in types (`impl u32 { ... }`, `impl Str { ... }`, `impl String { ... }`) to add extension methods, 0-arg getters, and associated functions without extra keywords.
+- Inside `impl` and `interface`, `self` is implicit: `fn` borrows `self` immutably, `mut fn` borrows `self` mutably, `move fn` consumes `self` by value, and `static fn` declares an associated function without `self` (called as `Type.f(...)`). Modifier order is `Attr* pub? unsafe? (mut | move | static)? fn`. Explicit `self` in parameter lists and `mut`/`move`/`static` on top-level or `extern` functions are syntax errors (`E0101`).
+- `impl` blocks can be split across multiple files in the same package, and can target primitive and built-in types (`impl u32 { ... }`, `impl Str { ... }`, `impl String { ... }`) to add extension methods, 0-arg getters, and associated `static fn` functions without extra keywords.
 - Interface-typed parameters are monomorphized automatically at every call site (zero dynamic dispatch overhead).
 - User-defined generics use square brackets: `struct Arena[T] { ... }`, `impl Arena[T] { ... }`, `fn swap[T](mut a T, mut b T)`. Arguments are inferred, or given explicitly: `id[u64](5)`.
 - A generic parameter with a type is a constant. It takes a constant expression and works as an array length:
@@ -303,13 +304,13 @@ fn append(mut dst List[String], move item String) {
   - `s.copy_within(from, to, count)` copies elements inside one array or slice. The ranges may overlap, and their bounds are always checked.
 - Slices (`[]T`, `mut []T`) and `view`s are second-class borrows and cannot be stored inside `struct` or `enum` fields (`E0301`).
 - **Last-use borrow release (NLL)**: Local borrows (including tuple bindings from `split_at` / `split_at_mut`) end after their last use in the enclosing block, allowing subsequent mutations of the owner without extra `{ ... }` scopes.
-- **Single-receiver borrow returns**: Methods on `self` / `mut self` (and free functions with at most one borrowed parameter) may return `[]T`, `mut []T`, or a `view` (e.g., `fn cpu_bus(mut self) CpuBus = self`). Returning a borrow derived from a local variable or with an ambiguous origin is rejected (`E0301`).
+- **Single-receiver borrow returns**: Methods (`fn` / `mut fn`, and free functions with at most one borrowed parameter) may return `[]T`, `mut []T`, or a `view` (e.g., `mut fn cpu_bus() CpuBus = self`). Returning a borrow derived from a local variable or with an ambiguous origin is rejected (`E0301`).
 - **Disjoint slicing, swapping & endian reinterpret views**:
   - `s.split_at(mid)` -> `([]T, []T)` and `s.split_at_mut(mid)` -> `(mut []T, mut []T)` split an array or slice at `mid` (bounds-checked in release builds too); the two halves from `split_at_mut` are tracked as disjoint from each other while overlapping `s`.
   - `s.swap_at(i, j)` swaps two elements in place (works for any `T`, including Move and `@linear` types; bounds-checked in release builds too).
   - Byte containers (`[N]u8`, `[]u8`, `mut []u8`) provide `.as_u16le`, `.as_u16be`, `.as_u32le`, `.as_u32be`, `.as_u64le`, `.as_u64be` (and signed `i16..i64` plus `_mut()` variants) returning packed, `may_alias` endian slices (`len = byte_len / sizeof(E)`) with zero UB and full borrow tracking.
 - **Partial move & refill**: Moving out a single field (`let x = move s.field`) leaves sibling fields usable, and plain assignment (`s.field = new_val`) refills the moved field so the whole struct becomes usable again.
-- **`@linear` resources**: A `@linear` struct (implies `@noncopy`) must be explicitly consumed (`move`) on every non-diverging path before leaving scope, returning, `?`, `break`, `continue`, or overwriting; discarding with `_` or as an expression statement is also rejected (`E0315`). A `move self` method on a `@linear` struct consumes `self` (provided its fields are not `@linear`).
+- **`@linear` resources**: A `@linear` struct (implies `@noncopy`) must be explicitly consumed (`move`) on every non-diverging path before leaving scope, returning, `?`, `break`, `continue`, or overwriting; discarding with `_` or as an expression statement is also rejected (`E0315`). A `move fn` method on a `@linear` struct consumes `self` (provided its fields are not `@linear`).
 - Overlapping mutable+mutable or mutable+immutable borrows/views are rejected (`E0302`). A number, `bool`, raw pointer or enum without payload that a call takes as a copy may come from a `mut self` receiver, as in `self.push(self.last)`. It is read before the call.
 
 ## 8. Low-Level & FFI Features

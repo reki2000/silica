@@ -1,13 +1,13 @@
 package minipsp
 
 impl Allegrex {
-    fn vfpu_sqrt_bits(self, bits u32) u32 {
+    fn vfpu_sqrt_bits(bits u32) u32 {
         let x = bitcast(f32, bits)
         let r = x.abs.sqrt.clamp(0.0, 100.0)
         bitcast(u32, r)
     }
 
-    fn read_or_default(self, id u5, fb u32) u32 = self.read_reg(id) ?? fb
+    fn read_or_default(id u5, fb u32) u32 = self.read_reg(id) ?? fb
 }
 
 pub fn main() {

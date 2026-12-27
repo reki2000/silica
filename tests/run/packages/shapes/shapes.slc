@@ -9,7 +9,7 @@ pub enum Shape {
 }
 
 impl Shape {
-    pub fn area(self) u32 {
+    pub fn area() u32 {
         if self {
         case Shape.Square(side): side * side
         case Shape.Rect(p): p.first * p.second

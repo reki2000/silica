@@ -129,22 +129,22 @@ view AluView of GameBoy {
 }
 
 interface Stepper {
-    fn step(mut self) u32
-    fn reset(self, val u8)
+    mut fn step() u32
+    fn reset(val u8)
 }
 
 impl Stepper for GameBoy {
-    fn step(mut self) u32 = 4
-    fn reset(self, val u8) {
+    mut fn step() u32 = 4
+    fn reset(val u8) {
     }
 }
 
 impl[T] Arena[T] {
-    fn swap[U](mut self, mut a U, move b T) {}
+    mut fn swap[U](mut a U, move b T) {}
 }
 
 impl Arena[u8] {
-    fn byte_len(self) usize = 0
+    fn byte_len() usize = 0
 }
 
 extern "C" {

@@ -12,12 +12,12 @@ pub struct Pair[T] {
 }
 
 impl[T] Pair[T] {
-    pub fn of(first T, second T) Pair[T] = Pair{first: first, second: second}
-    pub fn swapped(self) Pair[T] = Pair{first: self.second, second: self.first}
+    pub static fn of(first T, second T) Pair[T] = Pair{first: first, second: second}
+    pub fn swapped() Pair[T] = Pair{first: self.second, second: self.first}
 }
 
 pub interface Area {
-    fn area(self) u32
+    fn area() u32
 }
 
 pub bitstruct Mode : u8 {

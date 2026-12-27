@@ -348,8 +348,8 @@ struct Box[T] {
 }
 
 impl Box[T] {
-    fn make(move v T) Box[T] = Box{val: move v}
-    fn get(self) T = self.val
+    static fn make(move v T) Box[T] = Box{val: move v}
+    fn get() T = self.val
 }
 
 struct Node {
@@ -2074,23 +2074,23 @@ func TestImplOnPrimitiveAndBuiltinTypes(t *testing.T) {
 package extimpltest
 
 impl u32 {
-    fn is_even(self) bool = (self & 1) == 0
-    fn bit(self, idx u5) bool = ((self >> idx.u32) & 1) != 0
-    fn add_assign(mut self, delta u32) {
+    fn is_even() bool = (self & 1) == 0
+    fn bit(idx u5) bool = ((self >> idx.u32) & 1) != 0
+    mut fn add_assign(delta u32) {
         self += delta
     }
-    fn mask(width u5) u32 = (1 << width.u32) - 1
+    static fn mask(width u5) u32 = (1 << width.u32) - 1
 }
 
 impl Str {
-    fn starts_with_byte(self, b u8) bool {
+    fn starts_with_byte(b u8) bool {
         if self.len == 0 { return false }
         self.byte_at(0) == b
     }
 }
 
 impl String {
-    fn push_bang(mut self) {
+    mut fn push_bang() {
         self.push_byte('!'.u8)
     }
 }
@@ -2153,8 +2153,8 @@ struct S {
 }
 
 impl S {
-    fn put(mut self, k u32, p [4]u32) { self.sum += p[k & 3] }
-    fn outer(mut self, n u32) { self.put(0, [n, 2, 3, 4]) }
+    mut fn put(k u32, p [4]u32) { self.sum += p[k & 3] }
+    mut fn outer(n u32) { self.put(0, [n, 2, 3, 4]) }
 }
 
 pub fn main() {
