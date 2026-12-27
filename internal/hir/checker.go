@@ -2428,7 +2428,7 @@ func (c *checker) checkExprKind(expr ast.Expr, expected *Type) Expr {
 		return c.checkCascade(e)
 
 	case *ast.StructLitExpr:
-		return c.checkStructLit(e)
+		return c.checkStructLit(e, expected)
 
 	case *ast.ArrayLitExpr:
 		return c.checkArrayLit(e, expected)
@@ -2600,6 +2600,10 @@ func (c *checker) checkUnary(e *ast.UnaryExpr, expected *Type) Expr {
 					Type:        fnRefType(ext.Params, ext.ReturnType, "extern"),
 					Span:        e.Span,
 				}
+			}
+			if _, isGen := c.genericFuncs[id.Name]; isGen {
+				c.errorf("E0201", e.Span, fmt.Sprintf("cannot take the address of generic function `%s`", id.Name))
+				return &ErrorExpr{Type: ErrorType(), Span: e.Span}
 			}
 		}
 		operand := c.checkExpr(e.Operand, nil)
@@ -5823,10 +5827,18 @@ func cascadeCallMutates(call Expr) bool {
 
 // --- Literals, Control Flow, Switch, Inline Asm ---
 
-func (c *checker) checkStructLit(e *ast.StructLitExpr) Expr {
+func (c *checker) checkStructLit(e *ast.StructLitExpr, expected *Type) Expr {
 	name := c.resolvePkgSymbol(e.Name)
-	// Inside generic struct impl (e.g. `impl Arena[T]`), `Arena{...}` refers to current instantiated Self.
-	if c.curSelfType != nil && c.curSelfType.Kind == TypeStruct {
+	// Resolve generic struct literals from the expected type (e.g. `let r Ring[u32, 2] = Ring{...}`)
+	// or from the enclosing generic struct impl (`impl Arena[T]`).
+	resolved := false
+	if expected != nil && expected.Kind == TypeStruct {
+		if meta := c.structInstMeta[expected.Name]; meta != nil && meta.templateName == name {
+			name = expected.Name
+			resolved = true
+		}
+	}
+	if !resolved && c.curSelfType != nil && c.curSelfType.Kind == TypeStruct {
 		if meta := c.structInstMeta[c.curSelfType.Name]; meta != nil && meta.templateName == name {
 			name = c.curSelfType.Name
 		}

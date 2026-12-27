@@ -13,6 +13,7 @@ import (
 // empty for the package that is compiled. Imports maps the aliases that the package imports.
 type Package struct {
 	Alias   string
+	Prefix  string
 	Files   []*ast.File
 	Imports map[string]*Package
 
@@ -27,12 +28,23 @@ type topName struct {
 }
 
 // LinkPackages turns packages into the files of one package. It gives each top-level name of an
-// imported package the prefix `alias__`, and resolves the names in all files to those. Externs
-// and exported functions keep their names, as C code uses them. The last package is the one that
-// is compiled.
+// imported package a unique prefix (`__pkg_<alias>__`, extended if needed to avoid colliding with
+// any declared name), and resolves the names in all files to those. Externs and exported functions
+// keep their names, as C code uses them. The last package is the one that is compiled.
 func LinkPackages(pkgs []*Package, diags *span.DiagBag) []*ast.File {
+	rawNames := make(map[string]bool)
+	for _, p := range pkgs {
+		p.collectRawNames(rawNames)
+	}
 	global := make(map[string]bool)
 	for _, p := range pkgs {
+		if p.Alias != "" {
+			prefix := "__pkg_" + p.Alias + "__"
+			for hasPrefixCollision(rawNames, prefix) {
+				prefix = "_" + prefix + "_"
+			}
+			p.Prefix = prefix
+		}
 		p.collectNames()
 		for name, t := range p.names {
 			if t.global == name {
@@ -46,6 +58,9 @@ func LinkPackages(pkgs []*Package, diags *span.DiagBag) []*ast.File {
 		for _, f := range p.Files {
 			l := &linker{pkg: p, global: global, diags: diags, aliases: map[string]*Package{}, scopes: []map[string]bool{{}}}
 			for _, imp := range f.Imports {
+				if len(imp.Path) == 0 {
+					continue
+				}
 				alias := imp.Path[len(imp.Path)-1]
 				if q := p.Imports[alias]; q != nil {
 					l.aliases[alias] = q
@@ -66,12 +81,48 @@ func LinkPackages(pkgs []*Package, diags *span.DiagBag) []*ast.File {
 	return files
 }
 
+func hasPrefixCollision(names map[string]bool, prefix string) bool {
+	for n := range names {
+		if strings.Contains(n, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+func (p *Package) collectRawNames(dst map[string]bool) {
+	for _, f := range p.Files {
+		for _, d := range f.Decls {
+			switch d := d.(type) {
+			case *ast.ConstDecl:
+				dst[d.Name] = true
+			case *ast.StructDecl:
+				dst[d.Name] = true
+			case *ast.EnumDecl:
+				dst[d.Name] = true
+			case *ast.BitStructDecl:
+				dst[d.Name] = true
+			case *ast.ViewDecl:
+				dst[d.Name] = true
+			case *ast.InterfaceDecl:
+				dst[d.Name] = true
+			case *ast.FnDecl:
+				dst[d.Name] = true
+			case *ast.ExternBlock:
+				for _, s := range d.Sigs {
+					dst[s.Name] = true
+				}
+			}
+		}
+	}
+}
+
 func (p *Package) collectNames() {
 	p.names = make(map[string]*topName)
 	add := func(name string, pub, isFunc, keep bool) {
 		global := name
-		if p.Alias != "" && !keep {
-			global = p.Alias + "__" + name
+		if p.Prefix != "" && !keep {
+			global = p.Prefix + name
 		}
 		p.names[name] = &topName{global: global, pub: pub, isFunc: isFunc}
 	}
@@ -213,6 +264,7 @@ func (l *linker) decl(d ast.Decl) {
 		d.InterfaceName = l.typeName(d.InterfaceName, d.Span)
 		d.TargetName = l.typeName(d.TargetName, d.Span)
 		l.bind(true, d.TypeParams...)
+		l.walk(reflect.ValueOf(d.TypeParamTypes))
 		if len(d.TypeParams) == 0 {
 			for _, a := range d.TargetTypeArgs {
 				if nt, ok := a.Type.(*ast.NamedType); ok {
@@ -220,6 +272,7 @@ func (l *linker) decl(d ast.Decl) {
 				}
 			}
 		}
+		l.walk(reflect.ValueOf(d.TargetTypeArgs))
 		for _, m := range d.Methods {
 			l.fn(m)
 		}

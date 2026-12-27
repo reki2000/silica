@@ -2283,3 +2283,52 @@ pub fn main() {
 		})
 	}
 }
+
+func TestCalleeAndBinaryEvalOrder(t *testing.T) {
+	prog := parseAndCheckSource(t, "order.slc", `package main
+struct C { n u32 }
+fn id(x u32) u32 = x
+@inline(never)
+fn pick(mut c C) fn(u32) u32 {
+    c.n += 1
+    &id
+}
+@inline(never)
+fn next(mut c C) u32 {
+    c.n += 1
+    c.n
+}
+fn main() {
+    var c = C{n: 10}
+    pick(mut c)(c.n).u64.assert_eq(11)
+    c.n = 0
+    (next(mut c) * 10 + next(mut c)).u64.assert_eq(12)
+}
+`)
+	cSrc, err := EmitC(prog, EmitOptions{PortableC: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(cSrc, "__auto_type __op_") {
+		t.Fatalf("expected temporary bindings for callee/binary eval order in C:\n%s", cSrc)
+	}
+	dir := t.TempDir()
+	cFile := filepath.Join(dir, "order.c")
+	if err := os.WriteFile(cFile, []byte(cSrc), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, cc := range []string{"clang", "gcc"} {
+		t.Run(cc, func(t *testing.T) {
+			path, err := exec.LookPath(cc)
+			if err != nil {
+				t.Skip(cc + " not on PATH")
+			}
+			bin := filepath.Join(dir, cc)
+			args := []string{"-std=gnu11", "-O2", "-Wall", "-Werror", "-Wno-unused-function", cFile, "-lm", "-o", bin}
+			if out, err := exec.Command(path, args...).CombinedOutput(); err != nil {
+				t.Fatalf("%v\n%s", err, out)
+			}
+			runBinary(t, bin)
+		})
+	}
+}

@@ -1,6 +1,6 @@
 # Silica Stage 1 Self-Hosting Contracts (`self/`, `package slc`)
 
-This document is the shared architecture contract for the self-hosted Silica compiler written in Silica v0.3.1 (`self/*.slc`, single package `package slc`).
+This document is the shared architecture contract for the self-hosted Silica compiler written in Silica (`self/*.slc`, single package `package slc`; see `self/version.slc` for the current version).
 
 ## 1. Module Map
 

@@ -121,10 +121,10 @@ func (l *packageLoader) load(path, alias string, imp ast.ImportDecl) (*hir.Packa
 // showPackageNames writes the linked names in a message as the source does.
 func showPackageNames(pkgs []*hir.Package, d *span.Diagnostic) {
 	for _, p := range pkgs {
-		if p.Alias == "" {
+		if p.Prefix == "" {
 			continue
 		}
-		show := func(s *string) { *s = strings.ReplaceAll(*s, p.Alias+"__", p.Alias+".") }
+		show := func(s *string) { *s = strings.ReplaceAll(*s, p.Prefix, p.Alias+".") }
 		show(&d.Message)
 		show(&d.Help)
 		for i := range d.Labels {

@@ -1199,6 +1199,14 @@ func (e *emitter) emitBinary(x *hir.BinaryExpr) string {
 		}
 		return e.wrapTempExpr(hir.BoolType(), temps, cmp)
 	}
+	if x.Op != hir.BinLogAnd && x.Op != hir.BinLogOr && (hasEffect(x.Left) || hasEffect(x.Right)) && !isFixed(x.Left) {
+		var temps []tempDrop
+		l := e.emitExpr(x.Left)
+		tmp := e.nextTemp("op")
+		temps = append(temps, tempDrop{decl: fmt.Sprintf("__auto_type %s = %s", tmp, l), name: tmp})
+		r := e.emitExpr(x.Right)
+		return e.wrapTempExpr(x.Type, temps, e.emitBinaryStrAt(x.Op, x.Type, tmp, r, lt, rt, x.Span))
+	}
 	l := e.emitExpr(x.Left)
 	r := e.emitExpr(x.Right)
 	return e.emitBinaryStrAt(x.Op, x.Type, l, r, lt, rt, x.Span)
@@ -1394,7 +1402,7 @@ func (e *emitter) emitCallParts(x *hir.CallExpr) ([]tempDrop, string) {
 	}
 	order := newEvalOrder(operands)
 	calleeTemp := ""
-	if x.Callee != nil && anyEffect(x.Args) {
+	if x.Callee != nil && (anyEffect(x.Args) || (hasEffect(x.Callee) && len(x.Args) > 0)) {
 		// the function is read before the arguments
 		calleeTemp = e.nextTemp("op")
 		temps = append(temps, tempDrop{decl: fmt.Sprintf("__auto_type %s = %s", calleeTemp, e.emitExpr(x.Callee)), name: calleeTemp})
