@@ -303,6 +303,7 @@ fn c_type_str(prog CheckedProg, tid u32) String {
     case TyKind.Map: map_cname(prog, tid)
     case TyKind.Tuple: tup_cname(prog, tid)
     case TyKind.Slice: slice_cname(prog, tid)
+    case TyKind.FnPtr: prog.types.mangles[tid].clone
     case TyKind.Ptr, TyKind.Own:
         var s = String.from(if ti.kind == TyKind.Ptr && !ti.is_mut { "const " } else { "" })
         if prog.types.infos[ti.elem].kind == TyKind.Array {
@@ -383,7 +384,7 @@ fn c_zero_init(prog CheckedProg, tid u32) String {
         s
     case TyKind.Float, TyKind.UntypedFloat:
         if ti.width == 32 { String.from("0.0f") } else { String.from("0.0") }
-    case TyKind.Ptr, TyKind.Own: String.from("NULL")
+    case TyKind.Ptr, TyKind.Own, TyKind.FnPtr: String.from("NULL")
     case TyKind.Enum:
         if ti.decl_id != NO_ID && !prog.enums[ti.decl_id].has_payloads {
             var s = String.from("((")
@@ -420,7 +421,7 @@ fn fn_c_name(prog CheckedProg, fid u32) String {
     if !fi.is_method && prog.strs[fi.mangled_id] == "main" {
         return String.from("slc_main")
     }
-    if fi.is_method || fi.is_extern || fi.is_export_wasm {
+    if fi.is_method || fi.is_extern || fi.is_export || fi.is_export_wasm {
         return prog.strs[fi.mangled_id].clone
     }
     // The C library may declare the name of a free function, such as pow in math.h.
@@ -610,34 +611,48 @@ impl Codegen {
         (NO_ID, false)
     }
 
-    fn emit_drop_from(prog CheckedProg, mut out String, ind u32, mark usize) {
+    mut fn emit_drop_from(ast Ast, prog CheckedProg, mut out String, ind u32, mark usize) {
         var i = self.owned_stack.len
         for i > mark {
             i -= 1
-            let slot = self.locals[self.owned_stack[i]]
-            if slot.is_owned && self.needs_drop(slot.type_id) {
-                write_indent(mut out, ind)
-                out.push_string(drop_fn_name(prog, slot.type_id))
-                out.push_str("(&")
-                out.push_string(self.strs[slot.c_name_id])
-                out.push_str(");\n")
+            let entry = self.owned_stack[i]
+            if (entry & 0x80000000) != 0 {
+                let deid = entry & 0x7FFFFFFF
+                if ast.exprs[deid].kind == ExprKind.Block {
+                    write_indent(mut out, ind)
+                    out.push_str("{\n")
+                    self.emit_scoped_block(ast, prog, deid, String.new, false, false, mut out, ind + 1)
+                    write_indent(mut out, ind)
+                    out.push_str("}\n")
+                } else {
+                    self.emit_expr_stmt(ast, prog, deid, mut out, ind)
+                }
+            } else {
+                let slot = self.locals[entry]
+                if slot.is_owned && self.needs_drop(slot.type_id) {
+                    write_indent(mut out, ind)
+                    out.push_string(drop_fn_name(prog, slot.type_id))
+                    out.push_str("(&")
+                    out.push_string(self.strs[slot.c_name_id])
+                    out.push_str(");\n")
+                }
             }
         }
     }
 
-    fn emit_drop_current_scope(prog CheckedProg, mut out String, ind u32) {
+    mut fn emit_drop_current_scope(ast Ast, prog CheckedProg, mut out String, ind u32) {
         if self.scopes.len == 0 {
             return
         }
         let mark = self.scopes[self.scopes.len - 1].owned_mark.usize
-        self.emit_drop_from(prog, mut out, ind, mark)
+        self.emit_drop_from(ast, prog, mut out, ind, mark)
     }
 
-    fn emit_drop_all_scopes(prog CheckedProg, mut out String, ind u32) {
-        self.emit_drop_from(prog, mut out, ind, 0)
+    mut fn emit_drop_all_scopes(ast Ast, prog CheckedProg, mut out String, ind u32) {
+        self.emit_drop_from(ast, prog, mut out, ind, 0)
     }
 
-    fn emit_drop_loop_scopes(prog CheckedProg, mut out String, ind u32) {
+    mut fn emit_drop_loop_scopes(ast Ast, prog CheckedProg, mut out String, ind u32) {
         var mark usize = 0
         var i = self.scopes.len
         for i > 0 {
@@ -647,7 +662,33 @@ impl Codegen {
                 break
             }
         }
-        self.emit_drop_from(prog, mut out, ind, mark)
+        self.emit_drop_from(ast, prog, mut out, ind, mark)
+    }
+
+    mut fn emit_diverge_stmt(ast Ast, prog CheckedProg, eid u32, mut out String, ind u32) {
+        let k = ast.exprs[eid].kind
+        if k {
+        case ExprKind.ReturnExpr:
+            let rv_id = ast.exprs[eid].lhs_id
+            if rv_id == NO_ID {
+                self.emit_drop_all_scopes(ast, prog, mut out, ind)
+                write_indent(mut out, ind)
+                out.push_str("return;\n")
+            } else {
+                self.emit_return_expr(ast, prog, rv_id, mut out, ind)
+            }
+        case ExprKind.BreakExpr:
+            self.emit_drop_loop_scopes(ast, prog, mut out, ind)
+            self.emit_break(mut out, ind)
+        case ExprKind.ContinueExpr:
+            self.emit_drop_loop_scopes(ast, prog, mut out, ind)
+            write_indent(mut out, ind)
+            out.push_str("continue;\n")
+        else:
+            write_indent(mut out, ind)
+            out.push_string(self.emit_expr(ast, prog, eid))
+            out.push_str(";\n")
+        }
     }
 
     mut fn pop_scope_no_emit() {
@@ -1002,7 +1043,7 @@ impl Codegen {
         }
     }
 
-    fn emit_types(prog CheckedProg, mut out String) {
+    mut fn emit_types(prog CheckedProg, mut out String) {
         // Payload-free enums
         for ei in 0..<prog.enums.len {
             if !prog.enums[ei].has_payloads {
@@ -1130,6 +1171,74 @@ impl Codegen {
             out.push_byte(' ')
             out.push_string(cn)
             out.push_str(";\n")
+        }
+        // Function pointer typedefs (with forward decls for any array value wrappers used)
+        for tid in 0..<prog.types.infos.len {
+            let ti = prog.types.infos[tid]
+            if ti.kind == TyKind.FnPtr {
+                let _ = self.c_val_type(prog, ti.elem)
+                var pi u32 = 0
+                for pi + 1 < ti.elems_len {
+                    let pm = prog.types.elem_pool[(ti.elems_start + pi).usize]
+                    let pt = prog.types.elem_pool[(ti.elems_start + pi + 1).usize]
+                    if pm == 2 {
+                        let _ = self.c_val_type(prog, pt)
+                    }
+                    pi += 2
+                }
+            }
+        }
+        for i in 0..<self.val_tids.len {
+            let vtid = self.val_tids[i]
+            out.push_str("typedef struct slc_val_")
+            out.push_string(prog.types.mangles[vtid])
+            out.push_str(" slc_val_")
+            out.push_string(prog.types.mangles[vtid])
+            out.push_str(";\n")
+        }
+        for tid in 0..<prog.types.infos.len {
+            let ti = prog.types.infos[tid]
+            if ti.kind == TyKind.FnPtr {
+                out.push_str("typedef ")
+                out.push_string(self.c_val_type(prog, ti.elem))
+                out.push_str(" (*")
+                out.push_string(prog.types.mangles[tid])
+                out.push_str(")(")
+                if ti.elems_len == 0 {
+                    out.push_str("void")
+                } else {
+                    var pi u32 = 0
+                    for pi + 1 < ti.elems_len {
+                        if pi > 0 { out.push_str(", ") }
+                        let pm = prog.types.elem_pool[(ti.elems_start + pi).usize]
+                        let pt = prog.types.elem_pool[(ti.elems_start + pi + 1).usize]
+                        let pti = prog.types.infos[pt]
+                        if pm == 1 {
+                            if pti.kind == TyKind.Array {
+                                out.push_string(c_ptr_decl(prog, pti.elem, String.new))
+                            } else {
+                                out.push_string(c_type_str(prog, pt))
+                                out.push_byte('*')
+                            }
+                        } else if pm == 0 && pass_by_ref_read(prog, pt) {
+                            if pti.kind == TyKind.Array {
+                                out.push_str("const ")
+                                out.push_string(c_ptr_decl(prog, pti.elem, String.new))
+                            } else {
+                                out.push_str("const ")
+                                out.push_string(c_type_str(prog, pt))
+                                out.push_byte('*')
+                            }
+                        } else if pm == 2 {
+                            out.push_string(self.c_val_type(prog, pt))
+                        } else {
+                            out.push_string(c_type_str(prog, pt))
+                        }
+                        pi += 2
+                    }
+                }
+                out.push_str(");\n")
+            }
         }
         out.push_byte('\n')
         // Slice / List / Map structs
@@ -1925,10 +2034,12 @@ impl Codegen {
         var s = String.new
         if fi.is_extern {
             s.push_str("extern ")
-        } else if fi.is_export_wasm {
+        } else if fi.is_export_wasm || (fi.is_export && (self.target == "wasm32" || self.target == "wasm32-wasi")) {
             s.push_str("SLC_EXPORT_WASM(")
             write_c_escaped(mut s, prog.strs[fi.name_id])
             s.push_str(") SLC_EXPORT ")
+        } else if fi.is_export {
+            s.push_str("SLC_EXPORT ")
         } else {
             s.push_str("static SLC_UNUSED ")
         }
@@ -1971,8 +2082,7 @@ impl Codegen {
         s
     }
 
-    mut fn emit_funcs(ast Ast, prog CheckedProg, mut out String) {
-        // Forward declarations
+    mut fn emit_func_forward_decls(prog CheckedProg, mut out String) {
         for fi in 0..<prog.funcs.len {
             let fn_info = prog.funcs[fi]
             if fn_info.is_extern && is_std_libc_name(prog.strs[fn_info.name_id]) {
@@ -1982,6 +2092,9 @@ impl Codegen {
             out.push_str(";\n")
         }
         out.push_byte('\n')
+    }
+
+    mut fn emit_funcs(ast Ast, prog CheckedProg, mut out String) {
         // Definitions
         for fi in 0..<prog.funcs.len {
             let fn_info = prog.funcs[fi]
@@ -2003,7 +2116,7 @@ impl Codegen {
                 let is_own = p.mode == ParamMode.Move && self.needs_drop(p.type_id)
                 self.bind_local(move pnm, move cnm, p.type_id, is_ptr, is_arr, is_own, p.is_self)
             }
-            if !self.debug && !fn_info.is_extern && !fn_info.is_export_wasm {
+            if !self.debug && !fn_info.is_extern && !fn_info.is_export && !fn_info.is_export_wasm {
                 for i in 0..<fn_info.params_len {
                     let p = prog.func_params[(fn_info.params_start + i).usize]
                     let pti = prog.types.infos[p.type_id]
@@ -2043,7 +2156,7 @@ impl Codegen {
             let is_void = fn_info.ret_type == TY_VOID
             self.emit_block_contents(ast, prog, fn_info.body_id, String.new, !is_void, mut out, 1)
             if is_void {
-                self.emit_drop_current_scope(prog, mut out, 1)
+                self.emit_drop_current_scope(ast, prog, mut out, 1)
             }
             self.pop_scope_no_emit()
             out.push_str("}\n\n")
@@ -2076,7 +2189,7 @@ impl Codegen {
         self.push_scope(is_loop)
         self.emit_block_contents(ast, prog, blk_id, dst_var, is_ret, mut out, ind)
         if !is_ret {
-            self.emit_drop_current_scope(prog, mut out, ind)
+            self.emit_drop_current_scope(ast, prog, mut out, ind)
         }
         self.emit_break_label(mut out, ind)
         self.pop_scope_no_emit()
@@ -2189,12 +2302,12 @@ impl Codegen {
         let k = ast.exprs[eid].kind
         if k == ExprKind.If {
             self.emit_if_stmt(ast, prog, eid, String.new, !is_void, mut out, ind)
-            if is_void { self.emit_drop_all_scopes(prog, mut out, ind); write_indent(mut out, ind); out.push_str("return;\n") }
+            if is_void { self.emit_drop_all_scopes(ast, prog, mut out, ind); write_indent(mut out, ind); out.push_str("return;\n") }
             return
         }
         if k == ExprKind.Switch {
             self.emit_switch_stmt(ast, prog, eid, String.new, !is_void, mut out, ind)
-            if is_void { self.emit_drop_all_scopes(prog, mut out, ind); write_indent(mut out, ind); out.push_str("return;\n") }
+            if is_void { self.emit_drop_all_scopes(ast, prog, mut out, ind); write_indent(mut out, ind); out.push_str("return;\n") }
             return
         }
         if k == ExprKind.Block || k == ExprKind.Unsafe {
@@ -2208,7 +2321,7 @@ impl Codegen {
         }
         if is_void {
             self.emit_expr_stmt(ast, prog, eid, mut out, ind)
-            self.emit_drop_all_scopes(prog, mut out, ind)
+            self.emit_drop_all_scopes(ast, prog, mut out, ind)
             write_indent(mut out, ind)
             out.push_str("return;\n")
             return
@@ -2225,7 +2338,7 @@ impl Codegen {
             out.push_str(" = ")
             out.push_string(val)
             out.push_str(";\n")
-            self.emit_drop_all_scopes(prog, mut out, ind)
+            self.emit_drop_all_scopes(ast, prog, mut out, ind)
             write_indent(mut out, ind)
             out.push_str("return ")
             out.push_string(tmp)
@@ -2284,7 +2397,7 @@ impl Codegen {
         let rk = prog.expr_res[eid].kind
         if ast.exprs[eid].kind {
         case ExprKind.Call: true
-        case ExprKind.MethodCall, ExprKind.Field: rk == ResKind.Method || rk == ResKind.Func
+        case ExprKind.MethodCall, ExprKind.Field: rk == ResKind.Method || rk == ResKind.Func || rk == ResKind.IndirectCall
         else: false
         }
     }
@@ -2515,7 +2628,7 @@ impl Codegen {
             }
         case StmtKind.Return:
             if s_rhs == NO_ID {
-                self.emit_drop_all_scopes(prog, mut out, ind)
+                self.emit_drop_all_scopes(ast, prog, mut out, ind)
                 write_indent(mut out, ind)
                 out.push_str("return;\n")
             } else {
@@ -2526,12 +2639,14 @@ impl Codegen {
                 self.emit_return_expr(ast, prog, s_rhs, mut out, ind)
             }
         case StmtKind.Break:
-            self.emit_drop_loop_scopes(prog, mut out, ind)
+            self.emit_drop_loop_scopes(ast, prog, mut out, ind)
             self.emit_break(mut out, ind)
         case StmtKind.Continue:
-            self.emit_drop_loop_scopes(prog, mut out, ind)
+            self.emit_drop_loop_scopes(ast, prog, mut out, ind)
             write_indent(mut out, ind)
             out.push_str("continue;\n")
+        case StmtKind.Defer:
+            self.owned_stack.push(0x80000000 | s_rhs)
         case StmtKind.While:
             let cond = self.emit_expr(ast, prog, s_lhs)
             write_indent(mut out, ind)
@@ -2576,7 +2691,7 @@ impl Codegen {
             self.emit_scoped_block(ast, prog, s_aux, String.new, false, true, mut out, ind + 2)
             write_indent(mut out, ind + 1)
             out.push_str("}\n")
-            self.emit_drop_current_scope(prog, mut out, ind + 1)
+            self.emit_drop_current_scope(ast, prog, mut out, ind + 1)
             self.pop_scope_no_emit()
             write_indent(mut out, ind)
             out.push_str("}\n")
@@ -2631,7 +2746,7 @@ impl Codegen {
             out.push_str("SLC_UNUSED "); out.push_string(vct); out.push_byte(' '); out.push_string(vcn); out.push_str(" = "); out.push_string(cur_v); out.push_str(";\n")
             self.bind_local(move vraw, move vcn, vt, false, false, false, false)
             self.emit_block_contents(ast, prog, body_id, String.new, false, mut out, ind + 2)
-            self.emit_drop_current_scope(prog, mut out, ind + 2)
+            self.emit_drop_current_scope(ast, prog, mut out, ind + 2)
             self.emit_break_label(mut out, ind + 2)
             self.pop_scope_no_emit()
             write_indent(mut out, ind + 1)
@@ -2708,12 +2823,12 @@ impl Codegen {
                 self.bind_local(move vraw, move vcn, vt, false, false, false, false)
             }
             self.emit_block_contents(ast, prog, body_id, String.new, false, mut out, ind + 2)
-            self.emit_drop_current_scope(prog, mut out, ind + 2)
+            self.emit_drop_current_scope(ast, prog, mut out, ind + 2)
             self.emit_break_label(mut out, ind + 2)
             self.pop_scope_no_emit()
             write_indent(mut out, ind + 1)
             out.push_str("}\n")
-            self.emit_drop_current_scope(prog, mut out, ind + 1)
+            self.emit_drop_current_scope(ast, prog, mut out, ind + 1)
             self.pop_scope_no_emit()
         }
         write_indent(mut out, ind)
@@ -2898,7 +3013,7 @@ impl Codegen {
                 out.push_str(";\n")
             }
         } else {
-            self.emit_drop_current_scope(prog, mut out, ind)
+            self.emit_drop_current_scope(ast, prog, mut out, ind)
         }
         self.pop_scope_no_emit()
     }
@@ -3051,7 +3166,7 @@ impl Codegen {
                     }
                 }
                 self.emit_block_contents(ast, prog, arm.body_id, dst_var.clone, is_ret, mut out, ind + 1)
-                if !is_ret { self.emit_drop_current_scope(prog, mut out, ind + 1) }
+                if !is_ret { self.emit_drop_current_scope(ast, prog, mut out, ind + 1) }
                 self.pop_scope_no_emit()
                 if is_def { break }
             }
@@ -3124,7 +3239,7 @@ impl Codegen {
                 }
                 self.emit_block_contents(ast, prog, arm.body_id, dst_var.clone, is_ret, mut out, ind + 1)
                 if !is_ret {
-                    self.emit_drop_current_scope(prog, mut out, ind + 1)
+                    self.emit_drop_current_scope(ast, prog, mut out, ind + 1)
                     write_indent(mut out, ind + 1); out.push_str("break;\n")
                 } else {
                     write_indent(mut out, ind + 1)
@@ -3233,7 +3348,7 @@ impl Codegen {
         }
 
         if sc_owned {
-            if !is_ret { self.emit_drop_current_scope(prog, mut out, ind) }
+            if !is_ret { self.emit_drop_current_scope(ast, prog, mut out, ind) }
             self.pop_scope_no_emit()
         }
     }
@@ -3943,6 +4058,40 @@ impl Codegen {
         arr
     }
 
+    mut fn emit_indirect_call(ast Ast, prog CheckedProg, fpt u32, callee_str String, args_start u32, args_len u32) String {
+        let ti = prog.types.infos[fpt]
+        let ret_t = ti.elem
+        var decls = String.new
+        var temps = List[TempDrop].new
+        let fn_tmp = self.next_temp("fn")
+        decls.push_string(c_decl_str(prog, fpt, fn_tmp.clone))
+        decls.push_str(" = ")
+        decls.push_string(callee_str)
+        decls.push_str("; ")
+        var call = fn_tmp
+        call.push_byte('(')
+        let operands = self.call_operands(ast, NO_ID, args_start, args_len)
+        let kept = self.count_kept(ast, prog, operands)
+        for i in 0..<args_len {
+            if i > 0 { call.push_str(", ") }
+            let aid = ast.call_args[ast.u32_pool[(args_start + i).usize]].expr_id
+            let pm = prog.types.elem_pool[(ti.elems_start + i * 2).usize]
+            let pt = prog.types.elem_pool[(ti.elems_start + i * 2 + 1).usize]
+            var pmode = ParamMode.Read
+            if pm == 1 { pmode = ParamMode.Mut } else if pm == 2 { pmode = ParamMode.Move }
+            var arg = self.emit_call_arg(ast, prog, pt, pmode, aid, mut decls, mut temps)
+            if i.usize < kept { arg = self.keep_order(ast, prog, aid, move arg, mut decls) }
+            call.push_string(arg)
+        }
+        call.push_byte(')')
+        let res = self.wrap_temps_with_decls(ret_t, prog, decls, call, temps)
+        if !self.is_array(prog, ret_t) { return res }
+        var arr = String.from("(")
+        arr.push_string(res)
+        arr.push_str(").v")
+        arr
+    }
+
     mut fn emit_call_arg(ast Ast, prog CheckedProg, ptid u32, pmode ParamMode, aid u32, mut decls String, mut temps List[TempDrop]) String {
         let pti = prog.types.infos[ptid]
         if pmode == ParamMode.Mut {
@@ -4419,6 +4568,12 @@ impl Codegen {
         case ExprKind.Unary:
             let op = ast.exprs[eid].u_op
             let opd_id = ast.exprs[eid].lhs_id
+            if op == UnaryOp.Addr && er.kind == ResKind.Func {
+                var s = String.from("(&")
+                s.push_string(fn_c_name(prog, er.target_id))
+                s.push_byte(')')
+                return s
+            }
             if op == UnaryOp.Move && self.is_array(prog, tid) {
                 return self.emit_expr(ast, prog, opd_id)
             }
@@ -4500,7 +4655,10 @@ impl Codegen {
                 s.push_string(self.c_val_decl(prog, tid, rv.clone)); s.push_str(" = {0}; if ("); s.push_string(ov.clone); s.push_str(".has) { memcpy("); s.push_string(member.clone); s.push_str(", "); s.push_string(ov.clone)
                 s.push_str(".val, sizeof("); s.push_string(member.clone); s.push_str(")); } else { ")
                 if prog.is_exit_call(fb_id) {
-                    s.push_string(self.emit_expr(ast, prog, fb_id)); s.push_str("; ")
+                    if self.needs_drop(opt_t) {
+                        s.push_string(drop_fn_name(prog, opt_t)); s.push_str("(&"); s.push_string(ov.clone); s.push_str("); ")
+                    }
+                    self.emit_diverge_stmt(ast, prog, fb_id, mut s, 0)
                 } else {
                     self.emit_array_into(ast, prog, tid, member, fb_id, mut s, 0)
                 }
@@ -4514,8 +4672,16 @@ impl Codegen {
                 s.push_string(rv); s.push_str(" = "); s.push_string(ov); s.push_str(".val; ")
             }
             s.push_str("} else { ")
-            if !prog.is_exit_call(fb_id) { s.push_string(rv); s.push_str(" = ") }
-            s.push_string(self.emit_init_val(ast, prog, tid, fb_id)); s.push_str("; } ")
+            if prog.is_exit_call(fb_id) {
+                if self.needs_drop(opt_t) {
+                    s.push_string(drop_fn_name(prog, opt_t)); s.push_str("(&"); s.push_string(ov); s.push_str("); ")
+                }
+                self.emit_diverge_stmt(ast, prog, fb_id, mut s, 0)
+                s.push_str("} ")
+            } else {
+                s.push_string(rv); s.push_str(" = ")
+                s.push_string(self.emit_init_val(ast, prog, tid, fb_id)); s.push_str("; } ")
+            }
             if self.needs_drop(opt_t) {
                 s.push_string(drop_fn_name(prog, opt_t)); s.push_str("(&"); s.push_string(ov); s.push_str("); ")
             }
@@ -4532,6 +4698,9 @@ impl Codegen {
                 self.emit_convert(ast, prog, er.target_id, er.aux_id, aid)
             case ResKind.Func:
                 self.emit_call_to_func(ast, prog, er.target_id, NO_ID, a_start, a_len)
+            case ResKind.IndirectCall:
+                let cs = self.emit_expr(ast, prog, ast.exprs[eid].lhs_id)
+                self.emit_indirect_call(ast, prog, er.target_id, cs, a_start, a_len)
             else: String.from("0")
             }
         case ExprKind.MethodCall:
@@ -4539,6 +4708,12 @@ impl Codegen {
             let a_start = ast.exprs[eid].items_start
             let a_len = ast.exprs[eid].items_len
             if er.kind {
+            case ResKind.IndirectCall:
+                var cs = String.from("(")
+                cs.push_string(self.emit_expr(ast, prog, recv_id))
+                cs.push_str(").")
+                cs.push_string(c_ident(ast.strs[ast.exprs[eid].text_id].clone))
+                self.emit_indirect_call(ast, prog, er.target_id, cs, a_start, a_len)
             case ResKind.OsOp: self.emit_os_op(ast, prog, eid, er.target_id, a_start, a_len)
             case ResKind.MathOp:
                 let r_id = if er.is_ufcs { recv_id } else { NO_ID }
@@ -4742,6 +4917,26 @@ impl Codegen {
             var s = String.from("({ ")
             s.push_string(c_decl_str(prog, src_tid, bs.clone)); s.push_str(" = "); s.push_string(self.emit_expr(ast, prog, src_eid)); s.push_str("; ")
             s.push_string(c_decl_str(prog, dst_tid, bd.clone)); s.push_str(" = "); s.push_string(c_zero_init(prog, dst_tid)); s.push_str("; memcpy(&"); s.push_string(bd); s.push_str(", &"); s.push_string(bs); s.push_str(", sizeof("); s.push_string(bd); s.push_str(")); "); s.push_string(bd); s.push_str("; })"); s
+        case ExprKind.SizeOf:
+            let target_tid = er.target_id
+            var s = String.from("((size_t)sizeof(")
+            s.push_string(c_type_str(prog, target_tid))
+            s.push_str("))"); s
+        case ExprKind.OffsetOf:
+            let target_tid = er.target_id
+            var s = String.from("((size_t)offsetof(")
+            s.push_string(c_type_str(prog, target_tid))
+            s.push_str(", ")
+            s.push_string(c_ident(ast.strs[ast.exprs[eid].text_id].clone))
+            s.push_str("))"); s
+        case ExprKind.ReturnExpr, ExprKind.BreakExpr, ExprKind.ContinueExpr:
+            var s = String.from("({ ")
+            self.emit_diverge_stmt(ast, prog, eid, mut s, 0)
+            if tid != TY_VOID {
+                s.push_string(c_zero_init(prog, tid))
+                s.push_str("; ")
+            }
+            s.push_str("})"); s
         else:
             String.from("0")
         }
@@ -4809,12 +5004,15 @@ pub fn emit_c_opts(sm SourceMap, ast Ast, mut prog CheckedProg, portable bool, d
     cg.emit_drop_take_defs(prog, mut out)
     cg.emit_opt_list_map_helpers(prog, mut out)
     cg.emit_os_runtime(prog, mut out)
+    cg.emit_func_forward_decls(prog, mut out)
     cg.emit_consts(ast, prog, mut out)
     cg.emit_funcs(ast, prog, mut out)
     cg.emit_main_wrapper(mut out)
     for i in 0..<cg.val_tids.len {
         let tid = cg.val_tids[i]
-        defs.push_str("typedef struct { ")
+        defs.push_str("typedef struct slc_val_")
+        defs.push_string(prog.types.mangles[tid])
+        defs.push_str(" { ")
         defs.push_string(c_decl_str(prog, tid, String.from("v")))
         defs.push_str("; } slc_val_")
         defs.push_string(prog.types.mangles[tid])

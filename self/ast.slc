@@ -20,6 +20,7 @@ enum StmtKind {
     Become
     Break
     Continue
+    Defer
     While
     ForIn
     ForClause
@@ -58,6 +59,11 @@ enum ExprKind {
     Asm
     Range
     Bitcast
+    SizeOf
+    OffsetOf
+    ReturnExpr
+    BreakExpr
+    ContinueExpr
     EnumShorthand // `.Variant`: text_id, has_parens, items
     TypeArg       // a type inside brackets: extra_id
 }
@@ -67,6 +73,7 @@ enum TypeKind {
     Array
     Slice
     Ptr
+    FnPtr
     Option
     Tuple
     Own
@@ -232,9 +239,10 @@ struct ParamNode {
 struct TypeNode {
     kind TypeKind
     is_mut bool
+    is_inferred bool
     name u32       // Named ident or Array raw length text str id
     elem_id u32    // Array / Slice / Ptr / Option element type
-    key_id u32     // reserved for Map
+    key_id u32     // Array length expr id (NO_ID if literal/inferred)
     args_start u32 // type args or tuple element type_ids in u32_pool
     args_len u32
     sp Span

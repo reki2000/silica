@@ -52,7 +52,7 @@ run_slc_stdout() {
 echo "==> Running self-hosted test suite with $SLC"
 
 # 1. Built-in Wave 1-4 self-test
-echo "[1/7] --self-test"
+echo "[1/8] --self-test"
 if out="$("$SLC" --self-test 2>&1)"; then
     for wave in 1 2 3 4; do
         if grep -q "SLC1_WAVE${wave}_SELF_TEST_OK" <<<"$out"; then
@@ -66,7 +66,7 @@ else
 fi
 
 # 2. Syntax tests (tests/syntax/ok.txt and tests/syntax/err.txt)
-echo "[2/7] syntax (ok.txt / err.txt)"
+echo "[2/8] syntax (ok.txt / err.txt)"
 run_syntax_file() {
     local file="$1"
     local want_err="$2"
@@ -110,7 +110,7 @@ run_syntax_file "$ROOT_DIR/tests/syntax/ok.txt" 0
 run_syntax_file "$ROOT_DIR/tests/syntax/err.txt" 1
 
 # 3. Run tests (output verification + -O2 / --debug / --portable-c)
-echo "[3/7] run tests"
+echo "[3/8] run tests"
 SYNTAX_CORE_OUT="10 11 12 13 14 15 1 2 3 4 2 3 9 2 1 77 4 0 122 2 26 0"
 OPTIONAL_OUT="4 none none 10 20 none 2 none 5 none 1 0 3 none 3 none 7 none 4 5 0 0 4 none other 12 2 104 green none 1 3 label 9 1 known"
 
@@ -165,7 +165,7 @@ for src in arrays.slc array_values.slc cascade.slc evaluation_order.slc loop_exi
 done
 
 # 4. Copy bounds and length mismatch failures
-echo "[4/7] copy error cases"
+echo "[4/8] copy error cases"
 check_copy_fail() {
     local want="$1"
     local body="$2"
@@ -194,7 +194,7 @@ check_copy_fail "bounds check" 'a.copy_within(0, 6, n)'
 check_copy_fail "E0201" $'let b [4]u32 = [0, 0, 0, 0]\n    a.copy_from(b)'
 
 # 5. Temporary parts/slices rejection
-echo "[5/7] temporary parts rejection"
+echo "[5/8] temporary parts rejection"
 TEMP_DECLS='package main
 
 struct S {
@@ -233,7 +233,7 @@ check_temp_reject $'let s = plain()[0..<2]\n    s[1].u64.assert_eq(2)'
 check_temp_reject $'let s = list().as_slice\n    s.len.u64.assert_eq(0)'
 
 # 6. Parser progress (no stall on malformed separators)
-echo "[6/7] parser progress"
+echo "[6/8] parser progress"
 check_parser_progress() {
     local body="$1"
     local f="$TMPDIR/bad_progress.slc"
@@ -260,7 +260,7 @@ check_parser_progress $'extern fn a(v i32) i32\nextern fn b(x u32, y u32) u32'
 check_parser_progress 'extern "C" fn a(x u32, y u32) u32'
 
 # 7. main exit codes and invalid main signatures
-echo "[7/7] main exit codes"
+echo "[7/8] main exit codes"
 check_exit_code() {
     local want="$1"
     local body="$2"
@@ -291,6 +291,107 @@ for bad in 'fn main() u32 { 3 }' 'fn main(x i32) { let _ = x }'; do
         pass
     else
         fail "bad main ($bad): rc=$rc out=$out"
+    fi
+done
+
+# 8. Stage 1 expanded features (@export, size_of/offset_of, const/inferred arrays, defer/diverge, fn pointers)
+echo "[8/8] Stage 1 expanded features"
+cat >"$TMPDIR/export_test.slc" <<'EOF'
+package main
+@export(c)
+pub fn add_exported(a u32, b u32) u32 = a + b
+pub fn main() {}
+EOF
+if "$SLC" build --emit-c "$TMPDIR/export_test.slc" -o "$TMPDIR/export_test.c" >/dev/null 2>"$TMPDIR/err.txt" &&
+    grep -q 'SLC_EXPORT uint32_t add_exported(' "$TMPDIR/export_test.c"; then
+    pass
+else
+    fail "@export(c) linkage: $(cat "$TMPDIR/err.txt" "$TMPDIR/export_test.c" 2>/dev/null || true)"
+fi
+
+cat >"$TMPDIR/stage1_expanded.slc" <<'EOF'
+package main
+
+const BASE usize = 2
+const DOUBLED [BASE * 2]u32 = [10, 20, 30, 40]
+const INFERRED [_]u32 = [1, 2, 3, 4, 5]
+const MAT [_][2]u8 = [[1, 2], [3, 4], [5, 6]]
+const OPS [_]fn(u32, u32) u32 = [&add, &sub, &mul]
+
+@repr(c)
+struct Pair {
+    a u32
+    b u64
+}
+
+struct Device {
+    base u32
+    read fn(u32, u32) u32
+}
+
+fn add(a u32, b u32) u32 = a + b
+fn sub(a u32, b u32) u32 = a - b
+fn mul(a u32, b u32) u32 = a * b
+fn pair(n u32) [2]u32 = [n, n + 1]
+fn replace(mut d Device) u32 { d.read = &mul; d.base }
+fn maybe(x u32) u32 | None = if x == 0 { none } else { x * 10 }
+
+fn early_ret(x u32, mut log List[u32]) u32 {
+    defer log.push(1)
+    let v = maybe(x) ?? return 99
+    defer { log.push(2) }
+    v + 1
+}
+
+pub fn main() {
+    DOUBLED.len.u64.assert_eq(4)
+    INFERRED.len.u64.assert_eq(5)
+    MAT[2][1].u64.assert_eq(6)
+    let local_inf [_]u16 = [7, 8, 9]
+    local_inf[2].u64.assert_eq(9)
+    size_of(Pair).u64.assert_eq(16)
+    offset_of(Pair, b).u64.assert_eq(8)
+
+    var log = List[u32].new
+    early_ret(0, mut log).u64.assert_eq(99)
+    log.len.u64.assert_eq(1)
+    log.clear()
+    early_ret(3, mut log).u64.assert_eq(31)
+    log.len.u64.assert_eq(2)
+    log[0].u64.assert_eq(2)
+    log[1].u64.assert_eq(1)
+
+    var sum u32 = 0
+    for i in 0..<5 {
+        if i == 1 { let _ = maybe(0) ?? continue }
+        if i == 4 { let _ = maybe(0) ?? break }
+        defer { sum += 100 }
+        sum += maybe(i.u32 + 1) ?? break
+    }
+    sum.u64.assert_eq(380)
+
+    let f fn(u32, u32) u32 = &add
+    f(1, 2).u64.assert_eq(3)
+    OPS[1](9, 4).u64.assert_eq(5)
+    var d = Device{base: 10, read: &sub}
+    d.read(d.base, 1).u64.assert_eq(9)
+    d.read = f
+    d.read(replace(mut d), 1).u64.assert_eq(11)
+    let two = &pair
+    two(5)[1].u64.assert_eq(6)
+    assert_true(f == &add)
+}
+EOF
+check_portable_and_modes "$TMPDIR/stage1_expanded.slc"
+
+for ui in e0201_inferred_array_param.slc e0201_fn_pointer_arity.slc e0201_fn_pointer_call.slc e0201_fn_pointer_extern.slc e0201_fn_pointer_mode.slc e0201_fn_pointer_unsafe.slc; do
+    out=""
+    rc=0
+    out="$("$SLC" check "$ROOT_DIR/tests/ui/$ui" 2>&1)" || rc=$?
+    if [[ "$rc" -ne 0 ]] && grep -q "E0201" <<<"$out"; then
+        pass
+    else
+        fail "ui/$ui: rc=$rc out=$out"
     fi
 done
 

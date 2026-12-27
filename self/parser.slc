@@ -271,6 +271,7 @@ fn mk_empty_type(kind TypeKind, sp Span) TypeNode {
     TypeNode{
         kind: kind,
         is_mut: false,
+        is_inferred: false,
         name: NO_ID,
         elem_id: NO_ID,
         key_id: NO_ID,
@@ -1506,29 +1507,30 @@ impl ParserState {
                 return ast.add_type(tn)
             }
             if self.at(toks, TokKind.Underscore) && self.peek(toks, 1).kind == TokKind.RBracket {
-                self.unsupported(mut diags, start, "inferred array length `[_]T` is")
                 self.advance(toks)
                 self.advance(toks)
                 let elem = self.parse_type_atom(sm, toks, mut ast, mut diags)
                 var tn = mk_empty_type(TypeKind.Array, self.span_from(toks, start))
+                tn.is_inferred = true
                 tn.elem_id = elem
                 return ast.add_type(tn)
             }
             var len_id u32 = NO_ID
+            var len_expr_id u32 = NO_ID
             if self.at(toks, TokKind.IntLit) && self.peek(toks, 1).kind == TokKind.RBracket {
                 let lr = self.int_lit(sm, toks, mut diags, "array length")
                 len_id = ast.intern_str(move tok_text(sm, lr.0))
             } else {
                 let saved = self.in_brackets
                 self.in_brackets = false
-                let le = self.parse_expr(sm, toks, mut ast, mut diags, false)
+                len_expr_id = self.parse_expr(sm, toks, mut ast, mut diags, false)
                 self.in_brackets = saved
-                self.unsupported(mut diags, ast.exprs[le].sp, "array lengths other than integer literals are")
             }
             self.expect(sm, toks, mut diags, TokKind.RBracket, "`]`")
             let elem = self.parse_type_atom(sm, toks, mut ast, mut diags)
             var tn = mk_empty_type(TypeKind.Array, self.span_from(toks, start))
             tn.name = len_id
+            tn.key_id = len_expr_id
             tn.elem_id = elem
             ast.add_type(tn)
         case TokKind.Star:
@@ -1550,25 +1552,35 @@ impl ParserState {
             self.advance(toks)
             self.expect(sm, toks, mut diags, TokKind.LParen, "`(`")
             self.paren_depth += 1
+            var fparams = List[u32].new
             for !self.at(toks, TokKind.RParen) && !self.at(toks, TokKind.EOF) {
+                var pmode u32 = 0
                 if self.at(toks, TokKind.Mut) && self.peek(toks, 1).kind != TokKind.LBracket {
                     self.advance(toks)
-                } else {
-                    let _ = self.match_tok(toks, TokKind.Move)
+                    pmode = 1
+                } else if self.match_tok(toks, TokKind.Move) {
+                    pmode = 2
                 }
-                let _ = self.parse_type(sm, toks, mut ast, mut diags)
+                let pt = self.parse_type(sm, toks, mut ast, mut diags)
+                fparams.push(pmode)
+                fparams.push(pt)
                 if !self.match_tok(toks, TokKind.Comma) {
                     break
                 }
             }
             self.paren_depth -= 1
             self.expect(sm, toks, mut diags, TokKind.RParen, "`)`")
+            var ret_tid u32 = NO_ID
             if starts_type(self.cur(toks).kind) && !self.cur(toks).after_nl {
-                let _ = self.parse_type_atom(sm, toks, mut ast, mut diags)
+                ret_tid = self.parse_type_atom(sm, toks, mut ast, mut diags)
             }
             let sp = self.span_from(toks, start)
-            self.unsupported(mut diags, sp, "function pointer types are")
-            ast.add_type(mk_empty_type(TypeKind.Named, sp))
+            let p_sl = ast.commit_u32s(fparams)
+            var tn = mk_empty_type(TypeKind.FnPtr, sp)
+            tn.elem_id = ret_tid
+            tn.args_start = p_sl.0
+            tn.args_len = p_sl.1
+            ast.add_type(tn)
         case TokKind.LParen:
             self.advance(toks)
             var elems = List[u32].new
@@ -1664,13 +1676,17 @@ impl ParserState {
                 self.consume_stmt_term(sm, toks, mut diags, stop_mode)
                 stmts.push(ast.add_stmt(mk_empty_stmt(StmtKind.Continue, csp)))
             case TokKind.Defer:
-                self.unsupported(mut diags, tok_span(self.advance(toks)), "`defer` is")
+                let dsp = tok_span(self.advance(toks))
+                var deid u32 = NO_ID
                 if self.at(toks, TokKind.LBrace) {
-                    let _ = self.parse_block(sm, toks, mut ast, mut diags)
+                    deid = self.parse_block(sm, toks, mut ast, mut diags)
                 } else {
-                    let _ = self.parse_expr(sm, toks, mut ast, mut diags, true)
+                    deid = self.parse_expr(sm, toks, mut ast, mut diags, true)
                     self.consume_stmt_term(sm, toks, mut diags, stop_mode)
                 }
+                var ds = mk_empty_stmt(StmtKind.Defer, dsp)
+                ds.rhs_id = deid
+                stmts.push(ast.add_stmt(ds))
             case TokKind.For:
                 stmts.push(self.parse_for_stmt(sm, toks, mut ast, mut diags))
             case TokKind.Semicolon:
@@ -2422,17 +2438,19 @@ impl ParserState {
             ast.add_expr(mk_empty_expr(ExprKind.StringLit, tok_span(tok)))
         case TokKind.Return:
             self.advance(toks)
-            self.unsupported(mut diags, start, "`return` as an expression is")
+            var rex = mk_empty_expr(ExprKind.ReturnExpr, start)
             let k = self.cur(toks).kind
             if !self.cur(toks).after_nl && k != TokKind.Semicolon && k != TokKind.RBrace && k != TokKind.RParen &&
                 k != TokKind.RBracket && k != TokKind.Comma && k != TokKind.EOF {
-                return self.parse_expr(sm, toks, mut ast, mut diags, allow_struct_lit)
+                rex.lhs_id = self.parse_expr(sm, toks, mut ast, mut diags, allow_struct_lit)
             }
-            ast.add_expr(mk_empty_expr(ExprKind.NoneLit, start))
-        case TokKind.Break, TokKind.Continue:
+            ast.add_expr(rex)
+        case TokKind.Break:
             self.advance(toks)
-            self.unsupported(mut diags, start, "`break` and `continue` as expressions are")
-            ast.add_expr(mk_empty_expr(ExprKind.NoneLit, start))
+            ast.add_expr(mk_empty_expr(ExprKind.BreakExpr, start))
+        case TokKind.Continue:
+            self.advance(toks)
+            ast.add_expr(mk_empty_expr(ExprKind.ContinueExpr, start))
         case TokKind.IntLit:
             let ir = self.int_lit(sm, toks, mut diags, "integer literal")
             let tok = ir.0
@@ -2574,17 +2592,24 @@ impl ParserState {
                 return self.parse_bitcast(sm, toks, mut ast, mut diags, start)
             }
             if (tok_eq_str(sm, tok, "size_of") || tok_eq_str(sm, tok, "offset_of")) && self.at(toks, TokKind.LParen) && !self.cur(toks).after_nl {
-                self.unsupported(mut diags, start, "`size_of` and `offset_of` are")
+                let is_offset = tok_eq_str(sm, tok, "offset_of")
                 self.advance(toks) // (
                 self.paren_depth += 1
-                let _ = self.parse_type(sm, toks, mut ast, mut diags)
-                if tok_eq_str(sm, tok, "offset_of") {
+                let tid = self.parse_type(sm, toks, mut ast, mut diags)
+                var field_id u32 = NO_ID
+                if is_offset {
                     self.expect(sm, toks, mut diags, TokKind.Comma, "`,`")
-                    let _ = self.expect_member_name(sm, toks, mut diags, "expected field name")
+                    let fr = self.expect_member_name(sm, toks, mut diags, "expected field name")
+                    if fr.1 {
+                        field_id = ast.intern_str(move tok_text(sm, fr.0))
+                    }
                 }
                 self.expect(sm, toks, mut diags, TokKind.RParen, "`)`")
                 self.paren_depth -= 1
-                return ast.add_expr(mk_empty_expr(ExprKind.IntLit, self.span_from(toks, start)))
+                var ex = mk_empty_expr(if is_offset { ExprKind.OffsetOf } else { ExprKind.SizeOf }, self.span_from(toks, start))
+                ex.extra_id = tid
+                ex.text_id = field_id
+                return ast.add_expr(ex)
             }
             let ttxt = tok_text(sm, tok)
             if is_builtin_type_name(ttxt) && self.at(toks, TokKind.Dot) && self.peek(toks, 1).kind == TokKind.Ident {
