@@ -52,6 +52,10 @@ struct Codegen {
     scopes List[ScopeFrame]
     strs List[String]
     loc_files List[LocFile]
+
+    // the operands that split_operands has put in variables, and the names of those in strs
+    kept_ids List[u32]
+    kept_names List[u32]
 }
 
 fn is_c_keyword(s String) bool {
@@ -2745,6 +2749,16 @@ impl Codegen {
         }
         var lhs_s = self.emit_mut_lvalue(ast, prog, lhs_id)
         if op == AssignOp.Eq {
+            if self.has_effect(ast, prog, lhs_id) || (self.has_effect(ast, prog, rhs_id) && !self.is_fixed_place(ast, prog, lhs_id)) {
+                // the value comes before the place
+                let tmp = self.next_temp("val")
+                write_indent(mut out, ind)
+                out.push_string(c_decl_str(prog, lt, tmp.clone)); out.push_str(" = "); out.push_string(c_zero_init(prog, lt)); out.push_str(";\n")
+                self.emit_assign_val(ast, prog, tmp.clone, rhs_id, mut out, ind)
+                write_indent(mut out, ind)
+                out.push_string(lhs_s); out.push_str(" = "); out.push_string(tmp); out.push_str(";\n")
+                return
+            }
             self.emit_assign_val(ast, prog, lhs_s, rhs_id, mut out, ind)
             return
         }
@@ -3720,6 +3734,122 @@ impl Codegen {
         s
     }
 
+    // Reports whether evaluating an expression may change something. It is true for each kind of
+    // expression that it does not know.
+    fn has_effect(self, ast Ast, prog CheckedProg, eid u32) bool {
+        if eid == NO_ID { return false }
+        let ex = ast.exprs[eid]
+        let rk = prog.expr_res[eid].kind
+        if ex.kind {
+        case ExprKind.IntLit, ExprKind.FloatLit, ExprKind.StringLit, ExprKind.CharLit, ExprKind.BoolLit, ExprKind.NoneLit, ExprKind.SelfRef: false
+        case ExprKind.Ident: rk == ResKind.Func
+        case ExprKind.Unary, ExprKind.TupleIndex, ExprKind.PtrField, ExprKind.Bitcast: self.has_effect(ast, prog, ex.lhs_id)
+        case ExprKind.Binary, ExprKind.Index: self.has_effect(ast, prog, ex.lhs_id) || self.has_effect(ast, prog, ex.rhs_id)
+        case ExprKind.SliceRange:
+            self.has_effect(ast, prog, ex.lhs_id) || self.has_effect(ast, prog, ex.rhs_id) || self.has_effect(ast, prog, ex.extra_id)
+        case ExprKind.Field:
+            if rk {
+            case ResKind.None, ResKind.Field, ResKind.BitField, ResKind.Convert, ResKind.MathOp, ResKind.SliceLen: self.has_effect(ast, prog, ex.lhs_id)
+            case ResKind.EnumLit: false
+            else: true
+            }
+        case ExprKind.EnumShorthand: rk != ResKind.EnumLit
+        case ExprKind.ArrayLit, ExprKind.TupleLit:
+            for i in 0..<ex.items_len {
+                if self.has_effect(ast, prog, ast.u32_pool[(ex.items_start + i).usize]) { return true }
+            }
+            false
+        else: true
+        }
+    }
+
+    // Reports whether no other expression can change the value of this one.
+    fn is_fixed(self, ast Ast, prog CheckedProg, eid u32) bool {
+        let ex = ast.exprs[eid]
+        if ex.kind {
+        case ExprKind.IntLit, ExprKind.FloatLit, ExprKind.StringLit, ExprKind.CharLit, ExprKind.BoolLit, ExprKind.NoneLit: true
+        case ExprKind.Field, ExprKind.EnumShorthand:
+            let rk = prog.expr_res[eid].kind
+            rk == ResKind.EnumLit || (rk == ResKind.Convert && self.is_fixed(ast, prog, ex.lhs_id))
+        else: false
+        }
+    }
+
+    // Reports whether an expression is a variable or a field of one, whose address is fixed.
+    fn is_fixed_place(self, ast Ast, prog CheckedProg, eid u32) bool {
+        let ex = ast.exprs[eid]
+        if ex.kind {
+        case ExprKind.Ident: prog.expr_res[eid].kind != ResKind.Func
+        case ExprKind.SelfRef: true
+        case ExprKind.TupleIndex: self.is_fixed_place(ast, prog, ex.lhs_id)
+        case ExprKind.Field:
+            let rk = prog.expr_res[eid].kind
+            (rk == ResKind.None || rk == ResKind.Field) && self.is_fixed_place(ast, prog, ex.lhs_id)
+        else: false
+        }
+    }
+
+    // C does not define the order in which it evaluates the arguments of a call, and GCC and
+    // Clang differ. Silica evaluates them from left to right. Returns how many of the operands
+    // must go to variables for that; those that are fixed can stay in the call.
+    fn count_kept(self, ast Ast, prog CheckedProg, operands List[u32]) usize {
+        var effect = false
+        var last usize = 0
+        for i in 0..<operands.len {
+            effect = effect || self.has_effect(ast, prog, operands[i])
+            if !self.is_fixed(ast, prog, operands[i]) { last = i }
+        }
+        if effect { last } else { 0 }
+    }
+
+    fn call_operands(self, ast Ast, recv_id u32, args_start u32, args_len u32) List[u32] {
+        var ids = List[u32].new
+        if recv_id != NO_ID { ids.push(recv_id) }
+        for i in 0..<args_len {
+            ids.push(ast.call_args[ast.u32_pool[(args_start + i).usize]].expr_id)
+        }
+        ids
+    }
+
+    // Returns the C expression of an argument, or a variable that holds its value.
+    fn keep_order(mut self, ast Ast, prog CheckedProg, eid u32, move s String, mut decls String) String {
+        if self.is_fixed(ast, prog, eid) { return move s }
+        let b = s.as_bytes
+        var at usize = 0
+        for at < b.len && b[at] == '(' { at += 1 }
+        if at + 1 < b.len && b[at] == '&' {
+            // the address of a variable, or of a value that is in one already
+            if self.is_fixed_place(ast, prog, eid) || (b[at + 1] == '_' && self.is_owned_rvalue(ast, prog, eid)) { return move s }
+        }
+        let tv = self.next_temp("op")
+        decls.push_str("__auto_type "); decls.push_string(tv.clone); decls.push_str(" = "); decls.push_string(s); decls.push_str("; ")
+        tv
+    }
+
+    fn is_kept(self, eid u32) bool {
+        for id in self.kept_ids {
+            if id == eid { return true }
+        }
+        false
+    }
+
+    // Puts the scalar operands of a built-in operation in variables where the order needs it.
+    // The caller drops them from `kept_ids` after it has emitted the operation.
+    fn split_operands(mut self, ast Ast, prog CheckedProg, operands List[u32], mut decls String) {
+        let kept = self.count_kept(ast, prog, operands)
+        for i in 0..<kept {
+            let id = operands[i]
+            let tid = prog.expr_types[id]
+            let k = prog.types.infos[tid].kind
+            if self.is_kept(id) || self.is_fixed(ast, prog, id) || (k != TyKind.Int && k != TyKind.Bool && k != TyKind.Float && k != TyKind.Endian && k != TyKind.Ptr) { continue }
+            let tv = self.next_temp("op")
+            decls.push_string(c_decl_str(prog, tid, tv.clone)); decls.push_str(" = "); decls.push_string(self.emit_expr(ast, prog, id)); decls.push_str("; ")
+            let name = self.intern_str(move tv)
+            self.kept_ids.push(id)
+            self.kept_names.push(name)
+        }
+    }
+
     fn emit_call_to_func(mut self, ast Ast, prog CheckedProg, fid u32, recv_id u32, args_start u32, args_len u32) String {
         let fi = prog.funcs[fid]
         var decls = String.new
@@ -3727,16 +3857,22 @@ impl Codegen {
         var call = fn_c_name(prog, fid)
         call.push_byte('(')
         var p_idx u32 = 0
+        let operands = self.call_operands(ast, recv_id, args_start, args_len)
+        let kept = self.count_kept(ast, prog, operands)
         if recv_id != NO_ID {
             let p = prog.func_params[(fi.params_start + p_idx).usize]
-            call.push_string(self.emit_call_arg(ast, prog, p.type_id, p.mode, recv_id, mut decls, mut temps))
+            var arg = self.emit_call_arg(ast, prog, p.type_id, p.mode, recv_id, mut decls, mut temps)
+            if kept > 0 { arg = self.keep_order(ast, prog, recv_id, move arg, mut decls) }
+            call.push_string(arg)
             p_idx += 1
         }
         for i in 0..<args_len {
             if p_idx > 0 { call.push_str(", ") }
             let aid = ast.call_args[ast.u32_pool[(args_start + i).usize]].expr_id
             let p = prog.func_params[(fi.params_start + p_idx).usize]
-            call.push_string(self.emit_call_arg(ast, prog, p.type_id, p.mode, aid, mut decls, mut temps))
+            var arg = self.emit_call_arg(ast, prog, p.type_id, p.mode, aid, mut decls, mut temps)
+            if p_idx.usize < kept { arg = self.keep_order(ast, prog, aid, move arg, mut decls) }
+            call.push_string(arg)
             p_idx += 1
         }
         call.push_byte(')')
@@ -4143,6 +4279,25 @@ impl Codegen {
         let k = ast.exprs[eid].kind
         let tid = prog.expr_types[eid]
         let er = prog.expr_res[eid]
+        for i in 0..<self.kept_ids.len {
+            if self.kept_ids[i] == eid { return self.strs[self.kept_names[i]].clone }
+        }
+        if (k == ExprKind.Call || k == ExprKind.MethodCall) && !self.is_array(prog, tid) &&
+            (er.kind == ResKind.RuntimeOp || er.kind == ResKind.MathOp || er.kind == ResKind.MapOp || er.kind == ResKind.ListOp ||
+                er.kind == ResKind.StringOp || er.kind == ResKind.EndianMemOp || er.kind == ResKind.BitTest || er.kind == ResKind.OsOp) {
+            let recv = if k == ExprKind.MethodCall && (er.is_ufcs || er.kind != ResKind.MathOp) && er.kind != ResKind.OsOp { ast.exprs[eid].lhs_id } else { NO_ID }
+            let before = self.kept_ids.len
+            var decls = String.new
+            self.split_operands(ast, prog, self.call_operands(ast, recv, ast.exprs[eid].items_start, ast.exprs[eid].items_len), mut decls)
+            if self.kept_ids.len > before {
+                let body = self.emit_expr(ast, prog, eid)
+                for self.kept_ids.len > before {
+                    let _ = self.kept_ids.pop()
+                    let _ = self.kept_names.pop()
+                }
+                return self.wrap_temps_with_decls(tid, prog, decls, body, List[TempDrop].new)
+            }
+        }
         if self.is_flow(ast, eid) && self.is_array(prog, tid) {
             // the value is a member of a structure, as a pointer into the block would outlive it
             var s = String.from("(")
@@ -4572,6 +4727,8 @@ pub fn emit_c_opts(sm SourceMap, ast Ast, mut prog CheckedProg, portable bool, d
         scopes: List[ScopeFrame].new,
         strs: List[String].new,
         loc_files: List[LocFile].new,
+        kept_ids: List[u32].new,
+        kept_names: List[u32].new,
     }
     if debug {
         for i in 0..<sm.files.len {

@@ -227,6 +227,9 @@ func (e *emitter) emitExpr(ex hir.Expr) string {
 			return "(" + e.emitArrayVal(ex.ExprType(), ex) + ".v)"
 		}
 	}
+	if temps, op := e.splitOperands(ex); len(temps) > 0 {
+		return e.wrapTempExpr(ex.ExprType(), temps, e.emitExpr(op))
+	}
 	switch x := ex.(type) {
 	case *hir.IntLitExpr:
 		return e.emitIntLit(x)
@@ -1336,27 +1339,35 @@ func (e *emitter) emitBinaryStrAt(op hir.BinaryOp, resType *hir.Type, l, r strin
 }
 
 func (e *emitter) emitCall(x *hir.CallExpr) string {
+	temps, call := e.emitCallParts(x)
+	return e.wrapTempExpr(x.Type, temps, call)
+}
+
+// emitCallParts renders a call, and the temporary values that it needs before.
+func (e *emitter) emitCallParts(x *hir.CallExpr) ([]tempDrop, string) {
 	if x.IsBuiltinRuntime {
 		if !e.debug && (x.CalleeName == "debug_assert" || x.CalleeName == "debug_assert_eq") {
-			return "((void)0)"
+			return nil, "((void)0)"
 		}
+		var temps []tempDrop
 		args := make([]string, len(x.Args))
+		order := newEvalOrder(x.Args)
 		for i, a := range x.Args {
-			args[i] = e.emitExpr(a)
+			args[i] = e.keepOrder(order, i, e.emitExpr(a), &temps)
 		}
 		if e.debug {
 			switch x.CalleeName {
 			case "assert_eq":
-				return fmt.Sprintf("slc_assert_eq_loc((uint64_t)(%s), (uint64_t)(%s), %s)", args[0], args[1], e.cLocArgs(x.Span))
+				return temps, fmt.Sprintf("slc_assert_eq_loc((uint64_t)(%s), (uint64_t)(%s), %s)", args[0], args[1], e.cLocArgs(x.Span))
 			case "assert_true":
-				return fmt.Sprintf("slc_assert_true_loc(%s, %s)", args[0], e.cLocArgs(x.Span))
+				return temps, fmt.Sprintf("slc_assert_true_loc(%s, %s)", args[0], e.cLocArgs(x.Span))
 			case "debug_assert_eq":
-				return fmt.Sprintf("slc_debug_assert_eq_loc((uint64_t)(%s), (uint64_t)(%s), %s)", args[0], args[1], e.cLocArgs(x.Span))
+				return temps, fmt.Sprintf("slc_debug_assert_eq_loc((uint64_t)(%s), (uint64_t)(%s), %s)", args[0], args[1], e.cLocArgs(x.Span))
 			case "debug_assert":
-				return fmt.Sprintf("slc_debug_assert_loc(%s, %s)", args[0], e.cLocArgs(x.Span))
+				return temps, fmt.Sprintf("slc_debug_assert_loc(%s, %s)", args[0], e.cLocArgs(x.Span))
 			}
 		}
-		return fmt.Sprintf("slc_%s(%s)", x.CalleeName, strings.Join(args, ", "))
+		return temps, fmt.Sprintf("slc_%s(%s)", x.CalleeName, strings.Join(args, ", "))
 	}
 
 	if x.IsExtern {
@@ -1377,6 +1388,17 @@ func (e *emitter) emitCall(x *hir.CallExpr) string {
 	}
 
 	paramOffset := 0
+	operands := x.Args
+	if x.IsMethod && x.Receiver != nil {
+		operands = append([]hir.Expr{x.Receiver}, x.Args...)
+	}
+	order := newEvalOrder(operands)
+	calleeTemp := ""
+	if x.Callee != nil && anyEffect(x.Args) {
+		// the function is read before the arguments
+		calleeTemp = e.nextTemp("op")
+		temps = append(temps, tempDrop{decl: fmt.Sprintf("__auto_type %s = %s", calleeTemp, e.emitExpr(x.Callee)), name: calleeTemp})
+	}
 	if x.IsMethod && x.Receiver != nil {
 		rt := x.Receiver.ExprType()
 		needsMutPtr := x.ReceiverMode == hir.ModeMut
@@ -1390,6 +1412,7 @@ func (e *emitter) emitCall(x *hir.CallExpr) string {
 		} else {
 			args = append(args, e.emitExpr(x.Receiver))
 		}
+		args[0] = e.keepOrder(order, 0, args[0], &temps)
 		paramOffset = 1
 	}
 
@@ -1418,11 +1441,15 @@ func (e *emitter) emitCall(x *hir.CallExpr) string {
 		} else {
 			args = append(args, e.normCastExpr(pt, e.emitExpr(a), at))
 		}
+		args[i+paramOffset] = e.keepOrder(order, i+paramOffset, args[i+paramOffset], &temps)
 	}
 
 	callee := x.CalleeMangled
 	if x.Callee != nil {
-		callee = "(" + e.emitExpr(x.Callee) + ")"
+		callee = calleeTemp
+		if callee == "" {
+			callee = "(" + e.emitExpr(x.Callee) + ")"
+		}
 	} else if callee == "" {
 		if info := e.locals[x.CalleeName]; info != nil {
 			if info.isPtrParam && !info.isView && !info.isArrayPtr {
@@ -1436,10 +1463,12 @@ func (e *emitter) emitCall(x *hir.CallExpr) string {
 	} else {
 		callee = e.calledCName(callee)
 	}
-	return e.wrapTempExpr(x.Type, temps, fmt.Sprintf("%s(%s)", callee, strings.Join(args, ", ")))
+	return temps, fmt.Sprintf("%s(%s)", callee, strings.Join(args, ", "))
 }
 
-func (e *emitter) emitExternCall(x *hir.CallExpr) string {
+func (e *emitter) emitExternCall(x *hir.CallExpr) ([]tempDrop, string) {
+	var temps []tempDrop
+	order := newEvalOrder(x.Args)
 	args := make([]string, len(x.Args))
 	for i, a := range x.Args {
 		s := e.emitExpr(a)
@@ -1451,13 +1480,13 @@ func (e *emitter) emitExternCall(x *hir.CallExpr) string {
 				}
 			}
 		}
-		args[i] = s
+		args[i] = e.keepOrder(order, i, s, &temps)
 	}
 	call := fmt.Sprintf("%s(%s)", x.CalleeName, strings.Join(args, ", "))
 	if standardLibcSkip[x.CalleeName] && x.Type != nil && x.Type.Kind != hir.TypeVoid {
 		call = fmt.Sprintf("((%s)(%s))", e.cType(x.Type), call)
 	}
-	return call
+	return temps, call
 }
 
 func (e *emitter) emitBuiltin(x *hir.BuiltinExpr) string {

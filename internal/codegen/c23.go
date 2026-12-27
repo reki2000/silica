@@ -3478,7 +3478,19 @@ func (e *emitter) emitStmt(st hir.Stmt) {
 		}
 		e.emitReturnExpr(s.Value)
 	case *hir.BecomeStmt:
-		callExpr := e.emitCall(s.Call)
+		temps, callExpr := e.emitCallParts(s.Call)
+		drops := false
+		for _, td := range temps {
+			drops = drops || td.drop
+		}
+		if drops {
+			callExpr = e.wrapTempExpr(s.Call.Type, temps, callExpr)
+		} else {
+			// before the statement, which must stay a tail call
+			for _, td := range temps {
+				e.linef("%s;", td.decl)
+			}
+		}
 		if e.portable {
 			e.linef("return %s;", callExpr)
 		} else {
@@ -4072,6 +4084,12 @@ func (e *emitter) emitAssignStmt(s *hir.AssignStmt) {
 			return
 		}
 		rv := e.normCastExpr(lt, e.emitExpr(s.RHS), s.RHS.ExprType())
+		if hasEffect(s.LHS) || (hasEffect(s.RHS) && !isFixedPlace(s.LHS)) {
+			// the value comes before the place
+			tmp := e.nextTemp("val")
+			e.linef("%s = %s;", e.cDecl(lt, tmp), rv)
+			rv = tmp
+		}
 		e.linef("%s = %s;", lhs, rv)
 		return
 	}

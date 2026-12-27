@@ -1,0 +1,98 @@
+package main
+
+extern "C" { fn ldexp(x f64, n i32) f64 }
+
+bitstruct Word : u32 {
+    low u4
+    high u28
+}
+
+struct Counter {
+    n u32
+    word Word
+    a [8]u32
+}
+
+impl Counter {
+    fn step(mut self) u32 {
+        self.n += 1
+        self.n
+    }
+    fn join(self, a u32, b u32) u32 = self.n * 100 + a * 10 + b
+}
+
+@inline(never)
+fn next(mut c Counter) u32 {
+    c.n += 1
+    c.n
+}
+
+@inline(never)
+fn join(a u32, b u32) u32 = a * 10 + b
+
+@inline(never)
+fn label(mut c Counter, s String) u32 = c.n * 10 + s.len.u32
+
+fn name(mut c Counter) String {
+    c.n += 1
+    if c.n > 1 { "ab".to_string } else { "a".to_string }
+}
+
+fn lengths(a String, n u32, b String) u32 = a.len.u32 * 100 + n * 10 + b.len.u32
+
+fn last(n u32, m u32) u32 {
+    if n == 0 { return m }
+    var c = counter(n)
+    become last(n - 1, join(next(mut c), next(mut c)))
+}
+
+fn counter(n u32) Counter = Counter{n: n, word: Word{low: 0, high: 0}, a: [0, 0, 0, 0, 0, 0, 0, 0]}
+
+fn check(a u32, b u32) { a.u64.assert_eq(b.u64) }
+
+fn main() {
+    var c = counter(0)
+    check(join(next(mut c), next(mut c)), 12)
+    c.n = 0
+    check(join(c.n, next(mut c)), 1)
+    check(join(next(mut c), c.n), 22)
+    check(join(join(next(mut c), next(mut c)), next(mut c)), 345)
+    c.n = 0
+    check(join(c.step(), c.step()), 12)
+    c.n = 0
+    var d = counter(7)
+    check(d.join(next(mut c), next(mut c)), 712)
+
+    c.n = 0
+    check(lengths(name(mut c), next(mut c), name(mut c)), 122)
+
+    c.word.low = 3
+    check(join(c.word.low.u32, next(mut c)), 30 + c.n)
+
+    // the value of an assignment comes before its place
+    c.n = 0
+    c.a[next(mut c)] = next(mut c) + 4
+    check(c.a[2], 5)
+    c.n = 2
+    c.a[c.n] = next(mut c)
+    check(c.a[3], 3)
+    // but a compound assignment finds its place first
+    c.n = 4
+    c.a[next(mut c)] += next(mut c)
+    check(c.a[5], 6)
+
+    c.n = 0
+    check(if next(mut c).bit(next(mut c)) { 1 } else { 0 }, 0)
+    c.n = 0
+    var m = Map[u32, u32].new
+    m.set(next(mut c), next(mut c))
+    if m.get(1) {
+    case v u32: check(v, 2)
+    case none: check(0, 1)
+    }
+    c.n = 0
+    let x = unsafe { ldexp(next(mut c).f64, next(mut c).i32) }
+    check(x.u32, 4)
+    check(last(3, 0), 23)
+    os.println("ok")
+}
