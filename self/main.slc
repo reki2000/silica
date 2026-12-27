@@ -182,7 +182,7 @@ fn run_self_test() {
     var cast = new_ast()
     tokenize_file(cfid, csrc, mut ctoks, mut cdiags)
     let _caf = parse_file(csm, cfid, ctoks, mut cast, mut cdiags)
-    let cprog = check_files(csm, cast, mut cdiags)
+    let cprog = check_files(csm, mut cast, mut cdiags)
     if cdiags.has_errors {
         os.eprint(cdiags.render_all(csm))
         os.exit(1)
@@ -200,7 +200,7 @@ fn run_self_test() {
     var east = new_ast()
     tokenize_file(efid, esrc, mut etoks, mut ediags)
     let _eaf = parse_file(esm, efid, etoks, mut east, mut ediags)
-    let _eprog = check_files(esm, east, mut ediags)
+    let _eprog = check_files(esm, mut east, mut ediags)
     assert_true(ediags.has_errors)
     assert_true(ediags.items[0].code == "E0201")
 
@@ -213,7 +213,7 @@ fn run_self_test() {
     var nast = new_ast()
     tokenize_file(nfid, nsrc, mut ntoks, mut ndiags)
     let _naf = parse_file(nsm, nfid, ntoks, mut nast, mut ndiags)
-    let _nprog = check_files(nsm, nast, mut ndiags)
+    let _nprog = check_files(nsm, mut nast, mut ndiags)
     assert_true(ndiags.has_errors)
     assert_true(ndiags.items[0].code == "E0410")
 
@@ -360,7 +360,7 @@ fn check_target(target String) {
 
     exit_on_errors(sm, diags)
 
-    let prog = check_files(sm, ast, mut diags)
+    let prog = check_files(sm, mut ast, mut diags)
     report_diags(sm, diags)
 
     var msg = String.from("checked ")
@@ -705,7 +705,7 @@ fn build_target() {
     var diags = new_diag_bag()
     load_and_parse(target, mut sm, mut ast, mut diags)
     exit_on_errors(sm, diags)
-    var prog = check_files(sm, ast, mut diags)
+    var prog = check_files(sm, mut ast, mut diags)
     report_diags(sm, diags)
     let c_src = emit_c_opts(sm, ast, mut prog, portable, debug, triple)
     if emit_c_flag {
@@ -774,7 +774,7 @@ fn run_target() {
     var diags = new_diag_bag()
     load_and_parse(target, mut sm, mut ast, mut diags)
     exit_on_errors(sm, diags)
-    var prog = check_files(sm, ast, mut diags)
+    var prog = check_files(sm, mut ast, mut diags)
     report_diags(sm, diags)
     let c_src = emit_c_ex(sm, ast, mut prog, false, debug)
     var bin_path = String.from("/tmp/slc_run_")

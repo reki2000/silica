@@ -752,10 +752,11 @@ impl ParserState {
                 self.match_tok(toks, TokKind.Comma)
             } else {
                 ids.push(ast.intern_str(move tok_text(sm, nr.0)))
-                self.unsupported(mut diags, tok_span(nr.0), "generic declarations are")
+                var ctid u32 = NO_ID
                 if !self.at(toks, TokKind.Comma) && !self.at(toks, TokKind.RBracket) {
-                    let _ = self.parse_type(sm, toks, mut ast, mut diags)
+                    ctid = self.parse_type(sm, toks, mut ast, mut diags)
                 }
+                ids.push(ctid)
                 if !self.match_tok(toks, TokKind.Comma) {
                     break
                 }
@@ -828,8 +829,19 @@ impl ParserState {
                 return self.union_type(mut ast, mut diags, members, ex.sp)
             }
         case ExprKind.Index:
-            self.unsupported(mut diags, ex.sp, "user-defined generic types are")
-            return self.expr_to_type(mut ast, mut diags, ex.lhs_id)
+            let base = self.expr_to_type(mut ast, mut diags, ex.lhs_id)
+            var targs = List[u32].new
+            if ex.items_len > 0 {
+                for i in 0..<ex.items_len {
+                    targs.push(self.expr_to_type(mut ast, mut diags, ast.u32_pool[(ex.items_start + i).usize]))
+                }
+            } else if ex.rhs_id != NO_ID {
+                targs.push(self.expr_to_type(mut ast, mut diags, ex.rhs_id))
+            }
+            let sl = ast.commit_u32s(targs)
+            ast.types[base].args_start = sl.0
+            ast.types[base].args_len = sl.1
+            return base
         case ExprKind.Field:
             var tn = mk_empty_type(TypeKind.Named, ex.sp)
             if ast.exprs[ex.lhs_id].kind == ExprKind.Ident {
@@ -839,9 +851,8 @@ impl ParserState {
             return ast.add_type(tn)
         else:
         }
-        self.unsupported(mut diags, ex.sp, "constant generic arguments are")
-        var tn = mk_empty_type(TypeKind.Named, ex.sp)
-        tn.name = ast.intern_str(move String.from("<error>"))
+        var tn = mk_empty_type(TypeKind.ConstArg, ex.sp)
+        tn.key_id = eid
         ast.add_type(tn)
     }
 
@@ -2379,8 +2390,13 @@ impl ParserState {
             }
         }
         if items.len > 1 || ast.exprs[first].kind == ExprKind.TypeArg {
-            self.unsupported(mut diags, sp, "explicit generic arguments are")
-            return target
+            let sl = ast.commit_u32s(items)
+            var ex = mk_empty_expr(ExprKind.Index, sp)
+            ex.lhs_id = target
+            ex.rhs_id = first
+            ex.items_start = sl.0
+            ex.items_len = sl.1
+            return ast.add_expr(ex)
         }
         var ex = mk_empty_expr(ExprKind.Index, sp)
         ex.lhs_id = target
@@ -2561,33 +2577,51 @@ impl ParserState {
             ex.lhs_id = body
             ast.add_expr(ex)
         case TokKind.Pipe, TokKind.OrOr:
-            self.unsupported(mut diags, start, "closures are")
+            var cparams = List[u32].new
             if self.match_tok(toks, TokKind.OrOr) {
                 // zero-param closure
             } else {
                 let _ = self.expect(sm, toks, mut diags, TokKind.Pipe, "`|`")
                 for !self.at(toks, TokKind.Pipe) && !self.at(toks, TokKind.EOF) {
-                    if !self.match_tok(toks, TokKind.Mut) {
-                        let _ = self.match_tok(toks, TokKind.Move)
+                    let psp = tok_span(self.cur(toks))
+                    var pmode = ParamMode.Read
+                    var has_exp = false
+                    if self.match_tok(toks, TokKind.Mut) {
+                        pmode = ParamMode.Mut
+                        has_exp = true
+                    } else if self.match_tok(toks, TokKind.Move) {
+                        pmode = ParamMode.Move
+                        has_exp = true
                     }
-                    let _ = self.expect(sm, toks, mut diags, TokKind.Ident, "parameter name")
+                    let nr = self.expect(sm, toks, mut diags, TokKind.Ident, "parameter name")
+                    var pnm = NO_ID
+                    if nr.1 { pnm = ast.intern_str(move tok_text(sm, nr.0)) }
+                    var ptid = NO_ID
                     if !self.at(toks, TokKind.Comma) && !self.at(toks, TokKind.Pipe) && !self.at(toks, TokKind.EOF) {
-                        let _ = self.parse_type_atom(sm, toks, mut ast, mut diags)
+                        ptid = self.parse_type_atom(sm, toks, mut ast, mut diags)
                     }
+                    cparams.push(ast.add_param(ParamNode{
+                        is_self: false, mode: pmode, has_explicit_mode: has_exp,
+                        name: pnm, type_id: ptid, sp: self.span_from(toks, psp),
+                    }))
                     if !self.match_tok(toks, TokKind.Comma) {
                         break
                     }
                 }
                 let _ = self.expect(sm, toks, mut diags, TokKind.Pipe, "`|`")
             }
+            var body_id = NO_ID
             if self.at(toks, TokKind.LBrace) {
-                let body = self.parse_block(sm, toks, mut ast, mut diags)
-                var ex = mk_empty_expr(ExprKind.Block, self.span_from(toks, start))
-                ex.lhs_id = body
-                ast.add_expr(ex)
+                body_id = self.parse_block(sm, toks, mut ast, mut diags)
             } else {
-                self.parse_expr(sm, toks, mut ast, mut diags, allow_struct_lit)
+                body_id = self.parse_expr(sm, toks, mut ast, mut diags, allow_struct_lit)
             }
+            let p_sl = ast.commit_u32s(cparams)
+            var ex = mk_empty_expr(ExprKind.Closure, self.span_from(toks, start))
+            ex.lhs_id = body_id
+            ex.items_start = p_sl.0
+            ex.items_len = p_sl.1
+            ast.add_expr(ex)
         case TokKind.Ident:
             let cur = self.cur(toks)
             if tok_eq_str(sm, cur, "asm") && self.peek(toks, 1).kind == TokKind.LParen && !self.peek(toks, 1).after_nl {

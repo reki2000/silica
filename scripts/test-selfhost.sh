@@ -131,6 +131,7 @@ check_run_output() {
 
 check_run_output "$ROOT_DIR/tests/run/syntax_core.slc" "$SYNTAX_CORE_OUT"
 check_run_output "$ROOT_DIR/tests/run/optional.slc" "$OPTIONAL_OUT"
+check_run_output "$ROOT_DIR/tests/run/function_pointers.slc" "3 5 42 24 9 12 2 11 4 4 8 6 hello 42 36 11 same"
 
 check_portable_and_modes() {
     local src="$1"
@@ -518,6 +519,65 @@ pub fn main() {
 }
 EOF
 check_portable_and_modes "$TMPDIR/mp/app"
+
+cat >"$TMPDIR/stage1_generics_closures.slc" <<'EOF'
+package main
+
+const PSMCT32 u32 = 0
+const PSMT8 u32 = 19
+
+struct Point { x i32, y i32 }
+
+struct Box[T] { val T }
+impl[T] Box[T] {
+    static fn of(v T) Box[T] = Box{val: v}
+    fn get() T = self.val
+    mut fn set(v T) { self.val = v }
+}
+
+struct Ring[T, N usize] { items [N]T }
+impl[T, N usize] Ring[T, N] {
+    fn first() T = self.items[0]
+    fn cap() usize = N
+}
+
+fn id[T](x T) T = x
+fn texel[PSM u32](x u32) u32 {
+    if PSM {
+    case PSMCT32: x * 4
+    case PSMT8: x
+    else: 0
+    }
+}
+fn apply_u32(v u32, f fn(u32) u32) u32 = f(v)
+fn run0(f fn() u32) u32 = f()
+fn mutate(mut p Point, f fn(mut Point)) { f(mut p) }
+
+pub fn main() {
+    id[u64](5).assert_eq(5)
+    id(42.u32).u64.assert_eq(42)
+    texel[PSMCT32](7).u64.assert_eq(28)
+    texel[PSMT8](7).u64.assert_eq(7)
+
+    var b = Box[u32].of(10)
+    b.get.u64.assert_eq(10)
+    b.set(25)
+    b.get.u64.assert_eq(25)
+
+    let r Ring[u32, 4] = Ring{items: [11, 22, 33, 44]}
+    r.first.u64.assert_eq(11)
+    r.cap.u64.assert_eq(4)
+
+    let dbl fn(u32) u32 = | x u32 | x * 2
+    apply_u32(7, dbl).u64.assert_eq(14)
+    apply_u32(10, | x | x + 5).u64.assert_eq(15)
+    run0(|| 42).u64.assert_eq(42)
+    var p = Point{x: 1, y: 2}
+    mutate(mut p, | mut q | { q.x += 10 })
+    p.x.u64.assert_eq(11)
+}
+EOF
+check_portable_and_modes "$TMPDIR/stage1_generics_closures.slc"
 
 for ui in e0201_inferred_array_param.slc e0201_fn_pointer_arity.slc e0201_fn_pointer_call.slc e0201_fn_pointer_extern.slc e0201_fn_pointer_mode.slc e0201_fn_pointer_unsafe.slc; do
     out=""

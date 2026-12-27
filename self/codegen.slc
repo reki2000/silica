@@ -2235,7 +2235,13 @@ impl Codegen {
                 }
             }
             let is_void = fn_info.ret_type == TY_VOID
-            self.emit_block_contents(ast, prog, fn_info.body_id, String.new, !is_void, mut out, 1)
+            if ast.exprs[fn_info.body_id].kind == ExprKind.Block {
+                self.emit_block_contents(ast, prog, fn_info.body_id, String.new, !is_void, mut out, 1)
+            } else if !is_void {
+                self.emit_return_expr(ast, prog, fn_info.body_id, mut out, 1)
+            } else {
+                self.emit_expr_stmt(ast, prog, fn_info.body_id, mut out, 1)
+            }
             if is_void {
                 self.emit_drop_current_scope(ast, prog, mut out, 1)
             }
@@ -5416,6 +5422,11 @@ impl Codegen {
                 s.push_str("; ")
             }
             s.push_str("})"); s
+        case ExprKind.Closure:
+            var s = String.from("(&")
+            s.push_string(fn_c_name(prog, er.target_id))
+            s.push_byte(')')
+            s
         else:
             String.from("0")
         }
