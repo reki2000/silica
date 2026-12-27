@@ -310,10 +310,11 @@ func (t *NamedType) typeNode()           {}
 
 // ArrayType represents a fixed-size array `[N]T`.
 type ArrayType struct {
-	Len     string
-	LenExpr Expr
-	Elem    TypeExpr
-	Span    span.Span
+	Len         string
+	LenExpr     Expr
+	InferredLen bool
+	Elem        TypeExpr
+	Span        span.Span
 }
 
 func (t *ArrayType) NodeSpan() span.Span { return t.Span }

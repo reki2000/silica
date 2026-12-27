@@ -205,6 +205,7 @@ type Program struct {
 	Package        string
 	UsesGpu        bool
 	UsesThreads    bool
+	UsesState      bool
 	Consts         map[string]*ConstDef
 	ConstOrder     []string
 	Structs        map[string]*StructDef
@@ -320,7 +321,7 @@ type StructDef struct {
 	Order       []string
 	Attrs       []Attr
 	IsReprC     bool
-	IsSaveState bool
+	IsState     bool
 	IsNonCopy   bool
 	IsLinear    bool
 	IsSynthetic bool
@@ -345,6 +346,7 @@ type EnumDef struct {
 	Name        string
 	HasPayloads bool
 	IsError     bool
+	IsState     bool
 	Variants    []*EnumVariantDef
 	VariantMap  map[string]*EnumVariantDef
 	Attrs       []Attr
@@ -372,6 +374,7 @@ type BitStructDef struct {
 	Order          []string                // named field names in declaration order
 	FixedMask      uint64                  // mask of all fixed (= val) bits
 	FixedVal       uint64                  // normalized values shifted into position
+	IsState        bool
 	Attrs          []Attr
 	Pub            bool
 	Span           span.Span
@@ -481,6 +484,8 @@ type FuncDef struct {
 	Params          []*ParamDef
 	ReturnType      *Type
 	Body            *Block
+	StateGenKind    string // "", "size", "save", or "load" for `@state` generated methods
+	StateWireSize   uint64
 	HasBecome       bool
 	OrigGeneric     bool // true if produced from a generic or implicit-interface template
 	Span            span.Span

@@ -367,7 +367,7 @@ func (c *checker) instantiateStruct(templateName string, typeArgs []*Type, sp sp
 		Fields:      make(map[string]*FieldDef),
 		Attrs:       attrs,
 		IsReprC:     hasAttr(attrs, "repr"),
-		IsSaveState: hasAttr(attrs, "savestate"),
+		IsState:     hasAttr(attrs, "state"),
 		IsNonCopy:   hasAttr(attrs, "noncopy") || hasAttr(attrs, "linear"),
 		IsLinear:    hasAttr(attrs, "linear"),
 		GpuLayout:   strings.ToLower(gpuLayout),

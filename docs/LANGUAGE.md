@@ -18,7 +18,7 @@ Prioritized core principles:
 ### Concrete Syntax Rules
 
 - **No `<...>` in syntax**: Generics, owned values, lists, and maps use square brackets (`List[T]`, `Map[K, V]`, `Own[T]`, `struct Arena[T]`).
-- **`@` only on declarations**: Attributes such as `@repr(c)`, `@export(flutter)`, `@export(wasm)`, `@interp`, `@savestate`, `@noncopy`, `@linear`, and `@cc(interp)` decorate declarations, never expressions.
+- **`@` only on declarations**: Attributes such as `@repr(c)`, `@export(flutter)`, `@export(wasm)`, `@interp`, `@state`, `@noncopy`, `@linear`, and `@cc(interp)` decorate declarations, never expressions.
 - **Minimal colons**: Bindings, struct fields, and parameters write `name Type` without `:`. Colons appear only in `case ...:`, `else:`, `Struct{field: val}`, and `bitstruct Name : Backing`.
 - **Optional semicolons (parser-side ASI)**: Statements end at `;` or a newline. A line that starts with `.`, `..`, or a binary operator continues the previous one, except for `-`, `*`, and `&`, which are also prefix operators. A leading `(` on a new line always begins a new statement.
 - **Explicit `unsafe`**: Raw pointer field access (`ptr->field`), dereference (`*ptr`), pointer indexing (`ptr[i]`), `extern "C"` calls, and inline `asm(...)` require an `unsafe` block or `unsafe fn`.
@@ -225,6 +225,9 @@ impl Bus for CpuBus {
 ```
 
 - Inside `impl` and `interface`, `self` is implicit: `fn` borrows `self` immutably, `mut fn` borrows `self` mutably, `move fn` consumes `self` by value, and `static fn` declares an associated function without `self` (called as `Type.f(...)`). Modifier order is `Attr* pub? unsafe? (mut | move | static)? fn`. Explicit `self` in parameter lists and `mut`/`move`/`static` on top-level or `extern` functions are syntax errors (`E0101`).
+- **Implicit `self.` access**: Inside non-`static` `impl` methods, direct fields and methods of `self` may be accessed without the `self.` prefix (resolution order: locals/params → `self` fields/methods → package constants/functions). If a parameter or local shadows a `self` member, the compiler emits a `W0201` warning and explicit `self.name` disambiguates.
+- **Inferred array length (`[_]T`)**: In `const`, `let`, and `var` declarations with an initializer (including nested `[_][_]T`), `[_]T` infers the fixed array length `N` from the initializer (rejected with `E0201` in positions without an initializer or on empty `[]`).
+- **`@state` serialization**: Annotating a `struct`, `enum`, or `bitstruct` with `@state` enforces compile-time serializability (rejecting raw pointers, function pointers, `usize`/`isize`, heap containers, and non-`@state` user types with `E0201`) and generates `static fn state_size() usize`, `fn save_state(dst mut []u8) usize | StateErr`, and `mut fn load_state(src []u8) usize | StateErr` using a deterministic, padding-free little-endian wire format (`StateErr` = `BufferTooSmall | InvalidTag`).
 - `impl` blocks can be split across multiple files in the same package, and can target primitive and built-in types (`impl u32 { ... }`, `impl Str { ... }`, `impl String { ... }`) to add extension methods, 0-arg getters, and associated `static fn` functions without extra keywords.
 - Interface-typed parameters are monomorphized automatically at every call site (zero dynamic dispatch overhead).
 - User-defined generics use square brackets: `struct Arena[T] { ... }`, `impl Arena[T] { ... }`, `fn swap[T](mut a T, mut b T)`. Arguments are inferred, or given explicitly: `id[u64](5)`.

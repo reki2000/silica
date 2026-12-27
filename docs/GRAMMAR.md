@@ -79,7 +79,7 @@ Attributes are not allowed on `const`.
 ```ebnf
 Type      := TypeAtom % "|"
 TypeAtom  := Ident ( "." Ident )? TypeArgs?
-           | "[" Expr "]" TypeAtom                       // array; the length is a constant
+           | "[" ( Expr | "_" ) "]" TypeAtom             // array; constant length, or `_` inferred from initializer
            | "mut"? "[" "]" TypeAtom                     // slice
            | "*" ( "const" | "mut" ) TypeAtom            // raw pointer
            | "fn" "(" ( ( "mut" | "move" )? Type ) % "," ")" TypeAtom?   // function pointer; `mut []T` is a slice

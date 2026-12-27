@@ -223,6 +223,7 @@ func CheckFiles(files []*ast.File, diags *span.DiagBag) *Program {
 	c.resolveInterfaces()
 	c.resolveExterns()
 	c.registerFuncsAndImpls()
+	c.checkStateDecls()
 	c.checkFieldMethodCollisions()
 	c.resolveConsts()
 	c.checkAllBodies()
@@ -421,7 +422,7 @@ func (c *checker) validateAttrs(attrs []Attr, kind string) {
 		switch kind {
 		case "struct":
 			switch a.Name {
-			case "repr", "savestate", "noncopy", "linear", "gpu_layout", "gpu_pod", "drop", "unsafe_send", "nonsend":
+			case "repr", "state", "noncopy", "linear", "gpu_layout", "gpu_pod", "drop", "unsafe_send", "nonsend":
 			default:
 				c.errorf("E0201", a.Span, fmt.Sprintf("unknown or unsupported attribute `@%s` on struct", a.Name))
 			}
@@ -443,13 +444,13 @@ func (c *checker) validateAttrs(attrs []Attr, kind string) {
 			}
 		case "enum":
 			switch a.Name {
-			case "repr", "savestate", "noncopy":
+			case "repr", "state", "noncopy":
 			default:
 				c.errorf("E0201", a.Span, fmt.Sprintf("unknown or unsupported attribute `@%s` on enum", a.Name))
 			}
 		case "bitstruct":
 			switch a.Name {
-			case "savestate":
+			case "state":
 			default:
 				c.errorf("E0201", a.Span, fmt.Sprintf("unknown or unsupported attribute `@%s` on bitstruct", a.Name))
 			}
@@ -522,7 +523,7 @@ func (c *checker) collectDecls(file *ast.File) {
 				Fields:      make(map[string]*FieldDef),
 				Attrs:       attrs,
 				IsReprC:     hasAttr(attrs, "repr"),
-				IsSaveState: hasAttr(attrs, "savestate"),
+				IsState:     hasAttr(attrs, "state"),
 				IsNonCopy:   hasAttr(attrs, "noncopy") || hasAttr(attrs, "linear"),
 				IsLinear:    hasAttr(attrs, "linear"),
 				GpuLayout:   strings.ToLower(gpuLayout),
@@ -544,6 +545,7 @@ func (c *checker) collectDecls(file *ast.File) {
 			c.prog.Enums[d.Name] = &EnumDef{
 				Name:       d.Name,
 				IsError:    d.IsError,
+				IsState:    hasAttr(eAttrs, "state"),
 				VariantMap: make(map[string]*EnumVariantDef),
 				Attrs:      eAttrs,
 				Pub:        d.Pub,
@@ -560,8 +562,9 @@ func (c *checker) collectDecls(file *ast.File) {
 			bsAttrs := convertAttrs(d.Attrs)
 			c.validateAttrs(bsAttrs, "bitstruct")
 			c.prog.BitStructs[d.Name] = &BitStructDef{
-				Name:   d.Name,
-				Fields: make(map[string]*BitFieldDef),
+				Name:    d.Name,
+				IsState: hasAttr(bsAttrs, "state"),
+				Fields:  make(map[string]*BitFieldDef),
 				Attrs:  bsAttrs,
 				Pub:    d.Pub,
 				Span:   d.Span,
@@ -717,6 +720,10 @@ func (c *checker) resolveType(te ast.TypeExpr) *Type {
 		}
 
 	case *ast.ArrayType:
+		if t.InferredLen {
+			c.errorf("E0201", t.Span, "inferred array length `[_]T` is only allowed in `const`, `let`, and `var` with an initializer")
+			return ErrorType()
+		}
 		elem := c.resolveType(t.Elem)
 		if t.LenExpr != nil {
 			n, ok := c.evalConstInt(t.LenExpr)
@@ -1631,7 +1638,12 @@ func (c *checker) resolveConsts() {
 			c.errorf("E0201", d.Span, fmt.Sprintf("duplicate const declaration `%s`", d.Name))
 			continue
 		}
-		ct := c.resolveType(d.Type)
+		var ct *Type
+		if hasInferredArrayLen(d.Type) {
+			ct = c.resolveTypeWithInit(d.Type, d.Value)
+		} else {
+			ct = c.resolveType(d.Type)
+		}
 		c.prog.Consts[d.Name] = &ConstDef{
 			Name: d.Name,
 			Pub:  d.Pub,
@@ -1678,6 +1690,11 @@ func (c *checker) checkPendingFunc(pf pendingFunc) {
 	c.valuePos = false
 	for _, p := range fn.Params {
 		c.scope.define(p.Name, p.Type, p.Mode == ModeMut, p.IsSelf)
+	}
+	for _, p := range fn.Params {
+		if !p.IsSelf {
+			c.warnSelfShadow(p.Name, "parameter", p.Span)
+		}
 	}
 	if pf.decl.Body != nil {
 		fn.Body = c.checkFuncBody(pf.decl.Body, fn.ReturnType)
@@ -2069,10 +2086,95 @@ func (c *checker) checkForIn(s *ast.ForInStmt) *ForInStmt {
 	}
 }
 
+func hasInferredArrayLen(te ast.TypeExpr) bool {
+	if at, ok := te.(*ast.ArrayType); ok {
+		return at.InferredLen || hasInferredArrayLen(at.Elem)
+	}
+	return false
+}
+
+func (c *checker) resolveTypeWithInit(te ast.TypeExpr, init ast.Expr) *Type {
+	at, ok := te.(*ast.ArrayType)
+	if !ok || !hasInferredArrayLen(te) {
+		return c.resolveType(te)
+	}
+	if init == nil {
+		c.errorf("E0201", at.Span, "inferred array length `[_]T` requires an initializer")
+		return ErrorType()
+	}
+	if al, isLit := init.(*ast.ArrayLitExpr); isLit {
+		var n uint64
+		if at.InferredLen {
+			if len(al.Elems) == 0 {
+				c.errorf("E0201", at.Span, "cannot infer array length from empty array literal `[]`")
+				return ErrorType()
+			}
+			n = uint64(len(al.Elems))
+		} else {
+			resolved := c.resolveType(&ast.ArrayType{Len: at.Len, LenExpr: at.LenExpr, Elem: &ast.NamedType{Name: "u8", Span: at.Span}, Span: at.Span})
+			if resolved.Kind != TypeArray {
+				return ErrorType()
+			}
+			n = resolved.Len
+		}
+		elem := c.resolveTypeWithInit(at.Elem, al.Elems[0])
+		if elem.Kind == TypeError {
+			return ErrorType()
+		}
+		if hasInferredArrayLen(at.Elem) && elem.Kind == TypeArray {
+			for i := 1; i < len(al.Elems); i++ {
+				if sub, ok := al.Elems[i].(*ast.ArrayLitExpr); ok && uint64(len(sub.Elems)) != elem.Len {
+					c.errorf("E0201", sub.Span, fmt.Sprintf("inconsistent inner array length: expected %d, got %d", elem.Len, len(sub.Elems)))
+				}
+			}
+		}
+		return ArrayType(elem, n)
+	}
+	// Non-literal initializer (e.g., `let b [_]u8 = a.clone` or `let b [_]u8 = a`).
+	if c.scope == nil {
+		c.scope = newScope(nil)
+		defer func() { c.scope = nil }()
+	}
+	probe := c.checkExprVal(init, nil, true)
+	pt := probe.ExprType()
+	if pt.Kind == TypeError {
+		return ErrorType()
+	}
+	return c.resolveArrayTypeFromType(at, pt)
+}
+
+func (c *checker) resolveArrayTypeFromType(te ast.TypeExpr, initType *Type) *Type {
+	at, ok := te.(*ast.ArrayType)
+	if !ok || !hasInferredArrayLen(te) {
+		return c.resolveType(te)
+	}
+	if initType == nil || initType.Kind != TypeArray {
+		c.errorf("E0201", at.Span, fmt.Sprintf("cannot infer array length `[_]T` from non-array type `%s`", initType.String()))
+		return ErrorType()
+	}
+	n := initType.Len
+	if !at.InferredLen {
+		resolved := c.resolveType(&ast.ArrayType{Len: at.Len, LenExpr: at.LenExpr, Elem: &ast.NamedType{Name: "u8", Span: at.Span}, Span: at.Span})
+		if resolved.Kind != TypeArray {
+			return ErrorType()
+		}
+		n = resolved.Len
+	}
+	elem := c.resolveArrayTypeFromType(at.Elem, initType.Elem)
+	if elem.Kind == TypeError {
+		return ErrorType()
+	}
+	return ArrayType(elem, n)
+}
+
 func (c *checker) checkLetVar(name string, typeAnn ast.TypeExpr, init ast.Expr, mutable bool, sp span.Span) *LetStmt {
 	var annType *Type
 	if typeAnn != nil {
-		annType = c.resolveType(typeAnn)
+		if init != nil && hasInferredArrayLen(typeAnn) {
+			annType = c.resolveTypeWithInit(typeAnn, init)
+		} else {
+			annType = c.resolveType(typeAnn)
+		}
 	}
 	if init == nil {
 		varType := annType
@@ -2080,6 +2182,7 @@ func (c *checker) checkLetVar(name string, typeAnn ast.TypeExpr, init ast.Expr, 
 			c.errorf("E0201", sp, fmt.Sprintf("uninitialized `var %s` requires a type annotation", name))
 			varType = ErrorType()
 		}
+		c.warnSelfShadow(name, "local variable", sp)
 		c.scope.define(name, varType, mutable, false)
 		return &LetStmt{
 			Name:    name,
@@ -2097,6 +2200,7 @@ func (c *checker) checkLetVar(name string, typeAnn ast.TypeExpr, init ast.Expr, 
 	} else {
 		varType = materializeUntypedExpr(initExpr)
 	}
+	c.warnSelfShadow(name, "local variable", sp)
 	c.scope.define(name, varType, mutable, false)
 	return &LetStmt{
 		Name:    name,
@@ -2505,6 +2609,55 @@ func (c *checker) checkExprKind(expr ast.Expr, expected *Type) Expr {
 	}
 }
 
+func (c *checker) selfMemberKind(name string) string {
+	if name == "" || name == "_" || name == "self" {
+		return ""
+	}
+	if c.curSelfType == nil || c.scope == nil || c.scope.lookup("self") == nil {
+		return ""
+	}
+	st := c.curSelfType
+	switch st.Kind {
+	case TypeStruct:
+		if sd := c.prog.Structs[st.Name]; sd != nil && sd.Fields[name] != nil {
+			return "field"
+		}
+	case TypeBitStruct:
+		if bs := c.prog.BitStructs[st.Name]; bs != nil && (name == "raw" || bs.Fields[name] != nil) {
+			return "field"
+		}
+	case TypeView:
+		if vd := c.prog.Views[st.Name]; vd != nil && vd.Fields[name] != nil {
+			return "field"
+		}
+	}
+	if st.Name != "" {
+		if c.prog.LookupMethod(st.Name, name) != nil {
+			return "method"
+		}
+		if c.genericMethods[st.Name] != nil && c.genericMethods[st.Name][name] != nil {
+			return "method"
+		}
+	}
+	return ""
+}
+
+func (c *checker) warnSelfShadow(name, what string, sp span.Span) {
+	kind := c.selfMemberKind(name)
+	if kind == "" {
+		return
+	}
+	c.diags.Add(span.Diagnostic{
+		Code:     "W0201",
+		Severity: span.SeverityWarning,
+		Message:  fmt.Sprintf("%s `%s` shadows %s `self.%s`", what, name, kind, name),
+		Labels: []span.Label{
+			{Span: sp, Message: fmt.Sprintf("shadows `self.%s`", name), Primary: true},
+		},
+		Help: fmt.Sprintf("rename `%s` (e.g. `_%s`) or use `self.%s` explicitly", name, name, name),
+	})
+}
+
 func (c *checker) checkIdent(e *ast.IdentExpr) Expr {
 	if v := c.scope.lookup(e.Name); v != nil {
 		c.recordClosureCapture(e.Name, v, false, e.Span)
@@ -2526,6 +2679,13 @@ func (c *checker) checkIdent(e *ast.IdentExpr) Expr {
 			}
 		}
 		return base
+	}
+	if c.selfMemberKind(e.Name) != "" {
+		return c.checkField(&ast.FieldExpr{
+			Target: &ast.SelfExpr{Span: e.Span},
+			Field:  e.Name,
+			Span:   e.Span,
+		}, nil)
 	}
 	if cd := c.prog.Consts[e.Name]; cd != nil {
 		return &IdentExpr{Name: e.Name, IsConst: true, Type: cd.Type, Span: e.Span}
@@ -3569,6 +3729,15 @@ func (c *checker) checkCall(e *ast.CallExpr, expected *Type) Expr {
 				return call
 			}
 		}
+		// Implicit `self.method(...)` inside non-static `impl` methods.
+		if c.scope.lookup(id.Name) == nil && c.selfMemberKind(id.Name) != "" {
+			return c.checkMethodCall(&ast.MethodCallExpr{
+				Receiver: &ast.SelfExpr{Span: id.Span},
+				Method:   id.Name,
+				Args:     e.Args,
+				Span:     e.Span,
+			}, expected)
+		}
 	}
 
 	// Handle `Enum.Variant(args...)` and `pkg.fn(args...)` / `pkg.Enum.Variant`.
@@ -4431,6 +4600,9 @@ func (c *checker) checkMethodCall(e *ast.MethodCallExpr, expected *Type) Expr {
 		}
 		if res := c.checkNamespaceCall(id.Name, e.Method, e.Args, e.Span); res != nil {
 			return res
+		}
+		if fn := c.prog.LookupMethod(id.Name, e.Method); fn != nil && (len(fn.Params) == 0 || !fn.Params[0].IsSelf) {
+			return c.checkConcreteCall(fn.Name, fn.MangledName, fn.Params, fn.ReturnType, nil, ModeRead, false, false, false, e.Args, e.Span)
 		}
 		if pt, isPrim := parsePrimitiveType(id.Name); isPrim && pt.Kind == TypeEndian && e.Method == "from" {
 			return c.checkEndianFrom(pt, e.Args, e.Span)

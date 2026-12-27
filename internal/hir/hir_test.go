@@ -819,7 +819,7 @@ pub fn bad_view(v V) {
 	prog, diags := checkSource(t, "attrs_drop.slc", `
 package test
 @repr(c)
-@savestate
+@state
 @noncopy
 struct State { x u8 }
 
@@ -835,7 +835,7 @@ pub fn entry(s State) u8 = s.x
 		t.Fatalf("expected 0 errors for attrs_drop, got %+v", diags.Items)
 	}
 	st := prog.Structs["State"]
-	if !st.IsReprC || !st.IsSaveState || !st.IsNonCopy {
+	if !st.IsReprC || !st.IsState || !st.IsNonCopy {
 		t.Errorf("unexpected State attrs: %+v", st)
 	}
 	if prog.IsCopy(StructType("State")) {
@@ -1187,5 +1187,35 @@ fn main() {
 	_, d := checkSource(t, "gen_fn_addr.slc", badSrc)
 	if len(d.Items) != 1 || d.Items[0].Code != "E0201" || !strings.Contains(d.Items[0].Message, "generic function") {
 		t.Fatalf("expected single generic function address E0201, got: %+v", d.Items)
+	}
+}
+
+func TestImplicitSelfShadowingWarning(t *testing.T) {
+	src := `package test
+struct Cpu {
+    pc u32
+}
+impl Cpu {
+    mut fn set_pc(pc u32) {
+        self.pc = pc
+    }
+    fn read_local() u32 {
+        let pc u32 = 5
+        pc + self.pc
+    }
+}
+`
+	_, diags := checkSource(t, "shadow.slc", src)
+	if diags.HasErrors() {
+		t.Fatalf("unexpected errors: %+v", diags.Items)
+	}
+	warns := 0
+	for _, d := range diags.Items {
+		if d.Severity == span.SeverityWarning && d.Code == "W0201" {
+			warns++
+		}
+	}
+	if warns != 2 {
+		t.Fatalf("expected 2 W0201 shadowing warnings, got %d: %+v", warns, diags.Items)
 	}
 }

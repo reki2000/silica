@@ -77,7 +77,7 @@ func TestFunctionPointers(t *testing.T) {
 // @linear resources, second-class closures, and thread.scope) in both -O2 and --debug.
 func TestBorrowingV06(t *testing.T) {
 	slc := buildSlc(t)
-	for _, file := range []string{"borrowing_v06.slc", "thread_scope.slc"} {
+	for _, file := range []string{"borrowing_v06.slc", "thread_scope.slc", "v06_issues.slc"} {
 		src := filepath.Join("run", file)
 		for _, opt := range []string{"-O2", "--debug"} {
 			t.Run(file+"/"+opt, func(t *testing.T) {

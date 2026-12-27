@@ -1505,6 +1505,15 @@ impl ParserState {
                 tn.elem_id = elem
                 return ast.add_type(tn)
             }
+            if self.at(toks, TokKind.Underscore) && self.peek(toks, 1).kind == TokKind.RBracket {
+                self.unsupported(mut diags, start, "inferred array length `[_]T` is")
+                self.advance(toks)
+                self.advance(toks)
+                let elem = self.parse_type_atom(sm, toks, mut ast, mut diags)
+                var tn = mk_empty_type(TypeKind.Array, self.span_from(toks, start))
+                tn.elem_id = elem
+                return ast.add_type(tn)
+            }
             var len_id u32 = NO_ID
             if self.at(toks, TokKind.IntLit) && self.peek(toks, 1).kind == TokKind.RBracket {
                 let lr = self.int_lit(sm, toks, mut diags, "array length")

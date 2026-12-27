@@ -46,8 +46,8 @@ func TestParseAllRepoSLCFiles(t *testing.T) {
 		}
 	}
 	sort.Strings(files)
-	if len(files) != 40 {
-		t.Fatalf("expected 40 .slc files across examples/ and tests/ui/, found %d: %v", len(files), files)
+	if len(files) != 42 {
+		t.Fatalf("expected 42 .slc files across examples/ and tests/ui/, found %d: %v", len(files), files)
 	}
 
 	for _, path := range files {
@@ -78,7 +78,7 @@ const LUT [4]u8 = [1, 2, 3, 4]
 @repr(c)
 @export(flutter)
 @export("C")
-@savestate
+@state
 @noncopy
 pub struct Regs[T, U] {
     a u8

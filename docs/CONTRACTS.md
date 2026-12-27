@@ -9,7 +9,7 @@ This file is the single source of truth shared across all packages of the `silic
 
 ## 2. Core Design Principles (v0.2 Simplified Syntax)
 - **No `<...>` anywhere in syntax** (no generic parameter lists, no turbofish, no `Own<T>`, no `vec<T, N>`).
-- **No `@` in expressions** (`@` is strictly for declaration attributes like `@export(flutter)`, `@interp`, `@noncopy`, `@savestate`, `@repr(c)`).
+- **No `@` in expressions** (`@` is strictly for declaration attributes like `@export(flutter)`, `@interp`, `@noncopy`, `@state`, `@linear`, `@repr(c)`).
 - **No colons in bindings/fields/params/`bitstruct`/`bits(...)`** (`name Type`). Colons `:` appear only in `case ...:`, `else:`, `Struct{field: val}`, and `bitstruct Name : Backing`.
 - **Parser-side ASI (optional semicolons)**: `lexer.Token.AfterNL` is `true` whenever whitespace or comments since the previous token contained a `\n`. A statement ends at `;` or such a newline. A line that starts with `.`, `..`, `->`, or a binary operator that cannot start an expression continues the previous one. See [GRAMMAR.md](GRAMMAR.md#2-lines).
 - **Default two's-complement wrapping arithmetic**: `+`, `-`, `*`, `<<`, `>>`, `+=`, `-=`, etc. always wrap modulo $2^W$ (shifts mask amount by `W-1` for `W >= 1`, unsigned `>>` is logical, signed `>>` is arithmetic). `+%`, `-%`, `*%`, `<<%`, `>>%`, `+|`, `-|`, `+%=`, `-%=` are removed. Saturating arithmetic uses `sat_add(a, b)` / `sat_sub(a, b)`.
@@ -198,8 +198,11 @@ v0.3 adds the following features. [GRAMMAR.md](GRAMMAR.md) has the current synta
 - `slc build --portable-c` (typically combined with `--emit-c`) emits portable C suitable for compiling with both `clang` and `gcc` to bootstrap `bootstrap/slc_boot.c`.
 - In `--portable-c` mode, Clang-only `__attribute__((preserve_none))` and `__attribute__((musttail))` are omitted (`become` lowers to a plain `return`), vector typedefs guard `ext_vector_type` vs GCC `vector_size` with a portable splat helper, and compiler-specific attributes/builtins/bswap/carry operations are wrapped in portable macros/fallbacks.
 
-### 6.7 v0.6 Borrowing Extensions & Implicit `self`
+### 6.7 v0.6 Extensions
 - **Implicit `self` in `impl` and `interface` methods**: `fn` (immutable `self`), `mut fn` (`mut self`), `move fn` (`move self`), and `static fn` (associated function without `self`; `static` is contextual). Explicit `self` in parameter lists and `mut`/`move`/`static` outside `impl`/`interface` are `E0101`.
+- **Implicit `self.` field & method access**: Non-`static` `impl` methods resolve unqualified `self` fields and methods after locals/params; shadowing a `self` member emits warning `W0201`.
+- **Inferred array length (`[_]T`)**: Supported in `const`, `let`, and `var` with an initializer (including nested `[_][_]T`); rejected elsewhere (`E0201`).
+- **`@state` serialization**: Replaces `@savestate`; enforces compile-time serializability (`E0201`) and generates `state_size()`, `save_state(dst mut []u8) usize | StateErr`, and `load_state(src []u8) usize | StateErr` in deterministic little-endian format without struct padding.
 - **Last-use borrow release (NLL)**: Local borrows (including tuple bindings from `split_at` / `split_at_mut`) expire after their last use in the enclosing block; re-assigning a borrow variable recomputes its last use.
 - **Disjoint slicing, swapping & endian reinterpret views**: `split_at(mid)`, `split_at_mut(mid)`, `swap_at(i, j)` (all bounds-checked in release builds too), and `.as_u16le`..`.as_i64be` (plus `_mut()`) on byte slices/arrays backed by `packed, may_alias` endian structs.
 - **Single-receiver borrow returns**: Methods (`fn` / `mut fn`, and free functions with at most one borrowed parameter) may return `[]T`, `mut []T`, or a `view` (`E0301` on local escape or ambiguous origin).

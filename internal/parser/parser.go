@@ -1106,6 +1106,17 @@ func (p *parser) parseTypeAtom() ast.TypeExpr {
 				Span:    p.spanFrom(start),
 			}
 		}
+		if p.at(lexer.TokenUnderscore) && p.peek(1).Kind == lexer.TokenRBracket {
+			p.advance() // _
+			p.mark(p.pos, tightAfter)
+			p.advance() // ]
+			elem := p.parseTypeAtom()
+			return &ast.ArrayType{
+				InferredLen: true,
+				Elem:        elem,
+				Span:        p.spanFrom(start),
+			}
+		}
 		var lenStr string
 		var lenExpr ast.Expr
 		if p.at(lexer.TokenIntLit) && p.peek(1).Kind == lexer.TokenRBracket {

@@ -254,6 +254,7 @@ func EmitC(prog *hir.Program, opts EmitOptions) (string, error) {
 	if e.prog.UsesThreads {
 		e.emitThreadRuntime()
 	}
+	e.emitStateHelpers()
 	e.emitAluHelpers()
 	e.emitSatHelpers()
 	e.emitBitOpHelpers()
@@ -3350,6 +3351,12 @@ func (e *emitter) emitFuncDefs() error {
 		}
 
 		isVoid := fn.ReturnType == nil || fn.ReturnType.Kind == hir.TypeVoid
+		if fn.StateGenKind != "" {
+			e.emitStateMethodBody(fn)
+			e.indent--
+			e.writef("}\n\n")
+			continue
+		}
 		if fn.Body != nil {
 			e.emitBlockContents(fn.Body, !isVoid, "", !isVoid)
 			if !fn.Body.Diverges && !isVoid && fn.Body.TailExpr == nil {

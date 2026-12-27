@@ -209,3 +209,10 @@ impl S {
     move fn finish() u32 = self.n
     unsafe mut fn raw() {}
 }
+=== inferred_array_len
+package a
+const A [_]u32 = [1, 2, 3]
+const M [_][_]u8 = [[1, 2], [3, 4]]
+fn f() {
+    let b [_]u8 = [1, 2]
+}
