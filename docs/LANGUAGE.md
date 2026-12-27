@@ -75,6 +75,10 @@ Top-level constants (`const NAME Type = expr`) support scalars and fixed arrays 
 
 ## 4. Expressions, Arithmetic & Bit Operations
 
+### Order of Evaluation
+
+The receiver and the arguments of a call are evaluated from left to right, so `f(next(mut c), next(mut c))` passes the first result first, and `f(c.n, next(mut c))` passes the old value of `c.n`. An assignment evaluates its value before its place. A compound assignment such as `a[f()] += g()` finds its place first, once.
+
 ### Wrapping Arithmetic & Explicit Conversions
 
 - `+`, `-`, `*`, `<<`, `>>`, and compound assignments (`+=`, `-=`, etc.) always wrap modulo $2^W$. Shift amounts are masked by `W - 1` (for `W >= 1`); unsigned `>>` is logical and signed `>>` is arithmetic.

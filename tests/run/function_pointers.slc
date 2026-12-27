@@ -36,6 +36,11 @@ fn fold(values []u32, start u32, f fn(u32, u32) u32) u32 {
 fn apply[T](v T, f fn(T) T) T = f(v)
 fn twice(n i32) i32 = n * 2
 
+fn replace(mut d Device) u32 {
+    d.read = &mul
+    d.base
+}
+
 fn show(n u32) { os.println(f"{n}") }
 
 fn main() {
@@ -74,5 +79,7 @@ fn main() {
     var n u32 = 3
     for g in list { n = g(n, n) }
     show(n)
+    // the function is read before the arguments change it
+    show(d.read(replace(mut d), 1))
     if f == &add { os.println("same") }
 }
