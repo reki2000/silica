@@ -3507,9 +3507,9 @@ impl CheckerState {
         if bt == TY_ERROR || bt == NO_ID || !self.prog.is_temporary(ast, ex.lhs_id) { return }
         let kind = self.prog.types.kind_of(bt)
         if is_slice && (kind == TyKind.Array || kind == TyKind.List) {
-            self.err(mut diags, ex.sp, move String.from("cannot take a slice of a temporary value; give the value a name first"))
+            self.err_code(mut diags, "E0305", ex.sp, move String.from("cannot take a slice of a temporary value; give the value a name first"))
         } else if !self.prog.is_part(ast, ex.lhs_id) && self.prog.needs_drop(bt) {
-            self.err(mut diags, ex.sp, move String.from("cannot read a part of a temporary value that owns memory; give the value a name first"))
+            self.err_code(mut diags, "E0305", ex.sp, move String.from("cannot read a part of a temporary value that owns memory; give the value a name first"))
         }
     }
 
@@ -4315,5 +4315,9 @@ pub fn check_files(sm SourceMap, mut ast Ast, mut diags DiagBag) CheckedProg {
     }
     cs.collect_decls(mut ast, mut diags)
     cs.check_bodies(mut ast, mut diags)
+    if !diags.has_errors {
+        check_patterns_and_discards(ast, cs.prog, mut diags)
+        check_borrows(ast, cs.prog, mut diags)
+    }
     cs.prog
 }

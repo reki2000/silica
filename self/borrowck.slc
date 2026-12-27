@@ -1,0 +1,492 @@
+package slc
+
+// Stage 2: ownership, borrowing, second-class escape, `become`, and `unsafe` boundary checker.
+// Reports E0301, E0302, E0305, E0306, and E0308.
+
+fn type_is_second_class(prog CheckedProg, tid u32, depth u32) bool {
+    if tid == NO_ID || tid == TY_ERROR || tid.usize >= prog.types.infos.len || depth > 32 {
+        return false
+    }
+    let ti = prog.types.infos[tid]
+    if ti.kind {
+    case TyKind.Slice, TyKind.View: true
+    case TyKind.Option, TyKind.Array: type_is_second_class(prog, ti.elem, depth + 1)
+    case TyKind.Tuple, TyKind.Union:
+        for i in 0..<ti.elems_len {
+            if type_is_second_class(prog, prog.types.elem_pool[(ti.elems_start + i).usize], depth + 1) {
+                return true
+            }
+        }
+        false
+    else: false
+    }
+}
+
+fn approx_type_size(prog CheckedProg, tid u32, depth u32) u64 {
+    if tid == NO_ID || tid == TY_ERROR || tid.usize >= prog.types.infos.len || depth > 32 {
+        return 0
+    }
+    let ti = prog.types.infos[tid]
+    if ti.kind {
+    case TyKind.Bool: 1
+    case TyKind.Int, TyKind.Endian:
+        if ti.is_usize { 8 } else if ti.width <= 8 { 1 } else if ti.width <= 16 { 2 } else if ti.width <= 32 { 4 } else { 8 }
+    case TyKind.Float:
+        if ti.width <= 32 { 4 } else { 8 }
+    case TyKind.Ptr, TyKind.FnPtr, TyKind.Own: 8
+    case TyKind.Str, TyKind.Slice: 16
+    case TyKind.String, TyKind.List: 24
+    case TyKind.Map: 40
+    case TyKind.Vec: 16
+    case TyKind.Array: approx_type_size(prog, ti.elem, depth + 1) * ti.arr_len
+    case TyKind.Struct:
+        var sz u64 = 0
+        if ti.decl_id != NO_ID && ti.decl_id.usize < prog.structs.len {
+            let fs = prog.structs[ti.decl_id].fields_start
+            let fl = prog.structs[ti.decl_id].fields_len
+            for i in 0..<fl {
+                sz += approx_type_size(prog, prog.struct_fields[(fs + i).usize].type_id, depth + 1)
+            }
+        }
+        sz
+    case TyKind.Tuple:
+        var sz u64 = 0
+        for i in 0..<ti.elems_len {
+            sz += approx_type_size(prog, prog.types.elem_pool[(ti.elems_start + i).usize], depth + 1)
+        }
+        sz
+    else: 8
+    }
+}
+
+fn type_is_move(prog CheckedProg, tid u32) bool {
+    if tid == NO_ID || tid == TY_ERROR || tid.usize >= prog.types.infos.len {
+        return false
+    }
+    if prog.types.drop_cache[tid] == 2 {
+        return true
+    }
+    let ti = prog.types.infos[tid]
+    if ti.kind == TyKind.String || ti.kind == TyKind.List || ti.kind == TyKind.Map || ti.kind == TyKind.Own {
+        return true
+    }
+    if ti.kind == TyKind.Array || ti.kind == TyKind.Struct {
+        return approx_type_size(prog, tid, 0) > 64
+    }
+    false
+}
+
+// Extracts the root variable/path key for place expressions (e.g. `x`, `s.a`).
+fn place_root_path(ast Ast, prog CheckedProg, eid u32) (String, bool) {
+    if eid == NO_ID || eid.usize >= ast.exprs.len {
+        return (String.new, false)
+    }
+    let ex = ast.exprs[eid]
+    if ex.kind {
+    case ExprKind.Ident:
+        if prog.expr_res[eid].kind == ResKind.Local {
+            (ast.strs[ex.text_id].clone, true)
+        } else {
+            (String.new, false)
+        }
+    case ExprKind.SelfRef:
+        (String.from("self"), true)
+    case ExprKind.Field:
+        if prog.expr_res[eid].kind != ResKind.Field {
+            (String.new, false)
+        } else {
+            let base = place_root_path(ast, prog, ex.lhs_id)
+            if !base.1 {
+                (String.new, false)
+            } else {
+                var p = base.0
+                p.push_byte('.')
+                p.push_string(ast.strs[ex.text_id])
+                (p, true)
+            }
+        }
+    case ExprKind.Index, ExprKind.SliceRange:
+        place_root_path(ast, prog, ex.lhs_id)
+    case ExprKind.Unary:
+        if ex.u_op == UnaryOp.Move {
+            place_root_path(ast, prog, ex.lhs_id)
+        } else {
+            (String.new, false)
+        }
+    else:
+        (String.new, false)
+    }
+}
+
+fn paths_overlap(a String, b String) bool {
+    if a == b { return true }
+    if a.len < b.len {
+        var pref = a.clone
+        pref.push_byte('.')
+        if b.len > pref.len && String.from_slice(b, 0, pref.len) == pref {
+            return true
+        }
+    }
+    if b.len < a.len {
+        var pref = b.clone
+        pref.push_byte('.')
+        if a.len > pref.len && String.from_slice(a, 0, pref.len) == pref {
+            return true
+        }
+    }
+    false
+}
+
+struct BorrowChecker {
+    in_unsafe bool
+    moved Map[String, u32]
+    moved_keys List[String]
+    locals Map[String, u32] // local var name -> 1 (is_local, not self)
+}
+
+impl BorrowChecker {
+    mut fn mark_moved(move path String) {
+        if !self.moved.has(path) {
+            self.moved.set(move path.clone, 1)
+            self.moved_keys.push(move path)
+        }
+    }
+
+    mut fn unmark_moved(path String) {
+        let _ = self.moved.remove(path)
+    }
+    mut fn check_expr_bc(ast Ast, prog CheckedProg, eid u32, mut diags DiagBag) {
+        if eid == NO_ID || eid.usize >= ast.exprs.len {
+            return
+        }
+        let ex = ast.exprs[eid]
+        let er = prog.expr_res[eid]
+        if ex.kind {
+        case ExprKind.Ident:
+            if er.kind == ResKind.Local {
+                let nm = ast.strs[ex.text_id].clone
+                if self.moved.has(nm) {
+                    var msg = String.from("use of moved value `")
+                    msg.push_string(nm)
+                    msg.push_byte('`')
+                    diags.error("E0305", ex.sp, move msg)
+                }
+            }
+        case ExprKind.Unary:
+            if ex.u_op == UnaryOp.Deref {
+                let ot = prog.expr_types[ex.lhs_id]
+                if prog.types.kind_of(ot) == TyKind.Ptr && !self.in_unsafe {
+                    diags.error_str("E0308", ex.sp, "dereferencing a raw pointer requires an `unsafe` block or `unsafe fn`")
+                }
+            }
+            self.check_expr_bc(ast, prog, ex.lhs_id, mut diags)
+            if ex.u_op == UnaryOp.Move {
+                let pr = place_root_path(ast, prog, ex.lhs_id)
+                if pr.1 && type_is_move(prog, prog.expr_types[ex.lhs_id]) {
+                    self.mark_moved(move pr.0)
+                }
+            }
+        case ExprKind.PtrField:
+            if !self.in_unsafe {
+                diags.error_str("E0308", ex.sp, "raw pointer field access `->` requires an `unsafe` block or `unsafe fn`")
+            }
+            self.check_expr_bc(ast, prog, ex.lhs_id, mut diags)
+        case ExprKind.Index:
+            if prog.types.kind_of(prog.expr_types[ex.lhs_id]) == TyKind.Ptr && !self.in_unsafe {
+                diags.error_str("E0308", ex.sp, "raw pointer indexing requires an `unsafe` block or `unsafe fn`")
+            }
+            let pr = place_root_path(ast, prog, ex.lhs_id)
+            if pr.1 && self.moved.has(pr.0) {
+                var msg = String.from("use of moved value `")
+                msg.push_string(pr.0)
+                msg.push_byte('`')
+                diags.error("E0305", ex.sp, move msg)
+            }
+            self.check_expr_bc(ast, prog, ex.lhs_id, mut diags)
+            self.check_expr_bc(ast, prog, ex.rhs_id, mut diags)
+        case ExprKind.Field:
+            let pr = place_root_path(ast, prog, eid)
+            if pr.1 && self.moved.has(pr.0) {
+                var msg = String.from("use of moved value `")
+                msg.push_string(pr.0)
+                msg.push_byte('`')
+                diags.error("E0305", ex.sp, move msg)
+            }
+            self.check_expr_bc(ast, prog, ex.lhs_id, mut diags)
+        case ExprKind.Asm:
+            if !self.in_unsafe {
+                diags.error_str("E0308", ex.sp, "inline `asm(...)` requires an `unsafe` block or `unsafe fn`")
+            }
+            for i in 0..<ex.items_len {
+                let opid = ast.u32_pool[(ex.items_start + i).usize]
+                self.check_expr_bc(ast, prog, ast.asm_ops[opid].expr_id, mut diags)
+            }
+        case ExprKind.Unsafe:
+            let prev = self.in_unsafe
+            self.in_unsafe = true
+            self.check_block_bc(ast, prog, ex.lhs_id, mut diags)
+            self.in_unsafe = prev
+        case ExprKind.Block:
+            self.check_block_bc(ast, prog, eid, mut diags)
+        case ExprKind.If:
+            self.check_expr_bc(ast, prog, ex.lhs_id, mut diags)
+            let saved_keys = self.snapshot_moved()
+            self.check_block_bc(ast, prog, ex.rhs_id, mut diags)
+            self.restore_moved(saved_keys)
+            if ex.extra_id != NO_ID {
+                self.check_expr_bc(ast, prog, ex.extra_id, mut diags)
+                self.restore_moved(saved_keys)
+            }
+        case ExprKind.Switch:
+            self.check_expr_bc(ast, prog, ex.lhs_id, mut diags)
+            let saved_keys = self.snapshot_moved()
+            for i in 0..<ex.items_len {
+                self.restore_moved(saved_keys)
+                let arm = ast.arms[ast.u32_pool[(ex.items_start + i).usize]]
+                self.check_block_bc(ast, prog, arm.body_id, mut diags)
+            }
+            self.restore_moved(saved_keys)
+        case ExprKind.Binary, ExprKind.Coalesce, ExprKind.Range:
+            self.check_expr_bc(ast, prog, ex.lhs_id, mut diags)
+            self.check_expr_bc(ast, prog, ex.rhs_id, mut diags)
+        case ExprKind.SliceRange:
+            self.check_expr_bc(ast, prog, ex.lhs_id, mut diags)
+            self.check_expr_bc(ast, prog, ex.extra_id, mut diags)
+            self.check_expr_bc(ast, prog, ex.rhs_id, mut diags)
+        case ExprKind.Call:
+            if er.kind == ResKind.Func && er.target_id != NO_ID && er.target_id.usize < prog.funcs.len {
+                let fi = prog.funcs[er.target_id]
+                if fi.is_extern && !self.in_unsafe {
+                    diags.error_str("E0308", ex.sp, "calling an `extern` function requires an `unsafe` block or `unsafe fn`")
+                }
+                if fi.decl_id != NO_ID && ast.decls[fi.decl_id].is_unsafe && !self.in_unsafe {
+                    diags.error_str("E0308", ex.sp, "calling an `unsafe fn` requires an `unsafe` block or `unsafe fn`")
+                }
+            }
+            if er.kind == ResKind.IndirectCall {
+                self.check_expr_bc(ast, prog, ex.lhs_id, mut diags)
+            }
+            for i in 0..<ex.items_len {
+                let ca = ast.call_args[ast.u32_pool[(ex.items_start + i).usize]]
+                self.check_expr_bc(ast, prog, ca.expr_id, mut diags)
+                if ca.mode == ParamMode.Move {
+                    let pr = place_root_path(ast, prog, ca.expr_id)
+                    if pr.1 && type_is_move(prog, prog.expr_types[ca.expr_id]) {
+                        self.mark_moved(move pr.0)
+                    }
+                }
+            }
+        case ExprKind.MethodCall:
+            self.check_expr_bc(ast, prog, ex.lhs_id, mut diags)
+            // Check disjoint borrow for copy_from(dst, src)
+            if er.kind == ResKind.CopyOp && er.target_id == 1 && ex.items_len >= 1 {
+                let dst_p = place_root_path(ast, prog, ex.lhs_id)
+                let src_aid = ast.call_args[ast.u32_pool[ex.items_start]].expr_id
+                let src_p = place_root_path(ast, prog, src_aid)
+                if dst_p.1 && src_p.1 && paths_overlap(dst_p.0, src_p.0) {
+                    diags.error_str("E0302", ex.sp, "overlapping mutable and immutable borrows in `copy_from` (use `copy_within` for overlapping ranges)")
+                }
+            }
+            for i in 0..<ex.items_len {
+                let ca = ast.call_args[ast.u32_pool[(ex.items_start + i).usize]]
+                self.check_expr_bc(ast, prog, ca.expr_id, mut diags)
+                if ca.mode == ParamMode.Move {
+                    let pr = place_root_path(ast, prog, ca.expr_id)
+                    if pr.1 && type_is_move(prog, prog.expr_types[ca.expr_id]) {
+                        self.mark_moved(move pr.0)
+                    }
+                }
+            }
+        case ExprKind.ArrayLit, ExprKind.TupleLit:
+            for i in 0..<ex.items_len {
+                self.check_expr_bc(ast, prog, ast.u32_pool[(ex.items_start + i).usize], mut diags)
+            }
+        case ExprKind.StructLit:
+            for i in 0..<ex.items_len {
+                let si = ast.struct_inits[ast.u32_pool[(ex.items_start + i).usize]]
+                self.check_expr_bc(ast, prog, si.expr_id, mut diags)
+            }
+        case ExprKind.Cascade:
+            self.check_expr_bc(ast, prog, ex.lhs_id, mut diags)
+            for i in 0..<ex.items_len {
+                let st = ast.cascade_steps[ast.u32_pool[(ex.items_start + i).usize]]
+                self.check_expr_bc(ast, prog, st.expr_id, mut diags)
+                self.check_expr_bc(ast, prog, st.rhs_id, mut diags)
+            }
+        case ExprKind.FString:
+            for i in 0..<ex.items_len {
+                let p = ast.fstring_parts[ast.u32_pool[(ex.items_start + i).usize]]
+                if p.is_expr { self.check_expr_bc(ast, prog, p.expr_id, mut diags) }
+            }
+        case ExprKind.Bitcast, ExprKind.TupleIndex, ExprKind.IsTest, ExprKind.Try, ExprKind.ReturnExpr:
+            self.check_expr_bc(ast, prog, ex.lhs_id, mut diags)
+        else:
+        }
+    }
+
+    fn snapshot_moved() List[String] {
+        var snap = List[String].new
+        for i in 0..<self.moved_keys.len {
+            if self.moved.has(self.moved_keys[i]) {
+                snap.push(self.moved_keys[i].clone)
+            }
+        }
+        snap
+    }
+
+    mut fn restore_moved(snap List[String]) {
+        self.moved.clear()
+        self.moved_keys.clear()
+        for i in 0..<snap.len {
+            self.mark_moved(move snap[i].clone)
+        }
+    }
+
+    mut fn check_block_bc(ast Ast, prog CheckedProg, blk_id u32, mut diags DiagBag) {
+        if blk_id == NO_ID || blk_id.usize >= ast.exprs.len {
+            return
+        }
+        let blk = ast.exprs[blk_id]
+        for i in 0..<blk.items_len {
+            let sid = ast.u32_pool[(blk.items_start + i).usize]
+            self.check_stmt_bc(ast, prog, sid, mut diags)
+        }
+        if blk.rhs_id != NO_ID {
+            self.check_expr_bc(ast, prog, blk.rhs_id, mut diags)
+        }
+    }
+
+    mut fn check_stmt_bc(ast Ast, prog CheckedProg, sid u32, mut diags DiagBag) {
+        if sid == NO_ID || sid.usize >= ast.stmts.len {
+            return
+        }
+        let s = ast.stmts[sid]
+        if s.kind {
+        case StmtKind.Let, StmtKind.Var:
+            if s.rhs_id != NO_ID {
+                self.check_expr_bc(ast, prog, s.rhs_id, mut diags)
+            }
+            if s.name != NO_ID {
+                let nm = ast.strs[s.name].clone
+                self.locals.set(move nm.clone, 1)
+                let _ = self.moved.remove(nm)
+            }
+        case StmtKind.LetTuple:
+            self.check_expr_bc(ast, prog, s.rhs_id, mut diags)
+        case StmtKind.Assign:
+            self.check_expr_bc(ast, prog, s.rhs_id, mut diags)
+            // Moving a large array/struct or owned value via plain `=` marks the source place moved
+            if s.assign_op == AssignOp.Eq {
+                let rhs_t = prog.expr_types[s.rhs_id]
+                if type_is_move(prog, rhs_t) {
+                    let rpr = place_root_path(ast, prog, s.rhs_id)
+                    if rpr.1 && ast.exprs[s.rhs_id].kind != ExprKind.Call && ast.exprs[s.rhs_id].kind != ExprKind.MethodCall {
+                        self.mark_moved(move rpr.0)
+                    }
+                }
+                let lpr = place_root_path(ast, prog, s.lhs_id)
+                if lpr.1 && ast.exprs[s.lhs_id].kind != ExprKind.Index {
+                    let _ = self.moved.remove(lpr.0)
+                } else {
+                    self.check_expr_bc(ast, prog, s.lhs_id, mut diags)
+                }
+            } else {
+                self.check_expr_bc(ast, prog, s.lhs_id, mut diags)
+            }
+        case StmtKind.Return:
+            if s.rhs_id != NO_ID {
+                self.check_expr_bc(ast, prog, s.rhs_id, mut diags)
+            }
+        case StmtKind.Become:
+            if s.rhs_id != NO_ID {
+                self.check_expr_bc(ast, prog, s.rhs_id, mut diags)
+                let cex = ast.exprs[s.rhs_id]
+                if cex.kind == ExprKind.Call || cex.kind == ExprKind.MethodCall {
+                    for i in 0..<cex.items_len {
+                        let aid = ast.call_args[ast.u32_pool[(cex.items_start + i).usize]].expr_id
+                        let aex = ast.exprs[aid]
+                        if aex.kind == ExprKind.Unary && (aex.u_op == UnaryOp.Addr || aex.u_op == UnaryOp.AddrMut) {
+                            let pr = place_root_path(ast, prog, aex.lhs_id)
+                            if pr.1 && self.locals.has(pr.0) {
+                                diags.error_str("E0306", s.sp, "`become` cannot pass a pointer to a local variable")
+                            }
+                        }
+                    }
+                }
+            }
+        case StmtKind.While:
+            self.check_expr_bc(ast, prog, s.lhs_id, mut diags)
+            self.check_block_bc(ast, prog, s.rhs_id, mut diags)
+        case StmtKind.ForIn:
+            self.check_expr_bc(ast, prog, s.lhs_id, mut diags)
+            self.check_block_bc(ast, prog, s.rhs_id, mut diags)
+        case StmtKind.ForClause:
+            self.check_stmt_bc(ast, prog, s.lhs_id, mut diags)
+            self.check_expr_bc(ast, prog, s.rhs_id, mut diags)
+            self.check_stmt_bc(ast, prog, s.extra_id, mut diags)
+            self.check_block_bc(ast, prog, s.aux_start, mut diags)
+        case StmtKind.Defer, StmtKind.Expr:
+            self.check_expr_bc(ast, prog, s.rhs_id, mut diags)
+        else:
+        }
+    }
+}
+
+fn check_return_local_slice(ast Ast, prog CheckedProg, eid u32, locals Map[String, u32], mut diags DiagBag) {
+    if eid == NO_ID || eid.usize >= ast.exprs.len { return }
+    let ex = ast.exprs[eid]
+    if ex.kind == ExprKind.Block && ex.rhs_id != NO_ID {
+        check_return_local_slice(ast, prog, ex.rhs_id, locals, mut diags)
+        return
+    }
+    if ex.kind == ExprKind.SliceRange {
+        let pr = place_root_path(ast, prog, ex.lhs_id)
+        if pr.1 && locals.has(pr.0) {
+            diags.error_str("E0301", ex.sp, "cannot return a slice borrowing a local variable")
+        }
+    }
+}
+
+pub fn check_borrows(ast Ast, prog CheckedProg, mut diags DiagBag) {
+    // 1. E0301: reject second-class borrows (slice / view) stored in struct or enum fields.
+    for si in 0..<prog.structs.len {
+        let st = prog.structs[si]
+        for j in 0..<st.fields_len {
+            let f = prog.struct_fields[(st.fields_start + j).usize]
+            if type_is_second_class(prog, f.type_id, 0) {
+                let sp = if st.decl_id != NO_ID { ast.decls[st.decl_id].sp } else { make_span(0, 0, 0) }
+                diags.error_str("E0301", sp, "second-class borrow type (`[]T` / `view`) cannot be stored in a `struct` field")
+            }
+        }
+    }
+    for ei in 0..<prog.enums.len {
+        let en = prog.enums[ei]
+        for j in 0..<en.variants_len {
+            let v = prog.enum_variants[(en.variants_start + j).usize]
+            for k in 0..<v.payloads_len {
+                let pt = prog.u32_pool[(v.payloads_start + k).usize]
+                if type_is_second_class(prog, pt, 0) {
+                    let sp = if en.decl_id != NO_ID { ast.decls[en.decl_id].sp } else { make_span(0, 0, 0) }
+                    diags.error_str("E0301", sp, "second-class borrow type (`[]T` / `view`) cannot be stored in an `enum` payload")
+                }
+            }
+        }
+    }
+
+    // 2. Per-function borrow, move, become, and unsafe checks.
+    for fi in 0..<prog.funcs.len {
+        let fn_info = prog.funcs[fi]
+        if fn_info.body_id == NO_ID { continue }
+        let fn_unsafe = fn_info.decl_id != NO_ID && ast.decls[fn_info.decl_id].is_unsafe
+        var bc = BorrowChecker{
+            in_unsafe: fn_unsafe,
+            moved: Map[String, u32].new,
+            moved_keys: List[String].new,
+            locals: Map[String, u32].new,
+        }
+        bc.check_block_bc(ast, prog, fn_info.body_id, mut diags)
+        if type_is_second_class(prog, fn_info.ret_type, 0) {
+            check_return_local_slice(ast, prog, fn_info.body_id, bc.locals, mut diags)
+        }
+    }
+}

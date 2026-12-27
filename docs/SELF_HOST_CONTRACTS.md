@@ -18,8 +18,8 @@ All compiler modules live in `self/` and share `package slc`:
 | `self/codegen.slc` | 1 | Implemented | Deterministic C23 and `--portable-c` backend |
 | `self/main.slc` | 1 | Implemented | CLI entry point (`--self-test`, `lex`, `parse`, `check`, `build`, `run`) |
 | `self/version.slc` | 1 | Implemented | `slc_version()`, the only place that holds the version. Stage 0 embeds this file. After a change, regenerate `bootstrap/slc_boot.c` |
-| `self/pat.slc` | 2 | Planned | 64-bit ternary hypercube solver (`E0401`/`E0409`/`E0410`), dense table & decision tree planner (currently in Stage 0 Go compiler) |
-| `self/borrowck.slc` | 2 | Planned | Second-class borrows, disjoint `view` paths, Move tracking, `become` & `unsafe` checks (currently in Stage 0 Go compiler) |
+| `self/pat.slc` | 2 | Implemented | 64-bit ternary hypercube solver (`E0401`/`E0409`/`E0410`) and discarded-value checks (`E0412`) |
+| `self/borrowck.slc` | 2 | Implemented | Second-class borrows (`E0301`), disjoint `copy_from` (`E0302`), Move tracking (`E0305`), `become` (`E0306`), and `unsafe` boundary checks (`E0308`) |
 | `self/bindgen.slc` | 2 | Planned | C header, Dart FFI bindings, Flutter Native Assets `hook/build.dart` (currently in Stage 0 Go compiler) |
 
 ## 2. Flat-Arena Conventions

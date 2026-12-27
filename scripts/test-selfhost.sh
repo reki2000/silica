@@ -579,14 +579,36 @@ pub fn main() {
 EOF
 check_portable_and_modes "$TMPDIR/stage1_generics_closures.slc"
 
-for ui in e0201_inferred_array_param.slc e0201_fn_pointer_arity.slc e0201_fn_pointer_call.slc e0201_fn_pointer_extern.slc e0201_fn_pointer_mode.slc e0201_fn_pointer_unsafe.slc; do
+for ui in \
+    e0201_inferred_array_param.slc \
+    e0201_fn_pointer_arity.slc \
+    e0201_fn_pointer_call.slc \
+    e0201_fn_pointer_extern.slc \
+    e0201_fn_pointer_mode.slc \
+    e0201_fn_pointer_unsafe.slc \
+    e0301_view_in_struct.slc \
+    e0301_return_local_borrow.slc \
+    e0302_copy_overlap.slc \
+    e0305_large_array.slc \
+    e0305_temporary_part.slc \
+    e0305_temporary_slice.slc \
+    e0305_use_after_move.slc \
+    e0306_become_escape.slc \
+    e0308_unsafe_required.slc \
+    e0401_bitpat_width.slc \
+    e0409_bitpat_shadow.slc \
+    e0410_bitpat_nonexhaustive.slc \
+    e0412_ignored_error.slc \
+    e0412_no_effect.slc; do
+    want_code="$(head -n 1 "$ROOT_DIR/tests/ui/$ui" | awk '{print $3}')"
+    if [[ -z "$want_code" ]]; then want_code="E0201"; fi
     out=""
     rc=0
     out="$("$SLC" check "$ROOT_DIR/tests/ui/$ui" 2>&1)" || rc=$?
-    if [[ "$rc" -ne 0 ]] && grep -q "E0201" <<<"$out"; then
+    if [[ "$rc" -ne 0 ]] && grep -q "\[$want_code\]" <<<"$out"; then
         pass
     else
-        fail "ui/$ui: rc=$rc out=$out"
+        fail "ui/$ui (want $want_code): rc=$rc out=$out"
     fi
 done
 
