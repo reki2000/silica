@@ -322,21 +322,21 @@ pub fn open_or_err(cfg DeviceConfig) ( Device | None, String )
 pub struct Device { /* opaque generational handle */ }
 
 impl Device {
-    pub fn name(self) Str
-    pub fn is_uma(self) bool              // 統合メモリ (0コピー MAP_WRITE|STORAGE) 対応か
-    pub fn can_block(self) bool           // Native: true, Wasm WebGPU: false
-    pub fn has_timestamps(self) bool
-    pub fn limits(self) DeviceLimits
-    pub fn last_error(self) Str | None
+    pub fn name() Str
+    pub fn is_uma() bool              // 統合メモリ (0コピー MAP_WRITE|STORAGE) 対応か
+    pub fn can_block() bool           // Native: true, Wasm WebGPU: false
+    pub fn has_timestamps() bool
+    pub fn limits() DeviceLimits
+    pub fn last_error() Str | None
 
-    pub fn encoder(mut self) Encoder
-    pub fn submit(mut self, move enc Encoder) Submission
-    pub fn poll(mut self, wait bool) bool
-    pub fn wait_submission(mut self, sub Submission) bool
+    pub mut fn encoder() Encoder
+    pub mut fn submit(move enc Encoder) Submission
+    pub mut fn poll(wait bool) bool
+    pub mut fn wait_submission(sub Submission) bool
 
-    pub fn set_metrics(mut self, enabled bool)
-    pub fn take_metrics(mut self) Metrics
-    pub fn pipeline_compilations(self) u32
+    pub mut fn set_metrics(enabled bool)
+    pub mut fn take_metrics() Metrics
+    pub fn pipeline_compilations() u32
 }
 ```
 
@@ -367,22 +367,22 @@ pub struct Span[T] {
 }
 
 impl Device {
-    pub fn buffer[T](mut self, count usize, usage BufferUsage, label Str) Buffer[T]
-    pub fn storage_rw[T](mut self, count usize, label Str) Buffer[T]
-    pub fn storage_ro[T](mut self, count usize, label Str) Buffer[T]
+    pub mut fn buffer[T](count usize, usage BufferUsage, label Str) Buffer[T]
+    pub mut fn storage_rw[T](count usize, label Str) Buffer[T]
+    pub mut fn storage_ro[T](count usize, label Str) Buffer[T]
 
     // N フレーム（既定 3）回転のゼロコピー・トランジェントアップロードリング
-    pub fn ring[T](mut self, cap_per_frame usize, frames u32, label Str) Ring[T]
+    pub mut fn ring[T](cap_per_frame usize, frames u32, label Str) Ring[T]
 
     // 256B (uniform_offset_align) 自動整列の動的オフセット Uniform リング
-    pub fn param_ring[T](mut self, max_dispatches usize, frames u32, label Str) ParamRing[T]
+    pub mut fn param_ring[T](max_dispatches usize, frames u32, label Str) ParamRing[T]
 }
 
 impl Buffer[T] {
-    pub fn len(self) usize
-    pub fn byte_len(self) u64
-    pub fn span(self, elem_offset usize, count usize) Span[T]
-    pub fn all(self) Span[T]
+    pub fn len() usize
+    pub fn byte_len() u64
+    pub fn span(elem_offset usize, count usize) Span[T]
+    pub fn all() Span[T]
 }
 
 // トランジェント Storage / Vertex / Data アップロードリング (Move, NeedsDrop)
@@ -393,26 +393,26 @@ pub struct Lease[T] { /* opaque handle */ }
 
 impl Lease[T] {
     // Lease から借用された第2級スライス (E0301/E0302 により commit 後の参照はコンパイルエラー)
-    pub fn slice(mut self) mut []T
+    pub mut fn slice() mut []T
 }
 
 impl Ring[T] {
-    pub fn next_frame(mut self)                      // 古いフレームのスロットを再利用可能にする
-    pub fn alloc(mut self, count usize) Lease[T]     // マップ済み領域を直接予約 (0 コピー)
-    pub fn commit(mut self, move lease Lease[T]) Span[T]
-    pub fn push_slice(mut self, src []T) Span[T]     // 既存スライスからの 1 ステップ書き込み
-    pub fn backing_buffer(self) Buffer[T]            // BindGroup 事前バインド用
+    pub mut fn next_frame()                      // 古いフレームのスロットを再利用可能にする
+    pub mut fn alloc(count usize) Lease[T]     // マップ済み領域を直接予約 (0 コピー)
+    pub mut fn commit(move lease Lease[T]) Span[T]
+    pub mut fn push_slice(src []T) Span[T]     // 既存スライスからの 1 ステップ書き込み
+    pub fn backing_buffer() Buffer[T]            // BindGroup 事前バインド用
 }
 
 // 動的オフセット Uniform 専用リング (Move, NeedsDrop)
 pub struct ParamRing[T] { /* opaque handle */ }
 
 impl ParamRing[T] {
-    pub fn next_frame(mut self)
+    pub mut fn next_frame()
     // T を 1 スロット書き込み、setBindGroup 用の 256B 整列済み動的バイトオフセットを返す
-    pub fn push(mut self, val T) u32
-    pub fn alloc_many(mut self, count usize) (Lease[T], u32) // 連続スロット確保 + 先頭 byte offset
-    pub fn commit_many(mut self, move lease Lease[T])
+    pub mut fn push(val T) u32
+    pub mut fn alloc_many(count usize) (Lease[T], u32) // 連続スロット確保 + 先頭 byte offset
+    pub mut fn commit_many(move lease Lease[T])
 }
 
 // エミュレータ VRAM 用ページ状態トラッカ (Move, NeedsDrop, ゼロ動的確保ビットセット)
@@ -433,15 +433,15 @@ pub struct DirtyPages { /* u64 bitsets for cpu_dirty & gpu_newer */ }
 
 impl DirtyPages {
     pub fn new(total_bytes usize, page_shift u8) DirtyPages
-    pub fn state_of(self, page u32) PageState
-    pub fn mark_cpu_dirty(mut self, byte_offset usize, byte_len usize)
-    pub fn mark_gpu_newer(mut self, byte_offset usize, byte_len usize)
-    pub fn has_cpu_dirty(self) bool
-    pub fn has_gpu_newer_in(self, byte_offset usize, byte_len usize) bool
+    pub fn state_of(page u32) PageState
+    pub mut fn mark_cpu_dirty(byte_offset usize, byte_len usize)
+    pub mut fn mark_gpu_newer(byte_offset usize, byte_len usize)
+    pub fn has_cpu_dirty() bool
+    pub fn has_gpu_newer_in(byte_offset usize, byte_len usize) bool
     // 連続する CpuDirty / GpuNewer ページ範囲をイテレーション用に順次取り出して Synced に戻す
-    pub fn pop_next_cpu_dirty(mut self) PageSpan | None
-    pub fn pop_next_gpu_newer(mut self, first_page u32, last_page u32) PageSpan | None
-    pub fn reset_all(mut self, state PageState)
+    pub mut fn pop_next_cpu_dirty() PageSpan | None
+    pub mut fn pop_next_gpu_newer(first_page u32, last_page u32) PageSpan | None
+    pub mut fn reset_all(state PageState)
 }
 ```
 
@@ -505,20 +505,20 @@ impl PresentConfig {
 }
 
 impl Device {
-    pub fn texture(mut self, cfg TextureConfig) Texture
-    pub fn sampler(mut self, filter Filter) Sampler
+    pub mut fn texture(cfg TextureConfig) Texture
+    pub mut fn sampler(filter Filter) Sampler
 
     // Wasm WebGPU: CSS セレクタ ID (例: "#screen") または canvas ID から Surface 構築
-    pub fn surface_from_canvas(mut self, selector Str) Surface | None
+    pub mut fn surface_from_canvas(selector Str) Surface | None
 
     // Native: OS ウィンドウハンドル / Flutter External Texture 共有サーフェス構築
-    pub fn surface_from_window(mut self, display_ptr *mut u8, window_ptr *mut u8, w u32, h u32) Surface | None
-    pub fn surface_for_flutter(mut self, width u32, height u32) Surface | None
+    pub mut fn surface_from_window(display_ptr *mut u8, window_ptr *mut u8, w u32, h u32) Surface | None
+    pub mut fn surface_for_flutter(width u32, height u32) Surface | None
 }
 
 impl Surface {
-    pub fn resize(mut self, width u32, height u32)
-    pub fn flutter_texture_id(self) i64    // Flutter Texture(textureId: ...) に渡す ID
+    pub mut fn resize(width u32, height u32)
+    pub fn flutter_texture_id() i64    // Flutter Texture(textureId: ...) に渡す ID
 }
 ```
 
@@ -580,9 +580,9 @@ pub struct BindGroup { /* opaque handle */ }
 pub struct ComputePipeline { /* opaque handle */ }
 
 impl Device {
-    pub fn shader_wgsl(mut self, wgsl Str, label Str) Shader | None
-    pub fn compute_pipeline(mut self, shader Shader, entry Str, layouts []BindLayout) ComputePipeline | None
-    pub fn bind_group(mut self, layout BindLayout, entries []BindEntry) BindGroup
+    pub mut fn shader_wgsl(wgsl Str, label Str) Shader | None
+    pub mut fn compute_pipeline(shader Shader, entry Str, layouts []BindLayout) ComputePipeline | None
+    pub mut fn bind_group(layout BindLayout, entries []BindEntry) BindGroup
 }
 ```
 
@@ -611,17 +611,17 @@ pub struct ComputePass { /* opaque handle */ }
 
 impl Encoder {
     // 1. カスケード対応の明示的コンピュートパス
-    pub fn begin_compute(mut self, label Str) ComputePass
+    pub mut fn begin_compute(label Str) ComputePass
 
     // 2. mp_compute 互換の高速バッチ実行（パイプライン切替最小化 + タイムスタンプ自動記録）
-    pub fn run_kernels(mut self, ks KernelSet, steps []DispatchStep)
+    pub mut fn run_kernels(ks KernelSet, steps []DispatchStep)
 
     // 3. バッファ間・リング→VRAM 間の GPU コピー（同一 Submit 内で実行）
-    pub fn copy_buffer[T](mut self, src Span[T], mut dst Buffer[T], dst_elem_offset usize)
-    pub fn copy_bytes[T](mut self, src Buffer[T], src_byte_off u64, mut dst Buffer[T], dst_byte_off u64, byte_len u64)
+    pub mut fn copy_buffer[T](src Span[T], mut dst Buffer[T], dst_elem_offset usize)
+    pub mut fn copy_bytes[T](src Buffer[T], src_byte_off u64, mut dst Buffer[T], dst_byte_off u64, byte_len u64)
 
     // 4. ゼロリードバック画面提示（Storage Texture または Storage Buffer から Surface へ直接描画）
-    pub fn present_texture(mut self, src Texture, mut surf Surface, cfg PresentConfig)
+    pub mut fn present_texture(src Texture, mut surf Surface, cfg PresentConfig)
     pub fn present_buffer(
         mut self,
         src Buffer[u32],
@@ -644,16 +644,16 @@ impl Encoder {
 }
 
 impl ComputePass {
-    pub fn kernel(mut self, ks KernelSet, kernel_idx u32)
-    pub fn kernel_dyn(mut self, ks KernelSet, kernel_idx u32, dyn_offset u32)
-    pub fn pipeline(mut self, pipe ComputePipeline)
-    pub fn bind(mut self, group_idx u32, group BindGroup)
-    pub fn bind_dyn(mut self, group_idx u32, group BindGroup, dyn_offset u32)
-    pub fn dispatch(mut self, wg_x u32, wg_y u32, wg_z u32)
-    pub fn dispatch_1d(mut self, total_invocations u32, wg_size u32)
-    pub fn dispatch_2d(mut self, width u32, height u32, wg_x u32, wg_y u32)
-    pub fn dispatch_indirect(mut self, indirect_buf Buffer[u32], elem_offset u32)
-    pub fn end(move self)
+    pub mut fn kernel(ks KernelSet, kernel_idx u32)
+    pub mut fn kernel_dyn(ks KernelSet, kernel_idx u32, dyn_offset u32)
+    pub mut fn pipeline(pipe ComputePipeline)
+    pub mut fn bind(group_idx u32, group BindGroup)
+    pub mut fn bind_dyn(group_idx u32, group BindGroup, dyn_offset u32)
+    pub mut fn dispatch(wg_x u32, wg_y u32, wg_z u32)
+    pub mut fn dispatch_1d(total_invocations u32, wg_size u32)
+    pub mut fn dispatch_2d(width u32, height u32, wg_x u32, wg_y u32)
+    pub mut fn dispatch_indirect(indirect_buf Buffer[u32], elem_offset u32)
+    pub move fn end()
 }
 ```
 
@@ -671,7 +671,7 @@ pub struct MappedRead[T] { /* opaque handle */ }
 
 impl MappedRead[T] {
     // マップ済みメモリを直接指す不変第2級スライス (Native では追加 memcpy 0 回!)
-    pub fn slice(self) []T
+    pub fn slice() []T
 }
 
 pub enum Poll[T] {
@@ -683,15 +683,15 @@ pub enum Poll[T] {
 pub struct ReadbackRing[T] { /* N-slot MAP_READ ring, Move, NeedsDrop */ }
 
 impl Device {
-    pub fn readback_ring[T](mut self, max_count usize, slots u32, label Str) ReadbackRing[T]
+    pub mut fn readback_ring[T](max_count usize, slots u32, label Str) ReadbackRing[T]
 }
 
 impl ReadbackRing[T] {
     // 非ブロッキング取得 (Native / Wasm 共通)
-    pub fn poll(mut self, mut dev Device, ticket ReadTicket[T]) Poll[MappedRead[T]]
+    pub mut fn poll(mut dev Device, ticket ReadTicket[T]) Poll[MappedRead[T]]
 
     // Native 専用ブロッキング待機 (指定 ticket の WGPUSubmissionIndex のみ待機。Wasm では Failed を返す)
-    pub fn wait(mut self, mut dev Device, ticket ReadTicket[T]) Poll[MappedRead[T]]
+    pub mut fn wait(mut dev Device, ticket ReadTicket[T]) Poll[MappedRead[T]]
 }
 ```
 
@@ -970,7 +970,7 @@ impl GsRenderer {
     }
 
     // ヘッドレス E2E テスト用: マップ済みバッファを []u32 として追加 memcpy なしで直接 CRC 計算
-    pub fn verify_headless_crc(mut self, ticket gpu.ReadTicket[u32]) u32 | None {
+    pub mut fn verify_headless_crc(ticket gpu.ReadTicket[u32]) u32 | None {
         if self.readback.wait(mut self.dev, ticket) {
         case .Ready(guard):
             let px = guard.slice // []u32: getConstMappedRange 直結の第2級借用！

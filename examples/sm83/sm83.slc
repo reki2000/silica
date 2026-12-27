@@ -41,19 +41,19 @@ view CpuBus of GameBoy {
 }
 
 interface Bus {
-    fn read8(self, addr u16) u8
-    fn write8(mut self, addr u16, val u8)
+    fn read8(addr u16) u8
+    mut fn write8(addr u16, val u8)
 }
 
 impl Bus for CpuBus {
-    fn read8(self, addr u16) u8 =
+    fn read8(addr u16) u8 =
         if addr >= 0x8000 && addr <= 0x80FF {
             self.ppu.vram[(addr - 0x8000).u8]
         } else {
             self.ram[addr]
         }
 
-    fn write8(mut self, addr u16, val u8) {
+    mut fn write8(addr u16, val u8) {
         if addr >= 0x8000 && addr <= 0x80FF {
             self.ppu.vram[(addr - 0x8000).u8] = val
         } else {
@@ -63,7 +63,7 @@ impl Bus for CpuBus {
 }
 
 impl Sm83 {
-    fn get_reg8(self, id u3, bus Bus) u8 =
+    fn get_reg8(id u3, bus Bus) u8 =
         if id {
         case 0: self.bc.hi
         case 1: self.bc.lo
@@ -75,7 +75,7 @@ impl Sm83 {
         case 7: self.a
         }
 
-    fn set_reg8(mut self, id u3, val u8, mut bus Bus) {
+    mut fn set_reg8(id u3, val u8, mut bus Bus) {
         if id {
         case 0: self.bc.hi = val
         case 1: self.bc.lo = val
@@ -88,7 +88,7 @@ impl Sm83 {
         }
     }
 
-    fn step_one(mut self, mut bus Bus) u32 {
+    mut fn step_one(mut bus Bus) u32 {
         let op = bus.read8(self.pc)
         self.pc += 1
         if op {

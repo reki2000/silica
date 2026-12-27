@@ -11,10 +11,10 @@
 
 ## Key Features
 
-- **Memory safety without lifetime annotations** — Value ownership, explicit `mut`/`move` parameter modes, second-class slices and `view`s, deterministic recursive `drop` and LIFO `defer`, explicit copies (`.clone`, `copy_from`, `copy_within`) for large plain data, and left-to-right call/binary evaluation order.
+- **Memory safety without lifetime annotations** — Value ownership, explicit `mut`/`move` parameter modes, second-class slices and `view`s (with last-use NLL release, single-`self` borrow returns, `split_at`/`split_at_mut`/`swap_at`, and `.as_u16le`..`.as_i64be` endian reinterpret views), field-level partial move & refill, `@linear` must-consume resources, non-escaping capturing closures (`|x| ...`), deterministic recursive `drop` and LIFO `defer`, explicit copies (`.clone`, `copy_from`, `copy_within`) for large plain data, and left-to-right call/binary evaluation order.
 - **Simple, readable syntax** — No `<...>` angle brackets (type and const generics use `[T, N usize]`), optional semicolons via parser-side ASI, `@` restricted to declaration attributes, UFCS where reads need no `()`, implicit block returns, f-strings, and Dart-style `..` cascades.
 - **Unified errors, unions & function pointers** — Flattened `T | E` + `None` unions with flow-sensitive narrowing, `error` enums with postfix `?` and diverging `??`, non-null `fn(T1, mut T2, move T3) R` function pointers, and directory-based `import` packages.
-- **Built for emulators and binary protocols** — Arbitrary-width integers (`u1`..`u64`, `i2`..`i64`), default two's-complement wrapping arithmetic, explicit endian types (`u16le`..`u64be`, `i16le`..`i64be`), SIMD vectors (`u8x16`..`f64x2`), auto-packed `bitstruct`s, and exhaustive `case bits(...)` instruction decoders.
+- **Built for emulators and binary protocols** — Arbitrary-width integers (`u1`..`u64`, `i2`..`i64`), default two's-complement wrapping arithmetic, explicit endian types (`u16le`..`u64be`, `i16le`..`i64be`), SIMD vectors (`u8x16`..`f64x2`), auto-packed `bitstruct`s, exhaustive `case bits(...)` instruction decoders, inferred array lengths (`[_]T`), and `@state` deterministic binary serialization (`state_size`, `save_state`, `load_state`).
 - **Disjoint `view` borrowing** — Split a composite machine struct (e.g., `GameBoy`) into non-overlapping subsystem views (`view CpuBus of GameBoy`) with compile-time exclusivity checking.
 - **Fast dispatch & low-level control** — `@interp` + `become` tail-call dispatch (`preserve_none` + `musttail` on Clang C23), explicit `unsafe` blocks for raw pointers (`ptr->field`), `extern "C"`, and inline `asm(...)`.
 - **Flutter & Dart FFI / WebAssembly / GPU** — Annotate exported APIs with `@export(flutter)` and run `slc bindgen --flutter` for C/Dart/Flutter bindings, target `wasm32` / `wasm32-webgpu` / `wasm32-wasi`, and verify `std.gpu` `@gpu_layout` structs against WGSL via `slc bindgen --wgsl`.
@@ -41,7 +41,7 @@ view CpuBus of GameBoy {
 }
 
 impl Sm83 {
-    fn step_one(mut self, mut bus Bus) u32 {
+    mut fn step_one(mut bus Bus) u32 {
         let op = bus.read8(self.pc)
         self.pc += 1
         if op {
@@ -136,7 +136,7 @@ Run examples with either `bin/slc` or bootstrapped `bin/slc2`:
 - [Compiler Architecture](docs/ARCHITECTURE.md) — Two-stage compiler design, flat-arena IR, C23 / `--portable-c` backend, zero-Go bootstrap, and Flutter FFI workflow.
 - [Compiler Contracts (Stage 0)](docs/CONTRACTS.md) — Shared specification, error codes, and v0.3 extensions.
 - [Self-Hosting Contracts (Stage 1)](docs/SELF_HOST_CONTRACTS.md) — Module map, arena conventions, determinism rules, and public APIs for `self/`.
-- [Concurrency Specification](docs/CONCURRENCY.md) — Design specification for Go-channel-like safe structured concurrency. `spawn`, `Pipe[T]` and `Latch[T]` of `std.thread` are implemented.
+- [Concurrency Specification](docs/CONCURRENCY.md) — Design specification for Go-channel-like safe structured concurrency. `spawn`, `thread.scope`, `Pipe[T]` and `Latch[T]` of `std.thread` are implemented.
 - [GPU & WebGPU Standard Library](docs/GPU_STDLIB.md) — Design specification for `std.gpu` compute and rendering (including Wasm WebGPU).
 - [Language Proposals](docs/PROPOSALS.md) — Future language and toolchain proposals.
 

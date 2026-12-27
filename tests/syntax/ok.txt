@@ -11,10 +11,10 @@ enum E { A, B(u32, P[u8, 4]), C = -3, none }
 error ParseError { Eof, Bad(u32) }
 bitstruct B : u8 { op u4[7:4], _ u1 = 0, fn u3 }
 view V of P { mut a, b as W }
-interface I { fn tick(mut self); fn get(self) u32 }
+interface I { mut fn tick(); fn get() u32 }
 impl[T] P[T, 4] { fn new() P[T, 4] = P{a, b: 1} }
-impl I for P { fn tick(mut self) {} }
-impl y.I for P { fn tick(mut self) {} }
+impl I for P { mut fn tick() {} }
+impl y.I for P { mut fn tick() {} }
 const N usize = 0x1F + 0b1 + 0o17 + 1_000
 unsafe fn f(p *const u8, q *mut [4]u8, s mut []u8, move o Own[u8]) (u8, bool) { (1, true) }
 extern "C" { fn puts(p *const u8) i32 }
@@ -192,4 +192,27 @@ fn f(n u32, c y.Color) u32 {
     case y.Color.Red: a
     else: y.g(n)
     }
+}
+=== implicit_self_methods
+package a
+struct S { n u32 }
+interface I {
+    fn read() u32
+    mut fn write(v u32)
+    move fn finish() u32
+    static fn zero() S
+}
+impl S {
+    static fn zero() S = S{n: 0}
+    fn read() u32 = self.n
+    mut fn write(v u32) { self.n = v }
+    move fn finish() u32 = self.n
+    unsafe mut fn raw() {}
+}
+=== inferred_array_len
+package a
+const A [_]u32 = [1, 2, 3]
+const M [_][_]u8 = [[1, 2], [3, 4]]
+fn f() {
+    let b [_]u8 = [1, 2]
 }

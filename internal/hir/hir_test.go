@@ -467,7 +467,7 @@ view OuterRo of Outer { inner as InnerMut }
 package test
 struct S { val u8 }
 impl S {
-    fn val(self) u8 = self.val
+    fn val() u8 = self.val
 }
 `)
 	if !hasDiagCode(diags, "E0201") {
@@ -479,7 +479,7 @@ impl S {
 package test
 bitstruct B : u8 { hi u4, lo u4 }
 impl B {
-    fn raw(self) u8 = 0
+    fn raw() u8 = 0
 }
 `)
 	if !hasDiagCode(diags, "E0201") {
@@ -492,7 +492,7 @@ package test
 struct S { a u8 }
 view V of S { a }
 impl V {
-    fn a(self) u8 = 0
+    fn a() u8 = 0
 }
 `)
 	if !hasDiagCode(diags, "E0201") {
@@ -645,7 +645,7 @@ struct Box[T] {
 
 impl Box[T] {
     fn make(move v T) Box[T] = Box{val: move v}
-    fn get(self) T = self.val
+    fn get() T = self.val
 }
 
 fn swap[T](mut a T, mut b T) {
@@ -819,7 +819,7 @@ pub fn bad_view(v V) {
 	prog, diags := checkSource(t, "attrs_drop.slc", `
 package test
 @repr(c)
-@savestate
+@state
 @noncopy
 struct State { x u8 }
 
@@ -835,7 +835,7 @@ pub fn entry(s State) u8 = s.x
 		t.Fatalf("expected 0 errors for attrs_drop, got %+v", diags.Items)
 	}
 	st := prog.Structs["State"]
-	if !st.IsReprC || !st.IsSaveState || !st.IsNonCopy {
+	if !st.IsReprC || !st.IsState || !st.IsNonCopy {
 		t.Errorf("unexpected State attrs: %+v", st)
 	}
 	if prog.IsCopy(StructType("State")) {
@@ -1053,7 +1053,7 @@ struct ParseErr { line u32 }
 struct Counter { n u32 }
 
 impl Counter {
-    fn bump(mut self) {
+    mut fn bump() {
         self.n += 1
     }
 }
@@ -1187,5 +1187,35 @@ fn main() {
 	_, d := checkSource(t, "gen_fn_addr.slc", badSrc)
 	if len(d.Items) != 1 || d.Items[0].Code != "E0201" || !strings.Contains(d.Items[0].Message, "generic function") {
 		t.Fatalf("expected single generic function address E0201, got: %+v", d.Items)
+	}
+}
+
+func TestImplicitSelfShadowingWarning(t *testing.T) {
+	src := `package test
+struct Cpu {
+    pc u32
+}
+impl Cpu {
+    mut fn set_pc(pc u32) {
+        self.pc = pc
+    }
+    fn read_local() u32 {
+        let pc u32 = 5
+        pc + self.pc
+    }
+}
+`
+	_, diags := checkSource(t, "shadow.slc", src)
+	if diags.HasErrors() {
+		t.Fatalf("unexpected errors: %+v", diags.Items)
+	}
+	warns := 0
+	for _, d := range diags.Items {
+		if d.Severity == span.SeverityWarning && d.Code == "W0201" {
+			warns++
+		}
+	}
+	if warns != 2 {
+		t.Fatalf("expected 2 W0201 shadowing warnings, got %d: %+v", warns, diags.Items)
 	}
 }

@@ -2,7 +2,7 @@
 
 本仕様書は、Silica プログラミング言語（`.slc`）における安全・直感的・高可読な Go チャネル風並行処理機構の言語仕様、型・借用検査規則、および Stage 0（Go 実装）/ Stage 1（自己ホスト実装 `self/`）における決定論的 C23 / `--portable-c` ローワリング仕様を定義する。
 
-> **実装状況**: 実装済みなのは `import std.thread` の `spawn callee(args...)`、`Pipe[T]`、`Latch[T]` である（[Language Guide](LANGUAGE.md) の "Threads (`std.thread`)"）。診断は `E0310`、`E0311`、`E0313`、`E0314` が対応する。`Chan[T]`、`select`、`scope`、`spawn` のブロック形式、`.detach` は未実装で、本書はその設計である。
+> **実装状況**: 実装済みなのは `import std.thread` の `spawn callee(args...)`、語彙スコープ並列借用ブロック `thread.scope { ... }`、`Pipe[T]`、`Latch[T]` である（[Language Guide](LANGUAGE.md) の "Threads (`std.thread`)"）。診断は `E0310`、`E0311`、`E0313`、`E0314`（および `thread.scope` 内の競合に対する `E0302`）が対応する。`Chan[T]`、`select`、`spawn` のインラインブロック形式、`.detach` は未実装で、本書はその設計である。
 
 ---
 
@@ -83,24 +83,24 @@ let (job_tx, job_rx) = Chan[Job].with_cap(64)
 
 | シグネチャ | 説明 |
 | :--- | :--- |
-| `fn send(self, move val T) bool` *(T が Copy の場合は `val T`)* | ブロッキング送信。バッファに空きがあるか待機中の受信者がいれば `val` の所有権をチャネルへ移転し `true` を返す。満杯（または `cap == 0` で受信者不在）なら空きができるまでブロックする。すべての `Receiver[T]` が既に `drop` されている場合（`rx_count == 0`）はブロックせず、`val` を決定的に `drop` して `false` を返す。**明示的 `tx.close` 済みのチャネルへの `send` は実行時パニックとなる。** |
-| `fn try_send(self, move val T) TrySend[T]` | 非ブロッキング送信。即座に転送・格納できれば `TrySend.Sent`、満杯（またはランデブー相手不在）なら所有権を呼び出し元へ返却する `TrySend.Full(val)`、明示クローズ済みまたは `rx_count == 0` なら `TrySend.Closed(val)` を返す。 |
-| `fn close(self)` | チャネルを明示的にクローズ状態（`explicitly_closed = true`）にし、待機中の全受信者・送信者を起床させる。既に明示的 `close` 済みのチャネルに対する再度の `close` 呼び出しは実行時パニック（double-close panic）となる。 |
-| `fn clone(self) Sender[T]` | 送信参照カウント `tx_count` をアトミックに +1 し、同一チャネルを指す新しい `Sender[T]` ハンドルを返す（MPMC ファンアウト用）。明示クローズ済みチャネルの `clone` も有効だが、クローズ状態は維持される。 |
-| `fn is_closed(self) bool` | 明示クローズ済み、または `rx_count == 0`（送信不能状態）であれば `true` を返す。 |
-| `fn len(self) usize` | 現在リングバッファ内に滞留している要素数のスナップショットを返す（`cap == 0` では常に `0`）。 |
-| `fn cap(self) usize` | チャネルのバッファ容量を返す。 |
+| `fn send(move val T) bool` *(T が Copy の場合は `val T`)* | ブロッキング送信。バッファに空きがあるか待機中の受信者がいれば `val` の所有権をチャネルへ移転し `true` を返す。満杯（または `cap == 0` で受信者不在）なら空きができるまでブロックする。すべての `Receiver[T]` が既に `drop` されている場合（`rx_count == 0`）はブロックせず、`val` を決定的に `drop` して `false` を返す。**明示的 `tx.close` 済みのチャネルへの `send` は実行時パニックとなる。** |
+| `fn try_send(move val T) TrySend[T]` | 非ブロッキング送信。即座に転送・格納できれば `TrySend.Sent`、満杯（またはランデブー相手不在）なら所有権を呼び出し元へ返却する `TrySend.Full(val)`、明示クローズ済みまたは `rx_count == 0` なら `TrySend.Closed(val)` を返す。 |
+| `fn close()` | チャネルを明示的にクローズ状態（`explicitly_closed = true`）にし、待機中の全受信者・送信者を起床させる。既に明示的 `close` 済みのチャネルに対する再度の `close` 呼び出しは実行時パニック（double-close panic）となる。 |
+| `fn clone() Sender[T]` | 送信参照カウント `tx_count` をアトミックに +1 し、同一チャネルを指す新しい `Sender[T]` ハンドルを返す（MPMC ファンアウト用）。明示クローズ済みチャネルの `clone` も有効だが、クローズ状態は維持される。 |
+| `fn is_closed() bool` | 明示クローズ済み、または `rx_count == 0`（送信不能状態）であれば `true` を返す。 |
+| `fn len() usize` | 現在リングバッファ内に滞留している要素数のスナップショットを返す（`cap == 0` では常に `0`）。 |
+| `fn cap() usize` | チャネルのバッファ容量を返す。 |
 
 ### 2.3 `Receiver[T]` メソッド仕様
 
 | シグネチャ | 説明 |
 | :--- | :--- |
-| `fn recv(self) T \| None` | ブロッキング受信。バッファ内要素または待機中の送信者から要素を 1 つ取り出し `T` の値として所有権を返す。空かつ未クローズ（`tx_count > 0 && !explicitly_closed`）の間はブロックする。**クローズ済みかつバッファが空（drained）になった時点で `none` を返す。** |
-| `fn try_recv(self) TryRecv[T]` | 非ブロッキング受信。即座に要素を取得できれば `TryRecv.Item(val)`、未クローズだが現在要素がなければ `TryRecv.Empty`、クローズ済みかつバッファが空なら `TryRecv.Closed` を返す。 |
-| `fn clone(self) Receiver[T]` | 受信参照カウント `rx_count` をアトミックに +1 し、同一チャネルを指す新しい `Receiver[T]` ハンドルを返す（MPMC ワーカープール用）。複数の受信者が同時に待機する場合、各メッセージはいずれか **1 つの受信者のみ**に FIFO 順で配信される。 |
-| `fn is_closed(self) bool` | 明示クローズ済みまたは `tx_count == 0` **かつ** バッファが空（今後 `recv` が永久に `none` のみを返す状態）であれば `true` を返す。 |
-| `fn len(self) usize` | 現在リングバッファ内に滞留している要素数のスナップショットを返す。 |
-| `fn cap(self) usize` | チャネルのバッファ容量を返す。 |
+| `fn recv() T \| None` | ブロッキング受信。バッファ内要素または待機中の送信者から要素を 1 つ取り出し `T` の値として所有権を返す。空かつ未クローズ（`tx_count > 0 && !explicitly_closed`）の間はブロックする。**クローズ済みかつバッファが空（drained）になった時点で `none` を返す。** |
+| `fn try_recv() TryRecv[T]` | 非ブロッキング受信。即座に要素を取得できれば `TryRecv.Item(val)`、未クローズだが現在要素がなければ `TryRecv.Empty`、クローズ済みかつバッファが空なら `TryRecv.Closed` を返す。 |
+| `fn clone() Receiver[T]` | 受信参照カウント `rx_count` をアトミックに +1 し、同一チャネルを指す新しい `Receiver[T]` ハンドルを返す（MPMC ワーカープール用）。複数の受信者が同時に待機する場合、各メッセージはいずれか **1 つの受信者のみ**に FIFO 順で配信される。 |
+| `fn is_closed() bool` | 明示クローズ済みまたは `tx_count == 0` **かつ** バッファが空（今後 `recv` が永久に `none` のみを返す状態）であれば `true` を返す。 |
+| `fn len() usize` | 現在リングバッファ内に滞留している要素数のスナップショットを返す。 |
+| `fn cap() usize` | チャネルのバッファ容量を返す。 |
 
 ### 2.4 非ブロッキング結果型 (`TrySend[T]`, `TryRecv[T]`)
 
@@ -232,8 +232,8 @@ let count = h.join()
 
 | シグネチャ | 説明 |
 | :--- | :--- |
-| `fn join(move self) T` | タスクの終了まで呼び出し元スレッドをブロックし、タスクの戻り値 `T` を受け取る（`move self` 相当としてハンドル自身を消費するため、同一ハンドルに対する 2 回目の `join` は `E0305` use-after-move で静的に不可能）。 |
-| `fn detach(move self)` | ハンドルを消費し、タスクを OS レベルでデタッチ（バックグラウンド自律実行へ移行）する。タスク終了時にスレッド資源と未消費の戻り値 `T` はランタイムトランポリン側で自動解放される。 |
+| `move fn join() T` | タスクの終了まで呼び出し元スレッドをブロックし、タスクの戻り値 `T` を受け取る（`move self` 相当としてハンドル自身を消費するため、同一ハンドルに対する 2 回目の `join` は `E0305` use-after-move で静的に不可能）。 |
+| `move fn detach()` | ハンドルを消費し、タスクを OS レベルでデタッチ（バックグラウンド自律実行へ移行）する。タスク終了時にスレッド資源と未消費の戻り値 `T` はランタイムトランポリン側で自動解放される。 |
 
 - **未使用 `JoinHandle[T]` の誤破棄防止（`E0314`）**:
   もし `spawn worker(...)` を変数に束縛せず単なる式文として書いたときに一時オブジェクトの即座の `drop` で自動 `join` してしまうと、非同期のはずが直列同期実行になってしまいバグの温床となる。逆に暗黙デタッチすると意図せぬ孤児スレッドを生む。

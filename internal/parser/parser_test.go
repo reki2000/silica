@@ -46,8 +46,8 @@ func TestParseAllRepoSLCFiles(t *testing.T) {
 		}
 	}
 	sort.Strings(files)
-	if len(files) != 34 {
-		t.Fatalf("expected 34 .slc files across examples/ and tests/ui/, found %d: %v", len(files), files)
+	if len(files) != 42 {
+		t.Fatalf("expected 42 .slc files across examples/ and tests/ui/, found %d: %v", len(files), files)
 	}
 
 	for _, path := range files {
@@ -78,7 +78,7 @@ const LUT [4]u8 = [1, 2, 3, 4]
 @repr(c)
 @export(flutter)
 @export("C")
-@savestate
+@state
 @noncopy
 pub struct Regs[T, U] {
     a u8
@@ -129,22 +129,22 @@ view AluView of GameBoy {
 }
 
 interface Stepper {
-    fn step(mut self) u32
-    fn reset(self, val u8)
+    mut fn step() u32
+    fn reset(val u8)
 }
 
 impl Stepper for GameBoy {
-    fn step(mut self) u32 = 4
-    fn reset(self, val u8) {
+    mut fn step() u32 = 4
+    fn reset(val u8) {
     }
 }
 
 impl[T] Arena[T] {
-    fn swap[U](mut self, mut a U, move b T) {}
+    mut fn swap[U](mut a U, move b T) {}
 }
 
 impl Arena[u8] {
-    fn byte_len(self) usize = 0
+    fn byte_len() usize = 0
 }
 
 extern "C" {

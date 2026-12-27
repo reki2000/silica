@@ -1,0 +1,9 @@
+// expect-error: E0201
+package test
+
+@state
+struct Bad {
+    n usize
+}
+
+pub fn main() {}

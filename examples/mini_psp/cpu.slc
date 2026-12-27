@@ -20,12 +20,12 @@ struct Allegrex {
 }
 
 impl Allegrex {
-    fn mul_u32(self, a u32, b u32) (u32, u32) {
+    fn mul_u32(a u32, b u32) (u32, u32) {
         let prod = a.u64 * b.u64
         ((prod >> 32).u32, prod.u32)
     }
 
-    fn read_reg(self, id u5) u32 | None {
+    fn read_reg(id u5) u32 | None {
         if id == 0 {
             none
         } else {
@@ -33,7 +33,7 @@ impl Allegrex {
         }
     }
 
-    fn exec(mut self, w u32) {
+    mut fn exec(w u32) {
         var ins = MipsInsn{}
         ins.raw = w
         if ins.op {
@@ -51,7 +51,7 @@ impl Allegrex {
         self.r[0] = 0
     }
 
-    fn vcst_sum(self) u32 {
+    fn vcst_sum() u32 {
         var sum u32 = 0
         for i in 0..<4 {
             sum += VCST_BITS[i]

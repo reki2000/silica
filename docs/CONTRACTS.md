@@ -9,7 +9,7 @@ This file is the single source of truth shared across all packages of the `silic
 
 ## 2. Core Design Principles (v0.2 Simplified Syntax)
 - **No `<...>` anywhere in syntax** (no generic parameter lists, no turbofish, no `Own<T>`, no `vec<T, N>`).
-- **No `@` in expressions** (`@` is strictly for declaration attributes like `@export(flutter)`, `@interp`, `@noncopy`, `@savestate`, `@repr(c)`).
+- **No `@` in expressions** (`@` is strictly for declaration attributes like `@export(flutter)`, `@interp`, `@noncopy`, `@state`, `@linear`, `@repr(c)`).
 - **No colons in bindings/fields/params/`bitstruct`/`bits(...)`** (`name Type`). Colons `:` appear only in `case ...:`, `else:`, `Struct{field: val}`, and `bitstruct Name : Backing`.
 - **Parser-side ASI (optional semicolons)**: `lexer.Token.AfterNL` is `true` whenever whitespace or comments since the previous token contained a `\n`. A statement ends at `;` or such a newline. A line that starts with `.`, `..`, `->`, or a binary operator that cannot start an expression continues the previous one. See [GRAMMAR.md](GRAMMAR.md#2-lines).
 - **Default two's-complement wrapping arithmetic**: `+`, `-`, `*`, `<<`, `>>`, `+=`, `-=`, etc. always wrap modulo $2^W$ (shifts mask amount by `W-1` for `W >= 1`, unsigned `>>` is logical, signed `>>` is arithmetic). `+%`, `-%`, `*%`, `<<%`, `>>%`, `+|`, `-|`, `+%=`, `-%=` are removed. Saturating arithmetic uses `sat_add(a, b)` / `sat_sub(a, b)`.
@@ -77,15 +77,16 @@ The grammar is in [GRAMMAR.md](GRAMMAR.md).
 - `E0201`: Name resolution / type error / implicit integer conversion forbidden / direct arithmetic on endian type / field vs 0-arg method collision
 - `E0205`: `bitstruct` bit-width shortfall, gap, overlap, or out-of-range bit index
 - `E0206`: `view` target invalid, missing field, duplicate field, or invalid sub-view
-- `E0301`: Second-class borrow violation (`[]T`, `mut []T`, or `view` stored in `struct`/`enum` field)
-- `E0302`: Borrow / `view` disjoint-path exclusivity violation (mutable+mutable or mutable+immutable overlap)
+- `E0301`: Second-class borrow violation (`[]T`, `mut []T`, or `view` stored in `struct`/`enum` field, escaping capturing closure, dangling local borrow return, or ambiguous borrow return origin)
+- `E0302`: Borrow / `view` / `thread.scope` disjoint-path exclusivity violation (mutable+mutable or mutable+immutable overlap)
 - `E0305`: Ownership / use-after-move violation / part of a temporary value that owns memory, as in `f()[0].len` / slice of a temporary value
 - `E0306`: `become` (musttail) local borrow escape or live un-dropped `Own[T]` violation
 - `E0308`: `unsafe` boundary violation (raw pointer `->` / `*p` / `p[i]`, `extern "C"` call, or `asm(...)` outside `unsafe`)
-- `E0310`: Value that cannot go to another thread (a borrow, a `@nonsend` type, or an owner of memory in a pipe or a latch)
-- `E0311`: Argument of `spawn` that the thread would borrow
+- `E0310`: Value that cannot go to another thread (a borrow in unscoped `spawn`, a `@nonsend` type, an owner of memory in a pipe or a latch, or a scoped thread handle escaping `thread.scope`)
+- `E0311`: Argument of unscoped `spawn` that the thread would borrow
 - `E0313`: Raw pointer that goes to another thread outside `unsafe`
 - `E0314`: Handle of `spawn` that is not bound
+- `E0315`: Unconsumed, discarded, or overwritten `@linear` value
 - `E0401`: `bits(...)` bit-pattern total width mismatch vs scrutinee width
 - `E0409`: `bits(...)` unreachable arm (shadowed by union of preceding patterns)
 - `E0410`: `if { case ... }` non-exhaustive (concrete uncovered value in binary and hex, or a tagless form in value position without `else:`)
@@ -196,3 +197,16 @@ v0.3 adds the following features. [GRAMMAR.md](GRAMMAR.md) has the current synta
 ### 6.6 Portable Bootstrap C Output (`--portable-c`)
 - `slc build --portable-c` (typically combined with `--emit-c`) emits portable C suitable for compiling with both `clang` and `gcc` to bootstrap `bootstrap/slc_boot.c`.
 - In `--portable-c` mode, Clang-only `__attribute__((preserve_none))` and `__attribute__((musttail))` are omitted (`become` lowers to a plain `return`), vector typedefs guard `ext_vector_type` vs GCC `vector_size` with a portable splat helper, and compiler-specific attributes/builtins/bswap/carry operations are wrapped in portable macros/fallbacks.
+
+### 6.7 v0.6 Extensions
+- **Implicit `self` in `impl` and `interface` methods**: `fn` (immutable `self`), `mut fn` (`mut self`), `move fn` (`move self`), and `static fn` (associated function without `self`; `static` is contextual). Explicit `self` in parameter lists and `mut`/`move`/`static` outside `impl`/`interface` are `E0101`.
+- **Implicit `self.` field & method access**: Non-`static` `impl` methods resolve unqualified `self` fields and methods after locals/params; shadowing a `self` member emits warning `W0201`.
+- **Inferred array length (`[_]T`)**: Supported in `const`, `let`, and `var` with an initializer (including nested `[_][_]T`); rejected elsewhere (`E0201`).
+- **`@state` serialization**: Replaces `@savestate`; enforces compile-time serializability (`E0201`) and generates `state_size()`, `save_state(dst mut []u8) usize | StateErr`, and `load_state(src []u8) usize | StateErr` in deterministic little-endian format without struct padding.
+- **Last-use borrow release (NLL)**: Local borrows (including tuple bindings from `split_at` / `split_at_mut`) expire after their last use in the enclosing block; re-assigning a borrow variable recomputes its last use.
+- **Disjoint slicing, swapping & endian reinterpret views**: `split_at(mid)`, `split_at_mut(mid)`, `swap_at(i, j)` (all bounds-checked in release builds too), and `.as_u16le`..`.as_i64be` (plus `_mut()`) on byte slices/arrays backed by `packed, may_alias` endian structs.
+- **Single-receiver borrow returns**: Methods (`fn` / `mut fn`, and free functions with at most one borrowed parameter) may return `[]T`, `mut []T`, or a `view` (`E0301` on local escape or ambiguous origin).
+- **Field-level partial move & refill**: Plain `=` assignment to a moved field refills it without requiring the whole struct to be reassigned.
+- **`@linear` resources**: `@linear` structs (implying `@noncopy`) must be consumed (`move`) on every non-diverging path (`E0315`); a `move fn` method on a `@linear` struct consumes `self` when its fields are not `@linear`.
+- **Second-class closures**: Non-capturing `|...| ...` / `|| ...` lower to plain `fn(...) R` pointers; capturing closures are second-class (`E0301` if escaping) and specialize direct calls with a stack environment struct.
+- **Scoped parallel borrowing (`thread.scope`)**: `thread.scope { ... }` permits `spawn` to borrow outer variables (`[]T`, `mut []T`, `view`, read/`mut` params) while forbidding handle escape (`E0310`) and enforcing cross-thread disjointness (`E0302`).

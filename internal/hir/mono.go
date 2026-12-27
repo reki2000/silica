@@ -367,8 +367,9 @@ func (c *checker) instantiateStruct(templateName string, typeArgs []*Type, sp sp
 		Fields:      make(map[string]*FieldDef),
 		Attrs:       attrs,
 		IsReprC:     hasAttr(attrs, "repr"),
-		IsSaveState: hasAttr(attrs, "savestate"),
-		IsNonCopy:   hasAttr(attrs, "noncopy"),
+		IsState:     hasAttr(attrs, "state"),
+		IsNonCopy:   hasAttr(attrs, "noncopy") || hasAttr(attrs, "linear"),
+		IsLinear:    hasAttr(attrs, "linear"),
 		GpuLayout:   strings.ToLower(gpuLayout),
 		GpuPodMode:  gpuPodMode,
 		DropFunc:    dropFunc,
@@ -727,6 +728,7 @@ func (c *checker) monomorphizeFunc(tpl *funcTemplate, ownerOverride string, type
 	c.monoCache[mangled] = fn
 	c.prog.FuncByMangled[mangled] = fn
 	c.prog.Funcs = append(c.prog.Funcs, fn)
+	c.funcDeclByMangled[mangled] = tpl.decl
 	if ownerOverride != "" && len(typeArgs) == 0 {
 		if c.prog.Methods[owner] == nil {
 			c.prog.Methods[owner] = make(map[string]*FuncDef)

@@ -205,6 +205,7 @@ type Program struct {
 	Package        string
 	UsesGpu        bool
 	UsesThreads    bool
+	UsesState      bool
 	Consts         map[string]*ConstDef
 	ConstOrder     []string
 	Structs        map[string]*StructDef
@@ -320,8 +321,9 @@ type StructDef struct {
 	Order       []string
 	Attrs       []Attr
 	IsReprC     bool
-	IsSaveState bool
+	IsState     bool
 	IsNonCopy   bool
+	IsLinear    bool
 	IsSynthetic bool
 	OrigGeneric bool
 	GpuLayout   string
@@ -344,6 +346,7 @@ type EnumDef struct {
 	Name        string
 	HasPayloads bool
 	IsError     bool
+	IsState     bool
 	Variants    []*EnumVariantDef
 	VariantMap  map[string]*EnumVariantDef
 	Attrs       []Attr
@@ -371,6 +374,7 @@ type BitStructDef struct {
 	Order          []string                // named field names in declaration order
 	FixedMask      uint64                  // mask of all fixed (= val) bits
 	FixedVal       uint64                  // normalized values shifted into position
+	IsState        bool
 	Attrs          []Attr
 	Pub            bool
 	Span           span.Span
@@ -480,6 +484,8 @@ type FuncDef struct {
 	Params          []*ParamDef
 	ReturnType      *Type
 	Body            *Block
+	StateGenKind    string // "", "size", "save", or "load" for `@state` generated methods
+	StateWireSize   uint64
 	HasBecome       bool
 	OrigGeneric     bool // true if produced from a generic or implicit-interface template
 	Span            span.Span
@@ -936,6 +942,7 @@ type CallExpr struct {
 	IsViewProjection      []bool
 	ViewNames             []string
 	SpawnResult           *Type // the result of the callee when `spawn` runs it, else nil
+	InScope               bool  // true when `spawn` occurs inside `thread.scope { ... }`
 	Type                  *Type
 	Span                  span.Span
 }
@@ -1060,6 +1067,10 @@ const (
 	ValueClone      // copy of an array or a struct of plain data
 	SliceCopyFrom   // dst.copy_from(src)
 	SliceCopyWithin // s.copy_within(from, to, count)
+	SliceSplitAt    // s.split_at(mid) -> ([]T, []T)
+	SliceSplitAtMut // s.split_at_mut(mid) -> (mut []T, mut []T)
+	SliceSwapAt     // s.swap_at(i, j)
+	SliceAsEndian   // s.as_u16le / s.as_u16le_mut / ...
 )
 
 // CollOpExpr represents a built-in associated function or method of `List[T]` and
@@ -1077,6 +1088,19 @@ type CollOpExpr struct {
 func (e *CollOpExpr) ExprType() *Type     { return e.Type }
 func (e *CollOpExpr) ExprSpan() span.Span { return e.Span }
 func (e *CollOpExpr) exprNode()           {}
+
+// ViewProjExpr projects a struct value into a named `view` (e.g. `return self`
+// in a method returning `CpuBus`, or `let bus CpuBus = gb`).
+type ViewProjExpr struct {
+	Target   Expr
+	ViewName string
+	Type     *Type
+	Span     span.Span
+}
+
+func (e *ViewProjExpr) ExprType() *Type     { return e.Type }
+func (e *ViewProjExpr) ExprSpan() span.Span { return e.Span }
+func (e *ViewProjExpr) exprNode()           {}
 
 // StringOpKind identifies built-in `String` and `Str` operations.
 type StringOpKind uint8
@@ -1459,6 +1483,44 @@ type UnsafeExpr struct {
 func (e *UnsafeExpr) ExprType() *Type     { return e.Type }
 func (e *UnsafeExpr) ExprSpan() span.Span { return e.Span }
 func (e *UnsafeExpr) exprNode()           {}
+
+// ScopeExpr represents a checked `thread.scope { ... }` block.
+type ScopeExpr struct {
+	Body *Block
+	Type *Type
+	Span span.Span
+}
+
+func (e *ScopeExpr) ExprType() *Type     { return e.Type }
+func (e *ScopeExpr) ExprSpan() span.Span { return e.Span }
+func (e *ScopeExpr) exprNode()           {}
+
+// ClosureCapture records one outer local variable captured by a second-class closure.
+type ClosureCapture struct {
+	Name  string
+	Type  *Type
+	IsMut bool
+	Span  span.Span
+}
+
+// ClosureExpr represents a checked closure literal `|...| ...`.
+// Non-capturing closures lower to a plain function pointer; capturing closures
+// are second-class and specialize direct call sites with a stack env struct.
+type ClosureExpr struct {
+	Params        []*ParamDef
+	ReturnType    *Type
+	Captures      []ClosureCapture
+	Body          *Block
+	Type          *Type
+	MangledName   string
+	EnvStructName string // non-empty iff capturing
+	Specialized   bool   // true when consumed as a direct call argument
+	Span          span.Span
+}
+
+func (e *ClosureExpr) ExprType() *Type     { return e.Type }
+func (e *ClosureExpr) ExprSpan() span.Span { return e.Span }
+func (e *ClosureExpr) exprNode()           {}
 
 // AsmOperand represents a single inline assembly operand.
 type AsmOperand struct {

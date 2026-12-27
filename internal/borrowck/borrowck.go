@@ -2,6 +2,7 @@ package borrowck
 
 import (
 	"fmt"
+	"strings"
 
 	"silica/internal/hir"
 	"silica/internal/span"
@@ -145,6 +146,7 @@ type varInfo struct {
 	typ       *hir.Type
 	declSpan  span.Span
 	ownsDrop  bool
+	isLinear  bool
 	isSelf    bool
 	isParam   bool
 	paramMode hir.ParamMode
@@ -207,6 +209,7 @@ type flowState struct {
 }
 
 type loopCtx struct {
+	scopeDepth     int
 	breakStates    []flowState
 	continueStates []flowState
 }
@@ -224,6 +227,8 @@ type fnChecker struct {
 	clonableMoves map[span.Span]bool
 	taint         map[int]span.Span
 	borrowFrames  []*borrowFrame
+	scopeFrames   []*borrowFrame // active `thread.scope` borrow frames
+	scopeDepths   []int          // scope depth at entry of each `thread.scope`
 	loops         []*loopCtx
 	diverged      bool
 }
@@ -241,6 +246,7 @@ func newFnChecker(prog *hir.Program, fn *hir.FuncDef, emit func(span.Diagnostic)
 }
 
 func (fc *fnChecker) checkFunc() {
+	fc.checkBorrowReturnSignature()
 	fc.pushScope()
 	for _, p := range fc.fn.Params {
 		if p == nil {
@@ -249,8 +255,70 @@ func (fc *fnChecker) checkFunc() {
 		ownsDrop := p.Mode == hir.ModeMove && fc.prog.NeedsDrop(p.Type)
 		fc.defineVar(p.Name, p.Type, p.Span, ownsDrop, p.IsSelf, true, p.Mode)
 	}
-	fc.checkBlock(fc.fn.Body)
+	fc.checkBlockWithTailHook(fc.fn.Body, false, func(tail hir.Expr) {
+		if findSecondClassType(fc.fn.ReturnType) != nil {
+			fc.checkReturnedBorrow(tail)
+		}
+	})
 	fc.popScope()
+}
+
+// checkBorrowReturnSignature enforces unambiguous borrow origin for functions
+// returning a second-class borrow (`[]T`, `mut []T`, `view`, or a tuple/union
+// containing one): must be a method on `self` or a free function with at most
+// one borrowed parameter.
+func (fc *fnChecker) checkBorrowReturnSignature() {
+	if fc.fn == nil || findSecondClassType(fc.fn.ReturnType) == nil {
+		return
+	}
+	hasSelf := false
+	borrowedParams := 0
+	for _, p := range fc.fn.Params {
+		if p == nil {
+			continue
+		}
+		if p.IsSelf {
+			hasSelf = true
+			break
+		}
+		if p.Mode == hir.ModeMut || findSecondClassType(p.Type) != nil || !fc.prog.IsCopy(p.Type) {
+			borrowedParams++
+		}
+	}
+	if !hasSelf && borrowedParams > 1 {
+		fc.emit(span.Diagnostic{
+			Code:     "E0301",
+			Severity: span.SeverityError,
+			Message:  fmt.Sprintf("function `%s` returns borrow `%s` with ambiguous origin (%d borrowed parameters)", fc.fn.Name, fc.fn.ReturnType.String(), borrowedParams),
+			Labels: []span.Label{
+				{Span: fc.fn.Span, Message: "ambiguous borrow return", Primary: true},
+			},
+			Help: "make this a method on `self` or take a single borrowed parameter",
+		})
+	}
+}
+
+func (fc *fnChecker) checkReturnedBorrow(val hir.Expr) {
+	if val == nil {
+		return
+	}
+	if origin, escapes := fc.exprLocalEscapeOrigin(val); escapes {
+		labels := []span.Label{
+			{Span: val.ExprSpan(), Message: "cannot return borrow derived from a local variable", Primary: true},
+		}
+		if origin != (span.Span{}) && origin != val.ExprSpan() {
+			labels = append(labels, span.Label{
+				Span:    origin,
+				Message: "local variable borrowed here",
+			})
+		}
+		fc.emit(span.Diagnostic{
+			Code:     "E0301",
+			Severity: span.SeverityError,
+			Message:  fmt.Sprintf("cannot return borrow derived from a local variable in `%s`", fc.fn.Name),
+			Labels:   labels,
+		})
+	}
 }
 
 func (fc *fnChecker) pushScope() {
@@ -262,10 +330,63 @@ func (fc *fnChecker) popScope() {
 		return
 	}
 	top := fc.scopes[len(fc.scopes)-1]
+	if !fc.diverged {
+		fc.checkLinearConsumedInScope(top, fc.fn.Span, "leaving scope")
+	}
 	fc.scopes = fc.scopes[:len(fc.scopes)-1]
 	for _, id := range top {
 		delete(fc.moves, id)
 		delete(fc.taint, id)
+	}
+}
+
+func (fc *fnChecker) structHasLinearField(name string) bool {
+	sd := fc.prog.Structs[name]
+	if sd == nil {
+		return false
+	}
+	for _, fn := range sd.Order {
+		if fc.prog.IsLinear(sd.Fields[fn].Type) {
+			return true
+		}
+	}
+	return false
+}
+
+func (fc *fnChecker) checkLinearConsumedInScope(sc map[string]int, at span.Span, ctx string) {
+	for _, id := range sc {
+		v := fc.vars[id]
+		if v == nil || !v.isLinear {
+			continue
+		}
+		if !fc.moves[id].defMoved {
+			sp := v.declSpan
+			if at != (span.Span{}) && ctx != "leaving scope" {
+				sp = at
+			}
+			fc.emit(span.Diagnostic{
+				Code:     "E0315",
+				Severity: span.SeverityError,
+				Message:  fmt.Sprintf("linear value `%s` of type `%s` must be consumed before %s", v.name, v.typ.String(), ctx),
+				Labels: []span.Label{
+					{Span: sp, Message: fmt.Sprintf("`%s` is not consumed here", v.name), Primary: true},
+					{Span: v.declSpan, Message: fmt.Sprintf("linear value `%s` declared here", v.name)},
+				},
+				Help: "pass `move " + v.name + "` to a consuming method or function before exiting",
+			})
+		}
+	}
+}
+
+func (fc *fnChecker) checkAllLinearConsumed(at span.Span, ctx string) {
+	for i := len(fc.scopes) - 1; i >= 0; i-- {
+		fc.checkLinearConsumedInScope(fc.scopes[i], at, ctx)
+	}
+}
+
+func (fc *fnChecker) checkLinearConsumedSince(minDepth int, at span.Span, ctx string) {
+	for i := len(fc.scopes) - 1; i >= minDepth && i >= 0; i-- {
+		fc.checkLinearConsumedInScope(fc.scopes[i], at, ctx)
 	}
 }
 
@@ -280,12 +401,21 @@ func (fc *fnChecker) defineVar(
 ) *varInfo {
 	fc.nextVarID++
 	id := fc.nextVarID
+	isLinear := (!isParam || paramMode == hir.ModeMove) && fc.prog.IsLinear(typ)
+	if isLinear && isSelf && paramMode == hir.ModeMove && typ != nil && typ.Kind == hir.TypeStruct {
+		// A `move self` method on a `@linear` struct is the consumer of `self`
+		// unless `self` contains inner `@linear` fields that must still be consumed.
+		if !fc.structHasLinearField(typ.Name) {
+			isLinear = false
+		}
+	}
 	v := &varInfo{
 		id:        id,
 		name:      name,
 		typ:       typ,
 		declSpan:  declSpan,
 		ownsDrop:  ownsDrop,
+		isLinear:  isLinear,
 		isSelf:    isSelf,
 		isParam:   isParam,
 		paramMode: paramMode,
@@ -425,6 +555,10 @@ func (fc *fnChecker) checkBlock(blk *hir.Block) {
 }
 
 func (fc *fnChecker) checkBlockValue(blk *hir.Block, isConsume bool) {
+	fc.checkBlockWithTailHook(blk, isConsume, nil)
+}
+
+func (fc *fnChecker) checkBlockWithTailHook(blk *hir.Block, isConsume bool, onTail func(hir.Expr)) {
 	if blk == nil {
 		return
 	}
@@ -441,6 +575,9 @@ func (fc *fnChecker) checkBlockValue(blk *hir.Block, isConsume bool) {
 	}
 	if !fc.diverged && blk.TailExpr != nil {
 		fc.checkExpr(blk.TailExpr, isConsume)
+		if onTail != nil {
+			onTail(blk.TailExpr)
+		}
 		fc.expireBorrows(frame, len(blk.Stmts))
 	}
 
@@ -470,10 +607,19 @@ func (fc *fnChecker) checkStmt(blk *hir.Block, idx int, stmt hir.Stmt, frame *bo
 		taintSpan, isTainted := fc.exprLocalEscapeOrigin(s.Init)
 
 		ownsDrop := fc.prog.NeedsDrop(s.Type)
+		if (s.Name == "" || s.Name == "_") && fc.prog.IsLinear(s.Type) {
+			fc.emit(span.Diagnostic{
+				Code:     "E0315",
+				Severity: span.SeverityError,
+				Message:  fmt.Sprintf("linear value of type `%s` cannot be discarded with `_`", s.Type.String()),
+				Labels: []span.Label{
+					{Span: s.Span, Message: "linear value discarded here", Primary: true},
+				},
+			})
+		}
 		v := fc.defineVar(s.Name, s.Type, s.Span, ownsDrop, false, false, hir.ModeMove)
-		if s.Init == nil && ownsDrop {
-			// Uninitialized NeedsDrop local is not yet live at `become`, while
-			// still allowing field/whole assignment before reading.
+		if s.Init == nil && (ownsDrop || v.isLinear) {
+			// Uninitialized NeedsDrop/linear local is not yet live until assigned.
 			fc.moves[v.id] = varMoveState{defMoved: true}
 		}
 		if isTainted {
@@ -497,13 +643,24 @@ func (fc *fnChecker) checkStmt(blk *hir.Block, idx int, stmt hir.Stmt, frame *bo
 		fc.checkExpr(s.Init, true)
 		tupleLit, isLit := s.Init.(*hir.TupleLitExpr)
 		initTaint, hasInitTaint := fc.exprLocalEscapeOrigin(s.Init)
+		elemBorrows := fc.extractTupleElementBorrows(s.Init, len(s.Names))
 		for i, name := range s.Names {
-			if name == "" || name == "_" {
-				continue
-			}
 			var typ *hir.Type
 			if i < len(s.Types) {
 				typ = s.Types[i]
+			}
+			if name == "" || name == "_" {
+				if fc.prog.IsLinear(typ) {
+					fc.emit(span.Diagnostic{
+						Code:     "E0315",
+						Severity: span.SeverityError,
+						Message:  fmt.Sprintf("linear value of type `%s` cannot be discarded with `_`", typ.String()),
+						Labels: []span.Label{
+							{Span: s.Span, Message: "linear value discarded here", Primary: true},
+						},
+					})
+				}
+				continue
 			}
 			ownsDrop := fc.prog.NeedsDrop(typ)
 			v := fc.defineVar(name, typ, s.Span, ownsDrop, false, false, hir.ModeMove)
@@ -514,12 +671,30 @@ func (fc *fnChecker) checkStmt(blk *hir.Block, idx int, stmt hir.Stmt, frame *bo
 			} else if hasInitTaint {
 				fc.taint[v.id] = initTaint
 			}
+			if i < len(elemBorrows) && (len(elemBorrows[i].reads) > 0 || len(elemBorrows[i].writes) > 0) {
+				lastUse := findLastUseInBlock(blk, idx, name)
+				if lastUse > idx {
+					frame.borrows = append(frame.borrows, &activeBorrow{
+						varID:      v.id,
+						name:       name,
+						originSpan: s.Init.ExprSpan(),
+						lastUse:    lastUse,
+						reads:      elemBorrows[i].reads,
+						writes:     elemBorrows[i].writes,
+					})
+				}
+			}
 		}
 
 	case *hir.ReturnStmt:
 		if s.Value != nil {
 			fc.checkExpr(s.Value, true)
+			if findSecondClassType(fc.fn.ReturnType) != nil {
+				fc.checkReturnedBorrow(s.Value)
+			}
+			fc.checkNoScopedHandleEscape(s.Value, s.Span)
 		}
+		fc.checkAllLinearConsumed(s.Span, "returning from function")
 		fc.diverged = true
 
 	case *hir.BecomeStmt:
@@ -553,12 +728,14 @@ func (fc *fnChecker) checkStmt(blk *hir.Block, idx int, stmt hir.Stmt, frame *bo
 
 	case *hir.BreakStmt:
 		if n := len(fc.loops); n > 0 {
+			fc.checkLinearConsumedSince(fc.loops[n-1].scopeDepth, s.Span, "breaking out of loop")
 			fc.loops[n-1].breakStates = append(fc.loops[n-1].breakStates, fc.snapshot())
 		}
 		fc.diverged = true
 
 	case *hir.ContinueStmt:
 		if n := len(fc.loops); n > 0 {
+			fc.checkLinearConsumedSince(fc.loops[n-1].scopeDepth, s.Span, "continuing loop")
 			fc.loops[n-1].continueStates = append(fc.loops[n-1].continueStates, fc.snapshot())
 		}
 		fc.diverged = true
@@ -589,7 +766,7 @@ func (fc *fnChecker) checkWhile(s *hir.WhileStmt) {
 	afterCond := fc.snapshot()
 
 	// Run iteration 1.
-	lc := &loopCtx{}
+	lc := &loopCtx{scopeDepth: len(fc.scopes)}
 	fc.loops = append(fc.loops, lc)
 	fc.diverged = false
 	fc.checkBlock(s.Body)
@@ -613,7 +790,7 @@ func (fc *fnChecker) checkWhile(s *hir.WhileStmt) {
 		fc.checkExpr(s.Cond, false)
 		finalAfterCond = fc.snapshot()
 
-		lc2 := &loopCtx{}
+		lc2 := &loopCtx{scopeDepth: len(fc.scopes)}
 		fc.loops = append(fc.loops, lc2)
 		fc.checkBlock(s.Body)
 		bodyDiv2 := fc.diverged
@@ -669,7 +846,7 @@ func (fc *fnChecker) checkForIn(s *hir.ForInStmt) {
 		fc.borrowFrames = append(fc.borrowFrames, iterFrame)
 	}
 
-	lc := &loopCtx{}
+	lc := &loopCtx{scopeDepth: len(fc.scopes)}
 	fc.loops = append(fc.loops, lc)
 	fc.diverged = false
 	fc.checkBlock(s.Body)
@@ -688,7 +865,7 @@ func (fc *fnChecker) checkForIn(s *hir.ForInStmt) {
 	breakStates := lc.breakStates
 	if stateChanged(entry, nextEntry) {
 		fc.restore(nextEntry)
-		lc2 := &loopCtx{}
+		lc2 := &loopCtx{scopeDepth: len(fc.scopes)}
 		fc.loops = append(fc.loops, lc2)
 		fc.diverged = false
 		fc.checkBlock(s.Body)
@@ -784,7 +961,7 @@ func (fc *fnChecker) checkForClause(s *hir.ForClauseStmt) {
 		}
 		afterCond = fc.snapshot()
 
-		lc := &loopCtx{}
+		lc := &loopCtx{scopeDepth: len(fc.scopes)}
 		fc.loops = append(fc.loops, lc)
 		fc.checkBlock(s.Body)
 		bodyDiv := fc.diverged
@@ -841,6 +1018,16 @@ func (fc *fnChecker) checkAssign(blk *hir.Block, idx int, s *hir.AssignStmt, fra
 				fc.checkAccessAgainstActiveBorrows(nil, []borrowPath{bp}, s.LHS.ExprSpan())
 			}
 			if v := fc.lookupVar(id.Name); v != nil {
+				if v.isLinear && !fc.moves[v.id].defMoved {
+					fc.emit(span.Diagnostic{
+						Code:     "E0315",
+						Severity: span.SeverityError,
+						Message:  fmt.Sprintf("cannot overwrite unconsumed linear value `%s` of type `%s`", v.name, v.typ.String()),
+						Labels: []span.Label{
+							{Span: s.LHS.ExprSpan(), Message: fmt.Sprintf("`%s` must be consumed before reassignment", v.name), Primary: true},
+						},
+					})
+				}
 				// Whole-variable re-assignment restores moved state.
 				delete(fc.moves, v.id)
 				if origin, tainted := fc.exprLocalEscapeOrigin(s.RHS); tainted {
@@ -854,11 +1041,27 @@ func (fc *fnChecker) checkAssign(blk *hir.Block, idx int, s *hir.AssignStmt, fra
 		}
 	}
 
-	// Field, index, deref, or compound assignment: LHS must be valid and unmoved.
+	// Field, index, deref, or compound assignment.
 	fc.checkPlaceSubExprs(s.LHS)
 	if p, ok := exprToPath(s.LHS); ok {
 		if isDirectPlace(s.LHS) {
-			fc.checkPathNotMoved(s.LHS, p)
+			if s.Op == hir.AssignEq {
+				// Plain `=` may refill a previously moved field/subpath as long
+				// as no strict parent path (or the whole variable) is moved.
+				fc.checkParentPathNotMoved(s.LHS, p)
+				if fc.prog.IsLinear(s.LHS.ExprType()) && !fc.isPathMoved(s.LHS, p) {
+					fc.emit(span.Diagnostic{
+						Code:     "E0315",
+						Severity: span.SeverityError,
+						Message:  fmt.Sprintf("cannot overwrite unconsumed linear field `%s`", p.String()),
+						Labels: []span.Label{
+							{Span: s.LHS.ExprSpan(), Message: fmt.Sprintf("`%s` must be consumed before reassignment", p.String()), Primary: true},
+						},
+					})
+				}
+			} else {
+				fc.checkPathNotMoved(s.LHS, p)
+			}
 		}
 		bp := fc.makeBorrowPath(s.LHS, p)
 		fc.checkAccessAgainstActiveBorrows(nil, []borrowPath{bp}, s.LHS.ExprSpan())
@@ -877,6 +1080,7 @@ func (fc *fnChecker) updateBorrowOnAssign(blk *hir.Block, idx int, v *varInfo, r
 				b.reads = reads
 				b.writes = writes
 				b.originSpan = rhs.ExprSpan()
+				b.lastUse = findLastUseInBlock(blk, idx, v.name)
 			} else {
 				frame.borrows = append(frame.borrows[:i], frame.borrows[i+1:]...)
 			}
@@ -994,10 +1198,22 @@ func (fc *fnChecker) checkExpr(expr hir.Expr, isConsume bool) {
 
 	case *hir.TryExpr:
 		fc.checkExpr(e.Expr, true)
+		fc.checkAllLinearConsumed(e.Span, "propagating error with `?`")
 
 	case *hir.DivergeExpr:
-		if rs, ok := e.Stmt.(*hir.ReturnStmt); ok && rs.Value != nil {
-			fc.checkExpr(rs.Value, true)
+		if rs, ok := e.Stmt.(*hir.ReturnStmt); ok {
+			if rs.Value != nil {
+				fc.checkExpr(rs.Value, true)
+			}
+			fc.checkAllLinearConsumed(e.Span, "returning from function")
+		} else if _, ok := e.Stmt.(*hir.BreakStmt); ok {
+			if n := len(fc.loops); n > 0 {
+				fc.checkLinearConsumedSince(fc.loops[n-1].scopeDepth, e.Span, "breaking out of loop")
+			}
+		} else if _, ok := e.Stmt.(*hir.ContinueStmt); ok {
+			if n := len(fc.loops); n > 0 {
+				fc.checkLinearConsumedSince(fc.loops[n-1].scopeDepth, e.Span, "continuing loop")
+			}
 		} else if es, ok := e.Stmt.(*hir.ExprStmt); ok {
 			fc.checkExpr(es.Expr, false)
 		}
@@ -1210,6 +1426,18 @@ func (fc *fnChecker) checkExpr(expr hir.Expr, isConsume bool) {
 		fc.checkBlockValue(e.Body, isConsume)
 		fc.inUnsafe = prev
 
+	case *hir.ScopeExpr:
+		sf := &borrowFrame{}
+		fc.borrowFrames = append(fc.borrowFrames, sf)
+		fc.scopeFrames = append(fc.scopeFrames, sf)
+		fc.scopeDepths = append(fc.scopeDepths, len(fc.scopes))
+		fc.checkBlockWithTailHook(e.Body, isConsume, func(tail hir.Expr) {
+			fc.checkNoScopedHandleEscape(tail, e.Span)
+		})
+		fc.scopeDepths = fc.scopeDepths[:len(fc.scopeDepths)-1]
+		fc.scopeFrames = fc.scopeFrames[:len(fc.scopeFrames)-1]
+		fc.borrowFrames = fc.borrowFrames[:len(fc.borrowFrames)-1]
+
 	case *hir.SizeOfExpr, *hir.OffsetOfExpr:
 		// Compile-time type/layout query; no runtime borrows or moves.
 
@@ -1226,6 +1454,25 @@ func (fc *fnChecker) checkExpr(expr hir.Expr, isConsume bool) {
 		}
 		fc.checkExpr(e.Ptr, false)
 		fc.checkExpr(e.Count, false)
+
+	case *hir.ViewProjExpr:
+		fc.checkExpr(e.Target, false)
+
+	case *hir.ClosureExpr:
+		if e.EnvStructName != "" && !e.Specialized {
+			fc.emit(span.Diagnostic{
+				Code:     "E0301",
+				Severity: span.SeverityError,
+				Message:  "capturing closure is second-class and can only be passed directly as a call argument",
+				Labels:   []span.Label{{Span: e.Span, Message: "capturing closure cannot escape call argument position", Primary: true}},
+			})
+		}
+		for _, capInfo := range e.Captures {
+			if v := fc.lookupVar(capInfo.Name); v != nil {
+				id := &hir.IdentExpr{Name: capInfo.Name, Type: capInfo.Type, Span: capInfo.Span}
+				fc.checkPathNotMoved(id, AccessPath{Root: capInfo.Name})
+			}
+		}
 
 	case *hir.AsmExpr:
 		if !fc.inUnsafe {
@@ -1332,6 +1579,24 @@ func (fc *fnChecker) checkCallWithRecv(e *hir.CallExpr, skipRecvCheck, trackRecv
 	for _, part := range participants {
 		fc.checkAccessAgainstActiveBorrows(part.reads, part.writes, part.span)
 	}
+	if e.SpawnResult != nil && e.InScope && len(fc.scopeFrames) > 0 {
+		sf := fc.scopeFrames[len(fc.scopeFrames)-1]
+		var allReads, allWrites []borrowPath
+		for _, part := range participants {
+			allReads = append(allReads, part.reads...)
+			allWrites = append(allWrites, part.writes...)
+		}
+		if len(allReads) > 0 || len(allWrites) > 0 {
+			sf.borrows = append(sf.borrows, &activeBorrow{
+				varID:      -1,
+				name:       "spawn " + e.CalleeName,
+				originSpan: e.Span,
+				lastUse:    1 << 30,
+				reads:      allReads,
+				writes:     allWrites,
+			})
+		}
+	}
 
 	if e.IsMethod && e.Receiver != nil && trackRecv && e.ReceiverMode == hir.ModeMove && !fc.prog.IsCopy(e.Receiver.ExprType()) {
 		if p, ok := exprToPath(e.Receiver); ok && isDirectPlace(e.Receiver) {
@@ -1352,19 +1617,26 @@ func (fc *fnChecker) checkCallWithRecv(e *hir.CallExpr, skipRecvCheck, trackRecv
 }
 
 // checkSpawnArgs checks that the arguments of `spawn` are values of their own, which may go
-// to another thread.
+// to another thread (or, inside `thread.scope`, safe borrows that outlive the scope).
 func (fc *fnChecker) checkSpawnArgs(e *hir.CallExpr) {
 	check := func(arg hir.Expr, mode hir.ParamMode) {
 		t := arg.ExprType()
-		code, why := fc.prog.SendProblem(t)
+		var code, why string
+		if e.InScope {
+			code, why = fc.prog.SendProblemScoped(t)
+		} else {
+			code, why = fc.prog.SendProblem(t)
+		}
 		if code == "E0313" && fc.inUnsafe {
 			code = ""
 		}
-		if code == "" && mode == hir.ModeMut {
-			code, why = "E0311", "a thread cannot borrow with `mut`; pass the value with `move`"
-		}
-		if code == "" && mode == hir.ModeRead && !fc.prog.IsCopy(t) {
-			code, why = "E0311", fmt.Sprintf("a thread cannot borrow `%s`; the parameter needs `move`", t.String())
+		if !e.InScope {
+			if code == "" && mode == hir.ModeMut {
+				code, why = "E0311", "a thread cannot borrow with `mut`; pass the value with `move`"
+			}
+			if code == "" && mode == hir.ModeRead && !fc.prog.IsCopy(t) {
+				code, why = "E0311", fmt.Sprintf("a thread cannot borrow `%s`; the parameter needs `move`", t.String())
+			}
 		}
 		if code != "" {
 			fc.emit(span.Diagnostic{
@@ -1384,6 +1656,39 @@ func (fc *fnChecker) checkSpawnArgs(e *hir.CallExpr) {
 			mode = e.ArgModes[i]
 		}
 		check(arg, mode)
+	}
+}
+
+func isThreadHandleType(t *hir.Type) bool {
+	if t == nil || t.Kind != hir.TypeStruct {
+		return false
+	}
+	return t.Name == "thread__Handle" || strings.HasPrefix(t.Name, "thread__JoinHandle__")
+}
+
+func (fc *fnChecker) checkNoScopedHandleEscape(val hir.Expr, sp span.Span) {
+	if val == nil || !isThreadHandleType(val.ExprType()) {
+		return
+	}
+	if call, ok := val.(*hir.CallExpr); ok && call.InScope {
+		fc.emit(span.Diagnostic{
+			Code:     "E0310",
+			Severity: span.SeverityError,
+			Message:  "scoped thread handle cannot escape `thread.scope`",
+			Labels:   []span.Label{{Span: sp, Message: "handle escapes `thread.scope`", Primary: true}},
+		})
+		return
+	}
+	if orig, tainted := fc.exprLocalEscapeOrigin(val); tainted {
+		fc.emit(span.Diagnostic{
+			Code:     "E0310",
+			Severity: span.SeverityError,
+			Message:  "scoped thread handle cannot escape `thread.scope`",
+			Labels: []span.Label{
+				{Span: sp, Message: "handle escapes `thread.scope`", Primary: true},
+				{Span: orig, Message: "scoped thread spawned here"},
+			},
+		})
 	}
 }
 
@@ -1471,6 +1776,19 @@ func (fc *fnChecker) checkCollOpWithRecv(e *hir.CollOpExpr, skipRecvCheck, track
 	case hir.SliceCopyWithin:
 		name = "copy_within"
 		recvMode = hir.ModeMut
+	case hir.SliceSplitAt:
+		name = "split_at"
+	case hir.SliceSplitAtMut:
+		name = "split_at_mut"
+		recvMode = hir.ModeMut
+	case hir.SliceSwapAt:
+		name = "swap_at"
+		recvMode = hir.ModeMut
+	case hir.SliceAsEndian:
+		name = "as_endian"
+		if e.Type != nil && e.Type.Mutable {
+			recvMode = hir.ModeMut
+		}
 	}
 
 	fc.checkParticipantCall(name, e.Receiver, recvMode, e.Args, argModes, skipRecvCheck, trackRecv, false, "")
@@ -1779,6 +2097,18 @@ func (fc *fnChecker) extractCallAccess(e hir.Expr, mode hir.ParamMode, isViewPro
 	}
 
 	switch a := e.(type) {
+	case *hir.ClosureExpr:
+		for _, capInfo := range a.Captures {
+			if v := fc.lookupVar(capInfo.Name); v != nil {
+				bp := borrowPath{rootVarID: v.id, path: AccessPath{Root: capInfo.Name}}
+				if capInfo.IsMut {
+					writes = append(writes, bp)
+				} else {
+					reads = append(reads, bp)
+				}
+			}
+		}
+		return reads, writes
 	case *hir.UnaryExpr:
 		switch a.Op {
 		case hir.UnaryAddrOf:
@@ -2241,6 +2571,81 @@ func (fc *fnChecker) checkPathNotMoved(expr hir.Expr, p AccessPath) {
 	}
 }
 
+// checkParentPathNotMoved verifies that neither the whole root variable nor any
+// strict parent prefix of p has been moved (allowing plain `=` to refill p itself).
+func (fc *fnChecker) checkParentPathNotMoved(expr hir.Expr, p AccessPath) {
+	name, ok := rootIdentName(expr)
+	if !ok {
+		return
+	}
+	v := fc.lookupVar(name)
+	if v == nil {
+		return
+	}
+	vm, exists := fc.moves[v.id]
+	if !exists {
+		return
+	}
+	if vm.maybeMoved {
+		labels := []span.Label{
+			{Span: expr.ExprSpan(), Message: fmt.Sprintf("use of moved value `%s`", p.String()), Primary: true},
+		}
+		if vm.movedAt != (span.Span{}) {
+			labels = append(labels, span.Label{Span: vm.movedAt, Message: "value moved here"})
+		}
+		fc.emit(span.Diagnostic{
+			Code:     "E0305",
+			Severity: span.SeverityError,
+			Message:  fmt.Sprintf("use of moved value `%s`", p.String()),
+			Labels:   labels,
+			Help:     fc.moveHelp(vm.movedAt),
+		})
+		return
+	}
+	for _, mp := range vm.movedPaths {
+		if len(mp.path.Fields) < len(p.Fields) && isPrefixPath(mp.path, p) {
+			labels := []span.Label{
+				{Span: expr.ExprSpan(), Message: fmt.Sprintf("use of moved value `%s`", p.String()), Primary: true},
+			}
+			if mp.span != (span.Span{}) {
+				labels = append(labels, span.Label{Span: mp.span, Message: fmt.Sprintf("`%s` moved here", mp.path.String())})
+			}
+			fc.emit(span.Diagnostic{
+				Code:     "E0305",
+				Severity: span.SeverityError,
+				Message:  fmt.Sprintf("use of moved value `%s`", p.String()),
+				Labels:   labels,
+				Help:     fc.moveHelp(mp.span),
+			})
+			return
+		}
+	}
+}
+
+func (fc *fnChecker) isPathMoved(expr hir.Expr, p AccessPath) bool {
+	name, ok := rootIdentName(expr)
+	if !ok {
+		return false
+	}
+	v := fc.lookupVar(name)
+	if v == nil {
+		return false
+	}
+	vm, exists := fc.moves[v.id]
+	if !exists {
+		return false
+	}
+	if vm.defMoved {
+		return true
+	}
+	for _, mp := range vm.movedPaths {
+		if isPrefixPath(mp.path, p) {
+			return true
+		}
+	}
+	return false
+}
+
 // moveHelp names `.clone` where the value that moved could be copied instead.
 func (fc *fnChecker) moveHelp(movedAt span.Span) string {
 	if fc.clonableMoves[movedAt] {
@@ -2317,11 +2722,68 @@ func isPrefixPath(prefix, target AccessPath) bool {
 
 // --- Local Borrow Tracking & `become` Escape Helpers ---
 
+type tupleElemBorrow struct {
+	reads  []borrowPath
+	writes []borrowPath
+}
+
+func (fc *fnChecker) extractTupleElementBorrows(init hir.Expr, n int) []tupleElemBorrow {
+	out := make([]tupleElemBorrow, n)
+	if init == nil || n == 0 {
+		return out
+	}
+	if tl, ok := init.(*hir.TupleLitExpr); ok {
+		for i := 0; i < n && i < len(tl.Elems); i++ {
+			r, w, ok := fc.extractLocalBorrow(tl.Elems[i])
+			if ok {
+				out[i] = tupleElemBorrow{reads: r, writes: w}
+			}
+		}
+		return out
+	}
+	// `split_at_mut` produces two disjoint mutable slices backed by `Receiver`.
+	// Give them distinct synthetic sub-paths (`#split0`, `#split1`) under the
+	// receiver path so both overlap the receiver while remaining disjoint from each other.
+	if co, ok := init.(*hir.CollOpExpr); ok && (co.Op == hir.SliceSplitAtMut || co.Op == hir.SliceSplitAt) && co.Receiver != nil {
+		if p, pok := exprToPath(co.Receiver); pok {
+			rootID := fc.pathRootVarID(co.Receiver)
+			for i := 0; i < n && i < 2; i++ {
+				sp := borrowPath{rootVarID: rootID, path: p.Field(fmt.Sprintf("#split%d", i))}
+				if co.Op == hir.SliceSplitAtMut {
+					out[i] = tupleElemBorrow{writes: []borrowPath{sp}}
+				} else {
+					out[i] = tupleElemBorrow{reads: []borrowPath{sp}}
+				}
+			}
+			return out
+		}
+	}
+	if r, w, ok := fc.extractLocalBorrow(init); ok {
+		for i := 0; i < n; i++ {
+			out[i] = tupleElemBorrow{reads: r, writes: w}
+		}
+	}
+	return out
+}
+
 func (fc *fnChecker) extractLocalBorrow(init hir.Expr) (reads []borrowPath, writes []borrowPath, ok bool) {
 	if init == nil {
 		return nil, nil, false
 	}
 	switch e := init.(type) {
+	case *hir.ViewProjExpr:
+		if p, pok := exprToPath(e.Target); pok {
+			rootID := fc.pathRootVarID(e.Target)
+			r, w := ExpandViewPaths(fc.prog, p, e.ViewName)
+			var br, bw []borrowPath
+			for _, rp := range r {
+				br = append(br, borrowPath{rootVarID: rootID, path: rp, viewName: e.ViewName})
+			}
+			for _, wp := range w {
+				bw = append(bw, borrowPath{rootVarID: rootID, path: wp, viewName: e.ViewName})
+			}
+			return br, bw, true
+		}
 	case *hir.UnaryExpr:
 		switch e.Op {
 		case hir.UnaryAddrOf:
@@ -2342,9 +2804,28 @@ func (fc *fnChecker) extractLocalBorrow(init hir.Expr) (reads []borrowPath, writ
 			return []borrowPath{bp}, nil, true
 		}
 	case *hir.CollOpExpr:
-		if e.Op == hir.ListAsSlice && e.Receiver != nil {
-			if p, pok := exprToPath(e.Receiver); pok {
-				return []borrowPath{fc.makeBorrowPath(e.Receiver, p)}, nil, true
+		switch e.Op {
+		case hir.ListAsSlice, hir.SliceSplitAt:
+			if e.Receiver != nil {
+				if p, pok := exprToPath(e.Receiver); pok {
+					return []borrowPath{fc.makeBorrowPath(e.Receiver, p)}, nil, true
+				}
+			}
+		case hir.SliceSplitAtMut:
+			if e.Receiver != nil {
+				if p, pok := exprToPath(e.Receiver); pok {
+					return nil, []borrowPath{fc.makeBorrowPath(e.Receiver, p)}, true
+				}
+			}
+		case hir.SliceAsEndian:
+			if e.Receiver != nil {
+				if p, pok := exprToPath(e.Receiver); pok {
+					bp := fc.makeBorrowPath(e.Receiver, p)
+					if e.Type != nil && e.Type.Mutable {
+						return nil, []borrowPath{bp}, true
+					}
+					return []borrowPath{bp}, nil, true
+				}
 			}
 		}
 	case *hir.StringOpExpr:
@@ -2354,15 +2835,39 @@ func (fc *fnChecker) extractLocalBorrow(init hir.Expr) (reads []borrowPath, writ
 			}
 		}
 	case *hir.CallExpr:
-		if e.Type != nil && e.Type.Kind == hir.TypeSlice {
+		if e.Type != nil && findSecondClassType(e.Type) != nil {
 			var src hir.Expr
 			if e.IsMethod && e.Receiver != nil {
 				src = e.Receiver
 			} else if len(e.Args) >= 1 {
-				src = e.Args[0]
+				for i, a := range e.Args {
+					mode := hir.ModeRead
+					if i < len(e.ArgModes) {
+						mode = e.ArgModes[i]
+					}
+					if mode == hir.ModeMut || findSecondClassType(a.ExprType()) != nil || !fc.prog.IsCopy(a.ExprType()) {
+						src = a
+						break
+					}
+				}
+				if src == nil {
+					src = e.Args[0]
+				}
 			}
 			if src != nil {
 				if p, pok := exprToPath(src); pok {
+					if e.Type.Kind == hir.TypeView {
+						rootID := fc.pathRootVarID(src)
+						r, w := ExpandViewPaths(fc.prog, p, e.Type.Name)
+						var br, bw []borrowPath
+						for _, rp := range r {
+							br = append(br, borrowPath{rootVarID: rootID, path: rp, viewName: e.Type.Name})
+						}
+						for _, wp := range w {
+							bw = append(bw, borrowPath{rootVarID: rootID, path: wp, viewName: e.Type.Name})
+						}
+						return br, bw, true
+					}
 					bp := fc.makeBorrowPath(src, p)
 					if e.Type.Mutable || (e.IsMethod && e.ReceiverMode == hir.ModeMut) {
 						return nil, []borrowPath{bp}, true
@@ -2408,6 +2913,12 @@ func (fc *fnChecker) exprLocalEscapeOrigin(expr hir.Expr) (span.Span, bool) {
 	case *hir.FnRefExpr:
 		return span.Span{}, false
 
+	case *hir.CallExpr:
+		if e.InScope && e.SpawnResult != nil {
+			return e.Span, true
+		}
+		return span.Span{}, false
+
 	case *hir.MoveExpr:
 		return fc.exprLocalEscapeOrigin(e.Value)
 
@@ -2418,6 +2929,33 @@ func (fc *fnChecker) exprLocalEscapeOrigin(expr hir.Expr) (span.Span, bool) {
 			}
 			if orig, ok := fc.addrOperandTainted(e.Operand); ok {
 				return orig, true
+			}
+		}
+		return span.Span{}, false
+
+	case *hir.ViewProjExpr:
+		if orig, ok := fc.addrOperandTainted(e.Target); ok {
+			return orig, true
+		}
+		if name, ok := rootIdentName(e.Target); ok {
+			if v := fc.lookupVar(name); v != nil && !v.isParam {
+				return e.Span, true
+			}
+		}
+		return span.Span{}, false
+
+	case *hir.CollOpExpr:
+		switch e.Op {
+		case hir.ListAsSlice, hir.SliceSplitAt, hir.SliceSplitAtMut, hir.SliceAsEndian:
+			if e.Receiver != nil {
+				if orig, ok := fc.addrOperandTainted(e.Receiver); ok {
+					return orig, true
+				}
+				if name, ok := rootIdentName(e.Receiver); ok {
+					if v := fc.lookupVar(name); v != nil && !v.isParam {
+						return e.Span, true
+					}
+				}
 			}
 		}
 		return span.Span{}, false
@@ -2852,8 +3390,19 @@ func exprUsesIdent(expr hir.Expr, name string) bool {
 		return false
 	case *hir.UnsafeExpr:
 		return blockUsesIdent(e.Body, name)
+	case *hir.ScopeExpr:
+		return blockUsesIdent(e.Body, name)
 	case *hir.SliceFromRawExpr:
 		return exprUsesIdent(e.Ptr, name) || exprUsesIdent(e.Count, name)
+	case *hir.ViewProjExpr:
+		return exprUsesIdent(e.Target, name)
+	case *hir.ClosureExpr:
+		for _, capInfo := range e.Captures {
+			if capInfo.Name == name {
+				return true
+			}
+		}
+		return blockUsesIdent(e.Body, name)
 	case *hir.AsmExpr:
 		for _, op := range e.Operands {
 			if exprUsesIdent(op.Expr, name) {

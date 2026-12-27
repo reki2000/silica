@@ -349,11 +349,11 @@ view CpuBus of GameBoy {
 }
 
 impl Cpu {
-    fn step_one(mut self, mut bus CpuBus) {}
+    mut fn step_one(mut bus CpuBus) {}
 }
 
 impl Ppu {
-    fn tick(mut self, mut bus CpuBus) {}
+    mut fn tick(mut bus CpuBus) {}
 }
 
 pub fn ok_ptr(gb *mut GameBoy) {
@@ -589,11 +589,11 @@ view CpuBus of GameBoy {
 }
 
 impl Cpu {
-    fn step_one(mut self, mut bus CpuBus) {}
+    mut fn step_one(mut bus CpuBus) {}
 }
 
 impl Ppu {
-    fn tick(mut self, mut bus CpuBus) {}
+    mut fn tick(mut bus CpuBus) {}
 }
 
 pub fn ok() {
@@ -1382,10 +1382,10 @@ struct Cpu {
 }
 
 impl Cpu {
-    fn add(mut self, n u32) { self.pc += n }
-    fn load(mut self, b Big) { self.pc = b.v[0] }
-    fn swap(mut self, mut n u32) { n += self.pc }
-    fn read(self, i u32) u32 = self.sub[i]
+    mut fn add(n u32) { self.pc += n }
+    mut fn load(b Big) { self.pc = b.v[0] }
+    mut fn swap(mut n u32) { n += self.pc }
+    fn read(i u32) u32 = self.sub[i]
 }
 
 fn both(mut c Cpu, n u32) { c.pc += n }

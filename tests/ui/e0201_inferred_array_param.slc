@@ -1,0 +1,6 @@
+// expect-error: E0201
+package test
+
+fn bad(a [_]u8) {}
+
+pub fn main() {}

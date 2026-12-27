@@ -1,0 +1,15 @@
+// expect-error: E0310
+package test
+
+import std.thread
+
+fn work(s []u32) u32 = s[0]
+
+pub fn main() {
+    let buf [4]u32 = [1, 2, 3, 4]
+    let h = thread.scope {
+        let t = spawn work(buf[0..<4])
+        t
+    }
+    let _ = h.join()
+}

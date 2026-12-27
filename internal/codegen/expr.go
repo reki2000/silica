@@ -367,6 +367,8 @@ func (e *emitter) emitExpr(ex hir.Expr) string {
 		return fmt.Sprintf("(%s)%s", cast, e.emitArrayBraceInit(x))
 	case *hir.UnsafeExpr:
 		return e.emitBlockExprVal(x.Body, x.Type)
+	case *hir.ScopeExpr:
+		return e.emitBlockExprVal(x.Body, x.Type)
 	case *hir.BlockExpr:
 		return e.emitBlockExprVal(x.Block, x.Type)
 	case *hir.IfExpr:
@@ -379,6 +381,31 @@ func (e *emitter) emitExpr(ex hir.Expr) string {
 		return fmt.Sprintf("offsetof(%s, %s)", e.cType(x.TargetType), cIdent(x.Field))
 	case *hir.SliceFromRawExpr:
 		return fmt.Sprintf("((%s){ .ptr = (%s), .len = (size_t)(%s) })", sliceTypeName(x.Type), e.emitExpr(x.Ptr), e.emitExpr(x.Count))
+	case *hir.ViewProjExpr:
+		if vd := e.prog.Views[x.ViewName]; vd != nil {
+			for _, fn := range vd.Order {
+				if vf := vd.Fields[fn]; vf != nil && vf.Mode == hir.ModeMut {
+					return e.emitMutAddr(x.Target)
+				}
+			}
+		}
+		return fmt.Sprintf("(%s)(%s)", e.cType(x.Type), e.emitAddr(x.Target))
+	case *hir.ClosureExpr:
+		if x.EnvStructName == "" {
+			return fmt.Sprintf("&%s", e.calledCName(x.MangledName))
+		}
+		parts := make([]string, 0, len(x.Captures))
+		for _, capInfo := range x.Captures {
+			id := &hir.IdentExpr{Name: capInfo.Name, IsLocal: true, Type: capInfo.Type, Span: capInfo.Span}
+			var addr string
+			if capInfo.IsMut {
+				addr = e.emitMutAddr(id)
+			} else {
+				addr = e.emitAddr(id)
+			}
+			parts = append(parts, fmt.Sprintf(".%s = %s", cIdent(capInfo.Name), addr))
+		}
+		return fmt.Sprintf("(&(%s){ %s })", x.EnvStructName, strings.Join(parts, ", "))
 	case *hir.AsmExpr:
 		e.emitAsmStmt(x)
 		return ""
@@ -1849,6 +1876,38 @@ func (e *emitter) emitCollOp(x *hir.CollOpExpr) string {
 		ptr, n := e.emitSeqParts(x.Receiver, true, &temps)
 		return e.wrapTempExpr(x.Type, temps, fmt.Sprintf("slc_copy_within(%s, %s, %s, %s, %s, %s)", ptr, n,
 			e.emitExpr(x.Args[0]), e.emitExpr(x.Args[1]), e.emitExpr(x.Args[2]), e.cSizeOfExpr(x.TargetType.Elem)))
+	case hir.SliceSplitAt, hir.SliceSplitAtMut:
+		isMut := x.Op == hir.SliceSplitAtMut
+		ptr, n := e.emitSeqParts(x.Receiver, isMut, &temps)
+		mid := e.nextTemp("mid")
+		pTmp := e.nextTemp("sp")
+		nTmp := e.nextTemp("sn")
+		st := x.Type.Elems[0]
+		ptrType := e.cDeclarator(st.Elem, "*", "")
+		if !isMut {
+			ptrType = e.cDeclarator(st.Elem, "", "const *")
+		}
+		sn := sliceTypeName(st)
+		tn := tupleTypeName(x.Type)
+		body := fmt.Sprintf("({ %s %s = (%s)(%s); size_t %s = (size_t)(%s); size_t %s = (size_t)(%s); slc_split_check(%s, %s); (%s){ ._0 = (%s){ .ptr = %s, .len = %s }, ._1 = (%s){ .ptr = %s + %s, .len = %s - %s } }; })",
+			ptrType, pTmp, ptrType, ptr, nTmp, n, mid, e.emitExpr(x.Args[0]), mid, nTmp,
+			tn, sn, pTmp, mid, sn, pTmp, mid, nTmp, mid)
+		return e.wrapTempExpr(x.Type, temps, body)
+	case hir.SliceSwapAt:
+		ptr, n := e.emitSeqParts(x.Receiver, true, &temps)
+		return e.wrapTempExpr(x.Type, temps, fmt.Sprintf("slc_swap_at(%s, %s, (size_t)(%s), (size_t)(%s), %s)",
+			ptr, n, e.emitExpr(x.Args[0]), e.emitExpr(x.Args[1]), e.cSizeOfExpr(x.TargetType.Elem)))
+	case hir.SliceAsEndian:
+		isMut := x.Type.Mutable
+		ptr, n := e.emitSeqParts(x.Receiver, isMut, &temps)
+		et := e.cType(x.Type.Elem)
+		castPtr := fmt.Sprintf("(const %s*)", et)
+		if isMut {
+			castPtr = fmt.Sprintf("(%s*)", et)
+		}
+		sn := sliceTypeName(x.Type)
+		return e.wrapTempExpr(x.Type, temps, fmt.Sprintf("((%s){ .ptr = %s(%s), .len = (size_t)(%s) / sizeof(%s) })",
+			sn, castPtr, ptr, n, et))
 	default:
 		return "0"
 	}
@@ -2577,6 +2636,7 @@ func substExprTarget(call, orig, syn hir.Expr) hir.Expr {
 func (e *emitter) newSubEmitter() emitter {
 	sub := *e
 	sub.buf = strings.Builder{}
+	sub.spawnDefs = strings.Builder{}
 	sub.indent = 1
 	sub.scopes = append([]*scope(nil), e.scopes...)
 	return sub
@@ -2584,6 +2644,10 @@ func (e *emitter) newSubEmitter() emitter {
 
 func (e *emitter) syncStateFrom(sub *emitter) {
 	e.tempID = sub.tempID
+	e.spawnID = sub.spawnID
+	if sub.spawnDefs.Len() > 0 {
+		e.spawnDefs.WriteString(sub.spawnDefs.String())
+	}
 }
 
 func (e *emitter) emitCascadeExprVal(ce *hir.CascadeExpr) string {

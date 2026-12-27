@@ -21,8 +21,8 @@ struct P {
 }
 
 impl P {
-    fn sum(self) u32 = self.x + self.for.u32
-    fn bump(mut self) { self.x += 1 }
+    fn sum() u32 = self.x + self.for.u32
+    mut fn bump() { self.x += 1 }
 }
 
 fn classify(x u32) u32 {

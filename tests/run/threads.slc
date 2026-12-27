@@ -9,7 +9,7 @@ struct Core {
 }
 
 impl Core {
-    fn work(move self, times u32) Core {
+    move fn work(times u32) Core {
         var me = move self
         for i in 0..<times { me.cells.push(i) }
         me

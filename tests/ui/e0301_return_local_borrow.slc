@@ -1,0 +1,9 @@
+// expect-error: E0301
+package test
+
+fn bad() []u8 {
+    let local [4]u8 = [1, 2, 3, 4]
+    local[0..<4]
+}
+
+pub fn main() {}

@@ -443,13 +443,13 @@ fn assign_to_bin(op AssignOp) BinOp {
 }
 
 impl Codegen {
-    fn intern_str(mut self, move s String) u32 {
+    mut fn intern_str(move s String) u32 {
         let id = self.strs.len.u32
         self.strs.push(move s)
         id
     }
 
-    fn next_temp(mut self, prefix Str) String {
+    mut fn next_temp(prefix Str) String {
         self.temp_id += 1
         var s = String.from("__")
         s.push_str(prefix)
@@ -458,14 +458,14 @@ impl Codegen {
         s
     }
 
-    fn needs_drop(self, tid u32) bool {
+    fn needs_drop(tid u32) bool {
         if tid == NO_ID || tid.usize >= self.drop_flags.len {
             return false
         }
         self.drop_flags[tid] != 0
     }
 
-    fn is_owned_rvalue(self, ast Ast, prog CheckedProg, eid u32) bool {
+    fn is_owned_rvalue(ast Ast, prog CheckedProg, eid u32) bool {
         if eid == NO_ID || eid.usize >= ast.exprs.len {
             return false
         }
@@ -487,7 +487,7 @@ impl Codegen {
         }
     }
 
-    fn is_owned_local_lvalue(self, ast Ast, prog CheckedProg, eid u32) bool {
+    fn is_owned_local_lvalue(ast Ast, prog CheckedProg, eid u32) bool {
         if eid == NO_ID || eid.usize >= ast.exprs.len {
             return false
         }
@@ -523,7 +523,7 @@ impl Codegen {
         }
     }
 
-    fn push_scope(mut self, is_loop bool) {
+    mut fn push_scope(is_loop bool) {
         self.scopes.push(ScopeFrame{
             local_mark: self.locals.len.u32,
             owned_mark: self.owned_stack.len.u32,
@@ -533,14 +533,14 @@ impl Codegen {
         })
     }
 
-    fn push_arm_scope(mut self) {
+    mut fn push_arm_scope() {
         self.push_scope(false)
         self.scopes[self.scopes.len - 1].is_arm = true
     }
 
     // Leaves the innermost loop. A C break inside an arm would only leave the C switch, so
     // there it is a jump to a label at the end of the body of the loop.
-    fn emit_break(mut self, mut out String, ind u32) {
+    mut fn emit_break(mut out String, ind u32) {
         write_indent(mut out, ind)
         var in_arm = false
         var i = self.scopes.len
@@ -562,7 +562,7 @@ impl Codegen {
         out.push_str("break;\n")
     }
 
-    fn emit_break_label(self, mut out String, ind u32) {
+    fn emit_break_label(mut out String, ind u32) {
         let label = self.scopes[self.scopes.len - 1].break_label
         if label != 0 {
             write_indent(mut out, ind)
@@ -570,7 +570,7 @@ impl Codegen {
         }
     }
 
-    fn bind_local(mut self, move name String, move c_name String, tid u32, is_ptr_param bool, is_arr_ptr bool, is_owned bool, is_self bool) {
+    mut fn bind_local(move name String, move c_name String, tid u32, is_ptr_param bool, is_arr_ptr bool, is_owned bool, is_self bool) {
         let nid = self.intern_str(move name)
         let cid = self.intern_str(move c_name)
         let idx = self.locals.len.u32
@@ -588,7 +588,7 @@ impl Codegen {
         }
     }
 
-    fn lookup_local(self, name String) (u32, bool) {
+    fn lookup_local(name String) (u32, bool) {
         var i = self.locals.len
         for i > 0 {
             i -= 1
@@ -599,7 +599,7 @@ impl Codegen {
         (NO_ID, false)
     }
 
-    fn lookup_self(self) (u32, bool) {
+    fn lookup_self() (u32, bool) {
         var i = self.locals.len
         for i > 0 {
             i -= 1
@@ -610,7 +610,7 @@ impl Codegen {
         (NO_ID, false)
     }
 
-    fn emit_drop_from(self, prog CheckedProg, mut out String, ind u32, mark usize) {
+    fn emit_drop_from(prog CheckedProg, mut out String, ind u32, mark usize) {
         var i = self.owned_stack.len
         for i > mark {
             i -= 1
@@ -625,7 +625,7 @@ impl Codegen {
         }
     }
 
-    fn emit_drop_current_scope(self, prog CheckedProg, mut out String, ind u32) {
+    fn emit_drop_current_scope(prog CheckedProg, mut out String, ind u32) {
         if self.scopes.len == 0 {
             return
         }
@@ -633,11 +633,11 @@ impl Codegen {
         self.emit_drop_from(prog, mut out, ind, mark)
     }
 
-    fn emit_drop_all_scopes(self, prog CheckedProg, mut out String, ind u32) {
+    fn emit_drop_all_scopes(prog CheckedProg, mut out String, ind u32) {
         self.emit_drop_from(prog, mut out, ind, 0)
     }
 
-    fn emit_drop_loop_scopes(self, prog CheckedProg, mut out String, ind u32) {
+    fn emit_drop_loop_scopes(prog CheckedProg, mut out String, ind u32) {
         var mark usize = 0
         var i = self.scopes.len
         for i > 0 {
@@ -650,7 +650,7 @@ impl Codegen {
         self.emit_drop_from(prog, mut out, ind, mark)
     }
 
-    fn pop_scope_no_emit(mut self) {
+    mut fn pop_scope_no_emit() {
         if self.scopes.pop() {
         case fr ScopeFrame:
             for self.owned_stack.len > fr.owned_mark.usize {
@@ -663,7 +663,7 @@ impl Codegen {
         }
     }
 
-    fn visit_value_type(mut self, prog CheckedProg, tid u32) {
+    mut fn visit_value_type(prog CheckedProg, tid u32) {
         if tid == NO_ID || tid.usize >= self.type_seen.len {
             return
         }
@@ -709,7 +709,7 @@ impl Codegen {
         self.value_order.push(tid)
     }
 
-    fn prepare(mut self, ast Ast, mut prog CheckedProg) {
+    mut fn prepare(ast Ast, mut prog CheckedProg) {
         for fi in 0..<prog.funcs.len {
             if !prog.funcs[fi].is_method && prog.strs[prog.funcs[fi].mangled_id] == "main" {
                 self.has_main = true
@@ -796,7 +796,7 @@ impl Codegen {
         }
     }
 
-    fn c_loc_args(self, sp Span) String {
+    fn c_loc_args(sp Span) String {
         if sp.file_id == NO_ID || sp.file_id.usize >= self.loc_files.len {
             return String.from("\"<unknown>\", 0")
         }
@@ -822,7 +822,7 @@ impl Codegen {
         out
     }
 
-    fn emit_preamble(self, mut out String) {
+    fn emit_preamble(mut out String) {
         out.push_str("// Code generated by Silica ")
         out.push_str(slc_version())
         out.push_str(" self-hosted compiler ")
@@ -1002,7 +1002,7 @@ impl Codegen {
         }
     }
 
-    fn emit_types(self, prog CheckedProg, mut out String) {
+    fn emit_types(prog CheckedProg, mut out String) {
         // Payload-free enums
         for ei in 0..<prog.enums.len {
             if !prog.enums[ei].has_payloads {
@@ -1230,7 +1230,7 @@ impl Codegen {
         }
     }
 
-    fn emit_drop_take_forward_decls(self, prog CheckedProg, mut out String) {
+    fn emit_drop_take_forward_decls(prog CheckedProg, mut out String) {
         for i in 0..<self.drop_tids.len {
             let tid = self.drop_tids[i]
             let ct = c_type_str(prog, tid)
@@ -1253,7 +1253,7 @@ impl Codegen {
         out.push_byte('\n')
     }
 
-    fn emit_string_runtime(self, prog CheckedProg, mut out String) {
+    fn emit_string_runtime(prog CheckedProg, mut out String) {
         let slice_u8 = slice_cname(prog, prog.types.intern.get("Slice_u8") ?? TY_U8)
         out.push_str("static inline SLC_UNUSED void slc_drop_String(slc_string* p) { if (p != NULL && p->ptr != NULL) free(p->ptr); if (p != NULL) { p->ptr = NULL; p->len = 0; p->cap = 0; } }\n")
         out.push_str("static inline SLC_UNUSED slc_string slc_take_String(slc_string* p) { slc_string v = *p; p->ptr = NULL; p->len = 0; p->cap = 0; return v; }\n")
@@ -1286,7 +1286,7 @@ impl Codegen {
         }
     }
 
-    fn emit_drop_take_defs(self, prog CheckedProg, mut out String) {
+    fn emit_drop_take_defs(prog CheckedProg, mut out String) {
         for i in 0..<self.drop_tids.len {
             let tid = self.drop_tids[i]
             let ti = prog.types.infos[tid]
@@ -1417,7 +1417,7 @@ impl Codegen {
 
     // The C type that carries a value in a parameter or a result. C has no array values, so an
     // array is in a struct with the member `v`.
-    fn c_val_type(mut self, prog CheckedProg, tid u32) String {
+    mut fn c_val_type(prog CheckedProg, tid u32) String {
         if !self.is_array(prog, tid) {
             return c_type_str(prog, tid)
         }
@@ -1433,7 +1433,7 @@ impl Codegen {
         s
     }
 
-    fn c_val_decl(mut self, prog CheckedProg, tid u32, name String) String {
+    mut fn c_val_decl(prog CheckedProg, tid u32, name String) String {
         if !self.is_array(prog, tid) {
             return c_decl_str(prog, tid, name)
         }
@@ -1444,7 +1444,7 @@ impl Codegen {
     }
 
     // A pointer to the elements of a list or a map, which can be assigned as values.
-    fn c_val_slots(mut self, prog CheckedProg, tid u32, ptr Str) String {
+    mut fn c_val_slots(prog CheckedProg, tid u32, ptr Str) String {
         if !self.is_array(prog, tid) {
             return ptr.to_string
         }
@@ -1457,7 +1457,7 @@ impl Codegen {
     }
 
     // An optional that holds the C lvalue `val`.
-    fn c_some(self, prog CheckedProg, opt_name String, elem u32, val Str) String {
+    fn c_some(prog CheckedProg, opt_name String, elem u32, val Str) String {
         let is_arr = self.is_array(prog, elem)
         var s = String.from(if is_arr { "({ " } else { "(" })
         s.push_string(opt_name)
@@ -1469,7 +1469,7 @@ impl Codegen {
         s
     }
 
-    fn emit_opt_list_map_helpers(mut self, prog CheckedProg, mut out String) {
+    mut fn emit_opt_list_map_helpers(prog CheckedProg, mut out String) {
         // List helpers
         for i in 0..<self.list_tids.len {
             let tid = self.list_tids[i]
@@ -1769,7 +1769,7 @@ impl Codegen {
         }
     }
 
-    fn emit_os_runtime(self, prog CheckedProg, mut out String) {
+    fn emit_os_runtime(prog CheckedProg, mut out String) {
         if self.target == "wasm32" {
             out.push_str("static inline SLC_UNUSED size_t slc_os_argc(void) { return 0; }\n")
             out.push_str("static inline SLC_UNUSED slc_string slc_os_argv(size_t i) { slc_argv_oob_fail(i, 0); }\n")
@@ -1881,7 +1881,7 @@ impl Codegen {
         out.push_byte('\n')
     }
 
-    fn emit_const_init(mut self, ast Ast, prog CheckedProg, eid u32, tid u32) String {
+    mut fn emit_const_init(ast Ast, prog CheckedProg, eid u32, tid u32) String {
         if eid == NO_ID || eid.usize >= ast.exprs.len {
             return c_zero_init(prog, tid)
         }
@@ -1901,7 +1901,7 @@ impl Codegen {
         self.emit_init_val(ast, prog, tid, eid)
     }
 
-    fn emit_consts(mut self, ast Ast, prog CheckedProg, mut out String) {
+    mut fn emit_consts(ast Ast, prog CheckedProg, mut out String) {
         for ci in 0..<prog.consts.len {
             let cinfo = prog.consts[ci]
             let init = self.emit_const_init(ast, prog, cinfo.val_expr, cinfo.type_id)
@@ -1920,7 +1920,7 @@ impl Codegen {
         out.push_byte('\n')
     }
 
-    fn format_func_sig(mut self, prog CheckedProg, fidx u32) String {
+    mut fn format_func_sig(prog CheckedProg, fidx u32) String {
         let fi = prog.funcs[fidx]
         var s = String.new
         if fi.is_extern {
@@ -1971,7 +1971,7 @@ impl Codegen {
         s
     }
 
-    fn emit_funcs(mut self, ast Ast, prog CheckedProg, mut out String) {
+    mut fn emit_funcs(ast Ast, prog CheckedProg, mut out String) {
         // Forward declarations
         for fi in 0..<prog.funcs.len {
             let fn_info = prog.funcs[fi]
@@ -2050,7 +2050,7 @@ impl Codegen {
         }
     }
 
-    fn emit_block_contents(mut self, ast Ast, prog CheckedProg, blk_id u32, dst_var String, is_ret bool, mut out String, ind u32) {
+    mut fn emit_block_contents(ast Ast, prog CheckedProg, blk_id u32, dst_var String, is_ret bool, mut out String, ind u32) {
         if blk_id == NO_ID || blk_id.usize >= ast.exprs.len {
             return
         }
@@ -2072,7 +2072,7 @@ impl Codegen {
         }
     }
 
-    fn emit_scoped_block(mut self, ast Ast, prog CheckedProg, blk_id u32, dst_var String, is_ret bool, is_loop bool, mut out String, ind u32) {
+    mut fn emit_scoped_block(ast Ast, prog CheckedProg, blk_id u32, dst_var String, is_ret bool, is_loop bool, mut out String, ind u32) {
         self.push_scope(is_loop)
         self.emit_block_contents(ast, prog, blk_id, dst_var, is_ret, mut out, ind)
         if !is_ret {
@@ -2082,7 +2082,7 @@ impl Codegen {
         self.pop_scope_no_emit()
     }
 
-    fn emit_expr_stmt(mut self, ast Ast, prog CheckedProg, eid u32, mut out String, ind u32) {
+    mut fn emit_expr_stmt(ast Ast, prog CheckedProg, eid u32, mut out String, ind u32) {
         if eid == NO_ID || eid.usize >= ast.exprs.len {
             return
         }
@@ -2129,7 +2129,7 @@ impl Codegen {
         out.push_str(";\n")
     }
 
-    fn emit_init_val(mut self, ast Ast, prog CheckedProg, dst_tid u32, eid u32) String {
+    mut fn emit_init_val(ast Ast, prog CheckedProg, dst_tid u32, eid u32) String {
         let wrap = prog.expr_wrap[eid]
         if wrap == NO_ID && self.is_array(prog, dst_tid) {
             return self.emit_array_val(ast, prog, dst_tid, eid)
@@ -2155,7 +2155,7 @@ impl Codegen {
         s
     }
 
-    fn emit_unwrapped_val(mut self, ast Ast, prog CheckedProg, dst_tid u32, eid u32) String {
+    mut fn emit_unwrapped_val(ast Ast, prog CheckedProg, dst_tid u32, eid u32) String {
         if dst_tid != NO_ID && self.needs_drop(dst_tid) && prog.types.infos[dst_tid].kind != TyKind.Array {
             if self.is_owned_local_lvalue(ast, prog, eid) {
                 let inner = if ast.exprs[eid].kind == ExprKind.Unary && ast.exprs[eid].u_op == UnaryOp.Move { ast.exprs[eid].lhs_id } else { eid }
@@ -2183,7 +2183,7 @@ impl Codegen {
         raw
     }
 
-    fn emit_return_expr(mut self, ast Ast, prog CheckedProg, eid u32, mut out String, ind u32) {
+    mut fn emit_return_expr(ast Ast, prog CheckedProg, eid u32, mut out String, ind u32) {
         let ret_tid = self.cur_ret
         let is_void = ret_tid == TY_VOID
         let k = ast.exprs[eid].kind
@@ -2239,7 +2239,7 @@ impl Codegen {
     }
 
     // Renders an array as a value of `c_val_type`.
-    fn emit_array_val(mut self, ast Ast, prog CheckedProg, tid u32, eid u32) String {
+    mut fn emit_array_val(ast Ast, prog CheckedProg, tid u32, eid u32) String {
         if ast.exprs[eid].kind == ExprKind.ArrayLit && self.is_brace_init(ast, prog, eid) {
             var s = String.from("((")
             s.push_string(self.c_val_type(prog, tid)); s.push_str("){ .v = "); s.push_string(self.emit_const_init(ast, prog, eid, tid)); s.push_str(" })")
@@ -2257,7 +2257,7 @@ impl Codegen {
 
     // Renders the initializer of a member of an aggregate. C cannot initialize an array from
     // another array, so `fills` gets the statements that fill it in the variable `tmp`.
-    fn emit_member_init(mut self, ast Ast, prog CheckedProg, tid u32, eid u32, tmp String, member String, mut fills String) String {
+    mut fn emit_member_init(ast Ast, prog CheckedProg, tid u32, eid u32, tmp String, member String, mut fills String) String {
         if !self.is_array(prog, tid) || prog.expr_wrap[eid] != NO_ID {
             return self.emit_init_val(ast, prog, tid, eid)
         }
@@ -2271,7 +2271,7 @@ impl Codegen {
         String.from("{0}")
     }
 
-    fn wrap_fills(self, ct String, tmp String, lit String, fills String) String {
+    fn wrap_fills(ct String, tmp String, lit String, fills String) String {
         if fills.is_empty { return lit.clone }
         var r = String.from("({ ")
         r.push_string(ct); r.push_byte(' '); r.push_string(tmp); r.push_str(" = "); r.push_string(lit); r.push_str("; ")
@@ -2280,7 +2280,7 @@ impl Codegen {
     }
 
     // Reports whether an expression is a call, also without `()`.
-    fn is_call(self, ast Ast, prog CheckedProg, eid u32) bool {
+    fn is_call(ast Ast, prog CheckedProg, eid u32) bool {
         let rk = prog.expr_res[eid].kind
         if ast.exprs[eid].kind {
         case ExprKind.Call: true
@@ -2289,11 +2289,11 @@ impl Codegen {
         }
     }
 
-    fn is_array(self, prog CheckedProg, tid u32) bool =
+    fn is_array(prog CheckedProg, tid u32) bool =
         tid != NO_ID && tid.usize < prog.types.infos.len && prog.types.infos[tid].kind == TyKind.Array
 
     // Reports whether an expression has a block of its own in C.
-    fn is_flow(self, ast Ast, eid u32) bool {
+    fn is_flow(ast Ast, eid u32) bool {
         if ast.exprs[eid].kind {
         case ExprKind.If, ExprKind.Switch, ExprKind.Block, ExprKind.Unsafe, ExprKind.Cascade: true
         else: false
@@ -2302,7 +2302,7 @@ impl Codegen {
 
     // Reports whether an expression gives a new array. C has no array values, so the array
     // needs a variable of the enclosing scope.
-    fn is_new_array(self, ast Ast, prog CheckedProg, eid u32) bool {
+    fn is_new_array(ast Ast, prog CheckedProg, eid u32) bool {
         if !self.is_array(prog, prog.expr_types[eid]) {
             return false
         }
@@ -2314,7 +2314,7 @@ impl Codegen {
 
     // Reports whether an array literal can be written as one C initializer. An element that is
     // an array but not a literal cannot be a part of it.
-    fn is_brace_init(self, ast Ast, prog CheckedProg, eid u32) bool {
+    fn is_brace_init(ast Ast, prog CheckedProg, eid u32) bool {
         let ex = ast.exprs[eid]
         if ex.kind != ExprKind.ArrayLit {
             return !self.is_array(prog, prog.expr_types[eid])
@@ -2328,7 +2328,7 @@ impl Codegen {
     }
 
     // Declares a variable that holds an array.
-    fn emit_array_decl(mut self, ast Ast, prog CheckedProg, tid u32, name String, eid u32, mut out String, ind u32) {
+    mut fn emit_array_decl(ast Ast, prog CheckedProg, tid u32, name String, eid u32, mut out String, ind u32) {
         out.push_string(c_decl_str(prog, tid, name.clone))
         if ast.exprs[eid].kind == ExprKind.ArrayLit && self.is_brace_init(ast, prog, eid) {
             out.push_str(" = ")
@@ -2341,7 +2341,7 @@ impl Codegen {
     }
 
     // Fills the array `dst`, which must not overlap the value.
-    fn emit_array_into(mut self, ast Ast, prog CheckedProg, tid u32, dst String, eid u32, mut out String, ind u32) {
+    mut fn emit_array_into(ast Ast, prog CheckedProg, tid u32, dst String, eid u32, mut out String, ind u32) {
         let ex = ast.exprs[eid]
         if ex.kind == ExprKind.Unary && ex.u_op == UnaryOp.Move {
             self.emit_array_into(ast, prog, tid, dst, ex.lhs_id, mut out, ind)
@@ -2381,7 +2381,7 @@ impl Codegen {
         }
     }
 
-    fn emit_assign_val(mut self, ast Ast, prog CheckedProg, dst_var String, eid u32, mut out String, ind u32) {
+    mut fn emit_assign_val(ast Ast, prog CheckedProg, dst_var String, eid u32, mut out String, ind u32) {
         let k = ast.exprs[eid].kind
         if k == ExprKind.If {
             self.emit_if_stmt(ast, prog, eid, dst_var, false, mut out, ind)
@@ -2420,7 +2420,7 @@ impl Codegen {
         out.push_str(";\n")
     }
 
-    fn emit_stmt(mut self, ast Ast, prog CheckedProg, sid u32, mut out String, ind u32) {
+    mut fn emit_stmt(ast Ast, prog CheckedProg, sid u32, mut out String, ind u32) {
         let sk = ast.stmts[sid].kind
         let s_name = ast.stmts[sid].name
         let s_lhs = ast.stmts[sid].lhs_id
@@ -2587,7 +2587,7 @@ impl Codegen {
         }
     }
 
-    fn emit_for_in(mut self, ast Ast, prog CheckedProg, sid u32, key_name u32, val_name u32, iter_id u32, body_id u32, mut out String, ind u32) {
+    mut fn emit_for_in(ast Ast, prog CheckedProg, sid u32, key_name u32, val_name u32, iter_id u32, body_id u32, mut out String, ind u32) {
         let iter_kind = prog.stmt_aux[sid]
         let vt = prog.stmt_types[sid]
         let vraw = if val_name != NO_ID { ast.strs[val_name].clone } else { String.from("_") }
@@ -2720,7 +2720,7 @@ impl Codegen {
         out.push_str("}\n")
     }
 
-    fn emit_assign_stmt(mut self, ast Ast, prog CheckedProg, lhs_id u32, op AssignOp, rhs_id u32, mut out String, ind u32) {
+    mut fn emit_assign_stmt(ast Ast, prog CheckedProg, lhs_id u32, op AssignOp, rhs_id u32, mut out String, ind u32) {
         let lt = prog.expr_types[lhs_id]
         // Bitstruct field assignment
         let lr = prog.expr_res[lhs_id]
@@ -2844,7 +2844,7 @@ impl Codegen {
 
     // Runs a cascade on its hidden variable: a pointer to the target when that is a place, or
     // the value itself when it is new. The value goes to `dst_var`, or nowhere.
-    fn emit_cascade_stmt(mut self, ast Ast, prog CheckedProg, eid u32, dst_var String, mut out String, ind u32) {
+    mut fn emit_cascade_stmt(ast Ast, prog CheckedProg, eid u32, dst_var String, mut out String, ind u32) {
         let target = ast.exprs[eid].lhs_id
         let tid = prog.expr_types[target]
         let is_arr = self.is_array(prog, tid)
@@ -2903,7 +2903,7 @@ impl Codegen {
         self.pop_scope_no_emit()
     }
 
-    fn emit_if_stmt(mut self, ast Ast, prog CheckedProg, eid u32, dst_var String, is_ret bool, mut out String, ind u32) {
+    mut fn emit_if_stmt(ast Ast, prog CheckedProg, eid u32, dst_var String, is_ret bool, mut out String, ind u32) {
         let cond = self.emit_expr(ast, prog, ast.exprs[eid].lhs_id)
         let then_id = ast.exprs[eid].rhs_id
         let else_id = ast.exprs[eid].extra_id
@@ -2931,7 +2931,7 @@ impl Codegen {
         out.push_str("}\n")
     }
 
-    fn emit_switch_stmt(mut self, ast Ast, prog CheckedProg, eid u32, dst_var String, is_ret bool, mut out String, ind u32) {
+    mut fn emit_switch_stmt(ast Ast, prog CheckedProg, eid u32, dst_var String, is_ret bool, mut out String, ind u32) {
         let tagless = ast.exprs[eid].tagless
         let scrut_id = ast.exprs[eid].lhs_id
         let a_start = ast.exprs[eid].items_start
@@ -3238,11 +3238,11 @@ impl Codegen {
         }
     }
 
-    fn emit_binary_str(self, prog CheckedProg, op BinOp, res_tid u32, ls String, rs String, lt u32, rt u32) String {
+    fn emit_binary_str(prog CheckedProg, op BinOp, res_tid u32, ls String, rs String, lt u32, rt u32) String {
         self.emit_binary_str_at(prog, op, res_tid, ls, rs, lt, rt, make_span(NO_ID, 0, 0))
     }
 
-    fn emit_binary_str_at(self, prog CheckedProg, op BinOp, res_tid u32, ls String, rs String, lt u32, rt u32, sp Span) String {
+    fn emit_binary_str_at(prog CheckedProg, op BinOp, res_tid u32, ls String, rs String, lt u32, rt u32, sp Span) String {
         let rti = prog.types.infos[res_tid]
         if op {
         case BinOp.LogAnd:
@@ -3339,7 +3339,7 @@ impl Codegen {
         }
     }
 
-    fn wrap_temps(mut self, ret_tid u32, prog CheckedProg, body String, temps List[TempDrop]) String {
+    mut fn wrap_temps(ret_tid u32, prog CheckedProg, body String, temps List[TempDrop]) String {
         if temps.len == 0 {
             return body.clone
         }
@@ -3373,7 +3373,7 @@ impl Codegen {
         s
     }
 
-    fn wrap_temps_with_decls(mut self, ret_tid u32, prog CheckedProg, decls String, body String, temps List[TempDrop]) String {
+    mut fn wrap_temps_with_decls(ret_tid u32, prog CheckedProg, decls String, body String, temps List[TempDrop]) String {
         if decls.len == 0 && temps.len == 0 {
             return body.clone
         }
@@ -3408,7 +3408,7 @@ impl Codegen {
         s
     }
 
-    fn emit_ptr_for_read(mut self, ast Ast, prog CheckedProg, eid u32, mut decls String, mut temps List[TempDrop]) String {
+    mut fn emit_ptr_for_read(ast Ast, prog CheckedProg, eid u32, mut decls String, mut temps List[TempDrop]) String {
         let tid = prog.expr_types[eid]
         if self.is_owned_rvalue(ast, prog, eid) {
             let tv = self.next_temp("rd")
@@ -3428,7 +3428,7 @@ impl Codegen {
         self.emit_addr_impl(ast, prog, eid, false)
     }
 
-    fn emit_as_str(mut self, ast Ast, prog CheckedProg, eid u32, mut decls String, mut temps List[TempDrop]) String {
+    mut fn emit_as_str(ast Ast, prog CheckedProg, eid u32, mut decls String, mut temps List[TempDrop]) String {
         if prog.expr_types[eid] == TY_STR {
             return self.emit_expr(ast, prog, eid)
         }
@@ -3438,12 +3438,12 @@ impl Codegen {
         s
     }
 
-    fn is_clone(self, prog CheckedProg, eid u32) bool {
+    fn is_clone(prog CheckedProg, eid u32) bool {
         prog.expr_res[eid].kind == ResKind.CopyOp && prog.expr_res[eid].target_id == 0
     }
 
     // The pointer and the length of an array or a slice. A slice is evaluated once.
-    fn emit_seq_parts(mut self, ast Ast, prog CheckedProg, eid u32, mutable bool, mut decls String) (String, String) {
+    mut fn emit_seq_parts(ast Ast, prog CheckedProg, eid u32, mutable bool, mut decls String) (String, String) {
         let tid = prog.expr_types[eid]
         let ti = prog.types.infos[tid]
         if ti.kind == TyKind.Array {
@@ -3461,7 +3461,7 @@ impl Codegen {
         (move p, move n)
     }
 
-    fn emit_copy_op(mut self, ast Ast, prog CheckedProg, eid u32, op u32, recv_id u32, args_start u32) String {
+    mut fn emit_copy_op(ast Ast, prog CheckedProg, eid u32, op u32, recv_id u32, args_start u32) String {
         let rti = prog.types.infos[prog.expr_types[recv_id]]
         if op == 0 {
             // an array gives its address, and the place that takes the value copies it
@@ -3485,7 +3485,7 @@ impl Codegen {
         s
     }
 
-    fn emit_addr_impl(mut self, ast Ast, prog CheckedProg, eid u32, mutable bool) String {
+    mut fn emit_addr_impl(ast Ast, prog CheckedProg, eid u32, mutable bool) String {
         if self.is_clone(prog, eid) {
             let tid = prog.expr_types[eid]
             if prog.types.infos[tid].kind == TyKind.Array {
@@ -3622,7 +3622,7 @@ impl Codegen {
         }
     }
 
-    fn emit_mut_lvalue(mut self, ast Ast, prog CheckedProg, eid u32) String {
+    mut fn emit_mut_lvalue(ast Ast, prog CheckedProg, eid u32) String {
         let k = ast.exprs[eid].kind
         if k {
         case ExprKind.Index: self.emit_index(ast, prog, eid, true)
@@ -3637,7 +3637,7 @@ impl Codegen {
         }
     }
 
-    fn emit_field_impl(mut self, ast Ast, prog CheckedProg, eid u32, mutable bool) String {
+    mut fn emit_field_impl(ast Ast, prog CheckedProg, eid u32, mutable bool) String {
         let er = prog.expr_res[eid]
         let target_id = ast.exprs[eid].lhs_id
         let fname = ast.strs[ast.exprs[eid].text_id].clone
@@ -3658,7 +3658,7 @@ impl Codegen {
         self.emit_field_access(ast, prog, target_id, fname, mutable)
     }
 
-    fn emit_checked_ptr(mut self, ast Ast, prog CheckedProg, ptr_eid u32, mutable bool, what Str, sp Span) String {
+    mut fn emit_checked_ptr(ast Ast, prog CheckedProg, ptr_eid u32, mutable bool, what Str, sp Span) String {
         let raw = self.emit_expr(ast, prog, ptr_eid)
         if !self.debug {
             return raw
@@ -3682,7 +3682,7 @@ impl Codegen {
         s
     }
 
-    fn emit_field_access(mut self, ast Ast, prog CheckedProg, target_id u32, field String, mutable bool) String {
+    mut fn emit_field_access(ast Ast, prog CheckedProg, target_id u32, field String, mutable bool) String {
         let tk = ast.exprs[target_id].kind
         if tk == ExprKind.Ident || tk == ExprKind.SelfRef {
             let lr = if tk == ExprKind.SelfRef { self.lookup_self } else { self.lookup_local(ast.strs[ast.exprs[target_id].text_id].clone) }
@@ -3712,7 +3712,7 @@ impl Codegen {
         s
     }
 
-    fn emit_index(mut self, ast Ast, prog CheckedProg, eid u32, mutable bool) String {
+    mut fn emit_index(ast Ast, prog CheckedProg, eid u32, mutable bool) String {
         let tid = prog.expr_types[ast.exprs[eid].lhs_id]
         let ti = prog.types.infos[tid]
         let idx_s = self.emit_expr(ast, prog, ast.exprs[eid].rhs_id)
@@ -3795,7 +3795,7 @@ impl Codegen {
 
     // Reports whether evaluating an expression may change something. It is true for each kind of
     // expression that it does not know.
-    fn has_effect(self, ast Ast, prog CheckedProg, eid u32) bool {
+    fn has_effect(ast Ast, prog CheckedProg, eid u32) bool {
         if eid == NO_ID { return false }
         let ex = ast.exprs[eid]
         let rk = prog.expr_res[eid].kind
@@ -3823,7 +3823,7 @@ impl Codegen {
     }
 
     // Reports whether no other expression can change the value of this one.
-    fn is_fixed(self, ast Ast, prog CheckedProg, eid u32) bool {
+    fn is_fixed(ast Ast, prog CheckedProg, eid u32) bool {
         let ex = ast.exprs[eid]
         if ex.kind {
         case ExprKind.IntLit, ExprKind.FloatLit, ExprKind.StringLit, ExprKind.CharLit, ExprKind.BoolLit, ExprKind.NoneLit: true
@@ -3835,7 +3835,7 @@ impl Codegen {
     }
 
     // Reports whether an expression is a variable or a field of one, whose address is fixed.
-    fn is_fixed_place(self, ast Ast, prog CheckedProg, eid u32) bool {
+    fn is_fixed_place(ast Ast, prog CheckedProg, eid u32) bool {
         let ex = ast.exprs[eid]
         if ex.kind {
         case ExprKind.Ident: prog.expr_res[eid].kind != ResKind.Func
@@ -3851,7 +3851,7 @@ impl Codegen {
     // C does not define the order in which it evaluates the arguments of a call, and GCC and
     // Clang differ. Silica evaluates them from left to right. Returns how many of the operands
     // must go to variables for that; those that are fixed can stay in the call.
-    fn count_kept(self, ast Ast, prog CheckedProg, operands List[u32]) usize {
+    fn count_kept(ast Ast, prog CheckedProg, operands List[u32]) usize {
         var effect = false
         var last usize = 0
         for i in 0..<operands.len {
@@ -3861,7 +3861,7 @@ impl Codegen {
         if effect { last } else { 0 }
     }
 
-    fn call_operands(self, ast Ast, recv_id u32, args_start u32, args_len u32) List[u32] {
+    fn call_operands(ast Ast, recv_id u32, args_start u32, args_len u32) List[u32] {
         var ids = List[u32].new
         if recv_id != NO_ID { ids.push(recv_id) }
         for i in 0..<args_len {
@@ -3871,7 +3871,7 @@ impl Codegen {
     }
 
     // Returns the C expression of an argument, or a variable that holds its value.
-    fn keep_order(mut self, ast Ast, prog CheckedProg, eid u32, move s String, mut decls String) String {
+    mut fn keep_order(ast Ast, prog CheckedProg, eid u32, move s String, mut decls String) String {
         if self.is_fixed(ast, prog, eid) { return move s }
         let b = s.as_bytes
         var at usize = 0
@@ -3885,7 +3885,7 @@ impl Codegen {
         tv
     }
 
-    fn is_kept(self, eid u32) bool {
+    fn is_kept(eid u32) bool {
         for id in self.kept_ids {
             if id == eid { return true }
         }
@@ -3894,7 +3894,7 @@ impl Codegen {
 
     // Puts the scalar operands of a built-in operation in variables where the order needs it.
     // The caller drops them from `kept_ids` after it has emitted the operation.
-    fn split_operands(mut self, ast Ast, prog CheckedProg, operands List[u32], mut decls String) {
+    mut fn split_operands(ast Ast, prog CheckedProg, operands List[u32], mut decls String) {
         let kept = self.count_kept(ast, prog, operands)
         for i in 0..<kept {
             let id = operands[i]
@@ -3909,7 +3909,7 @@ impl Codegen {
         }
     }
 
-    fn emit_call_to_func(mut self, ast Ast, prog CheckedProg, fid u32, recv_id u32, args_start u32, args_len u32) String {
+    mut fn emit_call_to_func(ast Ast, prog CheckedProg, fid u32, recv_id u32, args_start u32, args_len u32) String {
         let fi = prog.funcs[fid]
         var decls = String.new
         var temps = List[TempDrop].new
@@ -3943,7 +3943,7 @@ impl Codegen {
         arr
     }
 
-    fn emit_call_arg(mut self, ast Ast, prog CheckedProg, ptid u32, pmode ParamMode, aid u32, mut decls String, mut temps List[TempDrop]) String {
+    mut fn emit_call_arg(ast Ast, prog CheckedProg, ptid u32, pmode ParamMode, aid u32, mut decls String, mut temps List[TempDrop]) String {
         let pti = prog.types.infos[ptid]
         if pmode == ParamMode.Mut {
             return self.emit_addr_impl(ast, prog, aid, true)
@@ -3983,7 +3983,7 @@ impl Codegen {
         self.emit_init_val(ast, prog, ptid, aid)
     }
 
-    fn emit_runtime_op(mut self, ast Ast, prog CheckedProg, op u32, recv_id u32, args_start u32, args_len u32, sp Span) String {
+    mut fn emit_runtime_op(ast Ast, prog CheckedProg, op u32, recv_id u32, args_start u32, args_len u32, sp Span) String {
         if !self.debug && (op == 5 || op == 6) {
             return String.from("((void)0)")
         }
@@ -4013,7 +4013,7 @@ impl Codegen {
         }
     }
 
-    fn emit_os_op(mut self, ast Ast, prog CheckedProg, eid u32, op u32, args_start u32, args_len u32) String {
+    mut fn emit_os_op(ast Ast, prog CheckedProg, eid u32, op u32, args_start u32, args_len u32) String {
         var decls = String.new
         var temps = List[TempDrop].new
         let rt = prog.expr_types[eid]
@@ -4070,7 +4070,7 @@ impl Codegen {
         }
     }
 
-    fn emit_string_op(mut self, ast Ast, prog CheckedProg, eid u32, op u32, recv_id u32, args_start u32, args_len u32) String {
+    mut fn emit_string_op(ast Ast, prog CheckedProg, eid u32, op u32, recv_id u32, args_start u32, args_len u32) String {
         var decls = String.new
         var temps = List[TempDrop].new
         let rt = prog.expr_types[eid]
@@ -4134,7 +4134,7 @@ impl Codegen {
     }
 
     // Reads a number from a collection, which can be a value without a variable.
-    fn emit_recv_read(mut self, ast Ast, prog CheckedProg, cname String, op Str, rt u32, recv_id u32) String {
+    mut fn emit_recv_read(ast Ast, prog CheckedProg, cname String, op Str, rt u32, recv_id u32) String {
         var decls = String.new
         var temps = List[TempDrop].new
         var s = cname.clone
@@ -4144,7 +4144,7 @@ impl Codegen {
         self.wrap_temps_with_decls(rt, prog, decls, s, temps)
     }
 
-    fn emit_list_op(mut self, ast Ast, prog CheckedProg, op u32, ltid u32, recv_id u32, args_start u32, args_len u32) String {
+    mut fn emit_list_op(ast Ast, prog CheckedProg, op u32, ltid u32, recv_id u32, args_start u32, args_len u32) String {
         let ln = list_cname(prog, ltid)
         let elem = prog.types.infos[ltid].elem
         if op {
@@ -4169,7 +4169,7 @@ impl Codegen {
         }
     }
 
-    fn emit_map_op(mut self, ast Ast, prog CheckedProg, eid u32, op u32, mtid u32, recv_id u32, args_start u32, args_len u32) String {
+    mut fn emit_map_op(ast Ast, prog CheckedProg, eid u32, op u32, mtid u32, recv_id u32, args_start u32, args_len u32) String {
         let mn = map_cname(prog, mtid)
         let ti = prog.types.infos[mtid]
         var decls = String.new
@@ -4197,7 +4197,7 @@ impl Codegen {
         }
     }
 
-    fn emit_math_op(mut self, ast Ast, prog CheckedProg, op u32, ft u32, recv_id u32, args_start u32, args_len u32) String {
+    mut fn emit_math_op(ast Ast, prog CheckedProg, op u32, ft u32, recv_id u32, args_start u32, args_len u32) String {
         let is_f32 = ft == TY_F32
         let a0 = if recv_id != NO_ID { recv_id } else { ast.call_args[ast.u32_pool[args_start]].expr_id }
         let s0 = self.emit_expr(ast, prog, a0)
@@ -4227,7 +4227,7 @@ impl Codegen {
         }
     }
 
-    fn emit_endian_mem_op(mut self, ast Ast, prog CheckedProg, op u32, recv_id u32, args_start u32, args_len u32) String {
+    mut fn emit_endian_mem_op(ast Ast, prog CheckedProg, op u32, recv_id u32, args_start u32, args_len u32) String {
         let rt = prog.expr_types[recv_id]
         let rti = prog.types.infos[rt]
         var ptr_s = String.new
@@ -4267,7 +4267,7 @@ impl Codegen {
         s
     }
 
-    fn emit_convert(mut self, ast Ast, prog CheckedProg, src_tid u32, dst_tid u32, src_eid u32) String {
+    mut fn emit_convert(ast Ast, prog CheckedProg, src_tid u32, dst_tid u32, src_eid u32) String {
         let sv = self.emit_expr(ast, prog, src_eid)
         let dt = c_type_str(prog, dst_tid)
         let sti = prog.types.infos[src_tid]
@@ -4288,7 +4288,7 @@ impl Codegen {
     }
 
     // Emits `Enum.Variant`, `Enum.Variant(args...)`, or their `.Variant` shorthand.
-    fn emit_enum_value(mut self, ast Ast, prog CheckedProg, eid u32) String {
+    mut fn emit_enum_value(ast Ast, prog CheckedProg, eid u32) String {
         let er = prog.expr_res[eid]
         let v = prog.enum_variants[er.aux_id]
         let ename = prog.strs[prog.enums[er.target_id].name_id].clone
@@ -4331,7 +4331,7 @@ impl Codegen {
         self.wrap_fills(ename, tmp, s, fills)
     }
 
-    fn emit_expr(mut self, ast Ast, prog CheckedProg, eid u32) String {
+    mut fn emit_expr(ast Ast, prog CheckedProg, eid u32) String {
         if eid == NO_ID || eid.usize >= ast.exprs.len {
             return String.from("0")
         }
@@ -4747,7 +4747,7 @@ impl Codegen {
         }
     }
 
-    fn emit_main_wrapper(self, mut out String) {
+    fn emit_main_wrapper(mut out String) {
         if !self.has_main {
             return
         }

@@ -23,24 +23,24 @@ struct LexerState {
 }
 
 impl LexerState {
-    fn at(self, src String) u8 = src.byte_at(self.pos)
+    fn at(src String) u8 = src.byte_at(self.pos)
 
-    fn peek_at(self, src String, off usize) u8 {
+    fn peek_at(src String, off usize) u8 {
         if self.pos + off >= self.len {
             return 0
         }
         src.byte_at(self.pos + off)
     }
 
-    fn has2(self, src String, a u8, b u8) bool {
+    fn has2(src String, a u8, b u8) bool {
         self.pos + 1 < self.len && src.byte_at(self.pos) == a && src.byte_at(self.pos + 1) == b
     }
 
-    fn has3(self, src String, a u8, b u8, c u8) bool {
+    fn has3(src String, a u8, b u8, c u8) bool {
         self.pos + 2 < self.len && src.byte_at(self.pos) == a && src.byte_at(self.pos + 1) == b && src.byte_at(self.pos + 2) == c
     }
 
-    fn make_tok(self, kind TokKind, start usize, after_nl bool) Token {
+    fn make_tok(kind TokKind, start usize, after_nl bool) Token {
         Token{
             kind: kind,
             file_id: self.file_id,
@@ -50,11 +50,11 @@ impl LexerState {
         }
     }
 
-    fn err(self, mut diags DiagBag, start usize, msg Str) {
+    fn err(mut diags DiagBag, start usize, msg Str) {
         diags.error_str("E0101", make_span(self.file_id, start.u32, self.pos.u32), msg)
     }
 
-    fn skip_block_comment(mut self, src String, mut diags DiagBag) bool {
+    mut fn skip_block_comment(src String, mut diags DiagBag) bool {
         let start = self.pos
         self.pos += 2
         var depth u32 = 1
@@ -79,7 +79,7 @@ impl LexerState {
         has_nl
     }
 
-    fn skip_ws_and_comments(mut self, src String, mut diags DiagBag) bool {
+    mut fn skip_ws_and_comments(src String, mut diags DiagBag) bool {
         var after_nl = false
         for self.pos < self.len {
             let c = self.at(src)
@@ -108,7 +108,7 @@ impl LexerState {
         after_nl
     }
 
-    fn scan_utf8_step(mut self, src String) {
+    mut fn scan_utf8_step(src String) {
         let w = utf8_char_width(self.at(src))
         if self.pos + w <= self.len {
             self.pos += w
@@ -117,13 +117,13 @@ impl LexerState {
         }
     }
 
-    fn scan_dec_digits(mut self, src String) {
+    mut fn scan_dec_digits(src String) {
         for self.pos < self.len && (is_digit(self.at(src)) || self.at(src) == '_') {
             self.pos += 1
         }
     }
 
-    fn scan_ident(mut self, src String, after_nl bool) Token {
+    mut fn scan_ident(src String, after_nl bool) Token {
         let start = self.pos
         self.pos += 1
         for self.pos < self.len && is_ident_cont(self.at(src)) {
@@ -134,7 +134,7 @@ impl LexerState {
         self.make_tok(kind, start, after_nl)
     }
 
-    fn scan_number(mut self, src String, mut diags DiagBag, after_nl bool) Token {
+    mut fn scan_number(src String, mut diags DiagBag, after_nl bool) Token {
         let start = self.pos
 
         if self.has2(src, '0', 'x') || self.has2(src, '0', 'X') {
@@ -222,7 +222,7 @@ impl LexerState {
         self.make_tok(TokKind.IntLit, start, after_nl)
     }
 
-    fn scan_escape(mut self, src String, mut diags DiagBag) bool {
+    mut fn scan_escape(src String, mut diags DiagBag) bool {
         let esc_start = self.pos
         self.pos += 1 // skip '\\'
         if self.pos >= self.len || self.at(src) == '\n' || self.at(src) == '\r' {
@@ -249,7 +249,7 @@ impl LexerState {
         false
     }
 
-    fn scan_string(mut self, src String, mut diags DiagBag, after_nl bool) Token {
+    mut fn scan_string(src String, mut diags DiagBag, after_nl bool) Token {
         let start = self.pos
         self.pos += 1 // skip opening '"'
         var has_err = false
@@ -279,7 +279,7 @@ impl LexerState {
     }
 
     // Finds the end of `f"..."`. The parser rejects the token, so the holes are only skipped.
-    fn scan_fstring(mut self, src String, mut diags DiagBag, after_nl bool) Token {
+    mut fn scan_fstring(src String, mut diags DiagBag, after_nl bool) Token {
         let start = self.pos
         self.pos += 2 // skip `f"`
         var depth u32 = 0
@@ -316,7 +316,7 @@ impl LexerState {
         self.make_tok(TokKind.Invalid, start, after_nl)
     }
 
-    fn scan_char(mut self, src String, mut diags DiagBag, after_nl bool) Token {
+    mut fn scan_char(src String, mut diags DiagBag, after_nl bool) Token {
         let start = self.pos
         self.pos += 1 // skip opening '\''
         if self.pos >= self.len || self.at(src) == '\n' || self.at(src) == '\r' {
@@ -357,7 +357,7 @@ impl LexerState {
         self.make_tok(TokKind.Invalid, start, after_nl)
     }
 
-    fn scan_punct(mut self, src String, mut diags DiagBag, after_nl bool) Token {
+    mut fn scan_punct(src String, mut diags DiagBag, after_nl bool) Token {
         let start = self.pos
         let c = self.at(src)
         if {

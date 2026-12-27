@@ -7,18 +7,18 @@ struct State {
 }
 
 impl State {
-    fn save(mut self) {
+    mut fn save() {
         self.saved = self.regs.clone
         self.regs[1] += 1
         self.n += 1
     }
     // The argument is read before the call, so it may be a part of the receiver.
-    fn move_to(mut self, value u64, i u32) {
+    mut fn move_to(value u64, i u32) {
         self.regs[1] = 0
         self.n = 9
         self.regs[i] = value
     }
-    fn restore(mut self) { self.regs.copy_from(self.saved) }
+    mut fn restore() { self.regs.copy_from(self.saved) }
 }
 
 fn total(a []u32) u32 {
@@ -36,7 +36,7 @@ struct Regs {
 }
 
 impl Regs {
-    fn sum(self) u64 = self.a[0] + self.a[1]
+    fn sum() u64 = self.a[0] + self.a[1]
 }
 
 fn mix(dst mut []u64, src [16]u64) u64 {

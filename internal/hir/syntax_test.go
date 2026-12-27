@@ -12,12 +12,12 @@ const LIM u32 = 3
 const BIG u32 = 300
 struct S { n u32, l List[u32] }
 impl S {
-    fn get(self) u32 = self.n
-    fn inc(mut self) { self.n += 1 }
-    fn take(move self) u32 = self.n
+    fn get() u32 = self.n
+    mut fn inc() { self.n += 1 }
+    move fn take() u32 = self.n
 }
 struct Arr[N usize] { d [N]u8 }
-impl Arr[N] { fn cap(self) usize = N }
+impl Arr[N] { fn cap() usize = N }
 fn zero() u32 = 0
 fn id[T](x T) T = x
 fn size[N usize]() usize = N

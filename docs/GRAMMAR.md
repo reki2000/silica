@@ -18,7 +18,7 @@ Comment   := "//" ... newline | "/*" ... "*/"  // block comments nest
 
 - A decimal literal has no leading zero: `010` is an error, and octal is `0o10`.
 - **Keywords**: `package` `import` `pub` `struct` `enum` `bitstruct` `interface` `impl` `for` `fn` `unsafe` `extern` `let` `var` `return` `become` `if` `else` `case` `break` `continue` `defer` `move` `mut` `const` `self` `true` `false` `none`.
-- **Contextual words** are ordinary identifiers elsewhere: `view` `of` `as` `error` `in` `is` `not` `bits` `asm` `bitcast` `size_of` `offset_of`.
+- **Contextual words** are ordinary identifiers elsewhere: `view` `of` `as` `error` `static` `in` `is` `not` `bits` `asm` `bitcast` `size_of` `offset_of`.
 - A **member name** may be any identifier or keyword: `x.if`, `S{for: 1}`.
 
 ```ebnf
@@ -57,15 +57,19 @@ Variant       := Member ( "(" Type % "," ")" | "=" "-"? IntLit )?
 BitStruct     := "bitstruct" Ident ":" Type "{" BitField % Sep "}"
 BitField      := ( Member | "_" ) Type ( "[" IntLit ( ":" IntLit )? "]" )? ( "=" IntLit )?
 View          := "view" Ident "of" Ident "{" ( "mut"? Member ( "as" Ident )? ) % Sep "}"
-Interface     := "interface" Ident "{" FnSig* "}"
+Interface     := "interface" Ident "{" MethodSig* "}"
 Extern        := "extern" StringLit "{" FnSig* "}"
-Impl          := "impl" TypeParams? ( Ident ( "." Ident )? "for" )? Ident TypeArgs? "{" ( Attr* "pub"? Fn )* "}"
+Impl          := "impl" TypeParams? ( Ident ( "." Ident )? "for" )? Ident TypeArgs? "{" ( Attr* "pub"? MethodFn )* "}"
+
+MethodQual    := "mut" | "move" | "static"
+MethodSig     := MethodQual? "fn" Ident Params Type?
+MethodFn      := "unsafe"? MethodQual? "fn" Ident TypeParams? Params Type? ( Block | "=" Expr )
 
 FnSig         := "fn" Ident Params Type?
 Fn            := "unsafe"? "fn" Ident TypeParams? Params Type? ( Block | "=" Expr )
 TypeParams    := "[" ( Ident Type? ) % "," "]"          // `T` is a type, `N usize` a constant
 Params        := "(" ( Param % "," )? ")"
-Param         := ( "mut" | "move" )? ( "self" Type? | Ident Type )
+Param         := ( "mut" | "move" )? Ident Type
 ```
 
 Attributes are not allowed on `const`.
@@ -75,7 +79,7 @@ Attributes are not allowed on `const`.
 ```ebnf
 Type      := TypeAtom % "|"
 TypeAtom  := Ident ( "." Ident )? TypeArgs?
-           | "[" Expr "]" TypeAtom                       // array; the length is a constant
+           | "[" ( Expr | "_" ) "]" TypeAtom             // array; constant length, or `_` inferred from initializer
            | "mut"? "[" "]" TypeAtom                     // slice
            | "*" ( "const" | "mut" ) TypeAtom            // raw pointer
            | "fn" "(" ( ( "mut" | "move" )? Type ) % "," ")" TypeAtom?   // function pointer; `mut []T` is a slice
@@ -142,11 +146,16 @@ CallArgs  := "(" ( ( "mut" | "move" )? Expr ) % "," ")"
 Primary   := IntLit | FloatLit | StringLit | FString | CharLit | "true" | "false" | "none" | "self"
            | Ident
            | "spawn" Postfix                             // when an Ident follows on the same line
+           | "thread" "." "scope" Block                  // lexical scoped parallel block
+           | Closure
            | "." Member CallArgs?                        // `.Variant` of the expected enum
            | "(" Expr ")" | "(" Expr "," ( Expr % "," )? ")"
            | "[" ( Expr % "," )? "]"
            | StructLit | Block | If
            | "unsafe" Block
+
+Closure      := ( "||" | "|" ( ClosureParam % "," )? "|" ) ( Block | Expr )
+ClosureParam := ( "mut" | "move" )? Ident TypeAtom?
            | "return" Expr? | "break" | "continue"       // for example after `??`
            | "bitcast" "(" Type "," Expr ")" | "size_of" "(" Type ")"
            | "offset_of" "(" Type "," Member ")"

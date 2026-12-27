@@ -254,6 +254,7 @@ func EmitC(prog *hir.Program, opts EmitOptions) (string, error) {
 	if e.prog.UsesThreads {
 		e.emitThreadRuntime()
 	}
+	e.emitStateHelpers()
 	e.emitAluHelpers()
 	e.emitSatHelpers()
 	e.emitBitOpHelpers()
@@ -880,6 +881,29 @@ static inline __attribute__((unused)) void slc_copy_within(void* p, size_t len, 
     if (count != 0) memmove((uint8_t*)p + to * size, (const uint8_t*)p + from * size, count * size);
 }
 
+static inline __attribute__((unused)) void slc_split_check(size_t mid, size_t len) {
+    slc_bounds_check(0, mid, len);
+}
+
+static inline __attribute__((unused)) void slc_swap_at(void* p, size_t len, size_t i, size_t j, size_t size) {
+    slc_bounds_check(i, 1, len);
+    slc_bounds_check(j, 1, len);
+    if (i == j || size == 0) return;
+    uint8_t* a = (uint8_t*)p + i * size;
+    uint8_t* b = (uint8_t*)p + j * size;
+    uint8_t tmp[64];
+    size_t rem = size;
+    while (rem > 0) {
+        size_t chunk = rem < sizeof(tmp) ? rem : sizeof(tmp);
+        memcpy(tmp, a, chunk);
+        memcpy(a, b, chunk);
+        memcpy(b, tmp, chunk);
+        a += chunk;
+        b += chunk;
+        rem -= chunk;
+    }
+}
+
 static inline __attribute__((unused)) uint16_t slc_read_u16le(const uint8_t* ptr, size_t len, size_t off) {
     slc_bounds_check(off, 2, len);
     uint16_t v = 0;
@@ -1272,7 +1296,7 @@ func (e *emitter) emitEndianTypes() {
 			nt = fmt.Sprintf("int%d_t", s.bits)
 		}
 		sn := "slc_" + s.name
-		e.writef("typedef struct { %s raw; } %s;\n", ut, sn)
+		e.writef("typedef struct __attribute__((packed, may_alias)) { %s raw; } %s;\n", ut, sn)
 		if s.big {
 			e.writef("#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__\n")
 			e.writef("static inline SLC_UNUSED %s %s_native(%s v) { return (%s)SLC_BSWAP%d(v.raw); }\n", nt, sn, sn, nt, s.bits)
@@ -3327,6 +3351,12 @@ func (e *emitter) emitFuncDefs() error {
 		}
 
 		isVoid := fn.ReturnType == nil || fn.ReturnType.Kind == hir.TypeVoid
+		if fn.StateGenKind != "" {
+			e.emitStateMethodBody(fn)
+			e.indent--
+			e.writef("}\n\n")
+			continue
+		}
 		if fn.Body != nil {
 			e.emitBlockContents(fn.Body, !isVoid, "", !isVoid)
 			if !fn.Body.Diverges && !isVoid && fn.Body.TailExpr == nil {
@@ -3373,6 +3403,10 @@ func (e *emitter) pushScope(isLoop bool) {
 }
 
 func (e *emitter) bindLocal(info *localInfo) {
+	if info != nil && info.typ != nil && info.typ.Kind == hir.TypeView {
+		info.isPtrParam = true
+		info.isView = true
+	}
 	if len(e.scopes) > 0 {
 		sc := e.scopes[len(e.scopes)-1]
 		if _, exists := sc.savedLocals[info.name]; !exists {
@@ -4644,6 +4678,12 @@ func (e *emitter) collectExpr(ex hir.Expr) {
 	switch x := ex.(type) {
 	case *hir.UnionWrapExpr:
 		e.collectExpr(x.Value)
+	case *hir.ViewProjExpr:
+		e.collectExpr(x.Target)
+	case *hir.ClosureExpr:
+		if x.EnvStructName != "" {
+			e.registerType(hir.StructType(x.EnvStructName))
+		}
 	case *hir.TypeTestExpr:
 		e.registerType(x.TargetType)
 		e.collectExpr(x.Value)
@@ -4878,6 +4918,8 @@ func (e *emitter) collectExpr(ex hir.Expr) {
 			e.collectBlock(arm.Body)
 		}
 	case *hir.UnsafeExpr:
+		e.collectBlock(x.Body)
+	case *hir.ScopeExpr:
 		e.collectBlock(x.Body)
 	case *hir.AsmExpr:
 		for _, op := range x.Operands {

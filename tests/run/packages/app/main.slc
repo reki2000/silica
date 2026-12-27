@@ -10,7 +10,7 @@ struct Grid {
 }
 
 impl units.Area for Grid {
-    fn area(self) u32 = self.size * self.size
+    fn area() u32 = self.size * self.size
 }
 
 const LAST usize = units.SIDE - 1
