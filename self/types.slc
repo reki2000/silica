@@ -20,6 +20,7 @@ const TY_STRING u32 = 16
 const TY_UNTYPED_INT u32 = 17
 const TY_UNTYPED_FLOAT u32 = 18
 const TY_UNTYPED_OPT u32 = 19
+const TY_NONE u32 = 20
 
 enum TyKind {
     Error
@@ -35,6 +36,8 @@ enum TyKind {
     View
     Interface
     Option
+    Union
+    NoneType
     List
     Map
     Tuple
@@ -190,6 +193,86 @@ impl TypeArena {
         self.intern_type(ti, move m)
     }
 
+    mut fn make_union(raw_members List[u32]) u32 {
+        var flat = List[u32].new
+        var has_none = false
+        for i in 0..<raw_members.len {
+            let m = raw_members[i]
+            if m == TY_ERROR { return TY_ERROR }
+            if m == TY_NONE {
+                has_none = true
+                continue
+            }
+            let mk = self.kind_of(m)
+            if mk == TyKind.Option {
+                has_none = true
+                let inner = self.infos[m].elem
+                var dup = false
+                for j in 0..<flat.len { if flat[j] == inner { dup = true } }
+                if !dup { flat.push(inner) }
+            } else if mk == TyKind.Union {
+                let ui = self.infos[m]
+                for k in 0..<ui.elems_len {
+                    let um = self.elem_pool[(ui.elems_start + k).usize]
+                    if um == TY_NONE {
+                        has_none = true
+                    } else {
+                        var dup = false
+                        for j in 0..<flat.len { if flat[j] == um { dup = true } }
+                        if !dup { flat.push(um) }
+                    }
+                }
+            } else {
+                var dup = false
+                for j in 0..<flat.len { if flat[j] == m { dup = true } }
+                if !dup { flat.push(m) }
+            }
+        }
+        if flat.len == 0 {
+            return if has_none { TY_NONE } else { TY_ERROR }
+        }
+        if flat.len == 1 && !has_none {
+            return flat[0]
+        }
+        if flat.len == 1 && has_none {
+            return self.make_option(flat[0])
+        }
+        if has_none {
+            flat.push(TY_NONE)
+        }
+        var mname = String.from("Union")
+        for i in 0..<flat.len {
+            mname.push_byte('_')
+            mname.push_string(self.mangles[flat[i]])
+        }
+        if self.intern.get(mname) {
+        case existing u32:
+            return existing
+        case none:
+        }
+        let start = self.elem_pool.len.u32
+        for i in 0..<flat.len {
+            self.elem_pool.push(flat[i])
+        }
+        var ti = mk_type_info(TyKind.Union)
+        ti.elems_start = start
+        ti.elems_len = flat.len.u32
+        self.intern_type(ti, move mname)
+    }
+
+    fn union_index(u u32, member u32) (u32, bool) {
+        if u == NO_ID || u.usize >= self.infos.len || self.infos[u].kind != TyKind.Union {
+            return (0, false)
+        }
+        let ui = self.infos[u]
+        for i in 0..<ui.elems_len {
+            if self.elem_pool[(ui.elems_start + i).usize] == member {
+                return (i, true)
+            }
+        }
+        (0, false)
+    }
+
     mut fn make_list(elem u32) u32 {
         var m = String.from("List_")
         m.push_string(self.mangles[elem])
@@ -340,6 +423,7 @@ impl TypeArena {
         case name == "f64": return TY_F64
         case name == "Str": return TY_STR
         case name == "String": return TY_STRING
+        case name == "None": return TY_NONE
         case name == "u16le": return self.make_endian(16, false, false)
         case name == "u16be": return self.make_endian(16, false, true)
         case name == "u32le": return self.make_endian(32, false, false)
@@ -496,5 +580,6 @@ pub fn new_type_arena() TypeArena {
     let _17 = ta.push_predef(mk_type_info(TyKind.UntypedInt), "untyped_int")     // TY_UNTYPED_INT = 17
     let _18 = ta.push_predef(mk_type_info(TyKind.UntypedFloat), "untyped_float") // TY_UNTYPED_FLOAT = 18
     let _19 = ta.push_predef(mk_type_info(TyKind.UntypedOpt), "untyped_opt")     // TY_UNTYPED_OPT = 19
+    let _20 = ta.push_predef(mk_type_info(TyKind.NoneType), "None")              // TY_NONE = 20
     ta
 }

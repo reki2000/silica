@@ -4,6 +4,7 @@ enum DeclKind {
     Const
     Struct
     Enum
+    Error
     BitStruct
     View
     Interface
@@ -32,6 +33,7 @@ enum ExprKind {
     IntLit
     FloatLit
     StringLit
+    FString
     CharLit
     BoolLit
     NoneLit
@@ -61,6 +63,8 @@ enum ExprKind {
     Bitcast
     SizeOf
     OffsetOf
+    IsTest
+    Try
     ReturnExpr
     BreakExpr
     ContinueExpr
@@ -75,6 +79,7 @@ enum TypeKind {
     Ptr
     FnPtr
     Option
+    Union
     Tuple
     Own
     List
@@ -335,6 +340,19 @@ struct AsmOpNode {
     sp Span
 }
 
+struct FStringPartNode {
+    is_expr bool
+    lit_id u32
+    expr_id u32
+    align u8     // 0=default, '<', '>'
+    zero_pad bool
+    width u32
+    has_prec bool
+    prec u32
+    base u8      // 0=default, 'x', 'X', 'b'
+    sp Span
+}
+
 struct Ast {
     files List[AstFile]
     decls List[DeclNode]
@@ -354,6 +372,7 @@ struct Ast {
     call_args List[CallArgNode]
     struct_inits List[StructInitNode]
     asm_ops List[AsmOpNode]
+    fstring_parts List[FStringPartNode]
     u32_pool List[u32]
     strs List[String]
 }
@@ -378,6 +397,7 @@ pub fn new_ast() Ast {
         call_args: List[CallArgNode].new,
         struct_inits: List[StructInitNode].new,
         asm_ops: List[AsmOpNode].new,
+        fstring_parts: List[FStringPartNode].new,
         u32_pool: List[u32].new,
         strs: List[String].new,
     }
@@ -413,6 +433,12 @@ impl Ast {
     mut fn add_attr(a AttrNode) u32 {
         let id = self.attrs.len.u32
         self.attrs.push(a)
+        id
+    }
+
+    mut fn add_fstring_part(p FStringPartNode) u32 {
+        let id = self.fstring_parts.len.u32
+        self.fstring_parts.push(p)
         id
     }
 

@@ -26,6 +26,7 @@ struct EnumInfo {
     decl_id u32
     type_id u32
     has_payloads bool
+    is_error bool
     variants_start u32
     variants_len u32
 }
@@ -107,6 +108,8 @@ enum ResKind {
     CopyOp
     Diverge
     IndirectCall
+    IsTestOp
+    TryOp
 }
 
 struct ExprRes {
@@ -198,6 +201,14 @@ impl CheckedProg {
         }
     }
 
+    fn is_error_type(tid u32) bool {
+        if tid == NO_ID || tid.usize >= self.types.infos.len {
+            return false
+        }
+        let ti = self.types.infos[tid]
+        ti.kind == TyKind.Enum && ti.decl_id != NO_ID && ti.decl_id.usize < self.enums.len && self.enums[ti.decl_id].is_error
+    }
+
     fn is_exit_call(eid u32) bool {
         (self.expr_res[eid].kind == ResKind.OsOp && self.expr_res[eid].target_id == 10) ||
             self.expr_res[eid].kind == ResKind.Diverge
@@ -225,7 +236,7 @@ impl CheckedProg {
             res = true
         case TyKind.Option, TyKind.Array:
             res = self.needs_drop(ti.elem)
-        case TyKind.Tuple:
+        case TyKind.Tuple, TyKind.Union:
             for i in 0..<ti.elems_len {
                 let et = self.types.elem_pool[(ti.elems_start + i).usize]
                 if self.needs_drop(et) {
@@ -780,6 +791,14 @@ impl CheckerState {
                 return TY_ERROR
             }
             self.prog.types.make_option(elem)
+        case TypeKind.Union:
+            var members = List[u32].new
+            for i in 0..<tn.args_len {
+                let mt = self.resolve_type(ast, ast.u32_pool[(tn.args_start + i).usize], mut diags)
+                if mt == TY_ERROR { return TY_ERROR }
+                members.push(mt)
+            }
+            self.prog.types.make_union(members)
         case TypeKind.Slice:
             let elem = self.resolve_type(ast, tn.elem_id, mut diags)
             if elem == TY_ERROR {
@@ -926,13 +945,13 @@ impl CheckerState {
                         self.prog.structs.push(StructInfo{name_id: nid, decl_id: did, type_id: tid, fields_start: 0, fields_len: 0})
                         self.prog.struct_map.set(move nm, sid)
                     }
-                case DeclKind.Enum:
+                case DeclKind.Enum, DeclKind.Error:
                     if ast.decls[did].name != NO_ID {
                         let nm = ast.strs[ast.decls[did].name].clone
                         let eid = self.prog.enums.len.u32
                         let tid = self.prog.types.make_enum(eid, nm.clone)
                         let nid = self.prog.intern_str(move nm.clone)
-                        self.prog.enums.push(EnumInfo{name_id: nid, decl_id: did, type_id: tid, has_payloads: false, variants_start: 0, variants_len: 0})
+                        self.prog.enums.push(EnumInfo{name_id: nid, decl_id: did, type_id: tid, has_payloads: false, is_error: ast.decls[did].kind == DeclKind.Error, variants_start: 0, variants_len: 0})
                         self.prog.enum_map.set(move nm, eid)
                     }
                 case DeclKind.BitStruct:
@@ -1297,6 +1316,9 @@ impl CheckerState {
         if self.prog.types.kind_of(expected) == TyKind.Option && got != TY_VOID {
             return self.unify_option(ast, expected, eid, sp, mut diags)
         }
+        if self.prog.types.kind_of(expected) == TyKind.Union && got != TY_VOID {
+            return self.unify_union(ast, expected, eid, sp, mut diags)
+        }
         if expected == got {
             return true
         }
@@ -1323,6 +1345,74 @@ impl CheckerState {
 
     // Unifies an expression with the `T | None` type `opt`. Every value that the expression can
     // produce must be `none`, a `T | None`, or a `T`. The code generator wraps a `T`.
+    mut fn unify_union(ast Ast, u u32, eid u32, sp Span, mut diags DiagBag) bool {
+        let ex = ast.exprs[eid]
+        if ex.kind {
+        case ExprKind.Block:
+            var ok = true
+            if ex.rhs_id != NO_ID {
+                ok = self.unify_union(ast, u, ex.rhs_id, ast.exprs[ex.rhs_id].sp, mut diags)
+            }
+            self.prog.expr_types[eid] = u
+            return ok
+        case ExprKind.Unsafe:
+            let ok = self.unify_union(ast, u, ex.lhs_id, sp, mut diags)
+            self.prog.expr_types[eid] = u
+            return ok
+        case ExprKind.If:
+            if ex.extra_id != NO_ID {
+                let ok1 = self.unify_union(ast, u, ex.rhs_id, sp, mut diags)
+                let ok2 = self.unify_union(ast, u, ex.extra_id, sp, mut diags)
+                self.prog.expr_types[eid] = u
+                return ok1 && ok2
+            }
+        case ExprKind.Switch:
+            var ok = true
+            for i in 0..<ex.items_len {
+                let arm = ast.arms[ast.u32_pool[(ex.items_start + i).usize]]
+                if !self.unify_union(ast, u, arm.body_id, arm.sp, mut diags) {
+                    ok = false
+                }
+            }
+            self.prog.expr_types[eid] = u
+            return ok
+        else:
+        }
+        let got = self.prog.expr_types[eid]
+        if got == u || got == TY_ERROR || got == TY_VOID || self.prog.expr_wrap[eid] == u || self.prog.is_exit_call(eid) {
+            return true
+        }
+        if got == TY_UNTYPED_OPT {
+            let nr = self.prog.types.union_index(u, TY_NONE)
+            if nr.1 {
+                self.prog.expr_types[eid] = u
+                self.prog.expr_wrap[eid] = u
+                return true
+            }
+            self.type_mismatch(u, got, sp, mut diags)
+            return false
+        }
+        let mr = self.prog.types.union_index(u, got)
+        if mr.1 {
+            self.prog.expr_wrap[eid] = u
+            return true
+        }
+        if self.prog.types.is_untyped(got) {
+            let ui = self.prog.types.infos[u]
+            for i in 0..<ui.elems_len {
+                let mt = self.prog.types.elem_pool[(ui.elems_start + i).usize]
+                let mk = self.prog.types.kind_of(mt)
+                if (got == TY_UNTYPED_INT && mk == TyKind.Int) || (got == TY_UNTYPED_FLOAT && mk == TyKind.Float) {
+                    self.coerce_expr(ast, eid, mt)
+                    self.prog.expr_wrap[eid] = u
+                    return true
+                }
+            }
+        }
+        self.type_mismatch(u, got, sp, mut diags)
+        false
+    }
+
     mut fn unify_option(ast Ast, opt u32, eid u32, sp Span, mut diags DiagBag) bool {
         let ex = ast.exprs[eid]
         if ex.kind {
@@ -1723,6 +1813,18 @@ impl CheckerState {
             }
         case ExprKind.StringLit:
             res = TY_STR
+        case ExprKind.FString:
+            for i in 0..<ex.items_len {
+                let pid = ast.u32_pool[(ex.items_start + i).usize]
+                let part = ast.fstring_parts[pid]
+                if part.is_expr && part.expr_id != NO_ID {
+                    let pt = self.check_expr(ast, part.expr_id, NO_ID, mut diags)
+                    if self.prog.types.is_untyped(pt) {
+                        let _ = self.materialize_untyped(ast, part.expr_id)
+                    }
+                }
+            }
+            res = TY_STRING
         case ExprKind.BoolLit:
             res = TY_BOOL
         case ExprKind.NoneLit:
@@ -2003,6 +2105,103 @@ impl CheckerState {
             }
             self.prog.expr_res[eid] = mk_expr_res(ResKind.None, target_t, field_idx, false)
             res = TY_USIZE
+        case ExprKind.IsTest:
+            let lt = self.check_expr(ast, ex.lhs_id, NO_ID, mut diags)
+            let is_err_kw = ex.extra_id != NO_ID && ast.types[ex.extra_id].kind == TypeKind.Named &&
+                ast.types[ex.extra_id].name != NO_ID && ast.strs[ast.types[ex.extra_id].name] == "Error"
+            var mask u32 = 0
+            if lt != TY_ERROR {
+                let lk = self.prog.types.kind_of(lt)
+                if is_err_kw {
+                    if lk == TyKind.Union {
+                        let ui = self.prog.types.infos[lt]
+                        for i in 0..<ui.elems_len {
+                            let mt = self.prog.types.elem_pool[(ui.elems_start + i).usize]
+                            if self.prog.is_error_type(mt) {
+                                mask |= 1.u32 << i
+                            }
+                        }
+                    } else if lk == TyKind.Option {
+                        if self.prog.is_error_type(self.prog.types.infos[lt].elem) {
+                            mask = 1
+                        }
+                    } else if self.prog.is_error_type(lt) {
+                        mask = 1
+                    }
+                } else {
+                    let tt = self.resolve_type(ast, ex.extra_id, mut diags)
+                    if tt != TY_ERROR {
+                        if lk == TyKind.Option {
+                            if tt == self.prog.types.infos[lt].elem { mask = 1 }
+                            else if tt == TY_NONE { mask = 2 }
+                        } else if lk == TyKind.Union {
+                            let ui = self.prog.types.infos[lt]
+                            let tk = self.prog.types.kind_of(tt)
+                            for i in 0..<ui.elems_len {
+                                let mt = self.prog.types.elem_pool[(ui.elems_start + i).usize]
+                                if tk == TyKind.Union {
+                                    if self.prog.types.union_index(tt, mt).1 { mask |= 1.u32 << i }
+                                } else if tk == TyKind.Option {
+                                    if mt == self.prog.types.infos[tt].elem || mt == TY_NONE { mask |= 1.u32 << i }
+                                } else if mt == tt {
+                                    mask |= 1.u32 << i
+                                }
+                            }
+                        } else if lt == tt {
+                            mask = 1
+                        }
+                    }
+                }
+            }
+            self.prog.expr_res[eid] = mk_expr_res(ResKind.IsTestOp, lt, mask, ex.bool_val)
+            res = TY_BOOL
+        case ExprKind.Try:
+            let lt = self.check_expr(ast, ex.lhs_id, NO_ID, mut diags)
+            if lt == TY_ERROR {
+                res = TY_ERROR
+            } else {
+                let lk = self.prog.types.kind_of(lt)
+                if lk == TyKind.Option {
+                    let rk = self.prog.types.kind_of(self.cur_ret)
+                    let ret_has_none = rk == TyKind.Option || (rk == TyKind.Union && self.prog.types.union_index(self.cur_ret, TY_NONE).1)
+                    if !ret_has_none {
+                        self.err(mut diags, ex.sp, move String.from("`?` on `T | None` requires the enclosing function to return a union containing `None`"))
+                    }
+                    self.prog.expr_res[eid] = mk_expr_res(ResKind.TryOp, lt, 0, false)
+                    res = self.prog.types.infos[lt].elem
+                } else if lk == TyKind.Union {
+                    let ui = self.prog.types.infos[lt]
+                    var prop_mask u32 = 0
+                    var remain = List[u32].new
+                    let rk = self.prog.types.kind_of(self.cur_ret)
+                    for i in 0..<ui.elems_len {
+                        let mt = self.prog.types.elem_pool[(ui.elems_start + i).usize]
+                        if mt == TY_NONE || self.prog.is_error_type(mt) {
+                            prop_mask |= 1.u32 << i
+                            var ok_ret = false
+                            if self.cur_ret == mt { ok_ret = true }
+                            else if rk == TyKind.Option && (mt == TY_NONE || mt == self.prog.types.infos[self.cur_ret].elem) { ok_ret = true }
+                            else if rk == TyKind.Union && self.prog.types.union_index(self.cur_ret, mt).1 { ok_ret = true }
+                            if !ok_ret {
+                                self.err(mut diags, ex.sp, move String.from("`?` cannot propagate error/None member to the enclosing return type"))
+                            }
+                        } else {
+                            remain.push(mt)
+                        }
+                    }
+                    self.prog.expr_res[eid] = mk_expr_res(ResKind.TryOp, lt, prop_mask, false)
+                    if remain.len == 0 {
+                        res = TY_VOID
+                    } else if remain.len == 1 {
+                        res = remain[0]
+                    } else {
+                        res = self.prog.types.make_union(remain)
+                    }
+                } else {
+                    self.err(mut diags, ex.sp, move String.from("`?` requires a union or optional value"))
+                    res = TY_ERROR
+                }
+            }
         case ExprKind.ReturnExpr:
             if self.in_defer {
                 self.err(mut diags, ex.sp, move String.from("`return` is not allowed inside `defer`"))
@@ -2745,22 +2944,61 @@ impl CheckerState {
         let ci = ast.case_items[cid]
         let binds = ci.kind == CaseItemKind.TypePat && ci.text_id != NO_ID
         var elem = TY_ERROR
+        var tag_mask u32 = 0
         if scrut != TY_ERROR {
-            if self.prog.types.kind_of(scrut) != TyKind.Option {
+            let sk = self.prog.types.kind_of(scrut)
+            if sk != TyKind.Option && sk != TyKind.Union {
                 self.err(mut diags, ci.sp, move String.from("a type pattern requires a union value"))
             } else if ci.type_id == NO_ID {
                 self.err(mut diags, ci.sp, move String.from("expected a type pattern, `none`, or `_` for a union value"))
             } else {
-                let t = self.resolve_type(ast, ci.type_id, mut diags)
-                if t == self.prog.types.infos[scrut].elem {
-                    elem = t
-                } else if t != TY_ERROR {
-                    var msg = String.from("type `")
-                    msg.push_string(self.prog.types.mangle_of(t))
-                    msg.push_str("` is not a member of union `")
-                    msg.push_string(self.prog.types.mangle_of(scrut))
-                    msg.push_byte('`')
-                    self.err(mut diags, ci.sp, move msg)
+                let is_err_kw = ast.types[ci.type_id].kind == TypeKind.Named &&
+                    ast.types[ci.type_id].name != NO_ID && ast.strs[ast.types[ci.type_id].name] == "Error"
+                if is_err_kw && sk == TyKind.Union {
+                    let ui = self.prog.types.infos[scrut]
+                    var errs = List[u32].new
+                    for i in 0..<ui.elems_len {
+                        let mt = self.prog.types.elem_pool[(ui.elems_start + i).usize]
+                        if self.prog.is_error_type(mt) {
+                            tag_mask |= 1.u32 << i
+                            errs.push(mt)
+                        }
+                    }
+                    if errs.len == 1 {
+                        elem = errs[0]
+                    } else if errs.len > 1 {
+                        elem = self.prog.types.make_union(errs)
+                    } else {
+                        self.err(mut diags, ci.sp, move String.from("union has no error member"))
+                    }
+                } else {
+                    let t = self.resolve_type(ast, ci.type_id, mut diags)
+                    if sk == TyKind.Option {
+                        if t == self.prog.types.infos[scrut].elem {
+                            elem = t
+                            tag_mask = 1
+                        } else if t != TY_ERROR {
+                            var msg = String.from("type `")
+                            msg.push_string(self.prog.types.mangle_of(t))
+                            msg.push_str("` is not a member of union `")
+                            msg.push_string(self.prog.types.mangle_of(scrut))
+                            msg.push_byte('`')
+                            self.err(mut diags, ci.sp, move msg)
+                        }
+                    } else {
+                        let ur = self.prog.types.union_index(scrut, t)
+                        if ur.1 {
+                            elem = t
+                            tag_mask = 1.u32 << ur.0
+                        } else if t != TY_ERROR {
+                            var msg = String.from("type `")
+                            msg.push_string(self.prog.types.mangle_of(t))
+                            msg.push_str("` is not a member of union `")
+                            msg.push_string(self.prog.types.mangle_of(scrut))
+                            msg.push_byte('`')
+                            self.err(mut diags, ci.sp, move msg)
+                        }
+                    }
                 }
             }
         }
@@ -2774,7 +3012,7 @@ impl CheckerState {
             return false
         }
         let bstart = self.prog.push_u32(elem)
-        self.prog.case_res[cid] = CaseRes{enum_id: NO_ID, variant_id: NO_ID, binds_start: bstart, binds_len: 1}
+        self.prog.case_res[cid] = CaseRes{enum_id: tag_mask, variant_id: NO_ID, binds_start: bstart, binds_len: 1}
         true
     }
 
@@ -3035,7 +3273,7 @@ impl CheckerState {
                     }
                 case CaseItemKind.NonePat:
                     covered_none = true
-                    if sti.kind != TyKind.Option && st != TY_ERROR {
+                    if sti.kind != TyKind.Option && !(sti.kind == TyKind.Union && self.prog.types.union_index(st, TY_NONE).1) && st != TY_ERROR {
                         self.err(mut diags, ci.sp, move String.from("`none` requires a union value"))
                     }
                 case CaseItemKind.EnumPat:

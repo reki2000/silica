@@ -132,8 +132,8 @@ Wave 3 lowers `Ast` into an interned `TypeArena` and deterministic declaration/s
 The Stage 1 parser accepts the whole grammar. For syntax that the checker or code generator does not implement, it reports `E0199` ("not supported by the self-hosted compiler yet"):
 
 - user-defined generics, constant generic parameters, and explicit type arguments
-- unions other than `T | None`, `pop`/`get`/`remove` on a collection of `T | None`, `error` declarations, `is`, and postfix `?`
-- f-strings and closures (`|...| ...` / `|| ...`)
+- `pop`/`get`/`remove` on a collection of `T | None`
+- closures (`|...| ...` / `|| ...`)
 - qualified type names, `import`, `spawn`, and `thread.scope`
 
 `self/*.slc` therefore uses the rest of the language only. `tests/syntax/` holds programs that both parsers accept or reject, and `syntax_core.slc`, `optional.slc`, `copy.slc`, `arrays.slc`, `array_values.slc`, `evaluation_order.slc` and `loop_exits.slc` in `tests/run/` must print the same result with both compilers.

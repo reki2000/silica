@@ -299,6 +299,8 @@ fn c_type_str(prog CheckedProg, tid u32) String {
         if ti.decl_id != NO_ID { return prog.strs[prog.bitstructs[ti.decl_id].name_id].clone }
         String.from("uint32_t")
     case TyKind.Option: opt_cname(prog, tid)
+    case TyKind.Union: prog.types.mangles[tid].clone
+    case TyKind.NoneType: String.from("uint8_t")
     case TyKind.List: list_cname(prog, tid)
     case TyKind.Map: map_cname(prog, tid)
     case TyKind.Tuple: tup_cname(prog, tid)
@@ -410,7 +412,7 @@ fn pass_by_ref_read(prog CheckedProg, tid u32) bool {
     }
     let ti = prog.types.infos[tid]
     if ti.kind {
-    case TyKind.Struct, TyKind.BitStruct, TyKind.String, TyKind.List, TyKind.Map, TyKind.Tuple, TyKind.Option, TyKind.Array: true
+    case TyKind.Struct, TyKind.BitStruct, TyKind.String, TyKind.List, TyKind.Map, TyKind.Tuple, TyKind.Option, TyKind.Union, TyKind.Array: true
     case TyKind.Enum: ti.decl_id != NO_ID && prog.enums[ti.decl_id].has_payloads
     else: false
     }
@@ -716,7 +718,7 @@ impl Codegen {
             self.visit_value_type(prog, ti.elem)
             return
         }
-        if ti.kind != TyKind.Struct && ti.kind != TyKind.Tuple && ti.kind != TyKind.Option &&
+        if ti.kind != TyKind.Struct && ti.kind != TyKind.Tuple && ti.kind != TyKind.Option && ti.kind != TyKind.Union &&
             !(ti.kind == TyKind.Enum && ti.decl_id != NO_ID && prog.enums[ti.decl_id].has_payloads) {
             return
         }
@@ -740,7 +742,7 @@ impl Codegen {
             }
         case TyKind.Option:
             self.visit_value_type(prog, ti.elem)
-        case TyKind.Tuple:
+        case TyKind.Tuple, TyKind.Union:
             for i in 0..<ti.elems_len {
                 self.visit_value_type(prog, prog.types.elem_pool[(ti.elems_start + i).usize])
             }
@@ -1324,6 +1326,22 @@ impl Codegen {
                 out.push_str("    ")
                 out.push_string(c_decl_str(prog, ti.elem, String.from("val")))
                 out.push_str(";\n    bool has;\n")
+            case TyKind.Union:
+                out.push_str("    uint32_t tag;\n    union {\n")
+                for j in 0..<ti.elems_len {
+                    let mt = prog.types.elem_pool[(ti.elems_start + j).usize]
+                    var mname = String.from("m")
+                    mname.push_u64(j.u64)
+                    out.push_str("        ")
+                    if mt == TY_NONE {
+                        out.push_str("uint8_t ")
+                        out.push_string(mname)
+                    } else {
+                        out.push_string(c_decl_str(prog, mt, mname))
+                    }
+                    out.push_str(";\n")
+                }
+                out.push_str("    } u;\n")
             case TyKind.Tuple:
                 for j in 0..<ti.elems_len {
                     let et = prog.types.elem_pool[(ti.elems_start + j).usize]
@@ -1388,7 +1406,12 @@ impl Codegen {
         out.push_str("){ .ptr = s.ptr, .len = s.len }; }\n")
         out.push_str("static inline SLC_UNUSED const uint8_t* slc_string_cstr(const slc_string* s) { return s->ptr != NULL ? s->ptr : (const uint8_t*)\"\"; }\n")
         out.push_str("static inline SLC_UNUSED bool slc_str_eq(slc_str a, slc_str b) { return a.len == b.len && (a.len == 0 || memcmp(a.ptr, b.ptr, a.len) == 0); }\n")
-        out.push_str("static inline SLC_UNUSED char* slc_cstr_dup(slc_str s) { char* buf = (char*)malloc(s.len + 1); if (SLC_UNLIKELY(!buf)) slc_oom_fail(); if (s.len > 0) memcpy(buf, s.ptr, s.len); buf[s.len] = '\\0'; return buf; }\n\n")
+        out.push_str("static inline SLC_UNUSED char* slc_cstr_dup(slc_str s) { char* buf = (char*)malloc(s.len + 1); if (SLC_UNLIKELY(!buf)) slc_oom_fail(); if (s.len > 0) memcpy(buf, s.ptr, s.len); buf[s.len] = '\\0'; return buf; }\n")
+        out.push_str("static inline SLC_UNUSED void slc_string_push_padded(slc_string* s, const uint8_t* ptr, size_t len, size_t width, uint8_t pad, bool left_align) { if (width <= len) { slc_string_push_str(s, (slc_str){ .ptr = ptr, .len = len }); return; } size_t pad_n = width - len; if (left_align) { slc_string_push_str(s, (slc_str){ .ptr = ptr, .len = len }); for (size_t i = 0; i < pad_n; i++) slc_string_push_byte(s, pad); } else { for (size_t i = 0; i < pad_n; i++) slc_string_push_byte(s, pad); slc_string_push_str(s, (slc_str){ .ptr = ptr, .len = len }); } }\n")
+        out.push_str("static inline SLC_UNUSED void slc_string_push_fmt_str(slc_string* s, slc_str v, size_t width, bool left_align) { slc_string_push_padded(s, v.ptr, v.len, width, (uint8_t)' ', left_align); }\n")
+        out.push_str("static inline SLC_UNUSED void slc_string_push_fmt_u64(slc_string* s, uint64_t n, uint32_t base, bool upper, size_t width, uint8_t pad, bool left_align) { const char* digits = upper ? \"0123456789ABCDEF\" : \"0123456789abcdef\"; uint8_t tmp[64]; size_t k = 0; if (n == 0) { tmp[k++] = (uint8_t)'0'; } else { while (n > 0) { tmp[k++] = (uint8_t)digits[n % base]; n /= base; } for (size_t i = 0; i < k / 2; i++) { uint8_t t = tmp[i]; tmp[i] = tmp[k - 1 - i]; tmp[k - 1 - i] = t; } } slc_string_push_padded(s, tmp, k, width, pad, left_align); }\n")
+        out.push_str("static inline SLC_UNUSED void slc_string_push_fmt_i64(slc_string* s, int64_t n, size_t width, uint8_t pad, bool left_align) { uint8_t tmp[32]; bool neg = n < 0; uint64_t mag = neg ? ((uint64_t)(-(n + 1)) + 1ULL) : (uint64_t)n; size_t k = 0; if (mag == 0) { tmp[k++] = (uint8_t)'0'; } else { while (mag > 0) { tmp[k++] = (uint8_t)('0' + (mag % 10ULL)); mag /= 10ULL; } for (size_t i = 0; i < k / 2; i++) { uint8_t t = tmp[i]; tmp[i] = tmp[k - 1 - i]; tmp[k - 1 - i] = t; } } if (neg && pad == (uint8_t)'0' && !left_align) { slc_string_push_byte(s, (uint8_t)'-'); size_t rem_w = width > 0 ? width - 1 : 0; slc_string_push_padded(s, tmp, k, rem_w, (uint8_t)'0', false); return; } if (neg) { uint8_t full[33]; full[0] = (uint8_t)'-'; memcpy(full + 1, tmp, k); slc_string_push_padded(s, full, k + 1, width, pad, left_align); return; } slc_string_push_padded(s, tmp, k, width, pad, left_align); }\n")
+        out.push_str("static inline SLC_UNUSED void slc_string_push_fmt_f64(slc_string* s, double v, int prec, size_t width, uint8_t pad, bool left_align) { char tmp[128]; size_t k = 0;\n#ifdef SLC_WASM_FREESTANDING\nk = slc_fmt_i64(tmp, (int64_t)v);\n#else\nint n = prec >= 0 ? snprintf(tmp, sizeof(tmp), \"%.*f\", prec, v) : snprintf(tmp, sizeof(tmp), \"%g\", v); k = n > 0 ? (size_t)n : 0;\n#endif\nslc_string_push_padded(s, (const uint8_t*)tmp, k, width, pad, left_align); }\n\n")
         if self.debug {
             out.push_str("static inline SLC_UNUSED slc_string slc_string_from_slice_str_loc(slc_str s, size_t lo, size_t hi, const char* file, int line) { if (SLC_UNLIKELY(lo > hi || hi > s.len)) slc_str_slice_fail_loc(lo, hi, s.len, file, line); return slc_string_from_ptr(s.ptr + lo, hi - lo); }\n")
             out.push_str("static inline SLC_UNUSED uint8_t slc_str_byte_at_loc(slc_str s, size_t i, const char* file, int line) { if (SLC_UNLIKELY(i >= s.len)) slc_str_oob_fail_loc(i, s.len, file, line); return s.ptr[i]; }\n\n")
@@ -1443,6 +1466,21 @@ impl Codegen {
                 out.push_str("    if (p->has) ")
                 out.push_string(drop_fn_name(prog, ti.elem))
                 out.push_str("(&p->val);\n    memset(p, 0, sizeof(*p));\n")
+            case TyKind.Union:
+                out.push_str("    switch (p->tag) {\n")
+                for j in 0..<ti.elems_len {
+                    let mt = prog.types.elem_pool[(ti.elems_start + j).usize]
+                    if self.needs_drop(mt) {
+                        out.push_str("    case ")
+                        out.push_u64(j.u64)
+                        out.push_str(": ")
+                        out.push_string(drop_fn_name(prog, mt))
+                        out.push_str("(&p->u.m")
+                        out.push_u64(j.u64)
+                        out.push_str("); break;\n")
+                    }
+                }
+                out.push_str("    default: break;\n    }\n    memset(p, 0, sizeof(*p));\n")
             case TyKind.Tuple:
                 for j in 0..<ti.elems_len {
                     let et = prog.types.elem_pool[(ti.elems_start + j).usize]
@@ -2246,6 +2284,41 @@ impl Codegen {
         let wrap = prog.expr_wrap[eid]
         if wrap == NO_ID && self.is_array(prog, dst_tid) {
             return self.emit_array_val(ast, prog, dst_tid, eid)
+        }
+        if wrap != NO_ID && prog.types.infos[wrap].kind == TyKind.Union {
+            let src_t = prog.expr_types[eid]
+            if src_t == wrap || ast.exprs[eid].kind == ExprKind.NoneLit {
+                let nr = prog.types.union_index(wrap, TY_NONE)
+                var s = String.from("((")
+                s.push_string(c_type_str(prog, wrap))
+                s.push_str("){ .tag = ")
+                s.push_u64(nr.0.u64)
+                s.push_str("U })")
+                return s
+            }
+            let ur = prog.types.union_index(wrap, src_t)
+            let idx = ur.0
+            if self.is_array(prog, src_t) {
+                let tmp = self.next_temp("un")
+                var member = tmp.clone
+                member.push_str(".u.m")
+                member.push_u64(idx.u64)
+                var r = String.from("({ ")
+                r.push_string(c_type_str(prog, wrap)); r.push_byte(' '); r.push_string(tmp.clone); r.push_str(" = { .tag = "); r.push_u64(idx.u64); r.push_str("U }; ")
+                self.emit_array_into(ast, prog, src_t, member, eid, mut r, 0)
+                r.push_string(tmp); r.push_str("; })")
+                return r
+            }
+            var s = String.from("((")
+            s.push_string(c_type_str(prog, wrap))
+            s.push_str("){ .tag = ")
+            s.push_u64(idx.u64)
+            s.push_str("U, .u = { .m")
+            s.push_u64(idx.u64)
+            s.push_str(" = ")
+            s.push_string(self.emit_unwrapped_val(ast, prog, src_t, eid))
+            s.push_str(" } })")
+            return s
         }
         if wrap != NO_ID && self.is_array(prog, prog.types.infos[wrap].elem) {
             let tmp = self.next_temp("some")
@@ -3163,6 +3236,116 @@ impl Codegen {
                                 out.push_string(sc_v); out.push_str(".val;\n")
                                 self.bind_local(move braw, move bcn, inner, false, false, false, false)
                             }
+                    }
+                }
+                self.emit_block_contents(ast, prog, arm.body_id, dst_var.clone, is_ret, mut out, ind + 1)
+                if !is_ret { self.emit_drop_current_scope(ast, prog, mut out, ind + 1) }
+                self.pop_scope_no_emit()
+                if is_def { break }
+            }
+            if wrote_if || has_def {
+                write_indent(mut out, ind)
+                if !has_def && is_ret {
+                    if self.debug { out.push_str("} else { SLC_UNREACHABLE_AT("); out.push_string(self.c_loc_args(ast.exprs[eid].sp)); out.push_str("); }\n") }
+                    else { out.push_str("} else { SLC_UNREACHABLE(); }\n") }
+                } else { out.push_str("}\n") }
+            }
+        } else if sc_ti.kind == TyKind.Union {
+            var wrote_if = false
+            var has_def = false
+            for i in 0..<a_len {
+                let arm = ast.arms[ast.u32_pool[(a_start + i).usize]]
+                var is_def = arm.is_default
+                var arm_mask u32 = 0
+                for j in 0..<arm.items_len {
+                    let cid = ast.u32_pool[(arm.items_start + j).usize]
+                    let ci = ast.case_items[cid]
+                    if ci.kind == CaseItemKind.Wildcard {
+                        is_def = true
+                    } else if ci.kind == CaseItemKind.NonePat {
+                        let nr = prog.types.union_index(sc_tid, TY_NONE)
+                        if nr.1 { arm_mask |= 1.u32 << nr.0 }
+                    } else if ci.kind == CaseItemKind.TypePat {
+                        arm_mask |= prog.case_res[cid].enum_id
+                    }
+                }
+                var cond = String.new
+                for bit in 0..<sc_ti.elems_len {
+                    if (arm_mask & (1.u32 << bit)) != 0 {
+                        if cond.len > 0 { cond.push_str(" || ") }
+                        cond.push_string(sc_v)
+                        cond.push_str(".tag == ")
+                        cond.push_u64(bit.u64)
+                        cond.push_byte('U')
+                    }
+                }
+                if cond.len == 0 && !is_def { cond = String.from("false") }
+                write_indent(mut out, ind)
+                if is_def {
+                    has_def = true
+                    if wrote_if { out.push_str("} else {\n") } else { out.push_str("{\n") }
+                } else if !wrote_if {
+                    out.push_str("if ("); out.push_string(cond); out.push_str(") {\n"); wrote_if = true
+                } else {
+                    out.push_str("} else if ("); out.push_string(cond); out.push_str(") {\n")
+                }
+                self.push_scope(false)
+                if arm.items_len == 1 {
+                    let cid = ast.u32_pool[arm.items_start]
+                    let ci = ast.case_items[cid]
+                    if ci.kind == CaseItemKind.TypePat && ci.text_id != NO_ID {
+                        let braw = ast.strs[ci.text_id].clone
+                        var bcn = if braw == "_" { self.next_temp("sw") } else { c_ident(braw.clone) }
+                        if braw != "_" { bcn.push_byte('_'); self.temp_id += 1; bcn.push_u64(self.temp_id.u64) }
+                        let cr = prog.case_res[cid]
+                        let bind_t = prog.u32_pool[cr.binds_start]
+                        let mask = cr.enum_id
+                        var first_tag u32 = 0
+                        var bit_cnt u32 = 0
+                        for bit in 0..<sc_ti.elems_len {
+                            if (mask & (1.u32 << bit)) != 0 {
+                                if bit_cnt == 0 { first_tag = bit }
+                                bit_cnt += 1
+                            }
+                        }
+                        write_indent(mut out, ind + 1)
+                        out.push_str("SLC_UNUSED "); out.push_string(c_decl_str(prog, bind_t, bcn.clone)); out.push_str(" = ")
+                        if bit_cnt == 1 {
+                            if self.is_array(prog, bind_t) {
+                                let owned = sc_owned && self.needs_drop(bind_t)
+                                out.push_str("{0};\n")
+                                write_indent(mut out, ind + 1)
+                                out.push_str("memcpy("); out.push_string(bcn.clone); out.push_str(", "); out.push_string(sc_v); out.push_str(".u.m"); out.push_u64(first_tag.u64); out.push_str(", sizeof("); out.push_string(bcn.clone); out.push_str("));\n")
+                                if owned { write_indent(mut out, ind + 1); out.push_string(sc_v); out.push_str(".tag = 0xFFFFFFFFU;\n") }
+                                self.bind_local(move braw, move bcn, bind_t, false, false, owned, false)
+                            } else if sc_owned && self.needs_drop(bind_t) {
+                                out.push_string(take_fn_name(prog, bind_t)); out.push_str("(&"); out.push_string(sc_v); out.push_str(".u.m"); out.push_u64(first_tag.u64); out.push_str(");\n")
+                                write_indent(mut out, ind + 1); out.push_string(sc_v); out.push_str(".tag = 0xFFFFFFFFU;\n")
+                                self.bind_local(move braw, move bcn, bind_t, false, false, true, false)
+                            } else {
+                                out.push_string(sc_v); out.push_str(".u.m"); out.push_u64(first_tag.u64); out.push_str(";\n")
+                                self.bind_local(move braw, move bcn, bind_t, false, false, false, false)
+                            }
+                        } else {
+                            out.push_string(c_zero_init(prog, bind_t)); out.push_str(";\n")
+                            for bit in 0..<sc_ti.elems_len {
+                                if (mask & (1.u32 << bit)) != 0 {
+                                    let mt = prog.types.elem_pool[(sc_ti.elems_start + bit).usize]
+                                    let ur = prog.types.union_index(bind_t, mt)
+                                    write_indent(mut out, ind + 1)
+                                    out.push_str("if ("); out.push_string(sc_v); out.push_str(".tag == "); out.push_u64(bit.u64); out.push_str("U) { ")
+                                    out.push_string(bcn.clone); out.push_str(".tag = "); out.push_u64(ur.0.u64); out.push_str("U; ")
+                                    out.push_string(bcn.clone); out.push_str(".u.m"); out.push_u64(ur.0.u64); out.push_str(" = ")
+                                    if sc_owned && self.needs_drop(mt) {
+                                        out.push_string(take_fn_name(prog, mt)); out.push_str("(&"); out.push_string(sc_v); out.push_str(".u.m"); out.push_u64(bit.u64); out.push_str("); ")
+                                        out.push_string(sc_v); out.push_str(".tag = 0xFFFFFFFFU; }\n")
+                                    } else {
+                                        out.push_string(sc_v); out.push_str(".u.m"); out.push_u64(bit.u64); out.push_str("; }\n")
+                                    }
+                                }
+                            }
+                            self.bind_local(move braw, move bcn, bind_t, false, false, sc_owned && self.needs_drop(bind_t), false)
+                        }
                     }
                 }
                 self.emit_block_contents(ast, prog, arm.body_id, dst_var.clone, is_ret, mut out, ind + 1)
@@ -4534,6 +4717,97 @@ impl Codegen {
             s.push_u64(unq.len.u64)
             s.push_str("ULL })")
             s
+        case ExprKind.FString:
+            let fs = self.next_temp("fs")
+            let pstart = ast.exprs[eid].items_start
+            let plen = ast.exprs[eid].items_len
+            var s = String.from("({ slc_string ")
+            s.push_string(fs.clone)
+            s.push_str(" = slc_string_new(); ")
+            for i in 0..<plen {
+                let pid = ast.u32_pool[(pstart + i).usize]
+                let part = ast.fstring_parts[pid]
+                if !part.is_expr {
+                    let lit = ast.strs[part.lit_id].clone
+                    s.push_str("slc_string_push_str(&")
+                    s.push_string(fs.clone)
+                    s.push_str(", (slc_str){ .ptr = (const uint8_t*)")
+                    write_c_escaped(mut s, lit)
+                    s.push_str(", .len = ")
+                    s.push_u64(lit.len.u64)
+                    s.push_str("ULL }); ")
+                    continue
+                }
+                let peid = part.expr_id
+                let et = prog.expr_types[peid]
+                let eti = prog.types.infos[et]
+                let pad_c u8 = if part.zero_pad { '0' } else { ' ' }
+                if eti.kind {
+                case TyKind.Int:
+                    var base u32 = 10
+                    var upper = false
+                    if part.base == 'x' { base = 16 }
+                    else if part.base == 'X' { base = 16; upper = true }
+                    else if part.base == 'b' { base = 2 }
+                    let left = part.align == '<'
+                    let ve = self.emit_expr(ast, prog, peid)
+                    if eti.is_signed && base == 10 {
+                        s.push_str("slc_string_push_fmt_i64(&"); s.push_string(fs.clone)
+                        s.push_str(", (int64_t)("); s.push_string(ve); s.push_str("), ")
+                        s.push_u64(part.width.u64); s.push_str("ULL, (uint8_t)"); s.push_u64(pad_c.u64)
+                        s.push_str(if left { ", true); " } else { ", false); " })
+                    } else {
+                        s.push_str("slc_string_push_fmt_u64(&"); s.push_string(fs.clone)
+                        s.push_str(", (uint64_t)("); s.push_string(ve); s.push_str(")")
+                        if eti.width > 0 && eti.width < 64 {
+                            let mask = (1.u64 << eti.width.u64) - 1
+                            s.push_str(" & "); s.push_u64(mask); s.push_str("ULL")
+                        }
+                        s.push_str(", "); s.push_u64(base.u64); s.push_str("U, ")
+                        s.push_str(if upper { "true, " } else { "false, " })
+                        s.push_u64(part.width.u64); s.push_str("ULL, (uint8_t)"); s.push_u64(pad_c.u64)
+                        s.push_str(if left { ", true); " } else { ", false); " })
+                    }
+                case TyKind.Float:
+                    let left = part.align == '<'
+                    s.push_str("slc_string_push_fmt_f64(&"); s.push_string(fs.clone)
+                    s.push_str(", (double)("); s.push_string(self.emit_expr(ast, prog, peid)); s.push_str("), ")
+                    if part.has_prec { s.push_u64(part.prec.u64) } else { s.push_str("-1") }
+                    s.push_str(", "); s.push_u64(part.width.u64); s.push_str("ULL, (uint8_t)"); s.push_u64(pad_c.u64)
+                    s.push_str(if left { ", true); " } else { ", false); " })
+                case TyKind.Bool:
+                    let left = part.align != '>'
+                    s.push_str("slc_string_push_fmt_str(&"); s.push_string(fs.clone)
+                    s.push_str(", ("); s.push_string(self.emit_expr(ast, prog, peid))
+                    s.push_str(") ? (slc_str){ .ptr = (const uint8_t*)\"true\", .len = 4ULL } : (slc_str){ .ptr = (const uint8_t*)\"false\", .len = 5ULL }, ")
+                    s.push_u64(part.width.u64); s.push_str("ULL, "); s.push_str(if left { "true); " } else { "false); " })
+                case TyKind.Str:
+                    let left = part.align != '>'
+                    s.push_str("slc_string_push_fmt_str(&"); s.push_string(fs.clone)
+                    s.push_str(", "); s.push_string(self.emit_expr(ast, prog, peid))
+                    s.push_str(", "); s.push_u64(part.width.u64); s.push_str("ULL, ")
+                    s.push_str(if left { "true); " } else { "false); " })
+                case TyKind.String:
+                    let left = part.align != '>'
+                    if self.is_owned_rvalue(ast, prog, peid) {
+                        let tmp = self.next_temp("fstr")
+                        s.push_str("slc_string "); s.push_string(tmp.clone); s.push_str(" = "); s.push_string(self.emit_expr(ast, prog, peid))
+                        s.push_str("; slc_string_push_fmt_str(&"); s.push_string(fs.clone)
+                        s.push_str(", slc_string_as_str(&"); s.push_string(tmp.clone); s.push_str("), ")
+                        s.push_u64(part.width.u64); s.push_str("ULL, "); s.push_str(if left { "true); " } else { "false); " })
+                        s.push_str("slc_drop_String(&"); s.push_string(tmp); s.push_str("); ")
+                    } else {
+                        s.push_str("slc_string_push_fmt_str(&"); s.push_string(fs.clone)
+                        s.push_str(", slc_string_as_str("); s.push_string(self.emit_addr_impl(ast, prog, peid, false))
+                        s.push_str("), "); s.push_u64(part.width.u64); s.push_str("ULL, ")
+                        s.push_str(if left { "true); " } else { "false); " })
+                    }
+                else:
+                }
+            }
+            s.push_string(fs)
+            s.push_str("; })")
+            s
         case ExprKind.BoolLit:
             if ast.exprs[eid].bool_val { String.from("true") } else { String.from("false") }
         case ExprKind.NoneLit:
@@ -4929,6 +5203,146 @@ impl Codegen {
             s.push_str(", ")
             s.push_string(c_ident(ast.strs[ast.exprs[eid].text_id].clone))
             s.push_str("))"); s
+        case ExprKind.IsTest:
+            let lt = er.target_id
+            let mask = er.aux_id
+            let is_not = er.is_ufcs
+            let lk = prog.types.kind_of(lt)
+            var decls = String.new
+            var temps = List[TempDrop].new
+            var test = String.new
+            if lk == TyKind.Option {
+                let p = self.emit_ptr_for_read(ast, prog, ast.exprs[eid].lhs_id, mut decls, mut temps)
+                if mask == 1 {
+                    test.push_str("(("); test.push_string(p); test.push_str(")->has)")
+                } else if mask == 2 {
+                    test.push_str("(!("); test.push_string(p); test.push_str(")->has)")
+                } else if mask == 3 {
+                    test = String.from("true")
+                } else {
+                    test = String.from("false")
+                }
+            } else if lk == TyKind.Union {
+                let p = self.emit_ptr_for_read(ast, prog, ast.exprs[eid].lhs_id, mut decls, mut temps)
+                let ui = prog.types.infos[lt]
+                var any = false
+                test.push_byte('(')
+                for bit in 0..<ui.elems_len {
+                    if (mask & (1.u32 << bit)) != 0 {
+                        if any { test.push_str(" || ") }
+                        test.push_str("(("); test.push_string(p.clone); test.push_str(")->tag == ")
+                        test.push_u64(bit.u64); test.push_str("U)")
+                        any = true
+                    }
+                }
+                if !any { test = String.from("false") } else { test.push_byte(')') }
+            } else {
+                let _ = self.emit_expr(ast, prog, ast.exprs[eid].lhs_id)
+                test = if mask != 0 { String.from("true") } else { String.from("false") }
+            }
+            if is_not {
+                var neg = String.from("(!("); neg.push_string(test); neg.push_str("))")
+                test = move neg
+            }
+            self.wrap_temps_with_decls(TY_BOOL, prog, decls, test, temps)
+        case ExprKind.Try:
+            let lt = er.target_id
+            let prop_mask = er.aux_id
+            let lk = prog.types.kind_of(lt)
+            let tv = self.next_temp("try")
+            var s = String.from("({ ")
+            s.push_string(c_decl_str(prog, lt, tv.clone)); s.push_str(" = ")
+            s.push_string(self.emit_init_val(ast, prog, lt, ast.exprs[eid].lhs_id)); s.push_str("; ")
+            if lk == TyKind.Option {
+                s.push_str("if (!"); s.push_string(tv.clone); s.push_str(".has) { ")
+                self.emit_drop_all_scopes(ast, prog, mut s, 0)
+                if prog.types.kind_of(self.cur_ret) == TyKind.Option {
+                    s.push_str("return ("); s.push_string(c_type_str(prog, self.cur_ret)); s.push_str("){ .has = false }; ")
+                } else {
+                    let nr = prog.types.union_index(self.cur_ret, TY_NONE)
+                    s.push_str("return ("); s.push_string(c_type_str(prog, self.cur_ret)); s.push_str("){ .tag = "); s.push_u64(nr.0.u64); s.push_str("U }; ")
+                }
+                s.push_str("} ")
+                if self.is_array(prog, tid) {
+                    let rv = self.next_temp("tr")
+                    s.push_string(self.c_val_decl(prog, tid, rv.clone)); s.push_str(" = {0}; memcpy("); s.push_string(rv.clone); s.push_str(".v, "); s.push_string(tv); s.push_str(".val, sizeof("); s.push_string(rv.clone); s.push_str(".v)); "); s.push_string(rv); s.push_str("; }).v")
+                    return s
+                }
+                s.push_string(tv); s.push_str(".val; })")
+                return s
+            }
+            let ui = prog.types.infos[lt]
+            for bit in 0..<ui.elems_len {
+                if (prop_mask & (1.u32 << bit)) != 0 {
+                    let mt = prog.types.elem_pool[(ui.elems_start + bit).usize]
+                    s.push_str("if ("); s.push_string(tv.clone); s.push_str(".tag == "); s.push_u64(bit.u64); s.push_str("U) { ")
+                    let retv = self.next_temp("tret")
+                    s.push_string(c_decl_str(prog, self.cur_ret, retv.clone)); s.push_str(" = ")
+                    let rk = prog.types.kind_of(self.cur_ret)
+                    if self.cur_ret == mt {
+                        if self.needs_drop(mt) {
+                            s.push_string(take_fn_name(prog, mt)); s.push_str("(&"); s.push_string(tv.clone); s.push_str(".u.m"); s.push_u64(bit.u64); s.push_str("); ")
+                        } else {
+                            s.push_string(tv.clone); s.push_str(".u.m"); s.push_u64(bit.u64); s.push_str("; ")
+                        }
+                    } else if rk == TyKind.Option {
+                        if mt == TY_NONE {
+                            s.push_str("("); s.push_string(c_type_str(prog, self.cur_ret)); s.push_str("){ .has = false }; ")
+                        } else {
+                            s.push_str("("); s.push_string(c_type_str(prog, self.cur_ret)); s.push_str("){ .has = true, .val = "); s.push_string(tv.clone); s.push_str(".u.m"); s.push_u64(bit.u64); s.push_str(" }; ")
+                        }
+                    } else {
+                        let rur = prog.types.union_index(self.cur_ret, mt)
+                        s.push_str("("); s.push_string(c_type_str(prog, self.cur_ret)); s.push_str("){ .tag = "); s.push_u64(rur.0.u64)
+                        if mt == TY_NONE {
+                            s.push_str("U }; ")
+                        } else {
+                            s.push_str("U, .u = { .m"); s.push_u64(rur.0.u64); s.push_str(" = ")
+                            if self.needs_drop(mt) {
+                                s.push_string(take_fn_name(prog, mt)); s.push_str("(&"); s.push_string(tv.clone); s.push_str(".u.m"); s.push_u64(bit.u64); s.push_str(")")
+                            } else {
+                                s.push_string(tv.clone); s.push_str(".u.m"); s.push_u64(bit.u64)
+                            }
+                            s.push_str(" } }; ")
+                        }
+                    }
+                    self.emit_drop_all_scopes(ast, prog, mut s, 0)
+                    s.push_str("return "); s.push_string(retv); s.push_str("; } ")
+                }
+            }
+            if tid == TY_VOID {
+                s.push_str("})")
+                return s
+            }
+            var rem_tag u32 = 0
+            var rem_cnt u32 = 0
+            for bit in 0..<ui.elems_len {
+                if (prop_mask & (1.u32 << bit)) == 0 {
+                    if rem_cnt == 0 { rem_tag = bit }
+                    rem_cnt += 1
+                }
+            }
+            if rem_cnt == 1 {
+                if self.is_array(prog, tid) {
+                    let rv = self.next_temp("tr")
+                    s.push_string(self.c_val_decl(prog, tid, rv.clone)); s.push_str(" = {0}; memcpy("); s.push_string(rv.clone); s.push_str(".v, "); s.push_string(tv); s.push_str(".u.m"); s.push_u64(rem_tag.u64); s.push_str(", sizeof("); s.push_string(rv.clone); s.push_str(".v)); "); s.push_string(rv); s.push_str("; }).v")
+                    return s
+                }
+                s.push_string(tv); s.push_str(".u.m"); s.push_u64(rem_tag.u64); s.push_str("; })")
+                return s
+            }
+            let rv = self.next_temp("tr")
+            s.push_string(c_decl_str(prog, tid, rv.clone)); s.push_str(" = "); s.push_string(c_zero_init(prog, tid)); s.push_str("; ")
+            for bit in 0..<ui.elems_len {
+                if (prop_mask & (1.u32 << bit)) == 0 {
+                    let mt = prog.types.elem_pool[(ui.elems_start + bit).usize]
+                    let rur = prog.types.union_index(tid, mt)
+                    s.push_str("if ("); s.push_string(tv.clone); s.push_str(".tag == "); s.push_u64(bit.u64); s.push_str("U) { ")
+                    s.push_string(rv.clone); s.push_str(".tag = "); s.push_u64(rur.0.u64); s.push_str("U; ")
+                    s.push_string(rv.clone); s.push_str(".u.m"); s.push_u64(rur.0.u64); s.push_str(" = "); s.push_string(tv.clone); s.push_str(".u.m"); s.push_u64(bit.u64); s.push_str("; } ")
+                }
+            }
+            s.push_string(rv); s.push_str("; })"); s
         case ExprKind.ReturnExpr, ExprKind.BreakExpr, ExprKind.ContinueExpr:
             var s = String.from("({ ")
             self.emit_diverge_stmt(ast, prog, eid, mut s, 0)

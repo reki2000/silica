@@ -708,8 +708,11 @@ impl ParserState {
                 if self.at_word(sm, toks, "view") {
                     return self.parse_view_decl(sm, toks, mut ast, mut diags, start, attr_sl, is_pub)
                 }
-                self.unsupported(mut diags, tok_span(self.cur(toks)), "`error` declarations are")
-                return self.parse_enum_decl(sm, toks, mut ast, mut diags, start, attr_sl, is_pub)
+                let edid = self.parse_enum_decl(sm, toks, mut ast, mut diags, start, attr_sl, is_pub)
+                if edid != NO_ID {
+                    ast.decls[edid].kind = DeclKind.Error
+                }
+                return edid
             }
             self.err_cur(sm, toks, mut diags, "expected top-level declaration")
             self.sync_top_level(sm, toks)
@@ -840,7 +843,6 @@ impl ParserState {
         ast.add_type(tn)
     }
 
-    // Builds `T | None`, the only union this compiler implements.
     mut fn union_type(mut ast Ast, mut diags DiagBag, members List[u32], sp Span) u32 {
         if members.len == 2 {
             var elem = NO_ID
@@ -855,8 +857,11 @@ impl ParserState {
                 return ast.add_type(tn)
             }
         }
-        self.unsupported(mut diags, sp, "union types other than `T | None` are")
-        members[0]
+        let sl = ast.commit_u32s(members)
+        var tn = mk_empty_type(TypeKind.Union, sp)
+        tn.args_start = sl.0
+        tn.args_len = sl.1
+        ast.add_type(tn)
     }
 
     mut fn parse_struct_decl(sm SourceMap, toks List[Token], mut ast Ast, mut diags DiagBag, start Span, attr_sl (u32, u32), is_pub bool) u32 {
@@ -2082,15 +2087,23 @@ impl ParserState {
                 break
             }
             if min_prec <= 3 && self.at_word(sm, toks, "is") && (!self.cur(toks).after_nl || self.paren_depth > 0) {
-                self.unsupported(mut diags, tok_span(self.advance(toks)), "`is` tests are")
+                self.advance(toks) // is
+                var is_not = false
                 if self.at_word(sm, toks, "not") && !self.peek(toks, 1).after_nl && starts_type(self.peek(toks, 1).kind) {
                     self.advance(toks) // not
+                    is_not = true
                 }
                 if self.at(toks, TokKind.None) {
                     self.err_cur_plain(toks, mut diags, "expected type after `is` (use `None` for the type or `== none` for value comparison)")
                     self.advance(toks)
                 } else {
-                    let _ = self.parse_type(sm, toks, mut ast, mut diags)
+                    let tt = self.parse_type(sm, toks, mut ast, mut diags)
+                    let sp = make_span(self.file_id, ast.exprs[left].sp.start, ast.types[tt].sp.end)
+                    var ex = mk_empty_expr(ExprKind.IsTest, sp)
+                    ex.lhs_id = left
+                    ex.extra_id = tt
+                    ex.bool_val = is_not
+                    left = ast.add_expr(ex)
                 }
                 continue
             }
@@ -2288,7 +2301,11 @@ impl ParserState {
                 if cur.after_nl {
                     return expr
                 }
-                self.unsupported(mut diags, tok_span(self.advance(toks)), "the `?` operator is")
+                let qtok = self.advance(toks)
+                let sp = make_span(self.file_id, ast.exprs[expr].sp.start, qtok.end)
+                var ex = mk_empty_expr(ExprKind.Try, sp)
+                ex.lhs_id = expr
+                expr = ast.add_expr(ex)
             case TokKind.LBrace:
                 let tgt = ast.exprs[expr]
                 if !allow_struct_lit || cur.after_nl || tgt.kind != ExprKind.Field || ast.exprs[tgt.lhs_id].kind != ExprKind.Ident {
@@ -2434,8 +2451,7 @@ impl ParserState {
             self.parse_enum_shorthand(sm, toks, mut ast, mut diags)
         case TokKind.FStringLit:
             let tok = self.advance(toks)
-            self.unsupported(mut diags, tok_span(tok), "f-strings are")
-            ast.add_expr(mk_empty_expr(ExprKind.StringLit, tok_span(tok)))
+            self.parse_fstring(sm, tok, mut ast, mut diags)
         case TokKind.Return:
             self.advance(toks)
             var rex = mk_empty_expr(ExprKind.ReturnExpr, start)
@@ -2637,6 +2653,160 @@ impl ParserState {
             ex.text_id = ast.intern_str(move String.from("<error>"))
             ast.add_expr(ex)
         }
+    }
+
+    mut fn parse_fstring(sm SourceMap, tok Token, mut ast Ast, mut diags DiagBag) u32 {
+        let sp = tok_span(tok)
+        let raw = tok_text(sm, tok)
+        var parts = List[u32].new
+        if raw.len < 3 {
+            return ast.add_expr(mk_empty_expr(ExprKind.FString, sp))
+        }
+        // Strip leading `f"` and trailing `"`
+        let end_idx = raw.len - 1
+        var i usize = 2
+        var lit = String.new
+        for i < end_idx {
+            let b = raw.byte_at(i)
+            if b == '\\' && i + 1 < end_idx {
+                let nb = raw.byte_at(i + 1)
+                if nb {
+                case 'n': lit.push_byte('\n')
+                case 'r': lit.push_byte('\r')
+                case 't': lit.push_byte('\t')
+                case '\\': lit.push_byte('\\')
+                case '"': lit.push_byte('"')
+                case '0': lit.push_byte(0)
+                else: lit.push_byte(nb)
+                }
+                i += 2
+                continue
+            }
+            if b == '{' && i + 1 < end_idx && raw.byte_at(i + 1) == '{' {
+                lit.push_byte('{')
+                i += 2
+                continue
+            }
+            if b == '}' && i + 1 < end_idx && raw.byte_at(i + 1) == '}' {
+                lit.push_byte('}')
+                i += 2
+                continue
+            }
+            if b == '{' {
+                if lit.len > 0 {
+                    let lid = ast.intern_str(move lit)
+                    lit = String.new
+                    parts.push(ast.add_fstring_part(FStringPartNode{
+                        is_expr: false, lit_id: lid, expr_id: NO_ID,
+                        align: 0, zero_pad: false, width: 0, has_prec: false, prec: 0, base: 0, sp: sp,
+                    }))
+                }
+                i += 1
+                let expr_start = i
+                var depth u32 = 1
+                var colon_pos usize = end_idx
+                var in_str = false
+                var in_chr = false
+                for i < end_idx && depth > 0 {
+                    let c = raw.byte_at(i)
+                    if in_str {
+                        if c == '\\' && i + 1 < end_idx { i += 2; continue }
+                        if c == '"' { in_str = false }
+                        i += 1
+                        continue
+                    }
+                    if in_chr {
+                        if c == '\\' && i + 1 < end_idx { i += 2; continue }
+                        if c == '\'' { in_chr = false }
+                        i += 1
+                        continue
+                    }
+                    if c == '"' { in_str = true; i += 1; continue }
+                    if c == '\'' { in_chr = true; i += 1; continue }
+                    if c == '{' { depth += 1 }
+                    else if c == '}' {
+                        depth -= 1
+                        if depth == 0 { break }
+                    } else if c == ':' && depth == 1 && colon_pos == end_idx {
+                        colon_pos = i
+                    }
+                    i += 1
+                }
+                let expr_end = if colon_pos < i { colon_pos } else { i }
+                var expr_src = String.new
+                for k in expr_start..<expr_end {
+                    expr_src.push_byte(raw.byte_at(k))
+                }
+                var sub_sm = new_source_map()
+                let sfid = sub_sm.add_file(move String.from("<fstring>"), move expr_src.clone)
+                var sub_toks = List[Token].new
+                tokenize_file(sfid, expr_src, mut sub_toks, mut diags)
+                var sub_p = ParserState{
+                    file_id: sfid,
+                    pos: 0,
+                    len: sub_toks.len,
+                    last_err_pos: 0,
+                    has_err_pos: false,
+                    paren_depth: 0,
+                    in_brackets: false,
+                }
+                let eid = sub_p.parse_expr(sub_sm, sub_toks, mut ast, mut diags, true)
+
+                var align u8 = 0
+                var zero_pad = false
+                var width u32 = 0
+                var has_prec = false
+                var prec u32 = 0
+                var base u8 = 0
+                if colon_pos < i {
+                    var s = colon_pos + 1
+                    if s < i && (raw.byte_at(s) == '<' || raw.byte_at(s) == '>') {
+                        align = raw.byte_at(s)
+                        s += 1
+                    }
+                    if s < i && raw.byte_at(s) == '0' {
+                        zero_pad = true
+                        s += 1
+                    }
+                    for s < i && raw.byte_at(s) >= '0' && raw.byte_at(s) <= '9' {
+                        width = width * 10 + (raw.byte_at(s) - '0').u32
+                        s += 1
+                    }
+                    if s < i && raw.byte_at(s) == '.' {
+                        has_prec = true
+                        s += 1
+                        for s < i && raw.byte_at(s) >= '0' && raw.byte_at(s) <= '9' {
+                            prec = prec * 10 + (raw.byte_at(s) - '0').u32
+                            s += 1
+                        }
+                    }
+                    if s < i && (raw.byte_at(s) == 'x' || raw.byte_at(s) == 'X' || raw.byte_at(s) == 'b') {
+                        base = raw.byte_at(s)
+                        s += 1
+                    }
+                }
+                parts.push(ast.add_fstring_part(FStringPartNode{
+                    is_expr: true, lit_id: NO_ID, expr_id: eid,
+                    align: align, zero_pad: zero_pad, width: width, has_prec: has_prec, prec: prec, base: base, sp: sp,
+                }))
+                if i < end_idx && raw.byte_at(i) == '}' { i += 1 }
+                continue
+            }
+            lit.push_byte(b)
+            i += 1
+        }
+        if lit.len > 0 {
+            let lid = ast.intern_str(move lit)
+            parts.push(ast.add_fstring_part(FStringPartNode{
+                is_expr: false, lit_id: lid, expr_id: NO_ID,
+                align: 0, zero_pad: false, width: 0, has_prec: false, prec: 0, base: 0, sp: sp,
+            }))
+        }
+        let sl = ast.commit_u32s(parts)
+        var ex = mk_empty_expr(ExprKind.FString, sp)
+        ex.items_start = sl.0
+        ex.items_len = sl.1
+        ast.add_expr(ex)
     }
 
     mut fn parse_bitcast(sm SourceMap, toks List[Token], mut ast Ast, mut diags DiagBag, start Span) u32 {

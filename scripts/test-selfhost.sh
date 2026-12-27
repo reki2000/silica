@@ -380,9 +380,79 @@ pub fn main() {
     let two = &pair
     two(5)[1].u64.assert_eq(6)
     assert_true(f == &add)
+
+    let fn_n u32 = 42
+    let fn_neg i32 = -7
+    let fn_pi f64 = 3.14159
+    let fn_name = String.from("slc")
+    assert_true(f"n={fn_n}" == "n=42")
+    assert_true(f"{fn_n:04x}" == "002a")
+    assert_true(f"{fn_n:X}" == "2A")
+    assert_true(f"{5:04b}" == "0101")
+    assert_true(f"{fn_neg:04}" == "-007")
+    assert_true(f"{fn_pi:.2}" == "3.14")
+    assert_true(f"{fn_name:>5}" == "  slc")
+    assert_true(f"{{ok}}" == "{ok}")
 }
 EOF
 check_portable_and_modes "$TMPDIR/stage1_expanded.slc"
+
+cat >"$TMPDIR/stage1_unions.slc" <<'EOF'
+package main
+
+error IoErr { NotFound, Denied }
+error ParseErr { BadInt }
+
+fn read_num(x u32) u32 | IoErr {
+    if x == 0 { return IoErr.NotFound }
+    if x == 1 { return IoErr.Denied }
+    x * 10
+}
+
+fn parse_and_double(x u32) u32 | IoErr | ParseErr {
+    let v = read_num(x)?
+    if v == 20 { return ParseErr.BadInt }
+    v * 2
+}
+
+fn opt_chain(x u32) u32 | None {
+    let opt u32 | None = if x == 0 { none } else { x }
+    let v = opt?
+    v + 5
+}
+
+pub fn main() {
+    let r0 = read_num(0)
+    assert_true(r0 is IoErr)
+    assert_true(r0 is Error)
+    assert_true(r0 is not u32)
+    let r2 = read_num(2)
+    assert_true(r2 is u32)
+    assert_true(r2 is not Error)
+    let p0 = parse_and_double(0)
+    assert_true(p0 is IoErr)
+    let p2 = parse_and_double(2)
+    assert_true(p2 is ParseErr)
+    let p3 = parse_and_double(3)
+    var got u32 = 0
+    if p3 {
+    case v u32: got = v
+    case e Error: got = 999
+    }
+    got.u64.assert_eq(60)
+    var err_hit u32 = 0
+    if p2 {
+    case v u32: err_hit = v
+    case e Error: err_hit = 77
+    }
+    err_hit.u64.assert_eq(77)
+    assert_true(opt_chain(0) is None)
+    assert_true(opt_chain(4) is u32)
+    let ov = opt_chain(4) ?? 0
+    ov.u64.assert_eq(9)
+}
+EOF
+check_portable_and_modes "$TMPDIR/stage1_unions.slc"
 
 for ui in e0201_inferred_array_param.slc e0201_fn_pointer_arity.slc e0201_fn_pointer_call.slc e0201_fn_pointer_extern.slc e0201_fn_pointer_mode.slc e0201_fn_pointer_unsafe.slc; do
     out=""
