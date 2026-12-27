@@ -418,6 +418,17 @@ fn pass_by_ref_read(prog CheckedProg, tid u32) bool {
     }
 }
 
+fn str_contains_dunder(s String) bool {
+    var i usize = 0
+    for i + 1 < s.len {
+        if s.byte_at(i) == '_' && s.byte_at(i + 1) == '_' {
+            return true
+        }
+        i += 1
+    }
+    false
+}
+
 fn fn_c_name(prog CheckedProg, fid u32) String {
     let fi = prog.funcs[fid]
     if !fi.is_method && prog.strs[fi.mangled_id] == "main" {
@@ -2049,20 +2060,52 @@ impl Codegen {
     }
 
     mut fn emit_consts(ast Ast, prog CheckedProg, mut out String) {
-        for ci in 0..<prog.consts.len {
-            let cinfo = prog.consts[ci]
-            let init = self.emit_const_init(ast, prog, cinfo.val_expr, cinfo.type_id)
-            let cti = prog.types.infos[cinfo.type_id]
-            let is_scalar = cti.kind == TyKind.Int || cti.kind == TyKind.Float || cti.kind == TyKind.Bool || cti.kind == TyKind.Enum
-            if !self.portable && is_scalar {
-                out.push_str("SLC_UNUSED static constexpr ")
+        // Emit imported packages' consts before the main package's consts so dependencies come first.
+        var pass u32 = 0
+        for pass < 2 {
+            var ci usize = prog.consts.len
+            if pass == 0 {
+                // Reverse order for imported packages (deepest dependency first)
+                for ci > 0 {
+                    ci -= 1
+                    let cinfo = prog.consts[ci]
+                    let is_main = ast.files.len == 0 || ast.decls[cinfo.decl_id].sp.file_id == ast.files[0].file_id ||
+                        (ast.files[0].pkg_name != NO_ID && prog.strs[cinfo.name_id].len > 0 && !str_contains_dunder(prog.strs[cinfo.name_id]))
+                    if is_main { continue }
+                    let init = self.emit_const_init(ast, prog, cinfo.val_expr, cinfo.type_id)
+                    let cti = prog.types.infos[cinfo.type_id]
+                    let is_scalar = cti.kind == TyKind.Int || cti.kind == TyKind.Float || cti.kind == TyKind.Bool || cti.kind == TyKind.Enum
+                    if !self.portable && is_scalar {
+                        out.push_str("SLC_UNUSED static constexpr ")
+                    } else {
+                        out.push_str("SLC_UNUSED static const ")
+                    }
+                    out.push_string(c_decl_str(prog, cinfo.type_id, c_ident(prog.strs[cinfo.name_id])))
+                    out.push_str(" = ")
+                    out.push_string(init)
+                    out.push_str(";\n")
+                }
             } else {
-                out.push_str("SLC_UNUSED static const ")
+                for j in 0..<prog.consts.len {
+                    let cinfo = prog.consts[j]
+                    let is_main = ast.files.len == 0 || ast.decls[cinfo.decl_id].sp.file_id == ast.files[0].file_id ||
+                        (ast.files[0].pkg_name != NO_ID && prog.strs[cinfo.name_id].len > 0 && !str_contains_dunder(prog.strs[cinfo.name_id]))
+                    if !is_main { continue }
+                    let init = self.emit_const_init(ast, prog, cinfo.val_expr, cinfo.type_id)
+                    let cti = prog.types.infos[cinfo.type_id]
+                    let is_scalar = cti.kind == TyKind.Int || cti.kind == TyKind.Float || cti.kind == TyKind.Bool || cti.kind == TyKind.Enum
+                    if !self.portable && is_scalar {
+                        out.push_str("SLC_UNUSED static constexpr ")
+                    } else {
+                        out.push_str("SLC_UNUSED static const ")
+                    }
+                    out.push_string(c_decl_str(prog, cinfo.type_id, c_ident(prog.strs[cinfo.name_id])))
+                    out.push_str(" = ")
+                    out.push_string(init)
+                    out.push_str(";\n")
+                }
             }
-            out.push_string(c_decl_str(prog, cinfo.type_id, c_ident(prog.strs[cinfo.name_id])))
-            out.push_str(" = ")
-            out.push_string(init)
-            out.push_str(";\n")
+            pass += 1
         }
         out.push_byte('\n')
     }
@@ -3265,7 +3308,7 @@ impl Codegen {
                     } else if ci.kind == CaseItemKind.NonePat {
                         let nr = prog.types.union_index(sc_tid, TY_NONE)
                         if nr.1 { arm_mask |= 1.u32 << nr.0 }
-                    } else if ci.kind == CaseItemKind.TypePat {
+                    } else if ci.kind == CaseItemKind.TypePat || ci.kind == CaseItemKind.EnumPat {
                         arm_mask |= prog.case_res[cid].enum_id
                     }
                 }
@@ -4107,7 +4150,7 @@ impl Codegen {
         case ExprKind.Field:
             if rk {
             case ResKind.None, ResKind.Field, ResKind.BitField, ResKind.Convert, ResKind.MathOp, ResKind.SliceLen: self.has_effect(ast, prog, ex.lhs_id)
-            case ResKind.EnumLit: false
+            case ResKind.EnumLit, ResKind.Const: false
             else: true
             }
         case ExprKind.EnumShorthand: rk != ResKind.EnumLit
@@ -4993,8 +5036,10 @@ impl Codegen {
                 let r_id = if er.is_ufcs { recv_id } else { NO_ID }
                 self.emit_math_op(ast, prog, er.target_id, er.aux_id, r_id, a_start, a_len)
             case ResKind.EnumCtor, ResKind.EnumLit: self.emit_enum_value(ast, prog, eid)
-            case ResKind.Method, ResKind.Func:
+            case ResKind.Method:
                 self.emit_call_to_func(ast, prog, er.target_id, recv_id, a_start, a_len)
+            case ResKind.Func:
+                self.emit_call_to_func(ast, prog, er.target_id, if er.is_ufcs { recv_id } else { NO_ID }, a_start, a_len)
             case ResKind.StringOp: self.emit_string_op(ast, prog, eid, er.target_id, recv_id, a_start, a_len)
             case ResKind.ListOp: self.emit_list_op(ast, prog, er.target_id, er.aux_id, recv_id, a_start, a_len)
             case ResKind.MapOp: self.emit_map_op(ast, prog, eid, er.target_id, er.aux_id, recv_id, a_start, a_len)
@@ -5026,6 +5071,8 @@ impl Codegen {
             if er.kind {
             case ResKind.OsOp:
                 if er.target_id == 0 { String.from("slc_os_argc()") } else { String.from("slc_os_pid()") }
+            case ResKind.Const:
+                c_ident(prog.strs[prog.consts[er.target_id].name_id].clone)
             case ResKind.EnumCtor, ResKind.EnumLit: self.emit_enum_value(ast, prog, eid)
             case ResKind.Convert:
                 self.emit_convert(ast, prog, er.target_id, er.aux_id, recv_id)
@@ -5089,10 +5136,28 @@ impl Codegen {
             }
             var s = String.from("(("); s.push_string(slice_cname(prog, tid)); s.push_str("){ .ptr = ("); s.push_string(base); s.push_str(") + ("); s.push_string(lo); s.push_str("), .len = (size_t)(("); s.push_string(hi); s.push_str(") - ("); s.push_string(lo); s.push_str(")) })"); s
         case ExprKind.StructLit:
-            let sname = ast.strs[ast.exprs[eid].text_id].clone
+            let sname = c_type_str(prog, tid)
             let ti = prog.types.infos[tid]
             if ti.kind == TyKind.BitStruct {
-                var s = String.from("(("); s.push_string(sname); s.push_str("){ .raw = "); s.push_u64(prog.bitstructs[ti.decl_id].fixed_val); s.push_str("ULL })"); return s
+                let st_start = ast.exprs[eid].items_start
+                let st_len = ast.exprs[eid].items_len
+                if st_len == 0 {
+                    var s = String.from("(("); s.push_string(sname); s.push_str("){ .raw = "); s.push_u64(prog.bitstructs[ti.decl_id].fixed_val); s.push_str("ULL })"); return s
+                }
+                let bs = prog.bitstructs[ti.decl_id]
+                let bt = c_type_str(prog, bs.backing_type)
+                var s = String.from("(("); s.push_string(sname); s.push_str("){ .raw = ("); s.push_string(bt); s.push_str(")("); s.push_u64(bs.fixed_val); s.push_str("ULL")
+                for i in 0..<st_len {
+                    let si = ast.struct_inits[ast.u32_pool[(st_start + i).usize]]
+                    let fnm = ast.strs[si.field_name].clone
+                    let fr = prog.find_bitstruct_field(ti.decl_id, fnm)
+                    if fr.2 {
+                        let bf = prog.bit_fields[fr.0]
+                        let fmask = full_mask_u64(bf.width)
+                        s.push_str(" | (((uint64_t)("); s.push_string(self.emit_expr(ast, prog, si.expr_id)); s.push_str(") & "); s.push_u64(fmask); s.push_str("ULL) << "); s.push_u64(bf.lsb.u64); s.push_str("U)")
+                    }
+                }
+                s.push_str(") })"); return s
             }
             let st_start = ast.exprs[eid].items_start
             let st_len = ast.exprs[eid].items_len

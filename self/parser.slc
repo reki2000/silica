@@ -272,6 +272,7 @@ fn mk_empty_type(kind TypeKind, sp Span) TypeNode {
         kind: kind,
         is_mut: false,
         is_inferred: false,
+        pkg_name: NO_ID,
         name: NO_ID,
         elem_id: NO_ID,
         key_id: NO_ID,
@@ -634,7 +635,6 @@ impl ParserState {
             path.push_string(tok_text(sm, seg.0))
         }
         self.match_tok(toks, TokKind.Semicolon)
-        self.unsupported(mut diags, self.span_from(toks, start), "imports are")
         ast.intern_str(move path)
     }
 
@@ -831,8 +831,10 @@ impl ParserState {
             self.unsupported(mut diags, ex.sp, "user-defined generic types are")
             return self.expr_to_type(mut ast, mut diags, ex.lhs_id)
         case ExprKind.Field:
-            self.unsupported(mut diags, ex.sp, "qualified type names are")
             var tn = mk_empty_type(TypeKind.Named, ex.sp)
+            if ast.exprs[ex.lhs_id].kind == ExprKind.Ident {
+                tn.pkg_name = ast.exprs[ex.lhs_id].text_id
+            }
             tn.name = ex.text_id
             return ast.add_type(tn)
         else:
@@ -1611,16 +1613,18 @@ impl ParserState {
             ast.add_type(tn)
         case TokKind.Ident:
             var tok = self.advance(toks)
+            var pkg_id u32 = NO_ID
             if self.at(toks, TokKind.Dot) && !self.cur(toks).after_nl && self.peek(toks, 1).kind == TokKind.Ident {
+                pkg_id = ast.intern_str(move tok_text(sm, tok))
                 self.advance(toks) // .
                 tok = self.advance(toks)
-                self.unsupported(mut diags, self.span_from(toks, start), "qualified type names are")
             }
             var targs = (0.u32, 0.u32)
             if self.at(toks, TokKind.LBracket) && !self.cur(toks).after_nl {
                 targs = self.parse_type_args(sm, toks, mut ast, mut diags)
             }
             var tn = mk_empty_type(TypeKind.Named, self.span_from(toks, start))
+            tn.pkg_name = pkg_id
             tn.name = ast.intern_str(move tok_text(sm, tok))
             tn.args_start = targs.0
             tn.args_len = targs.1
@@ -2315,8 +2319,9 @@ impl ParserState {
                 if b0 < 'A' || b0 > 'Z' {
                     return expr
                 }
-                self.unsupported(mut diags, tgt.sp, "qualified type names are")
+                let pkg_id = ast.exprs[tgt.lhs_id].text_id
                 expr = self.parse_struct_lit(sm, toks, mut ast, mut diags, self.prev(toks))
+                ast.exprs[expr].aux_text_id = pkg_id
             else:
                 return expr
             }
@@ -3277,8 +3282,10 @@ impl ParserState {
         item.aux_text_id = ast.intern_str(move tok_text(sm, vr.0))
         if self.at(toks, TokKind.Dot) && !self.cur(toks).after_nl {
             self.advance(toks) // .
-            let _ = self.expect_member_name(sm, toks, mut diags, "expected enum variant name")
-            self.unsupported(mut diags, self.span_from(toks, start), "qualified type names are")
+            let vr2 = self.expect_member_name(sm, toks, mut diags, "expected enum variant name")
+            item.type_id = item.text_id
+            item.text_id = item.aux_text_id
+            item.aux_text_id = ast.intern_str(move tok_text(sm, vr2.0))
         }
         var binds = List[u32].new
         if self.at(toks, TokKind.LParen) && !self.cur(toks).after_nl {

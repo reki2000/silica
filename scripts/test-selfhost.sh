@@ -454,6 +454,71 @@ pub fn main() {
 EOF
 check_portable_and_modes "$TMPDIR/stage1_unions.slc"
 
+mkdir -p "$TMPDIR/mp/app" "$TMPDIR/mp/units" "$TMPDIR/mp/shapes"
+cat >"$TMPDIR/mp/units/units.slc" <<'EOF'
+package units
+pub const SIDE usize = 3
+const STEP u32 = 2
+pub bitstruct Mode : u8 {
+    fast u1
+    level u7
+}
+pub fn twice(n u32) u32 = n.scale(STEP)
+fn scale(n u32, by u32) u32 = n * by
+EOF
+cat >"$TMPDIR/mp/shapes/shapes.slc" <<'EOF'
+package shapes
+import units
+pub enum Color { Red, Green }
+pub struct Grid {
+    cells [units.SIDE]u32
+    color Color
+}
+pub fn grid(scale u32) Grid {
+    var g = Grid{cells: [0, 0, 0], color: Color.Green}
+    for i in 0..<units.SIDE { g.cells[i] = scale.scale + i.u32 }
+    g
+}
+fn scale(n u32) u32 = units.twice(n) + 1
+EOF
+cat >"$TMPDIR/mp/shapes/sum.slc" <<'EOF'
+package shapes
+pub fn sum(g Grid) u32 {
+    var n u32 = 0
+    for c in g.cells { n += c }
+    n
+}
+EOF
+cat >"$TMPDIR/mp/app/main.slc" <<'EOF'
+package main
+import shapes
+import units
+struct Grid { size u32 }
+const LAST usize = units.SIDE - 1
+fn scale(n u32) u32 = n * 100
+fn either(green bool) shapes.Color | units.Mode {
+    if green { shapes.Color.Green } else { units.Mode{fast: 1, level: 5} }
+}
+fn describe(green bool) u32 {
+    if either(green) {
+    case shapes.Color: 1
+    case m units.Mode: m.level.u32
+    }
+}
+pub fn main() {
+    let g = shapes.grid(4)
+    g.cells[0].u64.assert_eq(9)
+    g.cells[LAST].u64.assert_eq(11)
+    shapes.sum(g).u64.assert_eq(30)
+    let local_g = Grid{size: 7}
+    local_g.size.u64.assert_eq(7)
+    scale(3).u64.assert_eq(300)
+    describe(true).u64.assert_eq(1)
+    describe(false).u64.assert_eq(5)
+}
+EOF
+check_portable_and_modes "$TMPDIR/mp/app"
+
 for ui in e0201_inferred_array_param.slc e0201_fn_pointer_arity.slc e0201_fn_pointer_call.slc e0201_fn_pointer_extern.slc e0201_fn_pointer_mode.slc e0201_fn_pointer_unsafe.slc; do
     out=""
     rc=0

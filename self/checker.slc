@@ -579,6 +579,8 @@ struct CheckerState {
     in_loop u32
     in_defer bool
     has_pkg bool
+    cur_pkg String
+    cur_imports List[String]
     method_names List[String]
 }
 
@@ -683,6 +685,61 @@ impl CheckerState {
         (TY_ERROR, false, false)
     }
 
+    mut fn set_file_ctx(ast Ast, af AstFile) {
+        if af.pkg_name != NO_ID {
+            self.cur_pkg = ast.strs[af.pkg_name].clone
+        } else {
+            self.cur_pkg = self.prog.pkg_name.clone
+        }
+        self.cur_imports.clear()
+        for j in 0..<af.imports_len {
+            let imp = ast.strs[ast.u32_pool[(af.imports_start + j).usize]].clone
+            var start usize = 0
+            for k in 0..<imp.len {
+                if imp.byte_at(k) == '.' { start = k + 1 }
+            }
+            self.cur_imports.push(String.from_slice(imp, start, imp.len))
+        }
+    }
+
+    mut fn set_file_ctx_by_id(ast Ast, fid u32) {
+        for i in 0..<ast.files.len {
+            if ast.files[i].file_id == fid {
+                self.set_file_ctx(ast, ast.files[i])
+                return
+            }
+        }
+    }
+
+    fn pkg_key(pkg String, name String) String {
+        if pkg.len == 0 || pkg == self.prog.pkg_name {
+            return name.clone
+        }
+        var s = pkg.clone
+        s.push_byte('.')
+        s.push_string(name)
+        s
+    }
+
+    fn pkg_mangle(pkg String, name String) String {
+        if pkg.len == 0 || pkg == self.prog.pkg_name {
+            return name.clone
+        }
+        var s = pkg.clone
+        s.push_str("__")
+        s.push_string(name)
+        s
+    }
+
+    fn has_import(pkg String) bool {
+        for i in 0..<self.cur_imports.len {
+            if self.cur_imports[i] == pkg {
+                return true
+            }
+        }
+        false
+    }
+
     mut fn eval_const_int_depth(ast Ast, eid u32, depth u32, mut diags DiagBag) (u64, bool) {
         if eid == NO_ID || eid.usize >= ast.exprs.len || depth > 32 {
             return (0, false)
@@ -696,11 +753,37 @@ impl CheckerState {
                 let nm = ast.strs[ex.text_id].clone
                 for fi in 0..<ast.files.len {
                     let af = ast.files[fi]
+                    if af.pkg_name != NO_ID && ast.strs[af.pkg_name] != self.cur_pkg {
+                        continue
+                    }
                     for di in 0..<af.decls_len {
                         let did = ast.u32_pool[(af.decls_start + di).usize]
                         if ast.decls[did].kind == DeclKind.Const && ast.decls[did].name != NO_ID {
                             if ast.strs[ast.decls[did].name] == nm {
                                 return self.eval_const_int_depth(ast, ast.decls[did].body_id, depth + 1, mut diags)
+                            }
+                        }
+                    }
+                }
+            }
+            (0, false)
+        case ExprKind.Field:
+            if ex.lhs_id != NO_ID && ast.exprs[ex.lhs_id].kind == ExprKind.Ident && ex.text_id != NO_ID {
+                let pkg = ast.strs[ast.exprs[ex.lhs_id].text_id].clone
+                let nm = ast.strs[ex.text_id].clone
+                for fi in 0..<ast.files.len {
+                    let af = ast.files[fi]
+                    if af.pkg_name != NO_ID && ast.strs[af.pkg_name] == pkg {
+                        for di in 0..<af.decls_len {
+                            let did = ast.u32_pool[(af.decls_start + di).usize]
+                            if ast.decls[did].kind == DeclKind.Const && ast.decls[did].name != NO_ID {
+                                if ast.strs[ast.decls[did].name] == nm {
+                                    let saved_pkg = self.cur_pkg.clone
+                                    self.cur_pkg = pkg
+                                    let r = self.eval_const_int_depth(ast, ast.decls[did].body_id, depth + 1, mut diags)
+                                    self.cur_pkg = saved_pkg
+                                    return r
+                                }
                             }
                         }
                     }
@@ -886,21 +969,26 @@ impl CheckerState {
                 let et = self.resolve_type(ast, ast.u32_pool[tn.args_start], mut diags)
                 return self.prog.types.make_own(et)
             }
-            let builtin = self.prog.types.resolve_builtin_name(name)
+            let builtin = if tn.pkg_name == NO_ID { self.prog.types.resolve_builtin_name(name) } else { NO_ID }
             if builtin != NO_ID {
                 return builtin
             }
-            if self.prog.struct_map.get(name) {
+            let lookup_key = if tn.pkg_name != NO_ID {
+                self.pkg_key(ast.strs[tn.pkg_name].clone, name)
+            } else {
+                self.pkg_key(self.cur_pkg, name)
+            }
+            if self.prog.struct_map.get(lookup_key) {
             case sid u32:
                 return self.prog.structs[sid].type_id
             case none:
             }
-            if self.prog.enum_map.get(name) {
+            if self.prog.enum_map.get(lookup_key) {
             case eid u32:
                 return self.prog.enums[eid].type_id
             case none:
             }
-            if self.prog.bitstruct_map.get(name) {
+            if self.prog.bitstruct_map.get(lookup_key) {
             case bid u32:
                 return self.prog.bitstructs[bid].type_id
             case none:
@@ -916,55 +1004,52 @@ impl CheckerState {
     }
 
     mut fn collect_decls(ast Ast, mut diags DiagBag) {
-        // Check package names across files & Pass 1a: register struct/enum/bitstruct names.
+        // Pass 1a: register struct/enum/bitstruct names per package.
+        if ast.files.len > 0 && ast.files[0].pkg_name != NO_ID {
+            self.prog.pkg_name = ast.strs[ast.files[0].pkg_name].clone
+            self.has_pkg = true
+        }
         for fi in 0..<ast.files.len {
             let af = ast.files[fi]
-            if af.pkg_name != NO_ID {
-                let pname = ast.strs[af.pkg_name].clone
-                if !self.has_pkg {
-                    self.prog.pkg_name = move pname
-                    self.has_pkg = true
-                } else if self.prog.pkg_name != pname {
-                    var msg = String.from("package mismatch: expected `")
-                    msg.push_string(self.prog.pkg_name)
-                    msg.push_str("`, found `")
-                    msg.push_string(pname)
-                    msg.push_byte('`')
-                    self.err(mut diags, make_span(af.file_id, 0, 1), move msg)
-                }
-            }
+            self.set_file_ctx(ast, af)
             for di in 0..<af.decls_len {
                 let did = ast.u32_pool[(af.decls_start + di).usize]
                 if ast.decls[did].kind {
                 case DeclKind.Struct:
                     if ast.decls[did].name != NO_ID {
                         let nm = ast.strs[ast.decls[did].name].clone
+                        let key = self.pkg_key(self.cur_pkg, nm)
+                        let cname = self.pkg_mangle(self.cur_pkg, nm)
                         let sid = self.prog.structs.len.u32
-                        let tid = self.prog.types.make_struct(sid, nm.clone)
-                        let nid = self.prog.intern_str(move nm.clone)
+                        let tid = self.prog.types.make_struct(sid, cname.clone)
+                        let nid = self.prog.intern_str(move cname)
                         self.prog.structs.push(StructInfo{name_id: nid, decl_id: did, type_id: tid, fields_start: 0, fields_len: 0})
-                        self.prog.struct_map.set(move nm, sid)
+                        self.prog.struct_map.set(move key, sid)
                     }
                 case DeclKind.Enum, DeclKind.Error:
                     if ast.decls[did].name != NO_ID {
                         let nm = ast.strs[ast.decls[did].name].clone
+                        let key = self.pkg_key(self.cur_pkg, nm)
+                        let cname = self.pkg_mangle(self.cur_pkg, nm)
                         let eid = self.prog.enums.len.u32
-                        let tid = self.prog.types.make_enum(eid, nm.clone)
-                        let nid = self.prog.intern_str(move nm.clone)
+                        let tid = self.prog.types.make_enum(eid, cname.clone)
+                        let nid = self.prog.intern_str(move cname)
                         self.prog.enums.push(EnumInfo{name_id: nid, decl_id: did, type_id: tid, has_payloads: false, is_error: ast.decls[did].kind == DeclKind.Error, variants_start: 0, variants_len: 0})
-                        self.prog.enum_map.set(move nm, eid)
+                        self.prog.enum_map.set(move key, eid)
                     }
                 case DeclKind.BitStruct:
                     if ast.decls[did].name != NO_ID {
                         let nm = ast.strs[ast.decls[did].name].clone
+                        let key = self.pkg_key(self.cur_pkg, nm)
+                        let cname = self.pkg_mangle(self.cur_pkg, nm)
                         let bid = self.prog.bitstructs.len.u32
-                        let tid = self.prog.types.make_bitstruct(bid, nm.clone)
-                        let nid = self.prog.intern_str(move nm.clone)
+                        let tid = self.prog.types.make_bitstruct(bid, cname.clone)
+                        let nid = self.prog.intern_str(move cname)
                         self.prog.bitstructs.push(BitStructInfo{
                             name_id: nid, decl_id: did, type_id: tid, backing_type: TY_U32,
                             width: 32, fields_start: 0, fields_len: 0, fixed_mask: 0, fixed_val: 0,
                         })
-                        self.prog.bitstruct_map.set(move nm, bid)
+                        self.prog.bitstruct_map.set(move key, bid)
                     }
                 else:
                 }
@@ -974,6 +1059,7 @@ impl CheckerState {
         // Pass 1b: resolve struct fields, enum variants, bitstruct fields, const types, fn sigs, impl methods.
         for si in 0..<self.prog.structs.len {
             let did = self.prog.structs[si].decl_id
+            self.set_file_ctx_by_id(ast, ast.decls[did].sp.file_id)
             let items_start = ast.decls[did].items_start
             let items_len = ast.decls[did].items_len
             let fstart = self.prog.struct_fields.len.u32
@@ -990,6 +1076,7 @@ impl CheckerState {
 
         for ei in 0..<self.prog.enums.len {
             let did = self.prog.enums[ei].decl_id
+            self.set_file_ctx_by_id(ast, ast.decls[did].sp.file_id)
             let items_start = ast.decls[did].items_start
             let items_len = ast.decls[did].items_len
             let vstart = self.prog.enum_variants.len.u32
@@ -1032,6 +1119,7 @@ impl CheckerState {
 
         for bi in 0..<self.prog.bitstructs.len {
             let did = self.prog.bitstructs[bi].decl_id
+            self.set_file_ctx_by_id(ast, ast.decls[did].sp.file_id)
             let b_type_id = ast.decls[did].type_id
             let items_start = ast.decls[did].items_start
             let items_len = ast.decls[did].items_len
@@ -1103,6 +1191,7 @@ impl CheckerState {
         // Consts, free fns, extern fns, impl methods
         for fi in 0..<ast.files.len {
             let af = ast.files[fi]
+            self.set_file_ctx(ast, af)
             for di in 0..<af.decls_len {
                 let did = ast.u32_pool[(af.decls_start + di).usize]
                 let d_kind = ast.decls[did].kind
@@ -1110,11 +1199,13 @@ impl CheckerState {
                 case DeclKind.Const:
                     if ast.decls[did].name != NO_ID {
                         let nm = ast.strs[ast.decls[did].name].clone
+                        let key = self.pkg_key(self.cur_pkg, nm)
+                        let cname = self.pkg_mangle(self.cur_pkg, nm)
                         let ctid = self.resolve_type_with_init(ast, ast.decls[did].type_id, ast.decls[did].body_id, mut diags)
                         let cid = self.prog.consts.len.u32
-                        let nid = self.prog.intern_str(move nm.clone)
+                        let nid = self.prog.intern_str(move cname)
                         self.prog.consts.push(ConstInfo{name_id: nid, decl_id: did, type_id: ctid, val_expr: ast.decls[did].body_id})
-                        self.prog.const_map.set(move nm, cid)
+                        self.prog.const_map.set(move key, cid)
                     }
                 case DeclKind.Fn:
                     self.register_func(ast, did, NO_ID, String.new, false, false, mut diags)
@@ -1128,16 +1219,17 @@ impl CheckerState {
                 case DeclKind.Impl:
                     if ast.decls[did].target_name != NO_ID {
                         let tname = ast.strs[ast.decls[did].target_name].clone
+                        let tkey = self.pkg_key(self.cur_pkg, tname)
                         var owner_tid = NO_ID
-                        if self.prog.struct_map.get(tname) {
+                        if self.prog.struct_map.get(tkey) {
                         case sid u32:
                             owner_tid = self.prog.structs[sid].type_id
                         case none:
-                            if self.prog.enum_map.get(tname) {
+                            if self.prog.enum_map.get(tkey) {
                             case eid u32:
                                 owner_tid = self.prog.enums[eid].type_id
                             case none:
-                                if self.prog.bitstruct_map.get(tname) {
+                                if self.prog.bitstruct_map.get(tkey) {
                                 case bid u32:
                                     owner_tid = self.prog.bitstructs[bid].type_id
                                 case none:
@@ -1205,15 +1297,17 @@ impl CheckerState {
             self.err(mut diags, ast.decls[did].sp, move String.from("`main` takes no parameters and returns nothing or `i32`, the exit code"))
         }
         var mangled = nm.clone
+        let (is_exp, is_exp_wasm) = decl_export_flags(ast, did)
         if is_method {
             mangled = owner_name.clone
             mangled.push_str("__")
             mangled.push_string(nm)
+        } else if !is_extern && !is_exp && !is_exp_wasm {
+            mangled = self.pkg_mangle(self.cur_pkg, nm)
         }
         let fidx = self.prog.funcs.len.u32
         let nid = self.prog.intern_str(move nm.clone)
         let mid = self.prog.intern_str(move mangled)
-        let (is_exp, is_exp_wasm) = decl_export_flags(ast, did)
         self.prog.funcs.push(FuncInfo{
             name_id: nid,
             mangled_id: mid,
@@ -1235,7 +1329,8 @@ impl CheckerState {
             key.push_string(nm)
             self.prog.method_map.set(move key, fidx)
         } else {
-            self.prog.fn_map.set(move nm, fidx)
+            let fkey = self.pkg_key(self.cur_pkg, nm)
+            self.prog.fn_map.set(move fkey, fidx)
         }
     }
 
@@ -1538,6 +1633,7 @@ impl CheckerState {
     mut fn check_bodies(ast Ast, mut diags DiagBag) {
         for ci in 0..<self.prog.consts.len {
             let cinfo = self.prog.consts[ci]
+            self.set_file_ctx_by_id(ast, ast.decls[cinfo.decl_id].sp.file_id)
             if cinfo.val_expr != NO_ID {
                 let _ = self.check_expr(ast, cinfo.val_expr, cinfo.type_id, mut diags)
                 let _ = self.unify_assign(ast, cinfo.type_id, cinfo.val_expr, ast.exprs[cinfo.val_expr].sp, mut diags)
@@ -1546,6 +1642,7 @@ impl CheckerState {
         for fi in 0..<self.prog.funcs.len {
             let fn_info = self.prog.funcs[fi]
             if fn_info.body_id != NO_ID {
+                self.set_file_ctx_by_id(ast, ast.decls[fn_info.decl_id].sp.file_id)
                 self.push_scope()
                 self.cur_ret = fn_info.ret_type
                 for pi in 0..<fn_info.params_len {
@@ -1953,7 +2050,12 @@ impl CheckerState {
             }
         case ExprKind.StructLit:
             let sname = ast.strs[ex.text_id].clone
-            if self.prog.struct_map.get(sname) {
+            let skey = if ex.aux_text_id != NO_ID {
+                self.pkg_key(ast.strs[ex.aux_text_id].clone, sname)
+            } else {
+                self.pkg_key(self.cur_pkg, sname)
+            }
+            if self.prog.struct_map.get(skey) {
             case sid u32:
                 res = self.prog.structs[sid].type_id
                 for i in 0..<ex.items_len {
@@ -1975,7 +2077,7 @@ impl CheckerState {
                     }
                 }
             case none:
-                if self.prog.bitstruct_map.get(sname) {
+                if self.prog.bitstruct_map.get(skey) {
                 case bid u32:
                     res = self.prog.bitstructs[bid].type_id
                     for i in 0..<ex.items_len {
@@ -2235,13 +2337,14 @@ impl CheckerState {
             self.prog.expr_res[eid] = mk_expr_res(ResKind.Local, 0, mflag, false)
             return lv.0
         }
-        if self.prog.const_map.get(name) {
+        let pkey = self.pkg_key(self.cur_pkg, name)
+        if self.prog.const_map.get(pkey) {
         case cid u32:
             self.prog.expr_res[eid] = mk_expr_res(ResKind.Const, cid, NO_ID, false)
             return self.prog.consts[cid].type_id
         case none:
         }
-        if self.prog.fn_map.get(name) {
+        if self.prog.fn_map.get(pkey) {
         case fid u32:
             self.require_parens(mut diags, ex.sp, name)
             self.prog.expr_res[eid] = mk_expr_res(ResKind.Func, fid, NO_ID, false)
@@ -2260,12 +2363,13 @@ impl CheckerState {
             let fname = ast.strs[ast.exprs[ex.lhs_id].text_id].clone
             let lv = self.lookup_var(fname)
             var is_c = false
-            if self.prog.const_map.get(fname) {
+            let pkey = self.pkg_key(self.cur_pkg, fname)
+            if self.prog.const_map.get(pkey) {
             case u32: is_c = true
             case none:
             }
             if !lv.2 && !is_c {
-                if self.prog.fn_map.get(fname) {
+                if self.prog.fn_map.get(pkey) {
                 case fid u32:
                     let fi = self.prog.funcs[fid]
                     if fi.is_extern {
@@ -2462,7 +2566,8 @@ impl CheckerState {
             let name = ast.strs[callee.text_id].clone
             let lv = self.lookup_var(name)
             var is_c = false
-            if self.prog.const_map.get(name) {
+            let pkey = self.pkg_key(self.cur_pkg, name)
+            if self.prog.const_map.get(pkey) {
             case u32: is_c = true
             case none:
             }
@@ -2478,7 +2583,7 @@ impl CheckerState {
                     self.prog.expr_res[eid] = mk_expr_res(ResKind.Convert, src_t, dst, false)
                     return dst
                 }
-                if self.prog.fn_map.get(name) {
+                if self.prog.fn_map.get(pkey) {
                 case fid u32:
                     self.prog.expr_res[eid] = mk_expr_res(ResKind.Func, fid, NO_ID, false)
                     self.check_call_args_against(ast, fid, false, ex.items_start, ex.items_len, ex.sp, mut diags)
@@ -2787,7 +2892,32 @@ impl CheckerState {
                         return ft
                     }
                 }
-                if self.prog.enum_map.get(rname) {
+                if self.has_import(rname) {
+                    let qkey = self.pkg_key(rname, method)
+                    if self.prog.fn_map.get(qkey) {
+                    case fid u32:
+                        self.prog.expr_res[eid] = mk_expr_res(ResKind.Func, fid, NO_ID, false)
+                        self.check_call_args_against(ast, fid, false, ex.items_start, ex.items_len, ex.sp, mut diags)
+                        return self.prog.funcs[fid].ret_type
+                    case none:
+                    }
+                }
+                let ekey = self.pkg_key(self.cur_pkg, rname)
+                if self.prog.enum_map.get(ekey) {
+                case enum_id u32:
+                    let vr = self.prog.find_enum_variant(enum_id, method)
+                    if vr.1 {
+                        return self.check_enum_ctor(ast, eid, enum_id, vr.0, ex, mut diags)
+                    }
+                case none:
+                }
+            }
+        } else if recv_ex.kind == ExprKind.Field && ast.exprs[recv_ex.lhs_id].kind == ExprKind.Ident {
+            let pkg = ast.strs[ast.exprs[recv_ex.lhs_id].text_id].clone
+            if self.has_import(pkg) {
+                let ename = ast.strs[recv_ex.text_id].clone
+                let ekey = self.pkg_key(pkg, ename)
+                if self.prog.enum_map.get(ekey) {
                 case enum_id u32:
                     let vr = self.prog.find_enum_variant(enum_id, method)
                     if vr.1 {
@@ -2834,7 +2964,8 @@ impl CheckerState {
             return self.check_runtime_call(ast, eid, rh.0, ex.lhs_id, ex.items_start, ex.items_len, ex.sp, mut diags)
         }
         // Free function UFCS
-        if self.prog.fn_map.get(method) {
+        let ufcs_key = self.pkg_key(self.cur_pkg, method)
+        if self.prog.fn_map.get(ufcs_key) {
         case fid u32:
             self.prog.expr_res[eid] = mk_expr_res(ResKind.Func, fid, NO_ID, true)
             self.check_call_args_against(ast, fid, true, ex.items_start, ex.items_len, ex.sp, mut diags)
@@ -3106,7 +3237,17 @@ impl CheckerState {
                     self.prog.expr_res[eid] = mk_expr_res(ResKind.OsOp, 15, NO_ID, false)
                     return TY_U64
                 }
-                if self.prog.enum_map.get(tname) {
+                if self.has_import(tname) {
+                    let qkey = self.pkg_key(tname, field)
+                    if self.prog.const_map.get(qkey) {
+                    case cid u32:
+                        self.prog.expr_res[eid] = mk_expr_res(ResKind.Const, cid, NO_ID, false)
+                        return self.prog.consts[cid].type_id
+                    case none:
+                    }
+                }
+                let ekey = self.pkg_key(self.cur_pkg, tname)
+                if self.prog.enum_map.get(ekey) {
                 case enum_id u32:
                     let vr = self.prog.find_enum_variant(enum_id, field)
                     if vr.1 {
@@ -3120,6 +3261,33 @@ impl CheckerState {
                     }
                     var msg = String.from("enum `")
                     msg.push_string(tname)
+                    msg.push_str("` has no variant `")
+                    msg.push_string(field)
+                    msg.push_byte('`')
+                    self.err(mut diags, ex.sp, move msg)
+                    return TY_ERROR
+                case none:
+                }
+            }
+        } else if target_ex.kind == ExprKind.Field && ast.exprs[target_ex.lhs_id].kind == ExprKind.Ident {
+            let pkg = ast.strs[ast.exprs[target_ex.lhs_id].text_id].clone
+            if self.has_import(pkg) {
+                let ename = ast.strs[target_ex.text_id].clone
+                let ekey = self.pkg_key(pkg, ename)
+                if self.prog.enum_map.get(ekey) {
+                case enum_id u32:
+                    let vr = self.prog.find_enum_variant(enum_id, field)
+                    if vr.1 {
+                        let gidx = vr.0
+                        if self.prog.enums[enum_id].has_payloads {
+                            self.prog.expr_res[eid] = mk_expr_res(ResKind.EnumCtor, enum_id, gidx, false)
+                        } else {
+                            self.prog.expr_res[eid] = mk_expr_res(ResKind.EnumLit, enum_id, gidx, false)
+                        }
+                        return self.prog.enums[enum_id].type_id
+                    }
+                    var msg = String.from("enum `")
+                    msg.push_string(ename)
                     msg.push_str("` has no variant `")
                     msg.push_string(field)
                     msg.push_byte('`')
@@ -3192,7 +3360,8 @@ impl CheckerState {
             self.prog.expr_res[eid] = mk_expr_res(ResKind.RuntimeOp, rh.0, NO_ID, true)
             return TY_VOID
         }
-        if self.prog.fn_map.get(field) {
+        let ufcs_fkey = self.pkg_key(self.cur_pkg, field)
+        if self.prog.fn_map.get(ufcs_fkey) {
         case fid u32:
             self.prog.expr_res[eid] = mk_expr_res(ResKind.Func, fid, NO_ID, true)
             self.check_dropped_parens(fid, ex.sp, field, mut diags)
@@ -3277,7 +3446,39 @@ impl CheckerState {
                         self.err(mut diags, ci.sp, move String.from("`none` requires a union value"))
                     }
                 case CaseItemKind.EnumPat:
-                    if sti.kind == TyKind.Enum {
+                    if (sti.kind == TyKind.Union || sti.kind == TyKind.Option) && ci.type_id == NO_ID && ci.text_id != NO_ID {
+                        let qkey = self.pkg_key(ast.strs[ci.text_id].clone, ast.strs[ci.aux_text_id].clone)
+                        var qt = TY_ERROR
+                        if self.prog.struct_map.get(qkey) {
+                        case sid u32: qt = self.prog.structs[sid].type_id
+                        case none:
+                            if self.prog.enum_map.get(qkey) {
+                            case eid u32: qt = self.prog.enums[eid].type_id
+                            case none:
+                                if self.prog.bitstruct_map.get(qkey) {
+                                case bid u32: qt = self.prog.bitstructs[bid].type_id
+                                case none:
+                                }
+                            }
+                        }
+                        if qt != TY_ERROR {
+                            var mask u32 = 0
+                            if sti.kind == TyKind.Option && qt == sti.elem {
+                                mask = 1
+                                covered_value = true
+                            } else if sti.kind == TyKind.Union {
+                                let ur = self.prog.types.union_index(st, qt)
+                                if ur.1 {
+                                    mask = 1.u32 << ur.0
+                                    covered_value = true
+                                }
+                            }
+                            let bstart = self.prog.push_u32(qt)
+                            self.prog.case_res[cid] = CaseRes{enum_id: mask, variant_id: NO_ID, binds_start: bstart, binds_len: 1}
+                        } else {
+                            self.err(mut diags, ci.sp, move String.from("unknown qualified type in `case` pattern"))
+                        }
+                    } else if sti.kind == TyKind.Enum {
                         let eid = sti.decl_id
                         let vname = ast.strs[ci.aux_text_id].clone
                         let vr = self.prog.find_enum_variant(eid, vname)
@@ -3394,6 +3595,8 @@ pub fn check_files(sm SourceMap, ast Ast, mut diags DiagBag) CheckedProg {
         in_loop: 0,
         in_defer: false,
         has_pkg: false,
+        cur_pkg: String.new,
+        cur_imports: List[String].new,
         method_names: List[String].new,
     }
     cs.collect_decls(ast, mut diags)

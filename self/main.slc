@@ -356,6 +356,65 @@ fn check_target(target String) {
     var diags = new_diag_bag()
     var ast = new_ast()
 
+    load_and_parse(target, mut sm, mut ast, mut diags)
+
+    exit_on_errors(sm, diags)
+
+    let prog = check_files(sm, ast, mut diags)
+    report_diags(sm, diags)
+
+    var msg = String.from("checked ")
+    msg.push_u64(ast.files.len.u64)
+    msg.push_str(" file(s), ")
+    msg.push_u64(prog.structs.len.u64)
+    msg.push_str(" struct(s), ")
+    msg.push_u64(prog.enums.len.u64)
+    msg.push_str(" enum(s), ")
+    msg.push_u64(prog.funcs.len.u64)
+    msg.push_str(" fn(s)")
+    os.println(msg)
+}
+
+fn dir_of(path String) String {
+    var s = path.clone
+    for s.len > 1 && s.byte_at(s.len - 1) == '/' {
+        s = String.from_slice(s, 0, s.len - 1)
+    }
+    var last_slash usize = 0
+    var has_slash = false
+    for i in 0..<s.len {
+        if s.byte_at(i) == '/' {
+            last_slash = i
+            has_slash = true
+        }
+    }
+    if !has_slash {
+        return String.from(".")
+    }
+    if last_slash == 0 {
+        return String.from("/")
+    }
+    String.from_slice(s, 0, last_slash)
+}
+
+fn import_to_rel_path(imp String) String {
+    var out = String.new
+    for i in 0..<imp.len {
+        let b = imp.byte_at(i)
+        if b == '.' { out.push_byte('/') } else { out.push_byte(b) }
+    }
+    out
+}
+
+fn import_last_seg(imp String) String {
+    var start usize = 0
+    for i in 0..<imp.len {
+        if imp.byte_at(i) == '.' { start = i + 1 }
+    }
+    String.from_slice(imp, start, imp.len)
+}
+
+fn load_single_target(target String, mut sm SourceMap, mut ast Ast, mut diags DiagBag) {
     if os.is_dir(target) {
         if os.list_dir(target) {
         case entries List[String]:
@@ -393,61 +452,37 @@ fn check_target(target String) {
             os.exit(1)
         }
     }
-
-    exit_on_errors(sm, diags)
-
-    let prog = check_files(sm, ast, mut diags)
-    report_diags(sm, diags)
-
-    var msg = String.from("checked ")
-    msg.push_u64(ast.files.len.u64)
-    msg.push_str(" file(s), ")
-    msg.push_u64(prog.structs.len.u64)
-    msg.push_str(" struct(s), ")
-    msg.push_u64(prog.enums.len.u64)
-    msg.push_str(" enum(s), ")
-    msg.push_u64(prog.funcs.len.u64)
-    msg.push_str(" fn(s)")
-    os.println(msg)
 }
 
 fn load_and_parse(target String, mut sm SourceMap, mut ast Ast, mut diags DiagBag) {
-    if os.is_dir(target) {
-        if os.list_dir(target) {
-        case entries List[String]:
-            for i in 0..<entries.len {
-                if ends_with_slc(entries[i]) {
-                    let full = join_path(target, entries[i])
-                    if os.read_file(full) {
-                    case content String:
-                        let fid = sm.add_file(move full, move content.clone)
-                        var toks = List[Token].new
-                        tokenize_file(fid, content, mut toks, mut diags)
-                        let _af = parse_file(sm, fid, toks, mut ast, mut diags)
-                    case none:
-                        os.eprint("error: failed to read ")
-                        os.eprintln(full)
-                        os.exit(1)
-                    }
-                }
+    load_single_target(target, mut sm, mut ast, mut diags)
+    let root_dir = dir_of(target)
+    var loaded = Map[String, u32].new
+    var fi usize = 0
+    for fi < ast.files.len {
+        let af = ast.files[fi]
+        let istart = af.imports_start
+        let ilen = af.imports_len
+        for j in 0..<ilen {
+            let imp = ast.strs[ast.u32_pool[(istart + j).usize]].clone
+            if loaded.has(imp) {
+                continue
             }
-        case none:
-            os.eprint("error: failed to list directory ")
-            os.eprintln(target)
-            os.exit(1)
+            loaded.set(move imp.clone, 1)
+            let rel = import_to_rel_path(imp)
+            let pkg_dir = join_path(root_dir, rel)
+            if !os.is_dir(pkg_dir) {
+                var msg = String.from("imported package `")
+                msg.push_string(imp)
+                msg.push_str("` not found at `")
+                msg.push_string(pkg_dir)
+                msg.push_byte('`')
+                diags.error("E0201", make_span(af.file_id, 0, 0), move msg)
+                continue
+            }
+            load_single_target(pkg_dir, mut sm, mut ast, mut diags)
         }
-    } else {
-        if os.read_file(target) {
-        case content String:
-            let fid = sm.add_file(move target.clone, move content.clone)
-            var toks = List[Token].new
-            tokenize_file(fid, content, mut toks, mut diags)
-            let _af = parse_file(sm, fid, toks, mut ast, mut diags)
-        case none:
-            os.eprint("error: failed to read ")
-            os.eprintln(target)
-            os.exit(1)
-        }
+        fi += 1
     }
 }
 
