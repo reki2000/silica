@@ -1066,6 +1066,33 @@ func (p *parser) parseTypeAtom() ast.TypeExpr {
 			Elem:    elem,
 			Span:    p.spanFrom(start),
 		}
+	case lexer.TokenFn:
+		p.advance()
+		p.mark(p.pos, tightBefore)
+		p.expect(lexer.TokenLParen, "`(`")
+		p.parenDepth++
+		ft := &ast.FnType{}
+		for !p.at(lexer.TokenRParen) && !p.at(lexer.TokenEOF) {
+			mode := ast.ModeRead
+			if p.at(lexer.TokenMut) && p.peek(1).Kind != lexer.TokenLBracket {
+				p.advance()
+				mode = ast.ModeMut
+			} else if p.match(lexer.TokenMove) {
+				mode = ast.ModeMove
+			}
+			ft.Modes = append(ft.Modes, mode)
+			ft.Params = append(ft.Params, p.parseType())
+			if !p.match(lexer.TokenComma) {
+				break
+			}
+		}
+		p.parenDepth--
+		p.expect(lexer.TokenRParen, "`)`")
+		if startsType(p.cur().Kind) && !p.cur().AfterNL {
+			ft.Return = p.parseTypeAtom()
+		}
+		ft.Span = p.spanFrom(start)
+		return ft
 	case lexer.TokenLParen:
 		p.advance()
 		var elems []ast.TypeExpr
@@ -1845,7 +1872,7 @@ func binaryOpInfo(k lexer.Kind) (ast.BinaryOp, int, bool) {
 // startsType reports whether k can begin a type expression.
 func startsType(k lexer.Kind) bool {
 	switch k {
-	case lexer.TokenIdent, lexer.TokenMut, lexer.TokenLBracket, lexer.TokenStar, lexer.TokenLParen:
+	case lexer.TokenIdent, lexer.TokenMut, lexer.TokenLBracket, lexer.TokenStar, lexer.TokenLParen, lexer.TokenFn:
 		return true
 	default:
 		return false
@@ -2138,7 +2165,7 @@ func splitTupleFloat(tok lexer.Token) (string, string, bool) {
 
 func (p *parser) parsePrimary(allowStructLit bool) ast.Expr {
 	start := p.cur().Span
-	if p.inBrackets && p.atAny(lexer.TokenMut, lexer.TokenLBracket) {
+	if p.inBrackets && p.atAny(lexer.TokenMut, lexer.TokenLBracket, lexer.TokenFn) {
 		return p.parseBracketTypeAtom()
 	}
 	switch p.cur().Kind {
@@ -2628,7 +2655,7 @@ func (p *parser) parsePattern() ast.Pattern {
 			Bindings:    p.parseEnumPatternBindings(),
 			Span:        p.spanFrom(start),
 		}
-	case lexer.TokenLBracket, lexer.TokenMut, lexer.TokenStar, lexer.TokenLParen:
+	case lexer.TokenLBracket, lexer.TokenMut, lexer.TokenStar, lexer.TokenLParen, lexer.TokenFn:
 		typ := p.parseTypeAtom()
 		return &ast.TypePattern{
 			Type: typ,
@@ -2713,7 +2740,7 @@ func (p *parser) parsePattern() ast.Pattern {
 					Span:    p.spanFrom(start),
 				}
 			}
-		case lexer.TokenIdent, lexer.TokenStar, lexer.TokenMut, lexer.TokenLParen:
+		case lexer.TokenIdent, lexer.TokenStar, lexer.TokenMut, lexer.TokenLParen, lexer.TokenFn:
 			if !p1.AfterNL {
 				tok := p.advance()
 				typ := p.parseTypeAtom()

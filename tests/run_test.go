@@ -57,6 +57,21 @@ func TestRunSyntax(t *testing.T) {
 	}
 }
 
+// functionPointersOut is the output of run/function_pointers.slc.
+const functionPointersOut = "3 5 42 24 9 12 2 11 4 4 8 6 hello 42 36 same"
+
+// TestFunctionPointers builds calls through function pointers with each C compiler.
+func TestFunctionPointers(t *testing.T) {
+	slc := buildSlc(t)
+	src := filepath.Join("run", "function_pointers.slc")
+	checkArrays(t, slc, src)
+	for _, opt := range []string{"-O2", "--debug"} {
+		if got := runSLC(t, slc, "run", opt, src); got != functionPointersOut {
+			t.Errorf("%s = %q, want %q", opt, got, functionPointersOut)
+		}
+	}
+}
+
 // TestCopy runs the explicit copies of plain data with both compilers, and checks the
 // lengths and the bounds that are only known at run time.
 func TestCopy(t *testing.T) {

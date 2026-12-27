@@ -1282,6 +1282,10 @@ func (fc *fnChecker) checkCallWithRecv(e *hir.CallExpr, skipRecvCheck, trackRecv
 		})
 	}
 
+	if e.Callee != nil {
+		fc.checkExpr(e.Callee, false)
+	}
+
 	participants := make([]callParticipant, 0, len(e.Args)+1)
 
 	if e.IsMethod && e.Receiver != nil && trackRecv {
@@ -2656,7 +2660,7 @@ func exprUsesIdent(expr hir.Expr, name string) bool {
 	case *hir.BinaryExpr:
 		return exprUsesIdent(e.Left, name) || exprUsesIdent(e.Right, name)
 	case *hir.CallExpr:
-		if exprUsesIdent(e.Receiver, name) {
+		if exprUsesIdent(e.Receiver, name) || exprUsesIdent(e.Callee, name) {
 			return true
 		}
 		for _, a := range e.Args {

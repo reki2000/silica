@@ -348,6 +348,17 @@ type TupleType struct {
 func (t *TupleType) NodeSpan() span.Span { return t.Span }
 func (t *TupleType) typeNode()           {}
 
+// FnType represents `fn(T1, mut T2, move T3) R`. Return is nil for no value.
+type FnType struct {
+	Params []TypeExpr
+	Modes  []ParamMode
+	Return TypeExpr
+	Span   span.Span
+}
+
+func (t *FnType) NodeSpan() span.Span { return t.Span }
+func (t *FnType) typeNode()           {}
+
 // UnionType represents `T1 | T2 | ...`.
 type UnionType struct {
 	Members []TypeExpr

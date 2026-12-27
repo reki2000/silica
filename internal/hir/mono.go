@@ -95,10 +95,10 @@ func typeMangleName(t *Type) string {
 	case TypeFn:
 		parts := make([]string, len(t.FnParams))
 		for i, p := range t.FnParams {
-			parts[i] = typeMangleName(p)
+			parts[i] = fnModeMangle(t.FnModes[i]) + typeMangleName(p)
 		}
 		parts = append(parts, typeMangleName(t.FnReturn))
-		return "fn_" + strings.Join(parts, "_")
+		return t.FnAbi + "fn_" + strings.Join(parts, "_")
 	case TypeStruct:
 		if len(t.TypeArgs) > 0 {
 			parts := make([]string, len(t.TypeArgs)+1)
@@ -250,7 +250,9 @@ func (c *checker) substType(t *Type, subst map[string]*Type) *Type {
 		if !changed {
 			return t
 		}
-		return FnType(params, ret)
+		ft := FnType(params, t.FnModes, ret)
+		ft.FnAbi = t.FnAbi
+		return ft
 	case TypeStruct:
 		if len(t.TypeArgs) == 0 {
 			return t
@@ -990,4 +992,11 @@ func (c *checker) checkGenericCallWith(
 		Type:             fn.ReturnType,
 		Span:             callSpan,
 	}
+}
+
+func fnModeMangle(m ParamMode) string {
+	if m == ModeRead {
+		return ""
+	}
+	return m.String() + "_"
 }

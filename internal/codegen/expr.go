@@ -1369,6 +1369,12 @@ func (e *emitter) emitCall(x *hir.CallExpr) string {
 	if fn := e.prog.LookupFunc(x.CalleeMangled); fn != nil {
 		targetParams = fn.Params
 	}
+	if x.Callee != nil {
+		ft := x.Callee.ExprType()
+		for i, pt := range ft.FnParams {
+			targetParams = append(targetParams, &hir.ParamDef{Type: pt, Mode: ft.FnModes[i]})
+		}
+	}
 
 	paramOffset := 0
 	if x.IsMethod && x.Receiver != nil {
@@ -1415,7 +1421,9 @@ func (e *emitter) emitCall(x *hir.CallExpr) string {
 	}
 
 	callee := x.CalleeMangled
-	if callee == "" {
+	if x.Callee != nil {
+		callee = "(" + e.emitExpr(x.Callee) + ")"
+	} else if callee == "" {
 		if info := e.locals[x.CalleeName]; info != nil {
 			if info.isPtrParam && !info.isView && !info.isArrayPtr {
 				callee = "(*" + info.cName + ")"
