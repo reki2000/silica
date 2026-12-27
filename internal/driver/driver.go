@@ -19,7 +19,6 @@ import (
 	"silica/internal/borrowck"
 	"silica/internal/codegen"
 	"silica/internal/hir"
-	"silica/internal/parser"
 	"silica/internal/span"
 )
 
@@ -31,12 +30,17 @@ type Result struct {
 	AST       *ast.File
 	ASTs      []*ast.File
 	Program   *hir.Program
+
+	packages []*hir.Package
 }
 
 // RenderDiagnostics formats all accumulated diagnostics using the Result's SourceMap.
 func (r *Result) RenderDiagnostics() string {
 	if r == nil || r.Diags == nil || len(r.Diags.Items) == 0 {
 		return ""
+	}
+	for i := range r.Diags.Items {
+		showPackageNames(r.packages, &r.Diags.Items[i])
 	}
 	return span.RenderAll(r.SourceMap, r.Diags)
 }
@@ -101,7 +105,7 @@ func collectSLCFiles(path string) (paths []string, isDir bool, err error) {
 // CheckFile reads path (a single .slc file or a directory package) and runs
 // lexing/parsing, HIR type checking, and borrow checking.
 func CheckFile(path string) (*Result, error) {
-	filePaths, _, err := collectSLCFiles(path)
+	filePaths, isDir, err := collectSLCFiles(path)
 	if err != nil {
 		return nil, err
 	}
@@ -113,16 +117,9 @@ func CheckFile(path string) (*Result, error) {
 		Diags:     diags,
 	}
 
-	asts := make([]*ast.File, 0, len(filePaths))
-	for _, fp := range filePaths {
-		srcBytes, err := os.ReadFile(fp)
-		if err != nil {
-			return nil, fmt.Errorf("read %s: %w", fp, err)
-		}
-		src := string(srcBytes)
-		fid := sm.AddFile(fp, src)
-		astFile := parser.Parse(fid, src, diags)
-		asts = append(asts, astFile)
+	asts, err := parseFiles(filePaths, sm, diags)
+	if err != nil {
+		return nil, err
 	}
 	res.ASTs = asts
 	if len(asts) > 0 {
@@ -132,7 +129,27 @@ func CheckFile(path string) (*Result, error) {
 		return res, diagError(res)
 	}
 
-	prog := hir.CheckFiles(asts, diags)
+	root, mainDir := filepath.Dir(path), ""
+	if isDir {
+		root, mainDir = filepath.Join(path, ".."), path
+	}
+	pkgs, err := loadPackages(asts, root, mainDir, sm, diags)
+	if err != nil {
+		return nil, err
+	}
+	if diags.HasErrors() {
+		return res, diagError(res)
+	}
+	files := asts
+	if len(pkgs) > 1 {
+		res.packages = pkgs
+		files = hir.LinkPackages(pkgs, diags)
+		if diags.HasErrors() {
+			return res, diagError(res)
+		}
+	}
+
+	prog := hir.CheckFiles(files, diags)
 	res.Program = prog
 	if diags.HasErrors() {
 		return res, diagError(res)

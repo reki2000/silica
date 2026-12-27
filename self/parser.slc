@@ -617,6 +617,7 @@ impl ParserState {
     }
 
     fn parse_import(mut self, sm SourceMap, toks List[Token], mut ast Ast, mut diags DiagBag) u32 {
+        let start = tok_span(self.cur(toks))
         self.advance(toks) // import
         var path = String.new
         let first = self.expect(sm, toks, mut diags, TokKind.Ident, "import path identifier")
@@ -632,6 +633,7 @@ impl ParserState {
             path.push_string(tok_text(sm, seg.0))
         }
         self.match_tok(toks, TokKind.Semicolon)
+        self.unsupported(mut diags, self.span_from(toks, start), "imports are")
         ast.intern_str(move path)
     }
 
@@ -1156,9 +1158,15 @@ impl ParserState {
         var iface_name u32 = NO_ID
         var target_name u32 = NO_ID
         var targ_sl = (0.u32, 0.u32)
+        let is_other = self.at(toks, TokKind.Ident) && self.peek(toks, 1).kind == TokKind.Dot
+        if is_other {
+            // an interface of another package
+            iface_name = ast.intern_str(move self.parse_pkg_name(sm, toks, mut diags, "interface name"))
+            self.expect(sm, toks, mut diags, TokKind.For, "`for`, as a package can only add methods to its own types")
+        }
         let fr = self.expect(sm, toks, mut diags, TokKind.Ident, "type or interface name")
         if fr.1 {
-            if self.match_tok(toks, TokKind.For) {
+            if !is_other && self.match_tok(toks, TokKind.For) {
                 iface_name = ast.intern_str(move tok_text(sm, fr.0))
                 let tr = self.expect(sm, toks, mut diags, TokKind.Ident, "target type name")
                 if tr.1 {
@@ -2709,10 +2717,26 @@ impl ParserState {
         ast.add_expr(blk)
     }
 
+    // Parses `name` or `pkg.name`.
+    fn parse_pkg_name(mut self, sm SourceMap, toks List[Token], mut diags DiagBag, what Str) String {
+        var name = tok_text(sm, self.advance(toks))
+        if self.match_tok(toks, TokKind.Dot) {
+            let part = self.expect(sm, toks, mut diags, TokKind.Ident, what)
+            if part.1 {
+                name.push_byte('.')
+                name.push_string(tok_text(sm, part.0))
+            }
+        }
+        name
+    }
+
     // Parses a bound of a value pattern: a literal, a character, or a constant's name.
     fn parse_pattern_bound(mut self, sm SourceMap, toks List[Token], mut ast Ast, mut diags DiagBag) u32 {
-        if self.at(toks, TokKind.CharLit) || self.at(toks, TokKind.Ident) {
+        if self.at(toks, TokKind.CharLit) {
             return ast.intern_str(move tok_text(sm, self.advance(toks)))
+        }
+        if self.at(toks, TokKind.Ident) {
+            return ast.intern_str(move self.parse_pkg_name(sm, toks, mut diags, "constant name"))
         }
         let neg = self.match_tok(toks, TokKind.Minus)
         let lr = self.int_lit(sm, toks, mut diags, "integer literal")
@@ -2898,6 +2922,10 @@ impl ParserState {
             case TokKind.LBracket, TokKind.Ident, TokKind.Star, TokKind.Mut, TokKind.LParen, TokKind.Fn:
                 self.parse_type_pattern(sm, toks, mut ast, mut diags)
             else:
+                let after = self.peek(toks, 3).kind
+                if next.kind == TokKind.Dot && self.peek(toks, 2).kind == TokKind.Ident && (after == TokKind.DotDotEq || after == TokKind.DotDotLT) {
+                    return self.parse_value_pattern(sm, toks, mut ast, mut diags)
+                }
                 let ename = ast.intern_str(move tok_text(sm, self.advance(toks)))
                 self.expect(sm, toks, mut diags, TokKind.Dot, "`.`")
                 self.parse_enum_pattern(sm, toks, mut ast, mut diags, start, ename)

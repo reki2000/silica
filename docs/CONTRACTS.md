@@ -174,6 +174,7 @@ v0.3 adds the following features. [GRAMMAR.md](GRAMMAR.md) has the current synta
 
 ### 6.4 Multi-File Packages & Split `impl`
 - `hir.CheckFiles(files []*ast.File, diags *span.DiagBag) *Program` merges all top-level declarations and split `impl` blocks across files belonging to the same `package` (mismatch emits `E0201`). `hir.Check(file, diags)` wraps `CheckFiles`.
+- `driver.loadPackages` reads the packages that a program imports. `hir.LinkPackages(pkgs, diags)` turns them into the files of one package: a top-level name of the package `jit` becomes `jit__Name`, and each use of a name is resolved in the scope of its file. The checker sees plain names only. Diagnostics show `jit__Name` as `jit.Name`.
 - CLI (`slc check/build/run/bindgen <file.slc | dir>`) accepts either a single `.slc` file or a directory (loads all `*.slc` sorted lexicographically). `slc run <target> [-O0|-O2] [-- args...]` forwards trailing args to the compiled binary. `slc fmt <file.slc | dir>...` (Stage 0) formats files in place and has no options.
 
 ### 6.5 Minimal `std.os` Built-ins (Safe, no `unsafe` required)

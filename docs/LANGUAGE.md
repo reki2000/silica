@@ -38,6 +38,24 @@ pub fn main() {
 }
 ```
 
+### Packages
+
+`import a.b` uses the package in the directory `a/b`, whose files begin with `package b`. The path starts at the parent of the directory that is compiled, or at the directory of the file when a single file is compiled. The packages of a program are therefore directories next to each other:
+
+```
+emu/jit/*.slc        package jit
+emu/console/*.slc    package console, with `import jit`
+
+slc build --shared emu/console
+```
+
+The `pub` declarations of an imported package are used as `jit.Name`: types, constants, functions, enum variants (`jit.Op.Add`) and interfaces (`impl jit.Host for Machine`). An import holds for its own file, and a local variable of the same name hides it. Every declaration of a package has a name space of its own, so two packages may use the same names. In a package, `x.f(y)` finds the free functions of that package only.
+
+- The fields and methods of an imported type are all usable, with or without `pub`.
+- A package adds methods to its own types and to built-in types only.
+- Packages cannot import each other in a circle, and a program cannot use two packages with the same last name.
+- Functions in `extern "C"` blocks and functions with `@export` keep their names in C. Two packages may declare the same C function with the same type.
+
 The program starts at `main`, which takes no parameters. `fn main()` ends with exit code 0, and `fn main() i32` returns the exit code. The system keeps only the low 8 bits on Linux and macOS.
 
 Top-level constants (`const NAME Type = expr`) support scalars and fixed arrays `[N]T`. They are read-only and never moved.

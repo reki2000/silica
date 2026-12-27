@@ -82,3 +82,6 @@ fn f() { let a = xs[:] }
 === function_type_without_parentheses
 package a
 fn f(g fn u32) {}
+=== impl_for_type_of_package
+package a
+impl y.T { fn f(self) {} }
