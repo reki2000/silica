@@ -1,0 +1,11 @@
+// expect-error: E0314
+package ui
+
+import std.thread
+
+fn work() {}
+
+pub fn main() {
+    spawn work()
+    os.println("x")
+}

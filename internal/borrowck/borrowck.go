@@ -1285,6 +1285,9 @@ func (fc *fnChecker) checkCallWithRecv(e *hir.CallExpr, skipRecvCheck, trackRecv
 	if e.Callee != nil {
 		fc.checkExpr(e.Callee, false)
 	}
+	if e.SpawnResult != nil {
+		fc.checkSpawnArgs(e)
+	}
 
 	participants := make([]callParticipant, 0, len(e.Args)+1)
 
@@ -1345,6 +1348,42 @@ func (fc *fnChecker) checkCallWithRecv(e *hir.CallExpr, skipRecvCheck, trackRecv
 				fc.markMoved(arg, p)
 			}
 		}
+	}
+}
+
+// checkSpawnArgs checks that the arguments of `spawn` are values of their own, which may go
+// to another thread.
+func (fc *fnChecker) checkSpawnArgs(e *hir.CallExpr) {
+	check := func(arg hir.Expr, mode hir.ParamMode) {
+		t := arg.ExprType()
+		code, why := fc.prog.SendProblem(t)
+		if code == "E0313" && fc.inUnsafe {
+			code = ""
+		}
+		if code == "" && mode == hir.ModeMut {
+			code, why = "E0311", "a thread cannot borrow with `mut`; pass the value with `move`"
+		}
+		if code == "" && mode == hir.ModeRead && !fc.prog.IsCopy(t) {
+			code, why = "E0311", fmt.Sprintf("a thread cannot borrow `%s`; the parameter needs `move`", t.String())
+		}
+		if code != "" {
+			fc.emit(span.Diagnostic{
+				Code:     code,
+				Severity: span.SeverityError,
+				Message:  why,
+				Labels:   []span.Label{{Span: arg.ExprSpan(), Message: "goes to another thread", Primary: true}},
+			})
+		}
+	}
+	if e.IsMethod && e.Receiver != nil {
+		check(e.Receiver, e.ReceiverMode)
+	}
+	for i, arg := range e.Args {
+		mode := hir.ModeRead
+		if i < len(e.ArgModes) {
+			mode = e.ArgModes[i]
+		}
+		check(arg, mode)
 	}
 }
 

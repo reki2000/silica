@@ -132,7 +132,7 @@ func checkArrays(t *testing.T, bin, src string) {
 	runSLC(t, bin, "build", "--emit-c", "--portable-c", src, "-o", cFile)
 	if gcc, err := exec.LookPath("gcc"); err == nil {
 		exe := filepath.Join(filepath.Dir(cFile), "arrays")
-		if out, err := exec.Command(gcc, "-std=gnu11", cFile, "-lm", "-o", exe).CombinedOutput(); err != nil {
+		if out, err := exec.Command(gcc, "-std=gnu11", cFile, "-lm", "-pthread", "-o", exe).CombinedOutput(); err != nil {
 			t.Fatalf("%s: gcc: %v\n%s", filepath.Base(bin), err, out)
 		}
 		if out, err := exec.Command(exe).CombinedOutput(); err != nil {
@@ -251,5 +251,19 @@ func TestMainExitCode(t *testing.T) {
 				t.Errorf("%s: %q should be E0201, got:\n%s", filepath.Base(bin), bad, out)
 			}
 		}
+	}
+}
+
+// TestRunThreads runs the programs of std.thread, which check their results themselves.
+func TestRunThreads(t *testing.T) {
+	slc := buildSlc(t)
+	for _, src := range []string{"threads.slc", "thread_device.slc"} {
+		checkArrays(t, slc, filepath.Join("run", src))
+	}
+	var stderr strings.Builder
+	cmd := exec.Command(slc, "build", "--emit-c", "--target", "wasm32", filepath.Join("run", "threads.slc"), "-o", filepath.Join(t.TempDir(), "t.c"))
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err == nil || !strings.Contains(stderr.String(), "needs a target with threads") {
+		t.Errorf("std.thread for wasm32: %v\n%s", err, stderr.String())
 	}
 }

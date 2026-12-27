@@ -181,6 +181,9 @@ func BuildFile(path string, opts BuildOptions) (*Result, error) {
 		return nil, fmt.Errorf("check failed for %s", path)
 	}
 
+	if res.Program.UsesThreads && strings.HasPrefix(normTarget, "wasm") {
+		return res, fmt.Errorf("`std.thread` needs a target with threads, which %s has not", normTarget)
+	}
 	cSrc, err := codegen.EmitC(res.Program, codegen.EmitOptions{
 		PortableC: opts.PortableC,
 		Debug:     opts.Debug,

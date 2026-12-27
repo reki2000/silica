@@ -1,0 +1,8 @@
+// expect-error: E0310
+package ui
+
+import std.thread
+
+pub fn main() {
+    let (tx, rx) = thread.Pipe[String].new(1, 0)
+}

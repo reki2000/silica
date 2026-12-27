@@ -82,6 +82,10 @@ The grammar is in [GRAMMAR.md](GRAMMAR.md).
 - `E0305`: Ownership / use-after-move violation / part of a temporary value that owns memory, as in `f()[0].len` / slice of a temporary value
 - `E0306`: `become` (musttail) local borrow escape or live un-dropped `Own[T]` violation
 - `E0308`: `unsafe` boundary violation (raw pointer `->` / `*p` / `p[i]`, `extern "C"` call, or `asm(...)` outside `unsafe`)
+- `E0310`: Value that cannot go to another thread (a borrow, a `@nonsend` type, or an owner of memory in a pipe or a latch)
+- `E0311`: Argument of `spawn` that the thread would borrow
+- `E0313`: Raw pointer that goes to another thread outside `unsafe`
+- `E0314`: Handle of `spawn` that is not bound
 - `E0401`: `bits(...)` bit-pattern total width mismatch vs scrutinee width
 - `E0409`: `bits(...)` unreachable arm (shadowed by union of preceding patterns)
 - `E0410`: `if { case ... }` non-exhaustive (concrete uncovered value in binary and hex, or a tagless form in value position without `else:`)

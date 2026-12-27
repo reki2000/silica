@@ -303,6 +303,42 @@ fn append(mut dst List[String], move item String) {
 - **Compound shift assignments, attributes, and layout queries**: `<<=` and `>>=` compound assignments follow the same wrapping/masked shift rules as `<<` and `>>`. Unknown `@attr` attributes and invalid `@inline` arguments are compile-time errors (`E0201`); supported function attributes include `@inline` / `@inline(always)` / `@inline(never)`, `@interp`, `@cc(...)`, and `@export(...)`. Fixed array lengths accept compile-time constant integer expressions (`[N * 2]T`). `offset_of(StructType, field)` returns the C field byte offset (`usize`).
 - **GPU & WebGPU (`std.gpu`)**: Import `std.gpu` to access `gpu.*` handles (`Device`, `Buffer[T]`, `Ring[T]`, `Lease[T]`, `ParamRing[T]`, `ReadbackRing[T]`, `MappedRead[T]`, `Texture`, `Sampler`, `Surface`, `KernelSet`, `Encoder`, `ComputePass`, `DirtyPages`) as well as backend-independent zero-dependency adapters (`MappedRing[T]`, `MappedLease[T]`, `MappedParamRing[T]`, `CmdTape`). Structs annotated with `@repr(c) @gpu_layout(storage | uniform)` are verified byte-for-byte against WGSL layout (`E0501`). Built-ins `size_of(T)`, `offset_of(T, field)`, and `unsafe { slice_from_raw(ptr, count) }` support zero-copy staging buffers, and `slc bindgen --wgsl` emits matching WGSL structs and `bitstruct : u32` accessors. Use `--target=wasm32-webgpu` to emit the command-tape backend with a sibling `.webgpu.mjs` bridge, or `--gpu=wgpu` to enable the native `webgpu.h` hook.
 
+### Threads (`std.thread`)
+
+`import std.thread` adds threads that talk through queues. A program without this import contains no thread code.
+
+```silica
+import std.thread
+
+fn device_main(move rx thread.PipeReceiver[ToDevice], move tx thread.PipeSender[FromDevice]) {
+    var pipe = move rx
+    var out = move tx
+    for {
+        let m = pipe.recv() ?? break      // waits; `none` when the sender is gone
+        if m {
+        case .Data: feed(pipe.data)       // the bytes that came with the message
+        case .Mark(n): out.send(.Reached(n))
+        }
+    }
+}
+
+let (to_device, rx) = thread.Pipe[ToDevice].new(4096, 1 << 20)
+let (tx, from_device) = thread.Pipe[FromDevice].new(256, 0)
+let h = spawn device_main(move rx, move tx)
+```
+
+- **`spawn f(args)`** runs a direct call of a function or a method on a new thread and gives a `thread.JoinHandle[R]`, or a `thread.Handle` when the function has no result. `join()` waits and takes the result. Dropping the handle waits too, so a thread never outlives it. The handle must be bound (`E0314`). `spawn` is a word with this meaning only in front of another name.
+- **Arguments** are values of the thread: a parameter is either Copy or `move` (`E0311`). Slices and views cannot go to a thread (`E0310`). A raw pointer needs an `unsafe` block around the `spawn`, or a struct with `@unsafe_send` around the pointer (`E0313`). A struct with `@nonsend` stays on its thread.
+- **`thread.Pipe[T].new(count, bytes)`** gives the two ends of a queue with one sender and one receiver. It holds `count` messages, and `bytes` bytes for the data that comes with them. `T` is plain data (`E0310`).
+  - `send(v)` and `send_with(v, data)` wait while the pipe is full, and return `false` when the receiver is gone. `try_send` and `try_send_with` return `false` instead of waiting.
+  - `recv()` waits for a message, and returns `none` when the sender is gone and the pipe is empty. `try_recv()` returns `none` instead of waiting.
+  - `data` is the data of the last message. It is a borrow of the receiver, so it cannot be used after the next `recv`. The place of a message is free again only at the next `recv`.
+  - The program stops when the data of one message is larger than `bytes`.
+- **`thread.Latch[T].new(v)`** gives the two ends of a place for one value, which a new one replaces. `send(v)` never waits. `load` reads the present value, which stays. `recv()` waits for a value that this receiver has not got yet, so it can miss values in between. `share()` makes another receiver.
+- **End**: dropping or closing an end ends the other one. `close()` is needed when the handle of the thread is dropped before the end of the pipe, because the thread would wait for a message and the handle for the thread.
+
+A thread that waits looks at the queue for a short time and then sleeps.
+
 ## 9. Built-in Helpers & Diagnostic Codes
 
 ### `os.*` & Runtime Helpers
@@ -329,6 +365,10 @@ fn append(mut dst List[String], move item String) {
 | `E0305` | Ownership / use-after-move violation |
 | `E0306` | `become` (`musttail`) local borrow escape or live un-dropped `Own[T]` |
 | `E0308` | `unsafe` boundary violation (`->`, `*p`, `p[i]`, `extern "C"`, or `asm(...)` outside `unsafe`) |
+| `E0310` | A borrow, a `@nonsend` type or a value that owns memory where another thread or a pipe would get it |
+| `E0311` | An argument of `spawn` that the thread would borrow instead of own |
+| `E0313` | A raw pointer that goes to another thread outside `unsafe` |
+| `E0314` | The handle of `spawn` is not bound |
 | `E0401` | `bits(...)` pattern width mismatch vs scrutinee width |
 | `E0409` | Unreachable `bits(...)` arm (shadowed by preceding arms) |
 | `E0410` | Non-exhaustive branching `if` (missing concrete value, or missing `else:` on a tagless form used as a value) |

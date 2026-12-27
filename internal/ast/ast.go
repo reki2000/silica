@@ -1027,6 +1027,15 @@ type TryExpr struct {
 func (e *TryExpr) NodeSpan() span.Span { return e.Span }
 func (e *TryExpr) exprNode()           {}
 
+// SpawnExpr represents `spawn callee(args...)`, which runs the call on a new thread.
+type SpawnExpr struct {
+	Call Expr
+	Span span.Span
+}
+
+func (e *SpawnExpr) NodeSpan() span.Span { return e.Span }
+func (e *SpawnExpr) exprNode()           {}
+
 // DivergeExpr represents `return [expr]`, `break`, or `continue` in expression position.
 type DivergeExpr struct {
 	Stmt Stmt // *ReturnStmt, *BreakStmt, or *ContinueStmt

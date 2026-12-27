@@ -385,6 +385,10 @@ func (c *checker) instantiateStruct(templateName string, typeArgs []*Type, sp sp
 		subst:        subst,
 	}
 
+	if c.importedPkgs["thread"] == "thread__" && strings.HasPrefix(templateName, "thread__") {
+		c.messageTypes = append(c.messageTypes, messageType{templateName, typeArgs[0], sp})
+	}
+
 	savedSubst := c.typeSubst
 	savedSelf := c.curSelfType
 	c.typeSubst = subst

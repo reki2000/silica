@@ -1,0 +1,74 @@
+// A device on its own thread: writes and marks of the clock go to it, interrupts come back.
+package thread_device
+
+import std.thread
+
+enum ToDevice {
+    Data
+    Write(u32, u32)
+    Mark(u64)
+}
+
+enum FromDevice {
+    Interrupt(u32, u64)
+    Reached(u64)
+}
+
+struct Big {
+    a [20]u64
+}
+
+fn device_main(move rx thread.PipeReceiver[ToDevice], move tx thread.PipeSender[FromDevice], move status thread.LatchSender[Big], salt u32) u64 {
+    var pipe = move rx
+    var out = move tx
+    var st = move status
+    var sum u64 = salt.u64
+    for {
+        let m = pipe.recv() ?? break
+        if m {
+        case .Data:
+            for b in pipe.data { sum = sum * 31 + b.u64 }
+        case .Write(r, v):
+            sum = sum * 31 + r.u64 + v.u64
+            if r == 7 { out.send(.Interrupt(v, sum)) }
+        case .Mark(n): out.send(.Reached(n))
+        }
+        var b Big
+        b.a[19] = sum
+        st.send(b)
+    }
+    sum
+}
+
+pub fn main() {
+    let (to, rx) = thread.Pipe[ToDevice].new(3, 64)
+    let (tx, from) = thread.Pipe[FromDevice].new(2, 0)
+    var zero Big
+    for i in 0..<20.usize { zero.a[i] = 0 }
+    let (st, status) = thread.Latch[Big].new(zero)
+    var to_device = move to
+    var from_device = move from
+    let h = spawn device_main(move rx, move tx, move st, 5)
+    var bytes [64]u8
+    var ints u64 = 0
+    for i in 0..<100000.u32 {
+        for k in 0..<8.usize { bytes[k] = (i + k.u32).u8 }
+        to_device.send_with(.Data, bytes[0..<(i & 63).usize + 1])
+        if i % 100 == 0 { to_device.send(.Write(7, i)) }
+        if i % 50 == 0 {
+            to_device.send(.Mark(i.u64))
+            for {
+                let e = from_device.recv() ?? break
+                if e {
+                case .Interrupt(k, t): ints += k.u64 ^ t
+                case .Reached(n): if n == i.u64 { break }
+                }
+            }
+        }
+    }
+    to_device.close()
+    let sum = h.join()
+    status.load.a[19].assert_eq(sum)
+    sum.assert_eq(0x9632c8e4b499636d)
+    ints.assert_eq(0x95830002724b365c)
+}

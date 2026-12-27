@@ -1,0 +1,12 @@
+// expect-error: E0302
+package ui
+
+import std.thread
+
+pub fn main() {
+    let (tx, rx) = thread.Pipe[u8].new(1, 8)
+    var from = move rx
+    let data = from.data
+    let _ = from.recv()
+    data.len.u64.print_hex
+}

@@ -141,6 +141,7 @@ CallArgs  := "(" ( ( "mut" | "move" )? Expr ) % "," ")"
 
 Primary   := IntLit | FloatLit | StringLit | FString | CharLit | "true" | "false" | "none" | "self"
            | Ident
+           | "spawn" Postfix                             // when an Ident follows on the same line
            | "." Member CallArgs?                        // `.Variant` of the expected enum
            | "(" Expr ")" | "(" Expr "," ( Expr % "," )? ")"
            | "[" ( Expr % "," )? "]"

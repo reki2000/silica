@@ -106,6 +106,10 @@ type emitter struct {
 	// arrays that C passes by value, which need a struct around them
 	usedArrayVals map[string]*hir.Type
 
+	// the functions that threads run, which go behind the declarations of the functions
+	spawnDefs strings.Builder
+	spawnID   int
+
 	usedVecs     map[string]vecKey
 	vecOrder     []string
 	usedSlices   map[string]sliceKey
@@ -237,12 +241,18 @@ func EmitC(prog *hir.Program, opts EmitOptions) (string, error) {
 	if e.prog.UsesGpu {
 		e.emitGpuDropForwardDecls()
 	}
+	if e.prog.UsesThreads {
+		e.emitThreadDropForwardDecls()
+	}
 	e.emitDropAndTakeDefs()
 	e.emitUnionTakeHelpers()
 	e.emitListAndMapHelpers()
 	e.emitOsRuntime()
 	if e.prog.UsesGpu {
 		e.emitGpuRuntime()
+	}
+	if e.prog.UsesThreads {
+		e.emitThreadRuntime()
 	}
 	e.emitAluHelpers()
 	e.emitSatHelpers()
@@ -251,6 +261,7 @@ func EmitC(prog *hir.Program, opts EmitOptions) (string, error) {
 	// before the constants, which can hold function pointers
 	e.emitExternDecls()
 	e.emitFuncForwardDecls()
+	spawns := e.buf.Len()
 	e.emitConsts()
 	if err := e.emitFuncDefs(); err != nil {
 		return "", err
@@ -258,7 +269,7 @@ func EmitC(prog *hir.Program, opts EmitOptions) (string, error) {
 	e.emitMainWrapper()
 
 	out := e.buf.String()
-	return out[:arrayVals] + e.arrayValDefs() + out[arrayVals:], nil
+	return out[:arrayVals] + e.arrayValDefs() + out[arrayVals:spawns] + e.spawnDefs.String() + out[spawns:], nil
 }
 
 // valType returns the C type that carries a value of type t in a parameter or a result. C
@@ -3172,7 +3183,7 @@ func (e *emitter) emitConsts() {
 func (e *emitter) emitExternDecls() {
 	wroteAny := false
 	for _, name := range e.prog.ExternOrder {
-		if standardLibcSkip[name] || (e.prog.UsesGpu && strings.HasPrefix(name, "slc_gpu_rt_")) {
+		if standardLibcSkip[name] || (e.prog.UsesGpu && strings.HasPrefix(name, "slc_gpu_rt_")) || (e.prog.UsesThreads && isThreadRuntimeFunc(name)) {
 			continue
 		}
 		sig := e.prog.ExternFuncs[name]
@@ -4673,6 +4684,10 @@ func (e *emitter) collectExpr(ex hir.Expr) {
 	case *hir.CallExpr:
 		e.collectExpr(x.Callee)
 		e.collectExpr(x.Receiver)
+		if x.SpawnResult != nil {
+			e.registerDrop(x.SpawnResult)
+			e.registerDrop(x.Type)
+		}
 		for _, a := range x.Args {
 			e.collectExpr(a)
 		}
