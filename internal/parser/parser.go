@@ -2283,6 +2283,13 @@ func (p *parser) parsePrimary(allowStructLit bool) ast.Expr {
 			return p.parseAsmExpr()
 		}
 
+		// `spawn callee(args...)`. Two names in a row have no other meaning.
+		if p.cur().Text == "spawn" && p.peek(1).Kind == lexer.TokenIdent && !p.peek(1).AfterNL {
+			p.advance()
+			call := p.parsePostfix(allowStructLit)
+			return &ast.SpawnExpr{Call: call, Span: p.spanFrom(start)}
+		}
+
 		tok := p.advance()
 
 		// Check `bitcast(DstType, src)`.

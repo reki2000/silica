@@ -1,0 +1,96 @@
+// Threads, pipes and latches of `std.thread`.
+package threads
+
+import std.thread
+
+struct Core {
+    name String
+    cells List[u32]
+}
+
+impl Core {
+    fn work(move self, times u32) Core {
+        var me = move self
+        for i in 0..<times { me.cells.push(i) }
+        me
+    }
+}
+
+fn hello(n u32) {
+    n.u64.assert_eq(9)
+}
+
+fn feed(move tx thread.PipeSender[u32]) u32 {
+    var out = move tx
+    var n u32 = 0
+    for out.send(n) { n += 1 }
+    n
+}
+
+fn count(move ticks thread.LatchReceiver[u64], move ready thread.PipeSender[u8]) u64 {
+    var t = move ticks
+    var r = move ready
+    r.send(1)
+    var last u64 = 0
+    for {
+        let v = t.recv() ?? break
+        check((v > last))
+        last = v
+    }
+    last
+}
+
+fn check(ok bool) {
+    (if ok { 1.u64 } else { 0.u64 }).assert_eq(1)
+}
+
+pub fn main() {
+    let core = Core{name: "ps".to_string, cells: List[u32].new}
+    let h = spawn core.work(5)
+    let done = h.join()
+    done.cells.len.u64.assert_eq(5)
+    let h2 = spawn hello(9)
+    h2.join()
+    let lost = spawn done.work(2)
+
+    // the receiver ends the sender
+    let (tx, rx) = thread.Pipe[u32].new(4, 0)
+    let f = spawn feed(move tx)
+    var from = move rx
+    for i in 0..<1000.u32 {
+        let v = from.recv() ?? 0
+        v.u64.assert_eq(i.u64)
+    }
+    from.close()
+    check((f.join() >= 1000))
+
+    let (now, clock) = thread.Latch[u64].new(0)
+    let (ready, wait) = thread.Pipe[u8].new(1, 0)
+    var clk = move now
+    let c = spawn count(move clock.share(), move ready)
+    var w = move wait
+    let _ = w.recv()
+    for i in 1..=5000.u64 { clk.send(i) }
+    clock.load.assert_eq(5000)
+    clk.close()
+    c.join().assert_eq(5000)
+
+    // try and is_closed
+    let (a, b) = thread.Pipe[u32].new(2, 32)
+    var s = move a
+    var r = move b
+    check((r.try_recv() is None))
+    let bytes [16]u8 = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
+    check(s.try_send_with(1, bytes[0..<16]))
+    check(s.try_send_with(2, bytes[0..<3]))
+    check((!s.try_send(3)))
+    s.len.u64.assert_eq(2)
+    (r.recv() ?? 0).u64.assert_eq(1)
+    r.data.len.u64.assert_eq(16)
+    check((!s.try_send(3)))
+    (r.recv() ?? 0).u64.assert_eq(2)
+    r.data[2].u64.assert_eq(3)
+    s.close()
+    check(r.is_closed)
+    check((r.recv() is None))
+}

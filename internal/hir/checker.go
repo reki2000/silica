@@ -95,6 +95,8 @@ var builtinRuntimeFuncs = map[string]builtinSig{
 }
 
 type checker struct {
+	messageTypes []messageType
+
 	stmtExpr ast.Expr // expression currently checked directly as a statement
 	prog     *Program
 	diags    *span.DiagBag
@@ -192,6 +194,9 @@ func CheckFiles(files []*ast.File, diags *span.DiagBag) *Program {
 					if path == "std.gpu" {
 						c.prog.UsesGpu = true
 					}
+					if path == "std.thread" {
+						c.prog.UsesThreads = true
+					}
 					stdAST := parser.Parse(span.FileID(0), src, diags)
 					c.collectDecls(stdAST)
 				}
@@ -215,6 +220,7 @@ func CheckFiles(files []*ast.File, diags *span.DiagBag) *Program {
 	c.checkFieldMethodCollisions()
 	c.resolveConsts()
 	c.checkAllBodies()
+	c.checkMessageTypes()
 
 	return c.prog
 }
@@ -409,7 +415,7 @@ func (c *checker) validateAttrs(attrs []Attr, kind string) {
 		switch kind {
 		case "struct":
 			switch a.Name {
-			case "repr", "savestate", "noncopy", "gpu_layout", "gpu_pod", "drop":
+			case "repr", "savestate", "noncopy", "gpu_layout", "gpu_pod", "drop", "unsafe_send", "nonsend":
 			default:
 				c.errorf("E0201", a.Span, fmt.Sprintf("unknown or unsupported attribute `@%s` on struct", a.Name))
 			}
@@ -2373,6 +2379,9 @@ func (c *checker) checkExprKind(expr ast.Expr, expected *Type) Expr {
 
 	case *ast.BinaryExpr:
 		return c.checkBinary(e, expected)
+
+	case *ast.SpawnExpr:
+		return c.checkSpawn(e)
 
 	case *ast.CoalesceExpr:
 		return c.checkCoalesce(e, expected)

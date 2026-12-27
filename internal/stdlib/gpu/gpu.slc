@@ -492,6 +492,7 @@ impl gpu__Poll[T] {
 }
 
 @drop(slc_gpu_drop_device)
+@nonsend
 pub struct gpu__Device {
     h_idx u32
     h_gen u32
@@ -499,6 +500,7 @@ pub struct gpu__Device {
 
 @gpu_pod
 @drop(slc_gpu_drop_buffer)
+@nonsend
 pub struct gpu__Buffer[T] {
     h_idx u32
     h_gen u32
@@ -508,6 +510,7 @@ pub struct gpu__Buffer[T] {
 
 @gpu_pod
 @drop(slc_gpu_drop_ring)
+@nonsend
 pub struct gpu__Ring[T] {
     h_idx u32
     h_gen u32
@@ -516,6 +519,7 @@ pub struct gpu__Ring[T] {
 }
 
 @drop(slc_gpu_drop_lease)
+@nonsend
 pub struct gpu__Lease[T] {
     h_idx u32
     h_gen u32
@@ -526,6 +530,7 @@ pub struct gpu__Lease[T] {
 
 @gpu_pod(uniform)
 @drop(slc_gpu_drop_ring)
+@nonsend
 pub struct gpu__ParamRing[T] {
     h_idx u32
     h_gen u32
@@ -535,6 +540,7 @@ pub struct gpu__ParamRing[T] {
 
 @gpu_pod
 @drop(slc_gpu_drop_readback)
+@nonsend
 pub struct gpu__ReadbackRing[T] {
     h_idx u32
     h_gen u32
@@ -543,6 +549,7 @@ pub struct gpu__ReadbackRing[T] {
 }
 
 @drop(slc_gpu_drop_mapped)
+@nonsend
 pub struct gpu__MappedRead[T] {
     h_idx u32
     h_gen u32
@@ -551,6 +558,7 @@ pub struct gpu__MappedRead[T] {
 }
 
 @drop(slc_gpu_drop_texture)
+@nonsend
 pub struct gpu__Texture {
     h_idx u32
     h_gen u32
@@ -559,30 +567,35 @@ pub struct gpu__Texture {
 }
 
 @drop(slc_gpu_drop_sampler)
+@nonsend
 pub struct gpu__Sampler {
     h_idx u32
     h_gen u32
 }
 
 @drop(slc_gpu_drop_surface)
+@nonsend
 pub struct gpu__Surface {
     h_idx u32
     h_gen u32
 }
 
 @drop(slc_gpu_drop_kernel_set)
+@nonsend
 pub struct gpu__KernelSet {
     h_idx u32
     h_gen u32
 }
 
 @drop(slc_gpu_drop_encoder)
+@nonsend
 pub struct gpu__Encoder {
     h_idx u32
     h_gen u32
 }
 
 @drop(slc_gpu_drop_pass)
+@nonsend
 pub struct gpu__ComputePass {
     h_idx u32
     h_gen u32

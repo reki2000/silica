@@ -27,6 +27,10 @@ func (c *checker) checkDiscard(e Expr, src ast.Expr) {
 	if t == nil || t.Kind == TypeError {
 		return
 	}
+	if call, ok := e.(*CallExpr); ok && call.SpawnResult != nil {
+		c.errorf("E0314", e.ExprSpan(), "the handle of `spawn` is dropped at once, which waits for the thread; bind it, as in `let h = spawn f()`")
+		return
+	}
 	if isPureExpr(e) {
 		if op := leadingOperator(src); op != "" {
 			c.errorf("E0412", e.ExprSpan(), fmt.Sprintf("this expression has no effect; a line starting with `%s` begins a new statement, so to continue the previous line put `%s` at its end", op, op))

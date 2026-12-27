@@ -136,7 +136,7 @@ Run examples with either `bin/slc` or bootstrapped `bin/slc2`:
 - [Compiler Architecture](docs/ARCHITECTURE.md) — Two-stage compiler design, flat-arena IR, C23 / `--portable-c` backend, zero-Go bootstrap, and Flutter FFI workflow.
 - [Compiler Contracts (Stage 0)](docs/CONTRACTS.md) — Shared specification, error codes, and v0.3 extensions.
 - [Self-Hosting Contracts (Stage 1)](docs/SELF_HOST_CONTRACTS.md) — Module map, arena conventions, determinism rules, and public APIs for `self/`.
-- [Concurrency Specification](docs/CONCURRENCY.md) — Design specification for Go-channel-like safe structured concurrency.
+- [Concurrency Specification](docs/CONCURRENCY.md) — Design specification for Go-channel-like safe structured concurrency. `spawn`, `Pipe[T]` and `Latch[T]` of `std.thread` are implemented.
 - [GPU & WebGPU Standard Library](docs/GPU_STDLIB.md) — Design specification for `std.gpu` compute and rendering (including Wasm WebGPU).
 - [Language Proposals](docs/PROPOSALS.md) — Future language and toolchain proposals.
 

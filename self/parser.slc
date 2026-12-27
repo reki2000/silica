@@ -2432,6 +2432,11 @@ impl ParserState {
             if tok_eq_str(sm, cur, "asm") && self.peek(toks, 1).kind == TokKind.LParen && !self.peek(toks, 1).after_nl {
                 return self.parse_asm_expr(sm, toks, mut ast, mut diags)
             }
+            if tok_eq_str(sm, cur, "spawn") && self.peek(toks, 1).kind == TokKind.Ident && !self.peek(toks, 1).after_nl {
+                self.advance(toks)
+                self.unsupported(mut diags, start, "`spawn` is")
+                return self.parse_postfix(sm, toks, mut ast, mut diags, allow_struct_lit)
+            }
             let tok = self.advance(toks)
             if tok_eq_str(sm, tok, "bitcast") && self.at(toks, TokKind.LParen) && !self.cur(toks).after_nl {
                 return self.parse_bitcast(sm, toks, mut ast, mut diags, start)

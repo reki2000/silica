@@ -209,6 +209,9 @@ func CompileC23(cSource string, opts BuildOptions) error {
 		// The math functions are part of the C runtime on Windows.
 		if !opts.EmitAsm && runtime.GOOS != "windows" {
 			args = append(args, "-lm")
+			if strings.Contains(cSource, threadRuntimeMark) {
+				args = append(args, "-pthread")
+			}
 		}
 	}
 

@@ -23075,6 +23075,11 @@ static SLC_UNUSED uint32_t ParserState__parse_primary(ParserState* self, const S
         if (((((slc_fn_tok_eq_str(sm, (&cur_5275), ((slc_str){ .ptr = (const uint8_t*)"asm", .len = 3ULL }))) && ((ParserState__peek(self, toks, ((size_t)1ULL)).kind) == (TokKind_LParen)))) && ((!(ParserState__peek(self, toks, ((size_t)1ULL)).after_nl))))) {
             return ParserState__parse_asm_expr(self, sm, toks, ast, diags);
         }
+        if (((((slc_fn_tok_eq_str(sm, (&cur_5275), ((slc_str){ .ptr = (const uint8_t*)"spawn", .len = 5ULL }))) && ((ParserState__peek(self, toks, ((size_t)1ULL)).kind) == (TokKind_Ident)))) && ((!(ParserState__peek(self, toks, ((size_t)1ULL)).after_nl))))) {
+            ParserState__advance(self, toks);
+            ParserState__unsupported(self, diags, (&start_5188), ((slc_str){ .ptr = (const uint8_t*)"`spawn` is", .len = 10ULL }));
+            return ParserState__parse_postfix(self, sm, toks, ast, diags, allow_struct_lit);
+        }
         SLC_UNUSED Token tok_5276 = ((Token){0});
         tok_5276 = ParserState__advance(self, toks);
         if (((((slc_fn_tok_eq_str(sm, (&tok_5276), ((slc_str){ .ptr = (const uint8_t*)"bitcast", .len = 7ULL }))) && (ParserState__at(self, toks, TokKind_LParen)))) && ((!(ParserState__cur(self, toks).after_nl))))) {

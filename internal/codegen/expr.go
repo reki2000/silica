@@ -1347,6 +1347,9 @@ func (e *emitter) emitBinaryStrAt(op hir.BinaryOp, resType *hir.Type, l, r strin
 }
 
 func (e *emitter) emitCall(x *hir.CallExpr) string {
+	if x.SpawnResult != nil {
+		return e.emitSpawn(x)
+	}
 	temps, call := e.emitCallParts(x)
 	return e.wrapTempExpr(x.Type, temps, call)
 }

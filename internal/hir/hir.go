@@ -204,6 +204,7 @@ type Attr struct {
 type Program struct {
 	Package        string
 	UsesGpu        bool
+	UsesThreads    bool
 	Consts         map[string]*ConstDef
 	ConstOrder     []string
 	Structs        map[string]*StructDef
@@ -934,6 +935,7 @@ type CallExpr struct {
 	ArgModes              []ParamMode
 	IsViewProjection      []bool
 	ViewNames             []string
+	SpawnResult           *Type // the result of the callee when `spawn` runs it, else nil
 	Type                  *Type
 	Span                  span.Span
 }

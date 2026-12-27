@@ -328,6 +328,8 @@ func collectMutatedVarsAST(node ast.Node, out map[string]bool) {
 			}
 		}
 		collectMutatedVarsAST(n.Operand, out)
+	case *ast.SpawnExpr:
+		collectMutatedVarsAST(n.Call, out)
 	case *ast.BinaryExpr:
 		collectMutatedVarsAST(n.Left, out)
 		collectMutatedVarsAST(n.Right, out)
