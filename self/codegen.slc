@@ -14,6 +14,10 @@ struct ScopeFrame {
     local_mark u32
     owned_mark u32
     is_loop bool
+    // the body of an arm, which can be inside a C switch
+    is_arm bool
+    // the label of a loop with a break inside an arm, or 0
+    break_label u32
 }
 
 struct TempDrop {
@@ -524,7 +528,46 @@ impl Codegen {
             local_mark: self.locals.len.u32,
             owned_mark: self.owned_stack.len.u32,
             is_loop: is_loop,
+            is_arm: false,
+            break_label: 0,
         })
+    }
+
+    fn push_arm_scope(mut self) {
+        self.push_scope(false)
+        self.scopes[self.scopes.len - 1].is_arm = true
+    }
+
+    // Leaves the innermost loop. A C break inside an arm would only leave the C switch, so
+    // there it is a jump to a label at the end of the body of the loop.
+    fn emit_break(mut self, mut out String, ind u32) {
+        write_indent(mut out, ind)
+        var in_arm = false
+        var i = self.scopes.len
+        for i > 0 {
+            i -= 1
+            if self.scopes[i].is_arm { in_arm = true }
+            if self.scopes[i].is_loop {
+                if in_arm {
+                    if self.scopes[i].break_label == 0 {
+                        self.temp_id += 1
+                        self.scopes[i].break_label = self.temp_id
+                    }
+                    out.push_str("goto __brk_"); out.push_u64(self.scopes[i].break_label.u64); out.push_str(";\n")
+                    return
+                }
+                break
+            }
+        }
+        out.push_str("break;\n")
+    }
+
+    fn emit_break_label(self, mut out String, ind u32) {
+        let label = self.scopes[self.scopes.len - 1].break_label
+        if label != 0 {
+            write_indent(mut out, ind)
+            out.push_str("if (0) { __brk_"); out.push_u64(label.u64); out.push_str(": break; }\n")
+        }
     }
 
     fn bind_local(mut self, move name String, move c_name String, tid u32, is_ptr_param bool, is_arr_ptr bool, is_owned bool, is_self bool) {
@@ -2035,6 +2078,7 @@ impl Codegen {
         if !is_ret {
             self.emit_drop_current_scope(prog, mut out, ind)
         }
+        self.emit_break_label(mut out, ind)
         self.pop_scope_no_emit()
     }
 
@@ -2483,8 +2527,7 @@ impl Codegen {
             }
         case StmtKind.Break:
             self.emit_drop_loop_scopes(prog, mut out, ind)
-            write_indent(mut out, ind)
-            out.push_str("break;\n")
+            self.emit_break(mut out, ind)
         case StmtKind.Continue:
             self.emit_drop_loop_scopes(prog, mut out, ind)
             write_indent(mut out, ind)
@@ -2507,8 +2550,23 @@ impl Codegen {
             if s_lhs != NO_ID {
                 self.emit_stmt(ast, prog, s_lhs, mut out, ind + 1)
             }
+            let step_v = self.next_temp("step")
+            if s_extra != NO_ID {
+                write_indent(mut out, ind + 1)
+                out.push_str("bool "); out.push_string(step_v); out.push_str(" = false;\n")
+            }
             write_indent(mut out, ind + 1)
             out.push_str("for (;;) {\n")
+            if s_extra != NO_ID {
+                // before the body, because a continue goes here
+                write_indent(mut out, ind + 2)
+                out.push_str("if ("); out.push_string(step_v); out.push_str(") {\n")
+                self.emit_stmt(ast, prog, s_extra, mut out, ind + 3)
+                write_indent(mut out, ind + 2)
+                out.push_str("}\n")
+                write_indent(mut out, ind + 2)
+                out.push_string(step_v); out.push_str(" = true;\n")
+            }
             if s_rhs != NO_ID {
                 write_indent(mut out, ind + 2)
                 out.push_str("if (!(")
@@ -2516,9 +2574,6 @@ impl Codegen {
                 out.push_str(")) break;\n")
             }
             self.emit_scoped_block(ast, prog, s_aux, String.new, false, true, mut out, ind + 2)
-            if s_extra != NO_ID {
-                self.emit_stmt(ast, prog, s_extra, mut out, ind + 2)
-            }
             write_indent(mut out, ind + 1)
             out.push_str("}\n")
             self.emit_drop_current_scope(prog, mut out, ind + 1)
@@ -2577,6 +2632,7 @@ impl Codegen {
             self.bind_local(move vraw, move vcn, vt, false, false, false, false)
             self.emit_block_contents(ast, prog, body_id, String.new, false, mut out, ind + 2)
             self.emit_drop_current_scope(prog, mut out, ind + 2)
+            self.emit_break_label(mut out, ind + 2)
             self.pop_scope_no_emit()
             write_indent(mut out, ind + 1)
             out.push_str("}\n")
@@ -2653,6 +2709,7 @@ impl Codegen {
             }
             self.emit_block_contents(ast, prog, body_id, String.new, false, mut out, ind + 2)
             self.emit_drop_current_scope(prog, mut out, ind + 2)
+            self.emit_break_label(mut out, ind + 2)
             self.pop_scope_no_emit()
             write_indent(mut out, ind + 1)
             out.push_str("}\n")
@@ -3030,7 +3087,7 @@ impl Codegen {
                     }
                     write_indent(mut out, ind); out.push_str("{\n")
                 }
-                self.push_scope(false)
+                self.push_arm_scope()
                 if arm.items_len == 1 && !is_def {
                     let cid = ast.u32_pool[arm.items_start]
                     let ci = ast.case_items[cid]
@@ -3152,7 +3209,9 @@ impl Codegen {
                         }
                         write_indent(mut out, ind); out.push_str("{\n")
                     }
+                    self.push_arm_scope()
                     self.emit_scoped_block(ast, prog, arm.body_id, dst_var.clone, is_ret, false, mut out, ind + 1)
+                    self.pop_scope_no_emit()
                     if !is_ret {
                         write_indent(mut out, ind + 1); out.push_str("break;\n")
                     } else {

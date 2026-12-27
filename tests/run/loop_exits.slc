@@ -1,0 +1,97 @@
+// `break` and `continue` inside the arms of a switch act on the loop around it.
+package loop_exits
+
+enum Msg {
+    Text(String)
+    Number(u32)
+    Stop
+}
+
+enum Color {
+    Red
+    Green
+    Blue
+}
+
+fn msg(n u32) Msg {
+    if n == 3 { return .Text("three".to_string) }
+    if n == 6 { .Stop } else { .Number(n) }
+}
+
+fn payloads() u32 {
+    var i u32 = 0
+    for {
+        i += 1
+        if i > 50 { break }
+        let kept = "kept".to_string
+        if msg(i) {
+        case .Text(s): if s.len != 5 { break }
+        case .Number(n): if n == 2 { continue }
+        case .Stop:
+            kept.len.u64.assert_eq(4)
+            break
+        }
+    }
+    i
+}
+
+fn plain(colors []Color) usize {
+    var seen usize = 0
+    for i, c in colors {
+        if c {
+        case .Red: seen += 1
+        case .Green: continue
+        else: break
+        }
+        seen += i
+    }
+    seen
+}
+
+fn integers() u32 {
+    var last u32 = 0
+    for i in 0..<100.u32 {
+        if i {
+        case 7: break
+        else: last = i
+        }
+    }
+    last
+}
+
+// The break in the inner loop leaves the inner loop only.
+fn nested() u32 {
+    var sum u32 = 0
+    for i in 0..<4.u32 {
+        if i {
+        case 2:
+            for k in 0..<10.u32 {
+                if k == 5 { break }
+                sum += 1
+            }
+        else: sum += 100
+        }
+    }
+    sum
+}
+
+fn clause() u32 {
+    var sum u32 = 0
+    for var i u32 = 0; i < 10; i += 1 {
+        if i {
+        case 3: continue
+        case 6: break
+        else: sum += i
+        }
+    }
+    sum
+}
+
+pub fn main() {
+    payloads().u64.assert_eq(6)
+    let colors [5]Color = [.Red, .Green, .Red, .Blue, .Red]
+    plain(colors[0..<5]).u64.assert_eq(4)
+    integers().u64.assert_eq(6)
+    nested().u64.assert_eq(305)
+    clause().u64.assert_eq(12)
+}

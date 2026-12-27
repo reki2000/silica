@@ -321,6 +321,7 @@ func (e *emitter) emitTaggedEnumSwitch(me *hir.SwitchExpr, scType *hir.Type, scI
 
 func (e *emitter) emitTaggedEnumArmBody(arm *hir.SwitchArm, scType *hir.Type, scVar string, scIsOwned bool, dstVar string, isReturn bool) {
 	e.pushScope(false)
+	e.scopes[len(e.scopes)-1].isArm = true
 	tookAny := false
 	if len(arm.Items) == 1 && arm.Items[0].Kind == hir.ArmEnum {
 		it := arm.Items[0]
@@ -714,6 +715,7 @@ func (e *emitter) emitFallbackSwitch(me *hir.SwitchExpr, scVar, dstVar string, i
 
 func (e *emitter) emitSwitchArmBody(arm *hir.SwitchArm, bindings []hir.SwitchBinding, scVar string, bindBits bool, dstVar string, isReturn bool) {
 	e.pushScope(false)
+	e.scopes[len(e.scopes)-1].isArm = true
 	if bindBits {
 		for _, b := range bindings {
 			w := b.MSB - b.LSB + 1

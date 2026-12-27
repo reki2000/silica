@@ -30,6 +30,8 @@ type scope struct {
 	savedLocals map[string]*localInfo // previous bindings (nil if newly introduced)
 	owned       []*localInfo          // owned locals declared in this scope, in decl order
 	isLoop      bool
+	isArm       bool   // the body of an arm, which can be inside a C switch
+	breakLabel  string // of a loop with a break inside an arm
 }
 
 type vecKey struct {
@@ -3377,6 +3379,9 @@ func (e *emitter) popScopeNoEmit() {
 		return
 	}
 	sc := e.scopes[len(e.scopes)-1]
+	if sc.breakLabel != "" {
+		e.linef("if (0) { %s: break; }", sc.breakLabel)
+	}
 	e.scopes = e.scopes[:len(e.scopes)-1]
 	for k, prev := range sc.savedLocals {
 		if prev == nil {
@@ -3398,6 +3403,28 @@ func (e *emitter) emitDropAllScopes() {
 	for i := len(e.scopes) - 1; i >= 0; i-- {
 		e.emitDropSlice(e.scopes[i].owned)
 	}
+}
+
+// emitBreak leaves the innermost loop. A C break inside an arm would only leave the C switch,
+// so there it is a jump to a label at the end of the body of the loop.
+func (e *emitter) emitBreak() {
+	inArm := false
+	for i := len(e.scopes) - 1; i >= 0; i-- {
+		sc := e.scopes[i]
+		inArm = inArm || sc.isArm
+		if !sc.isLoop {
+			continue
+		}
+		if inArm {
+			if sc.breakLabel == "" {
+				sc.breakLabel = e.nextTemp("brk")
+			}
+			e.linef("goto %s;", sc.breakLabel)
+			return
+		}
+		break
+	}
+	e.linef("break;")
 }
 
 func (e *emitter) emitDropLoopScopes() {
@@ -3498,7 +3525,7 @@ func (e *emitter) emitStmt(st hir.Stmt) {
 		}
 	case *hir.BreakStmt:
 		e.emitDropLoopScopes()
-		e.linef("break;")
+		e.emitBreak()
 	case *hir.ContinueStmt:
 		e.emitDropLoopScopes()
 		e.linef("continue;")
