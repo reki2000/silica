@@ -10,14 +10,14 @@ This file is the single source of truth shared across all packages of the `silic
 ## 2. Core Design Principles (v0.2 Simplified Syntax)
 - **No `<...>` anywhere in syntax** (no generic parameter lists, no turbofish, no `Own<T>`, no `vec<T, N>`).
 - **No `@` in expressions** (`@` is strictly for declaration attributes like `@export(flutter)`, `@interp`, `@noncopy`, `@state`, `@linear`, `@repr(c)`).
-- **No colons in bindings/fields/params/`bitstruct`/`bits(...)`** (`name Type`). Colons `:` appear only in `case ...:`, `else:`, `Struct{field: val}`, and `bitstruct Name : Backing`.
+- **No colons in bindings/fields/params/`bitstruct`/`bits(...)`** (`name Type`). Colons `:` appear only in branch arms (`pat: expr`, `else:`), `Struct{field: val}`, and `bitstruct Name : Backing`.
 - **Parser-side ASI (optional semicolons)**: `lexer.Token.AfterNL` is `true` whenever whitespace or comments since the previous token contained a `\n`. A statement ends at `;` or such a newline. A line that starts with `.`, `..`, `->`, or a binary operator that cannot start an expression continues the previous one. See [GRAMMAR.md](GRAMMAR.md#2-lines).
 - **Default two's-complement wrapping arithmetic**: `+`, `-`, `*`, `<<`, `>>`, `+=`, `-=`, etc. always wrap modulo $2^W$ (shifts mask amount by `W-1` for `W >= 1`, unsigned `>>` is logical, signed `>>` is arithmetic). `+%`, `-%`, `*%`, `<<%`, `>>%`, `+|`, `-|`, `+%=`, `-%=` are removed. Saturating arithmetic uses `sat_add(a, b)` / `sat_sub(a, b)`.
 - **No integer bit-slice `x[15:8]`**: `[]` is exclusively for arrays, slices, and raw pointers.
 - **Raw pointer field access uses `->`**: `ptr->field` (no automatic dereference on `.`). `ptr->field`, `*ptr`, and `ptr[i]` all require `unsafe` (`E0308`).
 - **UFCS + omitted `()`**: `()` may be left out of a conversion (`rel.i8.i16`), of a method that only reads its receiver (`x.clz`, `list.len`), and of a function reached through a type or a built-in namespace (`List[u8].new`, `os.argc`). Every other call needs `()`: free functions, methods with `mut self` or `move self`, and `list.pop()` (`E0201`). `&f` takes a function pointer of the type `fn(T1, mut T2) R`, and `p(...)` calls it. A struct/bitstruct/view cannot declare both a field and a 0-arg method with the same name (`E0201`).
 - **Dart-style `..` cascade**: Precedence sits immediately above assignment `=`. Steps are `..field = expr` (or compound assign), `..[idx] = expr`, and `..method(args)` / `..method`. Unparenthesized nested cascades on the RHS of a cascade step are forbidden (`E0101`). On an LValue target the cascade must be a statement of its own (`E0201` otherwise), and its steps mutate in place. On an RValue target, steps mutate a temporary and evaluate to that value.
-- **One branch construct, `if` (boolean, `if x { case ...: }`, `if { case cond: }`) + implicit return**: Trailing expression of a block (function body, `if`/`else`, `unsafe`, `case` arm) is the block's value in non-`void` contexts. Single-expression functions support `fn name(params) RetType = expr`.
+- **One branch construct, `if` (boolean, `if x { pat: val, else: val }`, `if { cond: val, else: val }`) + implicit return**: Trailing expression of a block (function body, `if`/`else`, `unsafe`, branch arm) is the block's value in non-`void` contexts. Single-expression functions support `fn name(params) RetType = expr`.
 
 ## 3. Grammar and Built-ins
 
@@ -69,7 +69,7 @@ The grammar is in [GRAMMAR.md](GRAMMAR.md).
 - Constant generic parameters (`struct Ring[T, N usize]`, `fn texel[PSM u32](...)`) take constant expressions and are part of the monomorphized name.
 - `.Variant` and `.Variant(args)` take the enum from the expected type: a declared type, a parameter, a return type, the other side of `==`/`!=`, or a scrutinee.
 - An expression statement without effect is `E0412`. So is one that drops a union with an `error` member. `let _ = expr` discards a value on purpose. A dropped `T | None` is allowed.
-- `case` accepts integers, characters, and constants, alone or as `lo..=hi` / `lo..<hi`.
+- Branch arms accept integers, characters, and constants, alone or as `lo..=hi` / `lo..<hi`, joined by `|`.
 
 ## 4. Diagnostic Code Contract
 - `E0199`: Stage 1 only. The syntax is valid, but the self-hosted compiler does not implement it yet.
@@ -89,7 +89,7 @@ The grammar is in [GRAMMAR.md](GRAMMAR.md).
 - `E0315`: Unconsumed, discarded, or overwritten `@linear` value
 - `E0401`: `bits(...)` bit-pattern total width mismatch vs scrutinee width
 - `E0409`: `bits(...)` unreachable arm (shadowed by union of preceding patterns)
-- `E0410`: `if { case ... }` non-exhaustive (concrete uncovered value in binary and hex, or a tagless form in value position without `else:`)
+- `E0410`: branching `if` non-exhaustive (concrete uncovered value in binary and hex, or a tagless form in value position without `else:`)
 - `E0412`: Expression statement without effect, or a dropped value that may be an error
 
 ## 5. Package API Contracts (unchanged for `span`, `pat`, `bindgen`)
@@ -121,10 +121,10 @@ v0.3 adds the following features. [GRAMMAR.md](GRAMMAR.md) has the current synta
   - Collection: `for x in coll { ... }` and `for i, x in coll { ... }` (`[N]T`, `[]T`, `mut []T`, `List[T]`, `String`)
   - 3-clause loop: `for var i = 0; i < n; i += 1 { ... }`
 - **`else if` chains**: `if c1 { ... } else if c2 { ... } else { ... }`.
-- **Multi-line comma `case` arms**: newlines and comments are permitted immediately after `,` inside a `case` item list:
+- **Multi-line `|` pattern arms**: newlines and comments are permitted immediately after `|` inside a pattern list:
   ```silica
-  case 0x12, // COP2
-       0x18, // VFPU0
+  0x12 | // COP2
+       0x18 | // VFPU0
        0x3f: // sync
   ```
 - **Single-bit test**: `x.bit(n) bool` (constant or runtime `n`; lowers to `(((x >> maskShift(n)) & 1) != 0)`).
@@ -144,7 +144,7 @@ v0.3 adds the following features. [GRAMMAR.md](GRAMMAR.md) has the current synta
   - Type: `T | None` (second-class if `T` is second-class -> `E0301`; Move if `T` is Move).
   - Values: `none` (`TokenNone`, adapts to the expected type) or a `T`, which becomes a `T | None` where one is expected.
   - Coalesce: `opt ?? fallback` (`TokenQuestionQuestion`, right-associative, precedence below `||` and above `..`).
-  - Matching: `if opt != none { ... }` narrows `opt`, and `if opt { case v T: ... case none: ... }` is exhaustive.
+  - Matching: `if opt != none { ... }` narrows `opt`, and `if opt { v T: ..., none: ... }` is exhaustive.
   - Failure: `opt ?? return e` or `opt ?? os.exit(1)`. `os.exit` does not return, so it needs no value.
 - **Tagged `enum` (sum types with payloads)**:
   ```silica
@@ -155,7 +155,7 @@ v0.3 adds the following features. [GRAMMAR.md](GRAMMAR.md) has the current synta
   }
   ```
   - Construction: `Expr.IntLit(42)`, `Expr.Binary(op, l, r)`, `Expr.Empty`.
-  - Matching: `if e { case Expr.IntLit(v): ... case Expr.Binary(op, l, r): ... case Expr.Empty: ... }` (`_` wildcard allowed; exhaustive variant checking emits `E0410`).
+  - Matching: `if e { Expr.IntLit(v): ..., Expr.Binary(op, l, r): ..., Expr.Empty: ... }` (`_` wildcard allowed; exhaustive variant checking emits `E0410`).
   - C-style payload-free `enum` with optional `= int` values remains fully supported.
 
 ### 6.3 User-Defined Generics (`[T]`), Owned Collections, and Recursive `drop`
@@ -210,3 +210,6 @@ v0.3 adds the following features. [GRAMMAR.md](GRAMMAR.md) has the current synta
 - **`@linear` resources**: `@linear` structs (implying `@noncopy`) must be consumed (`move`) on every non-diverging path (`E0315`); a `move fn` method on a `@linear` struct consumes `self` when its fields are not `@linear`.
 - **Second-class closures**: Non-capturing `|...| ...` / `|| ...` lower to plain `fn(...) R` pointers; capturing closures are second-class (`E0301` if escaping) and specialize direct calls with a stack environment struct.
 - **Scoped parallel borrowing (`thread.scope`)**: `thread.scope { ... }` permits `spawn` to borrow outer variables (`[]T`, `mut []T`, `view`, read/`mut` params) while forbidding handle escape (`E0310`) and enforcing cross-thread disjointness (`E0302`).
+
+### 6.8 v0.7 Extensions
+- **Removal of `case` keyword & unified `if` arm syntax**: `case` is no longer a keyword (it is now an ordinary identifier). Branching `if` arms omit `case` and use `pat: expr` (single expression/assignment/jump), `pat: { ... }` (multi-statement or declaration block), or `else: ...`. Multiple patterns in a single arm are separated by `|` (`1 | 2: 10`), and arms are separated by `,`, `;`, or a newline (`if n { 1 | 2: 10, 3: 20, else: 0 }`, `if { x < 0: -1, x > 0: 1, else: 0 }`).

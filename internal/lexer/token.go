@@ -40,7 +40,6 @@ const (
 	TokenBecome
 	TokenIf
 	TokenElse
-	TokenCase
 	TokenBreak
 	TokenContinue
 	TokenDefer
@@ -142,7 +141,6 @@ var kindNames = [...]string{
 	TokenBecome:           "become",
 	TokenIf:               "if",
 	TokenElse:             "else",
-	TokenCase:             "case",
 	TokenBreak:            "break",
 	TokenContinue:         "continue",
 	TokenDefer:            "defer",
@@ -233,7 +231,6 @@ var keywords = map[string]Kind{
 	"become":    TokenBecome,
 	"if":        TokenIf,
 	"else":      TokenElse,
-	"case":      TokenCase,
 	"break":     TokenBreak,
 	"continue":  TokenContinue,
 	"defer":     TokenDefer,

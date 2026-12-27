@@ -27,28 +27,28 @@ impl P {
 
 fn classify(x u32) u32 {
     if x {
-    case 0: 10
-    case 1..<5: 11
-    case 5..=9: 12
-    case LIMIT: 13
-    case 'z': 14
+    0: 10
+    1..<5: 11
+    5..=9: 12
+    LIMIT: 13
+    'z': 14
     else: 15
     }
 }
 
 fn neg(x i32) u32 {
     if x {
-    case -3..=-1: 1
-    case -10: 2
-    case 0: 3
+    -3..=-1: 1
+    -10: 2
+    0: 3
     else: 4
     }
 }
 
 fn label(x i32) u32 {
     if x {
-    case -10: 2
-    case 7: 3
+    -10: 2
+    7: 3
     else: 4
     }
 }
@@ -56,16 +56,16 @@ fn label(x i32) u32 {
 fn pick(c Color) u64 {
     if c == .Red { return 1 }
     if c {
-    case .Red: 1
-    case .Green: 2
+    .Red: 1
+    .Green: 2
     }
 }
 
 fn val(v Val) u64 {
     if v {
-    case .Num(n): n
-    case .Text(t): t.len.u64
-    case .Empty: 0
+    .Num(n): n
+    .Text(t): t.len.u64
+    .Empty: 0
     }
 }
 

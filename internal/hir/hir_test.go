@@ -613,15 +613,15 @@ pub fn cascade_bad(r Regs) {
 
 pub fn tagless_ok(x i32) u32 =
     if {
-    case x < 0: 0
-    case x == 0: 1
+    x < 0: 0
+    x == 0: 1
     else: 2
     }
 
 pub fn tagless_missing_default(x i32) u32 =
     if {
-    case x < 0: 0
-    case x >= 0: 1
+    x < 0: 0
+    x >= 0: 1
     }
 `)
 	if !hasDiagCode(diags, "E0201") {
@@ -745,7 +745,7 @@ pub fn f() {
 package test
 pub fn f(o u32 | None) u32 =
     if o {
-    case v u32: v
+    v u32: v
     }
 `)
 	if !hasDiagCode(diags, "E0410") {
@@ -753,7 +753,7 @@ pub fn f(o u32 | None) u32 =
 	}
 
 	// A pattern list cannot bind: the name has no value when another pattern matches.
-	for _, arm := range []string{"case v u32, none: 1", "case none, v u32: 1"} {
+	for _, arm := range []string{"v u32 | none: 1", "none | v u32: 1"} {
 		_, diags = checkSource(t, "multi_bind.slc", "package test\npub fn f(o u32 | None) u32 { if o { "+arm+" } }\n")
 		if !hasDiagCode(diags, "E0201") {
 			t.Errorf("%s: expected E0201 for a binding in a pattern list, got %+v", arm, diags.Items)
@@ -772,7 +772,7 @@ package test
 enum E { A(u8), B }
 pub fn f(e E) u8 =
     if e {
-    case E.A(v): v
+    E.A(v): v
     }
 `)
 	if !hasDiagCode(diags, "E0410") {
@@ -856,8 +856,8 @@ package test
 enum Mode { A = 0, B = 1 }
 pub fn f(m Mode) u32 =
     if m {
-    case Mode.A: 1
-    case Mode.B: 2
+    Mode.A: 1
+    Mode.B: 2
     }
 `)
 	if diags.HasErrors() {
@@ -868,8 +868,8 @@ pub fn f(m Mode) u32 =
 package test
 pub fn f(x u8) u32 =
     if x {
-    case 0x00..=0x7F: 1
-    case 0x80..=0xFF: 2
+    0x00..=0x7F: 1
+    0x80..=0xFF: 2
     }
 `)
 	if diags.HasErrors() {
@@ -1117,7 +1117,7 @@ fn flow_tests(x u32 | IoErr | ParseErr | None, y u32 | None, c_opt Counter | Non
 
 fn switch_remainder(x u32 | IoErr | ParseErr) u32 {
     if x {
-    case IoErr: x.code
+    IoErr: x.code
     else:
         if x is ParseErr {
             x.line
@@ -1129,8 +1129,8 @@ fn switch_remainder(x u32 | IoErr | ParseErr) u32 {
 
 fn switch_shadow(x u32 | IoErr) u32 {
     if x {
-    case v u32: v
-    case e IoErr: e.code
+    v u32: v
+    e IoErr: e.code
     }
 }
 `

@@ -507,7 +507,7 @@ fn loops_and_switches(op u8, opt u32 | None, e Expr, cond1 bool, cond2 bool, arr
     }
 
     if {
-    case cond1,
+    cond1,
             cond2:
         1
     else:
@@ -515,25 +515,25 @@ fn loops_and_switches(op u8, opt u32 | None, e Expr, cond1 bool, cond2 bool, arr
     }
 
     if opt {
-    case v u8: v
-    case none: 0
+    v u8: v
+    none: 0
     }
 
     if e {
-    case Expr.IntLit(v): v
-    case Expr.Binary(op_b, l, r): l + r
-    case Expr.Empty: 0
+    Expr.IntLit(v): v
+    Expr.Binary(op_b, l, r): l + r
+    Expr.Empty: 0
     }
 
     if op {
-    case 0x00, // zero
+    0x00 | // zero
             0x01: // one
         1
-    case -128..=-1:
+    -128..=-1:
         2
-    case bits(01??, dst u3, _ u1):
+    bits(01??, dst u3, _ u1):
         dst.u32
-    case bits(_01, _ u5):
+    bits(_01, _ u5):
         3
     else:
         4
@@ -794,14 +794,14 @@ fn f(a u32 | None, b []u8 | IoErr, c List[u32 | None], d (u32 | None) | IoErr) u
         return 2
     }
     if a {
-    case IoErr: 1
-    case v u32: v
-    case IoErr, ParseErr: 3
-    case pkg.Err: 4
-    case [4]u8: 5
-    case buf [4]u8: 6
-    case l gpu.Lease[u32]: 7
-    case gpu.Err[u32]: 8
+    IoErr: 1
+    v u32: v
+    IoErr | ParseErr: 3
+    pkg.Err: 4
+    [4]u8: 5
+    buf [4]u8: 6
+    l gpu.Lease[u32]: 7
+    gpu.Err[u32]: 8
     else: 0
     }
 }
@@ -885,7 +885,7 @@ fn f(x u32 | IoErr, op u8, a i32) u32 {
     // 2. Pattern if with nested plain if right before outer else:
     var out u32 = 0
     if x {
-    case u32:
+    u32:
         if x > 10 {
             out = x
         }
@@ -895,14 +895,14 @@ fn f(x u32 | IoErr, op u8, a i32) u32 {
 
     // 3. Tagless if expression with else:
     let sign = if {
-    case a < 0: 0
-    case a > 0: 2
+    a < 0: 0
+    a > 0: 2
     else: 1
     }
 
     // 4. Bit-pattern if expression + else if pattern
     let b = if op {
-    case bits(00, lo u6): lo.u32
+    bits(00, lo u6): lo.u32
     else: s + sign + out
     }
 
@@ -910,8 +910,8 @@ fn f(x u32 | IoErr, op u8, a i32) u32 {
     if a == 0 {
         b
     } else if x {
-    case u32: x
-    case IoErr: x.code
+    u32: x
+    IoErr: x.code
     }
 }
 `)

@@ -5,26 +5,28 @@ pub fn main() {
     var src = String.new
     if os.argc > 1 {
         if os.read_file(os.argv(1)) {
-        case content String:
-            src = move content
-        case none:
+        content String:
+                src = move content
+        none: {
             os.eprintln("failed to read input file")
             os.exit(1)
+        }
         }
     } else {
         assert_true(os.write_file(default_in, "x * 3 + 7"))
         if os.read_file(default_in) {
-        case content String:
-            src = move content
-        case none:
+        content String:
+                src = move content
+        none: {
             os.eprintln("failed to read temp input")
             os.exit(1)
+        }
         }
     }
 
     var arena = new_arena()
     if parse_source(move src, mut arena) {
-    case root u32:
+    root u32: {
         var env = Map[String, u64].new
         env.set(String.from("x"), 6)
         let expected = arena.eval(root, env)
@@ -41,8 +43,10 @@ pub fn main() {
 
         expected.print_u64
         os.println("MINI_LANG_OK")
-    case none:
+    }
+    none: {
         os.eprintln("parse error")
         os.exit(1)
+    }
     }
 }

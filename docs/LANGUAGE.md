@@ -19,7 +19,7 @@ Prioritized core principles:
 
 - **No `<...>` in syntax**: Generics, owned values, lists, and maps use square brackets (`List[T]`, `Map[K, V]`, `Own[T]`, `struct Arena[T]`).
 - **`@` only on declarations**: Attributes such as `@repr(c)`, `@export(flutter)`, `@export(wasm)`, `@interp`, `@state`, `@noncopy`, `@linear`, and `@cc(interp)` decorate declarations, never expressions.
-- **Minimal colons**: Bindings, struct fields, and parameters write `name Type` without `:`. Colons appear only in `case ...:`, `else:`, `Struct{field: val}`, and `bitstruct Name : Backing`.
+- **Minimal colons**: Bindings, struct fields, and parameters write `name Type` without `:`. Colons appear only in branch arms (`pat: expr`, `else:`), `Struct{field: val}`, and `bitstruct Name : Backing`.
 - **Optional semicolons (parser-side ASI)**: Statements end at `;` or a newline. A line that starts with `.`, `..`, or a binary operator continues the previous one, except for `-`, `*`, and `&`, which are also prefix operators. A leading `(` on a new line always begins a new statement.
 - **Explicit `unsafe`**: Raw pointer field access (`ptr->field`), dereference (`*ptr`), pointer indexing (`ptr[i]`), `extern "C"` calls, and inline `asm(...)` require an `unsafe` block or `unsafe fn`.
 
@@ -203,7 +203,7 @@ enum Expr {
 }
 ```
 
-Where the enum is known, `.Variant` is enough: `let c Color = .Red`, `paint(.Blue)`, `if c == .Green`, `case .Binary(op, l, r):`.
+Where the enum is known, `.Variant` is enough: `let c Color = .Red`, `paint(.Blue)`, `if c == .Green`, `.Binary(op, l, r):`.
 
 ### `view`, `interface`, `impl` & Generics
 
@@ -239,8 +239,8 @@ impl Bus for CpuBus {
 
   fn texel[PSM u32](x u32) u32 {
       if PSM {
-      case PSMCT32: x * 4
-      case PSMT8: x
+      PSMCT32: x * 4
+      PSMT8: x
       else: 0
       }
   }
@@ -250,7 +250,7 @@ impl Bus for CpuBus {
 
 ## 6. Control Flow
 
-- **Implicit returns**: The trailing expression of a block (`fn`, `if`/`else`, `unsafe`, `case` arm) is its value in non-`void` contexts. Single-expression functions use `fn name(params) RetType = expr`.
+- **Implicit returns**: The trailing expression of a block (`fn`, `if`/`else`, `unsafe`, branch arm) is its value in non-`void` contexts. Single-expression functions use `fn name(params) RetType = expr`.
 - **`if` / `else if` and flow-sensitive type narrowing**:
   Checking a union variable with `x == none`, `x != none`, `x is Type`, or `x is not Type` (including `!`, `&&`, `||`, and diverging guard clauses like `if x == none { return }`) automatically narrows `x` to the proven member or remainder union without introducing a separate variable:
   ```silica
@@ -273,18 +273,18 @@ impl Bus for CpuBus {
 - **Tuples, Unions & Error Propagation**:
   - Destructuring: `let (hi, lo) = cpu.mul_u32(a, b)` and indexing `t.0`, `t.1`.
   - Unions: `T | E` (implicit member-to-union wrapping only; no implicit union-to-union widening), `x is Type` / `x is A | B` / `x is Error`, `None` type / `none` value, and `??` coalescing on any union containing `None` (`A | B | None ?? fallback` yields `A | B`; diverging RHS `?? return ...`, `?? break`, `?? continue`, and `?? os.exit(code)` are supported).
-  - Error types & `?`: Declare error enums with `error IoErr { NotFound, Denied }` (contextual top-level keyword). Test or match all error members at once with `x is Error` or `case e Error:`. Postfix `expr?` propagates any `error` type or `None` member via early `return` (automatically dropping active locals) and unwraps the remaining non-error type(s).
+  - Error types & `?`: Declare error enums with `error IoErr { NotFound, Denied }` (contextual top-level keyword). Test or match all error members at once with `x is Error` or `e Error:`. Postfix `expr?` propagates any `error` type or `None` member via early `return` (automatically dropping active locals) and unwraps the remaining non-error type(s).
 - **Unified `if` (statement or expression; boolean, pattern/value, or tagless)**:
   - Simple boolean form: `if cond { ... } else if cond2 { ... } else { ... }`.
-  - Pattern / value / union-type form (when `{` begins with `case` or `else:`): supports integers, characters, and constants, ranges of them (`1..=5`, `'a'..='z'`, `0..<LIMIT`), multi-line comma lists, `Enum.Variant(binds...)` or `.Variant(binds...)`, union type arms (`case T:`, `case v T:`, `case A, B:`, `case pkg.T:`, `case [4]u8:`, `case buf [4]u8:`), `none`, `bits(...)` patterns, and `else:` (narrowing the scrutinee to remaining uncovered members).
-  - Tagless conditional form: `if { case cond1: ... case cond2: ... else: ... }`.
+  - Pattern / value / union-type form (when the first arm inside `{ ... }` has `:` or `else:`): supports integers, characters, and constants, ranges of them (`1..=5`, `'a'..='z'`, `0..<LIMIT`), multi-pattern `|` lists (`1 | 2: 10`), single-line comma-separated arms (`if n { 1 | 2: 10, 3: 20, else: 0 }`), `Enum.Variant(binds...)` or `.Variant(binds...)`, union type arms (`T:`, `v T:`, `A | B:`, `pkg.T:`, `[4]u8:`, `buf [4]u8:`), `none`, `bits(...)` patterns, and `else:` (narrowing the scrutinee to remaining uncovered members). Multi-statement arm bodies (or `let`/`var`/`for`/`defer`) use `{ ... }`.
+  - Tagless conditional form: `if { cond1: val1, cond2: val2, else: val3 }`.
   - `bits(...)` patterns check total width (`E0401`), unreachable/shadowed arms (`E0409`), and exhaustiveness (`E0410`):
     ```silica
     if op {
-    case bits(00, dst u3, 110): ...
-    case bits(01, dst u3, src u3): ...
-    case bits(10_000, src u3): ...
-    case bits(11, _ u6): ...
+    bits(00, dst u3, 110): ...
+    bits(01, dst u3, src u3): ...
+    bits(10_000, src u3): ...
+    bits(11, _ u6): ...
     }
     ```
 
@@ -341,8 +341,8 @@ fn device_main(move rx thread.PipeReceiver[ToDevice], move tx thread.PipeSender[
     for {
         let m = pipe.recv() ?? break      // waits; `none` when the sender is gone
         if m {
-        case .Data: feed(pipe.data)       // the bytes that came with the message
-        case .Mark(n): out.send(.Reached(n))
+        .Data: feed(pipe.data)       // the bytes that came with the message
+        .Mark(n): out.send(.Reached(n))
         }
     }
 }
