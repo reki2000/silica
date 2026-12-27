@@ -1,4 +1,4 @@
 package slc
 
 // The only place that holds the version. Stage 0 reads this file too (version.go).
-pub fn slc_version() Str = "v0.5.1"
+pub fn slc_version() Str = "v0.6.0"

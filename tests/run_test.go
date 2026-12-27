@@ -72,6 +72,21 @@ func TestFunctionPointers(t *testing.T) {
 	}
 }
 
+// TestBorrowingV06 runs the v0.6 borrowing extensions (NLL, split_at_mut/swap_at,
+// endian reinterpret views, single-self borrow returns, partial move & refill,
+// @linear resources, second-class closures, and thread.scope) in both -O2 and --debug.
+func TestBorrowingV06(t *testing.T) {
+	slc := buildSlc(t)
+	for _, file := range []string{"borrowing_v06.slc", "thread_scope.slc"} {
+		src := filepath.Join("run", file)
+		for _, opt := range []string{"-O2", "--debug"} {
+			t.Run(file+"/"+opt, func(t *testing.T) {
+				runSLC(t, slc, "run", opt, src)
+			})
+		}
+	}
+}
+
 // TestPackages builds a program of three packages that use the same names.
 func TestPackages(t *testing.T) {
 	slc := buildSlc(t)

@@ -401,9 +401,57 @@ func (e *emitter) emitSpawn(x *hir.CallExpr) string {
 				t = params[i].Type
 			}
 			field := fmt.Sprintf("a%d", i)
+			mode := hir.ModeRead
+			if i < len(modes) {
+				mode = modes[i]
+			}
+			if x.InScope && mode == hir.ModeMut && t.Kind != hir.TypeView && t.Kind != hir.TypeSlice {
+				if t.Kind == hir.TypeArray {
+					fields = append(fields, e.cDeclarator(t.Elem, "*"+field, "")+";")
+				} else {
+					fields = append(fields, e.cDeclarator(t, "*"+field, "")+";")
+				}
+				e.linef("%s->%s = %s;", block, field, e.emitMutAddr(a))
+				passed = append(passed, "b->"+field)
+				continue
+			}
+			if x.InScope && mode == hir.ModeRead && (e.isReadByPtr(t) || t.Kind == hir.TypeArray) && t.Kind != hir.TypeView && t.Kind != hir.TypeSlice {
+				if t.Kind == hir.TypeArray {
+					fields = append(fields, e.cDeclarator(t.Elem, field, "const *")+";")
+				} else {
+					fields = append(fields, e.cDeclarator(t, field, "const *")+";")
+				}
+				e.linef("%s->%s = %s;", block, field, e.emitAddr(a))
+				passed = append(passed, "b->"+field)
+				continue
+			}
+			if x.InScope && t.Kind == hir.TypeView {
+				isViewProj := false
+				if x.IsMethod && i == 0 {
+					isViewProj = x.ReceiverViewProjected
+				} else {
+					ai := i
+					if x.IsMethod && x.Receiver != nil {
+						ai = i - 1
+					}
+					isViewProj = ai >= 0 && ai < len(x.IsViewProjection) && x.IsViewProjection[ai]
+				}
+				fields = append(fields, e.cDecl(t, field)+";")
+				if isViewProj {
+					if mode == hir.ModeMut {
+						e.linef("%s->%s = %s;", block, field, e.emitMutAddr(a))
+					} else {
+						e.linef("%s->%s = (%s)%s;", block, field, e.cType(t), e.emitAddr(a))
+					}
+				} else {
+					e.emitAssignValueExpr(block+"->"+field, a)
+				}
+				passed = append(passed, "b->"+field)
+				continue
+			}
 			fields = append(fields, e.cDecl(t, field)+";")
 			e.emitAssignValueExpr(block+"->"+field, a)
-			byPtr := i < len(modes) && modes[i] == hir.ModeRead && (e.isReadByPtr(t) || t.Kind == hir.TypeArray)
+			byPtr := mode == hir.ModeRead && (e.isReadByPtr(t) || t.Kind == hir.TypeArray)
 			if byPtr && t.Kind != hir.TypeArray {
 				passed = append(passed, "&b->"+field)
 			} else {

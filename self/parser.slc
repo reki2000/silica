@@ -2427,6 +2427,34 @@ impl ParserState {
             var ex = mk_empty_expr(ExprKind.Unsafe, self.span_from(toks, start))
             ex.lhs_id = body
             ast.add_expr(ex)
+        case TokKind.Pipe, TokKind.OrOr:
+            self.unsupported(mut diags, start, "closures are")
+            if self.match_tok(toks, TokKind.OrOr) {
+                // zero-param closure
+            } else {
+                let _ = self.expect(sm, toks, mut diags, TokKind.Pipe, "`|`")
+                for !self.at(toks, TokKind.Pipe) && !self.at(toks, TokKind.EOF) {
+                    if !self.match_tok(toks, TokKind.Mut) {
+                        let _ = self.match_tok(toks, TokKind.Move)
+                    }
+                    let _ = self.expect(sm, toks, mut diags, TokKind.Ident, "parameter name")
+                    if !self.at(toks, TokKind.Comma) && !self.at(toks, TokKind.Pipe) && !self.at(toks, TokKind.EOF) {
+                        let _ = self.parse_type_atom(sm, toks, mut ast, mut diags)
+                    }
+                    if !self.match_tok(toks, TokKind.Comma) {
+                        break
+                    }
+                }
+                let _ = self.expect(sm, toks, mut diags, TokKind.Pipe, "`|`")
+            }
+            if self.at(toks, TokKind.LBrace) {
+                let body = self.parse_block(sm, toks, mut ast, mut diags)
+                var ex = mk_empty_expr(ExprKind.Block, self.span_from(toks, start))
+                ex.lhs_id = body
+                ast.add_expr(ex)
+            } else {
+                self.parse_expr(sm, toks, mut ast, mut diags, allow_struct_lit)
+            }
         case TokKind.Ident:
             let cur = self.cur(toks)
             if tok_eq_str(sm, cur, "asm") && self.peek(toks, 1).kind == TokKind.LParen && !self.peek(toks, 1).after_nl {
@@ -2436,6 +2464,16 @@ impl ParserState {
                 self.advance(toks)
                 self.unsupported(mut diags, start, "`spawn` is")
                 return self.parse_postfix(sm, toks, mut ast, mut diags, allow_struct_lit)
+            }
+            if tok_eq_str(sm, cur, "thread") && self.peek(toks, 1).kind == TokKind.Dot && !self.peek(toks, 1).after_nl && self.peek(toks, 2).kind == TokKind.Ident && tok_eq_str(sm, self.peek(toks, 2), "scope") && self.peek(toks, 3).kind == TokKind.LBrace && !self.peek(toks, 3).after_nl {
+                self.advance(toks)
+                self.advance(toks)
+                self.advance(toks)
+                self.unsupported(mut diags, start, "`thread.scope` is")
+                let body = self.parse_block(sm, toks, mut ast, mut diags)
+                var ex = mk_empty_expr(ExprKind.Block, self.span_from(toks, start))
+                ex.lhs_id = body
+                return ast.add_expr(ex)
             }
             let tok = self.advance(toks)
             if tok_eq_str(sm, tok, "bitcast") && self.at(toks, TokKind.LParen) && !self.cur(toks).after_nl {

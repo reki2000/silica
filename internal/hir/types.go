@@ -840,6 +840,82 @@ func (p *Program) IsCopy(t *Type) bool {
 	return t.IsCopy(p)
 }
 
+// IsLinear reports whether values of type t are `@linear` (or transitively
+// contain a `@linear` struct) and must be explicitly consumed before leaving scope.
+func (p *Program) IsLinear(t *Type) bool {
+	if p == nil || t == nil {
+		return false
+	}
+	return isLinearRec(t, p, make(map[string]bool))
+}
+
+func isLinearRec(t *Type, prog *Program, visiting map[string]bool) bool {
+	if t == nil {
+		return false
+	}
+	switch t.Kind {
+	case TypeStruct:
+		sd := prog.Structs[t.Name]
+		if sd == nil {
+			return false
+		}
+		if sd.IsLinear {
+			return true
+		}
+		key := "s:" + t.Name
+		if visiting[key] {
+			return false
+		}
+		visiting[key] = true
+		defer delete(visiting, key)
+		for _, fname := range sd.Order {
+			if isLinearRec(sd.Fields[fname].Type, prog, visiting) {
+				return true
+			}
+		}
+		return false
+	case TypeEnum:
+		ed := prog.Enums[t.Name]
+		if ed == nil || !ed.HasPayloads {
+			return false
+		}
+		key := "e:" + t.Name
+		if visiting[key] {
+			return false
+		}
+		visiting[key] = true
+		defer delete(visiting, key)
+		for _, v := range ed.Variants {
+			for _, pt := range v.Payloads {
+				if isLinearRec(pt, prog, visiting) {
+					return true
+				}
+			}
+		}
+		return false
+	case TypeTuple:
+		for _, el := range t.Elems {
+			if isLinearRec(el, prog, visiting) {
+				return true
+			}
+		}
+		return false
+	case TypeUnion:
+		for _, m := range t.Members {
+			if isLinearRec(m, prog, visiting) {
+				return true
+			}
+		}
+		return false
+	case TypeArray, TypeOwn, TypeList:
+		return isLinearRec(t.Elem, prog, visiting)
+	case TypeMap:
+		return isLinearRec(t.Key, prog, visiting) || isLinearRec(t.Val, prog, visiting)
+	default:
+		return false
+	}
+}
+
 // TypeBitWidth returns the bit width of t, resolving bitstructs to their underlying width.
 func (p *Program) TypeBitWidth(t *Type) uint8 {
 	if t == nil {

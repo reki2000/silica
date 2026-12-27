@@ -20,7 +20,7 @@ func (c *checker) checkStmtExpr(e ast.Expr) Expr {
 // error, and an expression that does nothing.
 func (c *checker) checkDiscard(e Expr, src ast.Expr) {
 	switch e.(type) {
-	case *BlockExpr, *IfExpr, *SwitchExpr, *UnsafeExpr, *CascadeExpr, *AsmExpr, *DivergeExpr, *ErrorExpr, *MoveExpr:
+	case *BlockExpr, *IfExpr, *SwitchExpr, *UnsafeExpr, *ScopeExpr, *CascadeExpr, *AsmExpr, *DivergeExpr, *ErrorExpr, *MoveExpr:
 		return // nested tails are checked where their block is
 	}
 	t := e.ExprType()
@@ -29,6 +29,10 @@ func (c *checker) checkDiscard(e Expr, src ast.Expr) {
 	}
 	if call, ok := e.(*CallExpr); ok && call.SpawnResult != nil {
 		c.errorf("E0314", e.ExprSpan(), "the handle of `spawn` is dropped at once, which waits for the thread; bind it, as in `let h = spawn f()`")
+		return
+	}
+	if c.prog.IsLinear(t) {
+		c.errorf("E0315", e.ExprSpan(), fmt.Sprintf("linear value of type `%s` must be consumed and cannot be discarded", t.String()))
 		return
 	}
 	if isPureExpr(e) {
@@ -52,7 +56,7 @@ func isPureExpr(e Expr) bool {
 		*IdentExpr, *FnRefExpr, *NarrowMemberExpr, *UnionSubsetExpr, *UnionWrapExpr, *TypeTestExpr,
 		*EnumLitExpr, *EnumCtorExpr, *UnaryExpr, *BinaryExpr, *ConvertExpr, *FieldExpr, *PtrFieldExpr,
 		*IndexExpr, *SliceRangeExpr, *TupleLitExpr, *TupleIndexExpr, *StructLitExpr, *ArrayLitExpr,
-		*MathOpExpr, *SizeOfExpr, *OffsetOfExpr, *SliceFromRawExpr:
+		*MathOpExpr, *SizeOfExpr, *OffsetOfExpr, *SliceFromRawExpr, *ViewProjExpr, *ClosureExpr:
 		return true
 	case *CoalesceExpr:
 		return isPureExpr(x.Left) && isPureExpr(x.Right)
@@ -74,6 +78,14 @@ func callChangesReceiver(e Expr) bool {
 			return call.ReceiverMode != ModeRead
 		}
 		return len(call.ArgModes) > 0 && call.ArgModes[0] != ModeRead
+	}
+	if co, ok := e.(*CollOpExpr); ok {
+		switch co.Op {
+		case ListPush, ListPop, ListClear, MapSet, MapRemove, MapClear, SliceCopyFrom, SliceCopyWithin, SliceSplitAtMut, SliceSwapAt:
+			return true
+		case SliceAsEndian:
+			return co.Type != nil && co.Type.Mutable
+		}
 	}
 	return cascadeCallMutates(e)
 }

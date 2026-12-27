@@ -1036,6 +1036,26 @@ type SpawnExpr struct {
 func (e *SpawnExpr) NodeSpan() span.Span { return e.Span }
 func (e *SpawnExpr) exprNode()           {}
 
+// ScopeExpr represents `thread.scope { ... }`, a lexical block whose spawned
+// threads may borrow outer variables and are joined before the block exits.
+type ScopeExpr struct {
+	Body *BlockExpr
+	Span span.Span
+}
+
+func (e *ScopeExpr) NodeSpan() span.Span { return e.Span }
+func (e *ScopeExpr) exprNode()           {}
+
+// ClosureExpr represents a closure literal `|x u32| expr` or `|| { ... }`.
+type ClosureExpr struct {
+	Params []Param
+	Body   *BlockExpr
+	Span   span.Span
+}
+
+func (e *ClosureExpr) NodeSpan() span.Span { return e.Span }
+func (e *ClosureExpr) exprNode()           {}
+
 // DivergeExpr represents `return [expr]`, `break`, or `continue` in expression position.
 type DivergeExpr struct {
 	Stmt Stmt // *ReturnStmt, *BreakStmt, or *ContinueStmt

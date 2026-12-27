@@ -18,7 +18,7 @@ Prioritized core principles:
 ### Concrete Syntax Rules
 
 - **No `<...>` in syntax**: Generics, owned values, lists, and maps use square brackets (`List[T]`, `Map[K, V]`, `Own[T]`, `struct Arena[T]`).
-- **`@` only on declarations**: Attributes such as `@repr(c)`, `@export(flutter)`, `@export(wasm)`, `@interp`, `@savestate`, `@noncopy`, and `@cc(interp)` decorate declarations, never expressions.
+- **`@` only on declarations**: Attributes such as `@repr(c)`, `@export(flutter)`, `@export(wasm)`, `@interp`, `@savestate`, `@noncopy`, `@linear`, and `@cc(interp)` decorate declarations, never expressions.
 - **Minimal colons**: Bindings, struct fields, and parameters write `name Type` without `:`. Colons appear only in `case ...:`, `else:`, `Struct{field: val}`, and `bitstruct Name : Backing`.
 - **Optional semicolons (parser-side ASI)**: Statements end at `;` or a newline. A line that starts with `.`, `..`, or a binary operator continues the previous one, except for `-`, `*`, and `&`, which are also prefix operators. A leading `(` on a new line always begins a new statement.
 - **Explicit `unsafe`**: Raw pointer field access (`ptr->field`), dereference (`*ptr`), pointer indexing (`ptr[i]`), `extern "C"` calls, and inline `asm(...)` require an `unsafe` block or `unsafe fn`.
@@ -135,6 +135,19 @@ struct Device {
 ```
 
 The members of a union follow the whole type, so `fn(u32) u32 | None` is an optional pointer. A pointer to an `extern "C"`, `unsafe` or `@cc(interp)` function has a type of its own that `fn(...)` does not accept. Pass such a pointer to C with `bitcast`. `become` needs a direct call.
+
+### Closures
+
+Closures use `|params...| expr` / `|params...| { ... }` (or `|| ...` for zero parameters). Parameter types and modes may be omitted when inferred from an expected `fn(...) R` parameter type:
+
+```silica
+let dbl fn(u32) u32 = |x u32| x * 2         // non-capturing: plain function pointer
+apply_u32(23, |x| x + offset)               // capturing: second-class call argument
+for_each_u32(xs, |x| { total += x })        // mutable capture checked by borrowck
+```
+
+- **Non-capturing closures** lower to plain static C functions and coerce to `fn(...) R` anywhere.
+- **Capturing closures** are second-class (`E0301`): they may only be passed directly as arguments to calls expecting `fn(...) R` (never stored in structs, variables, or collections, returned, or passed to `spawn`/`become`). Direct calls specialize with a stack-allocated environment struct (zero heap allocation, zero dynamic dispatch), and captured locals are checked as read/`mut` borrows for the duration of the call (`E0302`/`E0305`).
 
 Resolution order for `x.f(args...)` / `x.f`:
 1. Direct `struct`/`bitstruct`/`view` field (`bitstruct.raw` included; colliding with a 0-arg method is `E0201`).
@@ -289,6 +302,14 @@ fn append(mut dst List[String], move item String) {
   - `dst.copy_from(src)` copies an array or a slice over another: `b[0..<n].copy_from(a[4..<4 + n])`. The lengths must be equal. This is checked at compile time for two arrays and otherwise at run time, in release builds too.
   - `s.copy_within(from, to, count)` copies elements inside one array or slice. The ranges may overlap, and their bounds are always checked.
 - Slices (`[]T`, `mut []T`) and `view`s are second-class borrows and cannot be stored inside `struct` or `enum` fields (`E0301`).
+- **Last-use borrow release (NLL)**: Local borrows (including tuple bindings from `split_at` / `split_at_mut`) end after their last use in the enclosing block, allowing subsequent mutations of the owner without extra `{ ... }` scopes.
+- **Single-receiver borrow returns**: Methods on `self` / `mut self` (and free functions with at most one borrowed parameter) may return `[]T`, `mut []T`, or a `view` (e.g., `fn cpu_bus(mut self) CpuBus = self`). Returning a borrow derived from a local variable or with an ambiguous origin is rejected (`E0301`).
+- **Disjoint slicing, swapping & endian reinterpret views**:
+  - `s.split_at(mid)` -> `([]T, []T)` and `s.split_at_mut(mid)` -> `(mut []T, mut []T)` split an array or slice at `mid` (bounds-checked in release builds too); the two halves from `split_at_mut` are tracked as disjoint from each other while overlapping `s`.
+  - `s.swap_at(i, j)` swaps two elements in place (works for any `T`, including Move and `@linear` types; bounds-checked in release builds too).
+  - Byte containers (`[N]u8`, `[]u8`, `mut []u8`) provide `.as_u16le`, `.as_u16be`, `.as_u32le`, `.as_u32be`, `.as_u64le`, `.as_u64be` (and signed `i16..i64` plus `_mut()` variants) returning packed, `may_alias` endian slices (`len = byte_len / sizeof(E)`) with zero UB and full borrow tracking.
+- **Partial move & refill**: Moving out a single field (`let x = move s.field`) leaves sibling fields usable, and plain assignment (`s.field = new_val`) refills the moved field so the whole struct becomes usable again.
+- **`@linear` resources**: A `@linear` struct (implies `@noncopy`) must be explicitly consumed (`move`) on every non-diverging path before leaving scope, returning, `?`, `break`, `continue`, or overwriting; discarding with `_` or as an expression statement is also rejected (`E0315`). A `move self` method on a `@linear` struct consumes `self` (provided its fields are not `@linear`).
 - Overlapping mutable+mutable or mutable+immutable borrows/views are rejected (`E0302`). A number, `bool`, raw pointer or enum without payload that a call takes as a copy may come from a `mut self` receiver, as in `self.push(self.last)`. It is read before the call.
 
 ## 8. Low-Level & FFI Features
@@ -328,7 +349,8 @@ let h = spawn device_main(move rx, move tx)
 ```
 
 - **`spawn f(args)`** runs a direct call of a function or a method on a new thread and gives a `thread.JoinHandle[R]`, or a `thread.Handle` when the function has no result. `join()` waits and takes the result. Dropping the handle waits too, so a thread never outlives it. The handle must be bound (`E0314`). `spawn` is a word with this meaning only in front of another name.
-- **Arguments** are values of the thread: a parameter is either Copy or `move` (`E0311`). Slices and views cannot go to a thread (`E0310`). A raw pointer needs an `unsafe` block around the `spawn`, or a struct with `@unsafe_send` around the pointer (`E0313`). A struct with `@nonsend` stays on its thread.
+- **`thread.scope { ... }`** opens a lexical parallel scope where `spawn` may borrow outer variables (`[]T`, `mut []T`, `view`, read/`mut` parameters) because all handles created inside the scope cannot escape it (`E0310`) and are joined before the block exits. Conflicting mutable borrows across scoped `spawn` calls or the main thread are rejected (`E0302`).
+- **Arguments** of an unscoped `spawn` are values of the thread: a parameter is either Copy or `move` (`E0311`). Slices and views cannot go to an unscoped thread (`E0310`). A raw pointer needs an `unsafe` block around the `spawn`, or a struct with `@unsafe_send` around the pointer (`E0313`). A struct with `@nonsend` stays on its thread.
 - **`thread.Pipe[T].new(count, bytes)`** gives the two ends of a queue with one sender and one receiver. It holds `count` messages, and `bytes` bytes for the data that comes with them. `T` is plain data (`E0310`).
   - `send(v)` and `send_with(v, data)` wait while the pipe is full, and return `false` when the receiver is gone. `try_send` and `try_send_with` return `false` instead of waiting.
   - `recv()` waits for a message, and returns `none` when the sender is gone and the pipe is empty. `try_recv()` returns `none` instead of waiting.
@@ -360,15 +382,16 @@ A thread that waits looks at the queue for a short time and then sleeps.
 | `E0201` | Name resolution, type error, implicit integer conversion, endian arithmetic, field/0-arg method collision, unknown `@attr`, or constant out-of-bounds array/slice bounds |
 | `E0205` | `bitstruct` bit-width mismatch, gap, overlap, or out-of-range bit index |
 | `E0206` | Invalid `view` target, missing/duplicate field, or invalid sub-view |
-| `E0301` | Second-class borrow (`[]T`, `mut []T`, `view`) stored in `struct`/`enum` field |
-| `E0302` | Borrow / `view` disjoint-path exclusivity violation |
+| `E0301` | Second-class borrow (`[]T`, `mut []T`, `view`) stored in `struct`/`enum` field, escaping capturing closure, dangling local borrow return, or ambiguous borrow return origin |
+| `E0302` | Borrow / `view` / `thread.scope` disjoint-path exclusivity violation |
 | `E0305` | Ownership / use-after-move violation |
 | `E0306` | `become` (`musttail`) local borrow escape or live un-dropped `Own[T]` |
 | `E0308` | `unsafe` boundary violation (`->`, `*p`, `p[i]`, `extern "C"`, or `asm(...)` outside `unsafe`) |
-| `E0310` | A borrow, a `@nonsend` type or a value that owns memory where another thread or a pipe would get it |
-| `E0311` | An argument of `spawn` that the thread would borrow instead of own |
+| `E0310` | A borrow, a `@nonsend` type, a value that owns memory where another thread or a pipe would get it, or a scoped thread handle escaping `thread.scope` |
+| `E0311` | An argument of an unscoped `spawn` that the thread would borrow instead of own |
 | `E0313` | A raw pointer that goes to another thread outside `unsafe` |
 | `E0314` | The handle of `spawn` is not bound |
+| `E0315` | Unconsumed, discarded, or overwritten `@linear` value |
 | `E0401` | `bits(...)` pattern width mismatch vs scrutinee width |
 | `E0409` | Unreachable `bits(...)` arm (shadowed by preceding arms) |
 | `E0410` | Non-exhaustive branching `if` (missing concrete value, or missing `else:` on a tagless form used as a value) |

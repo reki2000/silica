@@ -1,0 +1,65 @@
+package main
+
+import std.thread
+
+fn sum_slice(xs []u32) u32 {
+    var acc u32 = 0
+    for v in xs {
+        acc += v
+    }
+    acc
+}
+
+fn fill_slice(dst mut []u32, base u32) {
+    for i in 0..<dst.len {
+        dst[i] = base + i.u32
+    }
+}
+
+struct Counters {
+    a u32
+    b u32
+}
+
+fn bump(mut x u32, by u32) {
+    x += by
+}
+
+pub fn main() {
+    // 1. Parallel read-borrows of the same array
+    let data [6]u32 = [1, 2, 3, 4, 5, 6]
+    var s1 u32 = 0
+    var s2 u32 = 0
+    thread.scope {
+        let h1 = spawn sum_slice(data[0..<3])
+        let h2 = spawn sum_slice(data[3..<6])
+        s1 = h1.join()
+        s2 = h2.join()
+    }
+    (s1 + s2).u64.assert_eq(21)
+
+    // 2. Parallel disjoint mutable borrows via split_at_mut
+    var buf [8]u32
+    let (left, right) = buf.split_at_mut(4)
+    thread.scope {
+        let h1 = spawn fill_slice(left, 10)
+        let h2 = spawn fill_slice(right, 100)
+        h1.join()
+        h2.join()
+    }
+    buf[0].u64.assert_eq(10)
+    buf[3].u64.assert_eq(13)
+    buf[4].u64.assert_eq(100)
+    buf[7].u64.assert_eq(103)
+
+    // 3. Parallel disjoint mutable struct fields
+    var c = Counters{a: 1, b: 2}
+    thread.scope {
+        let h1 = spawn bump(mut c.a, 40)
+        let h2 = spawn bump(mut c.b, 50)
+        h1.join()
+        h2.join()
+    }
+    c.a.u64.assert_eq(41)
+    c.b.u64.assert_eq(52)
+}

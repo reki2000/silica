@@ -1,0 +1,8 @@
+// expect-error: E0301
+package test
+
+pub fn main() {
+    let n u32 = 5
+    let f = | x u32 | x + n
+    let _ = f(1)
+}

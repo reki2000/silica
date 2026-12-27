@@ -2173,6 +2173,60 @@ func splitTupleFloat(tok lexer.Token) (string, string, bool) {
 	return first, second, true
 }
 
+// parseClosureExpr parses `|| body` or `|p1, p2| body`.
+func (p *parser) parseClosureExpr(allowStructLit bool) ast.Expr {
+	start := p.cur().Span
+	var params []ast.Param
+	if p.match(lexer.TokenOrOr) {
+		// zero-parameter closure `|| ...`
+	} else {
+		p.expect(lexer.TokenPipe, "`|`")
+		for !p.at(lexer.TokenPipe) && !p.at(lexer.TokenEOF) {
+			pStart := p.cur().Span
+			mode := ast.ModeRead
+			hasMode := false
+			if p.match(lexer.TokenMut) {
+				mode = ast.ModeMut
+				hasMode = true
+			} else if p.match(lexer.TokenMove) {
+				mode = ast.ModeMove
+				hasMode = true
+			}
+			nameTok, _ := p.expect(lexer.TokenIdent, "parameter name")
+			var pType ast.TypeExpr
+			if !p.atAny(lexer.TokenComma, lexer.TokenPipe, lexer.TokenEOF) {
+				pType = p.parseTypeAtom()
+			}
+			params = append(params, ast.Param{
+				Name:            nameTok.Text,
+				Mode:            mode,
+				Type:            pType,
+				HasExplicitMode: hasMode,
+				Span:            p.spanFrom(pStart),
+			})
+			if !p.match(lexer.TokenComma) {
+				break
+			}
+		}
+		p.expect(lexer.TokenPipe, "`|`")
+	}
+	var body *ast.BlockExpr
+	if p.at(lexer.TokenLBrace) {
+		body = p.parseBlock()
+	} else {
+		expr := p.parseExpr(allowStructLit)
+		body = &ast.BlockExpr{
+			TailExpr: expr,
+			Span:     expr.NodeSpan(),
+		}
+	}
+	return &ast.ClosureExpr{
+		Params: params,
+		Body:   body,
+		Span:   p.spanFrom(start),
+	}
+}
+
 func (p *parser) parsePrimary(allowStructLit bool) ast.Expr {
 	start := p.cur().Span
 	if p.inBrackets && p.atAny(lexer.TokenMut, lexer.TokenLBracket, lexer.TokenFn) {
@@ -2247,6 +2301,8 @@ func (p *parser) parsePrimary(allowStructLit bool) ast.Expr {
 		return p.parseArrayLit()
 	case lexer.TokenLBrace:
 		return p.parseBlock()
+	case lexer.TokenPipe, lexer.TokenOrOr:
+		return p.parseClosureExpr(allowStructLit)
 	case lexer.TokenIf:
 		return p.parseIfExpr()
 	case lexer.TokenUnsafe:
@@ -2288,6 +2344,18 @@ func (p *parser) parsePrimary(allowStructLit bool) ast.Expr {
 			p.advance()
 			call := p.parsePostfix(allowStructLit)
 			return &ast.SpawnExpr{Call: call, Span: p.spanFrom(start)}
+		}
+
+		// `thread.scope { ... }`: lexical scoped parallel borrowing block.
+		if p.cur().Text == "thread" &&
+			p.peek(1).Kind == lexer.TokenDot && !p.peek(1).AfterNL &&
+			p.peek(2).Kind == lexer.TokenIdent && p.peek(2).Text == "scope" &&
+			p.peek(3).Kind == lexer.TokenLBrace && !p.peek(3).AfterNL {
+			p.advance() // thread
+			p.advance() // .
+			p.advance() // scope
+			body := p.parseBlock()
+			return &ast.ScopeExpr{Body: body, Span: p.spanFrom(start)}
 		}
 
 		tok := p.advance()

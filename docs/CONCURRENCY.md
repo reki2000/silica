@@ -2,7 +2,7 @@
 
 本仕様書は、Silica プログラミング言語（`.slc`）における安全・直感的・高可読な Go チャネル風並行処理機構の言語仕様、型・借用検査規則、および Stage 0（Go 実装）/ Stage 1（自己ホスト実装 `self/`）における決定論的 C23 / `--portable-c` ローワリング仕様を定義する。
 
-> **実装状況**: 実装済みなのは `import std.thread` の `spawn callee(args...)`、`Pipe[T]`、`Latch[T]` である（[Language Guide](LANGUAGE.md) の "Threads (`std.thread`)"）。診断は `E0310`、`E0311`、`E0313`、`E0314` が対応する。`Chan[T]`、`select`、`scope`、`spawn` のブロック形式、`.detach` は未実装で、本書はその設計である。
+> **実装状況**: 実装済みなのは `import std.thread` の `spawn callee(args...)`、語彙スコープ並列借用ブロック `thread.scope { ... }`、`Pipe[T]`、`Latch[T]` である（[Language Guide](LANGUAGE.md) の "Threads (`std.thread`)"）。診断は `E0310`、`E0311`、`E0313`、`E0314`（および `thread.scope` 内の競合に対する `E0302`）が対応する。`Chan[T]`、`select`、`spawn` のインラインブロック形式、`.detach` は未実装で、本書はその設計である。
 
 ---
 

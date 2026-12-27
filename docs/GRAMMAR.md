@@ -142,11 +142,16 @@ CallArgs  := "(" ( ( "mut" | "move" )? Expr ) % "," ")"
 Primary   := IntLit | FloatLit | StringLit | FString | CharLit | "true" | "false" | "none" | "self"
            | Ident
            | "spawn" Postfix                             // when an Ident follows on the same line
+           | "thread" "." "scope" Block                  // lexical scoped parallel block
+           | Closure
            | "." Member CallArgs?                        // `.Variant` of the expected enum
            | "(" Expr ")" | "(" Expr "," ( Expr % "," )? ")"
            | "[" ( Expr % "," )? "]"
            | StructLit | Block | If
            | "unsafe" Block
+
+Closure      := ( "||" | "|" ( ClosureParam % "," )? "|" ) ( Block | Expr )
+ClosureParam := ( "mut" | "move" )? Ident TypeAtom?
            | "return" Expr? | "break" | "continue"       // for example after `??`
            | "bitcast" "(" Type "," Expr ")" | "size_of" "(" Type ")"
            | "offset_of" "(" Type "," Member ")"

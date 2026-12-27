@@ -32,6 +32,7 @@ func (c *checker) checkSpawn(e *ast.SpawnExpr) Expr {
 	}
 	ret := call.Type
 	call.SpawnResult = ret
+	call.InScope = c.inThreadScope > 0
 	if ret == nil || ret.Kind == TypeVoid {
 		call.SpawnResult = VoidType()
 		call.Type = StructType("thread__Handle")
@@ -40,6 +41,22 @@ func (c *checker) checkSpawn(e *ast.SpawnExpr) Expr {
 	}
 	call.Span = e.Span
 	return call
+}
+
+// checkScope checks `thread.scope { ... }`.
+func (c *checker) checkScope(e *ast.ScopeExpr, expected *Type) Expr {
+	if !c.prog.UsesThreads {
+		c.errorf("E0201", e.Span, "`thread.scope` needs `import std.thread`")
+		return &ErrorExpr{Span: e.Span}
+	}
+	c.inThreadScope++
+	blk := c.checkBlock(e.Body, expected, c.valuePos)
+	c.inThreadScope--
+	t := VoidType()
+	if blk != nil && blk.Type != nil {
+		t = blk.Type
+	}
+	return &ScopeExpr{Body: blk, Type: t, Span: e.Span}
 }
 
 // checkMessageTypes checks what goes through pipes and latches, when all types are known.
@@ -67,23 +84,49 @@ func (c *checker) checkMessageTypes() {
 // SendProblem tells why a value of type t cannot go to another thread: the code of the
 // diagnostic and its text, or empty strings when it can.
 func (p *Program) SendProblem(t *Type) (code, why string) {
-	return p.sendProblem(t, make(map[string]bool))
+	return p.sendProblem(t, make(map[string]bool), false)
 }
 
-func (p *Program) sendProblem(t *Type, visiting map[string]bool) (code, why string) {
+// SendProblemScoped is like SendProblem for `spawn` inside `thread.scope`, where
+// borrows (`[]T`, `mut []T`, `view`) are permitted because all threads join before
+// the scope exits.
+func (p *Program) SendProblemScoped(t *Type) (code, why string) {
+	return p.sendProblem(t, make(map[string]bool), true)
+}
+
+func (p *Program) sendProblem(t *Type, visiting map[string]bool, allowBorrows bool) (code, why string) {
 	if t == nil {
 		return "", ""
 	}
 	first := func(ts ...*Type) (string, string) {
 		for _, x := range ts {
-			if code, why := p.sendProblem(x, visiting); code != "" {
+			if code, why := p.sendProblem(x, visiting, allowBorrows); code != "" {
 				return code, why
 			}
 		}
 		return "", ""
 	}
 	switch t.Kind {
-	case TypeSlice, TypeView:
+	case TypeSlice:
+		if allowBorrows {
+			return first(t.Elem)
+		}
+		return "E0310", fmt.Sprintf("`%s` is a borrow, which cannot go to another thread", t.String())
+	case TypeView:
+		if allowBorrows {
+			if vd := p.LookupView(t.Name); vd != nil {
+				if sd := p.Structs[vd.Target]; sd != nil {
+					for _, fname := range vd.Order {
+						if fd := sd.Fields[fname]; fd != nil {
+							if code, why := first(fd.Type); code != "" {
+								return code, why
+							}
+						}
+					}
+				}
+			}
+			return "", ""
+		}
 		return "E0310", fmt.Sprintf("`%s` is a borrow, which cannot go to another thread", t.String())
 	case TypePtr:
 		return "E0313", fmt.Sprintf("raw pointer `%s` cannot go to another thread outside `unsafe`; put it in a struct with `@unsafe_send`", t.String())

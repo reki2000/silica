@@ -1,0 +1,11 @@
+// expect-error: E0315
+package test
+
+@linear
+struct Token {
+    id u32
+}
+
+pub fn main() {
+    let t = Token{id: 1}
+}
