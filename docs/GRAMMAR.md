@@ -59,7 +59,7 @@ BitField      := ( Member | "_" ) Type ( "[" IntLit ( ":" IntLit )? "]" )? ( "="
 View          := "view" Ident "of" Ident "{" ( "mut"? Member ( "as" Ident )? ) % Sep "}"
 Interface     := "interface" Ident "{" FnSig* "}"
 Extern        := "extern" StringLit "{" FnSig* "}"
-Impl          := "impl" TypeParams? ( Ident "for" )? Ident TypeArgs? "{" ( Attr* "pub"? Fn )* "}"
+Impl          := "impl" TypeParams? ( Ident ( "." Ident )? "for" )? Ident TypeArgs? "{" ( Attr* "pub"? Fn )* "}"
 
 FnSig         := "fn" Ident Params Type?
 Fn            := "unsafe"? "fn" Ident TypeParams? Params Type? ( Block | "=" Expr )
@@ -170,7 +170,7 @@ Pattern   := "_" | "none"
            | ( Ident ( "." Ident )? )? "." Member ( "(" Name % "," ")" )?   // `E.V(x)`, `.V(x)`
            | Ident? TypeAtom                                       // `T` or `v T`
            | "bits" "(" BitSeg % "," ")"
-Bound     := "-"? IntLit | CharLit | Ident                         // `Ident` is a constant
+Bound     := "-"? IntLit | CharLit | Ident ( "." Ident )?          // `Ident` is a constant
 BitSeg    := bits of `0` `1` `?` `_` | ( Ident | "_" ) Type
 ```
 

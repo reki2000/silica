@@ -728,6 +728,16 @@ func (p *parser) parseImplDecl(start span.Span, attrs []ast.Attr, pub bool) *ast
 	var ifaceName, targetName string
 	var targetTypeArgs []ast.TypeArg
 	if tok, ok := p.expect(lexer.TokenIdent, "type or interface name"); ok {
+		if p.at(lexer.TokenDot) {
+			// an interface of another package
+			p.advance()
+			if iTok, ok2 := p.expect(lexer.TokenIdent, "interface name"); ok2 {
+				tok.Text += "." + iTok.Text
+			}
+			if !p.at(lexer.TokenFor) {
+				p.errorAtCur("a package can only add methods to its own types")
+			}
+		}
 		if p.match(lexer.TokenFor) {
 			ifaceName = tok.Text
 			if tTok, ok2 := p.expect(lexer.TokenIdent, "target type name"); ok2 {
@@ -2683,6 +2693,9 @@ func (p *parser) parsePattern() ast.Pattern {
 					Span: p.spanFrom(start),
 				}
 			}
+			if k := p.peek(3).Kind; p.peek(2).Kind == lexer.TokenIdent && (k == lexer.TokenDotDotEq || k == lexer.TokenDotDotLT) {
+				return p.parseValuePattern()
+			}
 			enumTok := p.advance()
 			enumName := enumTok.Text
 			p.expect(lexer.TokenDot, "`.`")
@@ -2808,7 +2821,14 @@ func (p *parser) parsePatternBound() (string, ast.Expr) {
 		return tok.Text, &ast.CharLitExpr{Value: unquoteChar(tok.Text), Raw: tok.Text, Span: tok.Span}
 	case lexer.TokenIdent:
 		tok := p.advance()
-		return tok.Text, &ast.IdentExpr{Name: tok.Text, Span: tok.Span}
+		var bound ast.Expr = &ast.IdentExpr{Name: tok.Text, Span: tok.Span}
+		if p.match(lexer.TokenDot) {
+			if name, ok := p.expect(lexer.TokenIdent, "constant name"); ok {
+				bound = &ast.FieldExpr{Target: bound, Field: name.Text, Span: p.spanFrom(tok.Span)}
+				return tok.Text + "." + name.Text, bound
+			}
+		}
+		return tok.Text, bound
 	default:
 		neg := p.at(lexer.TokenMinus)
 		e := p.parseIntOrNegLit()

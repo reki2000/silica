@@ -828,6 +828,7 @@ func (e *CallExpr) exprNode()           {}
 type FieldExpr struct {
 	Target Expr
 	Field  string
+	Free   string // see MethodCallExpr.Free
 	Span   span.Span
 }
 
@@ -850,7 +851,10 @@ type MethodCallExpr struct {
 	Receiver Expr
 	Method   string
 	Args     []CallArg
-	Span     span.Span
+	// Free is the function that the call means when the receiver has no such method, or "-" for
+	// none. It is empty before packages are linked, and then the function is Method.
+	Free string
+	Span span.Span
 }
 
 func (e *MethodCallExpr) NodeSpan() span.Span { return e.Span }
@@ -914,6 +918,7 @@ const (
 type CascadeStep struct {
 	Kind      CascadeStepKind
 	Name      string // for CascadeFieldAssign / CascadeCall
+	Free      string // for CascadeCall, see MethodCallExpr.Free
 	Index     Expr   // for CascadeIndexAssign
 	Op        AssignOp
 	Args      []CallArg // for CascadeCall when HasParens is true

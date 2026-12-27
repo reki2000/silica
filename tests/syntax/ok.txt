@@ -14,6 +14,7 @@ view V of P { mut a, b as W }
 interface I { fn tick(mut self); fn get(self) u32 }
 impl[T] P[T, 4] { fn new() P[T, 4] = P{a, b: 1} }
 impl I for P { fn tick(mut self) {} }
+impl y.I for P { fn tick(mut self) {} }
 const N usize = 0x1F + 0b1 + 0o17 + 1_000
 unsafe fn f(p *const u8, q *mut [4]u8, s mut []u8, move o Own[u8]) (u8, bool) { (1, true) }
 extern "C" { fn puts(p *const u8) i32 }
@@ -176,5 +177,19 @@ fn pick(f fn(u32) u32 | None) fn(u32) u32 {
     if f {
     case p fn(u32) u32: p
     case fn(), none: &k
+    }
+}
+=== package_names
+package a
+import y
+fn f(n u32, c y.Color) u32 {
+    let a = if n {
+    case y.LO: 1
+    case 3..<y.LO, y.LO..=y.HI: 2
+    else: 3
+    }
+    if c {
+    case y.Color.Red: a
+    else: y.g(n)
     }
 }

@@ -72,6 +72,17 @@ func TestFunctionPointers(t *testing.T) {
 	}
 }
 
+// TestPackages builds a program of three packages that use the same names.
+func TestPackages(t *testing.T) {
+	slc := buildSlc(t)
+	src := filepath.Join("run", "packages", "app")
+	for _, opt := range []string{"-O2", "--debug"} {
+		if got, want := runSLC(t, slc, "run", opt, src), "9 11 30 green 7 14 25 18 6 5 2 300 1 2 3 1 5 7"; got != want {
+			t.Errorf("%s = %q, want %q", opt, got, want)
+		}
+	}
+}
+
 // TestCopy runs the explicit copies of plain data with both compilers, and checks the
 // lengths and the bounds that are only known at run time.
 func TestCopy(t *testing.T) {

@@ -1191,11 +1191,14 @@ func (c *checker) resolveInterfaces() {
 func (c *checker) resolveExterns() {
 	for _, d := range c.astExterns {
 		for _, s := range d.Sigs {
-			if _, dup := c.prog.ExternFuncs[s.Name]; dup {
-				c.errorf("E0201", s.Span, fmt.Sprintf("duplicate extern function `%s`", s.Name))
+			sig := c.resolveFuncSig(s, d.ABI)
+			if prev, dup := c.prog.ExternFuncs[s.Name]; dup {
+				// packages may declare the same C function
+				if !fnRefType(prev.Params, prev.ReturnType, "extern").Equal(fnRefType(sig.Params, sig.ReturnType, "extern")) {
+					c.errorf("E0201", s.Span, fmt.Sprintf("extern function `%s` is declared with another type before", s.Name))
+				}
 				continue
 			}
-			sig := c.resolveFuncSig(s, d.ABI)
 			c.prog.ExternFuncs[s.Name] = sig
 			c.prog.ExternOrder = append(c.prog.ExternOrder, s.Name)
 		}
@@ -4372,20 +4375,20 @@ func (c *checker) checkMethodCall(e *ast.MethodCallExpr, expected *Type) Expr {
 			return c.checkIndirectCall(&ast.FieldExpr{Target: e.Receiver, Field: e.Method, Span: e.Span}, e.Args, e.Span)
 		}
 	}
-	return c.resolveUFCSCall(recv, e.Method, e.Args, true, e.Span)
+	return c.resolveUFCSCall(recv, e.Method, e.Free, e.Args, true, e.Span)
 }
 
 // resolveUFCSCall resolves `recv.method(args)` or, without parentheses, `recv.method`. The
 // short form reads like a field, so it is limited to calls that only read the receiver.
-func (c *checker) resolveUFCSCall(recv Expr, method string, args []ast.CallArg, hasParens bool, sp span.Span) Expr {
-	res := c.lookupUFCSCall(recv, method, args, hasParens, sp)
+func (c *checker) resolveUFCSCall(recv Expr, method, free string, args []ast.CallArg, hasParens bool, sp span.Span) Expr {
+	res := c.lookupUFCSCall(recv, method, free, args, hasParens, sp)
 	if !hasParens && callChangesReceiver(res) {
 		c.errorf("E0201", sp, fmt.Sprintf("`%s` modifies or consumes its receiver; write `%s()`", method, method))
 	}
 	return res
 }
 
-func (c *checker) lookupUFCSCall(recv Expr, method string, args []ast.CallArg, hasParens bool, sp span.Span) Expr {
+func (c *checker) lookupUFCSCall(recv Expr, method, free string, args []ast.CallArg, hasParens bool, sp span.Span) Expr {
 	rt := recv.ExprType()
 	if rt.Kind == TypeError {
 		return &ErrorExpr{Type: ErrorType(), Span: sp}
@@ -4445,10 +4448,13 @@ func (c *checker) lookupUFCSCall(recv Expr, method string, args []ast.CallArg, h
 	if br, ok := builtinRuntimeFuncs[method]; ok {
 		return c.checkFreeUFCS(method, method, br.params, br.ret, false, true, recv, args, sp)
 	}
-	if ext, ok := c.prog.ExternFuncs[method]; ok {
-		return c.checkFreeUFCS(method, method, ext.Params, ext.ReturnType, true, false, recv, args, sp)
+	if free == "" {
+		free = method
 	}
-	if fn := c.prog.FuncByMangled[method]; fn != nil && !fn.IsMethod {
+	if ext, ok := c.prog.ExternFuncs[free]; ok {
+		return c.checkFreeUFCS(free, free, ext.Params, ext.ReturnType, true, false, recv, args, sp)
+	}
+	if fn := c.prog.FuncByMangled[free]; fn != nil && !fn.IsMethod {
 		return c.checkFreeUFCS(fn.Name, fn.MangledName, fn.Params, fn.ReturnType, false, false, recv, args, sp)
 	}
 
@@ -5440,7 +5446,7 @@ func (c *checker) checkField(e *ast.FieldExpr, expected *Type) Expr {
 	}
 
 	// Steps 2..5: 0-arg conversion, method, built-in UFCS helper, or free function.
-	return c.resolveUFCSCall(target, e.Field, nil, false, e.Span)
+	return c.resolveUFCSCall(target, e.Field, e.Free, nil, false, e.Span)
 }
 
 func (c *checker) lookupDirectField(target Expr, field string, sp span.Span) *FieldExpr {
@@ -5768,7 +5774,7 @@ func (c *checker) checkCascade(e *ast.CascadeExpr) Expr {
 			})
 
 		case ast.CascadeCall:
-			call := c.resolveUFCSCall(target, st.Name, st.Args, st.HasParens, st.Span)
+			call := c.resolveUFCSCall(target, st.Name, st.Free, st.Args, st.HasParens, st.Span)
 			if inPlace && !mutable && cascadeCallMutates(call) {
 				c.errorf("E0201", st.Span, fmt.Sprintf("cannot call mutating method `%s` on immutable value in cascade", st.Name))
 			}

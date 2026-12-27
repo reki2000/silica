@@ -1,0 +1,36 @@
+package units
+
+extern "C" { fn abs(n i32) i32 }
+
+pub const SIDE usize = 3
+pub const LIMIT u32 = 10
+const STEP u32 = 2
+
+pub struct Pair[T] {
+    first T
+    second T
+}
+
+impl[T] Pair[T] {
+    pub fn of(first T, second T) Pair[T] = Pair{first: first, second: second}
+    pub fn swapped(self) Pair[T] = Pair{first: self.second, second: self.first}
+}
+
+pub interface Area {
+    fn area(self) u32
+}
+
+pub bitstruct Mode : u8 {
+    fast u1
+    level u7
+}
+
+pub fn twice(n u32) u32 = n.scale(STEP)
+
+pub fn largest[T](a T, b T) T = if a > b { a } else { b }
+
+pub fn distance(a i32, b i32) u32 = unsafe { abs(a - b) }.u32
+
+pub fn measure(x Area) u32 = x.area * STEP
+
+fn scale(n u32, by u32) u32 = n * by
