@@ -612,5 +612,61 @@ for ui in \
     fi
 done
 
+# 9. CLI tools: --version, fmt, bindgen (--c / --dart / --wgsl)
+echo "[9/9] CLI tools (--version, fmt, bindgen)"
+if vout="$("$SLC" --version 2>&1)" && grep -q '^slc ' <<<"$vout"; then
+    pass
+else
+    fail "--version: $vout"
+fi
+
+cat >"$TMPDIR/messy.slc" <<'EOF'
+package main
+fn add(a u32,b u32) u32{
+let x=a+b
+x
+}
+pub fn main(){}
+EOF
+if "$SLC" fmt "$TMPDIR/messy.slc" 2>"$TMPDIR/err.txt" && grep -q '    let x = a + b' "$TMPDIR/messy.slc"; then
+    pass
+else
+    fail "fmt: $(cat "$TMPDIR/err.txt" "$TMPDIR/messy.slc")"
+fi
+
+cat >"$TMPDIR/bind_src.slc" <<'EOF'
+package demo
+@repr(c)
+@gpu_layout(storage)
+pub struct Pixel {
+    r u32
+    g u32
+}
+bitstruct Rgba : u32 {
+    r u8
+    g u8
+    b u8
+    a u8
+}
+@export(c)
+pub fn blend(a u32, b u32) u32 = a + b
+pub fn main() {}
+EOF
+if hout="$("$SLC" bindgen --c "$TMPDIR/bind_src.slc" 2>&1)" && grep -q 'uint32_t blend(uint32_t a, uint32_t b);' <<<"$hout" && grep -q 'typedef struct Pixel' <<<"$hout"; then
+    pass
+else
+    fail "bindgen --c: $hout"
+fi
+if dout="$("$SLC" bindgen --dart "$TMPDIR/bind_src.slc" 2>&1)" && grep -q '@ffi.Native<ffi.Uint32 Function(ffi.Uint32, ffi.Uint32)>' <<<"$dout" && grep -q 'final class Pixel extends ffi.Struct' <<<"$dout"; then
+    pass
+else
+    fail "bindgen --dart: $dout"
+fi
+if wout="$("$SLC" bindgen --wgsl "$TMPDIR/bind_src.slc" 2>&1)" && grep -q 'fn Rgba_get_r(' <<<"$wout" && grep -q 'struct Pixel {' <<<"$wout"; then
+    pass
+else
+    fail "bindgen --wgsl: $wout"
+fi
+
 echo "==> Result: $PASS passed, $FAIL failed"
 [[ "$FAIL" -eq 0 ]]

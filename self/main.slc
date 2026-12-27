@@ -795,12 +795,124 @@ fn run_target() {
     }
 }
 
+fn fmt_one_file(path String) bool {
+    if os.read_file(path) {
+    case content String:
+        var diags = new_diag_bag()
+        let r = format_source(path, content, mut diags)
+        if !r.1 {
+            var sm = new_source_map()
+            let _ = sm.add_file(move path.clone, move content)
+            os.eprint(diags.render_all(sm))
+            return false
+        }
+        if r.0 != content {
+            if !os.write_file(path, r.0) {
+                os.eprint("error: failed to write ")
+                os.eprintln(path)
+                return false
+            }
+        }
+        true
+    case none:
+        os.eprint("error: failed to read ")
+        os.eprintln(path)
+        false
+    }
+}
+
+fn fmt_target() {
+    if os.argc < 3 {
+        os.eprintln("usage: slc fmt <file.slc | dir>...")
+        os.exit(1)
+    }
+    var ok = true
+    for i in 2..<os.argc {
+        let target = os.argv(i)
+        if os.is_dir(target) {
+            if os.list_dir(target) {
+            case entries List[String]:
+                for j in 0..<entries.len {
+                    if ends_with_slc(entries[j]) {
+                        let full = join_path(target, entries[j])
+                        if !fmt_one_file(full) { ok = false }
+                    }
+                }
+            case none:
+                os.eprint("error: failed to list directory ")
+                os.eprintln(target)
+                ok = false
+            }
+        } else {
+            if !fmt_one_file(target) { ok = false }
+        }
+    }
+    if !ok { os.exit(1) }
+}
+
+fn bindgen_target() {
+    var mode = String.from("c")
+    var out_path = String.new
+    var target = String.new
+    var i usize = 2
+    for i < os.argc {
+        let arg = os.argv(i)
+        if arg == "--c" {
+            mode = String.from("c")
+        } else if arg == "--dart" {
+            mode = String.from("dart")
+        } else if arg == "--wgsl" {
+            mode = String.from("wgsl")
+        } else if arg == "-o" && i + 1 < os.argc {
+            i += 1
+            out_path = os.argv(i)
+        } else if target.len == 0 {
+            target = move arg
+        }
+        i += 1
+    }
+    if target.len == 0 {
+        os.eprintln("usage: slc bindgen [--c | --dart | --wgsl] [-o out] <file.slc | dir>")
+        os.exit(1)
+    }
+    var sm = new_source_map()
+    var diags = new_diag_bag()
+    var ast = new_ast()
+    load_and_parse(target, mut sm, mut ast, mut diags)
+    exit_on_errors(sm, diags)
+    let prog = check_files(sm, mut ast, mut diags)
+    exit_on_errors(sm, diags)
+
+    var generated = String.new
+    if mode == "dart" {
+        generated = emit_dart_ffi(ast, prog)
+    } else if mode == "wgsl" {
+        generated = emit_wgsl(ast, prog)
+    } else {
+        generated = emit_c_header(ast, prog)
+    }
+    if out_path.len > 0 {
+        if !os.write_file(out_path, generated) {
+            os.eprint("error: failed to write ")
+            os.eprintln(out_path)
+            os.exit(1)
+        }
+    } else {
+        os.print(generated)
+    }
+}
+
 pub fn main() {
     if os.argc < 2 {
-        os.eprintln("usage: slc --self-test | lex | parse | check | build | run <file.slc | dir>")
+        os.eprintln("usage: slc --version | --self-test | lex | parse | check | build | run | fmt | bindgen <file.slc | dir>")
         os.exit(1)
     }
     let cmd = os.argv(1)
+    if cmd == "--version" || cmd == "-v" || cmd == "version" {
+        os.print("slc ")
+        os.println(slc_version())
+        return
+    }
     if cmd == "--self-test" {
         run_self_test()
         return
@@ -835,6 +947,14 @@ pub fn main() {
     }
     if cmd == "run" {
         run_target()
+        return
+    }
+    if cmd == "fmt" {
+        fmt_target()
+        return
+    }
+    if cmd == "bindgen" {
+        bindgen_target()
         return
     }
     os.eprint("error: unknown subcommand ")
