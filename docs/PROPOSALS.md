@@ -10,9 +10,9 @@ The items below were checked against the current compiler. The text of each item
 
 | State | Items |
 | :--- | :--- |
-| Done | A1, A2 (constant indexes at compile time, other indexes with `--debug`), A3, A4, B1, B2, B3 (`fn texel[PSM u32]`, called as `texel[T4](c, u, v)`), C1, C3 (`slice_from_raw`) |
+| Done | A1, A2 (constant indexes at compile time, other indexes with `--debug`), A3, A4, B1, B2, B3 (`fn texel[PSM u32]`, called as `texel[T4](c, u, v)`), C1, C3 (`slice_from_raw`), C8 |
 | Partly done | B4 (`--target-cpu` exists, but no compile-time test for a CPU feature), C2 (`size_of` and `offset_of` exist, but no `Own[T].zeroed`) |
-| Open | A5 to A7, C4 to C8, D1 to D7 |
+| Open | A5 to A7, C4 to C7, D1 to D7 |
 
 ## Suggested Order
 

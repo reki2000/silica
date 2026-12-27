@@ -1,0 +1,16 @@
+// expect-error: E0201
+package test
+
+extern "C" { fn puts(s *const i8) i32 }
+
+fn add(a u32, b u32) u32 = a + b
+unsafe fn low(a u32, b u32) u32 = a - b
+fn take(mut a u32, b u32) u32 {
+    a += b
+    a
+}
+
+pub fn main() {
+    let f = &puts
+    let _ = f("a".as_bytes.len)
+}

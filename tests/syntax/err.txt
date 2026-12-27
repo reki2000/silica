@@ -79,3 +79,6 @@ fn f() { let a = xs[1:2] }
 === colon_slice_open
 package a
 fn f() { let a = xs[:] }
+=== function_type_without_parentheses
+package a
+fn f(g fn u32) {}

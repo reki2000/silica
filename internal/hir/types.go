@@ -63,6 +63,11 @@ type Type struct {
 	Name      string  // name for Struct, Enum, BitStruct, View, TypeParam
 	Bound     string  // interface bound for TypeParam (may be empty)
 	TypeArgs  []*Type // pending unresolved generic args for Struct template inside generic bodies
+
+	// How each parameter of Fn is passed.
+	FnModes []ParamMode
+	// "extern", "unsafe" or "interp" for a function that `fn(...)` cannot call, or "".
+	FnAbi string
 }
 
 var (
@@ -327,13 +332,25 @@ func MapType(key, val *Type) *Type {
 }
 
 // FnType returns a function pointer type `fn(params...) ret`.
-func FnType(params []*Type, ret *Type) *Type {
+func FnType(params []*Type, modes []ParamMode, ret *Type) *Type {
 	cp := make([]*Type, len(params))
 	copy(cp, params)
 	if ret == nil {
 		ret = VoidType()
 	}
-	return &Type{Kind: TypeFn, FnParams: cp, FnReturn: ret}
+	return &Type{Kind: TypeFn, FnParams: cp, FnModes: append([]ParamMode(nil), modes...), FnReturn: ret}
+}
+
+// fnRefType returns the type of `&f`.
+func fnRefType(params []*ParamDef, ret *Type, abi string) *Type {
+	types := make([]*Type, len(params))
+	modes := make([]ParamMode, len(params))
+	for i, p := range params {
+		types[i], modes[i] = p.Type, p.Mode
+	}
+	t := FnType(types, modes, ret)
+	t.FnAbi = abi
+	return t
 }
 
 // StructType returns a nominal struct type.
@@ -460,11 +477,23 @@ func (t *Type) String() string {
 		parts := make([]string, len(t.FnParams))
 		for i, p := range t.FnParams {
 			parts[i] = p.String()
+			if i < len(t.FnModes) && t.FnModes[i] != ModeRead {
+				parts[i] = t.FnModes[i].String() + " " + parts[i]
+			}
+		}
+		prefix := "fn("
+		switch t.FnAbi {
+		case "extern":
+			prefix = "extern \"C\" fn("
+		case "unsafe":
+			prefix = "unsafe fn("
+		case "interp":
+			prefix = "@cc(interp) fn("
 		}
 		if t.FnReturn == nil || t.FnReturn.Kind == TypeVoid {
-			return "fn(" + strings.Join(parts, ", ") + ")"
+			return prefix + strings.Join(parts, ", ") + ")"
 		}
-		return "fn(" + strings.Join(parts, ", ") + ") " + t.FnReturn.String()
+		return prefix + strings.Join(parts, ", ") + ") " + t.FnReturn.String()
 	case TypeStruct:
 		if len(t.TypeArgs) > 0 {
 			parts := make([]string, len(t.TypeArgs))
@@ -538,11 +567,11 @@ func (t *Type) Equal(other *Type) bool {
 	case TypeMap:
 		return t.Key.Equal(other.Key) && t.Val.Equal(other.Val)
 	case TypeFn:
-		if len(t.FnParams) != len(other.FnParams) {
+		if t.FnAbi != other.FnAbi || len(t.FnParams) != len(other.FnParams) {
 			return false
 		}
 		for i := range t.FnParams {
-			if !t.FnParams[i].Equal(other.FnParams[i]) {
+			if t.FnModes[i] != other.FnModes[i] || !t.FnParams[i].Equal(other.FnParams[i]) {
 				return false
 			}
 		}

@@ -163,3 +163,18 @@ fn f() u32 {
     let (m, _) = t
     become f()
 }
+=== function_pointer_types
+package a
+struct S {
+    a fn()
+    b fn(u32, mut S, move String, mut []u8) [2]u32
+    c [4]fn(fn() u32) fn(u32)
+}
+fn pick(f fn(u32) u32 | None) fn(u32) u32 {
+    let t = List[fn(u32) u32].new
+    let g fn(u32) = &h
+    if f {
+    case p fn(u32) u32: p
+    case fn(), none: &k
+    }
+}

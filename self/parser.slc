@@ -293,7 +293,7 @@ struct ParserState {
 // Reports whether k can begin a type expression.
 fn starts_type(k TokKind) bool {
     k == TokKind.Ident || k == TokKind.Mut ||
-        k == TokKind.LBracket || k == TokKind.Star || k == TokKind.LParen
+        k == TokKind.LBracket || k == TokKind.Star || k == TokKind.LParen || k == TokKind.Fn
 }
 
 fn is_none_type(ast Ast, tid u32) bool {
@@ -1444,6 +1444,29 @@ impl ParserState {
             tn.is_mut = is_mut
             tn.elem_id = elem
             ast.add_type(tn)
+        case TokKind.Fn:
+            self.advance(toks)
+            self.expect(sm, toks, mut diags, TokKind.LParen, "`(`")
+            self.paren_depth += 1
+            for !self.at(toks, TokKind.RParen) && !self.at(toks, TokKind.EOF) {
+                if self.at(toks, TokKind.Mut) && self.peek(toks, 1).kind != TokKind.LBracket {
+                    self.advance(toks)
+                } else {
+                    let _ = self.match_tok(toks, TokKind.Move)
+                }
+                let _ = self.parse_type(sm, toks, mut ast, mut diags)
+                if !self.match_tok(toks, TokKind.Comma) {
+                    break
+                }
+            }
+            self.paren_depth -= 1
+            self.expect(sm, toks, mut diags, TokKind.RParen, "`)`")
+            if starts_type(self.cur(toks).kind) && !self.cur(toks).after_nl {
+                let _ = self.parse_type_atom(sm, toks, mut ast, mut diags)
+            }
+            let sp = self.span_from(toks, start)
+            self.unsupported(mut diags, sp, "function pointer types are")
+            ast.add_type(mk_empty_type(TypeKind.Named, sp))
         case TokKind.LParen:
             self.advance(toks)
             var elems = List[u32].new
@@ -2285,7 +2308,7 @@ impl ParserState {
     fn parse_primary(mut self, sm SourceMap, toks List[Token], mut ast Ast, mut diags DiagBag, allow_struct_lit bool) u32 {
         let start = tok_span(self.cur(toks))
         let kind = self.cur(toks).kind
-        if self.in_brackets && (kind == TokKind.Mut || kind == TokKind.LBracket) {
+        if self.in_brackets && (kind == TokKind.Mut || kind == TokKind.LBracket || kind == TokKind.Fn) {
             return self.parse_bracket_type(sm, toks, mut ast, mut diags)
         }
         if kind {
@@ -2856,7 +2879,7 @@ impl ParserState {
         case TokKind.Dot:
             self.advance(toks) // .
             self.parse_enum_pattern(sm, toks, mut ast, mut diags, start, NO_ID)
-        case TokKind.LBracket, TokKind.Mut, TokKind.Star, TokKind.LParen:
+        case TokKind.LBracket, TokKind.Mut, TokKind.Star, TokKind.LParen, TokKind.Fn:
             self.parse_type_pattern(sm, toks, mut ast, mut diags)
         case TokKind.Ident:
             if self.at_word(sm, toks, "bits") && next.kind == TokKind.LParen && !next.after_nl {
@@ -2872,7 +2895,7 @@ impl ParserState {
                 item.text_id = tn.name
                 item.type_id = ast.add_type(tn)
                 ast.add_case_item(item)
-            case TokKind.LBracket, TokKind.Ident, TokKind.Star, TokKind.Mut, TokKind.LParen:
+            case TokKind.LBracket, TokKind.Ident, TokKind.Star, TokKind.Mut, TokKind.LParen, TokKind.Fn:
                 self.parse_type_pattern(sm, toks, mut ast, mut diags)
             else:
                 let ename = ast.intern_str(move tok_text(sm, self.advance(toks)))

@@ -134,6 +134,7 @@ The Stage 1 parser accepts the whole grammar. For syntax that the checker or cod
 - user-defined generics, constant generic parameters, and explicit type arguments
 - unions other than `T | None`, `pop`/`get`/`remove` on a collection of `T | None`, `error` declarations, `is`, and postfix `?`
 - `defer`, f-strings, and `return`/`break`/`continue` as expressions
+- function pointer types and calls through function pointers
 - `size_of`, `offset_of`, array lengths other than a literal, and qualified type names
 
 `self/*.slc` therefore uses the rest of the language only. `tests/syntax/` holds programs that both parsers accept or reject, and `syntax_core.slc`, `optional.slc`, `copy.slc`, `arrays.slc` and `array_values.slc` in `tests/run/` must print the same result with both compilers.

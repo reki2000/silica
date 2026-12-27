@@ -63,6 +63,7 @@ Top-level constants (`const NAME Type = expr`) support scalars and fixed arrays 
 | Fixed array | `[N]T` (e.g. `[65536]u8`) | Copy if `T` is Copy and the size is at most 64 bytes, else Move (`.clone` copies it) |
 | Slice | `[]T`, `mut []T` | Second-class borrow (cannot be stored in `struct`/`enum`) |
 | Raw pointer | `*const T`, `*mut T` | Copy (`unsafe` required to dereference/index/`->`) |
+| Function pointer | `fn(T1, mut T2, move T3) R` | Copy, and never null; `&f` makes one and `p(...)` calls it |
 | Tuple | `(T1, T2, ...)` | Move if any element is Move; second-class if any element is second-class |
 | Tagged union | `T \| E`, `T \| E1 \| E2` | Canonical flattened sum type (`None` last); `Own[T] \| None` uses an 8-byte nullable pointer niche (`NULL == None`, 0 tag bytes); Move if any member is Move; second-class if any member is second-class |
 | Unit absence | `None` (value `none`) | Copy, 0-byte member inside unions |
@@ -101,7 +102,17 @@ A read looks like a field, and a call that does something shows `()`:
 - `()` may be left out of a conversion (`rel.i8.i16`), of a method that only reads its receiver (`x.clz`, `list.len`), and of a function reached through a type or a built-in namespace (`List[u8].new`, `os.argc`).
 - Every other call needs `()`: free functions, methods with `mut self` or `move self`, and `b.items.pop()` (`E0201`).
 
-Taking a function pointer uses `&f`.
+`&f` takes a pointer to a free function. Its type `fn(T1, mut T2) R` lists the modes and the types of the parameters, without names, and leaves out `R` when there is no result. Any value of such a type is called like a function: a variable, a constant, an element (`OPS[i](a, b)`), a result (`pick(n)(a, b)`), or a field (`device.read(addr)`, where the field comes before a method of that name). An argument takes `mut` or `move` as in a direct call.
+
+```silica
+const OPS [2]fn(u32, u32) u32 = [&add, &sub]
+
+struct Device {
+    read fn(u32) u32
+}
+```
+
+The members of a union follow the whole type, so `fn(u32) u32 | None` is an optional pointer. A pointer to an `extern "C"`, `unsafe` or `@cc(interp)` function has a type of its own that `fn(...)` does not accept. Pass such a pointer to C with `bitcast`. `become` needs a direct call.
 
 Resolution order for `x.f(args...)` / `x.f`:
 1. Direct `struct`/`bitstruct`/`view` field (`bitstruct.raw` included; colliding with a 0-arg method is `E0201`).

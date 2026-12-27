@@ -733,6 +733,22 @@ func (c *checker) resolveType(te ast.TypeExpr) *Type {
 	case *ast.PtrType:
 		return PtrType(c.resolveType(t.Elem), t.Mutable)
 
+	case *ast.FnType:
+		params := make([]*Type, len(t.Params))
+		modes := make([]ParamMode, len(t.Params))
+		for i, pt := range t.Params {
+			params[i] = c.resolveType(pt)
+			modes[i] = convertParamMode(t.Modes[i])
+			if params[i].Kind == TypeError {
+				return ErrorType()
+			}
+		}
+		ret := c.resolveType(t.Return)
+		if ret.Kind == TypeError {
+			return ErrorType()
+		}
+		return FnType(params, modes, ret)
+
 	case *ast.UnionType:
 		var resolved []*Type
 		for _, mt := range t.Members {
@@ -1822,7 +1838,7 @@ func (c *checker) checkStmt(st ast.Stmt) (Stmt, bool) {
 		}
 		calleeExpr := c.checkExprVal(s.Call, nil, true)
 		call, ok := calleeExpr.(*CallExpr)
-		if !ok {
+		if !ok || call.Callee != nil {
 			c.errorf("E0201", s.Call.NodeSpan(), "`become` target must be a direct function or method call")
 			return &BecomeStmt{Span: s.Span}, true
 		}
@@ -2560,27 +2576,25 @@ func (c *checker) checkUnary(e *ast.UnaryExpr, expected *Type) Expr {
 		// Check `&f` function pointer reference without calling `f`.
 		if id, ok := e.Operand.(*ast.IdentExpr); ok && c.scope.lookup(id.Name) == nil && c.prog.Consts[id.Name] == nil {
 			if fn := c.prog.FuncByMangled[id.Name]; fn != nil && !fn.IsMethod {
-				pt := make([]*Type, len(fn.Params))
-				for i, p := range fn.Params {
-					pt[i] = p.Type
+				abi := ""
+				if fn.IsUnsafe {
+					abi = "unsafe"
+				} else if fn.CC == "interp" {
+					abi = "interp"
 				}
 				return &FnRefExpr{
 					Name:        fn.Name,
 					MangledName: fn.MangledName,
-					Type:        FnType(pt, fn.ReturnType),
+					Type:        fnRefType(fn.Params, fn.ReturnType, abi),
 					Span:        e.Span,
 				}
 			}
 			if ext := c.prog.ExternFuncs[id.Name]; ext != nil {
-				pt := make([]*Type, len(ext.Params))
-				for i, p := range ext.Params {
-					pt[i] = p.Type
-				}
 				return &FnRefExpr{
 					Name:        ext.Name,
 					MangledName: ext.Name,
 					IsExtern:    true,
-					Type:        FnType(pt, ext.ReturnType),
+					Type:        fnRefType(ext.Params, ext.ReturnType, "extern"),
 					Span:        e.Span,
 				}
 			}
@@ -3464,6 +3478,26 @@ func (c *checker) checkConcreteCall(
 	}
 }
 
+// checkIndirectCall resolves a call through a function pointer.
+func (c *checker) checkIndirectCall(callee ast.Expr, args []ast.CallArg, sp span.Span) Expr {
+	target := c.checkExprVal(callee, nil, true)
+	ft := target.ExprType()
+	if ft.Kind == TypeError {
+		return &ErrorExpr{Type: ErrorType(), Span: sp}
+	}
+	if ft.Kind != TypeFn || ft.FnAbi != "" {
+		c.errorf("E0201", callee.NodeSpan(), fmt.Sprintf("cannot call a value of type `%s`", ft.String()))
+		return &ErrorExpr{Type: ErrorType(), Span: sp}
+	}
+	params := make([]*ParamDef, len(ft.FnParams))
+	for i, pt := range ft.FnParams {
+		params[i] = &ParamDef{Type: pt, Mode: ft.FnModes[i]}
+	}
+	call := c.checkConcreteCall(ft.String(), "", params, ft.FnReturn, nil, ModeRead, false, false, false, args, sp)
+	call.Callee = target
+	return call
+}
+
 func (c *checker) checkCall(e *ast.CallExpr, expected *Type) Expr {
 	// Handle `Enum.Variant(args...)` and `pkg.fn(args...)` / `pkg.Enum.Variant`.
 	if fe, ok := e.Callee.(*ast.FieldExpr); ok {
@@ -3501,13 +3535,11 @@ func (c *checker) checkCall(e *ast.CallExpr, expected *Type) Expr {
 		}
 	}
 	ident, ok := e.Callee.(*ast.IdentExpr)
-	if !ok {
-		c.errorf("E0201", e.Callee.NodeSpan(), "indirect function calls are not supported")
-		return &ErrorExpr{Type: ErrorType(), Span: e.Span}
+	if !ok || c.isValueName(ident.Name) {
+		return c.checkIndirectCall(e.Callee, e.Args, e.Span)
 	}
 	name := ident.Name
 
-	// If local variable exists with function pointer type, support indirect call? No, check local first.
 	if name == "bitcast" {
 		return c.checkBitcastCall(e.Args, e.Span)
 	}
@@ -4334,6 +4366,12 @@ func (c *checker) checkMethodCall(e *ast.MethodCallExpr, expected *Type) Expr {
 	}
 
 	recv := c.checkExprVal(e.Receiver, nil, true)
+	if rt := recv.ExprType(); rt.Kind == TypeStruct {
+		// a field that holds a function pointer
+		if sd := c.prog.Structs[rt.Name]; sd != nil && sd.Fields[e.Method] != nil && sd.Fields[e.Method].Type.Kind == TypeFn {
+			return c.checkIndirectCall(&ast.FieldExpr{Target: e.Receiver, Field: e.Method, Span: e.Span}, e.Args, e.Span)
+		}
+	}
 	return c.resolveUFCSCall(recv, e.Method, e.Args, true, e.Span)
 }
 

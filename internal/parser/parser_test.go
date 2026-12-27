@@ -46,8 +46,8 @@ func TestParseAllRepoSLCFiles(t *testing.T) {
 		}
 	}
 	sort.Strings(files)
-	if len(files) != 23 {
-		t.Fatalf("expected 23 .slc files across examples/ and tests/ui/, found %d: %v", len(files), files)
+	if len(files) != 28 {
+		t.Fatalf("expected 28 .slc files across examples/ and tests/ui/, found %d: %v", len(files), files)
 	}
 
 	for _, path := range files {

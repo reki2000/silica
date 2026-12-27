@@ -246,9 +246,10 @@ func EmitC(prog *hir.Program, opts EmitOptions) (string, error) {
 	e.emitSatHelpers()
 	e.emitBitOpHelpers()
 	e.emitBitcastHelpers()
-	e.emitConsts()
+	// before the constants, which can hold function pointers
 	e.emitExternDecls()
 	e.emitFuncForwardDecls()
+	e.emitConsts()
 	if err := e.emitFuncDefs(); err != nil {
 		return "", err
 	}
@@ -4625,6 +4626,7 @@ func (e *emitter) collectExpr(ex hir.Expr) {
 		e.collectExpr(x.Left)
 		e.collectExpr(x.Right)
 	case *hir.CallExpr:
+		e.collectExpr(x.Callee)
 		e.collectExpr(x.Receiver)
 		for _, a := range x.Args {
 			e.collectExpr(a)
@@ -4876,17 +4878,6 @@ func (e *emitter) cDeclarator(t *hir.Type, inner string, quals string) string {
 			decl = "(" + decl + ")"
 		}
 		return e.cDeclarator(t.Elem, fmt.Sprintf("%s[%d]", decl, t.Len), quals)
-	case hir.TypeFn:
-		params := make([]string, len(t.FnParams))
-		for i, p := range t.FnParams {
-			params[i] = e.cDeclarator(p, "", "")
-		}
-		paramList := "void"
-		if len(params) > 0 {
-			paramList = strings.Join(params, ", ")
-		}
-		fnInner := fmt.Sprintf("(*%s%s)(%s)", quals, inner, paramList)
-		return e.valDecl(t.FnReturn, fnInner)
 	case hir.TypePtr:
 		subQual := "*"
 		if !t.Mutable {
@@ -4933,6 +4924,20 @@ func (e *emitter) cDeclarator(t *hir.Type, inner string, quals string) string {
 
 func (e *emitter) cBaseType(t *hir.Type) string {
 	switch t.Kind {
+	case hir.TypeFn:
+		// a type name, unlike the plain declarator of a pointer to a function
+		params := make([]string, len(t.FnParams))
+		for i, p := range t.FnParams {
+			if t.FnAbi == "extern" {
+				params[i] = e.cType(p)
+			} else {
+				params[i] = e.cParamDecl(&hir.ParamDef{Type: p, Mode: t.FnModes[i]})
+			}
+		}
+		if len(params) == 0 {
+			params = []string{"void"}
+		}
+		return "__typeof__(" + e.valDecl(t.FnReturn, "(*)("+strings.Join(params, ", ")+")") + ")"
 	case hir.TypeVoid, hir.TypeError:
 		return "void"
 	case hir.TypeBool:
@@ -5271,8 +5276,11 @@ func typeMangle(t *hir.Type) string {
 		parts := make([]string, len(t.FnParams))
 		for i, p := range t.FnParams {
 			parts[i] = typeMangle(p)
+			if t.FnModes[i] != hir.ModeRead {
+				parts[i] = t.FnModes[i].String() + "_" + parts[i]
+			}
 		}
-		return fmt.Sprintf("fn%d_L%s_R_ret_%s", len(t.FnParams), strings.Join(parts, "_C"), typeMangle(t.FnReturn))
+		return fmt.Sprintf("%sfn%d_L%s_R_ret_%s", t.FnAbi, len(t.FnParams), strings.Join(parts, "_C"), typeMangle(t.FnReturn))
 	case hir.TypeStruct, hir.TypeEnum, hir.TypeBitStruct, hir.TypeView, hir.TypeTypeParam:
 		return t.Name
 	default:

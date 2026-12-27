@@ -921,6 +921,7 @@ func (e *BinaryExpr) exprNode()           {}
 // CallExpr represents a resolved function, method, extern, or built-in runtime call.
 type CallExpr struct {
 	CalleeName            string
+	Callee                Expr // the function pointer of an indirect call, or nil
 	CalleeMangled         string
 	Receiver              Expr // non-nil for method calls
 	ReceiverMode          ParamMode
