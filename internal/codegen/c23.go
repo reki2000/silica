@@ -1984,7 +1984,7 @@ static inline SLC_UNUSED void slc_string_clear(slc_string* s) {
     }
 }
 
-static inline __attribute__((unused)) void slc_string_reserve(slc_string* s, size_t extra) {
+static SLC_NOINLINE SLC_UNUSED void slc_string_reserve(slc_string* s, size_t extra) {
     if (s->len + extra + 1 <= s->cap && s->ptr != NULL) {
         return;
     }
@@ -2000,7 +2000,7 @@ static inline __attribute__((unused)) void slc_string_reserve(slc_string* s, siz
     s->ptr[s->len] = 0;
 }
 
-static inline __attribute__((unused)) slc_string slc_string_from_ptr(const uint8_t* ptr, size_t len) {
+static SLC_NOINLINE SLC_UNUSED slc_string slc_string_from_ptr(const uint8_t* ptr, size_t len) {
     if (len == 0) {
         return slc_string_new();
     }
@@ -2026,7 +2026,7 @@ static inline __attribute__((unused)) void slc_string_push_byte(slc_string* s, u
     s->ptr[s->len] = 0;
 }
 
-static inline __attribute__((unused)) void slc_string_push_str(slc_string* s, slc_str o) {
+static SLC_NOINLINE SLC_UNUSED void slc_string_push_str(slc_string* s, slc_str o) {
     if (o.len == 0) {
         return;
     }
@@ -2039,7 +2039,7 @@ static inline __attribute__((unused)) void slc_string_push_str(slc_string* s, sl
     s->ptr[s->len] = 0;
 }
 
-static inline __attribute__((unused)) void slc_string_push_u64(slc_string* s, uint64_t n) {
+static SLC_NOINLINE SLC_UNUSED void slc_string_push_u64(slc_string* s, uint64_t n) {
     char tmp[32];
 #ifdef SLC_WASM_FREESTANDING
     size_t k = slc_fmt_u64(tmp, n);
@@ -2052,7 +2052,7 @@ static inline __attribute__((unused)) void slc_string_push_u64(slc_string* s, ui
 #endif
 }
 
-static inline __attribute__((unused)) void slc_string_push_i64(slc_string* s, int64_t n) {
+static SLC_NOINLINE SLC_UNUSED void slc_string_push_i64(slc_string* s, int64_t n) {
     char tmp[32];
 #ifdef SLC_WASM_FREESTANDING
     size_t k = slc_fmt_i64(tmp, n);
@@ -2065,7 +2065,7 @@ static inline __attribute__((unused)) void slc_string_push_i64(slc_string* s, in
 #endif
 }
 
-static inline __attribute__((unused)) void slc_string_push_hex(slc_string* s, uint64_t n) {
+static SLC_NOINLINE SLC_UNUSED void slc_string_push_hex(slc_string* s, uint64_t n) {
     char tmp[32];
 #ifdef SLC_WASM_FREESTANDING
     size_t k = slc_fmt_hex(tmp, n);
@@ -2078,7 +2078,7 @@ static inline __attribute__((unused)) void slc_string_push_hex(slc_string* s, ui
 #endif
 }
 
-static inline __attribute__((unused)) void slc_string_push_padded(slc_string* s, const uint8_t* ptr, size_t len, size_t width, uint8_t pad, bool left_align) {
+static SLC_NOINLINE SLC_UNUSED void slc_string_push_padded(slc_string* s, const uint8_t* ptr, size_t len, size_t width, uint8_t pad, bool left_align) {
     if (len >= width) {
         if (len > 0) slc_string_push_str(s, (slc_str){ .ptr = ptr, .len = len });
         return;
@@ -2101,7 +2101,7 @@ static inline __attribute__((unused)) void slc_string_push_fmt_str(slc_string* s
     slc_string_push_padded(s, v.ptr, v.len, width, (uint8_t)' ', left_align);
 }
 
-static inline __attribute__((unused)) void slc_string_push_fmt_u64(slc_string* s, uint64_t n, uint32_t base, bool upper, size_t width, uint8_t pad, bool left_align) {
+static SLC_NOINLINE SLC_UNUSED void slc_string_push_fmt_u64(slc_string* s, uint64_t n, uint32_t base, bool upper, size_t width, uint8_t pad, bool left_align) {
     const char* digits = upper ? "0123456789ABCDEF" : "0123456789abcdef";
     uint8_t tmp[64];
     size_t k = 0;
@@ -2121,7 +2121,7 @@ static inline __attribute__((unused)) void slc_string_push_fmt_u64(slc_string* s
     slc_string_push_padded(s, tmp, k, width, pad, left_align);
 }
 
-static inline __attribute__((unused)) void slc_string_push_fmt_i64(slc_string* s, int64_t n, size_t width, uint8_t pad, bool left_align) {
+static SLC_NOINLINE SLC_UNUSED void slc_string_push_fmt_i64(slc_string* s, int64_t n, size_t width, uint8_t pad, bool left_align) {
     uint8_t tmp[32];
     bool neg = n < 0;
     uint64_t mag = neg ? ((uint64_t)(-(n + 1)) + 1ULL) : (uint64_t)n;
@@ -2155,7 +2155,7 @@ static inline __attribute__((unused)) void slc_string_push_fmt_i64(slc_string* s
     slc_string_push_padded(s, tmp, k, width, pad, left_align);
 }
 
-static inline __attribute__((unused)) void slc_string_push_fmt_f64(slc_string* s, double v, int prec, size_t width, uint8_t pad, bool left_align) {
+static SLC_NOINLINE SLC_UNUSED void slc_string_push_fmt_f64(slc_string* s, double v, int prec, size_t width, uint8_t pad, bool left_align) {
     char tmp[128];
     size_t k = 0;
 #ifdef SLC_WASM_FREESTANDING
