@@ -13,7 +13,7 @@ impl Vif {
 fn width[N u32]() u32 = N * 10
 
 fn decode(ins u32) u32 {
-    let bits (op u6, rs u5, _ u5, imm i16) = ins
+    let bits(op u6, rs u5, _ u5, imm i16) = ins
     op.u32 * 1000 + rs.u32 * 100 + (imm.i32 + 40000).u32
 }
 

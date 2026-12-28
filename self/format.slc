@@ -218,7 +218,10 @@ fn fitItems(mut items List[FmtItem]) {
                 fitSignature(mut items, v, p, isDecl)
             }
             TokKind.Let | TokKind.Var => {
-                if kindAt(items, v, p + 1) == TokKind.Ident && kindAt(items, v, p + 2) == TokKind.LParen { fitAt(mut items, v, p + 2, Fit.Space) }
+                if kindAt(items, v, p + 1) == TokKind.Ident && kindAt(items, v, p + 2) == TokKind.LParen {
+                    // `let bits(op 6, _ 26) = x` takes an integer apart, `let x (A, B) = y` has a tuple type
+                    fitAt(mut items, v, p + 2, if k == TokKind.Let && items[v.at[p + 1]].text == "bits" { Fit.Tight } else { Fit.Space })
+                }
             }
             TokKind.Colon => {
                 if p > 1 && kindAt(items, v, p - 2) == TokKind.BitStruct { items[i].fit = Fit.Space }
