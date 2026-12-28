@@ -132,8 +132,8 @@ slc --version
 - [Language Guide](docs/LANGUAGE.md) — Complete reference for Silica syntax, types, control flow, ownership, low-level features, and diagnostics.
 - [Grammar](docs/GRAMMAR.md) — The complete EBNF, line rules, and the format of `slc fmt`.
 - [Compiler Architecture](docs/ARCHITECTURE.md) — Self-hosted compiler design, flat-arena IR, C23 / `--portable-c` backend, C bootstrap, and Flutter FFI workflow.
-- [Compiler Contracts (Stage 0)](docs/CONTRACTS.md) — Shared specification, error codes, and v0.3 extensions.
-- [Self-Hosting Contracts (Stage 1)](docs/SELF_HOST_CONTRACTS.md) — Module map, arena conventions, determinism rules, and public APIs for `self/`.
+- [Compiler Contracts](docs/CONTRACTS.md) — Shared specification, error codes, and language extensions.
+- [Self-Hosting Contracts](docs/SELF_HOST_CONTRACTS.md) — Module map, arena conventions, determinism rules, and public APIs for `self/`.
 - [Concurrency Specification](docs/CONCURRENCY.md) — Design specification for channel-based safe structured concurrency. `spawn`, `thread.scope`, `Pipe[T]` and `Latch[T]` of `std.thread` are implemented.
 - [GPU & WebGPU Standard Library](docs/GPU_STDLIB.md) — Design specification for `std.gpu` compute and rendering (including Wasm WebGPU).
 - [Language Proposals](docs/PROPOSALS.md) — Future language and toolchain proposals.

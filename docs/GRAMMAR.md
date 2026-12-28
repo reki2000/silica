@@ -1,6 +1,6 @@
 # Silica Grammar
 
-This is the only grammar of Silica (`.slc`). The other documents describe meaning and link here for syntax. Both parsers, `internal/parser` (Stage 0) and `self/parser.slc` (Stage 1), must accept the programs in `tests/syntax/ok.txt` and reject those in `tests/syntax/err.txt`. `TestSyntaxParity` checks this.
+This is the only grammar of Silica (`.slc`). The other documents describe meaning and link here for syntax. The parser in `self/parser.slc` must accept the programs in `tests/syntax/ok.txt` and reject those in `tests/syntax/err.txt` (verified by `scripts/test-selfhost.sh`).
 
 Notation: `"x"` is a token, `A?` is optional, `A*` is zero or more, `A % B` is one or more `A` separated by `B`. A trailing separator is allowed in every comma list.
 
