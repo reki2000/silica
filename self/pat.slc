@@ -26,7 +26,7 @@ fn cubeSubtractInto(a BitCube, b BitCube, mut out List[BitCube]) {
     }
     var cur = a
     for diff != 0 {
-        let lsb = diff & (0.u64 - diff)
+        let lsb = diff & (0 - diff)
         diff = diff ^ lsb
         let bBit = b.val & lsb
         // Keep the half where this bit disagrees with `b`.

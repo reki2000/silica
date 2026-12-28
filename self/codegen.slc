@@ -278,7 +278,7 @@ fn fullMaskU64(w u8) u64 {
     if w == 0 || w >= 64 {
         return 0xFFFFFFFFFFFFFFFF
     }
-    (1.u64 << w.u64) - 1
+    (1 << w.u64) - 1
 }
 
 fn sanitizeMangle(m String) String {
@@ -948,7 +948,7 @@ impl Codegen {
                     }
                 }
                 ResKind.MathOp => {
-                    if er.targetId >= 50 && prog.types.kindOf(er.auxId) == TyKind.Float { self.usedMath |= 1.u32 << (er.targetId - 50) }
+                    if er.targetId >= 50 && prog.types.kindOf(er.auxId) == TyKind.Float { self.usedMath |= 1 << (er.targetId - 50) }
                 }
                 ResKind.ListOp => {
                     let ltid = er.auxId
@@ -4043,14 +4043,14 @@ impl Codegen {
                         isDef = true
                     } else if ci.kind == CaseItemKind.NonePat {
                         let nr = prog.types.unionIndex(scTid, TY_NONE)
-                        if nr.1 { armMask |= 1.u32 << nr.0 }
+                        if nr.1 { armMask |= 1 << nr.0 }
                     } else if ci.kind == CaseItemKind.TypePat || ci.kind == CaseItemKind.EnumPat {
                         armMask |= prog.caseRes[cid].enumId
                     }
                 }
                 var cond = String.new
                 for bit in 0..<scTi.elemsLen {
-                    if (armMask & (1.u32 << bit)) != 0 {
+                    if (armMask & (1 << bit)) != 0 {
                         if cond.len > 0 { cond.pushStr(" || ") }
                         cond.pushString(scV)
                         cond.pushStr(".tag == ")
@@ -4082,7 +4082,7 @@ impl Codegen {
                         var firstTag u32 = 0
                         var bitCnt u32 = 0
                         for bit in 0..<scTi.elemsLen {
-                            if (mask & (1.u32 << bit)) != 0 {
+                            if (mask & (1 << bit)) != 0 {
                                 if bitCnt == 0 { firstTag = bit }
                                 bitCnt += 1
                             }
@@ -4108,7 +4108,7 @@ impl Codegen {
                         } else {
                             out.pushString(cZeroInit(prog, bindT)); out.pushStr(";\n")
                             for bit in 0..<scTi.elemsLen {
-                                if (mask & (1.u32 << bit)) != 0 {
+                                if (mask & (1 << bit)) != 0 {
                                     let mt = prog.types.elemPool[(scTi.elemsStart + bit).usize]
                                     let ur = prog.types.unionIndex(bindT, mt)
                                     writeIndent(mut out, ind + 1)
@@ -6700,13 +6700,17 @@ impl Codegen {
             }
             ExprKind.SizeOf => {
                 let targetTid = er.targetId
-                var s = String.from("((size_t)sizeof(")
+                var s = String.from("((")
+                s.pushString(cTypeStr(prog, prog.exprTypes[eid]))
+                s.pushStr(")sizeof(")
                 s.pushString(cTypeStr(prog, targetTid))
                 s.pushStr("))"); s
             }
             ExprKind.OffsetOf => {
                 let targetTid = er.targetId
-                var s = String.from("((size_t)offsetof(")
+                var s = String.from("((")
+                s.pushString(cTypeStr(prog, prog.exprTypes[eid]))
+                s.pushStr(")offsetof(")
                 s.pushString(cTypeStr(prog, targetTid))
                 s.pushStr(", ")
                 s.pushString(cIdent(ast.strs[ast.exprs[eid].textId].clone))
@@ -6737,7 +6741,7 @@ impl Codegen {
                     var any = false
                     test.pushByte('(')
                     for bit in 0..<ui.elemsLen {
-                        if (mask & (1.u32 << bit)) != 0 {
+                        if (mask & (1 << bit)) != 0 {
                             if any { test.pushStr(" || ") }
                             test.pushStr("(("); test.pushString(p.clone); test.pushStr(")->tag == ")
                             test.pushU64(bit.u64); test.pushStr("U)")
@@ -6783,7 +6787,7 @@ impl Codegen {
                 }
                 let ui = prog.types.infos[lt]
                 for bit in 0..<ui.elemsLen {
-                    if (propMask & (1.u32 << bit)) != 0 {
+                    if (propMask & (1 << bit)) != 0 {
                         let mt = prog.types.elemPool[(ui.elemsStart + bit).usize]
                         s.pushStr("if ("); s.pushString(tv.clone); s.pushStr(".tag == "); s.pushU64(bit.u64); s.pushStr("U) { ")
                         let retv = self.nextTemp("tret")
@@ -6827,7 +6831,7 @@ impl Codegen {
                 var remTag u32 = 0
                 var remCnt u32 = 0
                 for bit in 0..<ui.elemsLen {
-                    if (propMask & (1.u32 << bit)) == 0 {
+                    if (propMask & (1 << bit)) == 0 {
                         if remCnt == 0 { remTag = bit }
                         remCnt += 1
                     }
@@ -6844,7 +6848,7 @@ impl Codegen {
                 let rv = self.nextTemp("tr")
                 s.pushString(cDeclStr(prog, tid, rv.clone)); s.pushStr(" = "); s.pushString(cZeroInit(prog, tid)); s.pushStr("; ")
                 for bit in 0..<ui.elemsLen {
-                    if (propMask & (1.u32 << bit)) == 0 {
+                    if (propMask & (1 << bit)) == 0 {
                         let mt = prog.types.elemPool[(ui.elemsStart + bit).usize]
                         let rur = prog.types.unionIndex(tid, mt)
                         s.pushStr("if ("); s.pushString(tv.clone); s.pushStr(".tag == "); s.pushU64(bit.u64); s.pushStr("U) { ")
