@@ -713,6 +713,23 @@ else
     fail "inline: $(cat "$TMPDIR/err.txt"; grep 'slc_fn_\(first\|second\|third\)' "$TMPDIR/inline.c")"
 fi
 
+# conversions of literals that the place makes needless
+cat >"$TMPDIR/needless.slc" <<'EOF'
+package main
+
+pub fn main() {
+    let x u32 = 5
+    let n = 1.u32 << 2
+    printU64((x & (1.u32 << n) | (sizeOf(u32).u32 - 1)).u64)
+}
+EOF
+"$SLC" check "$TMPDIR/needless.slc" >/dev/null 2>"$TMPDIR/err.txt" || true
+if [ "$(grep -c '^warning\[W0202\]' "$TMPDIR/err.txt")" = 2 ] && ! grep -q '^error' "$TMPDIR/err.txt"; then
+    pass
+else
+    fail "needless conversions: $(cat "$TMPDIR/err.txt")"
+fi
+
 # the sources of the repository are in canonical form
 mkdir -p "$TMPDIR/formatted"
 cp -R self stdlib examples tests/run "$TMPDIR/formatted/"

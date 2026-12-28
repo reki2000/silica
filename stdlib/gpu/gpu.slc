@@ -811,7 +811,7 @@ impl ParamRing[T] {
         var idx u32 = 0
         var gen u32 = 0
         let esz = sizeOf(T)
-        let stride = (esz + 255) & (~255.usize)
+        let stride = (esz + 255) & (~255)
         unsafe { slc_gpu_rt_create_ring(dev.hIdx, dev.hGen, maxSlots * stride, stride, frames, true, label, &mut idx, &mut gen) }
         ParamRing{hIdx: idx, hGen: gen, maxSlots: maxSlots, stride: stride}
     }
@@ -1013,7 +1013,7 @@ pub fn bindDynParam[T](binding u32, ring ParamRing[T]) BindEntry = BindEntry{
     resIdx: ring.hIdx,
     resGen: ring.hGen,
     offset: 0,
-    size: sizeOf(T).u64,
+    size: sizeOf(T),
 }
 
 pub fn bindStorageTex(binding u32, tex Texture) BindEntry = BindEntry{

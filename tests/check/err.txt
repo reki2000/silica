@@ -385,7 +385,7 @@ impl V {
 }
 === strict_integers_endian_ptr_and_removed_bit_slice E0201
 package a
-pub fn f(x u8) u16 = x
+pub fn f(x u16) u8 = x
 === strict_integers_endian_ptr_and_removed_bit_slice_2 E0201
 package a
 pub fn f(a u16be, b u16be) u16be = a + b
@@ -1170,8 +1170,8 @@ fn g(x u32) u32 = x
 fn f(s S) { let _ = g(s) }
 === argint E0201
 package a
-fn g(x u32) u32 = x
-fn f(s u8) { let _ = g(s) }
+fn g(x u8) u8 = x
+fn f(s u32) { let _ = g(s) }
 === rettype E0201
 package a
 fn f() u32 { true }
@@ -1207,7 +1207,7 @@ package a
 fn f(x bool) bool = x + x
 === add_mixed E0201
 package a
-fn f(x u32, y u64) u64 = x + y
+fn f(x i32, y u32) u32 = x + y
 === cmp_struct E0201
 package a
 struct S { a u32 }
@@ -1868,3 +1868,46 @@ pub fn main() { let _ = f[P](1) }
 package a
 fn f[T](x u32) T = T(x)
 pub fn main() { let _ = f[bool](1) }
+=== widen_product E0201
+package a
+
+fn put(mut x u32) { x = 9 }
+fn f(x u32, w i32, b u8) {
+    let p u64 = x * x
+}
+=== widen_complement E0201
+package a
+
+fn put(mut x u32) { x = 9 }
+fn f(x u32, w i32, b u8) {
+    let q u32 = ~b
+}
+=== widen_signed_to_unsigned E0201
+package a
+
+fn put(mut x u32) { x = 9 }
+fn f(x u32, w i32, b u8) {
+    let r u32 = w
+}
+=== widen_narrow_size E0201
+package a
+
+fn put(mut x u32) { x = 9 }
+fn f(x u32, w i32, b u8) {
+    let t u8 = sizeOf(u32)
+}
+=== widen_mut_argument E0201
+package a
+
+fn put(mut x u32) { x = 9 }
+fn f(x u32, w i32, b u8) {
+    var c = b
+    put(mut c)
+}
+=== arm_types_differ E0201
+package a
+
+fn f(op u32, a u32, b u64) u64 {
+    let q = if op { 1 => a, _ => b }
+    q
+}

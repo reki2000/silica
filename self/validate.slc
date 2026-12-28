@@ -400,7 +400,7 @@ fn checkValues(ast Ast, prog CheckedProg, mut diags DiagBag) {
                 let v = parseIntLitU64(ast.strs[ex.textId])
                 let w = ti.width.u32
                 let neg = negated.has(i.u32)
-                let fits = if !ti.isSigned { v <= lowMask(w) && (!neg || v == 0) } else if neg { v <= (1.u64 << (w - 1)) } else { v <= lowMask(w - 1) }
+                let fits = if !ti.isSigned { v <= lowMask(w) && (!neg || v == 0) } else if neg { v <= (1 << (w - 1)) } else { v <= lowMask(w - 1) }
                 if !fits {
                     diags.error("E0201", ex.sp, move quote3("integer literal `", ast.strs[ex.textId], "` does not fit in `", prog.types.mangleOf(t), "`"))
                 }
@@ -453,6 +453,16 @@ fn checkValues(ast Ast, prog CheckedProg, mut diags DiagBag) {
                 let b = prog.exprTypes[ex.extraId]
                 if a != b && a != TY_ERROR && b != TY_ERROR && !leavesBlock(ast, prog, ex.rhsId) && !leavesBlock(ast, prog, ex.extraId) && !sameValueType(prog, a, b) {
                     diags.error("E0201", ex.sp, move quote3("the branches of `if` have the types `", prog.types.mangleOf(a), "` and `", prog.types.mangleOf(b), "`"))
+                }
+            }
+            ExprKind.Switch => {
+                if t == TY_VOID || t == TY_ERROR { continue }
+                for j in 0..<ex.itemsLen {
+                    let arm = ast.arms[ast.u32Pool[ex.itemsStart + j]]
+                    let a = prog.exprTypes[arm.bodyId]
+                    if a == t || a == TY_ERROR || leavesBlock(ast, prog, arm.bodyId) || sameValueType(prog, a, t) { continue }
+                    diags.error("E0201", arm.sp, move quote3("an arm of this `if` has the type `", prog.types.mangleOf(a), "`, and the first one has `", prog.types.mangleOf(t), "`"))
+                    break
                 }
             }
             ExprKind.FString => {
