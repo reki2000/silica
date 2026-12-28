@@ -102,6 +102,7 @@ struct FuncInfo {
     is_method bool
     is_pub bool
     is_extern bool
+    is_unsafe bool
     is_export bool
     is_export_wasm bool
     params_start u32
@@ -617,16 +618,19 @@ fn endian_mem_op_code(name String) (u32, u32, bool, bool) {
     }
 }
 
+// Reports whether the expression names the variable `name`.
 fn ast_expr_uses_ident(ast Ast, eid u32, name String) bool {
     if eid == NO_ID || eid.usize >= ast.exprs.len { return false }
     let ex = ast.exprs[eid]
     if ex.kind {
     ExprKind.Ident => ex.text_id != NO_ID && ast.strs[ex.text_id] == name
-    ExprKind.Unary | ExprKind.Field | ExprKind.PtrField | ExprKind.TupleIndex | ExprKind.Unsafe | ExprKind.Bitcast | ExprKind.IsTest | ExprKind.Try | ExprKind.ReturnExpr =>
+    ExprKind.SelfRef => name == "self"
+    ExprKind.Unary | ExprKind.Field | ExprKind.PtrField | ExprKind.TupleIndex | ExprKind.Unsafe | ExprKind.Bitcast | ExprKind.IsTest | ExprKind.Try | ExprKind.ReturnExpr |
+    ExprKind.Closure | ExprKind.Spawn | ExprKind.ThreadScope =>
             ast_expr_uses_ident(ast, ex.lhs_id, name)
     ExprKind.Binary | ExprKind.Coalesce | ExprKind.Range | ExprKind.Index =>
             ast_expr_uses_ident(ast, ex.lhs_id, name) || ast_expr_uses_ident(ast, ex.rhs_id, name)
-    ExprKind.SliceRange =>
+    ExprKind.SliceRange | ExprKind.If =>
             ast_expr_uses_ident(ast, ex.lhs_id, name) || ast_expr_uses_ident(ast, ex.extra_id, name) || ast_expr_uses_ident(ast, ex.rhs_id, name)
     ExprKind.Call | ExprKind.MethodCall | ExprKind.TypeAssoc | ExprKind.EnumShorthand => {
         if ast_expr_uses_ident(ast, ex.lhs_id, name) { return true }
@@ -635,16 +639,67 @@ fn ast_expr_uses_ident(ast Ast, eid u32, name String) bool {
         }
         false
     }
+    ExprKind.StructLit => {
+        for i in 0..<ex.items_len {
+            if ast_expr_uses_ident(ast, ast.struct_inits[ast.u32_pool[(ex.items_start + i).usize]].expr_id, name) { return true }
+        }
+        false
+    }
+    ExprKind.ArrayLit | ExprKind.TupleLit => {
+        for i in 0..<ex.items_len {
+            if ast_expr_uses_ident(ast, ast.u32_pool[(ex.items_start + i).usize], name) { return true }
+        }
+        false
+    }
+    ExprKind.FString => {
+        for i in 0..<ex.items_len {
+            let p = ast.fstring_parts[ast.u32_pool[(ex.items_start + i).usize]]
+            if p.is_expr && ast_expr_uses_ident(ast, p.expr_id, name) { return true }
+        }
+        false
+    }
+    ExprKind.Asm => {
+        for i in 0..<ex.items_len {
+            if ast_expr_uses_ident(ast, ast.asm_ops[ast.u32_pool[(ex.items_start + i).usize]].expr_id, name) { return true }
+        }
+        false
+    }
+    ExprKind.Cascade => {
+        for i in 0..<ex.items_len {
+            let st = ast.cascade_steps[ast.u32_pool[(ex.items_start + i).usize]]
+            if ast_expr_uses_ident(ast, st.expr_id, name) || ast_expr_uses_ident(ast, st.rhs_id, name) { return true }
+        }
+        ast_expr_uses_ident(ast, ex.lhs_id, name)
+    }
+    ExprKind.Switch => {
+        for i in 0..<ex.items_len {
+            let arm = ast.arms[ast.u32_pool[(ex.items_start + i).usize]]
+            for j in 0..<arm.items_len {
+                if ast_expr_uses_ident(ast, ast.case_items[ast.u32_pool[(arm.items_start + j).usize]].expr_id, name) { return true }
+            }
+            if ast_expr_uses_ident(ast, arm.body_id, name) { return true }
+        }
+        ast_expr_uses_ident(ast, ex.lhs_id, name)
+    }
     ExprKind.Block => {
         for i in 0..<ex.items_len {
-            let s = ast.stmts[ast.u32_pool[(ex.items_start + i).usize]]
-            if ast_expr_uses_ident(ast, s.lhs_id, name) || ast_expr_uses_ident(ast, s.rhs_id, name) { return true }
+            if stmt_names_var(ast, ast.u32_pool[(ex.items_start + i).usize], name) { return true }
         }
         ast_expr_uses_ident(ast, ex.rhs_id, name)
     }
-    ExprKind.If =>
-            ast_expr_uses_ident(ast, ex.lhs_id, name) || ast_expr_uses_ident(ast, ex.rhs_id, name) || ast_expr_uses_ident(ast, ex.extra_id, name)
     _ => false
+    }
+}
+
+fn stmt_names_var(ast Ast, sid u32, name String) bool {
+    if sid == NO_ID || sid.usize >= ast.stmts.len { return false }
+    let s = ast.stmts[sid]
+    if s.kind {
+    StmtKind.Assign | StmtKind.While | StmtKind.ForIn => ast_expr_uses_ident(ast, s.lhs_id, name) || ast_expr_uses_ident(ast, s.rhs_id, name)
+    StmtKind.ForClause => {
+        stmt_names_var(ast, s.lhs_id, name) || ast_expr_uses_ident(ast, s.rhs_id, name) || stmt_names_var(ast, s.extra_id, name) || ast_expr_uses_ident(ast, s.aux_start, name)
+    }
+    _ => ast_expr_uses_ident(ast, s.rhs_id, name)
     }
 }
 
@@ -1607,6 +1662,7 @@ impl CheckerState {
             is_method: is_method,
             is_pub: d_is_pub,
             is_extern: false,
+            is_unsafe: ast.decls[did].is_unsafe,
             is_export: false,
             is_export_wasm: false,
             params_start: pstart,
@@ -2468,6 +2524,7 @@ impl CheckerState {
             is_method: is_method,
             is_pub: d_is_pub,
             is_extern: is_extern,
+            is_unsafe: ast.decls[did].is_unsafe,
             is_export: is_exp,
             is_export_wasm: is_exp_wasm,
             params_start: pstart,
@@ -3849,6 +3906,7 @@ impl CheckerState {
                 is_method: false,
                 is_pub: false,
                 is_extern: false,
+                is_unsafe: false,
                 is_export: false,
                 is_export_wasm: false,
                 params_start: pstart,
@@ -4121,7 +4179,8 @@ impl CheckerState {
                 self.sync_prog_tables(ast)
                 ast.exprs[eid].kind = ExprKind.Field
                 ast.exprs[eid].lhs_id = self_eid
-                return self.check_field(mut ast, eid, ast.exprs[eid], NO_ID, mut diags)
+                let member = ast.exprs[eid]
+                return self.check_field(mut ast, eid, member, NO_ID, mut diags)
             }
         }
         var msg = String.from("undefined identifier `")
@@ -4504,7 +4563,8 @@ impl CheckerState {
                         ast.exprs[eid].kind = ExprKind.MethodCall
                         ast.exprs[eid].lhs_id = self_eid
                         ast.exprs[eid].text_id = callee.text_id
-                        return self.check_method_call(mut ast, eid, ast.exprs[eid], expected, mut diags)
+                        let member = ast.exprs[eid]
+                        return self.check_method_call(mut ast, eid, member, expected, mut diags)
                     }
                 }
                 var msg = String.from("undefined function `")
