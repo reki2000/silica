@@ -691,6 +691,27 @@ else
     fail "fmt changes a canonical file: $(cat "$TMPDIR/err.txt")"
 fi
 
+# `@inline` reaches the C code, for generic functions too
+cat >"$TMPDIR/inline.slc" <<'EOF'
+package main
+
+@inline(always)
+fn first[T](x T) T = x
+@inline(never)
+fn second(x u32) u32 = x
+@inline
+fn third(x u32) u32 = x
+pub fn main() { printU64((first(1.u32) + second(2) + third(3)).u64) }
+EOF
+"$SLC" build --emit-c "$TMPDIR/inline.slc" -o "$TMPDIR/inline.c" 2>"$TMPDIR/err.txt" || true
+if grep -q '^static SLC_UNUSED SLC_ALWAYS_INLINE uint32_t slc_fn_first__u32(.*{' "$TMPDIR/inline.c" &&
+    grep -q '^static SLC_UNUSED SLC_NOINLINE uint32_t slc_fn_second(.*{' "$TMPDIR/inline.c" &&
+    grep -q '^static SLC_UNUSED inline uint32_t slc_fn_third(.*{' "$TMPDIR/inline.c"; then
+    pass
+else
+    fail "inline: $(cat "$TMPDIR/err.txt"; grep 'slc_fn_\(first\|second\|third\)' "$TMPDIR/inline.c")"
+fi
+
 # the sources of the repository are in canonical form
 mkdir -p "$TMPDIR/formatted"
 cp -R self stdlib examples tests/run "$TMPDIR/formatted/"
