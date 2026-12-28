@@ -6822,6 +6822,10 @@ impl Codegen {
                 fields.pushString(c_type_str(prog, p.type_id)); fields.pushStr("* a0; ")
                 fill.pushString(block); fill.pushStr("->a0 = "); fill.pushString(self.emit_addr_impl(ast, prog, cex.lhs_id, true)); fill.pushStr("; ")
                 passed.pushStr("b->a0")
+            } else if p.mode == ParamMode.Read && pass_by_ref_read(prog, p.type_id) && self.needs_drop(p.type_id) {
+                fields.pushStr("const "); fields.pushString(c_type_str(prog, p.type_id)); fields.pushStr("* a0; ")
+                fill.pushString(block); fill.pushStr("->a0 = "); fill.pushString(self.emit_addr_impl(ast, prog, cex.lhs_id, false)); fill.pushStr("; ")
+                passed.pushStr("b->a0")
             } else {
                 fields.pushString(self.c_val_decl(prog, p.type_id, fname)); fields.pushStr("; ")
                 fill.pushString(block); fill.pushStr("->a0 = ")
@@ -6847,7 +6851,8 @@ impl Codegen {
                 fill.pushString(block); fill.pushStr("->"); fill.pushString(fname.clone); fill.pushStr(" = ")
                 fill.pushString(self.emit_addr_impl(ast, prog, aid, true)); fill.pushStr("; ")
                 passed.pushStr("b->"); passed.pushString(fname)
-            } else if p.mode == ParamMode.Read && pass_by_ref_read(prog, p.type_id) && pti.kind != TyKind.View && pti.kind != TyKind.Slice {
+            } else if p.mode == ParamMode.Read && pass_by_ref_read(prog, p.type_id) && self.needs_drop(p.type_id) {
+                // only `thread.scope` allows this borrow, and the variable outlives the thread there
                 fields.pushStr("const "); fields.pushString(c_type_str(prog, p.type_id)); fields.pushStr("* "); fields.pushString(fname.clone); fields.pushStr("; ")
                 fill.pushString(block); fill.pushStr("->"); fill.pushString(fname.clone); fill.pushStr(" = ")
                 fill.pushString(self.emit_addr_impl(ast, prog, aid, false)); fill.pushStr("; ")
@@ -6856,6 +6861,8 @@ impl Codegen {
                 fields.pushString(self.c_val_decl(prog, p.type_id, fname.clone)); fields.pushStr("; ")
                 fill.pushString(block); fill.pushStr("->"); fill.pushString(fname.clone); fill.pushStr(" = ")
                 fill.pushString(self.emit_init_val(ast, prog, p.type_id, aid)); fill.pushStr("; ")
+                // the caller may return before the thread reads the value, so the thread has a copy
+                if p.mode == ParamMode.Read && pass_by_ref_read(prog, p.type_id) { passed.pushByte('&') }
                 passed.pushStr("b->"); passed.pushString(fname)
             }
             p_idx += 1

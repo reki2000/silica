@@ -44,7 +44,37 @@ fn check(ok bool) {
     (if ok { 1.u64 } else { 0.u64 }).assertEq(1)
 }
 
+struct Job {
+    id u64
+    parts [4]u32
+}
+
+fn run_job(job Job, move start thread.PipeReceiver[u8]) u64 {
+    var go = move start
+    let _ = go.recv()
+    job.id + job.parts[3].u64
+}
+
+// The thread reads the job after this function has returned.
+fn start_job(id u64, move start thread.PipeReceiver[u8]) thread.JoinHandle[u64] {
+    let job = Job{id: id, parts: [1, 2, 3, 4]}
+    spawn run_job(job, move start)
+}
+
+fn use_stack(n u64) u64 {
+    var a [64]u64
+    for i in 0..<a.len { a[i] = n * i.u64 }
+    a[(n % 64).usize]
+}
+
 pub fn main() {
+    let (go, start) = thread.Pipe[u8].new(1, 0)
+    let j = start_job(100, move start)
+    use_stack(3).assertEq(9)
+    var g = move go
+    g.send(1)
+    j.join().assertEq(104)
+
     let core = Core{name: "ps".toString, cells: List[u32].new}
     let h = spawn core.work(5)
     let done = h.join()
