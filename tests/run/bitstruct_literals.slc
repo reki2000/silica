@@ -1,0 +1,22 @@
+package main
+
+bitstruct SignedBits : u8 {
+    _ u4 = 0
+    off i4
+}
+bitstruct Q : u16 {
+    a u2
+    _ u3 = 5
+    b i5
+    c u6
+}
+fn main() i32 {
+    let sb = SignedBits{off: 0 - 3}
+    assertEq(sb.raw, 0x0D)
+    let k i4 = -3
+    var q = Q{a: 1, b: -2, c: 9}
+    assertEq(q.raw, (1 << 14) | (5 << 11) | (30 << 6) | 9)
+    q.b = k.i5
+    assertTrue(q.b == -3)
+    0
+}

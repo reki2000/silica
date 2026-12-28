@@ -16,8 +16,8 @@ pub fn main() {
 
     // Tuple return & destructuring
     let (hi, lo) = cpu.mul_u32(0x10000000, 0x20)
-    hi.u64.assert_eq(2)
-    lo.u64.assert_eq(0)
+    hi.u64.assertEq(2)
+    lo.u64.assertEq(0)
 
     // Multi-line switch case, bitstruct auto-pack, else-if
     cpu.exec(0x2401000A) // ADDIU r1, r0, 10
@@ -27,36 +27,36 @@ pub fn main() {
     // Optional / union: ??, `if` on a `T | None`
     if cpu.read_reg(3) {
     val u32 =>
-            val.u64.assert_eq(25)
+            val.u64.assertEq(25)
     none =>
-            assert_true(false)
+            assertTrue(false)
     }
-    cpu.read_or_default(0, 99).u64.assert_eq(99)
-    cpu.read_or_default(2, 99).u64.assert_eq(15)
+    cpu.read_or_default(0, 99).u64.assertEq(99)
+    cpu.read_or_default(2, 99).u64.assertEq(15)
     if cpu.read_reg(0) {
     v u32 => {
-        v.u64.assert_eq(0)
-        assert_true(false)
+        v.u64.assertEq(0)
+        assertTrue(false)
     }
     none =>
-            assert_true(true)
+            assertTrue(true)
     }
 
     // Single-bit test
     let flag_word u32 = 0x80000000
-    assert_true(flag_word.bit(31))
-    assert_true(!flag_word.bit(30))
+    assertTrue(flag_word.bit(31))
+    assertTrue(!flag_word.bit(30))
 
     // Unaligned endian read/write on byte array
     cpu.ram.write_u32le(0, 0x11223344)
-    cpu.ram.read_u32le(0).u64.assert_eq(0x11223344)
-    cpu.ram.read_u16be(2).u64.assert_eq(0x2211)
+    cpu.ram.read_u32le(0).u64.assertEq(0x11223344)
+    cpu.ram.read_u16be(2).u64.assertEq(0x2211)
 
     // Split impl VFPU f32 sqrt(16.0) == 4.0
-    cpu.vfpu_sqrt_bits(0x41800000).u64.assert_eq(0x40800000)
+    cpu.vfpu_sqrt_bits(0x41800000).u64.assertEq(0x40800000)
 
     // Const array & for range loop
-    cpu.vcst_sum.u64.assert_eq(0xBFC00000)
+    cpu.vcst_sum.u64.assertEq(0xBFC00000)
 
     os.println("MINI_PSP_OK")
 }

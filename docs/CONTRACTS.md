@@ -12,7 +12,7 @@ This file is the single source of truth shared across all packages of the `silic
 - **No `@` in expressions** (`@` is strictly for declaration attributes like `@export(flutter)`, `@interp`, `@noncopy`, `@state`, `@linear`, `@repr(c)`).
 - **No colons in bindings/fields/params/`bitstruct`/`bits(...)`** (`name Type`). Colons `:` appear only in `Struct{field: val}` and `bitstruct Name : Backing`.
 - **Parser-side ASI (optional semicolons)**: `lexer.Token.AfterNL` is `true` whenever whitespace or comments since the previous token contained a `\n`. A statement ends at `;` or such a newline. A line that starts with `.`, `..`, `->`, or a binary operator that cannot start an expression continues the previous one. See [GRAMMAR.md](GRAMMAR.md#2-lines).
-- **Default two's-complement wrapping arithmetic**: `+`, `-`, `*`, `<<`, `>>`, `+=`, `-=`, etc. always wrap modulo $2^W$ (shifts mask amount by `W-1` for `W >= 1`, unsigned `>>` is logical, signed `>>` is arithmetic). `+%`, `-%`, `*%`, `<<%`, `>>%`, `+|`, `-|`, `+%=`, `-%=` are removed. Saturating arithmetic uses `sat_add(a, b)` / `sat_sub(a, b)`.
+- **Default two's-complement wrapping arithmetic**: `+`, `-`, `*`, `<<`, `>>`, `+=`, `-=`, etc. always wrap modulo $2^W$ (shifts mask amount by `W-1` for `W >= 1`, unsigned `>>` is logical, signed `>>` is arithmetic). `+%`, `-%`, `*%`, `<<%`, `>>%`, `+|`, `-|`, `+%=`, `-%=` are removed. Saturating arithmetic uses `satAdd(a, b)` / `satSub(a, b)`.
 - **No integer bit-slice `x[15:8]`**: `[]` is exclusively for arrays, slices, and raw pointers.
 - **Raw pointer field access uses `->`**: `ptr->field` (no automatic dereference on `.`). `ptr->field`, `*ptr`, and `ptr[i]` all require `unsafe` (`E0308`).
 - **UFCS + omitted `()`**: `()` may be left out of a conversion (`rel.i8.i16`), of a method that only reads its receiver (`x.clz`, `list.len`), and of a function reached through a type or a built-in namespace (`List[u8].new`, `os.argc`). Every other call needs `()`: free functions, methods with `mut self` or `move self`, and `list.pop()` (`E0201`). `&f` takes a function pointer of the type `fn(T1, mut T2) R`, and `p(...)` calls it. A struct/bitstruct/view cannot declare both a field and a 0-arg method with the same name (`E0201`).
@@ -33,8 +33,8 @@ The grammar is in [GRAMMAR.md](GRAMMAR.md).
   - Implicit conversion between two distinct typed integers remains `E0201` (except unsigned int indexing `[i]` and untyped int literals).
 - **Pointer/bit reinterpret**: `bitcast(DstType, src)` (e.g., `bitcast(*mut GameBoy, ptr)`).
 - **ALU flags** (materializes `AluFlags_u8` etc. `{ val T, c u1, v u1, z u1, n u1, h u1 }`):
-  - `alu.add(a, b, cin)` / `a.alu_add(b, cin)`
-  - `alu.sub(a, b, bin)` / `a.alu_sub(b, bin)`
+  - `alu.add(a, b, cin)` / `a.aluAdd(b, cin)`
+  - `alu.sub(a, b, bin)` / `a.aluSub(b, bin)`
 - **Bit helpers**:
   - `bits.concat(a, b, ...)`
   - `bits.rol(x, n)` / `x.rol(n)`
@@ -44,24 +44,24 @@ The grammar is in [GRAMMAR.md](GRAMMAR.md).
   - `bits.clz(x)` / `x.clz`
   - `bits.popcnt(x)` / `x.popcnt`
   - `bits.rev(x)` / `x.rev`
-  - `bits.carry_at(bit, a, b, cin)`
+  - `bits.carryAt(bit, a, b, cin)`
   - `bits.extract(x, hi, lo)`
 - **Saturating arithmetic**:
-  - `sat_add(a, b)` / `a.sat_add(b)`
-  - `sat_sub(a, b)` / `a.sat_sub(b)`
+  - `satAdd(a, b)` / `a.satAdd(b)`
+  - `satSub(a, b)` / `a.satSub(b)`
 - **SIMD** (`u8x16`, `u16x8`, `u32x4`, `u64x2`, `i8x16`, `i16x8`, `i32x4`, `i64x2`, `f32x4`, `f64x2`):
-  - `u8x16.splat(v)`, `u8x16.load(arr)`, `v.store(mut arr)`, `lut.swizzle_dyn(idx)`, elementwise `&`, `|`, `^`, `+`, `-`, `*`.
+  - `u8x16.splat(v)`, `u8x16.load(arr)`, `v.store(mut arr)`, `lut.swizzleDyn(idx)`, elementwise `&`, `|`, `^`, `+`, `-`, `*`.
 - **Safe runtime helpers** (prefix or UFCS):
-  - `print_u64(v)` / `v.print_u64`
-  - `print_i64(v)` / `v.print_i64`
-  - `print_hex(v)` / `v.print_hex`
-  - `assert_eq(got, want)` / `got.assert_eq(want)`
-  - `assert_true(cond)` / `cond.assert_true`
+  - `printU64(v)` / `v.printU64`
+  - `printI64(v)` / `v.printI64`
+  - `printHex(v)` / `v.printHex`
+  - `assertEq(got, want)` / `got.assertEq(want)`
+  - `assertTrue(cond)` / `cond.assertTrue`
 - **UFCS resolution order for `x.f(args...)` / `x.f`**:
   1. Direct struct/bitstruct/view field (`bitstruct.raw` included; field vs 0-arg method collision is `E0201`).
   2. Type conversion (when 0 args and `f` is a numeric/endian type name or `native`).
   3. Method defined via `impl ... for TypeOf(x)`.
-  4. Built-in UFCS helper (`alu_add`, `alu_sub`, `rol`, `ror`, `rcl`, `rcr`, `clz`, `popcnt`, `rev`, `sat_add`, `sat_sub`, `print_u64`, `print_i64`, `print_hex`, `assert_eq`, `assert_true`, `store`, `swizzle_dyn`).
+  4. Built-in UFCS helper (`aluAdd`, `aluSub`, `rol`, `ror`, `rcl`, `rcr`, `clz`, `popcnt`, `rev`, `satAdd`, `satSub`, `printU64`, `printI64`, `printHex`, `assertEq`, `assertTrue`, `store`, `swizzleDyn`).
   5. Free function `f(x, args...)` in the same package.
 
 ### Names in brackets, discarded values, and enum shorthand
@@ -79,6 +79,7 @@ The grammar is in [GRAMMAR.md](GRAMMAR.md).
 - `E0206`: `view` target invalid, missing field, duplicate field, or invalid sub-view
 - `E0301`: Second-class borrow violation (`[]T`, `mut []T`, or `view` stored in `struct`/`enum` field, escaping capturing closure, dangling local borrow return, or ambiguous borrow return origin)
 - `E0302`: Borrow / `view` / `thread.scope` disjoint-path exclusivity violation (mutable+mutable or mutable+immutable overlap)
+- `E0303`: Change of a `let` variable, a parameter without `mut`, a loop variable, or a pattern binding
 - `E0305`: Ownership / use-after-move violation / part of a temporary value that owns memory, as in `f()[0].len` / slice of a temporary value
 - `E0306`: `become` (musttail) local borrow escape or live un-dropped `Own[T]` violation
 - `E0308`: `unsafe` boundary violation (raw pointer `->` / `*p` / `p[i]`, `extern "C"` call, or `asm(...)` outside `unsafe`)
@@ -129,7 +130,7 @@ v0.3 adds the following features. [GRAMMAR.md](GRAMMAR.md) has the current synta
   ```
 - **Single-bit test**: `x.bit(n) bool` (constant or runtime `n`; lowers to `(((x >> maskShift(n)) & 1) != 0)`).
 - **Floating-point math** (`f32`/`f64`, UFCS and `math.*` namespace, C23 `<math.h>` + `-lm` when linking executables/shared libs, NOT on `-S`):
-  - `sqrt`, `abs`, `floor`, `ceil`, `trunc`, `round`, `is_nan`, `is_inf`, `clamp(lo, hi)`.
+  - `sqrt`, `abs`, `floor`, `ceil`, `trunc`, `round`, `isNaN`, `isInf`, `clamp(lo, hi)`.
 - **Unaligned endian read/write** (on `[N]u8`, `[]u8`, `mut []u8`, `List[u8]`, via `memcpy` + `__builtin_bswap*`):
   - `read_u16le(off)`, `read_u32le(off)`, `read_u16be(off)`, `read_u32be(off)`
   - `write_u16le(off, v)`, `write_u32le(off, v)`, `write_u16be(off, v)`, `write_u32be(off, v)`
@@ -164,14 +165,14 @@ v0.3 adds the following features. [GRAMMAR.md](GRAMMAR.md) has the current synta
   - Monomorphized on demand in `internal/hir/mono.go`.
   - `List[Expr].new` and `Map[String, u64].new` supported via associated calls on bracketed type expressions.
 - **`List[T]`** (Move, heap-backed, recursive `drop`):
-  - `List[T].new`, `List[T].with_cap(n)`
-  - `push(val)` (moves `val` if Move), `pop()` (`T | None`), `len` (`usize`), `is_empty` (`bool`), `clear`, `list[i]` / `list[i] = v` (bounds-checked), `as_slice` (`[]T`).
+  - `List[T].new`, `List[T].withCap(n)`
+  - `push(val)` (moves `val` if Move), `pop()` (`T | None`), `len` (`usize`), `isEmpty` (`bool`), `clear`, `list[i]` / `list[i] = v` (bounds-checked), `asSlice` (`[]T`).
 - **`Map[K, V]`** (Move, open-addressing hash map, integer keys `u8..u64`/`i8..i64`/`usize` and `String` keys, recursive `drop`):
   - `Map[K, V].new`, `set(k, v)`, `get(k)` (`V | None`), `has(k)` (`bool`), `remove(k)` (`V | None`), `len` (`usize`), `clear`.
 - **`String`** (Move, owned UTF-8 with internal NUL terminator) & **`Str`** (Copy, immutable string literal view):
-  - `String.new`, `String.from(lit)`, `"lit".to_string`, `String.from_slice(s, lo, hi)`, `s.clone`
-  - `push_byte(b u8)`, `push_str(lit)`, `push_string(other)`, `push_u64(n)`, `push_i64(n)`, `push_hex(n)`, `clear`
-  - `len` (`usize`), `is_empty` (`bool`), `byte_at(i usize)` (`u8`), `as_bytes` (`[]u8`), `cstr` (`*const u8`), `eq(other)`, `eq_str(lit)`
+  - `String.new`, `String.from(lit)`, `"lit".toString`, `String.fromSlice(s, lo, hi)`, `s.clone`
+  - `pushByte(b u8)`, `pushStr(lit)`, `pushString(other)`, `pushU64(n)`, `pushI64(n)`, `pushHex(n)`, `clear`
+  - `len` (`usize`), `isEmpty` (`bool`), `byteAt(i usize)` (`u8`), `asBytes` (`[]u8`), `cstr` (`*const u8`), `eq(other)`, `eqStr(lit)`
   - `==` and `!=` supported directly between `String` and `Str` (any combination).
 - **Recursive deterministic `drop`**:
   - Any type where `prog.NeedsDrop(t)` is true (`Own[T]`, `List[T]`, `Map[K, V]`, `String`, or any `struct`/`enum`/union/tuple transitively containing one) is Move and gets a generated `slc_drop_<Mangled>(T* p)` that frees recursively and zeroes `*p`.
@@ -184,14 +185,14 @@ v0.3 adds the following features. [GRAMMAR.md](GRAMMAR.md) has the current synta
 
 ### 6.5 Minimal `std.os` Built-ins (Safe, no `unsafe` required)
 - `os.argc` (`usize`), `os.argv(i usize)` (`String`)
-- `os.read_file(path)` (`String | None`), `os.write_file(path, content)` (`bool`) — accept `String` or `Str`
-- `os.exec(cmd)` (`i32`), `os.exec_args(args List[String])` (`i32` via POSIX `fork`/`execvp`/`waitpid`)
+- `os.readFile(path)` (`String | None`), `os.writeFile(path, content)` (`bool`) — accept `String` or `Str`
+- `os.exec(cmd)` (`i32`), `os.execArgs(args List[String])` (`i32` via POSIX `fork`/`execvp`/`waitpid`)
 - `os.print(s)`, `os.println(s)`, `os.eprint(s)`, `os.eprintln(s)` — accept `String` or `Str`
 - `os.exit(code i32)`
-- `os.is_dir(path)` (`bool`)
-- `os.list_dir(path)` (`List[String] | None`, lexicographically sorted entry names excluding `.` and `..`)
-- `os.remove_file(path)` (`bool`)
-- `os.mkdir_all(path)` (`bool`)
+- `os.isDir(path)` (`bool`)
+- `os.listDir(path)` (`List[String] | None`, lexicographically sorted entry names excluding `.` and `..`)
+- `os.removeFile(path)` (`bool`)
+- `os.mkdirAll(path)` (`bool`)
 - `os.pid` / `os.pid()` (`u64`)
 
 ### 6.6 Portable Bootstrap C Output (`--portable-c`)
@@ -203,8 +204,8 @@ v0.3 adds the following features. [GRAMMAR.md](GRAMMAR.md) has the current synta
 - **Implicit `self.` field & method access**: Non-`static` `impl` methods resolve unqualified `self` fields and methods after locals/params; shadowing a `self` member emits warning `W0201`.
 - **Inferred array length (`[_]T`)**: Supported in `const`, `let`, and `var` with an initializer (including nested `[_][_]T`); rejected elsewhere (`E0201`).
 - **`@state` serialization**: Replaces `@savestate`; enforces compile-time serializability (`E0201`) and generates `state_size()`, `save_state(dst mut []u8) usize | StateErr`, and `load_state(src []u8) usize | StateErr` in deterministic little-endian format without struct padding.
-- **Last-use borrow release (NLL)**: Local borrows (including tuple bindings from `split_at` / `split_at_mut`) expire after their last use in the enclosing block; re-assigning a borrow variable recomputes its last use.
-- **Disjoint slicing, swapping & endian reinterpret views**: `split_at(mid)`, `split_at_mut(mid)`, `swap_at(i, j)` (all bounds-checked in release builds too), and `.as_u16le`..`.as_i64be` (plus `_mut()`) on byte slices/arrays backed by `packed, may_alias` endian structs.
+- **Last-use borrow release (NLL)**: Local borrows (including tuple bindings from `splitAt` / `splitAtMut`) expire after their last use in the enclosing block; re-assigning a borrow variable recomputes its last use.
+- **Disjoint slicing, swapping & endian reinterpret views**: `splitAt(mid)`, `splitAtMut(mid)`, `swapAt(i, j)` (all bounds-checked in release builds too), and `.as_u16le`..`.as_i64be` (plus `_mut()`) on byte slices/arrays backed by `packed, may_alias` endian structs.
 - **Single-receiver borrow returns**: Methods (`fn` / `mut fn`, and free functions with at most one borrowed parameter) may return `[]T`, `mut []T`, or a `view` (`E0301` on local escape or ambiguous origin).
 - **Field-level partial move & refill**: Plain `=` assignment to a moved field refills it without requiring the whole struct to be reassigned.
 - **`@linear` resources**: `@linear` structs (implying `@noncopy`) must be consumed (`move`) on every non-diverging path (`E0315`); a `move fn` method on a `@linear` struct consumes `self` when its fields are not `@linear`.

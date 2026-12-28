@@ -1,0 +1,282 @@
+package slc
+
+// Stage 2: canonical Silica source formatter (`slc fmt`).
+// Preserves author line breaks, normalizes indentation (4 spaces), operator spacing,
+// blank lines (at most 1), and leaves files with syntax errors untouched.
+
+struct FmtItem {
+    text String
+    kind TokKind
+    is_comment bool
+    is_line_comment bool
+    nl u32 // 0, 1, or 2 (blank line)
+}
+
+fn scan_gap_items(src String, start usize, end usize, mut out List[FmtItem]) u32 {
+    var nl u32 = 0
+    var i = start
+    for i < end {
+        let b = src.byteAt(i)
+        if b == '\n' {
+            if nl < 2 { nl += 1 }
+            i += 1
+        } else if b == '/' && i + 1 < end && src.byteAt(i + 1) == '/' {
+            var j = i + 2
+            for j < end && src.byteAt(j) != '\n' {
+                j += 1
+            }
+            var trim_end = j
+            for trim_end > i && (src.byteAt(trim_end - 1) == ' ' || src.byteAt(trim_end - 1) == '\t' || src.byteAt(trim_end - 1) == '\r') {
+                trim_end -= 1
+            }
+            out.push(FmtItem{
+                text: String.fromSlice(src, i, trim_end),
+                kind: TokKind.Invalid,
+                is_comment: true,
+                is_line_comment: true,
+                nl: nl,
+            })
+            nl = 0
+            i = j
+        } else if b == '/' && i + 1 < end && src.byteAt(i + 1) == '*' {
+            var depth u32 = 0
+            var j = i
+            for j < end {
+                if j + 1 < end && src.byteAt(j) == '/' && src.byteAt(j + 1) == '*' {
+                    depth += 1
+                    j += 2
+                } else if j + 1 < end && src.byteAt(j) == '*' && src.byteAt(j + 1) == '/' {
+                    depth -= 1
+                    j += 2
+                    if depth == 0 { break }
+                } else {
+                    j += 1
+                }
+            }
+            out.push(FmtItem{
+                text: String.fromSlice(src, i, j),
+                kind: TokKind.Invalid,
+                is_comment: true,
+                is_line_comment: false,
+                nl: nl,
+            })
+            nl = 0
+            i = j
+        } else {
+            i += 1
+        }
+    }
+    nl
+}
+
+fn is_space_around_op(k TokKind) bool {
+    if k {
+    TokKind.Eq | TokKind.PlusEq | TokKind.MinusEq | TokKind.PipeEq | TokKind.AmpEq |
+            TokKind.CaretEq | TokKind.ShlEq | TokKind.ShrEq |
+            TokKind.EqEq | TokKind.BangEq | TokKind.LT | TokKind.LE | TokKind.GT | TokKind.GE |
+            TokKind.AndAnd | TokKind.OrOr | TokKind.QuestionQuestion | TokKind.FatArrow |
+            TokKind.Plus | TokKind.Slash | TokKind.Percent | TokKind.Shl | TokKind.Shr |
+            TokKind.Pipe | TokKind.Caret => true
+    _ => false
+    }
+}
+
+fn is_unary_context(prev TokKind) bool {
+    if prev {
+    TokKind.Invalid | TokKind.LParen | TokKind.LBracket | TokKind.LBrace |
+            TokKind.Comma | TokKind.Colon | TokKind.Semicolon | TokKind.Return |
+            TokKind.Become | TokKind.If | TokKind.FatArrow | TokKind.Eq | TokKind.PlusEq |
+            TokKind.MinusEq | TokKind.PipeEq | TokKind.AmpEq | TokKind.CaretEq |
+            TokKind.ShlEq | TokKind.ShrEq | TokKind.EqEq | TokKind.BangEq |
+            TokKind.LT | TokKind.LE | TokKind.GT | TokKind.GE | TokKind.AndAnd |
+            TokKind.OrOr | TokKind.QuestionQuestion | TokKind.Plus | TokKind.Minus |
+            TokKind.Star | TokKind.Slash | TokKind.Percent | TokKind.Shl | TokKind.Shr |
+            TokKind.Amp | TokKind.Pipe | TokKind.Caret | TokKind.Bang | TokKind.Tilde |
+            TokKind.DotDotLT | TokKind.DotDotEq => true
+    _ => false
+    }
+}
+
+fn need_space_between(prev FmtItem, cur FmtItem, prev2_kind TokKind) bool {
+    if prev.is_comment || cur.is_comment {
+        return true
+    }
+    let pk = prev.kind
+    let ck = cur.kind
+    if ck == TokKind.Comma || ck == TokKind.Semicolon || ck == TokKind.RParen ||
+        ck == TokKind.RBracket || ck == TokKind.Question || ck == TokKind.Arrow {
+        return false
+    }
+    if pk == TokKind.LParen || pk == TokKind.LBracket || pk == TokKind.At ||
+        pk == TokKind.Bang || pk == TokKind.Tilde || pk == TokKind.Arrow {
+        return false
+    }
+    if ck == TokKind.Colon {
+        // `bitstruct Name : Backing` has space before `:`, others (`case x:`, `else:`, `a: 1`) don't
+        return false
+    }
+    if pk == TokKind.Colon {
+        return true
+    }
+    if ck == TokKind.Dot || pk == TokKind.Dot {
+        return false
+    }
+    if ck == TokKind.DotDotLT || pk == TokKind.DotDotLT || ck == TokKind.DotDotEq || pk == TokKind.DotDotEq {
+        return false
+    }
+    if ck == TokKind.DotDot {
+        return true
+    }
+    if pk == TokKind.DotDot {
+        return false
+    }
+    if ck == TokKind.LParen {
+        // Space before `(` after control keywords and operators, not after fn/call names
+        if pk == TokKind.If || pk == TokKind.For || pk == TokKind.FatArrow || pk == TokKind.Return ||
+            pk == TokKind.Become || pk == TokKind.Defer || pk == TokKind.Let || pk == TokKind.Var ||
+            is_space_around_op(pk) || pk == TokKind.Minus || pk == TokKind.Star || pk == TokKind.Amp ||
+            pk == TokKind.Comma || pk == TokKind.Colon {
+            return true
+        }
+        return false
+    }
+    if ck == TokKind.LBracket {
+        if pk == TokKind.Ident || pk == TokKind.RParen || pk == TokKind.RBracket || pk == TokKind.SelfKw ||
+            pk == TokKind.Struct || pk == TokKind.Fn || pk == TokKind.Impl || pk == TokKind.DotDot {
+            return false
+        }
+        return true
+    }
+    if ck == TokKind.LBrace {
+        if pk == TokKind.Ident && prev2_kind != TokKind.Struct && prev2_kind != TokKind.Enum &&
+            prev2_kind != TokKind.Interface && prev2_kind != TokKind.Impl && prev2_kind != TokKind.For &&
+            prev2_kind != TokKind.If && prev2_kind != TokKind.Else && prev2_kind != TokKind.Unsafe &&
+            prev2_kind != TokKind.Defer {
+            // Struct literal `Point{x: 1}` vs `if cond {`
+            if prev.text.len > 0 && prev.text.byteAt(0) >= 'A' && prev.text.byteAt(0) <= 'Z' {
+                return false
+            }
+        }
+        return true
+    }
+    if pk == TokKind.LBrace {
+        return ck != TokKind.RBrace
+    }
+    if ck == TokKind.RBrace {
+        return pk != TokKind.LBrace
+    }
+    if pk == TokKind.Minus || pk == TokKind.Star || pk == TokKind.Amp {
+        if is_unary_context(prev2_kind) {
+            return false
+        }
+        return true
+    }
+    if ck == TokKind.Minus || ck == TokKind.Star || ck == TokKind.Amp {
+        if is_unary_context(pk) {
+            return pk != TokKind.LParen && pk != TokKind.LBracket
+        }
+        return true
+    }
+    if is_space_around_op(pk) || is_space_around_op(ck) {
+        return true
+    }
+    if pk == TokKind.Comma || pk == TokKind.Semicolon {
+        return true
+    }
+    true
+}
+
+pub fn format_source(path String, src String, mut diags DiagBag) (String, bool) {
+    var sm = new_source_map()
+    let fid = sm.add_file(move path.clone, move src.clone)
+    var toks = List[Token].new
+    var ast = new_ast()
+    var local_diags = new_diag_bag()
+    tokenize_file(fid, src, mut toks, mut local_diags)
+    let _af = parse_file(sm, fid, toks, mut ast, mut local_diags)
+    if local_diags.has_errors {
+        for i in 0..<local_diags.items.len {
+            diags.items.push(Diag{
+                code: local_diags.items[i].code.clone,
+                sp: local_diags.items[i].sp,
+                msg: local_diags.items[i].msg.clone,
+                is_warn: local_diags.items[i].is_warn,
+            })
+            diags.err_count += 1
+        }
+        return (String.new, false)
+    }
+
+    var items = List[FmtItem].new
+    var prev_end usize = 0
+    for i in 0..<toks.len {
+        let tok = toks[i]
+        let nl = scan_gap_items(src, prev_end, tok.start.usize, mut items)
+        prev_end = tok.end.usize
+        if tok.kind == TokKind.EOF {
+            break
+        }
+        items.push(FmtItem{
+            text: String.fromSlice(src, tok.start.usize, tok.end.usize),
+            kind: tok.kind,
+            is_comment: false,
+            is_line_comment: false,
+            nl: nl,
+        })
+    }
+
+    if items.len == 0 {
+        return (String.new, true)
+    }
+    items[0].nl = 0
+
+    var out = String.new
+    var indent u32 = 0
+    var paren_d u32 = 0
+    var prev_kind = TokKind.Invalid
+    var prev2_kind = TokKind.Invalid
+
+    for i in 0..<items.len {
+        let it_kind = items[i].kind
+        let it_comment = items[i].is_comment
+        var nl = items[i].nl
+        if i > 0 && items[i - 1].is_line_comment && nl == 0 {
+            nl = 1
+        }
+        if !it_comment && it_kind == TokKind.RBrace && indent > 0 {
+            indent -= 1
+        }
+        if !it_comment && (it_kind == TokKind.RParen || it_kind == TokKind.RBracket) && paren_d > 0 {
+            paren_d -= 1
+        }
+
+        if nl > 0 {
+            out.pushByte('\n')
+            if nl >= 2 && i > 0 && (items[i - 1].is_comment || items[i - 1].kind != TokKind.LBrace) && (it_comment || it_kind != TokKind.RBrace) {
+                out.pushByte('\n')
+            }
+            var cur_ind = indent
+            if paren_d > 0 {
+                cur_ind += 1
+            }
+            for _s in 0..<cur_ind {
+                out.pushStr("    ")
+            }
+        } else if i > 0 {
+            if need_space_between(items[i - 1], items[i], prev2_kind) {
+                out.pushByte(' ')
+            }
+        }
+
+        out.pushString(items[i].text)
+
+        if !it_comment {
+            if it_kind == TokKind.LBrace { indent += 1 }
+            if it_kind == TokKind.LParen || it_kind == TokKind.LBracket { paren_d += 1 }
+            prev2_kind = prev_kind
+            prev_kind = it_kind
+        }
+    }
+    out.pushByte('\n')
+    (out, true)
+}

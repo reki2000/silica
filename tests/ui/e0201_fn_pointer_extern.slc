@@ -12,5 +12,5 @@ fn take(mut a u32, b u32) u32 {
 
 pub fn main() {
     let f = &puts
-    let _ = f("a".as_bytes.len)
+    let _ = f("a".asBytes.len)
 }

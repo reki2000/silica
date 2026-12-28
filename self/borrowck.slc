@@ -1,0 +1,2029 @@
+package slc
+
+// Stage 2: ownership, borrowing, second-class escape, `become`, and `unsafe` boundary checker.
+// Reports E0301, E0302, E0303, E0305, E0306, E0308, E0310, E0311, E0313, E0314 and E0315.
+//
+// The checker walks each function body in the order of evaluation. It keeps two kinds of facts:
+//
+// - The flow state: which variables and which parts of them have moved, and which variables hold
+//   a borrow of a local variable. The states of branches and of loop passes are merged.
+// - The live borrows: each local variable that holds a slice, a view or an address, with the
+//   places that it borrows. A borrow ends after the last statement that names the variable.
+//
+// A place is a path such as `gb.ppu.vram[*]`. Two places overlap when one path is a prefix of the
+// other, where `[*]` matches each element. The path is kept as a string with `/` between segments.
+
+fn type_is_second_class(prog CheckedProg, tid u32, depth u32) bool {
+    if tid == NO_ID || tid == TY_ERROR || tid.usize >= prog.types.infos.len || depth > 32 {
+        return false
+    }
+    let ti = prog.types.infos[tid]
+    if ti.kind {
+    TyKind.Slice | TyKind.View => true
+    TyKind.Option | TyKind.Array | TyKind.List | TyKind.Own => type_is_second_class(prog, ti.elem, depth + 1)
+    TyKind.Map => type_is_second_class(prog, ti.key, depth + 1) || type_is_second_class(prog, ti.val, depth + 1)
+    TyKind.Tuple | TyKind.Union => {
+        for i in 0..<ti.elems_len {
+            if type_is_second_class(prog, prog.types.elem_pool[(ti.elems_start + i).usize], depth + 1) {
+                return true
+            }
+        }
+        false
+    }
+    _ => false
+    }
+}
+
+fn align_up(v u64, a u64) u64 = (v + a - 1) / a * a
+
+// Returns the size and the alignment of a type on a 64-bit target.
+fn type_layout(prog CheckedProg, tid u32, depth u32) (u64, u64) {
+    if tid == NO_ID || tid == TY_ERROR || tid.usize >= prog.types.infos.len || depth > 32 {
+        return (0, 1)
+    }
+    let ti = prog.types.infos[tid]
+    if ti.kind {
+    TyKind.Bool | TyKind.NoneType => (1, 1)
+    TyKind.Int | TyKind.Endian | TyKind.Float => {
+        let n u64 = if ti.is_usize { 8 } else if ti.width <= 8 { 1 } else if ti.width <= 16 { 2 } else if ti.width <= 32 { 4 } else { 8 }
+        (n, n)
+    }
+    TyKind.Str | TyKind.Slice => (16, 8)
+    TyKind.String | TyKind.List => (24, 8)
+    TyKind.Map => (40, 8)
+    TyKind.Vec => (16, 16)
+    TyKind.Array => {
+        let e = type_layout(prog, ti.elem, depth + 1)
+        (e.0 * ti.arr_len, e.1)
+    }
+    TyKind.BitStruct => type_layout(prog, prog.bitstructs[ti.decl_id].backing_type, depth + 1)
+    TyKind.Struct => {
+        var size u64 = 0
+        var align u64 = 1
+        let st = prog.structs[ti.decl_id]
+        for i in 0..<st.fields_len {
+            let f = type_layout(prog, prog.struct_fields[(st.fields_start + i).usize].type_id, depth + 1)
+            size = align_up(size, f.1) + f.0
+            if f.1 > align { align = f.1 }
+        }
+        (align_up(size, align), align)
+    }
+    TyKind.Tuple => {
+        var size u64 = 0
+        var align u64 = 1
+        for i in 0..<ti.elems_len {
+            let f = type_layout(prog, prog.types.elem_pool[(ti.elems_start + i).usize], depth + 1)
+            size = align_up(size, f.1) + f.0
+            if f.1 > align { align = f.1 }
+        }
+        (align_up(size, align), align)
+    }
+    TyKind.Option => {
+        let e = type_layout(prog, ti.elem, depth + 1)
+        (align_up(e.0 + 1, e.1), e.1)
+    }
+    TyKind.Union => {
+        var size u64 = 0
+        var align u64 = 4
+        for i in 0..<ti.elems_len {
+            let f = type_layout(prog, prog.types.elem_pool[(ti.elems_start + i).usize], depth + 1)
+            if f.0 > size { size = f.0 }
+            if f.1 > align { align = f.1 }
+        }
+        (align_up(align + size, align), align)
+    }
+    TyKind.Enum => {
+        let en = prog.enums[ti.decl_id]
+        if !en.has_payloads { return (4, 4) }
+        var size u64 = 0
+        var align u64 = 4
+        for i in 0..<en.variants_len {
+            let v = prog.enum_variants[(en.variants_start + i).usize]
+            var vs u64 = 0
+            for j in 0..<v.payloads_len {
+                let f = type_layout(prog, prog.u32_pool[(v.payloads_start + j).usize], depth + 1)
+                vs = align_up(vs, f.1) + f.0
+                if f.1 > align { align = f.1 }
+            }
+            if vs > size { size = vs }
+        }
+        (align_up(align + size, align), align)
+    }
+    _ => (8, 8)
+    }
+}
+
+fn struct_has_attr(ast Ast, prog CheckedProg, sid u32, name Str) bool {
+    let did = prog.structs[sid].decl_id
+    if did == NO_ID { return false }
+    let d = ast.decls[did]
+    for i in 0..<d.attrs_len {
+        let a = ast.attrs[ast.u32_pool[(d.attrs_start + i).usize]]
+        if a.name != NO_ID && ast.strs[a.name].eqStr(name) { return true }
+    }
+    false
+}
+
+// What `type_has` looks for in a type and in the types of its parts.
+enum TypeTrait {
+    OwnsMemory // the value needs a drop
+    MovesOnUse // the value is not copied when it is used
+    Linear     // the value must be consumed
+}
+
+fn type_has(ast Ast, prog CheckedProg, tid u32, what TypeTrait, depth u32) bool {
+    if tid == NO_ID || tid == TY_ERROR || tid.usize >= prog.types.infos.len || depth > 32 {
+        return false
+    }
+    let ti = prog.types.infos[tid]
+    if what == TypeTrait.MovesOnUse && (ti.kind == TyKind.Array || ti.kind == TyKind.Struct) && type_layout(prog, tid, 0).0 > 64 {
+        return true
+    }
+    if ti.kind {
+    TyKind.String => what != TypeTrait.Linear
+    TyKind.List | TyKind.Own => what != TypeTrait.Linear || type_has(ast, prog, ti.elem, what, depth + 1)
+    TyKind.Map => what != TypeTrait.Linear
+    TyKind.Array | TyKind.Option => type_has(ast, prog, ti.elem, what, depth + 1)
+    TyKind.Struct => {
+        let st = prog.structs[ti.decl_id]
+        if what != TypeTrait.Linear && st.drop_fn_id != NO_ID { return true }
+        if what != TypeTrait.OwnsMemory && struct_has_attr(ast, prog, ti.decl_id, "linear") { return true }
+        if what == TypeTrait.MovesOnUse && struct_has_attr(ast, prog, ti.decl_id, "noncopy") { return true }
+        for i in 0..<st.fields_len {
+            if type_has(ast, prog, prog.struct_fields[(st.fields_start + i).usize].type_id, what, depth + 1) { return true }
+        }
+        false
+    }
+    TyKind.Enum => {
+        let en = prog.enums[ti.decl_id]
+        for i in 0..<en.variants_len {
+            let v = prog.enum_variants[(en.variants_start + i).usize]
+            for j in 0..<v.payloads_len {
+                if type_has(ast, prog, prog.u32_pool[(v.payloads_start + j).usize], what, depth + 1) { return true }
+            }
+        }
+        false
+    }
+    TyKind.Tuple | TyKind.Union => {
+        for i in 0..<ti.elems_len {
+            if type_has(ast, prog, prog.types.elem_pool[(ti.elems_start + i).usize], what, depth + 1) { return true }
+        }
+        false
+    }
+    _ => false
+    }
+}
+
+// Reports whether a read parameter of the type takes a copy.
+fn type_is_scalar(prog CheckedProg, tid u32) bool {
+    let ti = prog.types.infos[tid]
+    if ti.kind {
+    TyKind.Bool | TyKind.Int | TyKind.Float | TyKind.Endian | TyKind.Ptr | TyKind.BitStruct | TyKind.UntypedInt | TyKind.UntypedFloat => true
+    TyKind.Enum => !prog.enums[ti.decl_id].has_payloads
+    _ => false
+    }
+}
+
+// A place expression.
+struct Place {
+    ok bool     // the expression names a place that can be tracked
+    direct bool // the path does not go through a raw pointer
+    var_id u32  // the variable at the root, or NO_ID
+    path u32    // string id in `BorrowChecker.strs`
+}
+
+fn no_place() Place = Place{ok: false, direct: false, var_id: NO_ID, path: 0}
+
+// One place that an expression or a borrow reads or writes.
+struct Access {
+    var_id u32
+    path u32
+    write bool
+}
+
+struct Borrow {
+    id u32
+    var_id u32 // the variable that holds the borrow, or NO_ID
+    frame u32  // the borrow ends with this block at the latest
+    last_use u32
+    sp Span
+}
+
+struct BorrowAccess {
+    borrow u32
+    acc Access
+}
+
+enum FlowKind {
+    Whole // the variable has moved
+    Part  // a part of the variable has moved
+    Taint // the variable holds a borrow of a local variable
+}
+
+// One entry of the flow state.
+struct FlowEntry {
+    var_id u32
+    kind FlowKind
+    path u32
+    maybe bool    // moved on some path to here
+    certain bool  // moved, or without a value yet, on each path to here
+    sp Span
+}
+
+// A copy of the flow state at a `break` or a `continue`.
+struct LoopExit {
+    is_break bool
+    start usize
+    len usize
+}
+
+struct BorrowVar {
+    id u32
+    name u32
+    type_id u32
+    sp Span
+    owns_drop bool
+    is_linear bool
+    is_self bool
+    is_param bool
+    is_mut bool // the value can change
+    mode ParamMode
+}
+
+struct CallPart {
+    eid u32
+    mode ParamMode
+    view_id u32 // the callee takes this view of the argument
+    is_recv bool
+}
+
+const BC_FOREVER u32 = 0xffffffff
+
+struct BorrowChecker {
+    fid u32
+    ret_second_class bool
+    in_unsafe bool
+    in_thread_scope bool
+    scope_frame u32 // the frame of the borrows of `spawn` in a `thread.scope`
+    diverged bool
+    strs List[String]
+    str_ids Map[String, u32]
+    vars List[BorrowVar]
+    scope_marks List[u32]
+    next_var u32
+    flow List[FlowEntry]
+    borrows List[Borrow]
+    borrow_accs List[BorrowAccess]
+    next_borrow u32
+    frame u32
+    loop_depth u32
+    loop_scope u32 // the number of scopes outside the body of the innermost loop
+    loop_exits List[LoopExit]
+    exit_flow List[FlowEntry]
+    cascade_targets List[Place]
+    seen Map[String, u32]
+}
+
+fn copy_flow(f List[FlowEntry]) List[FlowEntry] {
+    var out = List[FlowEntry].new
+    for i in 0..<f.len { out.push(f[i]) }
+    out
+}
+
+fn find_flow(f List[FlowEntry], e FlowEntry) usize {
+    for i in 0..<f.len {
+        if f[i].var_id == e.var_id && f[i].kind == e.kind && f[i].path == e.path { return i }
+    }
+    f.len
+}
+
+// Merges the flow states at the end of two paths.
+fn merge_flow(a List[FlowEntry], b List[FlowEntry]) List[FlowEntry] {
+    var out = List[FlowEntry].new
+    for i in 0..<a.len {
+        var e = a[i]
+        let j = find_flow(b, e)
+        if j < b.len {
+            if !e.maybe { e.sp = b[j].sp }
+            e.maybe = e.maybe || b[j].maybe
+            e.certain = e.certain && b[j].certain
+        } else {
+            e.certain = false
+        }
+        if e.maybe || e.certain { out.push(e) }
+    }
+    for i in 0..<b.len {
+        var e = b[i]
+        e.certain = false
+        if e.maybe && find_flow(a, e) == a.len { out.push(e) }
+    }
+    out
+}
+
+fn same_flow(a List[FlowEntry], b List[FlowEntry]) bool {
+    if a.len != b.len { return false }
+    for i in 0..<a.len {
+        let j = find_flow(b, a[i])
+        if j == b.len || b[j].maybe != a[i].maybe || b[j].certain != a[i].certain { return false }
+    }
+    true
+}
+
+// Returns the end of the path segment that starts at `i`.
+fn segment_end(s String, i usize) usize {
+    var j = i
+    for j < s.len && s.byteAt(j) != '/' { j += 1 }
+    j
+}
+
+// Reports whether two paths may be the same memory. With `prefix`, `a` must also cover `b`.
+fn paths_match(a String, b String, prefix bool) bool {
+    var i usize = 0
+    var j usize = 0
+    for i <= a.len && j <= b.len {
+        let ie = segment_end(a, i)
+        let je = segment_end(b, j)
+        let any = !prefix && ((ie == i + 1 && a.byteAt(i) == '*') || (je == j + 1 && b.byteAt(j) == '*'))
+        if !any {
+            if ie - i != je - j { return false }
+            for k in 0..<ie - i {
+                if a.byteAt(i + k) != b.byteAt(j + k) { return false }
+            }
+        }
+        i = ie + 1
+        j = je + 1
+    }
+    !prefix || i > a.len
+}
+
+// Writes a path as in the source, such as `gb.ppu.vram[*]`.
+fn show_path(p String) String {
+    var s = String.new
+    var i usize = 0
+    for i <= p.len {
+        let e = segment_end(p, i)
+        let is_index = i > 0 && e > i && (p.byteAt(i) == '*' || (p.byteAt(i) >= '0' && p.byteAt(i) <= '9'))
+        if is_index { s.pushByte('[') } else if i > 0 { s.pushByte('.') }
+        for k in i..<e { s.pushByte(p.byteAt(k)) }
+        if is_index { s.pushByte(']') }
+        i = e + 1
+    }
+    s
+}
+
+impl BorrowChecker {
+    // --- Names, errors and variables ---
+
+    mut fn intern(move s String) u32 {
+        if self.str_ids.get(s) {
+        id u32 => return id
+        none => {}
+        }
+        let id = self.strs.len.u32
+        self.str_ids.set(move s.clone, id)
+        self.strs.push(move s)
+        id
+    }
+
+    mut fn error(code Str, sp Span, move msg String, mut diags DiagBag) {
+        // the body of a loop is checked twice
+        var key = code.toString
+        key.pushU64(sp.file_id.u64); key.pushByte(':'); key.pushU64(sp.start.u64); key.pushByte(':'); key.pushU64(sp.end.u64)
+        if self.seen.has(key) { return }
+        self.seen.set(move key, 1)
+        diags.error(code, sp, move msg)
+    }
+
+    mut fn error_str(code Str, sp Span, msg Str, mut diags DiagBag) {
+        self.error(code, sp, move msg.toString, mut diags)
+    }
+
+    mut fn need_unsafe(sp Span, msg Str, mut diags DiagBag) {
+        if !self.in_unsafe { self.error_str("E0308", sp, msg, mut diags) }
+    }
+
+    fn lookup(name u32) usize {
+        var i = self.vars.len
+        for i > 0 {
+            i -= 1
+            if self.vars[i].name == name { return i }
+        }
+        self.vars.len
+    }
+
+    fn var_index(id u32) usize {
+        var i = self.vars.len
+        for i > 0 {
+            i -= 1
+            if self.vars[i].id == id { return i }
+        }
+        self.vars.len
+    }
+
+    mut fn define(ast Ast, prog CheckedProg, move name String, tid u32, sp Span, owns_drop bool, is_self bool, is_param bool, mode ParamMode) u32 {
+        let id = self.next_var
+        self.next_var += 1
+        var is_linear = (!is_param || mode == ParamMode.Move) && type_has(ast, prog, tid, TypeTrait.Linear, 0)
+        if is_linear && is_self && prog.types.kind_of(tid) == TyKind.Struct {
+            // A `move fn` of a linear struct consumes `self`, but not the linear fields in it.
+            let st = prog.structs[prog.types.infos[tid].decl_id]
+            is_linear = false
+            for i in 0..<st.fields_len {
+                if type_has(ast, prog, prog.struct_fields[(st.fields_start + i).usize].type_id, TypeTrait.Linear, 0) { is_linear = true }
+            }
+        }
+        let nid = self.intern(move name)
+        self.vars.push(BorrowVar{id: id, name: nid, type_id: tid, sp: sp, owns_drop: owns_drop, is_linear: is_linear, is_self: is_self, is_param: is_param, is_mut: is_param && mode != ParamMode.Read, mode: mode})
+        id
+    }
+
+    mut fn push_scope() { self.scope_marks.push(self.vars.len.u32) }
+
+    mut fn pop_scope(mut diags DiagBag) {
+        let depth = self.scope_marks.len.u32
+        if !self.diverged { self.check_linear_consumed(depth - 1, NO_ID, make_span(0, 0, 0), "leaving its scope", mut diags) }
+        let mark = self.scope_marks.pop() ?? 0
+        for self.vars.len > mark.usize {
+            let v = self.vars.pop() ?? break
+            var kept = List[FlowEntry].new
+            for i in 0..<self.flow.len {
+                if self.flow[i].var_id != v.id { kept.push(self.flow[i]) }
+            }
+            self.flow = move kept
+        }
+    }
+
+    // Reports the linear variables of the scopes from `first_scope` on that still have a value.
+    // `file` is not NO_ID when `sp` is the place to report.
+    mut fn check_linear_consumed(first_scope u32, file u32, sp Span, when Str, mut diags DiagBag) {
+        if first_scope.usize >= self.scope_marks.len { return }
+        for i in self.scope_marks[first_scope].usize..<self.vars.len {
+            let v = self.vars[i]
+            if !v.is_linear || self.is_gone(v.id) { continue }
+            var msg = String.from("`@linear` value `")
+            msg.pushString(self.strs[v.name])
+            msg.pushStr("` must be consumed before ")
+            msg.pushStr(when)
+            self.error("E0315", if file == NO_ID { v.sp } else { sp }, move msg, mut diags)
+        }
+    }
+
+    fn is_gone(var_id u32) bool {
+        for i in 0..<self.flow.len {
+            if self.flow[i].var_id == var_id && self.flow[i].kind == FlowKind.Whole { return self.flow[i].certain }
+        }
+        false
+    }
+
+    fn taint_of(var_id u32) bool {
+        for i in 0..<self.flow.len {
+            if self.flow[i].var_id == var_id && self.flow[i].kind == FlowKind.Taint { return true }
+        }
+        false
+    }
+
+    mut fn drop_flow(var_id u32, kind FlowKind) {
+        var kept = List[FlowEntry].new
+        for i in 0..<self.flow.len {
+            if self.flow[i].var_id != var_id || self.flow[i].kind != kind { kept.push(self.flow[i]) }
+        }
+        self.flow = move kept
+    }
+
+    mut fn set_taint(var_id u32, on bool) {
+        self.drop_flow(var_id, FlowKind.Taint)
+        if on {
+            self.flow.push(FlowEntry{var_id: var_id, kind: FlowKind.Taint, path: 0, maybe: true, certain: true, sp: make_span(0, 0, 0)})
+        }
+    }
+
+    // --- Places ---
+
+    mut fn sub_path(path u32, name String) u32 {
+        var s = self.strs[path].clone
+        s.pushByte('/')
+        s.pushString(name)
+        self.intern(move s)
+    }
+
+    mut fn deref_path(path u32) u32 {
+        let shown = show_path(self.strs[path])
+        var s = String.from("(*")
+        for i in 0..<shown.len { s.pushByte(if shown.byteAt(i) == '/' { '.' } else { shown.byteAt(i) }) }
+        s.pushByte(')')
+        self.intern(move s)
+    }
+
+    mut fn place(ast Ast, prog CheckedProg, eid u32) Place {
+        if eid == NO_ID || eid.usize >= ast.exprs.len { return no_place() }
+        let ex = ast.exprs[eid]
+        let er = prog.expr_res[eid]
+        if ex.kind {
+        ExprKind.Ident | ExprKind.SelfRef => {
+            if ex.kind == ExprKind.Ident {
+                if er.kind != ResKind.Local { return no_place() }
+                if ast.strs[ex.text_id].eqStr(CASCADE_TARGET) {
+                    return if self.cascade_targets.len > 0 { self.cascade_targets[self.cascade_targets.len - 1] } else { no_place() }
+                }
+            }
+            let name = self.intern(move if ex.kind == ExprKind.SelfRef { String.from("self") } else { ast.strs[ex.text_id].clone })
+            let i = self.lookup(name)
+            Place{ok: true, direct: true, var_id: if i < self.vars.len { self.vars[i].id } else { NO_ID }, path: name}
+        }
+        ExprKind.Unary => {
+            let base = self.place(ast, prog, ex.lhs_id)
+            if !base.ok || ex.u_op == UnaryOp.Move { return base }
+            if ex.u_op {
+            UnaryOp.Deref => {
+                // the value of an `Own[T]` moves with its owner
+                if prog.types.kind_of(prog.expr_types[ex.lhs_id]) == TyKind.Own { return base }
+                Place{ok: true, direct: false, var_id: NO_ID, path: self.deref_path(base.path)}
+            }
+            UnaryOp.Addr | UnaryOp.AddrMut => Place{ok: true, direct: false, var_id: NO_ID, path: base.path}
+            _ => no_place()
+            }
+        }
+        ExprKind.Field => {
+            if er.kind != ResKind.Field && er.kind != ResKind.BitField { return no_place() }
+            var base = self.place(ast, prog, ex.lhs_id)
+            // the fields of a bitstruct share one integer
+            if base.ok && er.kind == ResKind.Field { base.path = self.sub_path(base.path, ast.strs[ex.text_id]) }
+            base
+        }
+        ExprKind.PtrField => {
+            let base = self.place(ast, prog, ex.lhs_id)
+            if !base.ok { return base }
+            var path = self.deref_path(base.path)
+            if er.kind != ResKind.BitField { path = self.sub_path(path, ast.strs[ex.text_id]) }
+            Place{ok: true, direct: false, var_id: NO_ID, path: path}
+        }
+        ExprKind.TupleIndex => {
+            var base = self.place(ast, prog, ex.lhs_id)
+            if base.ok {
+                var n = String.new
+                n.pushU64(ex.extra_id.u64)
+                base.path = self.sub_path(base.path, n)
+            }
+            base
+        }
+        ExprKind.Index | ExprKind.SliceRange => {
+            var base = self.place(ast, prog, ex.lhs_id)
+            if !base.ok { return base }
+            if prog.types.kind_of(prog.expr_types[ex.lhs_id]) == TyKind.Ptr {
+                base = Place{ok: true, direct: false, var_id: NO_ID, path: self.deref_path(base.path)}
+            }
+            var n = String.from("*")
+            if ex.kind == ExprKind.Index && ex.rhs_id != NO_ID && ast.exprs[ex.rhs_id].kind == ExprKind.IntLit {
+                n.clear()
+                n.pushU64(parse_int_lit_u64(ast.strs[ast.exprs[ex.rhs_id].text_id]))
+            }
+            base.path = self.sub_path(base.path, n)
+            base
+        }
+        _ => no_place()
+        }
+    }
+
+    fn show(path u32) String = show_path(self.strs[path])
+
+    mut fn moved_error(sp Span, path u32, mut diags DiagBag) {
+        var msg = String.from("use of moved value `")
+        msg.pushString(self.show(path))
+        msg.pushByte('`')
+        self.error("E0305", sp, move msg, mut diags)
+    }
+
+    // Reports a place that has moved, as a whole or in a part. With `refill`, an assignment gives
+    // the place a new value, so that only a move of a value around it counts.
+    mut fn check_not_moved(p Place, sp Span, refill bool, mut diags DiagBag) {
+        if !p.ok || !p.direct || p.var_id == NO_ID { return }
+        for i in 0..<self.flow.len {
+            let f = self.flow[i]
+            if f.var_id != p.var_id || !f.maybe { continue }
+            let hit = if f.kind {
+            FlowKind.Whole => true
+            FlowKind.Part => if refill { f.path != p.path && paths_match(self.strs[f.path], self.strs[p.path], true) } else { paths_match(self.strs[f.path], self.strs[p.path], false) }
+            FlowKind.Taint => false
+            }
+            if hit {
+                self.moved_error(sp, p.path, mut diags)
+                return
+            }
+        }
+    }
+
+    fn is_root(p Place) bool {
+        let i = self.var_index(p.var_id)
+        i < self.vars.len && self.vars[i].name == p.path
+    }
+
+    mut fn mark_moved(p Place, sp Span) {
+        if !p.ok || !p.direct || p.var_id == NO_ID { return }
+        let whole = self.is_root(p)
+        if whole {
+            self.drop_flow(p.var_id, FlowKind.Whole)
+            self.drop_flow(p.var_id, FlowKind.Part)
+        }
+        self.flow.push(FlowEntry{var_id: p.var_id, kind: if whole { FlowKind.Whole } else { FlowKind.Part }, path: if whole { 0 } else { p.path }, maybe: true, certain: true, sp: sp})
+    }
+
+    // Reports whether the place is only borrowed for reading, so that a value that owns memory
+    // cannot leave it.
+    fn is_read_only(ast Ast, prog CheckedProg, eid u32) bool {
+        let ex = ast.exprs[eid]
+        let bt = if ex.lhs_id == NO_ID { TY_ERROR } else { prog.expr_types[ex.lhs_id] }
+        let bi = prog.types.infos[bt]
+        if ex.kind {
+        ExprKind.Ident | ExprKind.SelfRef => {
+            if ex.kind == ExprKind.Ident && ast.strs[ex.text_id].eqStr(CASCADE_TARGET) { return false }
+            let id = self.str_ids.get(if ex.kind == ExprKind.SelfRef { String.from("self") } else { ast.strs[ex.text_id].clone }) ?? return false
+            let i = self.lookup(id)
+            i < self.vars.len && self.vars[i].is_param && self.vars[i].mode == ParamMode.Read && prog.types.kind_of(self.vars[i].type_id) != TyKind.View
+        }
+        ExprKind.Unary => {
+            if ex.u_op == UnaryOp.Deref && bi.kind == TyKind.Ptr { return !bi.is_mut }
+            self.is_read_only(ast, prog, ex.lhs_id)
+        }
+        ExprKind.PtrField => !bi.is_mut
+        ExprKind.Field => {
+            if bi.kind == TyKind.View {
+                let vf = prog.find_view_field(bi.decl_id, ast.strs[ex.text_id].clone)
+                return !prog.view_fields[(prog.views[bi.decl_id].fields_start + vf.0).usize].is_mut
+            }
+            self.is_read_only(ast, prog, ex.lhs_id)
+        }
+        ExprKind.Index => {
+            if bi.kind == TyKind.Ptr || bi.kind == TyKind.Slice { return !bi.is_mut }
+            self.is_read_only(ast, prog, ex.lhs_id)
+        }
+        ExprKind.TupleIndex => self.is_read_only(ast, prog, ex.lhs_id)
+        _ => false
+        }
+    }
+
+    // Reports a change of the place `eid` when it is in a `let` variable or in a parameter without
+    // `mut`. What a pointer, a slice or a view gives access to has a mode of its own.
+    mut fn need_mut(ast Ast, prog CheckedProg, eid u32, mut diags DiagBag) {
+        var at = eid
+        for {
+            let ex = ast.exprs[at]
+            let bk = if ex.lhs_id == NO_ID { TyKind.Error } else { prog.types.kind_of(prog.expr_types[ex.lhs_id]) }
+            if ex.kind {
+            ExprKind.Ident | ExprKind.SelfRef => break
+            ExprKind.Unary => { if ex.u_op != UnaryOp.Deref || bk != TyKind.Own { return } }
+            ExprKind.Field => {
+                let rk = prog.expr_res[at].kind
+                if bk == TyKind.View || (rk != ResKind.Field && rk != ResKind.BitField && rk != ResKind.None) { return }
+            }
+            ExprKind.Index | ExprKind.SliceRange => { if bk == TyKind.Ptr || bk == TyKind.Slice { return } }
+            ExprKind.TupleIndex => {}
+            _ => return
+            }
+            at = ex.lhs_id
+        }
+        let ex = ast.exprs[at]
+        let name = if ex.kind == ExprKind.SelfRef { String.from("self") } else { ast.strs[ex.text_id].clone }
+        if name.eqStr(CASCADE_TARGET) || prog.expr_res[at].kind == ResKind.Const { return }
+        let i = self.lookup(self.intern(move name.clone))
+        var is_param = false
+        if i < self.vars.len {
+            if self.vars[i].is_mut || prog.types.kind_of(self.vars[i].type_id) == TyKind.View { return }
+            is_param = i < prog.funcs[self.fid].params_len.usize
+        } else {
+            var fixed = false
+            for k in 0..<prog.closure_caps.len {
+                if prog.closure_caps[k].fid == self.fid && prog.strs[prog.closure_caps[k].name_id] == name { fixed = !prog.closure_caps[k].is_mut }
+            }
+            if !fixed { return }
+        }
+        var msg = String.from("cannot change `")
+        msg.pushString(name)
+        msg.pushStr(if name.eqStr("self") { "` in a method without `mut`; declare it with `mut fn`" } else if is_param { "`, which is only read here; a parameter needs `mut` for this" } else { "`, which is not declared with `var`" })
+        self.error("E0303", ast.exprs[eid].sp, move msg, mut diags)
+    }
+
+    // Marks the place `eid` as moved when a use of its value is a move.
+    mut fn consume(ast Ast, prog CheckedProg, eid u32, p Place, mut diags DiagBag) {
+        if p.ok && type_has(ast, prog, prog.expr_types[eid], TypeTrait.OwnsMemory, 0) && self.is_read_only(ast, prog, eid) {
+            var msg = String.from("cannot move `")
+            msg.pushString(self.show(p.path))
+            msg.pushStr("`, which is only borrowed here; clone it, or take its owner with `move`")
+            self.error("E0305", ast.exprs[eid].sp, move msg, mut diags)
+        }
+        if type_has(ast, prog, prog.expr_types[eid], TypeTrait.MovesOnUse, 0) { self.mark_moved(p, ast.exprs[eid].sp) }
+    }
+
+    // --- Accesses and borrows ---
+
+    fn access_overlaps(a Access, b Access) bool {
+        a.var_id == b.var_id && paths_match(self.strs[a.path], self.strs[b.path], false)
+    }
+
+    mut fn check_access(accs List[Access], sp Span, mut diags DiagBag) {
+        for i in 0..<accs.len {
+            for j in 0..<self.borrow_accs.len {
+                let b = self.borrow_accs[j]
+                if (!accs[i].write && !b.acc.write) || !self.access_overlaps(accs[i], b.acc) { continue }
+                var msg = String.from(if accs[i].write { "cannot change `" } else { "cannot read `" })
+                msg.pushString(self.show(accs[i].path))
+                msg.pushStr(if b.acc.write { "` while the mutable borrow" } else { "` while the borrow" })
+                for k in 0..<self.borrows.len {
+                    if self.borrows[k].id != b.borrow { continue }
+                    let vi = self.var_index(self.borrows[k].var_id)
+                    if vi < self.vars.len {
+                        msg.pushStr(" `"); msg.pushString(self.strs[self.vars[vi].name]); msg.pushByte('`')
+                    }
+                }
+                msg.pushStr(" of `"); msg.pushString(self.show(b.acc.path)); msg.pushStr("` is still in use")
+                self.error("E0302", sp, move msg, mut diags)
+                return
+            }
+        }
+    }
+
+    mut fn check_place_access(p Place, write bool, sp Span, mut diags DiagBag) {
+        if !p.ok { return }
+        var accs = List[Access].new
+        accs.push(Access{var_id: p.var_id, path: p.path, write: write})
+        self.check_access(accs, sp, mut diags)
+    }
+
+    // Adds the fields that the view `vid` of the place `p` borrows.
+    mut fn view_accesses(prog CheckedProg, p Place, vid u32, write bool, depth u32, mut out List[Access]) {
+        if vid == NO_ID || depth > 16 { return }
+        let vw = prog.views[vid]
+        for i in 0..<vw.fields_len {
+            let vf = prog.view_fields[(vw.fields_start + i).usize]
+            var fp = p
+            fp.path = self.sub_path(p.path, prog.strs[vf.name_id])
+            let w = write && vf.is_mut
+            if vf.sub_view_id != NO_ID {
+                self.view_accesses(prog, fp, vf.sub_view_id, w, depth + 1, mut out)
+            } else {
+                out.push(Access{var_id: fp.var_id, path: fp.path, write: w})
+            }
+        }
+    }
+
+    mut fn add_borrow(var_id u32, frame u32, last_use u32, sp Span, accs List[Access]) {
+        let id = self.next_borrow
+        self.next_borrow += 1
+        self.borrows.push(Borrow{id: id, var_id: var_id, frame: frame, last_use: last_use, sp: sp})
+        for i in 0..<accs.len { self.borrow_accs.push(BorrowAccess{borrow: id, acc: accs[i]}) }
+    }
+
+    mut fn remove_borrow_accs(id u32) {
+        var kept = List[BorrowAccess].new
+        for i in 0..<self.borrow_accs.len {
+            if self.borrow_accs[i].borrow != id { kept.push(self.borrow_accs[i]) }
+        }
+        self.borrow_accs = move kept
+    }
+
+    // Ends the borrows of the current frame whose last use is not after the statement `idx`.
+    mut fn expire_borrows(idx u32) {
+        var kept = List[Borrow].new
+        for i in 0..<self.borrows.len {
+            let b = self.borrows[i]
+            if b.frame == self.frame && b.last_use <= idx { self.remove_borrow_accs(b.id) } else { kept.push(b) }
+        }
+        self.borrows = move kept
+    }
+
+    mut fn push_frame() { self.frame += 1 }
+
+    mut fn pop_frame() {
+        self.expire_borrows(BC_FOREVER)
+        self.frame -= 1
+    }
+
+    // Returns the places that a variable with the value `eid` borrows, and whether it is a borrow.
+    mut fn local_borrow(ast Ast, prog CheckedProg, eid u32, mut out List[Access]) bool {
+        if eid == NO_ID { return false }
+        let ex = ast.exprs[eid]
+        let er = prog.expr_res[eid]
+        let t = prog.expr_types[eid]
+        let is_mut = prog.types.infos[t].is_mut
+        if ex.kind {
+        ExprKind.Unary => {
+            if ex.u_op == UnaryOp.Move { return self.local_borrow(ast, prog, ex.lhs_id, mut out) }
+            if ex.u_op != UnaryOp.Addr && ex.u_op != UnaryOp.AddrMut { return false }
+            let p = self.place(ast, prog, ex.lhs_id)
+            if p.ok { out.push(Access{var_id: p.var_id, path: p.path, write: ex.u_op == UnaryOp.AddrMut}) }
+            p.ok
+        }
+        ExprKind.SliceRange => {
+            let p = self.place(ast, prog, eid)
+            if p.ok { out.push(Access{var_id: p.var_id, path: p.path, write: is_mut}) }
+            p.ok
+        }
+        ExprKind.Ident => {
+            let p = self.place(ast, prog, eid)
+            if !p.ok || p.var_id == NO_ID { return false }
+            var found = false
+            for i in 0..<self.borrows.len {
+                if self.borrows[i].var_id != p.var_id { continue }
+                found = true
+                for j in 0..<self.borrow_accs.len {
+                    if self.borrow_accs[j].borrow == self.borrows[i].id { out.push(self.borrow_accs[j].acc) }
+                }
+            }
+            found
+        }
+        ExprKind.Call | ExprKind.MethodCall | ExprKind.Field => {
+            if er.kind == ResKind.Field || er.kind == ResKind.BitField { return false }
+            if !type_is_second_class(prog, t, 0) { return false }
+            var parts = List[CallPart].new
+            self.call_parts(ast, prog, eid, mut parts)
+            var src = NO_ID
+            var write = is_mut
+            for i in 0..<parts.len {
+                let at = prog.expr_types[parts[i].eid]
+                if parts[i].is_recv || parts[i].mode == ParamMode.Mut || type_is_second_class(prog, at, 0) || type_has(ast, prog, at, TypeTrait.MovesOnUse, 0) {
+                    src = parts[i].eid
+                    if parts[i].is_recv && parts[i].mode == ParamMode.Mut { write = true }
+                    break
+                }
+            }
+            let p = self.place(ast, prog, src)
+            if !p.ok { return false }
+            if prog.types.kind_of(t) == TyKind.View {
+                self.view_accesses(prog, p, prog.types.infos[t].decl_id, true, 0, mut out)
+            } else {
+                out.push(Access{var_id: p.var_id, path: p.path, write: write || er.kind == ResKind.CopyOp && er.target_id == 4})
+            }
+            true
+        }
+        _ => false
+        }
+    }
+
+    // Reports whether a value is a borrow of a variable of this function.
+    mut fn escapes(ast Ast, prog CheckedProg, eid u32) bool {
+        if eid == NO_ID || eid.usize >= ast.exprs.len { return false }
+        let ex = ast.exprs[eid]
+        let er = prog.expr_res[eid]
+        if ex.kind {
+        ExprKind.Unary => {
+            if ex.u_op {
+            UnaryOp.Move => self.escapes(ast, prog, ex.lhs_id)
+            UnaryOp.Addr | UnaryOp.AddrMut => self.is_local_address(ast, prog, ex.lhs_id) || self.address_tainted(ast, prog, ex.lhs_id)
+            _ => false
+            }
+        }
+        ExprKind.SliceRange => {
+            let p = self.place(ast, prog, ex.lhs_id)
+            if !p.ok || !p.direct || p.var_id == NO_ID { return self.address_tainted(ast, prog, ex.lhs_id) }
+            if self.taint_of(p.var_id) { return true }
+            prog.types.kind_of(prog.expr_types[ex.lhs_id]) == TyKind.Array && self.is_owned_here(p, prog)
+        }
+        ExprKind.Ident => {
+            let p = self.place(ast, prog, eid)
+            p.ok && p.var_id != NO_ID && self.taint_of(p.var_id)
+        }
+        ExprKind.TupleIndex | ExprKind.Try | ExprKind.Bitcast | ExprKind.Cascade => self.escapes(ast, prog, ex.lhs_id)
+        ExprKind.Call | ExprKind.MethodCall | ExprKind.Field => {
+            if er.kind == ResKind.Field { return self.escapes(ast, prog, ex.lhs_id) }
+            let of_recv = (er.kind == ResKind.ListOp && er.target_id == 7) || (er.kind == ResKind.StringOp && er.target_id == 14) ||
+                (er.kind == ResKind.CopyOp && (er.target_id == 3 || er.target_id == 4 || er.target_id == 6))
+            if !of_recv { return false }
+            let p = self.place(ast, prog, ex.lhs_id)
+            if self.address_tainted(ast, prog, ex.lhs_id) { return true }
+            if !p.ok || !p.direct || p.var_id == NO_ID { return false }
+            if self.taint_of(p.var_id) { return true }
+            // a slice variable is only a copy of the borrow
+            prog.types.kind_of(prog.expr_types[ex.lhs_id]) != TyKind.Slice && self.is_owned_here(p, prog)
+        }
+        ExprKind.TupleLit | ExprKind.ArrayLit => {
+            for i in 0..<ex.items_len {
+                if self.escapes(ast, prog, ast.u32_pool[(ex.items_start + i).usize]) { return true }
+            }
+            false
+        }
+        ExprKind.Coalesce => self.escapes(ast, prog, ex.lhs_id) || self.escapes(ast, prog, ex.rhs_id)
+        ExprKind.Unsafe => self.escapes(ast, prog, ex.lhs_id)
+        ExprKind.Block => self.escapes(ast, prog, ex.rhs_id)
+        ExprKind.If => self.escapes(ast, prog, ex.rhs_id) || self.escapes(ast, prog, ex.extra_id)
+        ExprKind.Switch => {
+            for i in 0..<ex.items_len {
+                if self.escapes(ast, prog, ast.arms[ast.u32_pool[(ex.items_start + i).usize]].body_id) { return true }
+            }
+            false
+        }
+        _ => false
+        }
+    }
+
+    // Reports whether the variable at the root of `p` lives in the frame of this function.
+    fn is_owned_here(p Place, prog CheckedProg) bool {
+        let i = self.var_index(p.var_id)
+        if i == self.vars.len { return false }
+        let v = self.vars[i]
+        if v.is_self && v.mode != ParamMode.Move { return false }
+        let k = prog.types.kind_of(v.type_id)
+        k != TyKind.Slice && k != TyKind.View && (!v.is_param || v.mode == ParamMode.Move)
+    }
+
+    mut fn is_local_address(ast Ast, prog CheckedProg, eid u32) bool {
+        let ex = ast.exprs[eid]
+        if ex.kind {
+        ExprKind.Ident => {
+            let p = self.place(ast, prog, eid)
+            let i = self.var_index(p.var_id)
+            // a scalar parameter is a copy in this frame
+            p.ok && i < self.vars.len && (self.is_owned_here(p, prog) || (self.vars[i].is_param && self.vars[i].mode == ParamMode.Read && type_is_scalar(prog, self.vars[i].type_id)))
+        }
+        ExprKind.Field => prog.types.kind_of(prog.expr_types[ex.lhs_id]) != TyKind.View && self.is_local_address(ast, prog, ex.lhs_id)
+        ExprKind.TupleIndex => self.is_local_address(ast, prog, ex.lhs_id)
+        ExprKind.Index => prog.types.kind_of(prog.expr_types[ex.lhs_id]) == TyKind.Array && self.is_local_address(ast, prog, ex.lhs_id)
+        _ => false
+        }
+    }
+
+    // Reports whether a place is reached through a pointer to a local variable.
+    mut fn address_tainted(ast Ast, prog CheckedProg, eid u32) bool {
+        let ex = ast.exprs[eid]
+        if ex.kind {
+        ExprKind.Unary => ex.u_op == UnaryOp.Deref && self.escapes(ast, prog, ex.lhs_id)
+        ExprKind.PtrField => self.escapes(ast, prog, ex.lhs_id)
+        ExprKind.Field | ExprKind.TupleIndex => self.address_tainted(ast, prog, ex.lhs_id)
+        ExprKind.Index => {
+            if prog.types.kind_of(prog.expr_types[ex.lhs_id]) == TyKind.Ptr { self.escapes(ast, prog, ex.lhs_id) } else { self.address_tainted(ast, prog, ex.lhs_id) }
+        }
+        _ => false
+        }
+    }
+
+    // --- Calls ---
+
+    // Lists the receiver and the arguments of a call with the mode in which the callee takes each.
+    fn call_parts(ast Ast, prog CheckedProg, eid u32, mut out List[CallPart]) {
+        let ex = ast.exprs[eid]
+        let er = prog.expr_res[eid]
+        let is_member = ex.kind == ExprKind.MethodCall || ex.kind == ExprKind.Field
+        var has_recv = is_member
+        var fid = NO_ID
+        var fn_type = NO_ID
+        var takes_values = false // a value that moves goes into the result or into the receiver
+        var recv_mut = false
+        if er.kind {
+        ResKind.Func => { fid = er.target_id; has_recv = is_member && er.is_ufcs }
+        ResKind.Method => fid = er.target_id
+        ResKind.IndirectCall => { fn_type = er.target_id; has_recv = false }
+        ResKind.EnumCtor | ResKind.EnumLit => { has_recv = false; takes_values = true }
+        ResKind.OsOp => has_recv = false
+        ResKind.RuntimeOp => has_recv = is_member && er.is_ufcs
+        ResKind.MathOp => { has_recv = is_member && er.is_ufcs; takes_values = er.target_id == 42 }
+        ResKind.ListOp => { recv_mut = er.target_id == 2 || er.target_id == 3 || er.target_id == 6; takes_values = er.target_id == 2 }
+        ResKind.MapOp => { recv_mut = er.target_id == 1 || er.target_id == 4 || er.target_id == 6; takes_values = er.target_id == 1 }
+        ResKind.StringOp => recv_mut = (er.target_id >= 5 && er.target_id <= 10) || er.target_id == 18
+        ResKind.EndianMemOp => recv_mut = er.target_id >= 4
+        ResKind.StateOp => { recv_mut = er.aux_id == 2; has_recv = er.aux_id != 0 }
+        ResKind.CopyOp => {
+            has_recv = er.target_id != 7
+            recv_mut = er.target_id == 1 || er.target_id == 2 || er.target_id == 4 || er.target_id == 5 || (er.target_id == 6 && prog.types.infos[prog.expr_types[eid]].is_mut)
+        }
+        _ => {}
+        }
+        if ex.kind == ExprKind.TypeAssoc || ex.kind == ExprKind.EnumShorthand { has_recv = false }
+        if is_member && !has_recv && er.kind != ResKind.IndirectCall && ast.exprs[ex.lhs_id].kind == ExprKind.Ident && prog.expr_res[ex.lhs_id].kind == ResKind.Local && fid == NO_ID && er.kind == ResKind.MathOp {
+            has_recv = true
+        }
+        if has_recv {
+            var mode = if recv_mut { ParamMode.Mut } else { ParamMode.Read }
+            var view_id = NO_ID
+            if fid != NO_ID && prog.funcs[fid].params_len > 0 {
+                let pr = prog.func_params[prog.funcs[fid].params_start]
+                mode = pr.mode
+                view_id = view_of(prog, pr.type_id, prog.expr_types[ex.lhs_id])
+            }
+            out.push(CallPart{eid: ex.lhs_id, mode: mode, view_id: view_id, is_recv: true})
+        }
+        if ex.kind == ExprKind.Field || ex.kind == ExprKind.Ident { return }
+        for i in 0..<ex.items_len {
+            let ca = ast.call_args[ast.u32_pool[(ex.items_start + i).usize]]
+            var mode = ca.mode
+            var view_id = NO_ID
+            if fid != NO_ID {
+                let k = i + if has_recv { 1.u32 } else { 0 }
+                if k < prog.funcs[fid].params_len {
+                    let pr = prog.func_params[(prog.funcs[fid].params_start + k).usize]
+                    if mode != ParamMode.Move { mode = pr.mode }
+                    view_id = view_of(prog, pr.type_id, prog.expr_types[ca.expr_id])
+                }
+            } else if fn_type != NO_ID {
+                let fi = prog.types.infos[fn_type]
+                if i * 2 < fi.elems_len && mode != ParamMode.Move {
+                    let m = prog.types.elem_pool[(fi.elems_start + i * 2).usize]
+                    mode = if m == 1 { ParamMode.Mut } else if m == 2 { ParamMode.Move } else { ParamMode.Read }
+                }
+            } else if takes_values && type_has(ast, prog, prog.expr_types[ca.expr_id], TypeTrait.MovesOnUse, 0) {
+                mode = ParamMode.Move
+            }
+            if ast.exprs[ca.expr_id].kind == ExprKind.Unary && ast.exprs[ca.expr_id].u_op == UnaryOp.Move { mode = ParamMode.Move }
+            out.push(CallPart{eid: ca.expr_id, mode: mode, view_id: view_id, is_recv: false})
+        }
+    }
+
+    // Checks an argument without its access to live borrows, which `check_call` checks with the
+    // mode of the parameter.
+    mut fn check_arg(ast Ast, prog CheckedProg, eid u32, mut diags DiagBag) {
+        let ex = ast.exprs[eid]
+        if ex.kind {
+        ExprKind.Unary => {
+            if ex.u_op {
+            UnaryOp.Move => self.check_arg(ast, prog, ex.lhs_id, mut diags)
+            UnaryOp.Addr | UnaryOp.AddrMut => {
+                if ex.u_op == UnaryOp.AddrMut { self.need_mut(ast, prog, ex.lhs_id, mut diags) }
+                self.check_place_parts(ast, prog, ex.lhs_id, mut diags)
+                let p = self.place(ast, prog, ex.lhs_id)
+                self.check_not_moved(p, ex.sp, false, mut diags)
+            }
+            UnaryOp.Deref => {
+                self.check_place_parts(ast, prog, eid, mut diags)
+                let p = self.place(ast, prog, eid)
+                self.check_not_moved(p, ex.sp, false, mut diags)
+            }
+            _ => self.check(ast, prog, eid, false, mut diags)
+            }
+        }
+        ExprKind.Closure => {
+            // the closure ends with the call, so it may borrow
+            for i in 0..<prog.closure_caps.len {
+                let cap = prog.closure_caps[i]
+                if cap.fid != prog.expr_res[eid].target_id { continue }
+                let p = self.capture_place(prog, cap.name_id)
+                self.check_not_moved(p, ex.sp, false, mut diags)
+            }
+        }
+        ExprKind.Ident | ExprKind.SelfRef | ExprKind.Field | ExprKind.TupleIndex | ExprKind.Index | ExprKind.PtrField | ExprKind.SliceRange => {
+            let p = self.place(ast, prog, eid)
+            if !p.ok {
+                self.check(ast, prog, eid, false, mut diags)
+                return
+            }
+            self.check_place_parts(ast, prog, eid, mut diags)
+            self.check_not_moved(p, ex.sp, false, mut diags)
+        }
+        _ => self.check(ast, prog, eid, false, mut diags)
+        }
+    }
+
+    mut fn capture_place(prog CheckedProg, name_id u32) Place {
+        let name = self.intern(move prog.strs[name_id].clone)
+        let i = self.lookup(name)
+        if i == self.vars.len { return no_place() }
+        Place{ok: true, direct: true, var_id: self.vars[i].id, path: name}
+    }
+
+    // Adds the places that the callee accesses through an argument.
+    mut fn arg_accesses(ast Ast, prog CheckedProg, part CallPart, mut out List[Access]) {
+        let ex = ast.exprs[part.eid]
+        if ex.kind == ExprKind.Closure {
+            for i in 0..<prog.closure_caps.len {
+                let cap = prog.closure_caps[i]
+                if cap.fid != prog.expr_res[part.eid].target_id { continue }
+                let p = self.capture_place(prog, cap.name_id)
+                if p.ok { out.push(Access{var_id: p.var_id, path: p.path, write: expr_changes_var(ast, ex.lhs_id, prog.strs[cap.name_id])}) }
+            }
+            return
+        }
+        var eid = part.eid
+        var write = part.mode != ParamMode.Read
+        if ex.kind == ExprKind.Unary && (ex.u_op == UnaryOp.Addr || ex.u_op == UnaryOp.AddrMut) {
+            eid = ex.lhs_id
+            write = ex.u_op == UnaryOp.AddrMut
+        } else if ex.kind == ExprKind.SliceRange && prog.types.infos[prog.expr_types[eid]].is_mut {
+            write = true
+        }
+        let p = self.place(ast, prog, eid)
+        if !p.ok { return }
+        if part.view_id != NO_ID {
+            self.view_accesses(prog, p, part.view_id, part.mode != ParamMode.Read, 0, mut out)
+        } else {
+            out.push(Access{var_id: p.var_id, path: p.path, write: write})
+        }
+    }
+
+    mut fn check_call(ast Ast, prog CheckedProg, eid u32, is_spawn bool, mut diags DiagBag) {
+        let ex = ast.exprs[eid]
+        let er = prog.expr_res[eid]
+        if (er.kind == ResKind.Func || er.kind == ResKind.Method) && er.target_id.usize < prog.funcs.len {
+            let fi = prog.funcs[er.target_id]
+            if fi.is_extern { self.need_unsafe(ex.sp, "calling an `extern` function requires an `unsafe` block or `unsafe fn`", mut diags) }
+            if fi.is_unsafe { self.need_unsafe(ex.sp, "calling an `unsafe fn` requires an `unsafe` block or `unsafe fn`", mut diags) }
+        }
+        if er.kind == ResKind.CopyOp && er.target_id == 7 {
+            self.need_unsafe(ex.sp, "`sliceFromRaw` requires an `unsafe` block or `unsafe fn`", mut diags)
+        }
+        if er.kind == ResKind.IndirectCall { self.check(ast, prog, ex.lhs_id, false, mut diags) }
+
+        var parts = List[CallPart].new
+        self.call_parts(ast, prog, eid, mut parts)
+        var accs = List[Access].new
+        var ends = List[usize].new // the end of the accesses of each part in `accs`
+        for i in 0..<parts.len {
+            let at = ast.exprs[parts[i].eid]
+            let is_mut_slice = at.kind == ExprKind.SliceRange && prog.types.infos[prog.expr_types[parts[i].eid]].is_mut
+            // `s.copyFrom(..)` and `v.store(mut s)` change what the slice shows, not the slice
+            let is_builtin = er.kind != ResKind.Func && er.kind != ResKind.Method && er.kind != ResKind.IndirectCall
+            let through = (parts[i].is_recv || is_builtin) && prog.types.kind_of(prog.expr_types[parts[i].eid]) == TyKind.Slice
+            if is_mut_slice || (parts[i].mode == ParamMode.Mut && !through) { self.need_mut(ast, prog, parts[i].eid, mut diags) }
+            self.check_arg(ast, prog, parts[i].eid, mut diags)
+            self.arg_accesses(ast, prog, parts[i], mut accs)
+            ends.push(accs.len)
+        }
+        self.check_part_conflicts(ast, prog, parts, accs, ends, mut diags)
+        var from usize = 0
+        for i in 0..<parts.len {
+            var own = List[Access].new
+            for j in from..<ends[i] { own.push(accs[j]) }
+            self.check_access(own, ast.exprs[parts[i].eid].sp, mut diags)
+            from = ends[i]
+        }
+        if is_spawn && self.in_thread_scope && accs.len > 0 {
+            self.add_borrow(NO_ID, self.scope_frame, BC_FOREVER, ex.sp, accs)
+        }
+        for i in 0..<parts.len {
+            if parts[i].mode != ParamMode.Move { continue }
+            let p = self.place(ast, prog, parts[i].eid)
+            self.consume(ast, prog, parts[i].eid, p, mut diags)
+        }
+        if prog.is_exit_call(eid) { self.diverged = true }
+    }
+
+    // Reports two parts of a call that borrow the same place when one of them can change it.
+    mut fn check_part_conflicts(ast Ast, prog CheckedProg, parts List[CallPart], accs List[Access], ends List[usize], mut diags DiagBag) {
+        for b in 1..<parts.len {
+            for a in 0..<b {
+                // `s.push(s.len)`: the argument is a copy, which is made before the call
+                let copied = parts[a].is_recv && parts[b].mode == ParamMode.Read && type_is_scalar(prog, prog.expr_types[parts[b].eid]) && ast.exprs[parts[b].eid].kind != ExprKind.Closure
+                var hit = false
+                for i in if a == 0 { 0.usize } else { ends[a - 1] }..<ends[a] {
+                    for j in ends[b - 1]..<ends[b] {
+                        if hit || !(accs[i].write || accs[j].write) || (copied && !accs[j].write) { continue }
+                        if !self.access_overlaps(accs[i], accs[j]) { continue }
+                        hit = true
+                        var msg = String.from("conflicting borrows in one call: `")
+                        msg.pushString(self.show(accs[i].path)); msg.pushStr("` overlaps with `"); msg.pushString(self.show(accs[j].path))
+                        msg.pushStr("`, and the call can change it")
+                        self.error("E0302", ast.exprs[parts[b].eid].sp, move msg, mut diags)
+                    }
+                }
+            }
+        }
+    }
+
+    mut fn check_spawn(ast Ast, prog CheckedProg, eid u32, mut diags DiagBag) {
+        let kind = ast.exprs[eid].kind
+        if kind != ExprKind.Call && kind != ExprKind.MethodCall {
+            self.check(ast, prog, eid, false, mut diags)
+            return
+        }
+        var parts = List[CallPart].new
+        self.call_parts(ast, prog, eid, mut parts)
+        for i in 0..<parts.len {
+            let sp = ast.exprs[parts[i].eid].sp
+            let at = prog.expr_types[parts[i].eid]
+            let ak = prog.types.kind_of(at)
+            if ak == TyKind.Ptr && !parts[i].is_recv {
+                if !self.in_unsafe { self.error_str("E0313", sp, "cannot pass raw pointer to `spawn`", mut diags) }
+            } else if send_problem(ast, prog, at, true, 0) != SendProblem.None {
+                send_error(send_problem(ast, prog, at, true, 0), sp, mut diags)
+            } else if self.in_thread_scope {
+                continue
+            } else if type_is_second_class(prog, at, 0) {
+                self.error_str("E0310", sp, "cannot send borrowed slice to `spawn` outside `thread.scope`", mut diags)
+            } else if parts[i].mode == ParamMode.Mut {
+                self.error_str("E0311", sp, "a thread cannot borrow with `mut`; pass the value with `move`", mut diags)
+            } else if parts[i].mode == ParamMode.Read && type_has(ast, prog, at, TypeTrait.MovesOnUse, 0) {
+                self.error_str("E0311", sp, "owned value passed to `spawn` must be moved with `move`", mut diags)
+            }
+        }
+        self.check_call(ast, prog, eid, true, mut diags)
+    }
+
+    // --- Expressions ---
+
+    // Checks the expressions inside a place, but not the access to the place.
+    mut fn check_place_parts(ast Ast, prog CheckedProg, eid u32, mut diags DiagBag) {
+        if eid == NO_ID { return }
+        let ex = ast.exprs[eid]
+        let er = prog.expr_res[eid]
+        if ex.kind {
+        ExprKind.Ident | ExprKind.SelfRef => if er.kind == ResKind.Func { self.check(ast, prog, eid, false, mut diags) }
+        ExprKind.TupleIndex => self.check_place_parts(ast, prog, ex.lhs_id, mut diags)
+        ExprKind.Field => {
+            if er.kind == ResKind.Field || er.kind == ResKind.BitField {
+                self.check_place_parts(ast, prog, ex.lhs_id, mut diags)
+            } else {
+                self.check(ast, prog, eid, false, mut diags)
+            }
+        }
+        ExprKind.PtrField => {
+            self.need_unsafe(ex.sp, "raw pointer field access `->` requires an `unsafe` block or `unsafe fn`", mut diags)
+            self.check(ast, prog, ex.lhs_id, false, mut diags)
+        }
+        ExprKind.Index | ExprKind.SliceRange => {
+            if prog.types.kind_of(prog.expr_types[ex.lhs_id]) == TyKind.Ptr {
+                self.need_unsafe(ex.sp, "raw pointer indexing requires an `unsafe` block or `unsafe fn`", mut diags)
+            }
+            if ex.kind == ExprKind.SliceRange { self.check(ast, prog, ex.extra_id, false, mut diags) }
+            self.check(ast, prog, ex.rhs_id, false, mut diags)
+            self.check_place_parts(ast, prog, ex.lhs_id, mut diags)
+        }
+        ExprKind.Unary => {
+            if ex.u_op == UnaryOp.Deref {
+                if prog.types.kind_of(prog.expr_types[ex.lhs_id]) == TyKind.Ptr {
+                    self.need_unsafe(ex.sp, "dereferencing a raw pointer requires an `unsafe` block or `unsafe fn`", mut diags)
+                    self.check(ast, prog, ex.lhs_id, false, mut diags)
+                    return
+                }
+            }
+            self.check_place_parts(ast, prog, ex.lhs_id, mut diags)
+        }
+        _ => self.check(ast, prog, eid, false, mut diags)
+        }
+    }
+
+    // Checks an expression. With `consumed`, the value goes to a new owner, so that a place whose
+    // type is not copied moves.
+    mut fn check(ast Ast, prog CheckedProg, eid u32, consumed bool, mut diags DiagBag) {
+        if eid == NO_ID || eid.usize >= ast.exprs.len { return }
+        let ex = ast.exprs[eid]
+        let er = prog.expr_res[eid]
+        if ex.kind {
+        ExprKind.Ident => {
+            if er.kind == ResKind.Func { self.check_call(ast, prog, eid, false, mut diags) } else { self.check_place(ast, prog, eid, consumed, mut diags) }
+        }
+        ExprKind.SelfRef | ExprKind.TupleIndex | ExprKind.Index | ExprKind.PtrField | ExprKind.SliceRange => {
+            if ex.kind == ExprKind.SliceRange && prog.types.infos[prog.expr_types[eid]].is_mut { self.need_mut(ast, prog, eid, mut diags) }
+            self.check_place(ast, prog, eid, consumed, mut diags)
+        }
+        ExprKind.Field => {
+            if er.kind {
+            ResKind.Field | ResKind.BitField => self.check_place(ast, prog, eid, consumed, mut diags)
+            ResKind.Const | ResKind.EnumLit => {}
+            ResKind.None | ResKind.SliceLen | ResKind.Convert => self.check(ast, prog, ex.lhs_id, false, mut diags)
+            _ => self.check_call(ast, prog, eid, false, mut diags)
+            }
+        }
+        ExprKind.Unary => {
+            if ex.u_op {
+            UnaryOp.Move => self.check(ast, prog, ex.lhs_id, true, mut diags)
+            UnaryOp.Deref => self.check_place(ast, prog, eid, consumed, mut diags)
+            UnaryOp.Addr | UnaryOp.AddrMut => {
+                if ex.u_op == UnaryOp.AddrMut { self.need_mut(ast, prog, ex.lhs_id, mut diags) }
+                self.check_place_parts(ast, prog, ex.lhs_id, mut diags)
+                let p = self.place(ast, prog, ex.lhs_id)
+                self.check_not_moved(p, ex.sp, false, mut diags)
+                self.check_place_access(p, ex.u_op == UnaryOp.AddrMut, ex.sp, mut diags)
+            }
+            _ => self.check(ast, prog, ex.lhs_id, false, mut diags)
+            }
+        }
+        ExprKind.Binary | ExprKind.Range => {
+            self.check(ast, prog, ex.lhs_id, false, mut diags)
+            self.check(ast, prog, ex.rhs_id, false, mut diags)
+        }
+        ExprKind.Coalesce => {
+            self.check(ast, prog, ex.lhs_id, consumed || type_has(ast, prog, prog.expr_types[ex.lhs_id], TypeTrait.OwnsMemory, 0), mut diags)
+            let left = copy_flow(self.flow)
+            let diverged = self.diverged
+            self.diverged = false
+            self.check(ast, prog, ex.rhs_id, consumed, mut diags)
+            self.flow = if self.diverged { copy_flow(left) } else { merge_flow(left, self.flow) }
+            // the code after `??` runs whenever the left side has a value
+            self.diverged = diverged
+        }
+        ExprKind.Call | ExprKind.MethodCall | ExprKind.TypeAssoc | ExprKind.EnumShorthand => self.check_call(ast, prog, eid, false, mut diags)
+        ExprKind.Bitcast | ExprKind.IsTest => self.check(ast, prog, ex.lhs_id, false, mut diags)
+        ExprKind.Try => {
+            self.check(ast, prog, ex.lhs_id, true, mut diags)
+            self.check_linear_consumed(0, 0, ex.sp, "leaving the function with `?`", mut diags)
+        }
+        ExprKind.ReturnExpr => {
+            self.check_returned(ast, prog, ex.lhs_id, mut diags)
+            self.check_linear_consumed(0, 0, ex.sp, "returning", mut diags)
+            self.diverged = true
+        }
+        ExprKind.BreakExpr => self.leave_loop(true, ex.sp, mut diags)
+        ExprKind.ContinueExpr => self.leave_loop(false, ex.sp, mut diags)
+        ExprKind.FString => {
+            for i in 0..<ex.items_len {
+                let part = ast.fstring_parts[ast.u32_pool[(ex.items_start + i).usize]]
+                if part.is_expr { self.check(ast, prog, part.expr_id, false, mut diags) }
+            }
+        }
+        ExprKind.StructLit => {
+            for i in 0..<ex.items_len {
+                self.check(ast, prog, ast.struct_inits[ast.u32_pool[(ex.items_start + i).usize]].expr_id, true, mut diags)
+            }
+        }
+        ExprKind.ArrayLit | ExprKind.TupleLit => {
+            for i in 0..<ex.items_len {
+                self.check(ast, prog, ast.u32_pool[(ex.items_start + i).usize], true, mut diags)
+            }
+        }
+        ExprKind.Block => self.check_block(ast, prog, eid, consumed, mut diags)
+        ExprKind.Unsafe => {
+            let prev = self.in_unsafe
+            self.in_unsafe = true
+            self.check(ast, prog, ex.lhs_id, consumed, mut diags)
+            self.in_unsafe = prev
+        }
+        ExprKind.If => {
+            self.check(ast, prog, ex.lhs_id, false, mut diags)
+            let base = copy_flow(self.flow)
+            self.diverged = false
+            self.check(ast, prog, ex.rhs_id, consumed, mut diags)
+            let then_flow = copy_flow(self.flow)
+            let then_div = self.diverged
+            self.flow = copy_flow(base)
+            self.diverged = false
+            self.check(ast, prog, ex.extra_id, consumed, mut diags)
+            if self.diverged {
+                self.flow = copy_flow(then_flow)
+                self.diverged = then_div
+            } else if !then_div {
+                self.flow = merge_flow(then_flow, self.flow)
+            }
+        }
+        ExprKind.Switch => self.check_switch(ast, prog, ex, consumed, mut diags)
+        ExprKind.Cascade => self.check_cascade(ast, prog, ex, consumed, mut diags)
+        ExprKind.Closure => {
+            for i in 0..<prog.closure_caps.len {
+                if prog.closure_caps[i].fid == er.target_id {
+                    self.error_str("E0301", ex.sp, "capturing closure cannot escape its defining scope", mut diags)
+                    break
+                }
+            }
+        }
+        ExprKind.Spawn => self.check_spawn(ast, prog, ex.lhs_id, mut diags)
+        ExprKind.ThreadScope => {
+            let prev_in = self.in_thread_scope
+            let prev_frame = self.scope_frame
+            self.push_frame()
+            self.in_thread_scope = true
+            self.scope_frame = self.frame
+            self.check(ast, prog, ex.lhs_id, consumed, mut diags)
+            self.in_thread_scope = prev_in
+            self.scope_frame = prev_frame
+            self.pop_frame()
+            if is_thread_handle(prog, prog.expr_types[eid]) {
+                self.error_str("E0310", ex.sp, "thread handle cannot escape `thread.scope`", mut diags)
+            }
+        }
+        ExprKind.Asm => {
+            self.need_unsafe(ex.sp, "inline `asm(...)` requires an `unsafe` block or `unsafe fn`", mut diags)
+            for i in 0..<ex.items_len {
+                self.check(ast, prog, ast.asm_ops[ast.u32_pool[(ex.items_start + i).usize]].expr_id, false, mut diags)
+            }
+        }
+        _ => {}
+        }
+    }
+
+    mut fn check_place(ast Ast, prog CheckedProg, eid u32, consumed bool, mut diags DiagBag) {
+        let ex = ast.exprs[eid]
+        self.check_place_parts(ast, prog, eid, mut diags)
+        let p = self.place(ast, prog, eid)
+        if !p.ok { return }
+        self.check_not_moved(p, ex.sp, false, mut diags)
+        self.check_place_access(p, ex.kind == ExprKind.SliceRange && prog.types.infos[prog.expr_types[eid]].is_mut, ex.sp, mut diags)
+        if consumed { self.consume(ast, prog, eid, p, mut diags) }
+    }
+
+    mut fn check_returned(ast Ast, prog CheckedProg, eid u32, mut diags DiagBag) {
+        if eid == NO_ID { return }
+        self.check(ast, prog, eid, true, mut diags)
+        self.check_result_borrow(ast, prog, eid, mut diags)
+    }
+
+    mut fn check_result_borrow(ast Ast, prog CheckedProg, eid u32, mut diags DiagBag) {
+        if self.ret_second_class && self.escapes(ast, prog, eid) {
+            self.error_str("E0301", ast.exprs[eid].sp, "cannot return a borrow of a local variable", mut diags)
+        }
+        if ast.exprs[eid].kind == ExprKind.Spawn && self.in_thread_scope {
+            self.error_str("E0310", ast.exprs[eid].sp, "thread handle cannot escape `thread.scope`", mut diags)
+        }
+    }
+
+    mut fn check_switch(ast Ast, prog CheckedProg, ex ExprNode, consumed bool, mut diags DiagBag) {
+        var owned = false
+        // Each kind of value but an integer needs an arm for each value.
+        var complete = !ex.tagless
+        if !ex.tagless {
+            self.check(ast, prog, ex.lhs_id, false, mut diags)
+            let sex = ast.exprs[ex.lhs_id]
+            let sp = self.place(ast, prog, ex.lhs_id)
+            owned = !sp.ok || !sp.direct || (sex.kind == ExprKind.Unary && sex.u_op == UnaryOp.Move)
+            let sk = prog.types.kind_of(prog.expr_types[ex.lhs_id])
+            if sk != TyKind.Enum && sk != TyKind.Union && sk != TyKind.Option { complete = false }
+        }
+        var before = copy_flow(self.flow) // at the pattern or the condition of the next arm
+        var after = List[FlowEntry].new
+        var any_live = false
+        for i in 0..<ex.items_len {
+            let arm = ast.arms[ast.u32_pool[(ex.items_start + i).usize]]
+            if arm.is_default { complete = true }
+            self.flow = copy_flow(before)
+            self.diverged = false
+            self.push_scope()
+            for j in 0..<arm.items_len {
+                let cid = ast.u32_pool[(arm.items_start + j).usize]
+                let ci = ast.case_items[cid]
+                let cr = prog.case_res[cid]
+                if ci.kind {
+                CaseItemKind.Wildcard => complete = true
+                CaseItemKind.Cond => {
+                    self.check(ast, prog, ci.expr_id, false, mut diags)
+                    before = copy_flow(self.flow)
+                }
+                CaseItemKind.TypePat => {
+                    if ci.text_id != NO_ID && cr.binds_len == 1 {
+                        let t = prog.u32_pool[cr.binds_start]
+                        let _ = self.define(ast, prog, move ast.strs[ci.text_id].clone, t, ci.sp, owned && type_has(ast, prog, t, TypeTrait.OwnsMemory, 0), false, !owned, ParamMode.Read)
+                    }
+                }
+                CaseItemKind.EnumPat => {
+                    for k in 0..<ci.segs_len {
+                        let name = ast.strs[ast.u32_pool[(ci.segs_start + k).usize]].clone
+                        if name == "_" || k >= cr.binds_len { continue }
+                        let _ = self.define(ast, prog, move name, prog.u32_pool[(cr.binds_start + k).usize], ci.sp, false, false, !owned, ParamMode.Read)
+                    }
+                }
+                CaseItemKind.BitPat => {
+                    complete = true
+                    for k in 0..<ci.segs_len {
+                        let bs = ast.bit_segs[ast.u32_pool[(ci.segs_start + k).usize]]
+                        if bs.kind == BitSegKind.Bind {
+                            let _ = self.define(ast, prog, move ast.strs[bs.text_id].clone, TY_U64, ci.sp, false, false, false, ParamMode.Read)
+                        }
+                    }
+                }
+                _ => {}
+                }
+            }
+            self.check(ast, prog, arm.body_id, consumed, mut diags)
+            let div = self.diverged
+            self.pop_scope(mut diags)
+            if !div {
+                after = if any_live { merge_flow(after, self.flow) } else { copy_flow(self.flow) }
+                any_live = true
+            }
+        }
+        if !complete {
+            after = if any_live { merge_flow(after, before) } else { copy_flow(before) }
+            any_live = true
+        }
+        self.flow = move after
+        self.diverged = !any_live
+    }
+
+    mut fn check_cascade(ast Ast, prog CheckedProg, ex ExprNode, consumed bool, mut diags DiagBag) {
+        let target = self.place(ast, prog, ex.lhs_id)
+        self.need_mut(ast, prog, ex.lhs_id, mut diags)
+        self.check(ast, prog, ex.lhs_id, !target.ok && consumed, mut diags)
+        self.cascade_targets.push(target)
+        for i in 0..<ex.items_len {
+            let st = ast.cascade_steps[ast.u32_pool[(ex.items_start + i).usize]]
+            if st.kind == CascadeStepKind.Assign {
+                self.check(ast, prog, st.rhs_id, true, mut diags)
+                self.check_assigned_place(ast, prog, st.expr_id, st.assign_op == AssignOp.Eq, mut diags)
+            } else {
+                self.check(ast, prog, st.expr_id, false, mut diags)
+            }
+        }
+        let _ = self.cascade_targets.pop()
+        if target.ok && consumed { self.consume(ast, prog, ex.lhs_id, target, mut diags) }
+    }
+
+    // --- Statements ---
+
+    mut fn check_block(ast Ast, prog CheckedProg, eid u32, consumed bool, mut diags DiagBag) {
+        if eid == NO_ID { return }
+        let blk = ast.exprs[eid]
+        if blk.kind != ExprKind.Block {
+            self.check(ast, prog, eid, consumed, mut diags)
+            return
+        }
+        self.push_scope()
+        self.push_frame()
+        for i in 0..<blk.items_len {
+            if self.diverged { break }
+            self.check_stmt(ast, prog, eid, i, ast.u32_pool[(blk.items_start + i).usize], mut diags)
+            self.expire_borrows(i)
+        }
+        if !self.diverged && blk.rhs_id != NO_ID {
+            self.check(ast, prog, blk.rhs_id, consumed, mut diags)
+            if self.scope_marks.len == 2 && !self.diverged { self.check_result_borrow(ast, prog, blk.rhs_id, mut diags) }
+        }
+        self.pop_frame()
+        self.pop_scope(mut diags)
+    }
+
+    // The index of the last statement of `blk` after `idx` that names a variable. The index of the
+    // value of the block is the number of its statements. `blk` is NO_ID for the header of a loop.
+    fn last_use(ast Ast, blk u32, idx u32, name String) u32 {
+        if blk == NO_ID { return BC_FOREVER }
+        let b = ast.exprs[blk]
+        var last = idx
+        for j in idx + 1..<b.items_len {
+            let sid = ast.u32_pool[(b.items_start + j).usize]
+            if stmt_names_var(ast, sid, name) { last = j }
+            let s = ast.stmts[sid]
+            if (s.kind == StmtKind.Let || s.kind == StmtKind.Var) && s.name != NO_ID && ast.strs[s.name] == name { return last }
+        }
+        if ast_expr_uses_ident(ast, b.rhs_id, name) { last = b.items_len }
+        last
+    }
+
+    // Defines a variable with the value `init`, or with no value yet.
+    mut fn define_local(ast Ast, prog CheckedProg, blk u32, idx u32, name String, tid u32, init u32, sp Span, is_mut bool, tainted bool, accs List[Access], mut diags DiagBag) {
+        let is_linear = type_has(ast, prog, tid, TypeTrait.Linear, 0)
+        if name == "_" || name.len == 0 {
+            if is_linear { self.error_str("E0315", sp, "cannot discard `@linear` value", mut diags) }
+            return
+        }
+        let owns = type_has(ast, prog, tid, TypeTrait.OwnsMemory, 0)
+        let v = self.define(ast, prog, move name.clone, tid, sp, owns, false, false, ParamMode.Move)
+        self.vars[self.vars.len - 1].is_mut = is_mut
+        if init == NO_ID && (owns || is_linear) {
+            self.flow.push(FlowEntry{var_id: v, kind: FlowKind.Whole, path: 0, maybe: false, certain: true, sp: sp})
+        }
+        self.set_taint(v, tainted)
+        if accs.len > 0 {
+            let last = self.last_use(ast, blk, idx, name)
+            if last > idx { self.add_borrow(v, self.frame, last, sp, accs) }
+        }
+    }
+
+    mut fn check_stmt(ast Ast, prog CheckedProg, blk u32, idx u32, sid u32, mut diags DiagBag) {
+        if sid == NO_ID || sid.usize >= ast.stmts.len { return }
+        let s = ast.stmts[sid]
+        if s.kind {
+        StmtKind.Let | StmtKind.Var => {
+            self.check(ast, prog, s.rhs_id, true, mut diags)
+            let name = if s.name != NO_ID { ast.strs[s.name].clone } else { String.from("_") }
+            if s.rhs_id != NO_ID && ast.exprs[s.rhs_id].kind == ExprKind.Spawn && name == "_" {
+                self.error_str("E0314", s.sp, "`spawn` handle must be bound to a variable", mut diags)
+            }
+            var accs = List[Access].new
+            let tid = prog.stmt_types[sid]
+            let _ = self.value_borrow(ast, prog, s.rhs_id, tid, mut accs)
+            let tainted = self.value_escapes(ast, prog, s.rhs_id, tid)
+            self.define_local(ast, prog, blk, idx, name, tid, s.rhs_id, s.sp, s.is_mut, tainted, accs, mut diags)
+        }
+        StmtKind.LetTuple => {
+            self.check(ast, prog, s.rhs_id, true, mut diags)
+            let rex = ast.exprs[s.rhs_id]
+            let er = prog.expr_res[s.rhs_id]
+            for i in 0..<s.extra_id {
+                var accs = List[Access].new
+                var tainted = false
+                if rex.kind == ExprKind.TupleLit && i < rex.items_len {
+                    let el = ast.u32_pool[(rex.items_start + i).usize]
+                    let _ = self.local_borrow(ast, prog, el, mut accs)
+                    tainted = self.escapes(ast, prog, el)
+                } else {
+                    tainted = self.escapes(ast, prog, s.rhs_id)
+                    let split = er.kind == ResKind.CopyOp && (er.target_id == 3 || er.target_id == 4)
+                    let p = if split { self.place(ast, prog, rex.lhs_id) } else { no_place() }
+                    if p.ok {
+                        // the two halves do not overlap each other
+                        let half = self.sub_path(p.path, if i == 0 { String.from("#low") } else { String.from("#high") })
+                        accs.push(Access{var_id: p.var_id, path: half, write: er.target_id == 4})
+                    } else if !split {
+                        let _ = self.local_borrow(ast, prog, s.rhs_id, mut accs)
+                    }
+                }
+                let tid = prog.u32_pool[(prog.stmt_aux[sid] + i).usize]
+                self.define_local(ast, prog, blk, idx, ast.strs[ast.u32_pool[(s.lhs_id + i).usize]], tid, s.rhs_id, s.sp, s.is_mut, tainted, accs, mut diags)
+            }
+        }
+        StmtKind.Return => {
+            self.check_returned(ast, prog, s.rhs_id, mut diags)
+            self.check_linear_consumed(0, 0, s.sp, "returning", mut diags)
+            self.diverged = true
+        }
+        StmtKind.Become => {
+            // the call comes first, so that `become next(move x)` moves `x`
+            self.check(ast, prog, s.rhs_id, false, mut diags)
+            var parts = List[CallPart].new
+            if s.rhs_id != NO_ID { self.call_parts(ast, prog, s.rhs_id, mut parts) }
+            for i in 0..<parts.len {
+                if self.escapes(ast, prog, parts[i].eid) {
+                    self.error_str("E0306", ast.exprs[parts[i].eid].sp, "`become` cannot pass a pointer to a local variable, or a borrow of one", mut diags)
+                }
+            }
+            for i in 0..<self.vars.len {
+                let v = self.vars[i]
+                if !v.owns_drop || self.is_gone(v.id) { continue }
+                var msg = String.from("`become` discards the frame while `")
+                msg.pushString(self.strs[v.name])
+                msg.pushStr("` may still own memory; `move` it before the call")
+                self.error("E0306", s.sp, move msg, mut diags)
+            }
+            self.diverged = true
+        }
+        StmtKind.Break => self.leave_loop(true, s.sp, mut diags)
+        StmtKind.Continue => self.leave_loop(false, s.sp, mut diags)
+        StmtKind.Defer => self.check_block(ast, prog, s.rhs_id, false, mut diags)
+        StmtKind.While => self.check_loop(ast, prog, s.lhs_id, s.rhs_id, NO_ID, false, mut diags)
+        StmtKind.ForIn => self.check_for_in(ast, prog, sid, s, mut diags)
+        StmtKind.ForClause => {
+            self.push_scope()
+            self.push_frame()
+            self.check_stmt(ast, prog, NO_ID, 0, s.lhs_id, mut diags)
+            self.check_loop(ast, prog, s.rhs_id, s.aux_start, s.extra_id, false, mut diags)
+            self.pop_frame()
+            self.pop_scope(mut diags)
+        }
+        StmtKind.Assign => self.check_assign(ast, prog, blk, idx, s, mut diags)
+        StmtKind.Expr => {
+            self.check(ast, prog, s.rhs_id, false, mut diags)
+            if s.rhs_id == NO_ID { return }
+            if ast.exprs[s.rhs_id].kind == ExprKind.Spawn {
+                self.error_str("E0314", s.sp, "`spawn` handle must be bound to a variable", mut diags)
+            }
+            if type_has(ast, prog, prog.expr_types[s.rhs_id], TypeTrait.Linear, 0) {
+                self.error_str("E0315", s.sp, "cannot discard `@linear` value", mut diags)
+            }
+        }
+        }
+    }
+
+    // As `local_borrow`, for a variable of the type `tid`, which can be a view of the value.
+    mut fn value_borrow(ast Ast, prog CheckedProg, eid u32, tid u32, mut out List[Access]) bool {
+        if eid == NO_ID { return false }
+        let vid = view_of(prog, tid, prog.expr_types[eid])
+        if vid == NO_ID { return self.local_borrow(ast, prog, eid, mut out) }
+        let p = self.place(ast, prog, eid)
+        if p.ok { self.view_accesses(prog, p, vid, true, 0, mut out) }
+        p.ok
+    }
+
+    mut fn value_escapes(ast Ast, prog CheckedProg, eid u32, tid u32) bool {
+        if eid == NO_ID { return false }
+        if view_of(prog, tid, prog.expr_types[eid]) != NO_ID {
+            let p = self.place(ast, prog, eid)
+            return p.ok && p.direct && self.is_owned_here(p, prog)
+        }
+        self.escapes(ast, prog, eid)
+    }
+
+    mut fn check_assigned_place(ast Ast, prog CheckedProg, eid u32, refill bool, mut diags DiagBag) {
+        self.need_mut(ast, prog, eid, mut diags)
+        let sp = ast.exprs[eid].sp
+        self.check_place_parts(ast, prog, eid, mut diags)
+        let p = self.place(ast, prog, eid)
+        if !p.ok { return }
+        self.check_not_moved(p, sp, refill, mut diags)
+        self.check_place_access(p, true, sp, mut diags)
+        if !refill || !p.direct || p.var_id == NO_ID { return }
+        var moved = false
+        var kept = List[FlowEntry].new
+        for i in 0..<self.flow.len {
+            let f = self.flow[i]
+            if f.var_id == p.var_id && f.kind == FlowKind.Part && paths_match(self.strs[p.path], self.strs[f.path], true) { moved = true } else { kept.push(f) }
+        }
+        self.flow = move kept
+        if !moved && type_has(ast, prog, prog.expr_types[eid], TypeTrait.Linear, 0) {
+            self.error_str("E0315", sp, "cannot overwrite a `@linear` value that is not consumed", mut diags)
+        }
+    }
+
+    mut fn check_assign(ast Ast, prog CheckedProg, blk u32, idx u32, s StmtNode, mut diags DiagBag) {
+        // the right side comes first, so that `x = f(move x)` is right
+        self.check(ast, prog, s.rhs_id, s.assign_op == AssignOp.Eq, mut diags)
+        let p = self.place(ast, prog, s.lhs_id)
+        if s.assign_op != AssignOp.Eq || !p.ok || !p.direct || p.var_id == NO_ID || !self.is_root(p) {
+            self.check_assigned_place(ast, prog, s.lhs_id, s.assign_op == AssignOp.Eq, mut diags)
+            return
+        }
+        self.need_mut(ast, prog, s.lhs_id, mut diags)
+        self.check_place_access(p, true, ast.exprs[s.lhs_id].sp, mut diags)
+        let v = self.vars[self.var_index(p.var_id)]
+        if v.is_linear && !self.is_gone(v.id) {
+            self.error_str("E0315", ast.exprs[s.lhs_id].sp, "cannot overwrite a `@linear` value that is not consumed", mut diags)
+        }
+        self.drop_flow(v.id, FlowKind.Whole)
+        self.drop_flow(v.id, FlowKind.Part)
+        let tainted = self.value_escapes(ast, prog, s.rhs_id, v.type_id)
+        self.set_taint(v.id, tainted)
+
+        var accs = List[Access].new
+        let is_borrow = self.value_borrow(ast, prog, s.rhs_id, v.type_id, mut accs)
+        let last = self.last_use(ast, blk, idx, self.strs[v.name])
+        for i in 0..<self.borrows.len {
+            if self.borrows[i].var_id != v.id { continue }
+            let id = self.borrows[i].id
+            if self.borrows[i].frame == self.frame {
+                self.remove_borrow_accs(id)
+                self.borrows[i].last_use = last
+            }
+            // in an inner block, the variable may keep the old borrow
+            for j in 0..<accs.len { self.borrow_accs.push(BorrowAccess{borrow: id, acc: accs[j]}) }
+            return
+        }
+        if !is_borrow { return }
+        let outer = self.vars[self.var_index(v.id)].id < self.first_var_of_scope()
+        if outer {
+            // the block around this one uses the variable later
+            self.add_borrow(v.id, self.frame_of_var(v.id), BC_FOREVER, s.sp, accs)
+        } else if last > idx {
+            self.add_borrow(v.id, self.frame, last, s.sp, accs)
+        }
+    }
+
+    // The id of the first variable that the current scope can define.
+    fn first_var_of_scope() u32 {
+        let mark = self.scope_marks[self.scope_marks.len - 1].usize
+        if mark < self.vars.len { self.vars[mark].id } else { self.next_var }
+    }
+
+    // A frame that lives as long as the variable. Blocks nest in the same way as scopes.
+    fn frame_of_var(id u32) u32 {
+        let at = self.var_index(id).u32
+        var inner u32 = 0
+        for i in 0..<self.scope_marks.len {
+            if self.scope_marks[i] > at { inner += 1 }
+        }
+        if inner < self.frame { self.frame - inner } else { 1 }
+    }
+
+    // --- Loops ---
+
+    mut fn leave_loop(is_break bool, sp Span, mut diags DiagBag) {
+        if self.loop_depth > 0 {
+            self.check_linear_consumed(self.loop_scope, 0, sp, "leaving the loop body", mut diags)
+            self.loop_exits.push(LoopExit{is_break: is_break, start: self.exit_flow.len, len: self.flow.len})
+            for i in 0..<self.flow.len { self.exit_flow.push(self.flow[i]) }
+        }
+        self.diverged = true
+    }
+
+    // Checks a loop with the condition `cond` and the statement `post`, which may be NO_ID. A loop
+    // over a sequence has no condition here, but it can end before each pass.
+    mut fn check_loop(ast Ast, prog CheckedProg, cond u32, body u32, post u32, over_seq bool, mut diags DiagBag) {
+        let mark = self.loop_exits.len
+        let flow_mark = self.exit_flow.len
+        let prev_scope = self.loop_scope
+        self.loop_scope = self.scope_marks.len.u32
+        self.loop_depth += 1
+        var after = List[FlowEntry].new
+        var ends = false
+        // The second pass starts with what the first one can leave behind.
+        for pass in 0.u32..<2 {
+            let entry = copy_flow(self.flow)
+            self.diverged = false
+            self.check(ast, prog, cond, false, mut diags)
+            if cond != NO_ID || over_seq {
+                after = if ends { merge_flow(after, self.flow) } else { copy_flow(self.flow) }
+                ends = true
+            }
+            self.check_block(ast, prog, body, false, mut diags)
+            var back = copy_flow(self.flow)
+            var goes_back = !self.diverged
+            for self.loop_exits.len > mark {
+                let x = self.loop_exits.pop() ?? break
+                var f = List[FlowEntry].new
+                for i in x.start..<x.start + x.len { f.push(self.exit_flow[i]) }
+                if x.is_break {
+                    after = if ends { merge_flow(after, f) } else { copy_flow(f) }
+                    ends = true
+                } else {
+                    back = if goes_back { merge_flow(back, f) } else { copy_flow(f) }
+                    goes_back = true
+                }
+            }
+            for self.exit_flow.len > flow_mark { let _ = self.exit_flow.pop() }
+            if !goes_back { break }
+            self.flow = move back
+            self.diverged = false
+            self.check_stmt(ast, prog, NO_ID, 0, post, mut diags)
+            let next = merge_flow(entry, self.flow)
+            if pass == 1 || same_flow(entry, next) {
+                if cond != NO_ID || over_seq { after = merge_flow(after, next) }
+                break
+            }
+            self.flow = copy_flow(next)
+        }
+        self.loop_depth -= 1
+        self.loop_scope = prev_scope
+        self.flow = move after
+        self.diverged = !ends
+    }
+
+    mut fn check_for_in(ast Ast, prog CheckedProg, sid u32, s StmtNode, mut diags DiagBag) {
+        self.check(ast, prog, s.lhs_id, false, mut diags)
+        self.push_scope()
+        self.push_frame()
+        let er = prog.expr_res[s.lhs_id]
+        let of_recv = (er.kind == ResKind.ListOp && er.target_id == 7) || (er.kind == ResKind.StringOp && er.target_id == 14)
+        let p = self.place(ast, prog, if of_recv { ast.exprs[s.lhs_id].lhs_id } else { s.lhs_id })
+        if p.ok { self.add_borrow_of(p, s.sp) }
+        if s.key_name != NO_ID {
+            let _ = self.define(ast, prog, move ast.strs[s.key_name].clone, TY_USIZE, s.sp, false, false, false, ParamMode.Read)
+        }
+        if s.name != NO_ID {
+            let _ = self.define(ast, prog, move ast.strs[s.name].clone, prog.stmt_types[sid], s.sp, false, false, true, ParamMode.Read)
+        }
+        self.check_loop(ast, prog, NO_ID, s.rhs_id, NO_ID, true, mut diags)
+        self.pop_frame()
+        self.pop_scope(mut diags)
+    }
+
+    // The elements of the sequence `p` stay borrowed for the whole loop.
+    mut fn add_borrow_of(p Place, sp Span) {
+        var accs = List[Access].new
+        accs.push(Access{var_id: p.var_id, path: p.path, write: false})
+        self.add_borrow(NO_ID, self.frame, BC_FOREVER, sp, accs)
+    }
+}
+
+// Returns the view that a parameter or a variable of the type `to` takes of a value of the type
+// `from`, or NO_ID when the value is not a struct that the view is made from.
+fn view_of(prog CheckedProg, to u32, from u32) u32 {
+    if to == NO_ID || prog.types.kind_of(to) != TyKind.View || prog.types.kind_of(from) == TyKind.View { return NO_ID }
+    prog.types.infos[to].decl_id
+}
+
+fn is_thread_handle(prog CheckedProg, tid u32) bool {
+    let nm = prog.types.mangle_of(tid)
+    nm == "thread__Handle" || (nm.len >= 18 && String.fromSlice(nm, 0, 18) == "thread__JoinHandle")
+}
+
+// Reports a function that returns a borrow when the caller cannot tell what it borrows.
+fn check_borrow_result(ast Ast, prog CheckedProg, fi FuncInfo, mut diags DiagBag) {
+    var from u32 = 0
+    for i in 0..<fi.params_len {
+        let p = prog.func_params[(fi.params_start + i).usize]
+        if p.is_self { return }
+        if p.mode == ParamMode.Mut || type_is_second_class(prog, p.type_id, 0) || type_has(ast, prog, p.type_id, TypeTrait.MovesOnUse, 0) { from += 1 }
+    }
+    if from > 1 && fi.decl_id != NO_ID {
+        diags.error_str("E0301", ast.decls[fi.decl_id].sp, "a function that returns a borrow must be a method or borrow only one parameter")
+    }
+}
+
+enum SendProblem {
+    None
+    Borrow
+    Pointer
+    OneThread
+}
+
+// Reports why a value of the type cannot go to another thread.
+fn send_problem(ast Ast, prog CheckedProg, tid u32, allow_borrows bool, depth u32) SendProblem {
+    if tid == NO_ID || tid == TY_ERROR || tid.usize >= prog.types.infos.len || depth > 32 { return SendProblem.None }
+    let ti = prog.types.infos[tid]
+    if ti.kind {
+    TyKind.Slice => if allow_borrows { send_problem(ast, prog, ti.elem, allow_borrows, depth + 1) } else { SendProblem.Borrow }
+    TyKind.View => if allow_borrows { send_problem(ast, prog, prog.views[ti.decl_id].target_tid, allow_borrows, depth + 1) } else { SendProblem.Borrow }
+    TyKind.Ptr => SendProblem.Pointer
+    TyKind.Own | TyKind.List | TyKind.Array | TyKind.Option => send_problem(ast, prog, ti.elem, allow_borrows, depth + 1)
+    TyKind.Map => {
+        let p = send_problem(ast, prog, ti.key, allow_borrows, depth + 1)
+        if p == SendProblem.None { send_problem(ast, prog, ti.val, allow_borrows, depth + 1) } else { p }
+    }
+    TyKind.Tuple | TyKind.Union => {
+        for i in 0..<ti.elems_len {
+            let p = send_problem(ast, prog, prog.types.elem_pool[(ti.elems_start + i).usize], allow_borrows, depth + 1)
+            if p != SendProblem.None { return p }
+        }
+        SendProblem.None
+    }
+    TyKind.Struct => {
+        if struct_has_attr(ast, prog, ti.decl_id, "unsafe_send") { return SendProblem.None }
+        if struct_has_attr(ast, prog, ti.decl_id, "nonsend") { return SendProblem.OneThread }
+        let st = prog.structs[ti.decl_id]
+        for i in 0..<st.fields_len {
+            let p = send_problem(ast, prog, prog.struct_fields[(st.fields_start + i).usize].type_id, allow_borrows, depth + 1)
+            if p != SendProblem.None { return p }
+        }
+        SendProblem.None
+    }
+    TyKind.Enum => {
+        let en = prog.enums[ti.decl_id]
+        for i in 0..<en.variants_len {
+            let v = prog.enum_variants[(en.variants_start + i).usize]
+            for j in 0..<v.payloads_len {
+                let p = send_problem(ast, prog, prog.u32_pool[(v.payloads_start + j).usize], allow_borrows, depth + 1)
+                if p != SendProblem.None { return p }
+            }
+        }
+        SendProblem.None
+    }
+    _ => SendProblem.None
+    }
+}
+
+fn send_error(p SendProblem, sp Span, mut diags DiagBag) {
+    if p {
+    SendProblem.Pointer => diags.error_str("E0313", sp, "a raw pointer cannot go to another thread; put it in a struct with `@unsafe_send`")
+    SendProblem.OneThread => diags.error_str("E0310", sp, "a value of a `@nonsend` type cannot go to another thread")
+    _ => diags.error_str("E0310", sp, "a borrow cannot go to another thread")
+    }
+}
+
+// The declaration of a type, or no place for a built-in type.
+fn type_name_site(ast Ast, prog CheckedProg, tid u32) Span {
+    let ti = prog.types.infos[tid]
+    var did = NO_ID
+    if ti.kind == TyKind.Struct { did = prog.structs[ti.decl_id].decl_id }
+    if ti.kind == TyKind.Enum { did = prog.enums[ti.decl_id].decl_id }
+    if did == NO_ID { make_span(0, 0, 0) } else { ast.decls[did].sp }
+}
+
+pub fn check_borrows(ast Ast, prog CheckedProg, mut diags DiagBag) {
+    // 1. E0301: reject second-class borrows (slice / view) stored in struct or enum fields.
+    for si in 0..<prog.structs.len {
+        let st = prog.structs[si]
+        for j in 0..<st.fields_len {
+            let f = prog.struct_fields[(st.fields_start + j).usize]
+            if type_is_second_class(prog, f.type_id, 0) {
+                let sp = if st.decl_id != NO_ID { ast.decls[st.decl_id].sp } else { make_span(0, 0, 0) }
+                diags.error_str("E0301", sp, "second-class borrow type (`[]T` / `view`) cannot be stored in a `struct` field")
+            }
+        }
+    }
+    for ei in 0..<prog.enums.len {
+        let en = prog.enums[ei]
+        for j in 0..<en.variants_len {
+            let v = prog.enum_variants[(en.variants_start + j).usize]
+            for k in 0..<v.payloads_len {
+                let pt = prog.u32_pool[(v.payloads_start + k).usize]
+                if type_is_second_class(prog, pt, 0) {
+                    let sp = if en.decl_id != NO_ID { ast.decls[en.decl_id].sp } else { make_span(0, 0, 0) }
+                    diags.error_str("E0301", sp, "second-class borrow type (`[]T` / `view`) cannot be stored in an `enum` payload")
+                }
+            }
+        }
+    }
+
+    // 1b. Reject a message of a pipe or a latch, or the result of a thread, that cannot go to
+    // another thread. A message is copied, so that it cannot own memory.
+    for si in 0..<prog.structs.len {
+        let st = prog.structs[si]
+        if st.args_len != 1 { continue }
+        let name = prog.strs[st.name_id].clone
+        let is_result = starts_with_str(name, "thread__JoinHandle__")
+        if !is_result && !starts_with_str(name, "thread__Pipe__") && !starts_with_str(name, "thread__Latch__") { continue }
+        let msg_t = prog.struct_args[st.args_start].u32
+        let sp = type_name_site(ast, prog, msg_t)
+        let problem = send_problem(ast, prog, msg_t, false, 0)
+        if problem != SendProblem.None {
+            send_error(problem, sp, mut diags)
+        } else if !is_result && (type_has(ast, prog, msg_t, TypeTrait.OwnsMemory, 0) || type_has(ast, prog, msg_t, TypeTrait.Linear, 0) || prog.types.kind_of(msg_t) == TyKind.Str) {
+            diags.error("E0310", sp, move quote1("`", prog.types.mangle_of(msg_t), "` is not plain data, which is what a `Pipe` or a `Latch` takes"))
+        }
+    }
+
+    // 2. Per-function borrow, move, become, and unsafe checks.
+    for fi in 0..<prog.funcs.len {
+        let info = prog.funcs[fi]
+        if info.body_id == NO_ID { continue }
+        let second_class = type_is_second_class(prog, info.ret_type, 0)
+        if second_class { check_borrow_result(ast, prog, info, mut diags) }
+        var bc = BorrowChecker{
+            fid: fi.u32,
+            ret_second_class: second_class,
+            in_unsafe: info.is_unsafe,
+            in_thread_scope: false,
+            scope_frame: 0,
+            diverged: false,
+            strs: List[String].new,
+            str_ids: Map[String, u32].new,
+            vars: List[BorrowVar].new,
+            scope_marks: List[u32].new,
+            next_var: 1,
+            flow: List[FlowEntry].new,
+            borrows: List[Borrow].new,
+            borrow_accs: List[BorrowAccess].new,
+            next_borrow: 1,
+            frame: 0,
+            loop_depth: 0,
+            loop_scope: 0,
+            loop_exits: List[LoopExit].new,
+            exit_flow: List[FlowEntry].new,
+            cascade_targets: List[Place].new,
+            seen: Map[String, u32].new,
+        }
+        let _ = bc.intern(move String.new)
+        bc.push_scope()
+        for i in 0..<info.params_len {
+            let p = prog.func_params[(info.params_start + i).usize]
+            let sp = if info.decl_id != NO_ID { ast.decls[info.decl_id].sp } else { ast.exprs[info.body_id].sp }
+            let name = if p.is_self { String.from("self") } else { prog.strs[p.name_id].clone }
+            let _ = bc.define(ast, prog, move name, p.type_id, sp, p.mode == ParamMode.Move && type_has(ast, prog, p.type_id, TypeTrait.OwnsMemory, 0), p.is_self, true, p.mode)
+        }
+        if ast.exprs[info.body_id].kind == ExprKind.Block {
+            bc.check_block(ast, prog, info.body_id, true, mut diags)
+        } else {
+            bc.check_returned(ast, prog, info.body_id, mut diags)
+        }
+        bc.pop_scope(mut diags)
+    }
+}

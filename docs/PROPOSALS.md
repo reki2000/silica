@@ -10,8 +10,8 @@ The items below were checked against the current compiler. The text of each item
 
 | State | Items |
 | :--- | :--- |
-| Done | A1, A2 (constant indexes at compile time, other indexes with `--debug`), A3, A4, B1, B2, B3 (`fn texel[PSM u32]`, called as `texel[T4](c, u, v)`), C1, C3 (`slice_from_raw`), C4 (`.as_u16le`..`.as_i64be` and `_mut()` views with `packed, may_alias`), C8 |
-| Partly done | B4 (`--target-cpu` exists, but no compile-time test for a CPU feature), C2 (`size_of` and `offset_of` exist, but no `Own[T].zeroed`) |
+| Done | A1, A2 (constant indexes at compile time, other indexes with `--debug`), A3, A4, B1, B2, B3 (`fn texel[PSM u32]`, called as `texel[T4](c, u, v)`), C1, C3 (`sliceFromRaw`), C4 (`.as_u16le`..`.as_i64be` and `_mut()` views with `packed, may_alias`), C8 |
+| Partly done | B4 (`--target-cpu` exists, but no compile-time test for a CPU feature), C2 (`sizeOf` and `offsetOf` exist, but no `Own[T].zeroed`) |
 | Open | A5 to A7, C5 to C7, D1 to D7 |
 
 ## Suggested Order
@@ -43,7 +43,7 @@ The items below were checked against the current compiler. The text of each item
 
 ### B1. SIMD comparison, selection and conversion
 
-The vector types have `splat`, `load`, `store`, `swizzle_dyn` and the operators `+ - * & | ^`. The operators `/` and `>>` also work, but the documentation does not list them. Without the following operations a loop cannot process several pixels at once.
+The vector types have `splat`, `load`, `store`, `swizzleDyn` and the operators `+ - * & | ^`. The operators `/` and `>>` also work, but the documentation does not list them. Without the following operations a loop cannot process several pixels at once.
 
 - Comparison, selection with a mask, `min` and `max`.
 - Conversion of the elements, such as `i32x4` to `f32x4`, and narrowing with saturation.
@@ -81,7 +81,7 @@ self.texel[T4](c, u, v)
 | ID | Observed | Proposal |
 | :--- | :--- | :--- |
 | C1 | An array length must be a literal. `[N]u32` with a constant `N` is a syntax error. | Accept constant expressions. |
-| C2 | There is no `sizeof`. The size passed to `calloc` is counted by hand, and a new field makes it wrong without an error. | Add `size_of(T)`, `offset_of(T, field)` and an allocation of zeroed memory such as `Own[T].zeroed`. |
+| C2 | There is no `sizeof`. The size passed to `calloc` is counted by hand, and a new field makes it wrong without an error. | Add `sizeOf(T)`, `offsetOf(T, field)` and an allocation of zeroed memory such as `Own[T].zeroed`. |
 | C3 | A slice cannot be made from a raw pointer. `p[0..<n]` is a type error, so all code behind an FFI argument stays in `unsafe`. | Add `unsafe { slice(p, n) }`, or accept `[]u8` in exported functions and pass it as a pointer and a length. |
 | C4 | The same memory cannot be read as 8, 16 and 32 bits. `bitcast(*mut u16, p)` compiles, but the C code breaks the aliasing rules. | Add views of a slice such as `.as_u16le`, and use `may_alias` in the generated C. |
 | C5 | Integers have no `min`, `max`, `clamp` and `abs`. There is no `read_u64le`. | Add them. |

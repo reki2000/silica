@@ -11,8 +11,8 @@
 外部ネイティブ GPU SDK・OS フレームワーク・UI プラグインへのリンク要否を基準に、責務を 3 層に分離する。
 
 1. **言語コア（外部依存ゼロ）**:
-   - `@repr(c)`, `@gpu_layout(storage | uniform)` + コンパイル時検証 (`E0501`)、`bitstruct`、SIMD、`size_of(T)`、`offset_of(T, field)`
-   - 第2級スライス (`[]T` / `mut []T`)、`unsafe { slice_from_raw(ptr, count) }`、`@drop(c_fn)`、`@inline(always | never)`
+   - `@repr(c)`, `@gpu_layout(storage | uniform)` + コンパイル時検証 (`E0501`)、`bitstruct`、SIMD、`sizeOf(T)`、`offsetOf(T, field)`
+   - 第2級スライス (`[]T` / `mut []T`)、`unsafe { sliceFromRaw(ptr, count) }`、`@drop(c_fn)`、`@inline(always | never)`
    - `slc bindgen --wgsl` / `--flutter`
 2. **`std.gpu`（標準ライブラリ・外部ネイティブ依存ゼロ）**:
    - バックエンド非依存のメモリ引き渡し部品：`gpu.MappedRing[T]` / `gpu.MappedLease[T]` / `gpu.MappedParamRing[T]`（Vulkan `vkMapMemory`・Metal `[MTLBuffer contents]`・Wasm 線形メモリ・Dart FFI の生ポインタをそのまま借用検査付きでラップ）、`gpu.DirtyPages`、`gpu.CmdTape`、および共通値型。
@@ -24,18 +24,18 @@
 
 ### ビルド・ツールチェイン要件（CI / `mp-build-tools` 向け）
 
-- **ネイティブビルド（Linux / macOS / Windows）**: 標準の C23 ツールチェイン（`clang`）のみで完結し、`wgpu-native` の事前導入は**不要**（外部 `wgpu` ラッパを明示的に使う場合のみ `--gpu=wgpu` + `WGPU_NATIVE_DIR` を指定）。
+- **ネイティブビルド（Linux / macOS / Windows）**: 標準の C23 ツールチェイン（`clang`）のみで完結し、`wgpu-native` の事前導入は**不要**（`--gpu=wgpu` は未実装）。
 - **Wasm WebGPU ビルド（`--target=wasm32-webgpu`）**: `.wasm` リンクには `clang --target=wasm32` と `wasm-ld`（`lld`）が必要。`--emit-c` / `--emit-asm` および `.webgpu.mjs` 出力は `clang` 単体で動作する。
 
 ### リングバッファの契約（オーバーフロー・フレーム同期・オフセット）
 
-- **オーバーフローは `Option`（`none`）で返却**: 容量不足・乗算オーバーフロー・スロット枯渇時にプロセスを終了（`assert_true` / abort）しない。Flutter 等の組み込みホストでも安全にエラー回復できる。
+- **オーバーフローは `Option`（`none`）で返却**: 容量不足・乗算オーバーフロー・スロット枯渇時にプロセスを終了（`assertTrue` / abort）しない。Flutter 等の組み込みホストでも安全にエラー回復できる。
   - `MappedRing[T].alloc(count) -> MappedLease[T] | None`
   - `MappedParamRing[T].push(val) -> u32 | None`
-  - `Ring[T].alloc(count) -> Lease[T] | None` / `Ring[T].push_slice(src) -> Span[T] | None`
+  - `Ring[T].alloc(count) -> Lease[T] | None` / `Ring[T].pushSlice(src) -> Span[T] | None`
   - `ParamRing[T].push(val) -> u32 | None`
-- **`next_frame()` の GPU 同期はホスト責務**: `next_frame()` は CPU 側のフレームインデックスを進めて `cursor` を 0 に戻すだけで、**GPU が次のフレーム領域を使い終わったかは検証しない**。再利用前にフェンス / タイムラインセマフォ / コマンド完了待ちで同期を取るのはホスト側の責任である。
-- **オフセットはフレーム内相対値**: `MappedLease[T].elem_offset`、`MappedLease[T].byte_offset`、および `MappedParamRing[T].push` が返す `u32 | None` は**現在のフレームスロット先頭からの相対オフセット**である。複数フレームを 1 つのバッファに連続配置して `base` からの絶対位置を参照する場合は、`ring.frame_byte_offset + lease.byte_offset` のように `frame_byte_offset` を加算すること。
+- **`nextFrame()` の GPU 同期はホスト責務**: `nextFrame()` は CPU 側のフレームインデックスを進めて `cursor` を 0 に戻すだけで、**GPU が次のフレーム領域を使い終わったかは検証しない**。再利用前にフェンス / タイムラインセマフォ / コマンド完了待ちで同期を取るのはホスト側の責任である。
+- **オフセットはフレーム内相対値**: `MappedLease[T].elemOffset`、`MappedLease[T].byteOffset`、および `MappedParamRing[T].push` が返す `u32 | None` は**現在のフレームスロット先頭からの相対オフセット**である。複数フレームを 1 つのバッファに連続配置して `base` からの絶対位置を参照する場合は、`ring.frameByteOffset + lease.byteOffset` のように `frameByteOffset` を加算すること。
 
 ---
 
@@ -114,9 +114,9 @@ flowchart LR
 | **2** | `mp_compute.c` (`mpc_write`: L1013, `mpc_run`: L1126) | 呼び出し側が直後に配列を再利用するため、C シムが `Block` を確保しワーカースレッド向けに全入力を **`memcpy`**。 | トリプルバッファ型 `gpu.Ring[T]` に呼び出し側が直接書き込み。非同期投入時も `WGPUCommandBuffer` ハンドル（8B）のみ転送し**ペイロードコピー 0 回**。 |
 | **3** | `mp_compute.c` (`wgpuQueueWriteBuffer`: L552, L1063) | `wgpuQueueWriteBuffer` が内部 `StagingBelt` へ再度 **`memcpy`**。Apple Silicon やモバイル SoC 等の統合メモリ (UMA) でも CPU→Block→Staging→Storage の **3 重コピー**が発生。 | **UMA**: `MAP_WRITE \| STORAGE` 永続マップへ直書き（**0 コピー**）。**Discrete**: 永続マップ `HOST_VISIBLE` リングへ直書き + 単一 DMA（**CPU コピー 0 回**）。 |
 | **4** | `device_web.dart` (`write`: L403, `run`: L438, `program`: L184) | `dart2wasm` ヒープから `data.toJS` への変換コピー、ディスパッチ毎の `[(k * paramStride).toJS].toJS` JS 配列確保と文字列リフレクション呼び出し、シェーダ全文の `jsonEncode` キー生成。 | キャッシュ済み `Uint8Array(wasm.memory.buffer)` に対する 5 引数 `queue.writeBuffer` + 5 引数 `setBindGroup` + **コマンドテープ一括 FFI (`O(1)` 境界越え、毎フレーム JS 確保 0 回)**。 |
-| **5** | `mp_compute.c` (`copy_to_readback`: L1153), `device_web.dart` (`prefetch`: L479) | `prefetch` がコンピュート本体と**別の `CommandEncoder`** を生成して単発 `queue.submit` を追加発行。 | 画面提示時は**リードバック自体を廃止**。リードバック必要時も同一 `gpu.Encoder` 内に `copy_to_readback` を統合し `submit` を 1 回に集約。 |
+| **5** | `mp_compute.c` (`copyToReadback`: L1153), `device_web.dart` (`prefetch`: L479) | `prefetch` がコンピュート本体と**別の `CommandEncoder`** を生成して単発 `queue.submit` を追加発行。 | 画面提示時は**リードバック自体を廃止**。リードバック必要時も同一 `gpu.Encoder` 内に `copyToReadback` を統合し `submit` を 1 回に集約。 |
 | **6** | `mp_compute.c` (`copy_mapped`: L575), `device_web.dart` (`read`: L512) | マップ済みバッファから呼び出し側 `Uint32List` へ `memcpy`（Web では `range.toDart` + `target.setRange` の 2 重コピー）。 | Native: `MappedRead[T].slice` (`[]T`) が `getConstMappedRange` ポインタを第2級借用として**直接参照（コピー 0 回）**。Wasm: JS ブリッジが Wasm 線形メモリスロットへ 1 回で直接展開。 |
-| **7** | `gs_compute.dart` (`takeDisplay`: L353) → `ticker_image.dart` → `ui.decodeImageFromPixels` | GPU 上の `_display` シェーダで既に RGBA ピクセルが完成しているにもかかわらず、CPU に引き戻してから `decodeImageFromPixels` で毎フレーム新規 `ui.Image` テクスチャを生成し**同じ GPU へ逆流再アップロード**（+1 フレームの表示遅延）。 | `enc.present_buffer` / `enc.present_texture` により GPU 上で直接 **WebGPU `<canvas>` / Native `WGPUSurface` / Flutter External Texture (`IOSurface` / `AHardwareBuffer` / `DXGI`)** へ描画（**CPU 往復 0 バイト**）。 |
+| **7** | `gs_compute.dart` (`takeDisplay`: L353) → `ticker_image.dart` → `ui.decodeImageFromPixels` | GPU 上の `_display` シェーダで既に RGBA ピクセルが完成しているにもかかわらず、CPU に引き戻してから `decodeImageFromPixels` で毎フレーム新規 `ui.Image` テクスチャを生成し**同じ GPU へ逆流再アップロード**（+1 フレームの表示遅延）。 | `enc.presentBuffer` / `enc.presentTexture` により GPU 上で直接 **WebGPU `<canvas>` / Native `WGPUSurface` / Flutter External Texture (`IOSurface` / `AHardwareBuffer` / `DXGI`)** へ描画（**CPU 往復 0 バイト**）。 |
 
 ### 1.3 `fnesemu/mp_compute` vs Silica `std.gpu` 比較サマリ
 
@@ -216,7 +216,7 @@ Silica の借用チェッカ (`borrowck`) は、以下の全不正パターン�
 2. **Native ディスクリート GPU (Desktop PCIe Vulkan / Direct3D 12)**:
    - ReBAR (Resizable BAR: `DEVICE_LOCAL | HOST_VISIBLE | HOST_COHERENT`) が利用可能な容量範囲では UMA と同じく **0 コピー**で直書きする。
    - 大容量 `DEVICE_LOCAL` 専用バッファに対しては、`Ring[T]` が永続マップ済み `HOST_VISIBLE | HOST_COHERENT | COPY_SRC` ステージングリング上の `mut []T` を返し、`dev.submit(move enc)` 時にダーティ範囲だけを単一の `copyBufferToBuffer` で一括 PCIe DMA 転送する（**CPU 側の中間 `memcpy` は 0 回**）。
-   - `DeviceConfig.async_submit = true` 指定時も、バックグラウンド投入スレッドへ渡すのは完成済みの `WGPUCommandBuffer` ポインタ（8 バイト）のみであり、`mp_compute.c` のような入力データ本体の `Block` コピーは一切行わない。
+   - `DeviceConfig.asyncSubmit = true` 指定時も、バックグラウンド投入スレッドへ渡すのは完成済みの `WGPUCommandBuffer` ポインタ（8 バイト）のみであり、`mp_compute.c` のような入力データ本体の `Block` コピーは一切行わない。
 3. **Wasm WebGPU (`wasm32-webgpu`)**:
    - **Wasm 線形メモリのハードウェア制約**: WebAssembly の `i32.load` / `i32.store` 命令は自身の `WebAssembly.Memory` (`memory 0`) しかアドレス指定できず、ブラウザ GPU プロセス共有メモリである `GPUBuffer.getMappedRange()` の外部 `ArrayBuffer` を Wasm ポインタとして直接参照することは仕様上不可能である。もし Wasm で `getMappedRange()` を使うと「Wasm 線形メモリ書き込み → JS で `getMappedRange()` へコピー → `unmap` → GPU `copyBufferToBuffer`」と逆に負荷が増える。
    - **Silica の最短解**: `wasm32-webgpu` では、`Ring[T]` のアリーナを **Wasm 線形メモリ内の 256B アライン済み連続領域**に直接確保する。Silica コードは `lease.slice` を介して Wasm メモリへ直接ストアし、`dev.submit(move enc)` 時に JS ブリッジが**キャッシュ済みの単一 `Uint8Array(wasm.memory.buffer)` ビュー**（`memory.grow` で detach された時のみ再生成）を用いて WebGPU の 5 引数オーバーロード:
@@ -229,7 +229,7 @@ Silica の借用チェッカ (`borrowck`) は、以下の全不正パターン�
 
 エミュレータのコンピュートレンダラが生成したフレーム出力（`gpu.Texture` または `gpu.Buffer[u32]` / `gpu.Span[u32]` のパック済み `RGBA8` ピクセル列）は、**CPU へ 1 バイトも読み戻すことなく** GPU 上で直接表示サーフェスへ提示される。
 
-- **`enc.present_texture(src_tex, mut surface, cfg)` / `enc.present_buffer(src_buf, width, height, stride, mut surface, cfg)`**:
+- **`enc.presentTexture(src_tex, mut surface, cfg)` / `enc.presentBuffer(src_buf, width, height, stride, mut surface, cfg)`**:
   WebGPU スワップチェーンの標準フォーマット（`bgra8unorm` 等）は多くの環境で `STORAGE_BINDING` 直接書き込みを許可しない。そのため `std.gpu` は頂点バッファ不要の軽量組み込みフルスクリーントライアングル Render Pass（`@builtin(vertex_index)` で 3 頂点生成、Nearest / Bilinear スケーリング、アスペクト比維持レターボックス、RGBA/BGRA 自動吸収）を内蔵し、**コンピュートパスと同一の `gpu.Encoder` 内**でサーフェステクスチャへ直接ラスタライズ出力する。
 - **3 つのホストサーフェス統合**:
   1. **Wasm WebGPU**: HTML `<canvas>` / `OffscreenCanvas` の `GPUCanvasContext.getCurrentTexture()` へ直接出力。ブラウザコンポジタがそのまま合成表示する。
@@ -244,9 +244,9 @@ Silica の借用チェッカ (`borrowck`) は、以下の全不正パターン�
 
 `fnesemu` の `GsCompute`（8 KiB ページ）、`DcCompute`（テクスチャスパン）、`GeCompute`（4 KiB ページ `synced | cpuDirty | gpuNewer`）がそれぞれ独自実装していた VRAM コヒーレンシ追跡を **`gpu.DirtyPages`** として標準提供する。
 
-- `u64` ビットセットと `clz` / ビット走査により、隣接する `CpuDirty` ページ群や `GpuNewer` ページ群を最小個数の連続バイトスパン `(offset, byte_len)` に自動結合し、ゼロアロケーションで差分アップロード／差分リードバックを行う。
+- `u64` ビットセットと `clz` / ビット走査により、隣接する `CpuDirty` ページ群や `GpuNewer` ページ群を最小個数の連続バイトスパン `(offset, byteLen)` に自動結合し、ゼロアロケーションで差分アップロード／差分リードバックを行う。
 - リードバックが必要な場合（ヘッドレス自動テスト `frame_check` / `core_check` や、ゲスト CPU による `GpuNewer` VRAM ページ読み出し）には **`gpu.ReadbackRing[T]`**（デフォルト 3 スロットの `MAP_READ | COPY_DST` リング）を使用する:
-  - コピー命令はコンピュートパスと**同じ `gpu.Encoder`** に `let ticket = enc.copy_to_readback(src_buf, src_elem_off, elem_count, mut rb_ring)` で記録されるため、余分な `queue.submit` が発生しない。
+  - コピー命令はコンピュートパスと**同じ `gpu.Encoder`** に `let ticket = enc.copyToReadback(src_buf, src_elem_off, elem_count, mut rb_ring)` で記録されるため、余分な `queue.submit` が発生しない。
   - 完了後、`MappedRead[T].slice` が返す不変第2級スライス `[]T` を通じてマップ済みメモリを**インプレースで直接検査・比較**でき、一時バッファへの `memcpy` が不要となる。
 
 ---
@@ -283,7 +283,7 @@ pub struct AdapterInfo {
     pub name String
     pub backend Str
     pub kind AdapterKind
-    pub is_uma bool
+    pub isUMA bool
 }
 
 pub struct DeviceLimits {
@@ -297,13 +297,13 @@ pub struct DeviceLimits {
 }
 
 pub struct DeviceConfig {
-    pub adapter_filter Str
+    pub adapterFilter Str
     pub backends BackendMask
     pub power Power
     pub timestamps bool          // パス内 GPU タイムスタンプ計測を要求
     pub metrics bool             // アップロード/ディスパッチ統計を有効化
-    pub async_submit bool        // Native: ペイロード0コピーの非同期投入スレッドを有効化
-    pub debug_validation bool    // --debug ビルド時は自動で true
+    pub asyncSubmit bool        // Native: ペイロード0コピーの非同期投入スレッドを有効化
+    pub debugValidation bool    // --debug ビルド時は自動で true
     pub label Str
 }
 
@@ -323,19 +323,19 @@ pub struct Device { /* opaque generational handle */ }
 
 impl Device {
     pub fn name() Str
-    pub fn is_uma() bool              // 統合メモリ (0コピー MAP_WRITE|STORAGE) 対応か
-    pub fn can_block() bool           // Native: true, Wasm WebGPU: false
-    pub fn has_timestamps() bool
+    pub fn isUMA() bool              // 統合メモリ (0コピー MAP_WRITE|STORAGE) 対応か
+    pub fn canBlock() bool           // Native: true, Wasm WebGPU: false
+    pub fn hasTimestamps() bool
     pub fn limits() DeviceLimits
     pub fn last_error() Str | None
 
     pub mut fn encoder() Encoder
     pub mut fn submit(move enc Encoder) Submission
     pub mut fn poll(wait bool) bool
-    pub mut fn wait_submission(sub Submission) bool
+    pub mut fn waitSubmission(sub Submission) bool
 
-    pub mut fn set_metrics(enabled bool)
-    pub mut fn take_metrics() Metrics
+    pub mut fn setMetrics(enabled bool)
+    pub mut fn takeMetrics() Metrics
     pub fn pipeline_compilations() u32
 }
 ```
@@ -350,8 +350,8 @@ pub bitstruct BufferUsage : u32 {
     indirect     u1
     vertex       u1
     index        u1
-    copy_src     u1
-    copy_dst     u1
+    copySrc     u1
+    copyDst     u1
     _            u24 = 0
 }
 
@@ -362,14 +362,14 @@ pub struct Buffer[T] { /* opaque handle */ }
 pub struct Span[T] {
     pub buf_id u32
     pub gen u32
-    pub elem_offset u32
+    pub elemOffset u32
     pub count u32
 }
 
 impl Device {
     pub mut fn buffer[T](count usize, usage BufferUsage, label Str) Buffer[T]
-    pub mut fn storage_rw[T](count usize, label Str) Buffer[T]
-    pub mut fn storage_ro[T](count usize, label Str) Buffer[T]
+    pub mut fn storageRW[T](count usize, label Str) Buffer[T]
+    pub mut fn storageRO[T](count usize, label Str) Buffer[T]
 
     // N フレーム（既定 3）回転のゼロコピー・トランジェントアップロードリング
     pub mut fn ring[T](cap_per_frame usize, frames u32, label Str) Ring[T]
@@ -380,8 +380,8 @@ impl Device {
 
 impl Buffer[T] {
     pub fn len() usize
-    pub fn byte_len() u64
-    pub fn span(elem_offset usize, count usize) Span[T]
+    pub fn byteLen() u64
+    pub fn span(elemOffset usize, count usize) Span[T]
     pub fn all() Span[T]
 }
 
@@ -397,10 +397,10 @@ impl Lease[T] {
 }
 
 impl Ring[T] {
-    pub mut fn next_frame()                      // 古いフレームのスロットを再利用可能にする
+    pub mut fn nextFrame()                      // 古いフレームのスロットを再利用可能にする
     pub mut fn alloc(count usize) Lease[T]     // マップ済み領域を直接予約 (0 コピー)
     pub mut fn commit(move lease Lease[T]) Span[T]
-    pub mut fn push_slice(src []T) Span[T]     // 既存スライスからの 1 ステップ書き込み
+    pub mut fn pushSlice(src []T) Span[T]     // 既存スライスからの 1 ステップ書き込み
     pub fn backing_buffer() Buffer[T]            // BindGroup 事前バインド用
 }
 
@@ -408,7 +408,7 @@ impl Ring[T] {
 pub struct ParamRing[T] { /* opaque handle */ }
 
 impl ParamRing[T] {
-    pub mut fn next_frame()
+    pub mut fn nextFrame()
     // T を 1 スロット書き込み、setBindGroup 用の 256B 整列済み動的バイトオフセットを返す
     pub mut fn push(val T) u32
     pub mut fn alloc_many(count usize) (Lease[T], u32) // 連続スロット確保 + 先頭 byte offset
@@ -424,24 +424,24 @@ pub enum PageState {
 
 pub struct PageSpan {
     pub first_page u32
-    pub page_count u32
-    pub byte_offset u64
-    pub byte_len u64
+    pub pageCount u32
+    pub byteOffset u64
+    pub byteLen u64
 }
 
 pub struct DirtyPages { /* u64 bitsets for cpu_dirty & gpu_newer */ }
 
 impl DirtyPages {
-    pub fn new(total_bytes usize, page_shift u8) DirtyPages
-    pub fn state_of(page u32) PageState
-    pub mut fn mark_cpu_dirty(byte_offset usize, byte_len usize)
-    pub mut fn mark_gpu_newer(byte_offset usize, byte_len usize)
-    pub fn has_cpu_dirty() bool
-    pub fn has_gpu_newer_in(byte_offset usize, byte_len usize) bool
+    pub fn new(total_bytes usize, pageShift u8) DirtyPages
+    pub fn stateOf(page u32) PageState
+    pub mut fn markCPUDirty(byteOffset usize, byteLen usize)
+    pub mut fn markGPUNewer(byteOffset usize, byteLen usize)
+    pub fn hasCPUDirty() bool
+    pub fn hasGPUNewerIn(byteOffset usize, byteLen usize) bool
     // 連続する CpuDirty / GpuNewer ページ範囲をイテレーション用に順次取り出して Synced に戻す
-    pub mut fn pop_next_cpu_dirty() PageSpan | None
-    pub mut fn pop_next_gpu_newer(first_page u32, last_page u32) PageSpan | None
-    pub mut fn reset_all(state PageState)
+    pub mut fn popNextCPUDirty() PageSpan | None
+    pub mut fn popNextGPUNewer(first_page u32, last_page u32) PageSpan | None
+    pub mut fn resetAll(state PageState)
 }
 ```
 
@@ -461,11 +461,11 @@ pub enum TextureFormat {
 
 pub bitstruct TextureUsage : u32 {
     sampled       u1
-    storage_write u1
-    storage_read  u1
-    render_target u1
-    copy_src      u1
-    copy_dst      u1
+    storageWrite u1
+    storageRead  u1
+    renderTarget u1
+    copySrc      u1
+    copyDst      u1
     _             u26 = 0
 }
 
@@ -477,15 +477,15 @@ pub enum Filter {
 pub struct TextureConfig {
     pub width u32
     pub height u32
-    pub mip_levels u32
+    pub mipLevels u32
     pub format TextureFormat
     pub usage TextureUsage
     pub label Str
 }
 
 impl TextureConfig {
-    pub fn storage_rgba8(width u32, height u32) TextureConfig
-    pub fn sampled_rgba8(width u32, height u32) TextureConfig
+    pub fn storageRGBA8(width u32, height u32) TextureConfig
+    pub fn sampledRGBA8(width u32, height u32) TextureConfig
 }
 
 pub struct Texture { /* opaque handle, Move, NeedsDrop */ }
@@ -494,14 +494,14 @@ pub struct Surface { /* opaque handle, Move, NeedsDrop */ }
 
 pub struct PresentConfig {
     pub filter Filter
-    pub preserve_aspect bool
-    pub swap_rb bool          // ABGR <-> ARGB パック形式のシェーダ内ゼロコスト入れ替え
-    pub clear_rgba u32
+    pub preserveAspect bool
+    pub swapRB bool          // ABGR <-> ARGB パック形式のシェーダ内ゼロコスト入れ替え
+    pub clearRGBA u32
 }
 
 impl PresentConfig {
-    pub fn pixel_perfect() PresentConfig   // Nearest + preserve_aspect=true
-    pub fn smooth() PresentConfig          // Linear  + preserve_aspect=true
+    pub fn pixelPerfect() PresentConfig   // Nearest + preserveAspect=true
+    pub fn smooth() PresentConfig          // Linear  + preserveAspect=true
 }
 
 impl Device {
@@ -509,7 +509,7 @@ impl Device {
     pub mut fn sampler(filter Filter) Sampler
 
     // Wasm WebGPU: CSS セレクタ ID (例: "#screen") または canvas ID から Surface 構築
-    pub mut fn surface_from_canvas(selector Str) Surface | None
+    pub mut fn surfaceFromCanvas(selector Str) Surface | None
 
     // Native: OS ウィンドウハンドル / Flutter External Texture 共有サーフェス構築
     pub mut fn surface_from_window(display_ptr *mut u8, window_ptr *mut u8, w u32, h u32) Surface | None
@@ -518,7 +518,7 @@ impl Device {
 
 impl Surface {
     pub mut fn resize(width u32, height u32)
-    pub fn flutter_texture_id() i64    // Flutter Texture(textureId: ...) に渡す ID
+    pub fn flutterTextureID() i64    // Flutter Texture(textureId: ...) に渡す ID
 }
 ```
 
@@ -552,19 +552,19 @@ pub struct BindEntry {
 }
 
 // 型安全なバインディングエントリ構築ヘルパ
-pub fn bind_rw[T](binding u32, buf Buffer[T]) BindEntry
-pub fn bind_ro[T](binding u32, buf Buffer[T]) BindEntry
-pub fn bind_ring_ro[T](binding u32, ring Ring[T]) BindEntry
-pub fn bind_dyn_param[T](binding u32, ring ParamRing[T]) BindEntry
-pub fn bind_storage_tex(binding u32, tex Texture) BindEntry
-pub fn bind_sampled_tex(binding u32, tex Texture) BindEntry
-pub fn bind_sampler(binding u32, samp Sampler) BindEntry
+pub fn bindRW[T](binding u32, buf Buffer[T]) BindEntry
+pub fn bindRO[T](binding u32, buf Buffer[T]) BindEntry
+pub fn bindRingRO[T](binding u32, ring Ring[T]) BindEntry
+pub fn bindDynParam[T](binding u32, ring ParamRing[T]) BindEntry
+pub fn bindStorageTex(binding u32, tex Texture) BindEntry
+pub fn bindSampledTex(binding u32, tex Texture) BindEntry
+pub fn bindSampler(binding u32, samp Sampler) BindEntry
 
 // 1 WGSL + 複数エントリポイント + @group(0) 共有バインドセット (Move, NeedsDrop, 自動 LRU キャッシュ)
 pub struct KernelSet { /* opaque handle */ }
 
 impl Device {
-    pub fn kernel_set(
+    pub fn kernelSet(
         mut self,
         wgsl Str,
         entries []Str,
@@ -592,11 +592,11 @@ impl Device {
 // KernelSet 一括ディスパッチ用の軽量コマンド構造体 (Copy, 20 bytes)
 @repr(c)
 pub struct DispatchStep {
-    pub kernel_idx u32
-    pub wg_x u32
-    pub wg_y u32
-    pub wg_z u32
-    pub dyn_param_offset u32
+    pub kernelIdx u32
+    pub wgX u32
+    pub wgY u32
+    pub wgZ u32
+    pub dynParamOffset u32
 }
 
 pub struct Submission {
@@ -611,21 +611,21 @@ pub struct ComputePass { /* opaque handle */ }
 
 impl Encoder {
     // 1. カスケード対応の明示的コンピュートパス
-    pub mut fn begin_compute(label Str) ComputePass
+    pub mut fn beginCompute(label Str) ComputePass
 
     // 2. mp_compute 互換の高速バッチ実行（パイプライン切替最小化 + タイムスタンプ自動記録）
-    pub mut fn run_kernels(ks KernelSet, steps []DispatchStep)
+    pub mut fn runKernels(ks KernelSet, steps []DispatchStep)
 
     // 3. バッファ間・リング→VRAM 間の GPU コピー（同一 Submit 内で実行）
-    pub mut fn copy_buffer[T](src Span[T], mut dst Buffer[T], dst_elem_offset usize)
-    pub mut fn copy_bytes[T](src Buffer[T], src_byte_off u64, mut dst Buffer[T], dst_byte_off u64, byte_len u64)
+    pub mut fn copyBuffer[T](src Span[T], mut dst Buffer[T], dst_elem_offset usize)
+    pub mut fn copyBytes[T](src Buffer[T], src_byte_off u64, mut dst Buffer[T], dst_byte_off u64, byteLen u64)
 
     // 4. ゼロリードバック画面提示（Storage Texture または Storage Buffer から Surface へ直接描画）
-    pub mut fn present_texture(src Texture, mut surf Surface, cfg PresentConfig)
-    pub fn present_buffer(
+    pub mut fn presentTexture(src Texture, mut surf Surface, cfg PresentConfig)
+    pub fn presentBuffer(
         mut self,
         src Buffer[u32],
-        elem_offset u32,
+        elemOffset u32,
         width u32,
         height u32,
         stride_pixels u32,
@@ -634,25 +634,25 @@ impl Encoder {
     )
 
     // 5. 非同期リードバック予約（同一 Encoder 内に copyBufferToBuffer を統合記録！）
-    pub fn copy_to_readback[T](
+    pub fn copyToReadback[T](
         mut self,
         src Buffer[T],
-        elem_offset usize,
+        elemOffset usize,
         count usize,
         mut ring ReadbackRing[T],
     ) ReadTicket[T]
 }
 
 impl ComputePass {
-    pub mut fn kernel(ks KernelSet, kernel_idx u32)
-    pub mut fn kernel_dyn(ks KernelSet, kernel_idx u32, dyn_offset u32)
+    pub mut fn kernel(ks KernelSet, kernelIdx u32)
+    pub mut fn kernelDyn(ks KernelSet, kernelIdx u32, dyn_offset u32)
     pub mut fn pipeline(pipe ComputePipeline)
     pub mut fn bind(group_idx u32, group BindGroup)
     pub mut fn bind_dyn(group_idx u32, group BindGroup, dyn_offset u32)
-    pub mut fn dispatch(wg_x u32, wg_y u32, wg_z u32)
-    pub mut fn dispatch_1d(total_invocations u32, wg_size u32)
-    pub mut fn dispatch_2d(width u32, height u32, wg_x u32, wg_y u32)
-    pub mut fn dispatch_indirect(indirect_buf Buffer[u32], elem_offset u32)
+    pub mut fn dispatch(wgX u32, wgY u32, wgZ u32)
+    pub mut fn dispatch1D(total_invocations u32, wg_size u32)
+    pub mut fn dispatch2D(width u32, height u32, wgX u32, wgY u32)
+    pub mut fn dispatch_indirect(indirect_buf Buffer[u32], elemOffset u32)
     pub move fn end()
 }
 ```
@@ -702,15 +702,15 @@ Web ブラウザ上の Wasm はシングルスレッドのイベントループ�
 1. **起動時の Promise 事前解決による同期 `gpu.open(cfg)`**:
    `slc build --target=wasm32-webgpu` が生成する軽量 JS ブートストラップ (`<out>.webgpu.mjs`) が、Wasm エントリポイント (`@export(wasm)` の `init` / `main`) を呼ぶ**前**に `await navigator.gpu.requestAdapter()` と `await adapter.requestDevice()` を解決し、ハンドルテーブルの既定デバイススロットへ登録する。そのため Silica コード内の `gpu.open(cfg)` は Wasm でも**同期関数のまま即座に `dev` を返す**。
 2. **通常フレーム描画ではそもそもリードバック待機が不要**:
-   `enc.present_buffer` / `enc.present_texture` により画面提示が GPU 内で完結するため、60fps の `requestAnimationFrame` ループ (`@export(wasm) pub fn on_frame(...)`) は一度も `mapAsync` を待たずにノンブロッキングで走り続ける。
+   `enc.presentBuffer` / `enc.presentTexture` により画面提示が GPU 内で完結するため、60fps の `requestAnimationFrame` ループ (`@export(wasm) pub fn on_frame(...)`) は一度も `mapAsync` を待たずにノンブロッキングで走り続ける。
 3. **ゲスト `LOCAL -> HOST` VRAM 同期時の `Poll.Pending` ステートマシン（＋JSPI オプション）**:
-   ゲスト CPU が GPU 上の最新 VRAM を読む必要がある稀なケース（`GsCompute.beginDownload` 等）では、`dev.can_block` が `true` (Native) なら `rb_ring.wait(mut dev, ticket)` で即座に同期完了し、`false` (Wasm) なら `rb_ring.poll(mut dev, ticket)` が `Poll.Pending` を返すため、エミュレータステップ関数は `StepStatus.WaitGpu` を返して一旦 JS イベントループへ制御を戻し、`mapAsync.then(...)` コールバックから正確な PC で再開する（さらに Chrome/Firefox の **Wasm JSPI (`WebAssembly.Suspending`)** 有効ビルド `--wasm-jspi` では `rb_ring.wait` 自体が Wasm スタックを透過的にサスペンド／レジューム可能）。
+   ゲスト CPU が GPU 上の最新 VRAM を読む必要がある稀なケース（`GsCompute.beginDownload` 等）では、`dev.canBlock` が `true` (Native) なら `rb_ring.wait(mut dev, ticket)` で即座に同期完了し、`false` (Wasm) なら `rb_ring.poll(mut dev, ticket)` が `Poll.Pending` を返すため、エミュレータステップ関数は `StepStatus.WaitGpu` を返して一旦 JS イベントループへ制御を戻し、`mapAsync.then(...)` コールバックから正確な PC で再開する（さらに Chrome/Firefox の **Wasm JSPI (`WebAssembly.Suspending`)** 有効ビルド `--wasm-jspi` では `rb_ring.wait` 自体が Wasm スタックを透過的にサスペンド／レジューム可能）。
 
 ### 3.7 メトリクス・GPU タイムスタンプ計測・`--debug` 検証レイヤ連携
 
 ```silica
 pub struct KernelTiming {
-    pub kernel_idx u32
+    pub kernelIdx u32
     pub name Str
     pub dispatches u32
     pub workgroups u64
@@ -719,11 +719,11 @@ pub struct KernelTiming {
 
 pub struct Metrics {
     pub submits u64
-    pub upload_calls u64
-    pub upload_bytes u64
-    pub readback_calls u64
-    pub readback_bytes u64
-    pub ring_direct_bytes u64      // 0コピー直接マップ書き込みバイト数
+    pub uploadCalls u64
+    pub uploadBytes u64
+    pub readbackCalls u64
+    pub readbackBytes u64
+    pub ringDirectBytes u64      // 0コピー直接マップ書き込みバイト数
     pub shader_compile_us u64
     pub pipeline_compile_us u64
     pub first_dispatch_us u64
@@ -860,27 +860,27 @@ impl GsRenderer {
             gpu.DeviceConfig.default
                 ..power = gpu.Power.HighPerf
                 ..timestamps = false
-                ..async_submit = true
+                ..asyncSubmit = true
                 ..label = "emugpu_gs",
         ) ?? return none
 
-        let vram_buf = dev.storage_rw[u32](VRAM_WORDS, "gs_vram")
-        let bins_buf = dev.storage_rw[u32]((TILES_X * TILES_Y * 64).usize, "gs_bins")
-        let scan_buf = dev.storage_rw[u32]((FB_W * FB_H).usize, "gs_scanout")
+        let vram_buf = dev.storageRW[u32](VRAM_WORDS, "gs_vram")
+        let bins_buf = dev.storageRW[u32]((TILES_X * TILES_Y * 64).usize, "gs_bins")
+        let scan_buf = dev.storageRW[u32]((FB_W * FB_H).usize, "gs_scanout")
         let prim_ring = dev.ring[GpuPrim](MAX_PRIMS, 3, "gs_prims")
         let param_ring = dev.param_ring[BatchParams](MAX_BATCHES, 3, "gs_params")
         let readback = dev.readback_ring[u32]((FB_W * FB_H).usize, 3, "gs_readback")
 
         let entries [4]Str = ["setup", "bin", "raster", "scan"]
         let binds [5]gpu.BindEntry = [
-            gpu.bind_rw(0, vram_buf),
-            gpu.bind_ring_ro(1, prim_ring),
-            gpu.bind_rw(2, bins_buf),
-            gpu.bind_rw(3, scan_buf),
-            gpu.bind_dyn_param(4, param_ring),
+            gpu.bindRW(0, vram_buf),
+            gpu.bindRingRO(1, prim_ring),
+            gpu.bindRW(2, bins_buf),
+            gpu.bindRW(3, scan_buf),
+            gpu.bindDynParam(4, param_ring),
         ]
-        let kernels = dev.kernel_set(RASTER_WGSL, entries[..<], binds[..<], "gs_kernels") ?? return none
-        let surf = if headless { none } else { dev.surface_from_canvas("#screen") }
+        let kernels = dev.kernelSet(RASTER_WGSL, entries[..<], binds[..<], "gs_kernels") ?? return none
+        let surf = if headless { none } else { dev.surfaceFromCanvas("#screen") }
 
         // 途中で none 返却した場合も、既に生成された Move バッファ群は逆順 slc_drop_* で自動解放される
         GsRenderer{
@@ -904,59 +904,59 @@ impl GsRenderer {
         prims []GpuPrim,
         mut vram_stage gpu.Ring[u32],
     ) gpu.ReadTicket[u32] | None {
-        self.prim_ring.next_frame()
-        self.param_ring.next_frame()
-        vram_stage.next_frame()
+        self.prim_ring.nextFrame()
+        self.param_ring.nextFrame()
+        vram_stage.nextFrame()
 
         var enc = self.dev.encoder
 
         // 1. CPU で書き換えられたダーティ VRAM ページのみを連続スパン結合してアップロード
         for {
-            let sp = self.pages.pop_next_cpu_dirty() ?? break
-            let word_off = (sp.byte_offset >> 2).usize
-            let word_cnt = (sp.byte_len >> 2).usize
-            let staged = vram_stage.push_slice(host_vram[word_off..<word_off + word_cnt])
-            enc.copy_buffer(staged, mut self.vram_buf, word_off)
+            let sp = self.pages.popNextCPUDirty() ?? break
+            let word_off = (sp.byteOffset >> 2).usize
+            let word_cnt = (sp.byteLen >> 2).usize
+            let staged = vram_stage.pushSlice(host_vram[word_off..<word_off + word_cnt])
+            enc.copyBuffer(staged, mut self.vram_buf, word_off)
         }
 
         // 2. プリミティブ配列をマップ済みフレームリングへ書き込み & 動的パラメータ登録
-        let prim_span = self.prim_ring.push_slice(prims)
+        let prim_span = self.prim_ring.pushSlice(prims)
         let param_off = self.param_ring.push(BatchParams{
             fb_base_words: 0,
             fb_stride_px: FB_W,
-            prim_start: prim_span.elem_offset,
+            prim_start: prim_span.elemOffset,
             prim_count: prim_span.count,
             scissor_min: [0, 0],
             scissor_max: [FB_W, FB_H],
         })
 
         // 3. `..` カスケードによる単一パス内マルチカーネルエンコード
-        var pass = enc.begin_compute("gs_frame_pass")
+        var pass = enc.beginCompute("gs_frame_pass")
         pass
-            ..kernel_dyn(self.kernels, K_SETUP, param_off)
-            ..dispatch_1d(prim_span.count, 64)
-            ..kernel_dyn(self.kernels, K_BIN, param_off)
-            ..dispatch_2d(TILES_X, TILES_Y, 8, 8)
-            ..kernel_dyn(self.kernels, K_RASTER, param_off)
-            ..dispatch_2d(FB_W, FB_H, 8, 8)
-            ..kernel_dyn(self.kernels, K_SCAN, param_off)
-            ..dispatch_2d(FB_W, FB_H, 8, 8)
+            ..kernelDyn(self.kernels, K_SETUP, param_off)
+            ..dispatch1D(prim_span.count, 64)
+            ..kernelDyn(self.kernels, K_BIN, param_off)
+            ..dispatch2D(TILES_X, TILES_Y, 8, 8)
+            ..kernelDyn(self.kernels, K_RASTER, param_off)
+            ..dispatch2D(FB_W, FB_H, 8, 8)
+            ..kernelDyn(self.kernels, K_SCAN, param_off)
+            ..dispatch2D(FB_W, FB_H, 8, 8)
         pass.end()
 
-        self.pages.mark_gpu_newer(0, (FB_W * FB_H * 4).usize)
+        self.pages.markGPUNewer(0, (FB_W * FB_H * 4).usize)
 
         // 4A. Surface 接続時: CPU へ 1 バイトも戻さず同一 Submit で直接画面提示！
         if self.surface {
         s gpu.Surface => {
             var surf = s
-            enc.present_buffer(
+            enc.presentBuffer(
                 self.scan_buf,
                 0,
                 FB_W,
                 FB_H,
                 FB_W,
                 mut surf,
-                gpu.PresentConfig.pixel_perfect,
+                gpu.PresentConfig.pixelPerfect,
             )
             self.surface = move surf
             let _sub = self.dev.submit(move enc)
@@ -965,7 +965,7 @@ impl GsRenderer {
         }
 
         // 4B. ヘッドレス検証モード: 同一 Encoder 内にリードバック予約を統合して単一 Submit
-        let ticket = enc.copy_to_readback(self.scan_buf, 0, (FB_W * FB_H).usize, mut self.readback)
+        let ticket = enc.copyToReadback(self.scan_buf, 0, (FB_W * FB_H).usize, mut self.readback)
         let _sub = self.dev.submit(move enc)
         ticket
     }
@@ -1070,29 +1070,25 @@ package web_app
 
 import emugpu
 
-var g_renderer emugpu.GsRenderer | None = none
-var g_vram [1048576]u32 = [0; 1048576]
-
-@export(wasm)
-pub fn app_init() bool {
-    g_renderer = emugpu.GsRenderer.create(false)
-    g_renderer != none
+// Silica にグローバル変数はないため、ホストが `slc_alloc` で確保し 0 で埋めた領域に状態を置く。
+struct App {
+    renderers List[emugpu.GsRenderer]
 }
 
 @export(wasm)
-pub fn app_frame(prim_ptr *const emugpu.GpuPrim, prim_count usize) {
-    if move g_renderer {
-    none => {}
-    r GsRenderer => {
-        var renderer = move r
-        var stage = renderer.dev.ring[u32](65536, 3, "vram_stage")
-        let prims = unsafe { gpu.slice_from_raw(prim_ptr, prim_count) }
-        let _ticket = renderer.render_frame(g_vram[..<], prims, mut stage)
-        g_renderer = move renderer
-    }
-    }
+pub fn app_init(app *mut App) bool {
+    let renderer = emugpu.GsRenderer.create(false) ?? return false
+    unsafe { app->renderers.push(move renderer) }
+    true
+}
+
+@export(wasm)
+pub fn app_frame(app *mut App, prim_ptr *const emugpu.GpuPrim, prim_count usize) {
+    unsafe { app->renderers[0].render(sliceFromRaw(prim_ptr, prim_count)) }
 }
 ```
+
+動作する最小の例は `tests/wasm/webgpu.slc` にある。
 
 ビルドコマンド:
 
@@ -1101,141 +1097,7 @@ slc build --target=wasm32-webgpu src/web_app -O3 -o dist/app.wasm
 # => dist/app.wasm と最小ホストブリッジ dist/app.webgpu.mjs を同時出力
 ```
 
-生成される `dist/app.webgpu.mjs` のコア実装（**毎フレーム JS 配列生成ゼロ・単一コマンドテープ実行・キャッシュ済み `WebAssembly.Memory` ビュー直接参照**）は以下の通りである。
-
-```javascript
-// Code generated by `slc build --target=wasm32-webgpu`. Zero per-frame allocations.
-const CMD_END = 0, CMD_WRITE_BUF = 1, CMD_BEGIN_COMPUTE = 2, CMD_SET_KERNEL = 3,
-      CMD_SET_KERNEL_DYN = 4, CMD_DISPATCH = 5, CMD_END_COMPUTE = 6,
-      CMD_COPY_BUF = 7, CMD_PRESENT_BUF = 8, CMD_COPY_READBACK = 9;
-
-export async function bootSilicaWebGpu(wasmUrl) {
-  if (!navigator.gpu) throw new Error('WebGPU is not supported in this browser');
-  const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
-  if (!adapter) throw new Error('No WebGPU adapter found');
-  const device = await adapter.requestDevice({ requiredLimits: adapter.limits });
-  const queue = device.queue;
-
-  // 世代付きハンドルテーブル (index 0 は null 番兵, index 1 は事前解決済み default Device)
-  const handles = [null, { device, queue }];
-  const freeIds = [];
-  const allocHandle = (obj) => { const id = freeIds.length ? freeIds.pop() : handles.length; handles[id] = obj; return id; };
-  const dropHandle  = (id)  => { const obj = handles[id]; handles[id] = null; freeIds.push(id); return obj; };
-
-  let memory = null;
-  let u8 = null, u32 = null;
-  // memory.grow 発生時 (byteLength === 0) のみ TypedArray ビューを再張替え (通常フレームは 0 alloc!)
-  const syncViews = () => {
-    if (!u8 || u8.byteLength === 0) {
-      u8  = new Uint8Array(memory.buffer);
-      u32 = new Uint32Array(memory.buffer);
-    }
-  };
-
-  const imports = {
-    slc_gpu: {
-      // Wasm 線形メモリ上のコマンドテープを 1 回の FFI 呼び出しで一括デコード & Submit!
-      submit_tape(devId, tapeBytePtr, tapeWordLen) {
-        syncViews();
-        const { device, queue } = handles[devId];
-        const enc = device.createCommandEncoder();
-        let pass = null;
-        let i = tapeBytePtr >>> 2;
-        const end = i + tapeWordLen;
-
-        while (i < end) {
-          const op = u32[i++];
-          switch (op) {
-            case CMD_WRITE_BUF: {
-              const buf = handles[u32[i++]];
-              const dstOff = u32[i++];
-              const srcPtr = u32[i++];
-              const byteLen = u32[i++];
-              // 5 引数 writeBuffer: Wasm 線形メモリから直接転送、中間 TypedArray 生成ゼロ!
-              queue.writeBuffer(buf, dstOff, u8, srcPtr, byteLen);
-              break;
-            }
-            case CMD_BEGIN_COMPUTE:
-              pass = enc.beginComputePass();
-              break;
-            case CMD_SET_KERNEL: {
-              const ks = handles[u32[i++]];
-              const kIdx = u32[i++];
-              pass.setPipeline(ks.pipes[kIdx]);
-              pass.setBindGroup(0, ks.group);
-              break;
-            }
-            case CMD_SET_KERNEL_DYN: {
-              const ks = handles[u32[i++]];
-              const kIdx = u32[i++];
-              const dynOffWordIdx = i++; // テープ上の u32 スロット自体を直接参照!
-              pass.setPipeline(ks.pipes[kIdx]);
-              // 5 引数 setBindGroup: JS Array `[(k * stride)]` の毎ディスパッチ確保が完全にゼロ!
-              pass.setBindGroup(0, ks.group, u32, dynOffWordIdx, 1);
-              break;
-            }
-            case CMD_DISPATCH:
-              pass.dispatchWorkgroups(u32[i++], u32[i++], u32[i++]);
-              break;
-            case CMD_END_COMPUTE:
-              pass.end();
-              pass = null;
-              break;
-            case CMD_COPY_BUF: {
-              const src = handles[u32[i++]], srcOff = u32[i++];
-              const dst = handles[u32[i++]], dstOff = u32[i++], len = u32[i++];
-              enc.copyBufferToBuffer(src, srcOff, dst, dstOff, len);
-              break;
-            }
-            case CMD_PRESENT_BUF: {
-              const blit = handles[u32[i++]], surfCtx = handles[u32[i++]];
-              const view = surfCtx.getCurrentTexture().createView();
-              const rpass = enc.beginRenderPass({
-                colorAttachments: [{ view, loadOp: 'clear', storeOp: 'store', clearValue: { r: 0, g: 0, b: 0, a: 1 } }],
-              });
-              rpass.setPipeline(blit.pipe);
-              rpass.setBindGroup(0, blit.group);
-              rpass.draw(3);
-              rpass.end();
-              break;
-            }
-            case CMD_COPY_READBACK: {
-              const src = handles[u32[i++]], srcOff = u32[i++];
-              const stageBuf = handles[u32[i++]], byteLen = u32[i++];
-              const dstWasmPtr = u32[i++], statusWasmPtr = u32[i++];
-              enc.copyBufferToBuffer(src, srcOff, stageBuf, 0, byteLen);
-              queue.submit([enc.finish()]);
-              // 非同期 mapAsync 完了時に Wasm 線形メモリへ 1 回で直接展開して即 unmap
-              stageBuf.mapAsync(GPUMapMode.READ, 0, byteLen).then(() => {
-                syncViews();
-                u8.set(new Uint8Array(stageBuf.getMappedRange(0, byteLen)), dstWasmPtr);
-                stageBuf.unmap();
-                u32[statusWasmPtr >>> 2] = 1; // Poll.Ready
-              }, () => {
-                syncViews();
-                u32[statusWasmPtr >>> 2] = 2; // Poll.Failed
-              });
-              return;
-            }
-            case CMD_END:
-              i = end;
-              break;
-          }
-        }
-        queue.submit([enc.finish()]);
-      },
-      drop_buffer(id) { dropHandle(id)?.destroy(); },
-      // create_buffer, create_kernel_set, configure_canvas ... (初期化時のみ呼ばれる低頻度 API)
-    },
-  };
-
-  const { instance } = await WebAssembly.instantiateStreaming(fetch(wasmUrl), imports);
-  memory = instance.exports.memory;
-  syncViews();
-  instance.exports.app_init();
-  return instance.exports;
-}
-```
+`dist/app.webgpu.mjs` は `stdlib/gpu/webgpu.mjs` の写しである。`bootSilicaWebGpu(url)` がデバイスを取得し、エクスポートされた関数を返す。`submit_tape` は Wasm メモリ上のコマンドテープを実行し、`presentBuffer` / `presentTexture` は拡大方法・縦横比・背景色の指定に従ってキャンバスへ描画する。
 
 #### (B) Flutter / Dart FFI 外部テクスチャ統合 (`@export(flutter)`)
 
@@ -1258,7 +1120,7 @@ pub fn emu_create(width u32, height u32) *mut EmuCore { ... }
 pub fn emu_texture_id(core *const EmuCore) i64 = unsafe { core->tex_id }
 
 @export(flutter)
-pub fn emu_step_frame(core *mut EmuCore) { ... } // present_buffer が IOSurface / AHardwareBuffer を直接更新
+pub fn emu_step_frame(core *mut EmuCore) { ... } // presentBuffer が IOSurface / AHardwareBuffer を直接更新
 
 @export(flutter)
 pub fn emu_destroy(core *mut EmuCore) { ... }    // slc_drop_EmuCore が全 GPU リソースを決定的解放
@@ -1277,7 +1139,7 @@ Silica のセルフホスト固定点契約（`docs/SELF_HOST_CONTRACTS.md`: `sl
 2. **`@gpu_layout(storage | uniform)` チェッカパス (`E0501`)**:
    `types.slc` / `checker.slc` に `verify_gpu_pod(tid u32, is_uniform bool)` を追加。全フィールドの C オフセット・アラインメントと WGSL `std430`/`uniform` オフセット・アラインメントを同時計算し、1 バイトでも不一致があれば `E0501` を発行する。
 3. **`borrowck` の第2級借用抽出の拡張 (~15 行)**:
-   `internal/borrowck/borrowck.go`（および Stage 2 `self/borrowck.slc`）の `extractLocalBorrow` において、既存の `List.as_slice` / `String.as_bytes` と同様に、「レシーバ (`self` / `mut self`) から第2級スライス (`[]T` / `mut []T`) を返すメソッド（`Lease.slice`, `MappedRead.slice`）」をレシーバ変数に対する `activeBorrow` として登録する。これにより特別な専用規則を追加することなく `E0301` / `E0302` / `E0305` が自動的に機能する。
+   `internal/borrowck/borrowck.go`（および Stage 2 `self/borrowck.slc`）の `extractLocalBorrow` において、既存の `List.asSlice` / `String.asBytes` と同様に、「レシーバ (`self` / `mut self`) から第2級スライス (`[]T` / `mut []T`) を返すメソッド（`Lease.slice`, `MappedRead.slice`）」をレシーバ変数に対する `activeBorrow` として登録する。これにより特別な専用規則を追加することなく `E0301` / `E0302` / `E0305` が自動的に機能する。
 4. **CLI ターゲットフラグ拡張**:
    - `slc build <dir> [--gpu=wgpu|dawn]`: Native 実行バイナリ／共有ライブラリ (`--shared`) に `slc_gpu_native.c` と `libwgpu_native.a`（または Dawn `libwebgpu_dawn`）をリンク。
    - `slc build --target=wasm32-webgpu <dir> -o out.wasm`: `clang --target=wasm32 -nostdlib -Wl,--no-entry -Wl,--export-dynamic -Wl,--import-memory`（またはエクスポートメモリ）を呼び出し、`out.wasm` と `out.webgpu.mjs` を出力。
@@ -1326,13 +1188,13 @@ static inline void slc_drop_gpu_Buffer_GpuPrim(gpu_Buffer_GpuPrim *p) {
 
 #### Wasm バックエンド (`runtime/slc_gpu_wasm.c`) の実装要点
 - Wasm 側は最小限のバンプ／フリーリストアロケータと `slc_gpu` インポートモジュール宣言（`__attribute__((import_module("slc_gpu"), import_name("submit_tape")))`）のみで構成され、libc 依存なしで `--portable-c` と `clang --target=wasm32` の双方でクリーンにコンパイルされる。
-- `gpu.Encoder` の全メソッド（`kernel_dyn`, `dispatch`, `copy_buffer`, `present_buffer` 等）は Wasm 線形メモリ内の連続 `uint32_t` コマンドテープへの書き込み（数命令のインラインストア）のみで完結し、`dev.submit(move enc)` 時に **1 フレーム 1 回の `submit_tape` Wasm→JS 呼び出し**で全コマンドを発行する。
+- `gpu.Encoder` の全メソッド（`kernelDyn`, `dispatch`, `copyBuffer`, `presentBuffer` 等）は Wasm 線形メモリ内の連続 `uint32_t` コマンドテープへの書き込み（数命令のインラインストア）のみで完結し、`dev.submit(move enc)` 時に **1 フレーム 1 回の `submit_tape` Wasm→JS 呼び出し**で全コマンドを発行する。
 
 ### 5.3 段階的実装ロードマップ
 
 | フェーズ | マイルストーン | 主な成果物と検証基準 |
 | :---: | :--- | :--- |
 | **Phase 1** | **コア型・静的検証・Native コンピュート基盤** | `@gpu_layout` (`E0501`) 実装、`borrowck` `Lease.slice` / `MappedRead.slice` 対応、`runtime/slc_gpu_wgpu.c` (`Device`, `Buffer[T]`, `Ring[T]`, `ParamRing[T]`, `KernelSet`, `ReadbackRing[T]`, `DirtyPages`)。ヘッドレスコンピュート E2E テストと ASan/LSan リークゼロ検証。 |
-| **Phase 2** | **Wasm WebGPU バックエンド & Direct Canvas Present** | `slc build --target=wasm32-webgpu`、`runtime/slc_gpu_wasm.c` コマンドテープエンコーダ、ゼロアロケーション `<out>.webgpu.mjs` 生成、組み込みフルスクリーン Blit パス (`present_buffer` / `present_texture`) によるブラウザ `<canvas>` ゼロリードバック 60fps 表示。 |
+| **Phase 2** | **Wasm WebGPU バックエンド & Direct Canvas Present** | `slc build --target=wasm32-webgpu`、`runtime/slc_gpu_wasm.c` コマンドテープエンコーダ、ゼロアロケーション `<out>.webgpu.mjs` 生成、組み込みフルスクリーン Blit パス (`presentBuffer` / `presentTexture`) によるブラウザ `<canvas>` ゼロリードバック 60fps 表示。 |
 | **Phase 3** | **Native `WGPUSurface` & Flutter External Texture 統合** | Native ウィンドウ `Surface`、`IOSurface` (macOS/iOS) / `AHardwareBuffer` (Android) / `DXGI` (Windows) / `DMA-BUF` (Linux) 共有 `surface_for_flutter`、`slc bindgen --flutter` GPU ハンドル拡張、`slc bindgen --wgsl` 自動生成。 |
 | **Phase 4** | **UMA 0コピー最適化・プロファイラ・Stage 2 セルフホスト移植** | `MappablePrimaryBuffers` / ReBAR 直書き最適化、ペイロード 0 コピー非同期サブミットスレッド、`--debug` Error Scope 自動行番号ラベル注入、GPU タイムスタンプ `Metrics.kernels` レポート、および `self/` セルフホストコンパイラへの完全移植（`slc1 == slc2` 固定点維持）。 |

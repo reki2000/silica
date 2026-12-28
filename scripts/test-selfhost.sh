@@ -1,0 +1,808 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+SLC="${1:-$ROOT_DIR/bin/slc1}"
+CC_PORTABLE="${CC_PORTABLE:-}"
+
+if [[ ! -x "$SLC" ]]; then
+    echo "error: compiler binary not found or not executable: $SLC" >&2
+    echo "hint: run 'make bootstrap' first" >&2
+    exit 1
+fi
+
+if [[ -z "$CC_PORTABLE" ]]; then
+    if command -v gcc >/dev/null 2>&1; then
+        CC_PORTABLE="gcc"
+    elif command -v clang >/dev/null 2>&1; then
+        CC_PORTABLE="clang"
+    fi
+fi
+
+TMPDIR="$(mktemp -d)"
+trap 'rm -rf "$TMPDIR"' EXIT
+
+PASS=0
+FAIL=0
+
+pass() {
+    PASS=$((PASS + 1))
+}
+
+fail() {
+    echo "FAIL: $*" >&2
+    FAIL=$((FAIL + 1))
+}
+
+normalize_ws() {
+    tr '\n\r\t' '   ' | awk '{$1=$1; print}'
+}
+
+run_slc_stdout() {
+    local errfile="$TMPDIR/stderr.txt"
+    local out
+    if ! out="$("$SLC" "$@" 2>"$errfile")"; then
+        echo "command failed: $SLC $*" >&2
+        cat "$errfile" >&2
+        return 1
+    fi
+    printf '%s' "$out" | normalize_ws
+}
+
+echo "==> Running self-hosted test suite with $SLC"
+
+# 1. Built-in Wave 1-4 self-test
+echo "[1/13] --self-test"
+if out="$("$SLC" --self-test 2>&1)"; then
+    for wave in 1 2 3 4; do
+        if grep -q "SLC1_WAVE${wave}_SELF_TEST_OK" <<<"$out"; then
+            pass
+        else
+            fail "--self-test missing SLC1_WAVE${wave}_SELF_TEST_OK"
+        fi
+    done
+else
+    fail "--self-test exited non-zero: $out"
+fi
+
+# 2. Syntax tests (tests/syntax/ok.txt and tests/syntax/err.txt)
+echo "[2/13] syntax (ok.txt / err.txt)"
+# Writes each `=== name` section of a file to `NNN_name.slc` in a directory.
+split_cases() {
+    local file="$1"
+    local case_dir="$2"
+    mkdir -p "$case_dir"
+
+    awk -v dir="$case_dir" '
+        /^=== / {
+            if (out != "") close(out)
+            name = substr($0, 5)
+            gsub(/[^A-Za-z0-9_.-]/, "_", name)
+            idx++
+            out = sprintf("%s/%03d_%s.slc", dir, idx, name)
+            next
+        }
+        out != "" { print > out }
+    ' "$file"
+}
+
+run_syntax_file() {
+    local file="$1"
+    local want_err="$2"
+    local case_dir="$TMPDIR/syntax_${want_err}"
+    split_cases "$file" "$case_dir"
+
+    local f base out rejected
+    for f in "$case_dir"/*.slc; do
+        base="$(basename "$f" .slc)"
+        out="$("$SLC" parse "$f" 2>&1 || true)"
+        if grep -q '\[E0101\]' <<<"$out"; then
+            rejected=1
+        else
+            rejected=0
+            if ! grep -qE '\[E0199\]|parsed 1 file' <<<"$out"; then
+                fail "syntax/$file/$base: unexpected parser output: $out"
+                continue
+            fi
+        fi
+        if [[ "$rejected" -ne "$want_err" ]]; then
+            fail "syntax/$file/$base: rejected=$rejected want=$want_err"$'\n'"$out"
+        else
+            pass
+        fi
+    done
+}
+
+run_syntax_file "$ROOT_DIR/tests/syntax/ok.txt" 0
+run_syntax_file "$ROOT_DIR/tests/syntax/err.txt" 1
+
+# 3. Run tests (output verification + -O2 / --debug / --portable-c)
+echo "[3/13] run tests"
+SYNTAX_CORE_OUT="10 11 12 13 14 15 1 2 3 4 2 3 9 2 1 77 4 0 122 2 26 0"
+OPTIONAL_OUT="4 none none 10 20 none 2 none 5 none 1 0 3 none 3 none 7 none 4 5 0 0 4 none other 12 2 104 green none 1 3 label 9 1 known"
+
+check_run_output() {
+    local src="$1"
+    local want="$2"
+    local got
+    if got="$(run_slc_stdout run "$src")"; then
+        if [[ "$got" == "$want" ]]; then
+            pass
+        else
+            fail "run $(basename "$src"): got '$got', want '$want'"
+        fi
+    else
+        fail "run $(basename "$src") failed"
+    fi
+}
+
+check_run_output "$ROOT_DIR/tests/run/syntax_core.slc" "$SYNTAX_CORE_OUT"
+check_run_output "$ROOT_DIR/tests/run/optional.slc" "$OPTIONAL_OUT"
+check_run_output "$ROOT_DIR/tests/run/function_pointers.slc" "3 5 42 24 9 12 2 11 4 4 8 6 hello 42 36 11 same"
+check_run_output "$ROOT_DIR/tests/run/syntax_full.slc" "21 11 49 5 0 41 10 24 1 7 1231 123 66 7 2 4 6 5"
+
+check_portable_and_modes() {
+    local src="$1"
+    local name
+    name="$(basename "$src" .slc)"
+    local opt
+    for opt in -O2 --debug; do
+        if "$SLC" run "$opt" "$src" >/dev/null 2>"$TMPDIR/err.txt"; then
+            pass
+        else
+            fail "run $opt $name: $(cat "$TMPDIR/err.txt")"
+        fi
+    done
+    local cfile="$TMPDIR/${name}.c"
+    local exe="$TMPDIR/${name}_portable"
+    if "$SLC" build --emit-c --portable-c "$src" -o "$cfile" >/dev/null 2>"$TMPDIR/err.txt"; then
+        pass
+        if [[ -n "$CC_PORTABLE" ]]; then
+            if "$CC_PORTABLE" -std=gnu11 "$cfile" -lm -pthread -o "$exe" 2>"$TMPDIR/err.txt" && "$exe" >/dev/null 2>"$TMPDIR/err.txt"; then
+                pass
+            else
+                fail "portable-c ($CC_PORTABLE) $name: $(cat "$TMPDIR/err.txt")"
+            fi
+        fi
+    else
+        fail "emit-c --portable-c $name: $(cat "$TMPDIR/err.txt")"
+    fi
+}
+
+for src in arrays.slc array_values.slc borrowing_v06.slc cascade.slc evaluation_order.slc loop_exits.slc copy.slc v06_issues.slc threads.slc thread_scope.slc thread_device.slc unions.slc \
+    alu.slc array_expressions.slc associated_fns.slc bit_helpers.slc bitstruct_literals.slc call_order.slc defer.slc error_unions.slc f_strings.slc features.slc fn_pointer_bitcast.slc \
+    generics.slc gpu_buffers.slc gpu_layout.slc gpu_ring.slc impl_builtin_types.slc moves.slc nested_lists.slc os_strings.slc own_option.slc shifts_and_consts.slc simd.slc simd_lanes.slc; do
+    check_portable_and_modes "$ROOT_DIR/tests/run/$src"
+done
+check_portable_and_modes "$ROOT_DIR/tests/run/packages/app"
+
+# 4. Copy bounds and length mismatch failures
+echo "[4/13] copy error cases"
+check_copy_fail() {
+    local want="$1"
+    local body="$2"
+    local f="$TMPDIR/copy_fail.slc"
+    cat >"$f" <<EOF
+package main
+
+pub fn main() {
+    var a [8]u32
+    let n = a[0].usize + 3
+    n.u64.assertEq(3)
+    $body
+}
+EOF
+    local out rc=0
+    out="$("$SLC" run "$f" 2>&1)" || rc=$?
+    if [[ "$rc" -ne 0 ]] && grep -q "$want" <<<"$out"; then
+        pass
+    else
+        fail "copy fail ($want): rc=$rc out=$out"
+    fi
+}
+
+check_copy_fail "copyFrom" $'let b = a.clone\n    a[0..<n].copyFrom(b[0..<4])'
+check_copy_fail "bounds check" 'a.copyWithin(0, 6, n)'
+check_copy_fail "E0201" $'let b [4]u32 = [0, 0, 0, 0]\n    a.copyFrom(b)'
+
+# 5. Temporary parts/slices rejection
+echo "[5/13] temporary parts rejection"
+TEMP_DECLS='package main
+
+struct S {
+    name String
+    n u32
+    a [2]String
+}
+
+fn arr() [2]String = ["x".toString, "yz".toString]
+fn mk() S = S{name: "abc".toString, n: 5, a: arr()}
+fn plain() [3]u32 = [1, 2, 3]
+fn tup() (String, u32) = ("abc".toString, 4)
+fn list() List[u32] = List[u32].new
+
+pub fn main() {'
+
+check_temp_reject() {
+    local body="$1"
+    local f="$TMPDIR/temp.slc"
+    printf '%s\n    %s\n}\n' "$TEMP_DECLS" "$body" >"$f"
+    local out rc=0
+    out="$("$SLC" check "$f" 2>&1)" || rc=$?
+    if [[ "$rc" -ne 0 ]] && grep -q "temporary" <<<"$out"; then
+        pass
+    else
+        fail "temporary reject ($body): rc=$rc out=$out"
+    fi
+}
+
+check_temp_reject 'arr()[1].len.u64.assertEq(2)'
+check_temp_reject 'mk().name.len.u64.assertEq(3)'
+check_temp_reject 'mk().n.u64.assertEq(5)'
+check_temp_reject 'mk().a[1].len.u64.assertEq(2)'
+check_temp_reject 'tup().1.u64.assertEq(4)'
+check_temp_reject $'let s = plain()[0..<2]\n    s[1].u64.assertEq(2)'
+check_temp_reject $'let s = list().asSlice\n    s.len.u64.assertEq(0)'
+
+# 6. Parser progress (no stall on malformed separators)
+echo "[6/13] parser progress"
+check_parser_progress() {
+    local body="$1"
+    local f="$TMPDIR/bad_progress.slc"
+    printf 'package main\n%s\npub fn main() {}\n' "$body" >"$f"
+    local out rc=0
+    if command -v timeout >/dev/null 2>&1; then
+        out="$(timeout 10 "$SLC" check "$f" 2>&1)" || rc=$?
+    else
+        out="$("$SLC" check "$f" 2>&1)" || rc=$?
+    fi
+    if [[ "$rc" -eq 124 ]]; then
+        fail "parser stalled on: $body"
+    elif [[ "$rc" -ne 0 ]] && grep -q 'error\[' <<<"$out"; then
+        pass
+    else
+        fail "parser progress ($body): rc=$rc out=$out"
+    fi
+}
+
+check_parser_progress $'extern "C" {\n    fn a(), fn b()\n}'
+check_parser_progress $'interface I {\n    fn a(), fn b()\n}'
+check_parser_progress $'fn f() {\n    let s = S{; a: 1}\n}'
+check_parser_progress $'extern fn a(v i32) i32\nextern fn b(x u32, y u32) u32'
+check_parser_progress 'extern "C" fn a(x u32, y u32) u32'
+
+# 7. main exit codes and invalid main signatures
+echo "[7/13] main exit codes"
+check_exit_code() {
+    local want="$1"
+    local body="$2"
+    local f="$TMPDIR/main_exit.slc"
+    printf 'package main\n%s\n' "$body" >"$f"
+    local out rc=0
+    out="$("$SLC" run "$f" 2>&1)" || rc=$?
+    if [[ "$rc" -eq "$want" ]]; then
+        pass
+    else
+        fail "main exit ($body): got rc=$rc, want $want"$'\n'"$out"
+    fi
+}
+
+check_exit_code 3 'fn main() i32 { 3 }'
+check_exit_code 0 'fn main() i32 { 0 }'
+check_exit_code 0 'fn main() { let _ = 3 }'
+check_exit_code 4 $'fn main() i32 {\n    let s = String.from("x")\n    if s.len == 1 { return 4 }\n    0\n}'
+check_exit_code 5 'fn main() i32 { os.exit(5) }'
+
+for bad in 'fn main() u32 { 3 }' 'fn main(x i32) { let _ = x }'; do
+    f="$TMPDIR/bad_main.slc"
+    printf 'package main\n%s\n' "$bad" >"$f"
+    out=""
+    rc=0
+    out="$("$SLC" check "$f" 2>&1)" || rc=$?
+    if [[ "$rc" -ne 0 ]] && grep -q "E0201" <<<"$out"; then
+        pass
+    else
+        fail "bad main ($bad): rc=$rc out=$out"
+    fi
+done
+
+# 8. Stage 1 expanded features (@export, sizeOf/offsetOf, const/inferred arrays, defer/diverge, fn pointers)
+echo "[8/13] Stage 1 expanded features"
+cat >"$TMPDIR/export_test.slc" <<'EOF'
+package main
+@export(c)
+pub fn add_exported(a u32, b u32) u32 = a + b
+pub fn main() {}
+EOF
+if "$SLC" build --emit-c "$TMPDIR/export_test.slc" -o "$TMPDIR/export_test.c" >/dev/null 2>"$TMPDIR/err.txt" &&
+    grep -q 'SLC_EXPORT uint32_t add_exported(' "$TMPDIR/export_test.c"; then
+    pass
+else
+    fail "@export(c) linkage: $(cat "$TMPDIR/err.txt" "$TMPDIR/export_test.c" 2>/dev/null || true)"
+fi
+
+cat >"$TMPDIR/stage1_expanded.slc" <<'EOF'
+package main
+
+const BASE usize = 2
+const DOUBLED [BASE * 2]u32 = [10, 20, 30, 40]
+const INFERRED [_]u32 = [1, 2, 3, 4, 5]
+const MAT [_][2]u8 = [[1, 2], [3, 4], [5, 6]]
+const OPS [_]fn(u32, u32) u32 = [&add, &sub, &mul]
+
+@repr(c)
+struct Pair {
+    a u32
+    b u64
+}
+
+struct Device {
+    base u32
+    read fn(u32, u32) u32
+}
+
+fn add(a u32, b u32) u32 = a + b
+fn sub(a u32, b u32) u32 = a - b
+fn mul(a u32, b u32) u32 = a * b
+fn pair(n u32) [2]u32 = [n, n + 1]
+fn replace(mut d Device) u32 { d.read = &mul; d.base }
+fn maybe(x u32) u32 | None = if x == 0 { none } else { x * 10 }
+
+fn early_ret(x u32, mut log List[u32]) u32 {
+    defer log.push(1)
+    let v = maybe(x) ?? return 99
+    defer { log.push(2) }
+    v + 1
+}
+
+pub fn main() {
+    DOUBLED.len.u64.assertEq(4)
+    INFERRED.len.u64.assertEq(5)
+    MAT[2][1].u64.assertEq(6)
+    let local_inf [_]u16 = [7, 8, 9]
+    local_inf[2].u64.assertEq(9)
+    sizeOf(Pair).u64.assertEq(16)
+    offsetOf(Pair, b).u64.assertEq(8)
+
+    var log = List[u32].new
+    early_ret(0, mut log).u64.assertEq(99)
+    log.len.u64.assertEq(1)
+    log.clear()
+    early_ret(3, mut log).u64.assertEq(31)
+    log.len.u64.assertEq(2)
+    log[0].u64.assertEq(2)
+    log[1].u64.assertEq(1)
+
+    var sum u32 = 0
+    for i in 0..<5 {
+        if i == 1 { let _ = maybe(0) ?? continue }
+        if i == 4 { let _ = maybe(0) ?? break }
+        defer { sum += 100 }
+        sum += maybe(i.u32 + 1) ?? break
+    }
+    sum.u64.assertEq(380)
+
+    let f fn(u32, u32) u32 = &add
+    f(1, 2).u64.assertEq(3)
+    OPS[1](9, 4).u64.assertEq(5)
+    var d = Device{base: 10, read: &sub}
+    d.read(d.base, 1).u64.assertEq(9)
+    d.read = f
+    d.read(replace(mut d), 1).u64.assertEq(11)
+    let two = &pair
+    two(5)[1].u64.assertEq(6)
+    assertTrue(f == &add)
+
+    let fn_n u32 = 42
+    let fn_neg i32 = -7
+    let fn_pi f64 = 3.14159
+    let fn_name = String.from("slc")
+    assertTrue(f"n={fn_n}" == "n=42")
+    assertTrue(f"{fn_n:04x}" == "002a")
+    assertTrue(f"{fn_n:X}" == "2A")
+    assertTrue(f"{5:04b}" == "0101")
+    assertTrue(f"{fn_neg:04}" == "-007")
+    assertTrue(f"{fn_pi:.2}" == "3.14")
+    assertTrue(f"{fn_name:>5}" == "  slc")
+    assertTrue(f"{{ok}}" == "{ok}")
+}
+EOF
+check_portable_and_modes "$TMPDIR/stage1_expanded.slc"
+
+cat >"$TMPDIR/stage1_unions.slc" <<'EOF'
+package main
+
+error IoErr { NotFound, Denied }
+error ParseErr { BadInt }
+
+fn read_num(x u32) u32 | IoErr {
+    if x == 0 { return IoErr.NotFound }
+    if x == 1 { return IoErr.Denied }
+    x * 10
+}
+
+fn parse_and_double(x u32) u32 | IoErr | ParseErr {
+    let v = read_num(x)?
+    if v == 20 { return ParseErr.BadInt }
+    v * 2
+}
+
+fn opt_chain(x u32) u32 | None {
+    let opt u32 | None = if x == 0 { none } else { x }
+    let v = opt?
+    v + 5
+}
+
+pub fn main() {
+    let r0 = read_num(0)
+    assertTrue(r0 is IoErr)
+    assertTrue(r0 is Error)
+    assertTrue(r0 is not u32)
+    let r2 = read_num(2)
+    assertTrue(r2 is u32)
+    assertTrue(r2 is not Error)
+    let p0 = parse_and_double(0)
+    assertTrue(p0 is IoErr)
+    let p2 = parse_and_double(2)
+    assertTrue(p2 is ParseErr)
+    let p3 = parse_and_double(3)
+    var got u32 = 0
+    if p3 {
+    v u32 => got = v
+    e Error => got = 999
+    }
+    got.u64.assertEq(60)
+    var err_hit u32 = 0
+    if p2 {
+    v u32 => err_hit = v
+    e Error => err_hit = 77
+    }
+    err_hit.u64.assertEq(77)
+    assertTrue(opt_chain(0) is None)
+    assertTrue(opt_chain(4) is u32)
+    let ov = opt_chain(4) ?? 0
+    ov.u64.assertEq(9)
+}
+EOF
+check_portable_and_modes "$TMPDIR/stage1_unions.slc"
+
+mkdir -p "$TMPDIR/mp/app" "$TMPDIR/mp/units" "$TMPDIR/mp/shapes"
+cat >"$TMPDIR/mp/units/units.slc" <<'EOF'
+package units
+pub const SIDE usize = 3
+const STEP u32 = 2
+pub bitstruct Mode : u8 {
+    fast u1
+    level u7
+}
+pub fn twice(n u32) u32 = n.scale(STEP)
+fn scale(n u32, by u32) u32 = n * by
+EOF
+cat >"$TMPDIR/mp/shapes/shapes.slc" <<'EOF'
+package shapes
+import units
+pub enum Color { Red, Green }
+pub struct Grid {
+    cells [units.SIDE]u32
+    color Color
+}
+pub fn grid(scale u32) Grid {
+    var g = Grid{cells: [0, 0, 0], color: Color.Green}
+    for i in 0..<units.SIDE { g.cells[i] = scale.scale + i.u32 }
+    g
+}
+fn scale(n u32) u32 = units.twice(n) + 1
+EOF
+cat >"$TMPDIR/mp/shapes/sum.slc" <<'EOF'
+package shapes
+pub fn sum(g Grid) u32 {
+    var n u32 = 0
+    for c in g.cells { n += c }
+    n
+}
+EOF
+cat >"$TMPDIR/mp/app/main.slc" <<'EOF'
+package main
+import shapes
+import units
+struct Grid { size u32 }
+const LAST usize = units.SIDE - 1
+fn scale(n u32) u32 = n * 100
+fn either(green bool) shapes.Color | units.Mode {
+    if green { shapes.Color.Green } else { units.Mode{fast: 1, level: 5} }
+}
+fn describe(green bool) u32 {
+    if either(green) {
+    shapes.Color => 1
+    m units.Mode => m.level.u32
+    }
+}
+pub fn main() {
+    let g = shapes.grid(4)
+    g.cells[0].u64.assertEq(9)
+    g.cells[LAST].u64.assertEq(11)
+    shapes.sum(g).u64.assertEq(30)
+    let local_g = Grid{size: 7}
+    local_g.size.u64.assertEq(7)
+    scale(3).u64.assertEq(300)
+    describe(true).u64.assertEq(1)
+    describe(false).u64.assertEq(5)
+}
+EOF
+check_portable_and_modes "$TMPDIR/mp/app"
+
+cat >"$TMPDIR/stage1_generics_closures.slc" <<'EOF'
+package main
+
+const PSMCT32 u32 = 0
+const PSMT8 u32 = 19
+
+struct Point { x i32, y i32 }
+
+struct Box[T] { val T }
+impl[T] Box[T] {
+    static fn of(v T) Box[T] = Box{val: v}
+    fn get() T = self.val
+    mut fn set(v T) { self.val = v }
+}
+
+struct Ring[T, N usize] { items [N]T }
+impl[T, N usize] Ring[T, N] {
+    fn first() T = self.items[0]
+    fn cap() usize = N
+}
+
+fn id[T](x T) T = x
+fn texel[PSM u32](x u32) u32 {
+    if PSM {
+    PSMCT32 => x * 4
+    PSMT8 => x
+    _ => 0
+    }
+}
+fn apply_u32(v u32, f fn(u32) u32) u32 = f(v)
+fn run0(f fn() u32) u32 = f()
+fn mutate(mut p Point, f fn(mut Point)) { f(mut p) }
+
+pub fn main() {
+    id[u64](5).assertEq(5)
+    id(42.u32).u64.assertEq(42)
+    texel[PSMCT32](7).u64.assertEq(28)
+    texel[PSMT8](7).u64.assertEq(7)
+
+    var b = Box[u32].of(10)
+    b.get.u64.assertEq(10)
+    b.set(25)
+    b.get.u64.assertEq(25)
+
+    let r Ring[u32, 4] = Ring{items: [11, 22, 33, 44]}
+    r.first.u64.assertEq(11)
+    r.cap.u64.assertEq(4)
+
+    let dbl fn(u32) u32 = | x u32 | x * 2
+    apply_u32(7, dbl).u64.assertEq(14)
+    apply_u32(10, | x | x + 5).u64.assertEq(15)
+    run0(|| 42).u64.assertEq(42)
+    var p = Point{x: 1, y: 2}
+    mutate(mut p, | mut q | { q.x += 10 })
+    p.x.u64.assertEq(11)
+}
+EOF
+check_portable_and_modes "$TMPDIR/stage1_generics_closures.slc"
+
+for ui in \
+    e0201_inferred_array_param.slc \
+    e0201_fn_pointer_arity.slc \
+    e0201_fn_pointer_call.slc \
+    e0201_fn_pointer_extern.slc \
+    e0201_fn_pointer_mode.slc \
+    e0201_fn_pointer_unsafe.slc \
+    e0301_view_in_struct.slc \
+    e0301_return_local_borrow.slc \
+    e0302_copy_overlap.slc \
+    e0305_large_array.slc \
+    e0305_temporary_part.slc \
+    e0305_temporary_slice.slc \
+    e0305_use_after_move.slc \
+    e0306_become_escape.slc \
+    e0308_unsafe_required.slc \
+    e0401_bitpat_width.slc \
+    e0409_bitpat_shadow.slc \
+    e0410_bitpat_nonexhaustive.slc \
+    e0412_ignored_error.slc \
+    e0412_no_effect.slc; do
+    want_code="$(head -n 1 "$ROOT_DIR/tests/ui/$ui" | awk '{print $3}')"
+    if [[ -z "$want_code" ]]; then want_code="E0201"; fi
+    out=""
+    rc=0
+    out="$("$SLC" check "$ROOT_DIR/tests/ui/$ui" 2>&1)" || rc=$?
+    if [[ "$rc" -ne 0 ]] && grep -q "\[$want_code\]" <<<"$out"; then
+        pass
+    else
+        fail "ui/$ui (want $want_code): rc=$rc out=$out"
+    fi
+done
+
+# 9. CLI tools: --version, fmt, bindgen (--c / --dart / --wgsl)
+echo "[9/13] CLI tools (--version, fmt, bindgen)"
+if vout="$("$SLC" --version 2>&1)" && grep -q '^slc ' <<<"$vout"; then
+    pass
+else
+    fail "--version: $vout"
+fi
+
+cat >"$TMPDIR/messy.slc" <<'EOF'
+package main
+fn add(a u32,b u32) u32{
+let x=a+b
+x
+}
+pub fn main(){}
+EOF
+if "$SLC" fmt "$TMPDIR/messy.slc" 2>"$TMPDIR/err.txt" && grep -q '    let x = a + b' "$TMPDIR/messy.slc"; then
+    pass
+else
+    fail "fmt: $(cat "$TMPDIR/err.txt" "$TMPDIR/messy.slc")"
+fi
+
+cat >"$TMPDIR/bind_src.slc" <<'EOF'
+package demo
+@repr(c)
+@gpu_layout(storage)
+pub struct Pixel {
+    r u32
+    g u32
+}
+bitstruct Rgba : u32 {
+    r u8
+    g u8
+    b u8
+    a u8
+}
+@export(c)
+pub fn blend(a u32, b u32) u32 = a + b
+pub fn main() {}
+EOF
+if hout="$("$SLC" bindgen --c "$TMPDIR/bind_src.slc" 2>&1)" && grep -q 'uint32_t blend(uint32_t a, uint32_t b);' <<<"$hout" && grep -q 'typedef struct Pixel' <<<"$hout"; then
+    pass
+else
+    fail "bindgen --c: $hout"
+fi
+if dout="$("$SLC" bindgen --dart "$TMPDIR/bind_src.slc" 2>&1)" && grep -q '@ffi.Native<ffi.Uint32 Function(ffi.Uint32, ffi.Uint32)>' <<<"$dout" && grep -q 'final class Pixel extends ffi.Struct' <<<"$dout"; then
+    pass
+else
+    fail "bindgen --dart: $dout"
+fi
+if wout="$("$SLC" bindgen --wgsl "$TMPDIR/bind_src.slc" 2>&1)" && grep -q 'fn Rgba_get_r(' <<<"$wout" && grep -q 'struct Pixel {' <<<"$wout"; then
+    pass
+else
+    fail "bindgen --wgsl: $wout"
+fi
+
+# 10. UI error fixtures & examples
+echo "[10/13] UI fixtures & examples"
+for f in "$ROOT_DIR"/tests/ui/*.slc; do
+    base="$(basename "$f" .slc)"
+    want="$(sed -E 's/^e([0-9]{4}).*/E\1/' <<<"$base")"
+    out="$("$SLC" check "$f" 2>&1 || true)"
+    if grep -q "\[$want\]" <<<"$out"; then
+        pass
+    else
+        fail "ui/$base: expected [$want], got: $(head -n 2 <<<"$out")"
+    fi
+done
+
+check_portable_and_modes "$ROOT_DIR/examples/sm83/sm83.slc"
+check_portable_and_modes "$ROOT_DIR/examples/interp/threaded.slc"
+check_portable_and_modes "$ROOT_DIR/examples/mini_psp"
+check_portable_and_modes "$ROOT_DIR/examples/mini_lang"
+
+
+# 11. Programs that the checker accepts or rejects (tests/check/ok.txt and tests/check/err.txt)
+echo "[11/13] checker (ok.txt / err.txt)"
+split_cases "$ROOT_DIR/tests/check/ok.txt" "$TMPDIR/check_ok"
+for f in "$TMPDIR/check_ok"/*.slc; do
+    if out="$("$SLC" check "$f" 2>&1)"; then
+        pass
+    else
+        fail "check ok/$(basename "$f" .slc): $out"
+    fi
+done
+split_cases "$ROOT_DIR/tests/check/err.txt" "$TMPDIR/check_err"
+idx=0
+while read -r _ name codes; do
+    idx=$((idx + 1))
+    f="$(printf '%s/%03d_%s.slc' "$TMPDIR/check_err" "$idx" "$(tr -c 'A-Za-z0-9_.\n-' '_' <<<"$name $codes")")"
+    out="$("$SLC" check "$f" 2>&1 || true)"
+    got="$(sed -n 's/^error\[\(E[0-9]*\)\].*/\1/p' <<<"$out" | sort -u | tr '\n' ' ')"
+    if [[ "${got% }" == "$codes" ]]; then
+        pass
+    else
+        fail "check err/$name: got '${got% }', want '$codes'"$'\n'"$out"
+    fi
+done < <(grep '^=== ' "$ROOT_DIR/tests/check/err.txt")
+
+# 12. Checks at run time: traps of a debug build, and the memory of values that move
+echo "[12/13] run-time checks"
+split_cases "$ROOT_DIR/tests/run/traps.txt" "$TMPDIR/traps"
+idx=0
+while IFS= read -r line; do
+    idx=$((idx + 1))
+    want="${line#* | }"
+    f="$(printf '%s/%03d_' "$TMPDIR/traps" "$idx")"
+    f="$(echo "$f"*.slc)"
+    rc=0
+    out="$("$SLC" run --debug "$f" 2>&1)" || rc=$?
+    if [[ "$rc" -eq 1 ]] && grep -qF "$f:" <<<"$out" && grep -qF "$want" <<<"$out"; then
+        pass
+    else
+        fail "trap $(basename "$f" .slc): rc=$rc, want '$want'"$'\n'"$out"
+    fi
+done < <(grep '^=== ' "$ROOT_DIR/tests/run/traps.txt")
+
+# a release build does not run the condition of `debugAssert`
+cat >"$TMPDIR/release_assert.slc" <<'EOF'
+package main
+fn no() bool {
+    os.println("CALLED")
+    false
+}
+pub fn main() {
+    debugAssert(no())
+    debugAssertEq(1, 2)
+    os.println("OK")
+}
+EOF
+check_run_output "$TMPDIR/release_assert.slc" "OK"
+
+SAN_CC="${CC_PORTABLE:-cc}"
+echo 'int main(void) { return 0; }' >"$TMPDIR/san.c"
+if "$SAN_CC" -fsanitize=address,undefined "$TMPDIR/san.c" -o "$TMPDIR/san" 2>/dev/null && "$TMPDIR/san" 2>/dev/null; then
+    for name in moves unions gpu_ring error_unions os_strings own_option; do
+        if "$SLC" build --emit-c --portable-c "$ROOT_DIR/tests/run/$name.slc" -o "$TMPDIR/san_$name.c" >/dev/null 2>"$TMPDIR/err.txt" &&
+            "$SAN_CC" -std=gnu11 -w -g -fsanitize=address,undefined -fno-sanitize-recover=undefined "$TMPDIR/san_$name.c" -lm -pthread -o "$TMPDIR/san_$name" 2>"$TMPDIR/err.txt" &&
+            "$TMPDIR/san_$name" >/dev/null 2>"$TMPDIR/err.txt"; then
+            pass
+        else
+            fail "sanitizers $name: $(head -20 "$TMPDIR/err.txt")"
+        fi
+    done
+else
+    echo "    (no sanitizers in $SAN_CC, skipped)"
+fi
+
+# 13. The target `wasm32-webgpu`, on a stand-in device in Node.js
+echo "[13/13] wasm32-webgpu"
+WEB="$TMPDIR/web"
+mkdir -p "$WEB"
+if "$SLC" build --target=wasm32-webgpu --emit-c "$ROOT_DIR/tests/wasm/webgpu.slc" -o "$WEB/app.c" 2>"$TMPDIR/err.txt" && [[ -s "$WEB/app.webgpu.mjs" ]]; then
+    pass
+else
+    fail "wasm32-webgpu --emit-c: $(cat "$TMPDIR/err.txt")"
+fi
+if "$SLC" build --target=wasm32-webgpu --emit-asm "$ROOT_DIR/tests/wasm/webgpu.slc" -o "$WEB/app.s" 2>"$TMPDIR/err.txt" && [[ ! -s "$TMPDIR/err.txt" ]]; then
+    pass
+else
+    fail "wasm32-webgpu --emit-asm: $(head -20 "$TMPDIR/err.txt")"
+fi
+if out="$("$SLC" build --target=wasm32-webgpu "$ROOT_DIR/tests/run/threads.slc" -o "$WEB/threads.wasm" 2>&1)" || ! grep -q "needs a target with threads" <<<"$out"; then
+    fail "wasm32-webgpu accepts std.thread: $out"
+else
+    pass
+fi
+WASM_APP=()
+if "$SLC" build --target=wasm32-webgpu "$ROOT_DIR/tests/wasm/webgpu.slc" -o "$WEB/app.wasm" 2>/dev/null; then
+    WASM_APP=("$WEB/app.wasm")
+else
+    echo "    (no wasm-ld, the program itself is not run)"
+fi
+if ! command -v node >/dev/null; then
+    echo "    (no node, skipped)"
+elif out="$(node "$ROOT_DIR/tests/wasm/webgpu.test.mjs" "$WEB/app.webgpu.mjs" "${WASM_APP[@]}" 2>&1)"; then
+    pass
+else
+    fail "webgpu.test.mjs: $out"
+fi
+
+echo "==> Result: $PASS passed, $FAIL failed"
+[[ "$FAIL" -eq 0 ]]

@@ -1,0 +1,60 @@
+package main
+
+fn take(mut l List[u32]) { l.push(9) }
+
+fn find(n u32) String | None { if n > 1 { String.from("abc") } else { none } }
+
+fn lst(n u32) List[u32] | None { if n > 1 { var l = List[u32].new; l.push(n); l } else { none } }
+
+fn guard(n u32) usize {
+    let s = find(n)
+    if s == none { return 0 }
+    s.len
+}
+
+fn mixed(n u32) u32 {
+    var k = lst(n)
+    if k != none && k.len == 1 {
+        take(mut k)
+        return k[0] + k[1]
+    }
+    1
+}
+
+fn loop_(a u32) u32 {
+    var x u32 | None = a
+    var t u32 = 0
+    for x != none {
+        t += x
+        if x > 3 { x = none } else { x = x + 1 }
+    }
+    t
+}
+
+fn main() i32 {
+    let a u8 = 0x81
+    assertEq(a.rol(1), 0x03)
+    assertEq(a.ror(1), 0xC0)
+    assertEq(a.clz, 0)
+    assertEq((a >> 3).clz, 3)
+    assertEq(a.popcnt, 2)
+    assertEq(0x01.u8.rev, 0x80)
+    assertEq(a.rcl(1), 0x03)
+    assertEq(a.rcr(1), 0xC0)
+    assertEq(a.satAdd(200), 255)
+    assertEq(a.satSub(200), 0)
+    let i i8 = -100
+    assertTrue(i.satSub(100) == -128)
+    assertTrue(i.satAdd(-100) == -128)
+    assertTrue(100.i8.satAdd(100) == 127)
+    let w u64 = 1
+    assertEq(w.ror(1), 0x8000000000000000)
+    assertEq(w.clz, 63)
+    assertTrue(9223372036854775807.i64.satAdd(5) == 9223372036854775807)
+    assertEq(bits.popcnt(a), 2)
+    assertEq(guard(2), 3)
+    assertEq(guard(1), 0)
+    assertEq(mixed(4), 13)
+    assertEq(loop_(2), 9)
+    0
+}

@@ -1,0 +1,58 @@
+package main
+
+pub fn main() {
+    let pid = os.pid
+    assertTrue(pid > 0)
+    assertEq(pid, os.pid())
+
+    var base = String.from("/tmp/slc_os_test_")
+    base.pushU64(pid)
+    var nested = base.clone
+    nested.pushStr("/sub/dir")
+
+    assertTrue(os.mkdirAll(nested))
+    assertTrue(os.isDir(base))
+    assertTrue(os.isDir(nested))
+
+    var fa = nested.clone
+    fa.pushStr("/a.txt")
+    var fb = nested.clone
+    fb.pushStr("/b.txt")
+    var fc = nested.clone
+    fc.pushStr("/c.txt")
+
+    assertTrue(os.writeFile(fc, "c"))
+    assertTrue(os.writeFile(fa, "a"))
+    assertTrue(os.writeFile(fb, "b"))
+    assertTrue(!os.isDir(fa))
+
+    let entries = os.listDir(nested)
+    if entries != none {
+        assertEq(entries.len.u64, 3)
+        assertTrue(entries[0] == "a.txt")
+        assertTrue(entries[1] == "b.txt")
+        assertTrue(entries[2] == "c.txt")
+    } else {
+        assertTrue(false)
+    }
+
+    assertTrue(os.removeFile(fa))
+    assertTrue(os.removeFile(fb))
+    assertTrue(os.removeFile(fc))
+    assertTrue(os.removeFile(nested))
+    var sub = base.clone
+    sub.pushStr("/sub")
+    assertTrue(os.removeFile(sub))
+    assertTrue(os.removeFile(base))
+    assertTrue(!os.isDir(base))
+
+    var s = String.from("hello")
+    assertEq(s.len.u64, 5)
+    s.clear()
+    assertEq(s.len.u64, 0)
+    assertTrue(s.isEmpty)
+    assertTrue(s == "")
+    s.pushStr("ok")
+    assertTrue(s == "ok")
+    os.println(s)
+}

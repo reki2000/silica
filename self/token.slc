@@ -111,7 +111,7 @@ pub fn tok_text(sm SourceMap, tok Token) String {
     if tok.file_id == NO_ID || tok.file_id.usize >= sm.files.len {
         return String.new
     }
-    String.from_slice(sm.files[tok.file_id].src, tok.start.usize, tok.end.usize)
+    String.fromSlice(sm.files[tok.file_id].src, tok.start.usize, tok.end.usize)
 }
 
 pub fn lookup_keyword(s String) TokKind {

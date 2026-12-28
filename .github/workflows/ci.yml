@@ -1,0 +1,30 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Clang and GCC
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang gcc make
+
+      - name: Bootstrap and fixed-point check (Clang)
+        run: make CC=clang build
+
+      - name: Bootstrap and fixed-point check (GCC)
+        run: make CC=gcc bootstrap
+
+      - name: Run self-hosted test suite
+        run: make test
+
+      - name: Verify debug compiler (ASan/UBSan self-test)
+        run: make bootstrap-debug

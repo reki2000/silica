@@ -54,19 +54,19 @@ impl Cpu {
 
 pub fn main() {
     // 1. Issue #24: [_]T
-    VCST.len.u64.assert_eq(4)
-    VCST[1].u64.assert_eq(0x40000000)
-    MAT.len.u64.assert_eq(2)
-    MAT[1][2].u64.assert_eq(6)
+    VCST.len.u64.assertEq(4)
+    VCST[1].u64.assertEq(0x40000000)
+    MAT.len.u64.assertEq(2)
+    MAT[1][2].u64.assertEq(6)
 
     let buf [_]u8 = [10, 20, 30]
-    buf.len.u64.assert_eq(3)
+    buf.len.u64.assertEq(3)
     let cloned [_]u8 = buf.clone
-    cloned[2].u64.assert_eq(30)
+    cloned[2].u64.assertEq(30)
 
     var lut [_]u16 = [100, 200, 300, 400]
     lut[3] += 5
-    lut[3].u64.assert_eq(405)
+    lut[3].u64.assertEq(405)
 
     // 2. Issue #23: implicit self. field & method access
     var cpu = Cpu{
@@ -76,52 +76,52 @@ pub fn main() {
         mode: Mode.Run(0x1234),
         halted: false,
     }
-    cpu.step().u64.assert_eq(20)
-    cpu.pc.u64.assert_eq(2)
-    cpu.regs[0].u64.assert_eq(30)
+    cpu.step().u64.assertEq(20)
+    cpu.pc.u64.assertEq(2)
+    cpu.regs[0].u64.assertEq(30)
     cpu.set_pc(0xABCD)
-    cpu.pc.u64.assert_eq(0xABCD)
+    cpu.pc.u64.assertEq(0xABCD)
 
     // 3. Issue #22: @state serialization & deserialization
     // pc(4) + regs(8) + flags(1) + mode(4+2) + halted(1) = 20 bytes
     let sz = Cpu.state_size()
-    sz.u64.assert_eq(20)
+    sz.u64.assertEq(20)
 
     var small [4]u8
     let too_small = cpu.save_state(small[0..<4])
-    assert_true(too_small is StateErr)
+    assertTrue(too_small is StateErr)
 
     var wire [20]u8
     let written = cpu.save_state(wire[0..<20])
     if written {
-    n usize => n.u64.assert_eq(20)
-    e StateErr => assert_true(false)
+    n usize => n.u64.assertEq(20)
+    e StateErr => assertTrue(false)
     }
 
     var restored Cpu
     let read_n = restored.load_state(wire[0..<20])
     if read_n {
-    n usize => n.u64.assert_eq(20)
-    e StateErr => assert_true(false)
+    n usize => n.u64.assertEq(20)
+    e StateErr => assertTrue(false)
     }
-    restored.pc.u64.assert_eq(0xABCD)
-    restored.regs[0].u64.assert_eq(30)
-    restored.regs[3].u64.assert_eq(40)
-    restored.flags.z.u64.assert_eq(1)
-    restored.flags.h.u64.assert_eq(1)
+    restored.pc.u64.assertEq(0xABCD)
+    restored.regs[0].u64.assertEq(30)
+    restored.regs[3].u64.assertEq(40)
+    restored.flags.z.u64.assertEq(1)
+    restored.flags.h.u64.assertEq(1)
     restored.halted.assert_true_eq(false)
     if restored.mode {
-    .Run(v) => v.u64.assert_eq(0x1234)
-    .Halt => assert_true(false)
+    .Run(v) => v.u64.assertEq(0x1234)
+    .Halt => assertTrue(false)
     }
 
     // Corrupt bool byte -> InvalidTag, and `restored` remains unchanged!
     wire[19] = 9
     let bad = restored.load_state(wire[0..<20])
-    assert_true(bad is StateErr)
-    restored.pc.u64.assert_eq(0xABCD)
+    assertTrue(bad is StateErr)
+    restored.pc.u64.assertEq(0xABCD)
 }
 
 fn assert_true_eq(a bool, b bool) {
-    assert_true(a == b)
+    assertTrue(a == b)
 }

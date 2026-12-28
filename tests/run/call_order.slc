@@ -1,0 +1,20 @@
+package main
+
+struct C { n u32 }
+fn id(x u32) u32 = x
+@inline(never)
+fn pick(mut c C) fn(u32) u32 {
+    c.n += 1
+    &id
+}
+@inline(never)
+fn next(mut c C) u32 {
+    c.n += 1
+    c.n
+}
+fn main() {
+    var c = C{n: 10}
+    pick(mut c)(c.n).u64.assertEq(11)
+    c.n = 0
+    (next(mut c) * 10 + next(mut c)).u64.assertEq(12)
+}

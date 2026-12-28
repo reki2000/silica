@@ -1,0 +1,78 @@
+package main
+
+struct Box[T] {
+    val T
+}
+
+impl Box[T] {
+    static fn make(move v T) Box[T] = Box{val: move v}
+    fn get() T = self.val
+}
+
+fn swap[T](mut a T, mut b T) {
+    let tmp = a
+    a = b
+    b = tmp
+}
+
+pub fn demo() {
+    var b = Box[u32].make(move 42)
+    b.get.u64.assertEq(42)
+
+    var x u32 = 1
+    var y u32 = 2
+    swap(mut x, mut y)
+
+    var list = List[u32].withCap(4)
+    list.push(10)
+    list.push(20)
+    assertEq(list.len.u64, 2)
+    assertTrue(!list.isEmpty)
+    let _s = list.asSlice
+    let _p = list.pop()
+    list[0] = 30
+    list.clear()
+
+    var m = Map[Str, u64].new
+    m.set("k", 99)
+    assertTrue(m.has("k"))
+    let _v = m.get("k")
+    let _r = m.remove("k")
+    assertEq(m.len.u64, 0)
+    m.clear()
+
+    var s = "hello".toString
+    assertTrue(s == "hello")
+    assertTrue("hallo" != s.clone)
+    assertTrue(s.eq("hello"))
+    assertTrue(s.eqStr("hello"))
+    let _c = s.cstr
+    let _bs = s.asBytes
+    s.pushI64(-5)
+    s.pushHex(0xAB)
+
+    for i in 0..=3 {
+        let _ = i
+    }
+    for idx, elem in list {
+        let _ = (idx, elem)
+    }
+    for var k u32 = 0; k < 3; k += 1 {
+        let _ = k
+    }
+
+    let o u32 | None = none
+    assertTrue(o == none)
+    assertTrue(!(o != none))
+    let t = (1, 2)
+    let _ = t.0
+    let _ = t.1
+    let (a, c) = t
+    let _ = a + c
+
+    let f f64 = 4.0
+    let _ = math.sqrt(f).floor.ceil.trunc.round
+    assertTrue(!f.isNaN && !f.isInf)
+}
+
+pub fn main() { demo() }

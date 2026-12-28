@@ -14,7 +14,7 @@ enum Color {
 }
 
 fn msg(n u32) Msg {
-    if n == 3 { return .Text("three".to_string) }
+    if n == 3 { return .Text("three".toString) }
     if n == 6 { .Stop } else { .Number(n) }
 }
 
@@ -23,12 +23,12 @@ fn payloads() u32 {
     for {
         i += 1
         if i > 50 { break }
-        let kept = "kept".to_string
+        let kept = "kept".toString
         if msg(i) {
         .Text(s) => if s.len != 5 { break }
         .Number(n) => if n == 2 { continue }
         .Stop => {
-            kept.len.u64.assert_eq(4)
+            kept.len.u64.assertEq(4)
             break
         }
         }
@@ -90,10 +90,10 @@ fn clause() u32 {
 }
 
 pub fn main() {
-    payloads().u64.assert_eq(6)
+    payloads().u64.assertEq(6)
     let colors [5]Color = [.Red, .Green, .Red, .Blue, .Red]
-    plain(colors[0..<5]).u64.assert_eq(4)
-    integers().u64.assert_eq(6)
-    nested().u64.assert_eq(305)
-    clause().u64.assert_eq(12)
+    plain(colors[0..<5]).u64.assertEq(4)
+    integers().u64.assertEq(6)
+    nested().u64.assertEq(305)
+    clause().u64.assertEq(12)
 }

@@ -1,0 +1,310 @@
+package slc
+
+// Stage 2: 64-bit ternary hypercube solver for `bits(...)` / integer `if` switches
+// (E0401 width mismatch, E0409 shadowed/unreachable arm, E0410 non-exhaustive switch)
+// and discarded-value / no-effect statement checks (E0412).
+
+struct BitCube {
+    mask u64 // 1 = fixed bit, 0 = don't care
+    val u64  // fixed bit value (0 where mask bit is 0)
+}
+
+fn cube_overlaps(a BitCube, b BitCube) bool {
+    (a.mask & b.mask & (a.val ^ b.val)) == 0
+}
+
+// Subtracts cube `b` from cube `a`, appending all remaining disjoint cubes into `out`.
+fn cube_subtract_into(a BitCube, b BitCube, mut out List[BitCube]) {
+    if !cube_overlaps(a, b) {
+        out.push(a)
+        return
+    }
+    var diff = b.mask & (~a.mask)
+    if diff == 0 {
+        // `b` completely covers `a`.
+        return
+    }
+    var cur = a
+    for diff != 0 {
+        let lsb = diff & (0.u64 - diff)
+        diff = diff ^ lsb
+        let b_bit = b.val & lsb
+        // Keep the half where this bit disagrees with `b`.
+        out.push(BitCube{mask: cur.mask | lsb, val: cur.val | (b_bit ^ lsb)})
+        // Narrow `cur` to the half that agrees with `b` and continue.
+        cur = BitCube{mask: cur.mask | lsb, val: cur.val | b_bit}
+    }
+}
+
+fn subtract_cube_from_set(rem List[BitCube], sub BitCube) List[BitCube] {
+    var next = List[BitCube].new
+    for i in 0..<rem.len {
+        cube_subtract_into(rem[i], sub, mut next)
+    }
+    next
+}
+
+// Checks whether cube `c` is completely covered by `covered`.
+fn is_cube_covered(c BitCube, covered List[BitCube]) bool {
+    var rem = List[BitCube].new
+    rem.push(c)
+    for i in 0..<covered.len {
+        rem = subtract_cube_from_set(rem, covered[i])
+        if rem.len == 0 {
+            return true
+        }
+    }
+    false
+}
+
+fn build_bitpat_cube(ast Ast, prog CheckedProg, ci CaseItemNode, scrut_width u8, mut diags DiagBag) (BitCube, bool) {
+    var total_w u32 = 0
+    var mask u64 = 0
+    var val u64 = 0
+    for s in 0..<ci.segs_len {
+        let seg = ast.bit_segs[ast.u32_pool[(ci.segs_start + s).usize]]
+        if seg.kind == BitSegKind.Raw {
+            let txt = ast.strs[seg.text_id].clone
+            for k in 0..<txt.len {
+                let b = txt.byteAt(k)
+                if b == '_' { continue }
+                total_w += 1
+                mask = mask << 1
+                val = val << 1
+                if b == '1' {
+                    mask |= 1
+                    val |= 1
+                } else if b == '0' {
+                    mask |= 1
+                }
+            }
+        } else {
+            var sw u32 = 0
+            if seg.type_id != NO_ID {
+                let tn = ast.types[seg.type_id]
+                if tn.kind == TypeKind.Named && tn.name != NO_ID {
+                    let tnm = ast.strs[tn.name].clone
+                    if tnm.len >= 2 && (tnm.byteAt(0) == 'u' || tnm.byteAt(0) == 'i') {
+                        var w u32 = 0
+                        for k in 1..<tnm.len {
+                            let c = tnm.byteAt(k)
+                            if c >= '0' && c <= '9' {
+                                w = w * 10 + (c - '0').u32
+                            }
+                        }
+                        sw = w
+                    }
+                }
+            }
+            if sw > 0 {
+                total_w += sw
+                if sw >= 64 {
+                    mask = 0
+                    val = 0
+                } else {
+                    mask = mask << sw.u64
+                    val = val << sw.u64
+                }
+            }
+        }
+    }
+    if total_w != scrut_width.u32 {
+        var msg = String.from("`bits(...)` pattern width ")
+        msg.pushU64(total_w.u64)
+        msg.pushStr(" does not match scrutinee width ")
+        msg.pushU64(scrut_width.u64)
+        diags.error("E0401", ci.sp, move msg)
+        return (BitCube{mask: 0, val: 0}, false)
+    }
+    let wmask = if scrut_width >= 64 { 0xFFFFFFFFFFFFFFFF.u64 } else { (1.u64 << scrut_width.u64) - 1 }
+    (BitCube{mask: mask & wmask, val: val & wmask}, true)
+}
+
+fn check_int_switch_patterns(ast Ast, prog CheckedProg, ex ExprNode, scrut_width u8, mut diags DiagBag) {
+    let wmask = if scrut_width >= 64 { 0xFFFFFFFFFFFFFFFF.u64 } else { (1.u64 << scrut_width.u64) - 1 }
+    var covered = List[BitCube].new
+    var uncovered = List[BitCube].new
+    uncovered.push(BitCube{mask: 0, val: 0})
+    var has_default = false
+    var has_bitpat = false
+
+    for i in 0..<ex.items_len {
+        let arm = ast.arms[ast.u32_pool[(ex.items_start + i).usize]]
+        if arm.is_default {
+            has_default = true
+            continue
+        }
+        for j in 0..<arm.items_len {
+            let cid = ast.u32_pool[(arm.items_start + j).usize]
+            let ci = ast.case_items[cid]
+            if ci.kind {
+            CaseItemKind.Wildcard => {
+                has_default = true
+            }
+            CaseItemKind.BitPat => {
+                has_bitpat = true
+                let r = build_bitpat_cube(ast, prog, ci, scrut_width, mut diags)
+                if r.1 {
+                    if is_cube_covered(r.0, covered) {
+                        diags.error_str("E0409", ci.sp, "unreachable `bits(...)` pattern shadowed by earlier arm")
+                    } else {
+                        covered.push(r.0)
+                        uncovered = subtract_cube_from_set(uncovered, r.0)
+                    }
+                }
+            }
+            CaseItemKind.Int => {
+                let bv = case_bound_value(ast, ci.text_id)
+                if bv.1 {
+                    let c = BitCube{mask: wmask, val: bv.0 & wmask}
+                    if is_cube_covered(c, covered) {
+                        diags.error_str("E0409", ci.sp, "unreachable pattern shadowed by earlier arm")
+                    } else {
+                        covered.push(c)
+                        uncovered = subtract_cube_from_set(uncovered, c)
+                    }
+                }
+            }
+            CaseItemKind.IntRange => {
+                let lo = case_bound_value(ast, ci.text_id)
+                let hi = case_bound_value(ast, ci.aux_text_id)
+                if lo.1 && hi.1 {
+                    let hi_incl = if ci.half_open {
+                        if hi.0 == 0 { 0 } else { hi.0 - 1 }
+                    } else {
+                        hi.0
+                    }
+                    if hi_incl >= lo.0 && (hi_incl - lo.0) <= 256 {
+                        var v = lo.0
+                        for v <= hi_incl {
+                            let c = BitCube{mask: wmask, val: v & wmask}
+                            covered.push(c)
+                            uncovered = subtract_cube_from_set(uncovered, c)
+                            if v == hi_incl { break }
+                            v += 1
+                        }
+                    } else {
+                        // Large range: mark as handled conservatively for exhaustiveness
+                        has_default = true
+                    }
+                }
+            }
+            _ => {}
+            }
+        }
+    }
+
+    let is_value = prog.expr_types[ex.lhs_id] != TY_ERROR && (has_bitpat || true)
+    if !has_default && uncovered.len > 0 && is_value {
+        // Check whether the switch itself is used as a value or contains bitpats
+        let _ = has_bitpat
+        diags.error_str("E0410", ex.sp, "non-exhaustive `if` switch (add missing arms or `_ =>`)")
+    }
+}
+
+fn type_contains_error(prog CheckedProg, tid u32) bool {
+    if tid == NO_ID || tid == TY_ERROR || tid.usize >= prog.types.infos.len {
+        return false
+    }
+    if prog.is_error_type(tid) {
+        return true
+    }
+    let ti = prog.types.infos[tid]
+    if ti.kind == TyKind.Union {
+        for i in 0..<ti.elems_len {
+            if prog.is_error_type(prog.types.elem_pool[(ti.elems_start + i).usize]) {
+                return true
+            }
+        }
+    } else if ti.kind == TyKind.Option {
+        return prog.is_error_type(ti.elem)
+    }
+    false
+}
+
+fn expr_is_pure_no_effect(ast Ast, prog CheckedProg, eid u32) bool {
+    if eid == NO_ID || eid.usize >= ast.exprs.len {
+        return false
+    }
+    let ex = ast.exprs[eid]
+    if ex.kind {
+    ExprKind.IntLit | ExprKind.FloatLit | ExprKind.StringLit | ExprKind.CharLit |
+            ExprKind.BoolLit | ExprKind.NoneLit | ExprKind.Ident | ExprKind.SelfRef |
+            ExprKind.SizeOf | ExprKind.OffsetOf | ExprKind.Closure =>
+            true
+    ExprKind.Unary =>
+            expr_is_pure_no_effect(ast, prog, ex.lhs_id)
+    ExprKind.Binary | ExprKind.Range =>
+            expr_is_pure_no_effect(ast, prog, ex.lhs_id) && expr_is_pure_no_effect(ast, prog, ex.rhs_id)
+    ExprKind.IsTest | ExprKind.Bitcast | ExprKind.TupleIndex | ExprKind.PtrField =>
+            expr_is_pure_no_effect(ast, prog, ex.lhs_id)
+    ExprKind.Field => {
+        let rk = prog.expr_res[eid].kind
+        (rk == ResKind.Field || rk == ResKind.BitField || rk == ResKind.SliceLen || rk == ResKind.Convert || rk == ResKind.EnumLit || rk == ResKind.Const) &&
+            expr_is_pure_no_effect(ast, prog, ex.lhs_id)
+    }
+    _ =>
+            false
+    }
+}
+
+pub fn check_patterns_and_discards(ast Ast, prog CheckedProg, mut diags DiagBag) {
+    // 1. Check all integer / bits(...) switches for E0401, E0409, E0410.
+    for ei in 0..<ast.exprs.len {
+        let ex = ast.exprs[ei]
+        if ex.kind == ExprKind.Switch && !ex.tagless && ex.lhs_id != NO_ID {
+            let st = prog.expr_types[ex.lhs_id]
+            if st != TY_ERROR && st.usize < prog.types.infos.len {
+                let sti = prog.types.infos[st]
+                if sti.kind == TyKind.Int && sti.width > 0 && sti.width <= 64 {
+                    // Only enforce exhaustiveness when used as a value or containing bits(...)
+                    var has_bitpat = false
+                    for a in 0..<ex.items_len {
+                        let arm = ast.arms[ast.u32_pool[(ex.items_start + a).usize]]
+                        for c in 0..<arm.items_len {
+                            let ci = ast.case_items[ast.u32_pool[(arm.items_start + c).usize]]
+                            if ci.kind == CaseItemKind.BitPat { has_bitpat = true }
+                        }
+                    }
+                    let sw_t = prog.expr_types[ei]
+                    if has_bitpat || (sw_t != TY_VOID && sw_t != TY_ERROR) {
+                        check_int_switch_patterns(ast, prog, ex, sti.width, mut diags)
+                    }
+                }
+            }
+        }
+    }
+
+    // 2. Check block expression statements and void-function tail expressions for E0412.
+    for ei in 0..<ast.exprs.len {
+        let ex = ast.exprs[ei]
+        if ex.kind == ExprKind.Block {
+            for j in 0..<ex.items_len {
+                let sid = ast.u32_pool[(ex.items_start + j).usize]
+                let s = ast.stmts[sid]
+                if s.kind == StmtKind.Expr && s.rhs_id != NO_ID {
+                    let et = prog.expr_types[s.rhs_id]
+                    if type_contains_error(prog, et) {
+                        diags.error_str("E0412", s.sp, "discarded value may be an error (bind with `let _ = ...` or handle it)")
+                    } else if expr_is_pure_no_effect(ast, prog, s.rhs_id) {
+                        diags.error_str("E0412", s.sp, "expression statement has no effect")
+                    }
+                }
+            }
+        }
+    }
+    for fi in 0..<prog.funcs.len {
+        let fn_info = prog.funcs[fi]
+        if fn_info.ret_type == TY_VOID && fn_info.body_id != NO_ID && fn_info.body_id.usize < ast.exprs.len {
+            let blk = ast.exprs[fn_info.body_id]
+            if blk.kind == ExprKind.Block && blk.rhs_id != NO_ID {
+                let tail_t = prog.expr_types[blk.rhs_id]
+                if type_contains_error(prog, tail_t) {
+                    diags.error_str("E0412", ast.exprs[blk.rhs_id].sp, "discarded value may be an error (bind with `let _ = ...` or handle it)")
+                } else if expr_is_pure_no_effect(ast, prog, blk.rhs_id) {
+                    diags.error_str("E0412", ast.exprs[blk.rhs_id].sp, "expression statement has no effect")
+                }
+            }
+        }
+    }
+}

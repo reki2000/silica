@@ -1,31 +1,31 @@
 # Silica Compiler Architecture
 
-This document describes the layout, compilation pipeline, determinism guarantees, code generation backends, zero-Go bootstrap process, and Flutter FFI workflow of the Silica compiler.
+This document describes the layout, compilation pipeline, determinism guarantees, code generation backends, C bootstrap process, and Flutter FFI workflow of the self-hosted Silica compiler (`slc`).
 
 ## 1. Repository Layout
 
 | Path | Description |
 | :--- | :--- |
-| `cmd/slc/` | CLI entry point for the Stage 0 Go compiler (`slc`) |
-| `internal/` | Stage 0 Go compiler packages (`span`, `lexer`, `ast`, `parser`, `pat`, `hir`, `borrowck`, `codegen`, `bindgen`, `driver`, `format`) — standard library only, zero external dependencies |
-| `self/` | Stage 1 self-hosted compiler written in Silica (`package slc`, 10 files). `version.slc` is the only place that holds the version |
-| `bootstrap/slc_boot.c` | Frozen portable C snapshot emitted from the verified fixed-point compiler (~1.6 MB / 23,388 lines) |
-| `examples/` | Reference programs (`sm83` + Dart FFI host, `mini_psp`, `mini_lang`, `interp/threaded.slc`) |
-| `tests/` | End-to-end Go test suite including `TestSelfHostFixedPoint` |
-| `docs/` | Language guide, grammar, architecture guide, and compiler contracts |
-| `Makefile` | Targets for `stage0`, `bootstrap`, `clean-bootstrap`, and `test` |
+| `self/` | Self-hosted compiler written in Silica (`package slc`, 15 files: `span`, `token`, `lexer`, `ast`, `parser`, `pat`, `types`, `checker`, `validate`, `borrowck`, `codegen`, `bindgen`, `format`, `version`, `main`). `version.slc` is the single source of truth for the compiler version |
+| `bootstrap/slc_boot.c` | Frozen portable C snapshot emitted from the verified fixed-point compiler |
+| `stdlib/` | Built-in standard libraries (`stdlib/thread/` with C pthread runtime, `stdlib/gpu/`) |
+| `examples/` | Reference programs (`sm83` + Dart FFI host, `mandelbulb_flutter`, `mini_psp`, `mini_lang`, `interp/threaded.slc`, `gpu_compute`) |
+| `tests/` | Syntax (`tests/syntax/`), checker (`tests/check/`), runnable (`tests/run/`), and diagnostic UI (`tests/ui/`) test suites |
+| `scripts/` | Self-hosted test runner (`scripts/test-selfhost.sh`) |
+| `docs/` | LLM guide, language guide, grammar, architecture guide, and specifications |
+| `Makefile` | Targets for `build`, `bootstrap`, `clean-bootstrap`, `test`, and `test-selfhost-debug` |
 
-## 2. Two-Stage Compiler Architecture
+## 2. Compiler Pipeline
 
-Silica currently maintains two compiler implementations:
+The compiler in `self/` implements the complete pipeline in Silica:
 
-- **Stage 0 (Go reference compiler, `cmd/slc` + `internal/`)**: Implements the full compiler pipeline including 64-bit ternary hypercube pattern verification (`internal/pat`), borrow/view/move checking (`internal/borrowck`), C23 / `--portable-c` code generation (`internal/codegen`), and Flutter/Dart binding generation (`internal/bindgen`).
-- **Stage 1 (Self-hosted compiler, `self/`)**: Implements `span`, `token`, `lexer`, `ast`, `parser`, `types`, `checker`, `codegen`, and `main` in Silica itself. It compiles itself to a byte-for-byte fixed point (`slc1 == slc2`) and builds/runs real multi-file Silica programs (`examples/mini_lang`, `examples/mini_psp`).
-- **Stage 2 (Planned)**: Port the remaining three Stage 0 subsystems (`pat.slc`, `borrowck.slc`, `bindgen.slc`) into `self/` so the self-hosted compiler achieves full feature parity with Stage 0.
+- **Frontend (`span`, `token`, `lexer`, `ast`, `parser`)**: Lexing, recursive-descent parsing, naming convention enforcement (`E0101`), and flat-arena AST construction.
+- **Static Analysis (`types`, `checker`, `pat`, `borrowck`)**: Type inference, generic monomorphization, interface/view resolution, 64-bit ternary hypercube pattern verification (`E0401`/`E0409`/`E0410`), and borrow/move/view/thread/`@linear` checking (`E0301`–`E0315`).
+- **Backends & Tooling (`codegen`, `bindgen`, `format`, `main`)**: C23 and `--portable-c` code generation, C/Dart/WGSL binding generation (`slc bindgen`), canonical formatting (`slc fmt`), and CLI driver.
 
 ## 3. Flat-Arena IR & Determinism
 
-To satisfy Silica's value-ownership model without recursive value structs or heap churn per AST node, the self-hosted compiler uses flat arena pools in `self/ast.slc` and `self/checker.slc`:
+To satisfy Silica's value-ownership model without recursive value structs or heap churn per AST node, the compiler uses flat arena pools in `self/ast.slc` and `self/checker.slc`:
 
 - Optional child references use the sentinel `NO_ID` (`0xFFFFFFFF`).
 - Variable-length child lists are collected locally and appended contiguously into `u32_pool` via `ast.commit_u32s(...)`.
@@ -34,7 +34,7 @@ To satisfy Silica's value-ownership model without recursive value structs or hea
 
 **Fixed-point determinism rules**:
 - `Map` buckets are **never** iterated directly during checking or code generation. Every symbol table, type registry, constant table, and function table keeps a parallel insertion-ordered `List[...]`.
-- Directory loading relies on `os.list_dir`, which returns entries sorted lexicographically (excluding `.` and `..`).
+- Directory loading relies on `os.listDir`, which returns entries sorted lexicographically (excluding `.` and `..`).
 - `self/codegen.slc` walks type IDs (`0..<prog.types.infos.len`) and declaration lists strictly in insertion order, guaranteeing `diff(slc1, slc2) == 0` on both C23 and `--portable-c` outputs.
 
 ## 4. C23 Backend & `--portable-c` Mode
@@ -48,11 +48,11 @@ Silica emits readable C source rather than custom machine code or LLVM IR, letti
 | SIMD vectors | `ext_vector_type(N)` | GCC `vector_size` + portable splat helper |
 | Constants & attributes | `static constexpr` / C23 attributes | `static const` + portable `SLC_*` macros |
 
-Ownership lowering emits deterministic `slc_drop_<Type>` and `slc_take_<Type>` helpers for every type where `needs_drop` is true. Owned locals are dropped in reverse scope order on block exit, `return`, `break`, and `continue`, while owned rvalues passed by read-only borrow are captured in temporary-cleanup statement expressions. The self-hosted compiler passes Clang `-std=c23 -Wall -Wextra -Werror -Wno-unused-parameter -Wno-unused-function -fsanitize=address,undefined` (ASan, LSan, UBSan) with zero warnings, zero leaks, zero use-after-free errors, and zero UB.
+Ownership lowering emits deterministic `slc_drop_<Type>` and `slc_take_<Type>` helpers for every type where `needs_drop` is true. Owned locals are dropped in reverse scope order on block exit, `return`, `break`, and `continue`, while owned rvalues passed by read-only borrow are captured in temporary-cleanup statement expressions. The compiler passes Clang `-std=c23 -Wall -Wextra -Werror -Wno-unused-parameter -Wno-unused-function -fsanitize=address,undefined` (ASan, LSan, UBSan) with zero warnings, zero leaks, zero use-after-free errors, and zero UB.
 
-## 5. Zero-Go Bootstrap Process
+## 5. C Bootstrap Process
 
-`bootstrap/slc_boot.c` is frozen from the verified `--portable-c` output of the self-hosted compiler. Users without Go can bootstrap Silica using only a C compiler and `make`:
+`bootstrap/slc_boot.c` is frozen from the verified `--portable-c` output of the self-hosted compiler. Building Silica requires only a C compiler (`clang` or `gcc`) and `make`:
 
 ```text
 bootstrap/slc_boot.c
@@ -67,22 +67,20 @@ bin/slc1
    │  build self                        ──► bin/slc2
 ```
 
-Both `make CC=clang bootstrap` and `make CC=gcc bootstrap` pass both byte-for-byte `diff` checks.
+Both `make CC=clang bootstrap` and `make CC=gcc bootstrap` verify both byte-for-byte `diff` checks with zero C warnings.
 
 ## 6. Dart & Flutter FFI Workflow
 
-For emulator cores embedded in Flutter applications, Silica separates the high-performance core from the UI layer:
+For emulator cores or GPU compute modules embedded in Flutter applications, Silica separates the high-performance core from the UI layer:
 
-1. Mark structs crossing the ABI with `@repr(c)` and exported functions with `@export(flutter)`.
-2. Generate bindings with the Stage 0 compiler:
+1. Mark structs crossing the ABI with `@repr(c)` (and `@gpu_layout(...)` for WGSL uniforms/storage) and exported functions with `@export(flutter)`.
+2. Generate bindings with `slc bindgen`:
    ```sh
-   slc bindgen --flutter examples/sm83/sm83.slc -o examples/sm83/dart_host
+   slc bindgen --c examples/sm83/sm83.slc
+   slc bindgen --dart examples/sm83/sm83.slc
+   slc bindgen --wgsl examples/mandelbulb_flutter/mandelbulb.slc
    ```
-   This writes:
-   - A C header (`sm83.h`)
-   - Pure `dart:ffi` bindings with an explicit disposable handle wrapper (`sm83_bindings.dart`)
-   - A Flutter Native Assets build hook (`hook/build.dart`)
-3. Build the shared library directly with `slc build --shared examples/sm83/sm83.slc -o libsm83.so` (which defines `-DSLC_SHARED_LIB` and compiles with `-fPIC`), and load it from Dart/Flutter (see [`examples/sm83/dart_host/main.dart`](../examples/sm83/dart_host/main.dart)).
+3. Build the shared library directly with `slc build --shared examples/sm83/sm83.slc -o libsm83.so` (which defines `-DSLC_SHARED_LIB` and compiles with `-fPIC`), and load it from Dart/Flutter (see [`examples/sm83/dart_host/main.dart`](../examples/sm83/dart_host/main.dart) and [`examples/mandelbulb_flutter/main.dart`](../examples/mandelbulb_flutter/main.dart)).
 
 ### Compilers for each target
 
@@ -101,18 +99,20 @@ On Windows an exported function is marked with `__declspec(dllexport)`. On iOS `
 
 ## 7. Testing & Verification
 
-Run the full test suite with:
+Run the full self-hosted test suite with:
 
 ```sh
-make test   # go test -p 1 ./...
+make test                 # Full suite via scripts/test-selfhost.sh
+make test-selfhost-debug  # Same suite compiled with ASan/UBSan + runtime bounds checks
 ```
 
-Package parallelism is pinned to `-p 1` because both `internal/driver` and `tests` execute `examples/mini_lang`, which writes to a shared temporary binary path.
-
-`TestSyntaxParity` runs the programs of `tests/syntax/` through both parsers, `TestRunSyntax` runs `tests/run/`, and `TestRepositoryIsFormatted` in `internal/format` fails when a `.slc` file is not in the format of `slc fmt`.
-
-`TestSelfHostFixedPoint` in `tests/e2e_test.go` verifies:
-- Stage 0 -> Stage 1 -> Stage 2 compilation and `SLC1_WAVE4_SELF_TEST_OK`
-- Byte-for-byte equality of `s1_c23.c == s2_c23.c`, `s1_port.c == s2_port.c`, and `s2_port.c == bootstrap/slc_boot.c`
-- Zero-Go bootstrap using both `clang` (`-Werror`) and `gcc` (when installed)
-- Execution of `examples/mini_lang` (`25`, `MINI_LANG_OK`) and `examples/mini_psp` (`MINI_PSP_OK`) via `slc2`
+`scripts/test-selfhost.sh` verifies:
+- Compiler `--self-test`
+- Syntax corpus (`tests/syntax/ok.txt` and `tests/syntax/err.txt`)
+- Checker corpus (`tests/check/ok.txt` and `tests/check/err.txt`, with the error codes of each program)
+- Traps of debug builds (`tests/run/traps.txt`)
+- Programs that move owned values, under ASan/UBSan
+- All runnable programs in `tests/run/` (including packages, borrowing, threads, closures, and generics)
+- All diagnostic UI fixtures in `tests/ui/` (`E0201`–`E0412`)
+- CLI tools (`--version`, `fmt`, `bindgen --c/--dart/--wgsl`)
+- Reference examples (`examples/mini_lang`, `examples/mini_psp`, `examples/interp/threaded.slc`, `examples/sm83/sm83.slc`)

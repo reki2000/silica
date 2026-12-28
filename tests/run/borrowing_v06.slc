@@ -65,7 +65,7 @@ fn repeat_n(n u32, f fn()) {
     }
 }
 
-// --- 5. Disjoint split_at_mut helper ---
+// --- 5. Disjoint splitAtMut helper ---
 
 fn fill_both(a mut []u32, b mut []u32) {
     for i in 0..<a.len {
@@ -79,85 +79,85 @@ fn fill_both(a mut []u32, b mut []u32) {
 pub fn main() {
     // 1. @linear consumption
     let t = open_ticket(21)
-    t.redeem().u64.assert_eq(42)
+    t.redeem().u64.assertEq(42)
 
     // 2. Partial move & refill
     var p = Pair{first: String.from("alpha"), second: String.from("beta")}
-    take_string(move p.first).u64.assert_eq(5)
+    take_string(move p.first).u64.assertEq(5)
     // p.second is still usable while p.first is moved
-    p.second.len.u64.assert_eq(4)
+    p.second.len.u64.assertEq(4)
     // Refill p.first and use whole struct again
     p.first = String.from("omega!")
-    (p.first.len + p.second.len).u64.assert_eq(10)
+    (p.first.len + p.second.len).u64.assertEq(10)
 
-    // 3. split_at / split_at_mut + NLL last-use release + swap_at
+    // 3. splitAt / splitAtMut + NLL last-use release + swapAt
     var nums [6]u32 = [1, 2, 3, 4, 5, 6]
-    let (left, right) = nums.split_at_mut(2)
+    let (left, right) = nums.splitAtMut(2)
     fill_both(left, right)
     // After last use of left/right, NLL releases nums immediately
-    nums[0].u64.assert_eq(10)
-    nums[1].u64.assert_eq(11)
-    nums[2].u64.assert_eq(20)
-    nums[5].u64.assert_eq(23)
+    nums[0].u64.assertEq(10)
+    nums[1].u64.assertEq(11)
+    nums[2].u64.assertEq(20)
+    nums[5].u64.assertEq(23)
 
-    nums.swap_at(0, 5)
-    nums[0].u64.assert_eq(23)
-    nums[5].u64.assert_eq(10)
+    nums.swapAt(0, 5)
+    nums[0].u64.assertEq(23)
+    nums[5].u64.assertEq(10)
 
-    // swap_at works on Move types (Strings) too
+    // swapAt works on Move types (Strings) too
     var words [2]String = [String.from("hi"), String.from("world")]
-    words.swap_at(0, 1)
-    words[0].len.u64.assert_eq(5)
-    words[1].len.u64.assert_eq(2)
+    words.swapAt(0, 1)
+    words[0].len.u64.assertEq(5)
+    words[1].len.u64.assertEq(2)
 
     // 4. Endian reinterpret views (C4)
     var raw [8]u8 = [0x34, 0x12, 0x78, 0x56, 0x00, 0x00, 0x00, 0x00]
     let w16 = raw.as_u16le
-    w16.len.u64.assert_eq(4)
-    w16[0].native.u64.assert_eq(0x1234)
-    w16[1].native.u64.assert_eq(0x5678)
+    w16.len.u64.assertEq(4)
+    w16[0].native.u64.assertEq(0x1234)
+    w16[1].native.u64.assertEq(0x5678)
     // NLL releases w16 before mutating via as_u32be_mut
     let w32m = raw.as_u32be_mut()
     w32m[1] = 0xDEADBEEF.u32be
-    raw[4].u64.assert_eq(0xDE)
-    raw[5].u64.assert_eq(0xAD)
-    raw[6].u64.assert_eq(0xBE)
-    raw[7].u64.assert_eq(0xEF)
+    raw[4].u64.assertEq(0xDE)
+    raw[5].u64.assertEq(0xAD)
+    raw[6].u64.assertEq(0xBE)
+    raw[7].u64.assertEq(0xEF)
 
     // 5. Single-self borrow return (slice + view)
     var m = Machine{cpu: 1, ram: [1, 2, 3, 4, 5, 6, 7, 8], ppu: 0}
     let win = m.ram_window(2, 5)
-    (win[0].u64 + win[2].u64).assert_eq(8)
+    (win[0].u64 + win[2].u64).assertEq(8)
     let mwin = m.ram_window_mut(0, 2)
     mwin[1] = 99
-    m.ram[1].u64.assert_eq(99)
+    m.ram[1].u64.assertEq(99)
 
     let bus = m.cpu_bus()
     bus.write_ram(0, 77)
     // m.cpu is disjoint from CpuBus (ram + ppu), so mutating m.cpu while bus is live works!
     m.cpu += 4
     bus.ppu = 12
-    m.cpu.u64.assert_eq(5)
-    m.ram[0].u64.assert_eq(77)
-    m.ppu.u64.assert_eq(12)
+    m.cpu.u64.assertEq(5)
+    m.ram[0].u64.assertEq(77)
+    m.ppu.u64.assertEq(12)
 
     // 6. Non-capturing & second-class capturing closures
     let dbl fn(u32) u32 = | x u32 | x * 2
-    apply_u32(7, dbl).u64.assert_eq(14)
+    apply_u32(7, dbl).u64.assertEq(14)
 
     let offset u32 = 100
-    apply_u32(23, | x | x + offset).u64.assert_eq(123)
+    apply_u32(23, | x | x + offset).u64.assertEq(123)
 
     var total u32 = 0
     for_each_u32(nums[0..<6], | x | {
         total += x
     })
     // nums = [23, 11, 20, 21, 22, 10] => sum = 107
-    total.u64.assert_eq(107)
+    total.u64.assertEq(107)
 
     var ticks u32 = 0
     repeat_n(4, || {
         ticks += 3
     })
-    ticks.u64.assert_eq(12)
+    ticks.u64.assertEq(12)
 }

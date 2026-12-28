@@ -11,7 +11,7 @@ fn is_alpha(b u8) bool = (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || b == 9
 
 impl Parser {
     mut fn skip_ws() {
-        for self.pos < self.src.len && is_space(self.src.byte_at(self.pos)) {
+        for self.pos < self.src.len && is_space(self.src.byteAt(self.pos)) {
             self.pos += 1
         }
     }
@@ -21,20 +21,20 @@ impl Parser {
         if self.pos >= self.src.len {
             return none
         }
-        let b = self.src.byte_at(self.pos)
+        let b = self.src.byteAt(self.pos)
         if is_digit(b) {
             var val u64 = 0
-            for self.pos < self.src.len && is_digit(self.src.byte_at(self.pos)) {
-                val = val * 10 + (self.src.byte_at(self.pos) - 48).u64
+            for self.pos < self.src.len && is_digit(self.src.byteAt(self.pos)) {
+                val = val * 10 + (self.src.byteAt(self.pos) - 48).u64
                 self.pos += 1
             }
             return arena.add(move Expr.IntLit(val))
         } else if is_alpha(b) {
             let start = self.pos
-            for self.pos < self.src.len && (is_alpha(self.src.byte_at(self.pos)) || is_digit(self.src.byte_at(self.pos))) {
+            for self.pos < self.src.len && (is_alpha(self.src.byteAt(self.pos)) || is_digit(self.src.byteAt(self.pos))) {
                 self.pos += 1
             }
-            let name = String.from_slice(self.src, start, self.pos)
+            let name = String.fromSlice(self.src, start, self.pos)
             return arena.add(move Expr.Var(move name))
         }
         none
@@ -45,7 +45,7 @@ impl Parser {
         first u32 => {
             var left = first
             self.skip_ws()
-            for self.pos < self.src.len && self.src.byte_at(self.pos) == 42 { // '*'
+            for self.pos < self.src.len && self.src.byteAt(self.pos) == 42 { // '*'
                 self.pos += 1
                 if self.parse_factor(mut arena) {
                 right u32 =>
@@ -67,7 +67,7 @@ impl Parser {
         first u32 => {
             var left = first
             self.skip_ws()
-            for self.pos < self.src.len && self.src.byte_at(self.pos) == 43 { // '+'
+            for self.pos < self.src.len && self.src.byteAt(self.pos) == 43 { // '+'
                 self.pos += 1
                 if self.parse_term(mut arena) {
                 right u32 =>

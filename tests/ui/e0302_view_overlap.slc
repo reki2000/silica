@@ -5,12 +5,12 @@ struct Ppu {
     mode u8
 }
 
-struct GameBoy {
+struct Pocket8 {
     ppu Ppu
     ram [4]u8
 }
 
-view CpuBus of GameBoy {
+view CpuBus of Pocket8 {
     mut ppu
     mut ram
 }
@@ -20,6 +20,6 @@ impl Ppu {
 }
 
 pub fn main() {
-    var gb = GameBoy{ppu: Ppu{mode: 0}, ram: [0, 0, 0, 0]}
-    gb.ppu.tick(mut gb)
+    var pm = Pocket8{ppu: Ppu{mode: 0}, ram: [0, 0, 0, 0]}
+    pm.ppu.tick(mut pm)
 }

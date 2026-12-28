@@ -7,7 +7,7 @@ struct S {
 
 pub fn test(s S) {
     let t = s.clone
-    t.names.len.u64.assert_eq(0)
+    t.names.len.u64.assertEq(0)
 }
 
 pub fn main() {}

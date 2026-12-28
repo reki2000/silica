@@ -1,0 +1,107 @@
+package mandelbulb
+
+// Shared uniform buffer layout verified by `slc bindgen --wgsl`.
+@repr(c)
+@gpu_layout(uniform)
+pub struct FrameParams {
+    width u32
+    height u32
+    time f32
+    power f32
+}
+
+// Opaque GPU renderer handle owned by Silica and exposed to Flutter via FFI.
+@repr(c)
+pub struct Renderer {
+    dev_idx u32
+    dev_gen u32
+    tex_idx u32
+    tex_gen u32
+    surf_idx u32
+    surf_gen u32
+    param_idx u32
+    param_gen u32
+    ks_idx u32
+    ks_gen u32
+    width u32
+    height u32
+}
+
+extern "C" {
+    fn calloc(n usize, size usize) *mut u8
+    fn free(p *mut u8)
+    fn sinf(x f32) f32
+    fn slc_gpu_rt_open(backends u32, power u32, ts bool, metrics bool, asyncSubmit bool, dbg bool, filter Str, label Str, out_idx *mut u32, out_gen *mut u32) bool
+    fn slc_gpu_rt_create_texture(dev_idx u32, dev_gen u32, w u32, h u32, mip u32, fmt u32, usage u32, label Str, out_idx *mut u32, out_gen *mut u32)
+    fn slc_gpu_rt_create_ring(dev_idx u32, dev_gen u32, capBytes usize, stride usize, frames u32, is_uniform bool, label Str, out_idx *mut u32, out_gen *mut u32)
+    fn slc_gpu_rt_surface_flutter(dev_idx u32, dev_gen u32, w u32, h u32, out_idx *mut u32, out_gen *mut u32) bool
+    fn slc_gpu_rt_surface_flutter_id(idx u32, gen u32) i64
+    fn slc_gpu_rt_ks_begin(dev_idx u32, dev_gen u32, wgsl *const u8, wgsl_len usize, label Str, out_idx *mut u32, out_gen *mut u32) bool
+    fn slc_gpu_rt_ks_add_entry(idx u32, gen u32, name Str)
+    fn slc_gpu_rt_ks_add_bind(idx u32, gen u32, binding u32, access u32, resKind u32, r_idx u32, r_gen u32, offset u64, size u64)
+    fn slc_gpu_rt_ks_finish(idx u32, gen u32) bool
+    fn slc_gpu_rt_ring_next_frame(idx u32, gen u32)
+    fn slc_gpu_rt_param_push(ring_idx u32, ring_gen u32, src *const u8, byteLen usize, out_off *mut u32) bool
+    fn slc_gpu_rt_encoder_new(dev_idx u32, dev_gen u32, out_idx *mut u32, out_gen *mut u32)
+    fn slc_gpu_rt_enc_begin_compute(enc_idx u32, enc_gen u32, label Str, out_idx *mut u32, out_gen *mut u32)
+    fn slc_gpu_rt_pass_kernel(pass_idx u32, pass_gen u32, ks_idx u32, ks_gen u32, kidx u32, has_dyn bool, dyn_off u32)
+    fn slc_gpu_rt_pass_dispatch(pass_idx u32, pass_gen u32, x u32, y u32, z u32)
+    fn slc_gpu_rt_pass_end(pass_idx u32, pass_gen u32)
+    fn slc_gpu_rt_enc_present_tex(enc_idx u32, enc_gen u32, tex_idx u32, tex_gen u32, surf_idx u32, surf_gen u32, filter u32, preserveAspect bool, swapRB bool, clearRGBA u32)
+    fn slc_gpu_rt_submit(dev_idx u32, dev_gen u32, enc_idx u32, enc_gen u32) u64
+}
+
+@export(flutter)
+pub fn mb_create(width u32, height u32) *mut Renderer {
+    let r = unsafe { bitcast(*mut Renderer, calloc(1, sizeOf(Renderer))) }
+    let wgsl = os.readFile("mandelbulb.wgsl") ?? return r
+    let wgsl_bytes = wgsl.asBytes
+    unsafe {
+        r->width = width
+        r->height = height
+        let _ok = slc_gpu_rt_open(0, 0, false, false, false, false, "", "mandelbulb", &mut r->dev_idx, &mut r->dev_gen)
+        slc_gpu_rt_create_texture(r->dev_idx, r->dev_gen, width, height, 1, 0, 0x33, "frame", &mut r->tex_idx, &mut r->tex_gen)
+        slc_gpu_rt_create_ring(r->dev_idx, r->dev_gen, 256, 256, 3, true, "params", &mut r->param_idx, &mut r->param_gen)
+        let _sf = slc_gpu_rt_surface_flutter(r->dev_idx, r->dev_gen, width, height, &mut r->surf_idx, &mut r->surf_gen)
+        let _kb = slc_gpu_rt_ks_begin(r->dev_idx, r->dev_gen, &wgsl_bytes[0], wgsl_bytes.len, "mandelbulb_cs", &mut r->ks_idx, &mut r->ks_gen)
+        slc_gpu_rt_ks_add_entry(r->ks_idx, r->ks_gen, "main_cs")
+        slc_gpu_rt_ks_add_bind(r->ks_idx, r->ks_gen, 0, 4, 2, r->tex_idx, r->tex_gen, 0, 0)
+        slc_gpu_rt_ks_add_bind(r->ks_idx, r->ks_gen, 1, 3, 1, r->param_idx, r->param_gen, 0, sizeOf(FrameParams).u64)
+        let _kf = slc_gpu_rt_ks_finish(r->ks_idx, r->ks_gen)
+    }
+    r
+}
+
+@export(flutter)
+pub fn mb_texture_id(r *const Renderer) i64 = unsafe { slc_gpu_rt_surface_flutter_id(r->surf_idx, r->surf_gen) }
+
+@export(flutter)
+pub fn mb_render_frame(r *mut Renderer, time f32) {
+    let params = FrameParams{
+        width: unsafe { r->width },
+        height: unsafe { r->height },
+        time: time,
+        power: 8.0 + 2.0 * unsafe { sinf(time * 0.6) },
+    }
+    unsafe {
+        var off u32 = 0
+        var enc_idx u32 = 0
+        var enc_gen u32 = 0
+        var pass_idx u32 = 0
+        var pass_gen u32 = 0
+        slc_gpu_rt_ring_next_frame(r->param_idx, r->param_gen)
+        let _p = slc_gpu_rt_param_push(r->param_idx, r->param_gen, bitcast(*const u8, &params), sizeOf(FrameParams), &mut off)
+        slc_gpu_rt_encoder_new(r->dev_idx, r->dev_gen, &mut enc_idx, &mut enc_gen)
+        slc_gpu_rt_enc_begin_compute(enc_idx, enc_gen, "mandelbulb", &mut pass_idx, &mut pass_gen)
+        slc_gpu_rt_pass_kernel(pass_idx, pass_gen, r->ks_idx, r->ks_gen, 0, true, off)
+        slc_gpu_rt_pass_dispatch(pass_idx, pass_gen, (r->width + 7) / 8, (r->height + 7) / 8, 1)
+        slc_gpu_rt_pass_end(pass_idx, pass_gen)
+        slc_gpu_rt_enc_present_tex(enc_idx, enc_gen, r->tex_idx, r->tex_gen, r->surf_idx, r->surf_gen, 1, true, false, 0x000000FF)
+        let _seq = slc_gpu_rt_submit(r->dev_idx, r->dev_gen, enc_idx, enc_gen)
+    }
+}
+
+@export(flutter)
+pub fn mb_destroy(r *mut Renderer) {
+    unsafe { free(bitcast(*mut u8, r)) }
+}

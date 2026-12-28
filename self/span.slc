@@ -27,7 +27,7 @@ impl SourceMap {
         var line_starts = List[u32].new
         line_starts.push(0)
         for i in 0..<src.len {
-            if src.byte_at(i) == 10 {
+            if src.byteAt(i) == 10 {
                 line_starts.push((i + 1).u32)
             }
         }
@@ -81,10 +81,10 @@ impl SourceMap {
                 end = start
             }
         }
-        if end > start && self.files[file_id].src.byte_at(end - 1) == 13 {
+        if end > start && self.files[file_id].src.byteAt(end - 1) == 13 {
             end -= 1
         }
-        String.from_slice(self.files[file_id].src, start, end)
+        String.fromSlice(self.files[file_id].src, start, end)
     }
 }
 
@@ -104,17 +104,17 @@ pub fn new_diag_bag() DiagBag = DiagBag{items: List[Diag].new, err_count: 0}
 
 impl DiagBag {
     mut fn error(code Str, sp Span, move msg String) {
-        self.items.push(move Diag{code: code.to_string, msg: move msg, sp: sp, is_warn: false})
+        self.items.push(move Diag{code: code.toString, msg: move msg, sp: sp, is_warn: false})
         self.err_count += 1
     }
 
     mut fn error_str(code Str, sp Span, msg Str) {
-        self.items.push(move Diag{code: code.to_string, msg: msg.to_string, sp: sp, is_warn: false})
+        self.items.push(move Diag{code: code.toString, msg: msg.toString, sp: sp, is_warn: false})
         self.err_count += 1
     }
 
     mut fn warn(code Str, sp Span, move msg String) {
-        self.items.push(move Diag{code: code.to_string, msg: move msg, sp: sp, is_warn: true})
+        self.items.push(move Diag{code: code.toString, msg: move msg, sp: sp, is_warn: true})
     }
 
     fn has_errors() bool = self.err_count > 0
@@ -123,38 +123,38 @@ impl DiagBag {
         var out = String.new
         for i in 0..<self.items.len {
             if self.items[i].is_warn {
-                out.push_str("warning[")
+                out.pushStr("warning[")
             } else {
-                out.push_str("error[")
+                out.pushStr("error[")
             }
-            out.push_string(self.items[i].code)
-            out.push_str("]: ")
-            out.push_string(self.items[i].msg)
-            out.push_byte(10)
+            out.pushString(self.items[i].code)
+            out.pushStr("]: ")
+            out.pushString(self.items[i].msg)
+            out.pushByte(10)
 
             let sp = self.items[i].sp
             if sp.file_id != NO_ID && sp.file_id.usize < sm.files.len {
                 let lc = sm.line_col(sp.file_id, sp.start)
                 let line = lc.0
                 let col = lc.1
-                out.push_str("  --> ")
-                out.push_string(sm.files[sp.file_id].path)
-                out.push_byte(58) // ':'
-                out.push_u64(line.u64)
-                out.push_byte(58) // ':'
-                out.push_u64(col.u64)
-                out.push_byte(10)
+                out.pushStr("  --> ")
+                out.pushString(sm.files[sp.file_id].path)
+                out.pushByte(58) // ':'
+                out.pushU64(line.u64)
+                out.pushByte(58) // ':'
+                out.pushU64(col.u64)
+                out.pushByte(10)
 
                 let text = sm.line_text(sp.file_id, line)
-                out.push_str("   |\n ")
-                out.push_u64(line.u64)
-                out.push_str(" | ")
-                out.push_string(text)
-                out.push_byte(10)
+                out.pushStr("   |\n ")
+                out.pushU64(line.u64)
+                out.pushStr(" | ")
+                out.pushString(text)
+                out.pushByte(10)
 
-                out.push_str("   | ")
+                out.pushStr("   | ")
                 for _c in 1..<col {
-                    out.push_byte(32)
+                    out.pushByte(32)
                 }
                 var width u32 = 1
                 if sp.end > sp.start {
@@ -164,9 +164,9 @@ impl DiagBag {
                     width = 64
                 }
                 for _w in 0..<width {
-                    out.push_byte(94) // '^'
+                    out.pushByte(94) // '^'
                 }
-                out.push_byte(10)
+                out.pushByte(10)
             }
         }
         out

@@ -1,8 +1,8 @@
 // expect-error: E0305
 package test
 
-fn names() [2]String = ["a".to_string, "bc".to_string]
+fn names() [2]String = ["a".toString, "bc".toString]
 
 pub fn main() {
-    names()[1].len.u64.assert_eq(2)
+    names()[1].len.u64.assertEq(2)
 }

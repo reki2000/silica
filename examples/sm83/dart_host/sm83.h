@@ -9,16 +9,16 @@
 extern "C" {
 #endif
 
-typedef struct GameBoy GameBoy;
+typedef struct Pocket8 Pocket8;
 
-GameBoy* gb_create(void);
-void gb_destroy(GameBoy* gb);
-void gb_load_rom(GameBoy* gb, const uint8_t* data, size_t len);
-uint32_t gb_step(GameBoy* gb);
-uint8_t gb_get_a(const GameBoy* gb);
-uint16_t gb_get_pc(const GameBoy* gb);
-uint8_t gb_get_flags(const GameBoy* gb);
-void gb_colorize_row(const uint8_t* indices, const uint32_t* palette, uint32_t* out_rgba);
+Pocket8* p8_create(void);
+void p8_destroy(Pocket8* pm);
+void p8_load_rom(Pocket8* pm, const uint8_t* data, size_t len);
+uint32_t p8_step(Pocket8* pm);
+uint8_t p8_get_a(const Pocket8* pm);
+uint16_t p8_get_pc(const Pocket8* pm);
+uint8_t p8_get_flags(const Pocket8* pm);
+void p8_colorize_row(const uint8_t* indices, const uint32_t* palette, uint32_t* out_rgba);
 
 #ifdef __cplusplus
 }

@@ -1,6 +1,6 @@
 # Silica Grammar
 
-This is the only grammar of Silica (`.slc`). The other documents describe meaning and link here for syntax. Both parsers, `internal/parser` (Stage 0) and `self/parser.slc` (Stage 1), must accept the programs in `tests/syntax/ok.txt` and reject those in `tests/syntax/err.txt`. `TestSyntaxParity` checks this.
+This is the only grammar of Silica (`.slc`). The other documents describe meaning and link here for syntax. The parser in `self/parser.slc` must accept the programs in `tests/syntax/ok.txt` and reject those in `tests/syntax/err.txt` (verified by `scripts/test-selfhost.sh`).
 
 Notation: `"x"` is a token, `A?` is optional, `A*` is zero or more, `A % B` is one or more `A` separated by `B`. A trailing separator is allowed in every comma list.
 
@@ -18,7 +18,7 @@ Comment   := "//" ... newline | "/*" ... "*/"  // block comments nest
 
 - A decimal literal has no leading zero: `010` is an error, and octal is `0o10`.
 - **Keywords**: `package` `import` `pub` `struct` `enum` `bitstruct` `interface` `impl` `for` `fn` `unsafe` `extern` `let` `var` `return` `become` `if` `else` `break` `continue` `defer` `move` `mut` `const` `self` `true` `false` `none`.
-- **Contextual words** are ordinary identifiers elsewhere: `view` `of` `as` `error` `static` `in` `is` `not` `bits` `asm` `bitcast` `size_of` `offset_of`.
+- **Contextual words** are ordinary identifiers elsewhere: `view` `of` `as` `error` `static` `in` `is` `not` `bits` `asm` `bitcast` `sizeOf` `offsetOf`.
 - A **member name** may be any identifier or keyword: `x.if`, `S{for: 1}`.
 
 ```ebnf
@@ -73,6 +73,10 @@ Param         := ( "mut" | "move" )? Ident Type
 ```
 
 Attributes are not allowed on `const`.
+
+**Naming rules** (enforced by the parser with `E0101`):
+- **Type declarations, enum variants, and generic type parameters** must start with an uppercase ASCII letter (`A`–`Z`): `struct`, `enum`, `error`, `bitstruct`, `view`, `interface`, enum/error variants, and type parameters in `[T, ...]` (const generic parameters like `N usize` are exempt).
+- **Package names** (in `package` and each `import` path segment) must be strict `snake_case`: start with a lowercase ASCII letter (`a`–`z`), contain only `a`–`z`, `0`–`9`, and `_`, with no trailing `_` and no consecutive `__`.
 
 ## 4. Types
 
@@ -157,8 +161,8 @@ Primary   := IntLit | FloatLit | StringLit | FString | CharLit | "true" | "false
 Closure      := ( "||" | "|" ( ClosureParam % "," )? "|" ) ( Block | Expr )
 ClosureParam := ( "mut" | "move" )? Ident TypeAtom?
            | "return" Expr? | "break" | "continue"       // for example after `??`
-           | "bitcast" "(" Type "," Expr ")" | "size_of" "(" Type ")"
-           | "offset_of" "(" Type "," Member ")"
+           | "bitcast" "(" Type "," Expr ")" | "sizeOf" "(" Type ")"
+           | "offsetOf" "(" Type "," Member ")"
            | "asm" "(" StringLit ( "," AsmOperand )* ")"
 StructLit := Ident ( "." Ident )? "{" ( Member ( ":" Expr )? ) % Sep "}"
 AsmOperand := ( "in" | "out" | "inout" | "lateout" ) "(" StringLit ")" Expr

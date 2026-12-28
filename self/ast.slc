@@ -4,6 +4,7 @@ enum DeclKind {
     Const
     Struct
     Enum
+    Error
     BitStruct
     View
     Interface
@@ -20,6 +21,7 @@ enum StmtKind {
     Become
     Break
     Continue
+    Defer
     While
     ForIn
     ForClause
@@ -31,6 +33,7 @@ enum ExprKind {
     IntLit
     FloatLit
     StringLit
+    FString
     CharLit
     BoolLit
     NoneLit
@@ -58,6 +61,16 @@ enum ExprKind {
     Asm
     Range
     Bitcast
+    SizeOf
+    OffsetOf
+    IsTest
+    Try
+    ReturnExpr
+    BreakExpr
+    ContinueExpr
+    Closure
+    Spawn
+    ThreadScope
     EnumShorthand // `.Variant`: text_id, has_parens, items
     TypeArg       // a type inside brackets: extra_id
 }
@@ -67,11 +80,14 @@ enum TypeKind {
     Array
     Slice
     Ptr
+    FnPtr
     Option
+    Union
     Tuple
     Own
     List
     Map
+    ConstArg
 }
 
 enum UnaryOp {
@@ -232,9 +248,11 @@ struct ParamNode {
 struct TypeNode {
     kind TypeKind
     is_mut bool
+    is_inferred bool
+    pkg_name u32   // qualifier package name str id (NO_ID if unqualified)
     name u32       // Named ident or Array raw length text str id
     elem_id u32    // Array / Slice / Ptr / Option element type
-    key_id u32     // reserved for Map
+    key_id u32     // Array length expr id (NO_ID if literal/inferred)
     args_start u32 // type args or tuple element type_ids in u32_pool
     args_len u32
     sp Span
@@ -327,6 +345,19 @@ struct AsmOpNode {
     sp Span
 }
 
+struct FStringPartNode {
+    is_expr bool
+    lit_id u32
+    expr_id u32
+    align u8 // 0=default, '<', '>'
+    zero_pad bool
+    width u32
+    has_prec bool
+    prec u32
+    base u8 // 0=default, 'x', 'X', 'b'
+    sp Span
+}
+
 struct Ast {
     files List[AstFile]
     decls List[DeclNode]
@@ -346,6 +377,7 @@ struct Ast {
     call_args List[CallArgNode]
     struct_inits List[StructInitNode]
     asm_ops List[AsmOpNode]
+    fstring_parts List[FStringPartNode]
     u32_pool List[u32]
     strs List[String]
 }
@@ -370,6 +402,7 @@ pub fn new_ast() Ast {
         call_args: List[CallArgNode].new,
         struct_inits: List[StructInitNode].new,
         asm_ops: List[AsmOpNode].new,
+        fstring_parts: List[FStringPartNode].new,
         u32_pool: List[u32].new,
         strs: List[String].new,
     }
@@ -405,6 +438,12 @@ impl Ast {
     mut fn add_attr(a AttrNode) u32 {
         let id = self.attrs.len.u32
         self.attrs.push(a)
+        id
+    }
+
+    mut fn add_fstring_part(p FStringPartNode) u32 {
+        let id = self.fstring_parts.len.u32
+        self.fstring_parts.push(p)
         id
     }
 
@@ -502,5 +541,177 @@ impl Ast {
         let id = self.asm_ops.len.u32
         self.asm_ops.push(op)
         id
+    }
+
+    mut fn clone_stmt(sid u32) u32 {
+        if sid == NO_ID || sid.usize >= self.stmts.len {
+            return NO_ID
+        }
+        var s = self.stmts[sid]
+        if s.kind {
+        StmtKind.Let | StmtKind.Var | StmtKind.Return | StmtKind.Become | StmtKind.Defer | StmtKind.Expr =>
+                s.rhs_id = self.clone_expr(s.rhs_id)
+        StmtKind.LetTuple =>
+                s.rhs_id = self.clone_expr(s.rhs_id)
+        StmtKind.Assign | StmtKind.While | StmtKind.ForIn => {
+            s.lhs_id = self.clone_expr(s.lhs_id)
+            s.rhs_id = self.clone_expr(s.rhs_id)
+        }
+        StmtKind.ForClause => {
+            s.lhs_id = self.clone_stmt(s.lhs_id)
+            s.rhs_id = self.clone_expr(s.rhs_id)
+            s.extra_id = self.clone_stmt(s.extra_id)
+            s.aux_start = self.clone_expr(s.aux_start)
+        }
+        _ => {}
+        }
+        self.add_stmt(s)
+    }
+
+    mut fn clone_expr(eid u32) u32 {
+        if eid == NO_ID || eid.usize >= self.exprs.len {
+            return NO_ID
+        }
+        var e = self.exprs[eid]
+        if e.kind {
+        ExprKind.Unary | ExprKind.Field | ExprKind.PtrField | ExprKind.TupleIndex | ExprKind.Unsafe | ExprKind.Bitcast | ExprKind.IsTest | ExprKind.Try | ExprKind.ReturnExpr =>
+                e.lhs_id = self.clone_expr(e.lhs_id)
+        ExprKind.Binary | ExprKind.Coalesce | ExprKind.Range => {
+            e.lhs_id = self.clone_expr(e.lhs_id)
+            e.rhs_id = self.clone_expr(e.rhs_id)
+        }
+        ExprKind.Index => {
+            e.lhs_id = self.clone_expr(e.lhs_id)
+            e.rhs_id = self.clone_expr(e.rhs_id)
+            if e.items_len > 0 {
+                var nis = List[u32].new
+                for i in 0..<e.items_len {
+                    nis.push(self.clone_expr(self.u32_pool[(e.items_start + i).usize]))
+                }
+                let sl = self.commit_u32s(nis)
+                e.items_start = sl.0
+                e.items_len = sl.1
+            }
+        }
+        ExprKind.SliceRange => {
+            e.lhs_id = self.clone_expr(e.lhs_id)
+            e.extra_id = self.clone_expr(e.extra_id)
+            e.rhs_id = self.clone_expr(e.rhs_id)
+        }
+        ExprKind.Call | ExprKind.MethodCall | ExprKind.TypeAssoc | ExprKind.EnumShorthand => {
+            e.lhs_id = self.clone_expr(e.lhs_id)
+            if e.items_len > 0 {
+                var ncas = List[u32].new
+                for i in 0..<e.items_len {
+                    var ca = self.call_args[self.u32_pool[(e.items_start + i).usize]]
+                    ca.expr_id = self.clone_expr(ca.expr_id)
+                    ncas.push(self.add_call_arg(ca))
+                }
+                let sl = self.commit_u32s(ncas)
+                e.items_start = sl.0
+                e.items_len = sl.1
+            }
+        }
+        ExprKind.StructLit => {
+            if e.items_len > 0 {
+                var nsis = List[u32].new
+                for i in 0..<e.items_len {
+                    var si = self.struct_inits[self.u32_pool[(e.items_start + i).usize]]
+                    si.expr_id = self.clone_expr(si.expr_id)
+                    nsis.push(self.add_struct_init(si))
+                }
+                let sl = self.commit_u32s(nsis)
+                e.items_start = sl.0
+                e.items_len = sl.1
+            }
+        }
+        ExprKind.ArrayLit | ExprKind.TupleLit => {
+            if e.items_len > 0 {
+                var nes = List[u32].new
+                for i in 0..<e.items_len {
+                    nes.push(self.clone_expr(self.u32_pool[(e.items_start + i).usize]))
+                }
+                let sl = self.commit_u32s(nes)
+                e.items_start = sl.0
+                e.items_len = sl.1
+            }
+        }
+        ExprKind.Block => {
+            if e.items_len > 0 {
+                var nss = List[u32].new
+                for i in 0..<e.items_len {
+                    nss.push(self.clone_stmt(self.u32_pool[(e.items_start + i).usize]))
+                }
+                let sl = self.commit_u32s(nss)
+                e.items_start = sl.0
+                e.items_len = sl.1
+            }
+            e.rhs_id = self.clone_expr(e.rhs_id)
+        }
+        ExprKind.If => {
+            e.lhs_id = self.clone_expr(e.lhs_id)
+            e.rhs_id = self.clone_expr(e.rhs_id)
+            e.extra_id = self.clone_expr(e.extra_id)
+        }
+        ExprKind.Switch => {
+            e.lhs_id = self.clone_expr(e.lhs_id)
+            if e.items_len > 0 {
+                var narms = List[u32].new
+                for i in 0..<e.items_len {
+                    var arm = self.arms[self.u32_pool[(e.items_start + i).usize]]
+                    var ncis = List[u32].new
+                    for j in 0..<arm.items_len {
+                        var ci = self.case_items[self.u32_pool[(arm.items_start + j).usize]]
+                        if ci.kind == CaseItemKind.Cond {
+                            ci.expr_id = self.clone_expr(ci.expr_id)
+                        }
+                        ncis.push(self.add_case_item(ci))
+                    }
+                    let csl = self.commit_u32s(ncis)
+                    arm.items_start = csl.0
+                    arm.items_len = csl.1
+                    arm.body_id = self.clone_expr(arm.body_id)
+                    narms.push(self.add_arm(arm))
+                }
+                let asl = self.commit_u32s(narms)
+                e.items_start = asl.0
+                e.items_len = asl.1
+            }
+        }
+        ExprKind.Cascade => {
+            e.lhs_id = self.clone_expr(e.lhs_id)
+            if e.items_len > 0 {
+                var nsteps = List[u32].new
+                for i in 0..<e.items_len {
+                    var st = self.cascade_steps[self.u32_pool[(e.items_start + i).usize]]
+                    st.expr_id = self.clone_expr(st.expr_id)
+                    st.rhs_id = self.clone_expr(st.rhs_id)
+                    nsteps.push(self.add_cascade_step(st))
+                }
+                let sl = self.commit_u32s(nsteps)
+                e.items_start = sl.0
+                e.items_len = sl.1
+            }
+        }
+        ExprKind.FString => {
+            if e.items_len > 0 {
+                var nps = List[u32].new
+                for i in 0..<e.items_len {
+                    var p = self.fstring_parts[self.u32_pool[(e.items_start + i).usize]]
+                    if p.is_expr {
+                        p.expr_id = self.clone_expr(p.expr_id)
+                    }
+                    nps.push(self.add_fstring_part(p))
+                }
+                let sl = self.commit_u32s(nps)
+                e.items_start = sl.0
+                e.items_len = sl.1
+            }
+        }
+        ExprKind.Closure | ExprKind.Spawn | ExprKind.ThreadScope =>
+                e.lhs_id = self.clone_expr(e.lhs_id)
+        _ => {}
+        }
+        self.add_expr(e)
     }
 }
