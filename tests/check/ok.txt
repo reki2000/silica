@@ -1,0 +1,454 @@
+Programs that `slc check` accepts. Each starts with a `=== name` line.
+=== shift_assign_const_array_and_offset_of_parse
+package a
+const N usize = 4
+struct S {
+    a [N * 2]u32
+    b u32
+}
+fn f(mut x u32) usize {
+    x <<= 2
+    x >>= 1
+    offsetOf(S, b)
+}
+=== unified_for_and_struct_shorthand
+package a
+struct Point { x u32; y u32 }
+fn f(x u32, y u32) Point {
+    var i u32 = 0
+    for i < 3 {
+        i += 1
+    }
+    for {
+        break
+    }
+    let _p1 = Point{x, y: 10}
+    Point{x, y}
+}
+=== syntax
+package a
+enum C { A, B(u32) }
+error E1 { Bad }
+const LIM u32 = 3
+const BIG u32 = 300
+struct S { n u32, l List[u32] }
+impl S {
+    fn get() u32 = self.n
+    mut fn inc() { self.n += 1 }
+    move fn take() u32 = self.n
+}
+struct Arr[N usize] { d [N]u8 }
+impl Arr[N] { fn cap() usize = N }
+fn zero() u32 = 0
+fn id[T](x T) T = x
+fn size[N usize]() usize = N
+fn load() u32 | E1 = 1
+fn maybe() u32 | None = 1
+=== bit_struct_validation_4
+package a
+bitstruct Flags : u8 {
+    z u1
+    n u1
+    h u1
+    c u1
+    _ u4 = 0
+}
+pub fn make_flags() u8 {
+    let f = Flags{z: 1, n: 0, h: 1, c: 0}
+    let e = Flags{}
+    return f.raw | e.raw
+}
+=== strict_integers_endian_ptr_and_removed_bit_slice_6
+package a
+fn helper(v u16) u16 = v
+pub fn f(v u16) u16 {
+    let be = u16be.from(v)
+    let be2 = u16be(v)
+    let nat = be.native
+    let wide = nat.u32
+    let s = nat.i8.i16
+    let fp = s.f32
+    let _back = i16(fp)
+    let _cb = &helper
+    assertEq(wide.u64, be2.native.u64)
+    assertEq(bitcast(u16, s).u64, 0)
+    return nat
+}
+=== v03_invalid_map_key_and_exhaustive_checks_7
+package a
+@repr(c)
+@state
+@noncopy
+struct State { x u8 }
+
+struct Node {
+    next Own[Node]
+}
+
+@export("C")
+@cc(interp)
+pub fn entry(s State) u8 = s.x
+=== enum_and_range_match
+package a
+enum Mode { A = 0, B = 1 }
+pub fn f(m Mode) u32 =
+    if m {
+    Mode.A => 1
+    Mode.B => 2
+    }
+=== enum_and_range_match_2
+package a
+pub fn f(x u8) u32 =
+    if x {
+    0x00..=0x7F => 1
+    0x80..=0xFF => 2
+    }
+=== milestone_a_features
+package a
+const BASE usize = 4
+const SIZE usize = BASE * 2
+
+@repr(c)
+struct Buf {
+    head u32
+    data [SIZE]u32
+}
+
+@inline
+fn helper1(mut x u32) u32 {
+    x <<= 2
+    x >>= 1
+    x
+}
+
+@inline(always)
+fn helper2(x u32) u32 = x + 1
+
+@inline(never)
+fn helper3(x u32) u32 = x + 2
+
+pub fn run(mut x u32) usize {
+    let shift u8 = 3
+    x <<= shift
+    x >>= shift
+    let _ = helper1(mut x) + helper2(x) + helper3(x)
+    var b = Buf{head: 0, data: [0, 0, 0, 0, 0, 0, 0, 0]}
+    let _ = b.data[0]
+    offsetOf(Buf, data)
+}
+=== milestone_a_features_2
+package a
+struct Box { items [M]u32 }
+const M usize = N + 1
+const N usize = 3
+=== simd_b1_typechecking
+package a
+pub fn f(a f32, b f32, c f32, d f32) f32 {
+    var v = f32x4(a, b, c, d)
+    v[1] = 2.0
+    v[2] += 1.0
+    let m = v.ge(f32x4.splat(1.0))
+    let chosen = m.select(v, f32x4.splat(0.0)).clamp(f32x4.splat(-1.0), f32x4.splat(10.0)).abs
+    let _ = m.any
+    let _ = m.all
+    let _ = m.bitmask
+    let iv = chosen.to_i32x4
+    let _p = iv.pack_u16_sat(iv)
+    let _w = iv.widenLo
+    let _fd = f64x2(1.0, 2.0)
+    chosen[0]
+}
+=== implicit_self_shadowing_warning
+package a
+struct Cpu {
+    pc u32
+}
+impl Cpu {
+    mut fn set_pc(pc u32) {
+        self.pc = pc
+    }
+    fn read_local() u32 {
+        let pc u32 = 5
+        pc + self.pc
+    }
+}
+=== nested_view_expand_and_ptr_view_checks
+package a
+
+struct Leaf {
+    a u8
+    b u8
+    c u8
+}
+
+struct Root {
+    leaf Leaf
+    extra u8
+}
+
+view Inner of Leaf {
+    mut a
+    b
+}
+
+view InnerRO of Leaf {
+    a
+    b
+}
+
+view OuterMut of Root {
+    mut leaf as Inner
+}
+
+view OuterRO of Root {
+    leaf as InnerRO
+}
+
+fn take_mut(mut v OuterMut, mut x u8) {}
+fn take_mut_in_leaf(mut v OuterMut, x u8) {}
+fn take_two_read_views(v1 OuterMut, v2 OuterMut) {}
+fn take_two_ro_views(mut v1 OuterRO, mut v2 OuterRO) {}
+
+pub fn ok_disjoint() {
+    var r = Root{leaf: Leaf{a: 1, b: 2, c: 3}, extra: 4}
+    take_mut(mut r, mut r.extra)
+    take_mut(mut r, mut r.leaf.c)
+    take_mut_in_leaf(mut r, r.leaf.b)
+    take_two_read_views(r, r)
+    take_two_ro_views(mut r, mut r)
+}
+=== ptr_field_view_disjoint_and_conflict
+package a
+
+struct Cpu { a u8 }
+struct Ppu { mode u8 }
+struct GameBoy {
+    cpu Cpu
+    ppu Ppu
+    ram [4]u8
+}
+
+view CpuBus of GameBoy {
+    mut ppu
+    mut ram
+}
+
+impl Cpu {
+    mut fn step_one(mut bus CpuBus) {}
+}
+
+impl Ppu {
+    mut fn tick(mut bus CpuBus) {}
+}
+
+pub fn ok_ptr(gb *mut GameBoy) {
+    unsafe {
+        gb->cpu.step_one(mut *gb)
+    }
+}
+=== list_map_and_string_ownership_4
+package a
+
+pub fn ok() {
+    var m = Map[String, u64].new
+    m.set(String.from("x"), 7)
+    let name = String.from("x")
+    let v = m.get(name) ?? 0
+    var out = String.new
+    out.pushString(name)
+    out.pushU64(v)
+    os.println(name)
+    os.println(out)
+}
+=== for_in_borrow_and_for_clause_3
+package a
+
+pub fn ok() usize {
+    var xs = List[u8].new
+    xs.push(1)
+    var total usize = 0
+    for x in xs {
+        total += xs.len + x.usize
+    }
+    total
+}
+=== cascade_checks_2
+package a
+
+struct Pair {
+    s String
+    n u64
+}
+
+pub fn ok() {
+    let s = String.from("abc")
+    let p = Pair{s: move s, n: 0}
+        ..n = 1
+        ..n = 2
+    os.println(p.s)
+    let built = String.new
+        ..pushStr("a")
+        ..pushStr("b")
+    os.println(built)
+}
+=== if_let_and_tagless_switch_move_merge_2
+package a
+
+fn consume(move x Own[u64]) {}
+
+pub fn ok(opt u32 | None, move x Own[u64]) {
+    if opt != none {
+        consume(move x)
+        return
+    }
+    consume(move x)
+}
+=== if_let_and_tagless_switch_move_merge_5
+package a
+
+fn consume(move x Own[u64]) {}
+
+@interp
+fn next() u64 = 0
+
+@interp
+pub fn ok(a bool, move x Own[u64]) u64 {
+    if {
+    a =>
+        consume(move x)
+    _ =>
+        consume(move x)
+    }
+    become next()
+}
+=== become_live_drop_types_and_uninit_4
+package a
+@interp
+fn next() u64 = 0
+@interp
+pub fn ok() u64 {
+    var x Own[u64]
+    become next()
+}
+=== become_live_drop_types_and_uninit_7
+package a
+fn helper(x u64) u64 = x + 1
+@interp
+fn target(p *const u8) u64 = 0
+@interp
+pub fn ok() u64 {
+    let f = &helper
+    let g = &helper
+    let p = bitcast(*const u8, f)
+    let _ = g
+    become target(p)
+}
+=== os_safe_and_read_borrows
+package a
+
+pub fn ok() {
+    let path = String.from("/tmp/x.txt")
+    let data = String.from("hello")
+    assertTrue(os.writeFile(path, data))
+    os.println(path)
+    os.println(data)
+    var args = List[String].new
+    args.push(String.from("echo"))
+    let rc = os.execArgs(args)
+    rc.u64.printU64
+    let n = args.len
+    n.u64.printU64
+}
+=== branch_move_merge_and_loop_edge_cases_2
+package a
+fn consume(move x Own[u64]) {}
+pub fn test(cond bool, move x Own[u64]) {
+    if cond {
+        consume(move x)
+        return
+    }
+    consume(move x)
+}
+=== branch_move_merge_and_loop_edge_cases_3
+package a
+fn consume(move x Own[u64]) {}
+pub fn test(move x Own[u64], move y Own[u64]) {
+    var cur = move x
+    consume(move cur)
+    cur = move y
+    consume(move cur)
+}
+=== branch_move_merge_and_loop_edge_cases_5
+package a
+fn consume(move x Own[u64]) {}
+pub fn test(cond bool, move x Own[u64]) {
+    for cond {
+        consume(move x)
+        break
+    }
+}
+=== local_borrow_nll_and_call_conflicts_2
+package a
+struct Ppu { mode u8 }
+fn use_ptr(p *const Ppu) {}
+pub fn ok_after_last_use() {
+    var ppu = Ppu{mode: 0}
+    let r = &ppu
+    use_ptr(r)
+    ppu.mode = 1
+}
+=== union_borrowck_2
+package a
+pub fn ok(x u32 | String) u32 {
+    if x is u32 {
+        let a u32 = x
+        let b u32 = x
+        return a + b
+    }
+    0
+}
+=== scalar_argument_from_mut_receiver
+package a
+
+struct Big { v [32]u32 }
+
+struct Cpu {
+    pc u32
+    big Big
+    sub [4]u32
+}
+
+impl Cpu {
+    mut fn add(n u32) { self.pc += n }
+    mut fn load(b Big) { self.pc = b.v[0] }
+    mut fn swap(mut n u32) { n += self.pc }
+    fn read(i u32) u32 = self.sub[i]
+}
+
+fn both(mut c Cpu, n u32) { c.pc += n }
+=== generate_wgsl
+package a
+bitstruct Flags : u32 {
+    textured u1
+    blend u3
+    _ u28 = 0
+}
+
+@repr(c)
+@gpu_layout(storage)
+pub struct Vertex {
+    rgba [4]f32
+    idx [4]u32
+    xy [2]f32
+    flags Flags
+    _pad u32
+}
+
+@repr(c)
+@gpu_layout(uniform)
+pub struct Params {
+    count u32
+    _pad0 u32
+    _pad1 u32
+    _pad2 u32
+}

@@ -1,0 +1,72 @@
+package main
+
+error Fail { Boom }
+
+fn push_event(mut log List[u32], ev u32) {
+    log.push(ev)
+}
+
+fn run_with_early_try(mut log List[u32], should_fail bool) u32 | Fail {
+    defer push_event(mut log, 100)
+    let tmp = String.from("heap-resource")
+    defer {
+        push_event(mut log, 200)
+        push_event(mut log, tmp.len.u32)
+    }
+    let res u32 | Fail = if should_fail { Fail.Boom } else { 7 }
+    let v = res?
+    push_event(mut log, v)
+    v
+}
+
+pub fn main() {
+    var log = List[u32].new
+
+    // 1. Nested block-scoped LIFO order
+    {
+        defer push_event(mut log, 1)
+        {
+            defer push_event(mut log, 2)
+            push_event(mut log, 0)
+        }
+        defer push_event(mut log, 3)
+        push_event(mut log, 4)
+    }
+    // Expected: 0, 2, 4, 3, 1
+    assertEq(log.len.u64, 5)
+    assertEq(log[0].u64, 0)
+    assertEq(log[1].u64, 2)
+    assertEq(log[2].u64, 4)
+    assertEq(log[3].u64, 3)
+    assertEq(log[4].u64, 1)
+
+    // 2. Loop-scoped defer with continue and break
+    var llog = List[u32].new
+    var i u32 = 0
+    for i < 4 {
+        let cur = i
+        i += 1
+        defer push_event(mut llog, cur + 10)
+        if cur == 1 { continue }
+        if cur == 2 { break }
+        push_event(mut llog, cur)
+    }
+    // Iter 0: 0, 10; Iter 1 (continue): 11; Iter 2 (break): 12
+    assertEq(llog.len.u64, 4)
+    assertEq(llog[0].u64, 0)
+    assertEq(llog[1].u64, 10)
+    assertEq(llog[2].u64, 11)
+    assertEq(llog[3].u64, 12)
+
+    // 3. Early return via ? executes defers in LIFO order before dropping earlier locals
+    var elog = List[u32].new
+    let r = run_with_early_try(mut elog, true)
+    assertTrue(r is Fail)
+    // Expected: 200, 13 (len of "heap-resource"), 100
+    assertEq(elog.len.u64, 3)
+    assertEq(elog[0].u64, 200)
+    assertEq(elog[1].u64, 13)
+    assertEq(elog[2].u64, 100)
+
+    os.println("DEFER_OK")
+}

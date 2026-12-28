@@ -5450,7 +5450,7 @@ impl Codegen {
         if op == 23 || op == 24 {
             let aid = ast.call_args[ast.u32_pool[args_start]].expr_id
             if op == 23 {
-                let p = self.emit_seq_ptr(ast, prog, aid, false)
+                let p = self.emit_vec_ptr(ast, prog, aid, false)
                 s.pushString(rct); s.pushStr(" _r; memcpy(&_r, "); s.pushString(p); s.pushStr(", 16); _r; })")
                 return s
             }
@@ -5481,7 +5481,7 @@ impl Codegen {
         var n = String.new; n.pushU64(vi.arr_len)
         s.pushString(vct); s.pushStr(" _a = "); s.pushString(self.emit_expr(ast, prog, recv_id)); s.pushStr("; ")
         if name == "store" {
-            let p = self.emit_seq_ptr(ast, prog, ast.call_args[ast.u32_pool[args_start]].expr_id, true)
+            let p = self.emit_vec_ptr(ast, prog, ast.call_args[ast.u32_pool[args_start]].expr_id, true)
             s.pushStr("memcpy("); s.pushString(p); s.pushStr(", &_a, 16); })")
             return s
         }
@@ -5564,6 +5564,20 @@ impl Codegen {
         var s = String.from("(")
         s.pushString(self.emit_expr(ast, prog, eid))
         s.pushStr(").ptr")
+        s
+    }
+
+    // Emits the address that a SIMD vector loads from or stores to. A debug build checks that a
+    // slice has all lanes.
+    mut fn emit_vec_ptr(ast Ast, prog CheckedProg, eid u32, mutable bool) String {
+        let t = prog.expr_types[eid]
+        let ti = prog.types.infos[t]
+        if !self.debug || ti.kind != TyKind.Slice { return self.emit_seq_ptr(ast, prog, eid, mutable) }
+        let v = self.next_temp("lanes")
+        var s = String.from("({ ")
+        s.pushString(c_decl_str(prog, t, v.clone)); s.pushStr(" = "); s.pushString(self.emit_expr(ast, prog, eid))
+        s.pushStr("; slc_bounds_check_loc(0, 16U / sizeof(*"); s.pushString(v); s.pushStr(".ptr), "); s.pushString(v); s.pushStr(".len, ")
+        s.pushString(self.c_loc_args(ast.exprs[eid].sp)); s.pushStr("); "); s.pushString(v); s.pushStr(".ptr; })")
         s
     }
 

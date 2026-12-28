@@ -3085,6 +3085,9 @@ impl CheckerState {
             if s.name != NO_ID {
                 let vname = ast.strs[s.name].clone
                 if vname != "_" {
+                    if tid == TY_VOID && !self.prog.is_exit_call(s.rhs_id) {
+                        self.err(mut diags, s.sp, move String.from("the value of a variable cannot be `void`"))
+                    }
                     self.define_var(move vname, tid, s.is_mut, false)
                 }
             }

@@ -1,0 +1,43 @@
+package main
+
+const A u32 = B + 1
+const B u32 = 1 << 4
+const T [3]u32 = [A, B, 7]
+const N i32 = -5
+
+fn main() i32 {
+    let a = f64x2(1.5, -2.0)
+    let b = f64x2.splat(2.0)
+    var o [2]f64 = [0.0, 0.0]
+    (a * b + b).store(mut o)
+    assertTrue(o[0] == 5.0 && o[1] == -2.0)
+    assertTrue(a.abs[1] == 2.0)
+    let m = a.lt(b)
+    assertEq(m.bitmask, 3)
+    let i = i32x4(1, -2, 3, -70000)
+    assertTrue(i.abs[3] == 70000)
+    assertEq(i.gt(i32x4.splat(0)).bitmask, 5)
+    let p = i.pack_i16_sat(i)
+    assertTrue(p[3] == -32768 && p[1] == -2 && p[4] == 1)
+    assertTrue(i.pack_u16_sat(i)[1] == 0)
+    assertTrue((i >> 1)[1] == -1 && (i << 2)[0] == 4)
+    assertTrue(i.widenHi[1] == -70000)
+    assertTrue(i.to_f32x4[2] == 3.0)
+    let s = i.gt(i32x4.splat(0)).select(i, i32x4.splat(9))
+    assertTrue(s[0] == 1 && s[1] == 9)
+    assertTrue(i.clamp(i32x4.splat(-1), i32x4.splat(2))[3] == -1 && i.max(i32x4.splat(2))[2] == 3)
+    var u = u8x16.splat(200)
+    u = u + u
+    assertEq(u[0], 144)
+    u[1] = 3
+    assertEq(u.swizzleDyn(u8x16.splat(1))[7], 3)
+    assertTrue(u.ne(u8x16.splat(0)).all && !u.eq(u8x16.splat(0)).any)
+    assertEq((~u)[1], 252)
+    let l = [1, 2, 3, 4]
+    let sl = u32x4.load([5, 6, 7, 8])
+    assertEq(sl[3], 8)
+    assertEq(A + T[0] + T[1], 50)
+    let r i32 = if N { -5 => 0
+    _ => 1 }
+    r
+}

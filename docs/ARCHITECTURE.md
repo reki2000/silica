@@ -10,7 +10,7 @@ This document describes the layout, compilation pipeline, determinism guarantees
 | `bootstrap/slc_boot.c` | Frozen portable C snapshot emitted from the verified fixed-point compiler |
 | `stdlib/` | Built-in standard libraries (`stdlib/thread/` with C pthread runtime, `stdlib/gpu/`) |
 | `examples/` | Reference programs (`sm83` + Dart FFI host, `mandelbulb_flutter`, `mini_psp`, `mini_lang`, `interp/threaded.slc`, `gpu_compute`) |
-| `tests/` | Syntax (`tests/syntax/`), runnable (`tests/run/`), and diagnostic UI (`tests/ui/`) test suites |
+| `tests/` | Syntax (`tests/syntax/`), checker (`tests/check/`), runnable (`tests/run/`), and diagnostic UI (`tests/ui/`) test suites |
 | `scripts/` | Self-hosted test runner (`scripts/test-selfhost.sh`) |
 | `docs/` | LLM guide, language guide, grammar, architecture guide, and specifications |
 | `Makefile` | Targets for `build`, `bootstrap`, `clean-bootstrap`, `test`, and `test-selfhost-debug` |
@@ -109,6 +109,9 @@ make test-selfhost-debug  # Same suite compiled with ASan/UBSan + runtime bounds
 `scripts/test-selfhost.sh` verifies:
 - Compiler `--self-test`
 - Syntax corpus (`tests/syntax/ok.txt` and `tests/syntax/err.txt`)
+- Checker corpus (`tests/check/ok.txt` and `tests/check/err.txt`, with the error codes of each program)
+- Traps of debug builds (`tests/run/traps.txt`)
+- Programs that move owned values, under ASan/UBSan
 - All runnable programs in `tests/run/` (including packages, borrowing, threads, closures, and generics)
 - All diagnostic UI fixtures in `tests/ui/` (`E0201`–`E0412`)
 - CLI tools (`--version`, `fmt`, `bindgen --c/--dart/--wgsl`)

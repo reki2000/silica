@@ -339,8 +339,46 @@ fn op_error(prog CheckedProg, sp Span, what Str, tid u32, mut diags DiagBag) {
     diags.error("E0201", sp, move msg)
 }
 
+// Finds an expression in the value of a constant that needs code at run time.
+fn find_call(ast Ast, prog CheckedProg, eid u32) u32 {
+    if eid == NO_ID { return NO_ID }
+    let ex = ast.exprs[eid]
+    if ex.kind {
+    ExprKind.Call | ExprKind.MethodCall | ExprKind.TypeAssoc | ExprKind.Field => {
+        if prog.expr_res[eid].kind {
+        ResKind.Func | ResKind.Method | ResKind.IndirectCall | ResKind.ListOp | ResKind.MapOp | ResKind.StringOp | ResKind.OsOp => return eid
+        _ => return NO_ID
+        }
+    }
+    ExprKind.Binary => {
+        let l = find_call(ast, prog, ex.lhs_id)
+        if l != NO_ID { l } else { find_call(ast, prog, ex.rhs_id) }
+    }
+    ExprKind.Unary => if ex.u_op == UnaryOp.Addr { NO_ID } else { find_call(ast, prog, ex.lhs_id) }
+    ExprKind.ArrayLit | ExprKind.TupleLit => {
+        for i in 0..<ex.items_len {
+            let c = find_call(ast, prog, ast.u32_pool[(ex.items_start + i).usize])
+            if c != NO_ID { return c }
+        }
+        NO_ID
+    }
+    ExprKind.StructLit => {
+        for i in 0..<ex.items_len {
+            let c = find_call(ast, prog, ast.struct_inits[ast.u32_pool[(ex.items_start + i).usize]].expr_id)
+            if c != NO_ID { return c }
+        }
+        NO_ID
+    }
+    _ => NO_ID
+    }
+}
+
 // Checks each expression with the type that it has in the end.
 fn check_values(ast Ast, prog CheckedProg, mut diags DiagBag) {
+    for i in 0..<prog.consts.len {
+        let c = find_call(ast, prog, prog.consts[i].val_expr)
+        if c != NO_ID { diags.error("E0201", ast.exprs[c].sp, move String.from("a constant cannot call a function")) }
+    }
     var negated = Map[u32, u32].new
     for i in 0..<ast.exprs.len {
         let ex = ast.exprs[i]
@@ -458,6 +496,14 @@ fn check_operands(prog CheckedProg, ex ExprNode, mut diags DiagBag) {
     }
     BinOp.Lt | BinOp.Le | BinOp.Gt | BinOp.Ge => {
         if !is_num { op_error(prog, ex.sp, "an order comparison needs numbers", lt, mut diags) }
+    }
+    BinOp.Eq | BinOp.Ne => {
+        let whole = if lk {
+        TyKind.Struct | TyKind.BitStruct | TyKind.Array | TyKind.Slice | TyKind.List | TyKind.Map | TyKind.Tuple | TyKind.View | TyKind.Vec => true
+        TyKind.Enum => prog.enums[prog.types.infos[lt].decl_id].has_payloads
+        _ => false
+        }
+        if whole { op_error(prog, ex.sp, "`==` and `!=` compare numbers, `bool`, plain enums, pointers and strings", lt, mut diags) }
     }
     _ => {}
     }
