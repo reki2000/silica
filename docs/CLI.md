@@ -182,7 +182,17 @@ slc bindgen --wgsl examples/boids_flutter/boids.slc
 
 ### Diagnostic & Utility Subcommands
 
-#### `slc --version`
+#### `slc lsp`
+
+Run the language server on the standard input and output. Editors start it; [`editors/vscode`](../editors/vscode/) is the extension for VS Code.
+
+```sh
+slc lsp
+```
+
+---
+
+### `slc --version`
 
 Print the compiler version (aliases: `-v`, `version`).
 

@@ -617,6 +617,8 @@ fn os_op_code(name String) (u32, bool) {
     name == "pid" => (15, true)
     name == "readLine" => (16, true)
     name == "exePath" => (17, true)
+    name == "readBytes" => (18, true)
+    name == "flush" => (19, true)
     _ => (0, false)
     }
 }
@@ -2853,6 +2855,7 @@ impl CheckerState {
     // Unifies an expression with the `T | None` type `opt`. Every value that the expression can
     // produce must be `none`, a `T | None`, or a `T`. The code generator wraps a `T`.
     mut fn unify_union(mut ast Ast, u u32, eid u32, sp Span, mut diags DiagBag) bool {
+        if eid == NO_ID { return false }
         let ex = ast.exprs[eid]
         if ex.kind {
         ExprKind.Block => {
@@ -2926,6 +2929,7 @@ impl CheckerState {
     }
 
     mut fn unify_option(mut ast Ast, opt u32, eid u32, sp Span, mut diags DiagBag) bool {
+        if eid == NO_ID { return false }
         let ex = ast.exprs[eid]
         if ex.kind {
         ExprKind.Block => {
@@ -3049,6 +3053,7 @@ impl CheckerState {
     }
 
     mut fn unify_pair(mut ast Ast, lid u32, rid u32) (u32, bool) {
+        if lid == NO_ID || rid == NO_ID { return (TY_ERROR, true) }
         var lt = self.prog.expr_types[lid]
         var rt = self.prog.expr_types[rid]
         if lt == TY_ERROR || rt == TY_ERROR {
@@ -4573,6 +4578,15 @@ impl CheckerState {
     mut fn check_runtime_call(mut ast Ast, eid u32, op_code u32, recv_id u32, args_start u32, args_len u32, sp Span, mut diags DiagBag) u32 {
         let is_ufcs = recv_id != NO_ID
         self.prog.expr_res[eid] = mk_expr_res(ResKind.RuntimeOp, op_code, NO_ID, is_ufcs)
+        let want u32 = if op_code == 3 || op_code == 5 { 2 } else { 1 }
+        if args_len + is_ufcs.u32 != want {
+            self.err(mut diags, sp, move String.from("wrong number of arguments"))
+            for i in 0..<args_len {
+                let aid = ast.call_args[ast.u32_pool[(args_start + i).usize]].expr_id
+                let _ = self.check_expr(mut ast, aid, NO_ID, mut diags)
+            }
+            return TY_VOID
+        }
         if op_code == 3 || op_code == 5 {
             // assertEq(a, b) / debugAssertEq(a, b)
             var aid = recv_id
@@ -4966,10 +4980,10 @@ impl CheckerState {
             return TY_ERROR
         }
         let op = ocr.0
-        if op == 16 || op == 17 { self.check_arg_count(member, args_len, 0, sp, mut diags) }
+        if op >= 16 { self.check_arg_count(member, args_len, if op == 18 { 1 } else { 0 }, sp, mut diags) }
         for i in 0..<args_len {
             let aid = ast.call_args[ast.u32_pool[(args_start + i).usize]].expr_id
-            let exp = if op == 1 { TY_USIZE } else if op == 10 { TY_I32 } else { NO_ID }
+            let exp = if op == 1 || op == 18 { TY_USIZE } else if op == 10 { TY_I32 } else { NO_ID }
             let at = self.check_expr(mut ast, aid, exp, mut diags)
             if exp != NO_ID {
                 let a_sp = ast.exprs[aid].sp
@@ -4991,6 +5005,8 @@ impl CheckerState {
         15 => TY_U64                                                            // pid
         16 => self.prog.types.make_option(TY_STRING)                             // readLine
         17 => TY_STRING                                                         // exePath
+        18 => self.prog.types.make_option(TY_STRING)                             // readBytes
+        19 => TY_VOID                                                           // flush
         _ => TY_ERROR
         }
     }
@@ -6225,7 +6241,7 @@ impl CheckerState {
 
     mut fn check_type_assoc(mut ast Ast, eid u32, ex ExprNode, mut diags DiagBag) u32 {
         let tid = self.resolve_type(mut ast, ex.extra_id, mut diags)
-        if tid == TY_ERROR {
+        if tid == TY_ERROR || ex.text_id == NO_ID {
             return TY_ERROR
         }
         let member = ast.strs[ex.text_id].clone

@@ -38,6 +38,7 @@ struct Codegen {
     temp_id u32
     used_os_read bool
     used_os_read_line bool
+    used_os_read_bytes bool
     used_os_exec_args bool
     used_os_list_dir bool
     has_main bool
@@ -934,6 +935,9 @@ impl Codegen {
                 } else if er.target_id == 16 {
                     self.used_os_read_line = true
                     let _ = prog.types.make_option(TY_STRING)
+                } else if er.target_id == 18 {
+                    self.used_os_read_bytes = true
+                    let _ = prog.types.make_option(TY_STRING)
                 } else if er.target_id == 5 {
                     self.used_os_exec_args = true
                     let _ = prog.types.make_list(TY_STRING)
@@ -1118,7 +1122,7 @@ impl Codegen {
             out.pushStr("#define _POSIX_C_SOURCE 200809L\n")
             out.pushStr("#include <stdint.h>\n#include <stdbool.h>\n#include <stddef.h>\n#include <stdlib.h>\n")
             out.pushStr("#include <stdio.h>\n#include <string.h>\n#include <math.h>\n#include <errno.h>\n")
-            out.pushStr("#if !defined(_WIN32) && !defined(__wasm__)\n#include <dirent.h>\n#include <sys/stat.h>\n#include <sys/wait.h>\n#include <unistd.h>\n#endif\n#if defined(_WIN32)\n#include <direct.h>\n#include <io.h>\n#include <process.h>\n#include <sys/stat.h>\n#endif\n#if defined(__APPLE__)\n#include <TargetConditionals.h>\n#include <mach-o/dyld.h>\n#endif\n\n")
+            out.pushStr("#if !defined(_WIN32) && !defined(__wasm__)\n#include <dirent.h>\n#include <sys/stat.h>\n#include <sys/wait.h>\n#include <unistd.h>\n#endif\n#if defined(_WIN32)\n#include <direct.h>\n#include <fcntl.h>\n#include <io.h>\n#include <process.h>\n#include <sys/stat.h>\n#endif\n#if defined(__APPLE__)\n#include <TargetConditionals.h>\n#include <mach-o/dyld.h>\n#endif\n\n")
             out.pushStr("#if defined(__GNUC__) || defined(__clang__)\n")
             out.pushStr("#define SLC_UNUSED __attribute__((unused))\n#define SLC_NOINLINE __attribute__((noinline))\n")
             out.pushStr("#define SLC_NORETURN __attribute__((noreturn))\n")
@@ -2205,6 +2209,12 @@ impl Codegen {
                 out.pushString(on)
                 out.pushStr("){ .has = false }; }\n")
             }
+            out.pushStr("static inline SLC_UNUSED void slc_os_flush(void) {}\n")
+            if self.used_os_read_bytes {
+                let on = opt_cname(prog, prog.types.intern.get("Opt_String") ?? TY_STRING)
+                out.pushStr("static inline SLC_UNUSED "); out.pushString(on.clone)
+                out.pushStr(" slc_os_read_bytes(size_t n) { (void)n; return ("); out.pushString(on); out.pushStr("){ .has = false }; }\n")
+            }
             if self.used_os_read_line {
                 let on = opt_cname(prog, prog.types.intern.get("Opt_String") ?? TY_STRING)
                 out.pushStr("static inline SLC_UNUSED "); out.pushString(on.clone)
@@ -2264,6 +2274,15 @@ impl Codegen {
             out.pushStr("){ .has = false }; } fclose(f); buf[len] = 0; return (")
             out.pushString(on)
             out.pushStr("){ .has = true, .val = (slc_string){ .ptr = buf, .len = len, .cap = cap } }; }\n")
+        }
+        out.pushStr("static inline SLC_UNUSED void slc_os_flush(void) { fflush(stdout); }\n")
+        if self.used_os_read_bytes {
+            // fewer bytes come only at the end of the input
+            let on = opt_cname(prog, prog.types.intern.get("Opt_String") ?? TY_STRING)
+            out.pushStr("static SLC_UNUSED "); out.pushString(on.clone)
+            out.pushStr(" slc_os_read_bytes(size_t n) {\nslc_string s = slc_string_new(); uint8_t part[4096]; while (s.len < n) { size_t want = n - s.len < sizeof(part) ? n - s.len : sizeof(part); size_t got = fread(part, 1, want, stdin); slc_string_push_str(&s, (slc_str){ .ptr = part, .len = got }); if (got < want) break; } if (s.len == 0 && n > 0) return ("); out.pushString(on.clone)
+            out.pushStr("){ .has = false }; return ("); out.pushString(on)
+            out.pushStr("){ .has = true, .val = s }; }\n")
         }
         if self.used_os_read_line {
             // `getline` gives a buffer that the string takes over
@@ -5338,6 +5357,11 @@ impl Codegen {
         }
         16 => String.from("slc_os_read_line()")
         17 => String.from("slc_os_exe_path()")
+        18 => {
+            let a0 = ast.call_args[ast.u32_pool[args_start]].expr_id
+            var s = String.from("slc_os_read_bytes((size_t)("); s.pushString(self.emit_expr(ast, prog, a0)); s.pushStr("))"); s
+        }
+        19 => String.from("slc_os_flush()")
         _ => String.from("slc_os_pid()")
         }
     }
@@ -6990,7 +7014,7 @@ impl Codegen {
         if !self.has_main {
             return
         }
-        out.pushStr("#if !defined(SLC_SHARED_LIB) && !defined(SLC_WASM_REACTOR)\nint main(int argc, char** argv) {\n    slc_g_argc = argc;\n    slc_g_argv = argv;\n")
+        out.pushStr("#if !defined(SLC_SHARED_LIB) && !defined(SLC_WASM_REACTOR)\nint main(int argc, char** argv) {\n    slc_g_argc = argc;\n    slc_g_argv = argv;\n#if defined(_WIN32)\n    // a program reads and writes the same bytes on every system\n    _setmode(_fileno(stdin), _O_BINARY);\n    _setmode(_fileno(stdout), _O_BINARY);\n    _setmode(_fileno(stderr), _O_BINARY);\n#endif\n")
         out.pushStr(if self.main_code { "    return (int)slc_main();\n" } else { "    slc_main();\n    return 0;\n" })
         out.pushStr("}\n#endif\n")
     }
@@ -7020,6 +7044,7 @@ pub fn emit_c_opts(sm SourceMap, ast Ast, mut prog CheckedProg, portable bool, d
         temp_id: 0,
         used_os_read: false,
         used_os_read_line: false,
+        used_os_read_bytes: false,
         used_os_exec_args: false,
         used_os_list_dir: false,
         has_main: false,

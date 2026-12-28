@@ -28,3 +28,14 @@ jobs:
 
       - name: Verify debug compiler (ASan/UBSan self-test)
         run: make bootstrap-debug
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Test and package the VS Code extension
+        working-directory: editors/vscode
+        run: |
+          npm ci
+          npm test
+          npx vsce package

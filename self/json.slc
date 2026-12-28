@@ -1,0 +1,266 @@
+package slc
+
+// A JSON reader for the messages of the language server.
+
+enum JsonKind {
+    Null
+    Bool
+    Num
+    Str
+    Arr
+    Obj
+}
+
+struct JsonNode {
+    kind JsonKind
+    num i64 // the value of a number without its fraction, or 1 for `true`
+    text String
+    key String // the name of the member of an object
+    first u32 // the first element or member
+    next u32 // the next one beside this node
+}
+
+struct Json {
+    nodes List[JsonNode] // the first one is the whole value
+}
+
+impl Json {
+    // Gives the member `key` of the object `at`, or NO_ID.
+    fn get(at u32, key Str) u32 {
+        if at == NO_ID { return NO_ID }
+        var i = self.nodes[at].first
+        for i != NO_ID {
+            if self.nodes[i].key == key { return i }
+            i = self.nodes[i].next
+        }
+        NO_ID
+    }
+
+    fn text_of(at u32) String = if at == NO_ID { String.new } else { self.nodes[at].text.clone }
+
+    fn u32_of(at u32) u32 = if at == NO_ID || self.nodes[at].num < 0 { 0 } else { self.nodes[at].num.u32 }
+}
+
+struct JsonReader {
+    pos usize
+    ok bool
+    depth u32
+    out Json
+}
+
+pub fn parse_json(src String) (Json, bool) {
+    var r = JsonReader{pos: 0, ok: true, depth: 0, out: Json{nodes: List[JsonNode].new}}
+    let _ = r.value(src)
+    let ok = r.ok
+    (r.out, ok)
+}
+
+impl JsonReader {
+    fn peek(src String) u8 = if self.pos < src.len { src.byteAt(self.pos) } else { 0 }
+
+    mut fn skip_space(src String) {
+        for self.pos < src.len {
+            let c = src.byteAt(self.pos)
+            if c != ' ' && c != '\n' && c != '\t' && c != '\r' { return }
+            self.pos += 1
+        }
+    }
+
+    mut fn take(src String, c u8) bool {
+        self.skip_space(src)
+        if self.peek(src) != c { return false }
+        self.pos += 1
+        true
+    }
+
+    mut fn word(src String, w Str) {
+        for i in 0..<w.len {
+            if self.peek(src) != w.byteAt(i) {
+                self.ok = false
+                return
+            }
+            self.pos += 1
+        }
+    }
+
+    mut fn add(kind JsonKind) u32 {
+        self.out.nodes.push(JsonNode{kind: kind, num: 0, text: String.new, key: String.new, first: NO_ID, next: NO_ID})
+        (self.out.nodes.len - 1).u32
+    }
+
+    mut fn value(src String) u32 {
+        self.skip_space(src)
+        let c = self.peek(src)
+        if {
+            c == '{' || c == '[' => self.list(src, c)
+            c == '"' => {
+                let at = self.add(JsonKind.Str)
+                self.out.nodes[at].text = self.string(src)
+                at
+            }
+            c == 't' => {
+                self.word(src, "true")
+                let at = self.add(JsonKind.Bool)
+                self.out.nodes[at].num = 1
+                at
+            }
+            c == 'f' => {
+                self.word(src, "false")
+                self.add(JsonKind.Bool)
+            }
+            c == 'n' => {
+                self.word(src, "null")
+                self.add(JsonKind.Null)
+            }
+            _ => self.number(src)
+        }
+    }
+
+    // Reads an array or an object, whose first bracket is `open`.
+    mut fn list(src String, open u8) u32 {
+        let is_obj = open == '{'
+        let close u8 = if is_obj { '}' } else { ']' }
+        let at = self.add(if is_obj { JsonKind.Obj } else { JsonKind.Arr })
+        self.pos += 1
+        self.depth += 1
+        if self.depth > 256 { self.ok = false }
+        var last = NO_ID
+        if self.ok && !self.take(src, close) {
+            for {
+                var key = String.new
+                if is_obj {
+                    self.skip_space(src)
+                    if self.peek(src) != '"' { self.ok = false }
+                    key = self.string(src)
+                    if !self.take(src, ':') { self.ok = false }
+                }
+                if !self.ok { break }
+                let v = self.value(src)
+                if !self.ok { break }
+                self.out.nodes[v].key = move key
+                if last == NO_ID { self.out.nodes[at].first = v } else { self.out.nodes[last].next = v }
+                last = v
+                if self.take(src, ',') { continue }
+                if !self.take(src, close) { self.ok = false }
+                break
+            }
+        }
+        self.depth -= 1
+        at
+    }
+
+    mut fn number(src String) u32 {
+        let at = self.add(JsonKind.Num)
+        let start = self.pos
+        let neg = self.peek(src) == '-'
+        if neg { self.pos += 1 }
+        var n i64 = 0
+        for is_digit(self.peek(src)) {
+            n = n * 10 + (self.peek(src) - '0').i64
+            self.pos += 1
+        }
+        // the fraction and the exponent have no use here
+        for {
+            let c = self.peek(src)
+            if !is_digit(c) && c != '.' && c != 'e' && c != 'E' && c != '+' && c != '-' { break }
+            self.pos += 1
+        }
+        if self.pos == start { self.ok = false }
+        self.out.nodes[at].num = if neg { 0 - n } else { n }
+        at
+    }
+
+    mut fn hex4(src String) u32 {
+        var v u32 = 0
+        for _i in 0..<4 {
+            let c = self.peek(src)
+            if !is_hex_digit(c) {
+                self.ok = false
+                return 0
+            }
+            v = v * 16 + hex_value(c)
+            self.pos += 1
+        }
+        v
+    }
+
+    mut fn string(src String) String {
+        var s = String.new
+        self.pos += 1
+        for self.pos < src.len {
+            let c = src.byteAt(self.pos)
+            self.pos += 1
+            if c == '"' { return s }
+            if c != '\\' {
+                s.pushByte(c)
+                continue
+            }
+            let e = self.peek(src)
+            self.pos += 1
+            if e {
+                'n' => s.pushByte('\n')
+                't' => s.pushByte('\t')
+                'r' => s.pushByte('\r')
+                'b' => s.pushByte(8)
+                'f' => s.pushByte(12)
+                'u' => {
+                    var cp = self.hex4(src)
+                    if cp >= 0xD800 && cp < 0xDC00 && self.peek(src) == '\\' {
+                        self.pos += 2
+                        let low = self.hex4(src)
+                        cp = 0x10000 + ((cp - 0xD800) << 10) + ((low - 0xDC00) & 0x3FF)
+                    }
+                    push_utf8(mut s, cp)
+                }
+                _ => s.pushByte(e)
+            }
+        }
+        self.ok = false
+        s
+    }
+}
+
+fn hex_value(c u8) u32 = if { c <= '9' => (c - '0').u32, c <= 'F' => (c - 'A' + 10).u32, _ => (c - 'a' + 10).u32 }
+
+fn push_utf8(mut out String, cp u32) {
+    if {
+        cp < 0x80 => out.pushByte(cp.u8)
+        cp < 0x800 => {
+            out.pushByte((0xC0 | (cp >> 6)).u8)
+            out.pushByte((0x80 | (cp & 0x3F)).u8)
+        }
+        cp < 0x10000 => {
+            out.pushByte((0xE0 | (cp >> 12)).u8)
+            out.pushByte((0x80 | ((cp >> 6) & 0x3F)).u8)
+            out.pushByte((0x80 | (cp & 0x3F)).u8)
+        }
+        _ => {
+            out.pushByte((0xF0 | ((cp >> 18) & 7)).u8)
+            out.pushByte((0x80 | ((cp >> 12) & 0x3F)).u8)
+            out.pushByte((0x80 | ((cp >> 6) & 0x3F)).u8)
+            out.pushByte((0x80 | (cp & 0x3F)).u8)
+        }
+    }
+}
+
+pub fn push_json_str(mut out String, s String) {
+    let digits = "0123456789abcdef"
+    out.pushByte('"')
+    for i in 0..<s.len {
+        let c = s.byteAt(i)
+        if {
+            c == '"' || c == '\\' => {
+                out.pushByte('\\')
+                out.pushByte(c)
+            }
+            c == '\n' => out.pushStr("\\n")
+            c < 32 => {
+                out.pushStr("\\u00")
+                out.pushByte(digits.byteAt((c >> 4).usize))
+                out.pushByte(digits.byteAt((c & 15).usize))
+            }
+            _ => out.pushByte(c)
+        }
+    }
+    out.pushByte('"')
+}
