@@ -809,7 +809,7 @@ check_run_output "$TMPDIR/release_assert.slc" "OK"
 SAN_CC="${CC_PORTABLE:-cc}"
 echo 'int main(void) { return 0; }' >"$TMPDIR/san.c"
 if "$SAN_CC" -fsanitize=address,undefined "$TMPDIR/san.c" -o "$TMPDIR/san" 2>/dev/null && "$TMPDIR/san" 2>/dev/null; then
-    for name in moves unions gpu_ring error_unions os_strings own_option container_growth; do
+    for name in moves unions gpu_ring error_unions os_strings own_option container_growth math_functions; do
         if "$SLC" build --emit-c --portable-c "$ROOT_DIR/tests/run/$name.slc" -o "$TMPDIR/san_$name.c" >/dev/null 2>"$TMPDIR/err.txt" &&
             "$SAN_CC" -std=gnu11 -w -g -fsanitize=address,undefined -fno-sanitize-recover=undefined "$TMPDIR/san_$name.c" -lm -pthread -o "$TMPDIR/san_$name" 2>"$TMPDIR/err.txt" &&
             "$TMPDIR/san_$name" >/dev/null 2>"$TMPDIR/err.txt"; then
@@ -853,6 +853,21 @@ elif out="$(node "$ROOT_DIR/tests/wasm/webgpu.test.mjs" "$WEB/app.webgpu.mjs" "$
     pass
 else
     fail "webgpu.test.mjs: $out"
+fi
+# A module without a C library imports the mathematical functions from the host.
+if ! "$SLC" build --target=wasm32 --emit-asm "$ROOT_DIR/tests/wasm/math.slc" -o "$WEB/math.s" 2>"$TMPDIR/err.txt" || [[ -s "$TMPDIR/err.txt" ]]; then
+    fail "math functions on wasm32: $(cat "$TMPDIR/err.txt")"
+elif [[ ${#WASM_APP[@]} -eq 0 ]] || ! command -v node >/dev/null; then
+    pass
+elif out="$("$SLC" build --target=wasm32 "$ROOT_DIR/tests/wasm/math.slc" -o "$WEB/math.wasm" 2>&1 && node "$ROOT_DIR/tests/wasm/math.test.mjs" "$WEB/math.wasm" 2>&1)"; then
+    pass
+else
+    fail "math.test.mjs: $out"
+fi
+if out="$("$SLC" build --target=wasm32 "$ROOT_DIR/tests/run/math_functions.slc" -o "$WEB/fma.wasm" 2>&1)" || ! grep -q "needs a C library" <<<"$out"; then
+    fail "wasm32 accepts fma: $out"
+else
+    pass
 fi
 
 echo "==> Result: $PASS passed, $FAIL failed"

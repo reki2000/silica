@@ -367,7 +367,7 @@ export async function bootSilicaWebGpu(wasmUrl, opts = {}) {
     slc_write_stderr(ptr, len) { const s = text(ptr, len); if (s) console.error(s); },
     slc_exit(code) { throw new Error('slc_exit(' + code + ')'); },
   };
-  const { instance } = await WebAssembly.instantiateStreaming(fetch(wasmUrl), { ...gpuImports, env: envImports });
+  const { instance } = await WebAssembly.instantiateStreaming(fetch(wasmUrl), { ...gpuImports, env: envImports, math: Math });
   memory = instance.exports.memory;
   return instance.exports;
 }
