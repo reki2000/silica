@@ -135,3 +135,49 @@ package my__pkg
 === import_not_snake_case
 package a
 import myPkg
+=== arm_old_else_tagless
+package a
+fn f(n u32) u32 {
+    if {
+    n > 1 => 7
+    else: 0
+    }
+}
+=== arm_old_else_value
+package a
+fn f(n u32) u32 {
+    if n {
+    1 => 7
+    else: 0
+    }
+}
+=== arm_no_expression
+package a
+fn f(n u32) u32 {
+    if {
+    ) => 7
+    _ => 0
+    }
+}
+=== params_keyword_name
+package a
+fn fn() u32 { 1 }
+=== params_fn_name
+package a
+fn f(fn u32) u32 { 1 }
+=== type_params_fn_name
+package a
+fn f[fn]() u32 { 1 }
+=== tuple_fn_name
+package a
+fn f() {
+    let (fn, b) = g()
+}
+=== enum_binding_fn_name
+package a
+fn f(n E) u32 {
+    if n {
+    .A(fn) => 7
+    _ => 0
+    }
+}

@@ -815,7 +815,9 @@ impl ParserState {
             let nr = self.expect(sm, toks, mut diags, TokKind.Ident, "type parameter name")
             if !nr.1 {
                 self.sync_delim(sm, toks, TokKind.Comma, TokKind.RBracket)
-                self.match_tok(toks, TokKind.Comma)
+                if !self.match_tok(toks, TokKind.Comma) {
+                    break
+                }
             } else {
                 ids.push(ast.intern_str(move tok_text(sm, nr.0)))
                 var ctid u32 = NO_ID
@@ -1417,7 +1419,9 @@ impl ParserState {
                 let pr = self.expect(sm, toks, mut diags, TokKind.Ident, "parameter name")
                 if !pr.1 {
                     self.sync_delim(sm, toks, TokKind.Comma, TokKind.RParen)
-                    self.match_tok(toks, TokKind.Comma)
+                    if !self.match_tok(toks, TokKind.Comma) {
+                        break
+                    }
                     continue
                 }
                 let pname = ast.intern_str(move tok_text(sm, pr.0))
@@ -1833,7 +1837,9 @@ impl ParserState {
                     let nr = self.expect(sm, toks, mut diags, TokKind.Ident, "tuple binding name")
                     if !nr.1 {
                         self.sync_delim(sm, toks, TokKind.Comma, TokKind.RParen)
-                        self.match_tok(toks, TokKind.Comma)
+                        if !self.match_tok(toks, TokKind.Comma) {
+                            break
+                        }
                         continue
                     }
                     names.push(ast.intern_str(move tok_text(sm, nr.0)))
@@ -3254,6 +3260,7 @@ impl ParserState {
         var arm_ids = List[u32].new
         for !self.at(toks, TokKind.RBrace) && !self.at(toks, TokKind.EOF) {
             let astart = tok_span(self.cur(toks))
+            let apos = self.pos
             if self.at(toks, TokKind.Underscore) && self.peek(toks, 1).kind == TokKind.FatArrow {
                 self.advance(toks)
                 self.advance(toks)
@@ -3288,6 +3295,10 @@ impl ParserState {
                 }
                 let cr = self.expect(sm, toks, mut diags, TokKind.FatArrow, "`=>`")
                 if !cr.1 {
+                    // pass at least one token, or this arm would be parsed again
+                    if self.pos == apos {
+                        self.advance(toks)
+                    }
                     for !self.at(toks, TokKind.EOF) && !self.at(toks, TokKind.RBrace) && !self.at(toks, TokKind.Comma) && !self.at(toks, TokKind.Semicolon) && !self.cur(toks).after_nl {
                         self.advance(toks)
                     }
@@ -3636,7 +3647,9 @@ impl ParserState {
                     let br = self.expect(sm, toks, mut diags, TokKind.Ident, "enum variant binding")
                     if !br.1 {
                         self.sync_delim(sm, toks, TokKind.Comma, TokKind.RParen)
-                        self.match_tok(toks, TokKind.Comma)
+                        if !self.match_tok(toks, TokKind.Comma) {
+                            break
+                        }
                         continue
                     }
                     binds.push(ast.intern_str(move tok_text(sm, br.0)))
