@@ -149,7 +149,7 @@ Closures use `|params...| expr` / `|params...| { ... }` (or `|| ...` for zero pa
 
 ```silica
 let dbl fn(u32) u32 = |x u32| x * 2         // non-capturing: plain function pointer
-applyU32(23, |x| x + offset)                 // capturing: second-class call argument
+applyU32(23, |x| x + offset)                // capturing: second-class call argument
 forEachU32(xs, |x| { total += x })          // mutable capture checked by borrowck
 ```
 
