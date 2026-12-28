@@ -666,6 +666,7 @@ fn pair(xs []u8, t (u32, u32), p *const u8) (u32, []u8) {
     if c == .Red && t.0 > 0 ||
         t.1 == 0 { return (0, xs) }
     unsafe { *p }
+    let bits(op 6, _ 26) = t.0
     let q = P{a: [[1, 2, 3], [4, 5, 6]], b: List[[4]u32].new[0]}
     if xs[1] is u8 {}
     if xs[2] {
