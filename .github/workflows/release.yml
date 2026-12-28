@@ -49,8 +49,26 @@ jobs:
     if: github.event_name == 'push' && needs.version.outputs.build == 'true'
     uses: ./.github/workflows/ci.yml
 
-  compiler:
+  portable-c:
     needs: version
+    if: needs.version.outputs.build == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Clang and Make
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang make
+      - name: Generate verified portable C from self/
+        run: make CC=clang bootstrap
+      - uses: actions/upload-artifact@v4
+        with:
+          name: portable-c
+          path: bin/s2_port.c
+          if-no-files-found: error
+
+  compiler:
+    needs: [version, portable-c]
     if: needs.version.outputs.build == 'true'
     strategy:
       fail-fast: false
@@ -70,14 +88,18 @@ jobs:
       NAME: silica-${{ needs.version.outputs.version }}-${{ matrix.target }}
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: portable-c
+          path: bin
       - name: Build
         run: |
           mkdir -p "dist/$NAME"
           cp -R stdlib LICENSE README.md "dist/$NAME/"
           if [ "$RUNNER_OS" = Windows ]; then
-            ${{ matrix.cc }} -std=gnu11 -O2 -w bootstrap/slc_boot.c -o "dist/$NAME/slc.exe" -Xlinker /STACK:16777216
+            ${{ matrix.cc }} -std=gnu11 -O2 -w bin/s2_port.c -o "dist/$NAME/slc.exe" -Xlinker /STACK:16777216
           else
-            ${{ matrix.cc }} -std=gnu11 -O2 -w bootstrap/slc_boot.c -lm -o "dist/$NAME/slc"
+            ${{ matrix.cc }} -std=gnu11 -O2 -w bin/s2_port.c -lm -o "dist/$NAME/slc"
           fi
       - name: Pack
         working-directory: dist
@@ -148,6 +170,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: v${{ needs.version.outputs.version }}
         run: |
+          rm -f dist/s2_port.c
           (cd dist && sha256sum -- * >SHA256SUMS)
           sed 's/@VERSION@/${{ needs.version.outputs.version }}/g' .github/release-notes.md >notes.md
           # a run that failed here before may have left a draft
