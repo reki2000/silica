@@ -1708,7 +1708,20 @@ package a
 fn f(x f64) f64 = math.fma(x, 2.0)
 === math_integer E0201
 package a
-fn f(x u32) u32 = math.max(x, 2)
+fn f(x u32) u32 = math.sin(x)
 === clamp_arguments E0201
 package a
 fn f(x f64) f64 = x.clamp(1.0)
+=== math_mixed_integers E0201
+package a
+fn f(x u32, y i32) u32 = x.max(y)
+=== math_const_in_array E0201
+package a
+const T [2]f64 = [0.0, math.sin(1.0)]
+=== math_const_behind_name E0201
+package a
+const S f64 = math.sin(1.0)
+const T [2]f64 = [0.0, S * 2.0]
+=== math_unknown_const E0201
+package a
+fn f() f64 = math.phi

@@ -58,7 +58,7 @@ The `pub` declarations of an imported package are used as `jit.Name`: types, con
 
 The program starts at `main`, which takes no parameters. `fn main()` ends with exit code 0, and `fn main() i32` returns the exit code. The system keeps only the low 8 bits on Linux and macOS.
 
-Top-level constants (`const NAME Type = expr`) support scalars and fixed arrays `[N]T`. They are read-only and never moved.
+Top-level constants (`const NAME Type = expr`) support scalars and fixed arrays `[N]T`. The value of a scalar can use the functions of `math` (`const R f64 = math.sqrt(2.0)`), which the C compiler computes ahead when it optimizes; an element of an array cannot. On `wasm32`, a function that comes from the host runs at each use of the constant. They are read-only and never moved.
 
 ## 3. Type System
 
@@ -116,6 +116,8 @@ The receiver and the arguments of a call, and the operands of a binary operator,
 - **Unaligned endian memory ops** (on `[N]u8`, `[]u8`, `mut []u8`, `List[u8]`): `read_u16le`, `read_u32le`, `read_u16be`, `read_u32be`, `write_u16le`, `write_u32le`, `write_u16be`, `write_u32be`.
 - **Floating-point math** (`f32`/`f64`, UFCS or `math.*`): `sqrt`, `abs`, `floor`, `ceil`, `trunc`, `round`, `isNaN`, `isInf`, `clamp(lo, hi)`.
   - `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `exp`, `exp2`, `log` (natural), `log2`, `log10`, `cbrt`, `y.atan2(x)`, `x.pow(y)`, `hypot(y)`, `copysign(y)`, `fma(y, z)` (`x * y + z`, rounded once) are the functions of the C library, so the last digits depend on it.
+  - `math.pi`, `math.tau` and `math.e` are literals, so they fit `f32` and `f64`.
+  - Integers have `min` and `max` too. `math.max(A, B)` of constants works as an array length.
   - `a.min(b)` is `a < b ? a : b` and `a.max(b)` is `a > b ? a : b`: one instruction, and `b` when either is NaN.
   - `floor`, `ceil`, `trunc`, `round` and `fma` are single instructions only with a `--target-cpu` that has them, such as `native`. Without one, `fma` is slower than `x * y + z`.
   - `wasm32` and `wasm32-webgpu` have no C library. The module imports the functions that it uses from `math`, so the host passes `{ env, math: Math }`; `fma` is an error there.

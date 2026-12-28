@@ -50,6 +50,7 @@ struct Codegen {
     type_seen List[u8]  // indexed by TypeId: 0=unseen, 1=visiting, 2=emitted
     slice_tids List[u32]
     list_tids List[u32]
+    in_const bool // the value of a constant is emitted, outside of a function
     used_math u32 // one bit for each function of `math_fn_name`, from 50
     clone_tids List[u32] // lists with a `_clone` helper, each after the list of its elements
     map_tids List[u32]
@@ -943,7 +944,7 @@ impl Codegen {
                 }
             }
             ResKind.MathOp => {
-                if er.target_id >= 50 { self.used_math |= 1.u32 << (er.target_id - 50) }
+                if er.target_id >= 50 && prog.types.kind_of(er.aux_id) == TyKind.Float { self.used_math |= 1.u32 << (er.target_id - 50) }
             }
             ResKind.ListOp => {
                 let ltid = er.aux_id
@@ -2339,6 +2340,15 @@ impl Codegen {
         self.emit_init_val(ast, prog, tid, eid)
     }
 
+    // Reports whether the constant is a function in C.
+    fn is_code_const(ast Ast, prog CheckedProg, cid u32) bool = !prog.consts[cid].has_int && const_code_at(ast, prog, prog.consts[cid].val_expr, 0) != NO_ID
+
+    fn emit_const_ref(ast Ast, prog CheckedProg, cid u32) String {
+        var s = c_ident(prog.strs[prog.consts[cid].name_id])
+        if self.is_code_const(ast, prog, cid) { s.pushStr("()") }
+        s
+    }
+
     // Emits each constant after those that its value uses.
     mut fn emit_consts(ast Ast, prog CheckedProg, mut out String) {
         var done = List[bool].new
@@ -2356,7 +2366,19 @@ impl Codegen {
         for i in 0..<used.len { self.emit_const_at(ast, prog, used[i], mut done, mut out) }
         let cti = prog.types.infos[cinfo.type_id]
         let is_scalar = cti.kind == TyKind.Int || cti.kind == TyKind.Float || cti.kind == TyKind.Bool || cti.kind == TyKind.Enum
-        let init = if cinfo.has_int { self.const_int_str(prog, cinfo) } else { self.emit_const_init(ast, prog, cinfo.val_expr, cinfo.type_id) }
+        if self.is_code_const(ast, prog, cid) {
+            // C has no constant expression for the value, so each use computes it, which clang does ahead
+            out.pushStr("static inline SLC_UNUSED ")
+            out.pushString(c_type_str(prog, cinfo.type_id)); out.pushByte(' '); out.pushString(c_ident(prog.strs[cinfo.name_id]))
+            out.pushStr("(void) { return "); out.pushString(self.emit_init_val(ast, prog, cinfo.type_id, cinfo.val_expr)); out.pushStr("; }\n")
+            return
+        }
+        let init = if cinfo.has_int { self.const_int_str(prog, cinfo) } else {
+            self.in_const = true
+            let v = self.emit_const_init(ast, prog, cinfo.val_expr, cinfo.type_id)
+            self.in_const = false
+            v
+        }
         out.pushStr(if !self.portable && is_scalar { "SLC_UNUSED static SLC_CONSTEXPR " } else { "SLC_UNUSED static const " })
         out.pushString(c_decl_str(prog, cinfo.type_id, c_ident(prog.strs[cinfo.name_id])))
         out.pushStr(" = ")
@@ -4651,6 +4673,11 @@ impl Codegen {
                 r.pushByte(')')
                 return r
             }
+            if er.kind == ResKind.Const && self.is_code_const(ast, prog, er.target_id) {
+                var r = String.from("(&("); r.pushString(c_type_str(prog, prog.consts[er.target_id].type_id)); r.pushStr("){ ")
+                r.pushString(self.emit_const_ref(ast, prog, er.target_id)); r.pushStr(" })")
+                return r
+            }
             let nm = if er.kind == ResKind.Const { prog.strs[prog.consts[er.target_id].name_id].clone } else { ast.strs[ast.exprs[eid].text_id].clone }
             let lr = self.lookup_local(nm)
             if lr.1 && er.kind != ResKind.Const {
@@ -5545,6 +5572,21 @@ impl Codegen {
         let is_f32 = ft == TY_F32
         let a0 = if recv_id != NO_ID { recv_id } else { ast.call_args[ast.u32_pool[args_start]].expr_id }
         let s0 = self.emit_expr(ast, prog, a0)
+        if (op == 66 || op == 67) && prog.types.kind_of(ft) == TyKind.Int {
+            let s1 = self.emit_expr(ast, prog, ast.call_args[ast.u32_pool[(args_start + (if recv_id != NO_ID { 0.u32 } else { 1 })).usize]].expr_id)
+            let ct = c_type_str(prog, ft)
+            if self.in_const {
+                // no temporaries: the operands of a constant have no effects
+                var s = String.from("(("); s.pushString(ct); s.pushStr(")(("); s.pushString(s0); s.pushStr(if op == 66 { ") < (" } else { ") > (" }); s.pushString(s1)
+                s.pushStr(") ? ("); s.pushString(s0); s.pushStr(") : ("); s.pushString(s1); s.pushStr(")))")
+                return s
+            }
+            let t = self.next_temp("mm")
+            var s = String.from("({ "); s.pushString(ct); s.pushByte(' '); s.pushString(t); s.pushStr("_a = "); s.pushString(s0); s.pushStr("; ")
+            s.pushString(ct); s.pushByte(' '); s.pushString(t); s.pushStr("_b = "); s.pushString(s1); s.pushStr("; ("); s.pushString(ct); s.pushStr(")(")
+            s.pushString(t); s.pushStr(if op == 66 { "_a < " } else { "_a > " }); s.pushString(t); s.pushStr("_b ? "); s.pushString(t); s.pushStr("_a : "); s.pushString(t); s.pushStr("_b); })")
+            return s
+        }
         if op {
         0 => {
             var s = if is_f32 { String.from("sqrtf(") } else { String.from("sqrt(") }; s.pushString(s0); s.pushByte(')'); s
@@ -6177,7 +6219,7 @@ impl Codegen {
         }
         ExprKind.Ident => {
             if er.kind == ResKind.Const {
-                return c_ident(prog.strs[prog.consts[er.target_id].name_id].clone)
+                return self.emit_const_ref(ast, prog, er.target_id)
             }
             if er.kind == ResKind.Func {
                 var s = fn_c_name(prog, er.target_id); s.pushStr("()"); return s
@@ -6464,7 +6506,7 @@ impl Codegen {
                 if er.target_id == 0 { String.from("slc_os_argc()") } else { String.from("slc_os_pid()") }
             }
             ResKind.Const => {
-                c_ident(prog.strs[prog.consts[er.target_id].name_id].clone)
+                self.emit_const_ref(ast, prog, er.target_id)
             }
             ResKind.EnumCtor | ResKind.EnumLit => self.emit_enum_value(ast, prog, eid)
             ResKind.Convert => {
@@ -7028,6 +7070,7 @@ pub fn emit_c_opts(sm SourceMap, ast Ast, mut prog CheckedProg, portable bool, d
         type_seen: List[u8].new,
         slice_tids: List[u32].new,
         list_tids: List[u32].new,
+        in_const: false,
         used_math: 0,
         clone_tids: List[u32].new,
         map_tids: List[u32].new,
