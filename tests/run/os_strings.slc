@@ -1,6 +1,8 @@
 package main
 
 pub fn main() {
+    let exe = os.exePath()
+    assertTrue(exe.len == 0 || os.readFile(exe) != none)
     let pid = os.pid
     assertTrue(pid > 0)
     assertEq(pid, os.pid())

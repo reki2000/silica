@@ -625,6 +625,13 @@ done
 
 # 9. CLI tools: --version, fmt, bindgen (--c / --dart / --wgsl)
 echo "[9/13] CLI tools (--version, fmt, bindgen)"
+# a compiler that is started by its name finds the standard library beside it
+SLC_ABS="$(cd "$(dirname "$SLC")" && pwd)/$(basename "$SLC")"
+if out="$(cd "$TMPDIR" && PATH="$(dirname "$SLC_ABS"):$PATH" "$(basename "$SLC_ABS")" check "$ROOT_DIR/tests/run/gpu_ring.slc" 2>&1)"; then
+    pass
+else
+    fail "slc from PATH: $out"
+fi
 if vout="$("$SLC" --version 2>&1)" && grep -q '^slc ' <<<"$vout"; then
     pass
 else

@@ -195,6 +195,7 @@ v0.3 adds the following features. [GRAMMAR.md](GRAMMAR.md) has the current synta
 - `os.removeFile(path)` (`bool`)
 - `os.mkdirAll(path)` (`bool`)
 - `os.pid` / `os.pid()` (`u64`)
+- `os.exePath()` (`String`)
 
 ### 6.6 Portable Bootstrap C Output (`--portable-c`)
 - `slc build --portable-c` (typically combined with `--emit-c`) emits portable C suitable for compiling with both `clang` and `gcc` to bootstrap `bootstrap/slc_boot.c`.
