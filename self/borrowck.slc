@@ -148,11 +148,92 @@ fn paths_overlap(a String, b String) bool {
     false
 }
 
+fn type_is_linear(ast Ast, prog CheckedProg, tid u32) bool {
+    if tid == NO_ID || tid == TY_ERROR || tid.usize >= prog.types.infos.len {
+        return false
+    }
+    let ti = prog.types.infos[tid]
+    if ti.kind != TyKind.Struct || ti.decl_id == NO_ID || ti.decl_id.usize >= prog.structs.len {
+        return false
+    }
+    let did = prog.structs[ti.decl_id].decl_id
+    if did == NO_ID || did.usize >= ast.decls.len {
+        return false
+    }
+    let d = ast.decls[did]
+    for i in 0..<d.attrs_len {
+        let a = ast.attrs[ast.u32_pool[(d.attrs_start + i).usize]]
+        if a.name != NO_ID && ast.strs[a.name].eqStr("linear") {
+            return true
+        }
+    }
+    false
+}
+
+fn expr_captures_outer(ast Ast, eid u32, cparams Map[String, u32], outer Map[String, u32]) bool {
+    if eid == NO_ID || eid.usize >= ast.exprs.len {
+        return false
+    }
+    let ex = ast.exprs[eid]
+    if ex.kind {
+    ExprKind.Ident => {
+        if ex.text_id != NO_ID {
+            let nm = ast.strs[ex.text_id].clone
+            return !cparams.has(nm) && outer.has(nm)
+        }
+        false
+    }
+    ExprKind.Unary | ExprKind.Field | ExprKind.PtrField | ExprKind.TupleIndex | ExprKind.Unsafe | ExprKind.Bitcast | ExprKind.IsTest | ExprKind.Try | ExprKind.ReturnExpr =>
+            expr_captures_outer(ast, ex.lhs_id, cparams, outer)
+    ExprKind.Binary | ExprKind.Coalesce | ExprKind.Range | ExprKind.Index =>
+            expr_captures_outer(ast, ex.lhs_id, cparams, outer) || expr_captures_outer(ast, ex.rhs_id, cparams, outer)
+    ExprKind.SliceRange =>
+            expr_captures_outer(ast, ex.lhs_id, cparams, outer) || expr_captures_outer(ast, ex.extra_id, cparams, outer) || expr_captures_outer(ast, ex.rhs_id, cparams, outer)
+    ExprKind.Call | ExprKind.MethodCall | ExprKind.TypeAssoc | ExprKind.EnumShorthand => {
+        if expr_captures_outer(ast, ex.lhs_id, cparams, outer) { return true }
+        for i in 0..<ex.items_len {
+            let ca = ast.call_args[ast.u32_pool[(ex.items_start + i).usize]]
+            if expr_captures_outer(ast, ca.expr_id, cparams, outer) { return true }
+        }
+        false
+    }
+    ExprKind.Block => {
+        for i in 0..<ex.items_len {
+            let s = ast.stmts[ast.u32_pool[(ex.items_start + i).usize]]
+            if expr_captures_outer(ast, s.lhs_id, cparams, outer) || expr_captures_outer(ast, s.rhs_id, cparams, outer) {
+                return true
+            }
+        }
+        expr_captures_outer(ast, ex.rhs_id, cparams, outer)
+    }
+    ExprKind.If =>
+            expr_captures_outer(ast, ex.lhs_id, cparams, outer) || expr_captures_outer(ast, ex.rhs_id, cparams, outer) || expr_captures_outer(ast, ex.extra_id, cparams, outer)
+    _ => false
+    }
+}
+
+fn closure_captures_outer(ast Ast, eid u32, outer Map[String, u32]) bool {
+    if eid == NO_ID || eid.usize >= ast.exprs.len || ast.exprs[eid].kind != ExprKind.Closure {
+        return false
+    }
+    let ex = ast.exprs[eid]
+    var cparams = Map[String, u32].new
+    for i in 0..<ex.items_len {
+        let p = ast.params[ast.u32_pool[(ex.items_start + i).usize]]
+        if p.name != NO_ID {
+            cparams.set(move ast.strs[p.name].clone, 1)
+        }
+    }
+    expr_captures_outer(ast, ex.lhs_id, cparams, outer)
+}
+
 struct BorrowChecker {
     in_unsafe bool
     moved Map[String, u32]
     moved_keys List[String]
     locals Map[String, u32] // local var name -> 1 (is_local, not self)
+    linear_names List[String]
+    linear_spans List[Span]
 }
 
 impl BorrowChecker {
@@ -383,6 +464,10 @@ impl BorrowChecker {
         }
         if blk.rhs_id != NO_ID {
             self.check_expr_bc(ast, prog, blk.rhs_id, mut diags)
+            if blk.rhs_id != NO_ID && type_is_linear(ast, prog, prog.expr_types[blk.rhs_id]) {
+                let pr = place_root_path(ast, prog, blk.rhs_id)
+                if pr.1 { self.mark_moved(move pr.0) }
+            }
         }
     }
 
@@ -395,11 +480,27 @@ impl BorrowChecker {
         StmtKind.Let | StmtKind.Var => {
             if s.rhs_id != NO_ID {
                 self.check_expr_bc(ast, prog, s.rhs_id, mut diags)
+                if ast.exprs[s.rhs_id].kind == ExprKind.Closure && closure_captures_outer(ast, s.rhs_id, self.locals) {
+                    diags.error_str("E0301", ast.exprs[s.rhs_id].sp, "capturing closure cannot escape its defining scope")
+                }
+                if type_is_linear(ast, prog, prog.expr_types[s.rhs_id]) {
+                    let rpr = place_root_path(ast, prog, s.rhs_id)
+                    if rpr.1 && ast.exprs[s.rhs_id].kind != ExprKind.Call && ast.exprs[s.rhs_id].kind != ExprKind.MethodCall {
+                        self.mark_moved(move rpr.0)
+                    }
+                    if s.name == NO_ID || ast.strs[s.name] == "_" {
+                        diags.error_str("E0315", s.sp, "cannot discard `@linear` value")
+                    }
+                }
             }
             if s.name != NO_ID {
                 let nm = ast.strs[s.name].clone
                 self.locals.set(move nm.clone, 1)
                 let _ = self.moved.remove(nm)
+                if nm != "_" && s.rhs_id != NO_ID && type_is_linear(ast, prog, prog.expr_types[s.rhs_id]) {
+                    self.linear_names.push(move nm)
+                    self.linear_spans.push(s.sp)
+                }
             }
         }
         StmtKind.LetTuple => {
@@ -429,6 +530,13 @@ impl BorrowChecker {
         StmtKind.Return => {
             if s.rhs_id != NO_ID {
                 self.check_expr_bc(ast, prog, s.rhs_id, mut diags)
+                if ast.exprs[s.rhs_id].kind == ExprKind.Closure && closure_captures_outer(ast, s.rhs_id, self.locals) {
+                    diags.error_str("E0301", ast.exprs[s.rhs_id].sp, "capturing closure cannot escape its defining scope")
+                }
+                if type_is_linear(ast, prog, prog.expr_types[s.rhs_id]) {
+                    let rpr = place_root_path(ast, prog, s.rhs_id)
+                    if rpr.1 { self.mark_moved(move rpr.0) }
+                }
             }
         }
         StmtKind.Become => {
@@ -463,8 +571,14 @@ impl BorrowChecker {
             self.check_stmt_bc(ast, prog, s.extra_id, mut diags)
             self.check_block_bc(ast, prog, s.aux_start, mut diags)
         }
-        StmtKind.Defer | StmtKind.Expr => {
+        StmtKind.Defer => {
             self.check_expr_bc(ast, prog, s.rhs_id, mut diags)
+        }
+        StmtKind.Expr => {
+            self.check_expr_bc(ast, prog, s.rhs_id, mut diags)
+            if s.rhs_id != NO_ID && type_is_linear(ast, prog, prog.expr_types[s.rhs_id]) {
+                diags.error_str("E0315", s.sp, "cannot discard `@linear` value")
+            }
         }
         _ => {}
         }
@@ -522,8 +636,15 @@ pub fn check_borrows(ast Ast, prog CheckedProg, mut diags DiagBag) {
             moved: Map[String, u32].new,
             moved_keys: List[String].new,
             locals: Map[String, u32].new,
+            linear_names: List[String].new,
+            linear_spans: List[Span].new,
         }
         bc.check_block_bc(ast, prog, fn_info.body_id, mut diags)
+        for li in 0..<bc.linear_names.len {
+            if !bc.moved.has(bc.linear_names[li]) {
+                diags.error_str("E0315", bc.linear_spans[li], "`@linear` value must be consumed before scope exit")
+            }
+        }
         if type_is_second_class(prog, fn_info.ret_type, 0) {
             check_return_local_slice(ast, prog, fn_info.body_id, bc.locals, mut diags)
         }

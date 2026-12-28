@@ -668,5 +668,27 @@ else
     fail "bindgen --wgsl: $wout"
 fi
 
+# 10. UI error fixtures & examples
+echo "[10/10] UI fixtures & examples"
+for f in "$ROOT_DIR"/tests/ui/*.slc; do
+    base="$(basename "$f" .slc)"
+    case "$base" in
+        e0302_pipe_data|e0302_scope_overlap|e0302_view_overlap|e0310_*|e0311_*|e0313_*|e0314_*)
+            continue
+            ;;
+    esac
+    want="$(sed -E 's/^e([0-9]{4}).*/E\1/' <<<"$base")"
+    out="$("$SLC" check "$f" 2>&1 || true)"
+    if grep -q "\[$want\]" <<<"$out"; then
+        pass
+    else
+        fail "ui/$base: expected [$want], got: $(head -n 2 <<<"$out")"
+    fi
+done
+
+check_portable_and_modes "$ROOT_DIR/examples/interp/threaded.slc"
+check_portable_and_modes "$ROOT_DIR/examples/mini_psp"
+check_portable_and_modes "$ROOT_DIR/examples/mini_lang"
+
 echo "==> Result: $PASS passed, $FAIL failed"
 [[ "$FAIL" -eq 0 ]]

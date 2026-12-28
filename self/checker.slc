@@ -1579,6 +1579,22 @@ impl CheckerState {
             self.prog.structs[si].fields_len = items_len
         }
 
+        // Validate @state structs: reject platform-dependent (usize/isize) or non-POD fields.
+        for si in 0..<self.prog.structs.len {
+            let did = self.prog.structs[si].decl_id
+            if did == NO_ID || !self.decl_has_attr(ast, did, "state") {
+                continue
+            }
+            let st = self.prog.structs[si]
+            for j in 0..<st.fields_len {
+                let ft = self.prog.struct_fields[(st.fields_start + j).usize].type_id
+                if !self.type_is_state_valid(ft, 0) {
+                    let fsp = ast.fields[ast.u32_pool[(ast.decls[did].items_start + j).usize]].sp
+                    self.err(mut diags, fsp, move String.from("`@state` struct field must be a fixed-size POD type (no `usize`/`isize`, pointers, slices, or heap types)"))
+                }
+            }
+        }
+
         for ei in 0..<self.prog.enums.len {
             let did = self.prog.enums[ei].decl_id
             let _ast_arg_15 = ast.decls[did].sp.file_id
@@ -2217,19 +2233,90 @@ impl CheckerState {
         }
     }
 
+    fn decl_has_attr(ast Ast, did u32, name Str) bool {
+        if did == NO_ID || did.usize >= ast.decls.len {
+            return false
+        }
+        let d = ast.decls[did]
+        for i in 0..<d.attrs_len {
+            let a = ast.attrs[ast.u32_pool[(d.attrs_start + i).usize]]
+            if a.name != NO_ID && ast.strs[a.name].eqStr(name) {
+                return true
+            }
+        }
+        false
+    }
+
+    fn type_is_state_valid(tid u32, depth u32) bool {
+        if depth > 16 || tid == NO_ID || tid == TY_ERROR || tid.usize >= self.prog.types.infos.len {
+            return true
+        }
+        if tid == TY_USIZE || tid == TY_ISIZE {
+            return false
+        }
+        let ti = self.prog.types.infos[tid]
+        if ti.kind {
+        TyKind.Bool | TyKind.Int | TyKind.Float | TyKind.Endian | TyKind.Vec | TyKind.BitStruct => true
+        TyKind.Array => self.type_is_state_valid(ti.elem, depth + 1)
+        TyKind.Tuple => {
+            for i in 0..<ti.elems_len {
+                if !self.type_is_state_valid(self.prog.types.elem_pool[(ti.elems_start + i).usize], depth + 1) {
+                    return false
+                }
+            }
+            true
+        }
+        TyKind.Struct => {
+            if ti.decl_id == NO_ID || ti.decl_id.usize >= self.prog.structs.len {
+                return true
+            }
+            let st = self.prog.structs[ti.decl_id]
+            for j in 0..<st.fields_len {
+                if !self.type_is_state_valid(self.prog.struct_fields[(st.fields_start + j).usize].type_id, depth + 1) {
+                    return false
+                }
+            }
+            true
+        }
+        TyKind.Enum => {
+            if ti.decl_id == NO_ID || ti.decl_id.usize >= self.prog.enums.len {
+                return true
+            }
+            let en = self.prog.enums[ti.decl_id]
+            for j in 0..<en.variants_len {
+                let v = self.prog.enum_variants[(en.variants_start + j).usize]
+                for k in 0..<v.payloads_len {
+                    if !self.type_is_state_valid(self.prog.u32_pool[(v.payloads_start + k).usize], depth + 1) {
+                        return false
+                    }
+                }
+            }
+            true
+        }
+        _ => false
+        }
+    }
+
     mut fn check_block(mut ast Ast, eid u32, expected u32, mut diags DiagBag) u32 {
         if eid == NO_ID || eid.usize >= ast.exprs.len {
             return TY_VOID
         }
         let blk = ast.exprs[eid]
         self.push_scope()
+        var diverges = false
         for i in 0..<blk.items_len {
             let sid = ast.u32_pool[(blk.items_start + i).usize]
             self.check_stmt(mut ast, sid, mut diags)
+            let sk = ast.stmts[sid].kind
+            if sk == StmtKind.Return || sk == StmtKind.Become || sk == StmtKind.Break || sk == StmtKind.Continue {
+                diverges = true
+            }
         }
         var res = TY_VOID
         if blk.rhs_id != NO_ID {
             res = self.check_expr(mut ast, blk.rhs_id, expected, mut diags)
+        } else if diverges && expected != NO_ID && expected != TY_VOID {
+            res = expected
         }
         self.pop_scope()
         self.prog.expr_types[eid] = res
