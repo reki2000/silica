@@ -795,8 +795,7 @@ for f in "$ROOT_DIR"/tests/ui/*.slc; do
 done
 
 check_portable_and_modes "$ROOT_DIR/examples/sm83/sm83.slc"
-check_portable_and_modes "$ROOT_DIR/examples/interp/threaded.slc"
-check_portable_and_modes "$ROOT_DIR/examples/mini_psp"
+check_portable_and_modes "$ROOT_DIR/examples/jit_vm/main.slc"
 check_portable_and_modes "$ROOT_DIR/examples/mini_lang"
 
 

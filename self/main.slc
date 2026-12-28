@@ -453,6 +453,7 @@ fn import_dir(root_dir String, imp String) String {
     if {
     imp == "std.thread" => find_stdlib_dir("thread")
     imp == "std.gpu" => find_stdlib_dir("gpu")
+    imp == "std.alu" => find_stdlib_dir("alu")
     _ => join_path(root_dir, import_to_rel_path(imp))
     }
 }

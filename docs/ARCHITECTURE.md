@@ -6,13 +6,13 @@ This document describes the layout, compilation pipeline, determinism guarantees
 
 | Path | Description |
 | :--- | :--- |
-| `self/` | Self-hosted compiler written in Silica (`package slc`, 15 files: `span`, `token`, `lexer`, `ast`, `parser`, `pat`, `types`, `checker`, `validate`, `borrowck`, `codegen`, `bindgen`, `format`, `version`, `main`). `version.slc` is the single source of truth for the compiler version |
+| `self/` | Self-hosted compiler written in Silica (`package slc`, 18 files: `span`, `token`, `lexer`, `ast`, `parser`, `pat`, `types`, `checker`, `validate`, `borrowck`, `codegen`, `bindgen`, `format`, `json`, `lsp`, `lsp_query`, `version`, `main`). `version.slc` is the single source of truth for the compiler version |
 | `bootstrap/slc_boot.c` | Frozen portable C snapshot emitted from the verified fixed-point compiler |
-| `stdlib/` | Built-in standard libraries (`stdlib/thread/` with C pthread runtime, `stdlib/gpu/`) |
-| `examples/` | Reference programs (`sm83` + Dart FFI host, `mandelbulb_flutter`, `mini_psp`, `mini_lang`, `interp/threaded.slc`, `gpu_compute`) |
+| `stdlib/` | Built-in standard libraries (`stdlib/alu/`, `stdlib/thread/` with C pthread runtime, `stdlib/gpu/`) |
+| `examples/` | Reference programs (`sm83` + Dart FFI host, `boids_flutter`, `mini_lang`, `jit_vm`) |
 | `tests/` | Syntax (`tests/syntax/`), checker (`tests/check/`), runnable (`tests/run/`), and diagnostic UI (`tests/ui/`) test suites |
 | `scripts/` | Self-hosted test runner (`scripts/test-selfhost.sh`) |
-| `docs/` | LLM guide, language guide, grammar, architecture guide, and specifications |
+| `docs/` | LLM guide, CLI manual, language guide, grammar, and compiler architecture guide |
 | `Makefile` | Targets for `build`, `bootstrap`, `clean-bootstrap`, `test`, and `test-selfhost-debug` |
 
 ## 2. Compiler Pipeline
@@ -79,9 +79,9 @@ For emulator cores or GPU compute modules embedded in Flutter applications, Sili
    ```sh
    slc bindgen --c examples/sm83/sm83.slc
    slc bindgen --dart examples/sm83/sm83.slc
-   slc bindgen --wgsl examples/mandelbulb_flutter/mandelbulb.slc
+   slc bindgen --wgsl examples/boids_flutter/boids.slc
    ```
-3. Build the shared library directly with `slc build --shared examples/sm83/sm83.slc -o libsm83.so` (which defines `-DSLC_SHARED_LIB` and compiles with `-fPIC`), and load it from Dart/Flutter (see [`examples/sm83/dart_host/main.dart`](../examples/sm83/dart_host/main.dart) and [`examples/mandelbulb_flutter/main.dart`](../examples/mandelbulb_flutter/main.dart)).
+3. Build the shared library directly with `slc build --shared examples/sm83/sm83.slc -o libsm83.so` (which defines `-DSLC_SHARED_LIB` and compiles with `-fPIC`), and load it from Dart/Flutter (see [`examples/sm83/dart_host/main.dart`](../examples/sm83/dart_host/main.dart) and [`examples/boids_flutter/main.dart`](../examples/boids_flutter/main.dart)).
 
 ### Compilers for each target
 
@@ -116,4 +116,4 @@ make test-selfhost-debug  # Same suite compiled with ASan/UBSan + runtime bounds
 - All runnable programs in `tests/run/` (including packages, borrowing, threads, closures, and generics)
 - All diagnostic UI fixtures in `tests/ui/` (`E0201`–`E0412`)
 - CLI tools (`--version`, `fmt`, `bindgen --c/--dart/--wgsl`)
-- Reference examples (`examples/mini_lang`, `examples/mini_psp`, `examples/interp/threaded.slc`, `examples/sm83/sm83.slc`)
+- Reference examples (`examples/mini_lang`, `examples/jit_vm`, `examples/sm83/sm83.slc`)

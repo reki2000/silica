@@ -1,0 +1,288 @@
+package boids
+
+import std.gpu
+import std.thread
+
+const PARTICLE_COUNT usize = 16384
+const GRID_W usize = 64
+const GRID_H usize = 48
+const CELL_COUNT usize = 3072
+const EMPTY_CELL u32 = 0xFFFFFFFF
+
+// Shared GPU layouts verified by `slc bindgen --wgsl`.
+@repr(c)
+@gpu_layout(storage)
+pub struct Particle {
+    x f32
+    y f32
+    vx f32
+    vy f32
+}
+
+@repr(c)
+@gpu_layout(uniform)
+pub struct FrameParams {
+    width u32
+    height u32
+    count u32
+    fade f32
+}
+
+// Opaque FFI handle exposed to Flutter (`final class SimHandle extends ffi.Opaque` in Dart).
+@repr(c)
+pub struct SimHandle {}
+
+// Internal simulation + GPU renderer state owned by Silica.
+struct Sim {
+    width u32
+    height u32
+    particles [PARTICLE_COUNT]Particle
+    next [PARTICLE_COUNT]Particle
+    cell_head [CELL_COUNT]u32
+    cell_next [PARTICLE_COUNT]u32
+    dev gpu.Device
+    tex gpu.Texture
+    surf gpu.Surface
+    trail gpu.Buffer[f32]
+    ring gpu.Ring[Particle]
+    params gpu.ParamRing[FrameParams]
+    ks gpu.KernelSet
+}
+
+extern "C" {
+    fn calloc(n usize, size usize) *mut u8
+    fn free(p *mut u8)
+}
+
+fn clamp_cell(v i32, lim i32) usize {
+    if v < 0 { 0 } else if v >= lim { (lim - 1).usize } else { v.usize }
+}
+
+fn cell_index(x f32, y f32) usize {
+    let cx = clamp_cell((x * GRID_W.f32).i32, GRID_W.i32)
+    let cy = clamp_cell((y * GRID_H.f32).i32, GRID_H.i32)
+    cy * GRID_W + cx
+}
+
+// Updates a disjoint slice [start, start + out.len) of particles using the spatial hash grid.
+fn step_range(
+    src []Particle,
+    cell_head []u32,
+    cell_next []u32,
+    start usize,
+    out mut []Particle,
+    dt f32,
+    attr_x f32,
+    attr_y f32,
+    attr_force f32,
+) {
+    let radius f32 = 0.022
+    let r2 = radius * radius
+    let sep_r2 = (radius * 0.45) * (radius * 0.45)
+
+    for k in 0..<out.len {
+        let idx = start + k
+        let p = src[idx]
+        let cx = clamp_cell((p.x * GRID_W.f32).i32, GRID_W.i32).i32
+        let cy = clamp_cell((p.y * GRID_H.f32).i32, GRID_H.i32).i32
+
+        var sep_x f32 = 0.0
+        var sep_y f32 = 0.0
+        var ali_x f32 = 0.0
+        var ali_y f32 = 0.0
+        var coh_x f32 = 0.0
+        var coh_y f32 = 0.0
+        var neighbors u32 = 0
+
+        for oy in 0..<3 {
+            let ny = cy + oy.i32 - 1
+            if ny < 0 || ny >= GRID_H.i32 { continue }
+            for ox in 0..<3 {
+                let nx = cx + ox.i32 - 1
+                if nx < 0 || nx >= GRID_W.i32 { continue }
+                var j = cell_head[ny.usize * GRID_W + nx.usize]
+                var scanned u32 = 0
+                for j != EMPTY_CELL && scanned < 24 {
+                    if j.usize != idx {
+                        let q = src[j.usize]
+                        let rx = q.x - p.x
+                        let ry = q.y - p.y
+                        let d2 = rx * rx + ry * ry
+                        if d2 > 0.0000001 && d2 < r2 {
+                            ali_x += q.vx
+                            ali_y += q.vy
+                            coh_x += q.x
+                            coh_y += q.y
+                            neighbors += 1
+                            if d2 < sep_r2 {
+                                let inv = 1.0 / (d2 + 0.00002)
+                                sep_x -= rx * inv
+                                sep_y -= ry * inv
+                            }
+                        }
+                    }
+                    j = cell_next[j.usize]
+                    scanned += 1
+                }
+            }
+        }
+
+        var vx = p.vx + sep_x * 0.00018 * dt
+        var vy = p.vy + sep_y * 0.00018 * dt
+        if neighbors > 0 {
+            let inv_n = 1.0 / neighbors.f32
+            vx += (ali_x * inv_n - p.vx) * 1.8 * dt
+            vy += (ali_y * inv_n - p.vy) * 1.8 * dt
+            vx += (coh_x * inv_n - p.x) * 1.2 * dt
+            vy += (coh_y * inv_n - p.y) * 1.2 * dt
+        }
+        if attr_force != 0.0 {
+            let tx = attr_x - p.x
+            let ty = attr_y - p.y
+            let td2 = tx * tx + ty * ty + 0.004
+            vx += tx / td2 * attr_force * dt
+            vy += ty / td2 * attr_force * dt
+        }
+
+        let sp = (vx * vx + vy * vy).sqrt
+        if sp > 0.55 {
+            vx = vx / sp * 0.55
+            vy = vy / sp * 0.55
+        } else if sp < 0.08 && sp > 0.0001 {
+            vx = vx / sp * 0.08
+            vy = vy / sp * 0.08
+        }
+
+        var nx = p.x + vx * dt
+        var ny = p.y + vy * dt
+        if nx < 0.0 { nx += 1.0 } else if nx >= 1.0 { nx -= 1.0 }
+        if ny < 0.0 { ny += 1.0 } else if ny >= 1.0 { ny -= 1.0 }
+        out[k] = Particle{x: nx, y: ny, vx: vx, vy: vy}
+    }
+}
+
+fn step_simulation(mut sim Sim, dt f32, attr_x f32, attr_y f32, attr_force f32) {
+    // 1. Rebuild the spatial hash grid in O(N).
+    for c in 0..<CELL_COUNT { sim.cell_head[c] = EMPTY_CELL }
+    for i in 0..<PARTICLE_COUNT {
+        let c = cell_index(sim.particles[i].x, sim.particles[i].y)
+        sim.cell_next[i] = sim.cell_head[c]
+        sim.cell_head[c] = i.u32
+    }
+
+    // 2. Parallel neighbor search and integration across 4 threads via disjoint slices.
+    let src = sim.particles[0..<PARTICLE_COUNT]
+    let head = sim.cell_head[0..<CELL_COUNT]
+    let next_idx = sim.cell_next[0..<PARTICLE_COUNT]
+    let half = PARTICLE_COUNT / 2
+    let q = PARTICLE_COUNT / 4
+    let (left, right) = sim.next.splitAtMut(half)
+    let (s0, s1) = left.splitAtMut(q)
+    let (s2, s3) = right.splitAtMut(q)
+
+    thread.scope {
+        let t0 = spawn step_range(src, head, next_idx, 0, s0, dt, attr_x, attr_y, attr_force)
+        let t1 = spawn step_range(src, head, next_idx, q, s1, dt, attr_x, attr_y, attr_force)
+        let t2 = spawn step_range(src, head, next_idx, half, s2, dt, attr_x, attr_y, attr_force)
+        step_range(src, head, next_idx, half + q, s3, dt, attr_x, attr_y, attr_force)
+        t0.join()
+        t1.join()
+        t2.join()
+    }
+
+    sim.particles[0..<PARTICLE_COUNT].copyFrom(sim.next[0..<PARTICLE_COUNT])
+}
+
+fn init_particles(particles mut []Particle) {
+    var rng u32 = 0x12345678
+    for i in 0..<particles.len {
+        rng = rng * 1664525 + 1013904223
+        let x = (rng >> 8).f32 / 16777216.0
+        rng = rng * 1664525 + 1013904223
+        let y = (rng >> 8).f32 / 16777216.0
+        rng = rng * 1664525 + 1013904223
+        let vx = ((rng >> 8).f32 / 16777216.0 - 0.5) * 0.4
+        rng = rng * 1664525 + 1013904223
+        let vy = ((rng >> 8).f32 / 16777216.0 - 0.5) * 0.4
+        particles[i] = Particle{x: x, y: y, vx: vx, vy: vy}
+    }
+}
+
+// Inline copy of boids.wgsl for zero-IO shader creation via `std.gpu`.
+const BOIDS_WGSL Str = "struct Particle { x: f32, y: f32, vx: f32, vy: f32 }\nstruct FrameParams { width: u32, height: u32, count: u32, fade: f32 }\n@group(0) @binding(0) var<storage, read> particles: array<Particle>;\n@group(0) @binding(1) var<storage, read_write> trail: array<f32>;\n@group(0) @binding(2) var out_tex: texture_storage_2d<rgba8unorm, write>;\n@group(0) @binding(3) var<uniform> params: FrameParams;\n@compute @workgroup_size(64, 1, 1) fn splat_cs(@builtin(global_invocation_id) gid: vec3<u32>) {}\n@compute @workgroup_size(8, 8, 1) fn resolve_cs(@builtin(global_invocation_id) gid: vec3<u32>) {}\n"
+
+@export(flutter)
+pub fn boids_create(width u32, height u32) *mut SimHandle {
+    let sim = unsafe { bitcast(*mut Sim, calloc(1, sizeOf(Sim))) }
+
+    var cfg = gpu.DeviceConfig.defaults
+    cfg ..power = gpu.Power.HighPerf ..label = "boids"
+    var dev = gpu.open(cfg) ?? return unsafe { bitcast(*mut SimHandle, sim) }
+
+    let tex = dev.texture(gpu.TextureConfig.storageRGBA8(width, height))
+    let surf = dev.surfaceFromCanvas("flutter") ?? return unsafe { bitcast(*mut SimHandle, sim) }
+    let trail = gpu.Buffer[f32].storageRW(mut dev, width.usize * height.usize * 4, "trail")
+    let ring = gpu.Ring[Particle].new(mut dev, PARTICLE_COUNT, 3, "particles")
+    let params = gpu.ParamRing[FrameParams].new(mut dev, 1, 3, "params")
+
+    let entries [2]Str = ["splat_cs", "resolve_cs"]
+    let bindings [4]gpu.BindEntry = [
+        gpu.bindRingRO[Particle](0, ring),
+        gpu.bindRW[f32](1, trail),
+        gpu.bindStorageTex(2, tex),
+        gpu.bindDynParam[FrameParams](3, params),
+    ]
+    let ks = dev.kernelSet(BOIDS_WGSL, entries[0..<2], bindings[0..<4], "boids_cs") ?? return unsafe { bitcast(*mut SimHandle, sim) }
+
+    unsafe {
+        sim->width = width
+        sim->height = height
+        sim->dev = move dev
+        sim->tex = move tex
+        sim->surf = move surf
+        sim->trail = move trail
+        sim->ring = move ring
+        sim->params = move params
+        sim->ks = move ks
+        init_particles(sim->particles[0..<PARTICLE_COUNT])
+        bitcast(*mut SimHandle, sim)
+    }
+}
+
+@export(flutter)
+pub fn boids_texture_id(h *const SimHandle) i64 =
+    unsafe { (*bitcast(*const Sim, h)).surf.flutterTextureID }
+
+@export(flutter)
+pub fn boids_step_and_render(h *mut SimHandle, dt f32, attr_x f32, attr_y f32, attr_force f32) {
+    let clamped_dt = dt.clamp(0.001, 0.033)
+    unsafe {
+        let sim = bitcast(*mut Sim, h)
+        step_simulation(mut *sim, clamped_dt, attr_x, attr_y, attr_force)
+
+        (*sim).ring.nextFrame()
+        let _span = (*sim).ring.pushSlice((*sim).particles[0..<PARTICLE_COUNT]) ?? return
+        (*sim).params.nextFrame()
+        let off = (*sim).params.push(FrameParams{
+            width: sim->width,
+            height: sim->height,
+            count: PARTICLE_COUNT.u32,
+            fade: 0.90,
+        }) ?? return
+
+        var enc = (*sim).dev.encoder()
+        var pass = enc.beginCompute("boids")
+        pass.kernelDyn((*sim).ks, 0, off)
+        pass.dispatch1D(PARTICLE_COUNT.u32, 64)
+        pass.kernelDyn((*sim).ks, 1, off)
+        pass.dispatch2D(sim->width, sim->height, 8, 8)
+        pass.end()
+        enc.presentTexture((*sim).tex, mut(*sim).surf, gpu.PresentConfig.smooth)
+        let _seq = (*sim).dev.submit(move enc)
+    }
+}
+
+@export(flutter)
+pub fn boids_destroy(h *mut SimHandle) {
+    unsafe { free(bitcast(*mut u8, h)) }
+}

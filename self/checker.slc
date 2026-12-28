@@ -5266,41 +5266,7 @@ impl CheckerState {
                 }
             }
         }
-        // `a.aluAdd(b, c)` / `a.aluSub(b, c)` on integers, and `v.store(mut dst)` on SIMD vectors
-        if rti.kind == TyKind.Int && (method == "aluAdd" || method == "aluSub") && args_len == 2 {
-            let a0 = ast.call_args[ast.u32_pool[args_start]].expr_id
-            let a1 = ast.call_args[ast.u32_pool[(args_start + 1).usize]].expr_id
-            let a0_sp = ast.exprs[a0].sp
-            let a1_sp = ast.exprs[a1].sp
-            let flag_t = self.prog.types.make_int(1, false)
-            let _ = self.check_expr(mut ast, a0, rt, mut diags)
-            let _ = self.unify_assign(mut ast, rt, a0, a0_sp, mut diags)
-            let _ = self.check_expr(mut ast, a1, flag_t, mut diags)
-            let _ = self.unify_assign(mut ast, flag_t, a1, a1_sp, mut diags)
-            var aname = String.from("slc_alu_res_")
-            aname.pushString(self.prog.types.mangles[rt])
-            var atid = NO_ID
-            if self.prog.struct_map.get(aname) {
-            sid u32 => atid = self.prog.structs[sid].type_id
-            none => {
-                let sid = self.prog.structs.len.u32
-                atid = self.prog.types.make_struct(sid, aname.clone)
-                let nid = self.prog.intern_str(move aname.clone)
-                let fstart = self.prog.struct_fields.len.u32
-                let u1_t = self.prog.types.make_int(1, false)
-                self.prog.struct_fields.push(ResolvedField{name_id: self.prog.intern_str(move String.from("val")), type_id: rt})
-                self.prog.struct_fields.push(ResolvedField{name_id: self.prog.intern_str(move String.from("z")), type_id: u1_t})
-                self.prog.struct_fields.push(ResolvedField{name_id: self.prog.intern_str(move String.from("h")), type_id: u1_t})
-                self.prog.struct_fields.push(ResolvedField{name_id: self.prog.intern_str(move String.from("c")), type_id: u1_t})
-                self.prog.struct_fields.push(ResolvedField{name_id: self.prog.intern_str(move String.from("v")), type_id: u1_t})
-                self.prog.struct_fields.push(ResolvedField{name_id: self.prog.intern_str(move String.from("n")), type_id: u1_t})
-                self.prog.structs.push(StructInfo{name_id: nid, decl_id: NO_ID, type_id: atid, fields_start: fstart, fields_len: 6, drop_fn_id: NO_ID, args_start: 0, args_len: 0})
-                self.prog.struct_map.set(move aname, sid)
-            }
-            }
-            self.prog.expr_res[eid] = mk_expr_res(ResKind.MathOp, if method == "aluAdd" { 21 } else { 22 }, atid, true)
-            return (atid, true)
-        }
+        // `v.store(mut dst)` on SIMD vectors
         if rti.kind == TyKind.Vec {
             return self.check_vec_method(mut ast, eid, rt, method, args_start, args_len, sp, mut diags)
         }
@@ -5593,23 +5559,6 @@ impl CheckerState {
             if !lv.2 {
                 if rname == "bits" && (method == "concat" || method == "carryAt" || method == "extract") {
                     return self.check_bits_call(mut ast, eid, method, ex.items_start, ex.items_len, ex.sp, mut diags)
-                }
-                if rname == "alu" && (method == "add" || method == "sub") && ex.items_len == 3 {
-                    // `alu.add(a, b, c)` is `a.aluAdd(b, c)`
-                    let a0 = ast.call_args[ast.u32_pool[ex.items_start]].expr_id
-                    let _ = self.check_expr(mut ast, a0, NO_ID, mut diags)
-                    let at = self.materialize_untyped(mut ast, a0)
-                    if at == TY_ERROR { return TY_ERROR }
-                    if self.prog.types.kind_of(at) != TyKind.Int {
-                        self.err(mut diags, ex.sp, move String.from("the operands of `alu.add` and `alu.sub` must be integers"))
-                        return TY_ERROR
-                    }
-                    let mname = String.from(if method == "add" { "aluAdd" } else { "aluSub" })
-                    ast.exprs[eid].text_id = ast.intern_str(move mname.clone)
-                    ast.exprs[eid].lhs_id = a0
-                    ast.exprs[eid].items_start = ex.items_start + 1
-                    ast.exprs[eid].items_len = 2
-                    return self.check_builtin_method(mut ast, eid, a0, at, mname, ex.items_start + 1, 2, ex.sp, mut diags).0
                 }
                 // `u8x16.load(arr)` / `f64x2.splat(val)`
                 if (method == "load" || method == "splat") && ex.items_len == 1 && rname.len >= 5 {
