@@ -3,11 +3,12 @@ STD ?= gnu11
 CFLAGS ?= -O2 -Wall -Wextra -Wno-unused-parameter -Wno-unused-function
 LDFLAGS ?= -lm
 
-.PHONY: stage0 bootstrap bootstrap-debug clean-bootstrap test test-selfhost test-selfhost-debug
+.PHONY: all build bootstrap bootstrap-debug clean-bootstrap test test-selfhost test-selfhost-debug
 
-stage0:
-	@mkdir -p bin
-	go build -o bin/slc ./cmd/slc
+all: bootstrap
+
+build: bootstrap
+	cp bin/slc2 bin/slc
 
 bootstrap:
 	@mkdir -p bin
@@ -26,10 +27,9 @@ bootstrap-debug: bootstrap
 	@echo "Debug self-hosted compiler verified: bin/slc1_debug"
 
 clean-bootstrap:
-	rm -f bin/slc0 bin/slc1 bin/slc1_debug bin/slc2 bin/s1_port.c bin/s2_port.c
+	rm -f bin/slc bin/slc0 bin/slc1 bin/slc1_debug bin/slc2 bin/s1_port.c bin/s2_port.c
 
-test:
-	go test -p 1 ./...
+test: test-selfhost
 
 test-selfhost:
 	@if [ ! -x bin/slc1 ]; then $(MAKE) bootstrap; fi

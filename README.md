@@ -70,28 +70,19 @@ impl Sm83 {
 
 ## Quick Start
 
-### Option A: Zero-Go Bootstrap (C compiler only)
-
-Requires `clang` or `gcc` and `make`:
+Requires `clang` (or `gcc` for bootstrapping) and `make` — **zero Go dependencies**:
 
 ```sh
-make bootstrap            # Uses default CC (or override below)
-make CC=clang bootstrap   # Bootstrap with Clang
-make CC=gcc bootstrap     # Bootstrap with GCC
+make build                # Bootstraps and produces bin/slc
+make CC=clang bootstrap   # Bootstrap with Clang and verify fixed point
+make CC=gcc bootstrap     # Bootstrap with GCC and verify fixed point
+make test                 # Run the full self-hosted test suite
+make test-selfhost-debug  # Run the full suite with ASan/UBSan + bounds checks
 ```
 
-This compiles `bootstrap/slc_boot.c` into `bin/slc0`, builds `bin/slc1` and `bin/slc2` from [`self/`](self/), and verifies byte-for-byte convergence across `bootstrap/slc_boot.c`, `bin/s1_port.c`, and `bin/s2_port.c`. Run `make clean-bootstrap` to remove generated bootstrap artifacts.
+`make bootstrap` compiles `bootstrap/slc_boot.c` into `bin/slc0`, builds `bin/slc1` and `bin/slc2` from [`self/`](self/), and verifies byte-for-byte convergence across `bootstrap/slc_boot.c`, `bin/s1_port.c`, and `bin/s2_port.c`. Run `make clean-bootstrap` to remove generated bootstrap artifacts.
 
-> Note: Building target programs via `slc2 build` / `slc2 run` invokes `/usr/bin/clang -std=c23`.
-
-### Option B: Stage 0 Reference Compiler (Go 1.24+ & Clang)
-
-Zero external Go dependencies (standard library only):
-
-```sh
-make stage0   # go build -o bin/slc ./cmd/slc
-make test     # go test -p 1 ./...
-```
+> Note: Building target programs via `slc build` / `slc run` invokes `/usr/bin/clang -std=c23`.
 
 ## CLI Overview
 
