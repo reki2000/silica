@@ -155,6 +155,7 @@ Primary   := IntLit | FloatLit | StringLit | FString | CharLit | "true" | "false
            | "." Member CallArgs?                        // `.Variant` of the expected enum
            | "(" Expr ")" | "(" Expr "," ( Expr % "," )? ")"
            | "[" ( Expr % "," )? "]"
+           | "[" Expr ";" Expr "]"                       // array of a repeated value; constant length
            | StructLit | Block | If
            | "unsafe" Block
 

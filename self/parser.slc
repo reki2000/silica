@@ -3049,8 +3049,13 @@ impl ParserState {
         let start = tokSpan(self.advance(toks)) // [
         self.parenDepth += 1
         var elems = List[u32].new
+        var fillLen = NO_ID // `n` in `[v; n]`
         for !self.at(toks, TokKind.RBracket) && !self.at(toks, TokKind.EOF) {
             elems.push(self.parseExpr(sm, toks, mut ast, mut diags, true))
+            if elems.len == 1 && self.matchTok(toks, TokKind.Semicolon) {
+                fillLen = self.parseExpr(sm, toks, mut ast, mut diags, true)
+                break
+            }
             if !self.matchTok(toks, TokKind.Comma) {
                 break
             }
@@ -3059,6 +3064,7 @@ impl ParserState {
         self.parenDepth -= 1
         let eSl = ast.commitU32s(elems)
         var ex = mkEmptyExpr(ExprKind.ArrayLit, self.spanFrom(toks, start))
+        ex.extraId = fillLen
         ex.itemsStart = eSl.0
         ex.itemsLen = eSl.1
         ast.addExpr(ex)

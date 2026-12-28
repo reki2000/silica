@@ -234,10 +234,11 @@ impl Bus for CpuBus {
 - Inside `impl` and `interface`, `self` is implicit: `fn` borrows `self` immutably, `mut fn` borrows `self` mutably, `move fn` consumes `self` by value, and `static fn` declares an associated function without `self` (called as `Type.f(...)`). Modifier order is `Attr* pub? unsafe? (mut | move | static)? fn`. Explicit `self` in parameter lists and `mut`/`move`/`static` on top-level or `extern` functions are syntax errors (`E0101`).
 - **Implicit `self.` access**: Inside non-`static` `impl` methods, direct fields and methods of `self` may be accessed without the `self.` prefix (resolution order: locals/params → `self` fields/methods → package constants/functions). If a parameter or local shadows a `self` member, the compiler emits a `W0201` warning and explicit `self.name` disambiguates.
 - **Inferred array length (`[_]T`)**: In `const`, `let`, and `var` declarations with an initializer (including nested `[_][_]T`), `[_]T` infers the fixed array length `N` from the initializer (rejected with `E0201` in positions without an initializer or on empty `[]`).
+- **Repeated value (`[value; length]`)**: `[0; 256]` is an array of 256 zeros, and `[[0; 4]; 8]` has 8 rows. The length is a constant, also a parameter such as `N`. The value is evaluated once and copied, so its type must not own memory and must not be `@noncopy` or `@linear` (`E0201`).
 - **`@state` serialization**: Annotating a `struct`, `enum`, or `bitstruct` with `@state` enforces compile-time serializability (rejecting raw pointers, function pointers, `usize`/`isize`, heap containers, and non-`@state` user types with `E0201`) and generates `static fn stateSize() usize`, `fn saveState(dst mut []u8) usize | StateErr`, and `mut fn loadState(src []u8) usize | StateErr` using a deterministic, padding-free little-endian wire format (`StateErr` = `BufferTooSmall | InvalidTag`).
 - `impl` blocks can be split across multiple files in the same package, and can target primitive and built-in types (`impl u32 { ... }`, `impl Str { ... }`, `impl String { ... }`) to add extension methods, 0-arg getters, and associated `static fn` functions without extra keywords.
 - Interface-typed parameters are monomorphized automatically at every call site (zero dynamic dispatch overhead).
-- User-defined generics use square brackets: `struct Arena[T] { ... }`, `impl Arena[T] { ... }`, `fn swap[T](mut a T, mut b T)`. Arguments are inferred, or given explicitly: `id[u64](5)`.
+- User-defined generics use square brackets: `struct Arena[T] { ... }`, `impl Arena[T] { ... }`, `fn swap[T](mut a T, mut b T)`. Arguments are inferred, or given explicitly: `id[u64](5)`, and for a method `list.pick[3](x)`. The brackets may leave out the last arguments that the call itself gives. An argument that is neither written nor inferred is an error (`E0201`).
 - A generic parameter with a type is a constant. It takes a constant expression and works as an array length:
   ```silica
   struct Ring[T, N usize] {
@@ -276,6 +277,7 @@ impl Bus for CpuBus {
   - Infinite: `for { ... }`
   - Half-open range: `for i in 0..<n { ... }`
   - Inclusive range: `for i in 0..=n { ... }`
+  - The variable of a range has the type of the bounds. When both bounds are untyped constants, as in `0..<4`, the first use that needs another integer type than `usize`, such as `f(i)` for a `u32` parameter or `sum += i`, gives the type, if the bounds fit in it. Otherwise it is `usize`.
   - Collection: `for x in coll { ... }` or `for i, x in coll { ... }` (`[N]T`, `[]T`, `mut []T`, `List[T]`, `String`)
   - 3-clause: `for var i = 0; i < n; i += 1 { ... }`
   - Supports `break` and `continue`.

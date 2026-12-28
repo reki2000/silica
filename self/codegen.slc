@@ -2349,6 +2349,11 @@ impl Codegen {
             let start = ast.exprs[eid].itemsStart
             let len = ast.exprs[eid].itemsLen
             let elemT = prog.types.infos[tid].elem
+            if ast.exprs[eid].extraId != NO_ID {
+                let n = prog.types.infos[tid].arrLen
+                if n == 0 { return cZeroInit(prog, tid) }
+                s.pushStr("[0 ... "); s.pushU64(n - 1); s.pushStr("] = ")
+            }
             for i in 0..<len {
                 if i > 0 { s.pushStr(", ") }
                 s.pushString(self.emitConstInit(ast, prog, ast.u32Pool[(start + i).usize], elemT))
@@ -3192,6 +3197,8 @@ impl Codegen {
         if ex.kind != ExprKind.ArrayLit {
             return !self.isArray(prog, prog.exprTypes[eid])
         }
+        // C evaluates the value of a range of elements once or for each of them
+        if ex.extraId != NO_ID && self.hasEffect(ast, prog, ast.u32Pool[ex.itemsStart]) { return false }
         for i in 0..<ex.itemsLen {
             if !self.isBraceInit(ast, prog, ast.u32Pool[(ex.itemsStart + i).usize]) {
                 return false
@@ -3226,6 +3233,19 @@ impl Codegen {
             return
         }
         _ => {}
+        }
+        if ex.kind == ExprKind.ArrayLit && ex.extraId != NO_ID && !self.isBraceInit(ast, prog, eid) {
+            let elemT = prog.types.infos[tid].elem
+            let val = self.nextTemp("fill")
+            let idx = self.nextTemp("i")
+            writeIndent(mut out, ind)
+            out.pushStr("{ "); out.pushString(cDeclStr(prog, elemT, val.clone)); out.pushStr(" = {0};\n")
+            self.emitAssignVal(ast, prog, val, ast.u32Pool[ex.itemsStart], mut out, ind + 1)
+            writeIndent(mut out, ind)
+            out.pushStr("for (size_t "); out.pushString(idx); out.pushStr(" = 0; "); out.pushString(idx); out.pushStr(" < "); out.pushU64(prog.types.infos[tid].arrLen)
+            out.pushStr("ULL; "); out.pushString(idx); out.pushStr("++) memcpy(&"); out.pushString(dst); out.pushByte('['); out.pushString(idx)
+            out.pushStr("], &"); out.pushString(val); out.pushStr(", sizeof("); out.pushString(val); out.pushStr(")); }\n")
+            return
         }
         if ex.kind == ExprKind.ArrayLit && !self.isBraceInit(ast, prog, eid) {
             for i in 0..<ex.itemsLen {

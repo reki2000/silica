@@ -1322,6 +1322,9 @@ impl BorrowChecker {
             }
         }
         ExprKind.ArrayLit | ExprKind.TupleLit => {
+            if ex.kind == ExprKind.ArrayLit && ex.extraId != NO_ID && typeHas(ast, prog, prog.types.infos[prog.exprTypes[eid]].elem, TypeTrait.NoCopy, 0) {
+                self.errorStr("E0201", ex.sp, "`[value; length]` copies the value, but its type cannot be copied", mut diags)
+            }
             for i in 0..<ex.itemsLen {
                 self.check(ast, prog, ast.u32Pool[(ex.itemsStart + i).usize], true, mut diags)
             }

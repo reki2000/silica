@@ -1,0 +1,87 @@
+package main
+
+fn half(x u32) u32 = x / 2
+fn signed(x i32) i32 = x - 1
+fn byte(x u8) u8 = x
+fn size(x usize) usize = x
+
+struct Grid {
+    cells [16]u32
+    limit i64
+}
+
+impl Grid {
+    mut fn fill() {
+        for y in 0..<4 {
+            for x in 0..<4 {
+                cells[y * 4 + x] = half(y * 100 + x)
+            }
+        }
+    }
+}
+
+pub fn main() {
+    var g = Grid{cells: [0; 16], limit: 3}
+    g.fill()
+    assertEq(g.cells[13], 150)
+
+    var mask = 0.u32
+    for i in 0..<8 { mask |= 1 << i }
+    assertEq(mask, 0xff)
+
+    // a use as a value of another type gives the type of the variable
+    var total = 0.u32
+    for i in 0..<10 { total += i }
+    assertEq(total, 45)
+
+    var down = 0.i32
+    for i in -3..=3 { down += signed(i) }
+    assertEq(down, -7)
+
+    // 255 fits in u8, so the loop ends after it
+    var seen = 0.u32
+    for i in 0..=255 { if byte(i) == i { seen += 1 } }
+    assertEq(seen, 256)
+
+    // each use of the variable has the same type
+    var wide = 0.i64
+    for i in 0..<5 {
+        let twice = i * 2
+        if i < g.limit { wide += twice }
+    }
+    assertEq(wide, 6)
+
+    // the type of an outer variable reaches the inner one, and the other way round
+    var sum = 0.u32
+    for a in 0..<3 {
+        for b in 0..<3 {
+            for c in 0..<3 { sum += half(a * 9 + b * 3 + c) }
+        }
+    }
+    assertEq(sum, 169)
+
+    // the type reaches an inner loop through a variable
+    var cells [8]u32 = [0; 8]
+    for row in 0..<2 {
+        let start = half(row * 8)
+        for col in 0..<4 { cells[start + col] = 1 }
+    }
+    for row in 0..<2 {
+        let start = row * 4
+        for col in 0..<4 {
+            for z in 0..<1 { cells[start + col + z] += half(row * 4) }
+        }
+    }
+    assertEq(cells[3], 1)
+    assertEq(cells[7], 3)
+
+    // without such a use it is usize
+    var last = 0.usize
+    for i in 0..<4 { last = size(i) + i }
+    assertEq(last, 6)
+    for i in 0..<4 {
+        let v = i
+        assertEq(size(v), i)
+    }
+    os.println("ok")
+}
