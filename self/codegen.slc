@@ -304,6 +304,14 @@ fn c_type_str(prog CheckedProg, tid u32) String {
         if ti.decl_id != NO_ID { return prog.strs[prog.bitstructs[ti.decl_id].name_id].clone }
         String.from("uint32_t")
     }
+    TyKind.View => {
+        if ti.decl_id != NO_ID && ti.decl_id.usize < prog.views.len {
+            var s = c_type_str(prog, prog.views[ti.decl_id].target_tid)
+            s.pushByte('*')
+            return s
+        }
+        String.from("void*")
+    }
     TyKind.Option => opt_cname(prog, tid)
     TyKind.Union => prog.types.mangles[tid].clone
     TyKind.NoneType => String.from("uint8_t")
@@ -2186,7 +2194,7 @@ impl Codegen {
                 let p = prog.func_params[(fi.params_start + i).usize]
                 let pti = prog.types.infos[p.type_id]
                 let pname = c_ident(prog.strs[p.name_id])
-                if p.mode == ParamMode.Mut {
+                if p.mode == ParamMode.Mut && pti.kind != TyKind.View {
                     if pti.kind == TyKind.Array {
                         s.pushString(c_ptr_decl(prog, pti.elem, pname))
                     } else {
@@ -2211,6 +2219,260 @@ impl Codegen {
         }
         s.pushByte(')')
         s
+    }
+}
+
+fn state_wire_size(prog CheckedProg, tid u32) u64 {
+    if tid == NO_ID || tid == TY_ERROR || tid.usize >= prog.types.infos.len {
+        return 0
+    }
+    let ti = prog.types.infos[tid]
+    if ti.kind {
+    TyKind.Bool => 1
+    TyKind.Int => ((ti.width.u64 + 7) / 8)
+    TyKind.Float => if ti.width == 32 { 4 } else { 8 }
+    TyKind.Endian => ((ti.width.u64 + 7) / 8)
+    TyKind.BitStruct => {
+        if ti.decl_id != NO_ID && ti.decl_id.usize < prog.bitstructs.len {
+            ((prog.bitstructs[ti.decl_id].width.u64 + 7) / 8)
+        } else { 4 }
+    }
+    TyKind.Array => ti.arr_len * state_wire_size(prog, ti.elem)
+    TyKind.Tuple => {
+        var total u64 = 0
+        for i in 0..<ti.elems_len {
+            total += state_wire_size(prog, prog.types.elem_pool[(ti.elems_start + i).usize])
+        }
+        total
+    }
+    TyKind.Struct => {
+        var total u64 = 0
+        if ti.decl_id != NO_ID && ti.decl_id.usize < prog.structs.len {
+            let st = prog.structs[ti.decl_id]
+            for j in 0..<st.fields_len {
+                total += state_wire_size(prog, prog.struct_fields[(st.fields_start + j).usize].type_id)
+            }
+        }
+        total
+    }
+    TyKind.Enum => {
+        var max_p u64 = 0
+        if ti.decl_id != NO_ID && ti.decl_id.usize < prog.enums.len {
+            let en = prog.enums[ti.decl_id]
+            if !en.has_payloads {
+                return 4
+            }
+            for j in 0..<en.variants_len {
+                let v = prog.enum_variants[(en.variants_start + j).usize]
+                var vsz u64 = 0
+                for k in 0..<v.payloads_len {
+                    vsz += state_wire_size(prog, prog.u32_pool[(v.payloads_start + k).usize])
+                }
+                if vsz > max_p { max_p = vsz }
+            }
+        }
+        4 + max_p
+    }
+    _ => 0
+    }
+}
+
+fn emit_state_write_val(prog CheckedProg, tid u32, expr String, depth u32, mut out String) {
+    let ti = prog.types.infos[tid]
+    if ti.kind {
+    TyKind.Bool => {
+        out.pushStr("    buf.ptr[off++] = ("); out.pushString(expr); out.pushStr(") ? 1U : 0U;\n")
+    }
+    TyKind.Int | TyKind.Endian => {
+        let nb = (ti.width.u64 + 7) / 8
+        out.pushStr("    { uint64_t _w = (uint64_t)("); out.pushString(expr); out.pushStr("); for (size_t _b = 0; _b < ")
+        out.pushU64(nb); out.pushStr("; _b++) buf.ptr[off++] = (uint8_t)(_w >> (_b * 8U)); }\n")
+    }
+    TyKind.Float => {
+        let nb u64 = if ti.width == 32 { 4 } else { 8 }
+        out.pushStr("    { "); out.pushString(c_type_str(prog, tid)); out.pushStr(" _fv = "); out.pushString(expr)
+        out.pushStr("; memcpy(buf.ptr + off, &_fv, "); out.pushU64(nb); out.pushStr("); off += "); out.pushU64(nb); out.pushStr("; }\n")
+    }
+    TyKind.BitStruct => {
+        let nb = (prog.bitstructs[ti.decl_id].width.u64 + 7) / 8
+        out.pushStr("    { uint64_t _w = (uint64_t)("); out.pushString(expr); out.pushStr(".raw); for (size_t _b = 0; _b < ")
+        out.pushU64(nb); out.pushStr("; _b++) buf.ptr[off++] = (uint8_t)(_w >> (_b * 8U)); }\n")
+    }
+    TyKind.Array => {
+        var iv = String.from("_si"); iv.pushU64(depth.u64)
+        out.pushStr("    for (size_t "); out.pushString(iv); out.pushStr(" = 0; "); out.pushString(iv); out.pushStr(" < ")
+        out.pushU64(ti.arr_len); out.pushStr("; "); out.pushString(iv); out.pushStr("++) {\n")
+        var sub = expr.clone; sub.pushByte('['); sub.pushString(iv); sub.pushByte(']')
+        emit_state_write_val(prog, ti.elem, sub, depth + 1, mut out)
+        out.pushStr("    }\n")
+    }
+    TyKind.Struct => {
+        let st = prog.structs[ti.decl_id]
+        for j in 0..<st.fields_len {
+            let f = prog.struct_fields[(st.fields_start + j).usize]
+            var sub = expr.clone; sub.pushByte('.'); sub.pushString(c_ident(prog.strs[f.name_id].clone))
+            emit_state_write_val(prog, f.type_id, sub, depth + 1, mut out)
+        }
+    }
+    TyKind.Enum => {
+        let en = prog.enums[ti.decl_id]
+        if !en.has_payloads {
+            out.pushStr("    { uint32_t _t = (uint32_t)("); out.pushString(expr)
+            out.pushStr("); for (size_t _b = 0; _b < 4; _b++) buf.ptr[off++] = (uint8_t)(_t >> (_b * 8U)); }\n")
+        } else {
+            let max_p = state_wire_size(prog, tid) - 4
+            out.pushStr("    { uint32_t _t = (uint32_t)("); out.pushString(expr)
+            out.pushStr(".tag); for (size_t _b = 0; _b < 4; _b++) buf.ptr[off++] = (uint8_t)(_t >> (_b * 8U));\n")
+            out.pushStr("      size_t _p0 = off; memset(buf.ptr + off, 0, "); out.pushU64(max_p); out.pushStr(");\n")
+            out.pushStr("      switch (_t) {\n")
+            for j in 0..<en.variants_len {
+                let v = prog.enum_variants[(en.variants_start + j).usize]
+                out.pushStr("      case "); out.pushU64(v.tag.u64); out.pushStr(": {\n")
+                for k in 0..<v.payloads_len {
+                    let pt = prog.u32_pool[(v.payloads_start + k).usize]
+                    var sub = expr.clone; sub.pushStr(".data.v"); sub.pushU64(v.tag.u64); sub.pushStr("._"); sub.pushU64(k.u64)
+                    emit_state_write_val(prog, pt, sub, depth + 1, mut out)
+                }
+                out.pushStr("        break; }\n")
+            }
+            out.pushStr("      }\n      off = _p0 + "); out.pushU64(max_p); out.pushStr("; }\n")
+        }
+    }
+    _ => {}
+    }
+}
+
+fn emit_state_read_val(prog CheckedProg, tid u32, expr String, ret_ty String, depth u32, mut out String) {
+    let ti = prog.types.infos[tid]
+    if ti.kind {
+    TyKind.Bool => {
+        out.pushStr("    if (buf.ptr[off] > 1U) return ("); out.pushString(ret_ty)
+        out.pushStr("){ .tag = 1U, .u = { .m1 = StateErr_InvalidTag } };\n    ")
+        out.pushString(expr); out.pushStr(" = (buf.ptr[off++] != 0U);\n")
+    }
+    TyKind.Int | TyKind.Endian => {
+        let nb = (ti.width.u64 + 7) / 8
+        out.pushStr("    { uint64_t _w = 0; for (size_t _b = 0; _b < "); out.pushU64(nb)
+        out.pushStr("; _b++) _w |= ((uint64_t)buf.ptr[off++]) << (_b * 8U); ")
+        out.pushString(expr); out.pushStr(" = ("); out.pushString(c_type_str(prog, tid)); out.pushStr(")_w; }\n")
+    }
+    TyKind.Float => {
+        let nb u64 = if ti.width == 32 { 4 } else { 8 }
+        out.pushStr("    memcpy(&"); out.pushString(expr); out.pushStr(", buf.ptr + off, "); out.pushU64(nb)
+        out.pushStr("); off += "); out.pushU64(nb); out.pushStr(";\n")
+    }
+    TyKind.BitStruct => {
+        let nb = (prog.bitstructs[ti.decl_id].width.u64 + 7) / 8
+        out.pushStr("    { uint64_t _w = 0; for (size_t _b = 0; _b < "); out.pushU64(nb)
+        out.pushStr("; _b++) _w |= ((uint64_t)buf.ptr[off++]) << (_b * 8U); ")
+        out.pushString(expr); out.pushStr(".raw = ("); out.pushString(c_type_str(prog, prog.bitstructs[ti.decl_id].backing_type)); out.pushStr(")_w; }\n")
+    }
+    TyKind.Array => {
+        var iv = String.from("_si"); iv.pushU64(depth.u64)
+        out.pushStr("    for (size_t "); out.pushString(iv); out.pushStr(" = 0; "); out.pushString(iv); out.pushStr(" < ")
+        out.pushU64(ti.arr_len); out.pushStr("; "); out.pushString(iv); out.pushStr("++) {\n")
+        var sub = expr.clone; sub.pushByte('['); sub.pushString(iv); sub.pushByte(']')
+        emit_state_read_val(prog, ti.elem, sub, ret_ty, depth + 1, mut out)
+        out.pushStr("    }\n")
+    }
+    TyKind.Struct => {
+        let st = prog.structs[ti.decl_id]
+        for j in 0..<st.fields_len {
+            let f = prog.struct_fields[(st.fields_start + j).usize]
+            var sub = expr.clone; sub.pushByte('.'); sub.pushString(c_ident(prog.strs[f.name_id].clone))
+            emit_state_read_val(prog, f.type_id, sub, ret_ty, depth + 1, mut out)
+        }
+    }
+    TyKind.Enum => {
+        let en = prog.enums[ti.decl_id]
+        out.pushStr("    { uint32_t _t = 0; for (size_t _b = 0; _b < 4; _b++) _t |= ((uint32_t)buf.ptr[off++]) << (_b * 8U);\n")
+        out.pushStr("      if (_t >= "); out.pushU64(en.variants_len.u64); out.pushStr("U) return ("); out.pushString(ret_ty)
+        out.pushStr("){ .tag = 1U, .u = { .m1 = StateErr_InvalidTag } };\n")
+        if !en.has_payloads {
+            out.pushStr("      "); out.pushString(expr); out.pushStr(" = ("); out.pushString(c_type_str(prog, tid)); out.pushStr(")_t; }\n")
+        } else {
+            let max_p = state_wire_size(prog, tid) - 4
+            out.pushStr("      "); out.pushString(expr); out.pushStr(".tag = _t;\n")
+            out.pushStr("      size_t _p0 = off;\n      switch (_t) {\n")
+            for j in 0..<en.variants_len {
+                let v = prog.enum_variants[(en.variants_start + j).usize]
+                out.pushStr("      case "); out.pushU64(v.tag.u64); out.pushStr(": {\n")
+                for k in 0..<v.payloads_len {
+                    let pt = prog.u32_pool[(v.payloads_start + k).usize]
+                    var sub = expr.clone; sub.pushStr(".data.v"); sub.pushU64(v.tag.u64); sub.pushStr("._"); sub.pushU64(k.u64)
+                    emit_state_read_val(prog, pt, sub, ret_ty, depth + 1, mut out)
+                }
+                out.pushStr("        break; }\n")
+            }
+            out.pushStr("      }\n      off = _p0 + "); out.pushU64(max_p); out.pushStr("; }\n")
+        }
+    }
+    _ => {}
+    }
+}
+
+fn codegen_decl_has_state(ast Ast, did u32) bool {
+    if did == NO_ID || did.usize >= ast.decls.len { return false }
+    let d = ast.decls[did]
+    for i in 0..<d.attrs_len {
+        let a = ast.attrs[ast.u32_pool[(d.attrs_start + i).usize]]
+        if a.name != NO_ID && ast.strs[a.name].eqStr("state") { return true }
+    }
+    false
+}
+
+impl Codegen {
+    mut fn emit_state_helpers(ast Ast, prog CheckedProg, mut out String) {
+        if prog.state_err_tid == NO_ID { return }
+        // Find union type `usize | StateErr` in prog.types
+        var ret_tid u32 = NO_ID
+        for tid in 0..<prog.types.infos.len {
+            let ti = prog.types.infos[tid]
+            if ti.kind == TyKind.Union && ti.elems_len == 2 {
+                let m0 = prog.types.elem_pool[ti.elems_start]
+                let m1 = prog.types.elem_pool[(ti.elems_start + 1).usize]
+                if m0 == TY_USIZE && m1 == prog.state_err_tid {
+                    ret_tid = tid.u32
+                    break
+                }
+            }
+        }
+        if ret_tid == NO_ID { return }
+        let ret_ty = c_type_str(prog, ret_tid)
+        var state_tids = List[u32].new
+        for si in 0..<prog.structs.len {
+            if codegen_decl_has_state(ast, prog.structs[si].decl_id) { state_tids.push(prog.structs[si].type_id) }
+        }
+        for ei in 0..<prog.enums.len {
+            if codegen_decl_has_state(ast, prog.enums[ei].decl_id) { state_tids.push(prog.enums[ei].type_id) }
+        }
+        for bi in 0..<prog.bitstructs.len {
+            if codegen_decl_has_state(ast, prog.bitstructs[bi].decl_id) { state_tids.push(prog.bitstructs[bi].type_id) }
+        }
+        for i in 0..<state_tids.len {
+            let st_tid = state_tids[i]
+            let m = prog.types.mangles[st_tid].clone
+            let ct = c_type_str(prog, st_tid)
+            let wsz = state_wire_size(prog, st_tid)
+            // save_state
+            out.pushStr("static "); out.pushString(ret_ty); out.pushStr(" slc_state_save_"); out.pushString(m)
+            out.pushStr("(const "); out.pushString(ct); out.pushStr("* self, uint8_t* _bptr, size_t _blen) {\n")
+            out.pushStr("    struct { uint8_t* ptr; size_t len; } buf = { _bptr, _blen };\n")
+            out.pushStr("    if (buf.len < "); out.pushU64(wsz); out.pushStr("ULL) return ("); out.pushString(ret_ty)
+            out.pushStr("){ .tag = 1U, .u = { .m1 = StateErr_BufferTooSmall } };\n")
+            out.pushStr("    size_t off = 0;\n")
+            emit_state_write_val(prog, st_tid, String.from("(*self)"), 0, mut out)
+            out.pushStr("    return ("); out.pushString(ret_ty); out.pushStr("){ .tag = 0U, .u = { .m0 = off } };\n}\n\n")
+            // load_state
+            out.pushStr("static "); out.pushString(ret_ty); out.pushStr(" slc_state_load_"); out.pushString(m)
+            out.pushStr("("); out.pushString(ct); out.pushStr("* self, const uint8_t* _bptr, size_t _blen) {\n")
+            out.pushStr("    struct { const uint8_t* ptr; size_t len; } buf = { _bptr, _blen };\n")
+            out.pushStr("    if (buf.len < "); out.pushU64(wsz); out.pushStr("ULL) return ("); out.pushString(ret_ty)
+            out.pushStr("){ .tag = 1U, .u = { .m1 = StateErr_BufferTooSmall } };\n")
+            out.pushStr("    "); out.pushString(ct); out.pushStr(" tmp = {0};\n    size_t off = 0;\n")
+            emit_state_read_val(prog, st_tid, String.from("tmp"), ret_ty, 0, mut out)
+            out.pushStr("    *self = tmp;\n    return ("); out.pushString(ret_ty); out.pushStr("){ .tag = 0U, .u = { .m0 = off } };\n}\n\n")
+        }
     }
 
     mut fn emit_func_forward_decls(prog CheckedProg, mut out String) {
@@ -2243,7 +2505,7 @@ impl Codegen {
                 var cnm = c_ident(pnm.clone)
                 if pti.kind == TyKind.Array && p.mode == ParamMode.Move { cnm.pushStr(".v") }
                 let is_arr = pti.kind == TyKind.Array && p.mode != ParamMode.Move
-                let is_ptr = pti.kind != TyKind.Array && (p.mode == ParamMode.Mut || (p.mode == ParamMode.Read && pass_by_ref_read(prog, p.type_id)))
+                let is_ptr = pti.kind != TyKind.Array && pti.kind != TyKind.View && (p.mode == ParamMode.Mut || (p.mode == ParamMode.Read && pass_by_ref_read(prog, p.type_id)))
                 let is_own = p.mode == ParamMode.Move && self.needs_drop(p.type_id)
                 self.bind_local(move pnm, move cnm, p.type_id, is_ptr, is_arr, is_own, p.is_self)
             }
@@ -2380,6 +2642,12 @@ impl Codegen {
     }
 
     mut fn emit_init_val(ast Ast, prog CheckedProg, dst_tid u32, eid u32) String {
+        if prog.types.kind_of(dst_tid) == TyKind.View {
+            if prog.types.kind_of(prog.expr_types[eid]) == TyKind.View {
+                return self.emit_expr(ast, prog, eid)
+            }
+            return self.emit_addr_impl(ast, prog, eid, true)
+        }
         let wrap = prog.expr_wrap[eid]
         if wrap == NO_ID && self.is_array(prog, dst_tid) {
             return self.emit_array_val(ast, prog, dst_tid, eid)
@@ -4086,7 +4354,14 @@ impl Codegen {
             s.pushByte(')')
             return s
         }
-        self.emit_field_access(ast, prog, target_id, fname, mutable)
+        let fa = self.emit_field_access(ast, prog, target_id, fname, mutable)
+        if prog.types.kind_of(prog.expr_types[eid]) == TyKind.View {
+            var s = String.from("(&(")
+            s.pushString(fa)
+            s.pushStr("))")
+            return s
+        }
+        fa
     }
 
     mut fn emit_checked_ptr(ast Ast, prog CheckedProg, ptr_eid u32, mutable bool, what Str, sp Span) String {
@@ -4114,6 +4389,13 @@ impl Codegen {
     }
 
     mut fn emit_field_access(ast Ast, prog CheckedProg, target_id u32, field String, mutable bool) String {
+        if prog.types.kind_of(prog.expr_types[target_id]) == TyKind.View {
+            var s = String.from("(")
+            s.pushString(self.emit_expr(ast, prog, target_id))
+            s.pushStr(")->")
+            s.pushString(c_ident(field))
+            return s
+        }
         let tk = ast.exprs[target_id].kind
         if tk == ExprKind.Ident || tk == ExprKind.SelfRef {
             let lr = if tk == ExprKind.SelfRef { self.lookup_self } else { self.lookup_local(ast.strs[ast.exprs[target_id].text_id].clone) }
@@ -4415,6 +4697,12 @@ impl Codegen {
 
     mut fn emit_call_arg(ast Ast, prog CheckedProg, ptid u32, pmode ParamMode, aid u32, mut decls String, mut temps List[TempDrop]) String {
         let pti = prog.types.infos[ptid]
+        if pti.kind == TyKind.View {
+            if prog.types.kind_of(prog.expr_types[aid]) == TyKind.View {
+                return self.emit_expr(ast, prog, aid)
+            }
+            return self.emit_addr_impl(ast, prog, aid, true)
+        }
         if pmode == ParamMode.Mut {
             return self.emit_addr_impl(ast, prog, aid, true)
         }
@@ -5039,10 +5327,23 @@ impl Codegen {
             let lr = self.lookup_local(nm)
             if lr.1 {
                 let slot = self.locals[lr.0]
+                var base = self.strs[slot.c_name_id].clone
                 if slot.is_ptr_param {
-                    var s = String.from("(*"); s.pushString(self.strs[slot.c_name_id]); s.pushByte(')'); return s
+                    var s = String.from("(*"); s.pushString(base); s.pushByte(')'); base = s
                 }
-                return self.strs[slot.c_name_id].clone
+                if er.kind == ResKind.Local && er.target_id >= 2 {
+                    var ns = String.from("(")
+                    ns.pushString(base)
+                    if er.aux_id == 2 {
+                        ns.pushStr(".val)")
+                    } else {
+                        ns.pushStr(".u.m")
+                        ns.pushU64((er.target_id - 2).u64)
+                        ns.pushByte(')')
+                    }
+                    return ns
+                }
+                return base
             }
             c_ident(nm)
         }
@@ -5237,6 +5538,29 @@ impl Codegen {
                 var s = String.from("((((uint64_t)("); s.pushString(self.emit_expr(ast, prog, recv_id)); s.pushStr(") >> ((uint64_t)("); s.pushString(self.emit_expr(ast, prog, a0)); s.pushStr(") & "); s.pushU64((w - 1).u64); s.pushStr("ULL)) & 1ULL) != 0)"); s
             }
             ResKind.RuntimeOp => self.emit_runtime_op(ast, prog, er.target_id, recv_id, a_start, a_len, ast.exprs[eid].sp)
+            ResKind.StateOp => {
+                let st_tid = er.target_id
+                let op = er.aux_id
+                if op == 0 {
+                    var s = String.from("((size_t)")
+                    s.pushU64(state_wire_size(prog, st_tid))
+                    s.pushStr("ULL)")
+                    s
+                } else {
+                    let a0 = ast.call_args[ast.u32_pool[a_start]].expr_id
+                    let bs = self.emit_expr(ast, prog, a0)
+                    var s = if op == 1 { String.from("slc_state_save_") } else { String.from("slc_state_load_") }
+                    s.pushString(prog.types.mangles[st_tid])
+                    s.pushByte('(')
+                    s.pushString(self.emit_addr_impl(ast, prog, recv_id, op == 2))
+                    if op == 1 {
+                        s.pushStr(", (uint8_t*)(("); s.pushString(bs); s.pushStr(").ptr), ("); s.pushString(bs); s.pushStr(").len)")
+                    } else {
+                        s.pushStr(", ("); s.pushString(bs); s.pushStr(").ptr, ("); s.pushString(bs); s.pushStr(").len)")
+                    }
+                    s
+                }
+            }
             _ => String.from("0")
             }
         }
@@ -5700,6 +6024,7 @@ pub fn emit_c_opts(sm SourceMap, ast Ast, mut prog CheckedProg, portable bool, d
     cg.emit_drop_take_defs(prog, mut out)
     cg.emit_opt_list_map_helpers(prog, mut out)
     cg.emit_os_runtime(prog, mut out)
+    cg.emit_state_helpers(ast, prog, mut out)
     cg.emit_func_forward_decls(prog, mut out)
     cg.emit_consts(ast, prog, mut out)
     cg.emit_funcs(ast, prog, mut out)

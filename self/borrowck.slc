@@ -392,6 +392,39 @@ impl BorrowChecker {
                     diags.error_str("E0302", ex.sp, "overlapping mutable and immutable borrows in `copyFrom` (use `copyWithin` for overlapping ranges)")
                 }
             }
+            // Check disjoint borrow for view arguments overlapping with receiver (E0302)
+            if er.kind == ResKind.Method && er.target_id != NO_ID && er.target_id.usize < prog.funcs.len {
+                let fi = prog.funcs[er.target_id]
+                let recv_p = place_root_path(ast, prog, ex.lhs_id)
+                if recv_p.1 && fi.params_len >= 1 {
+                    let recv_mut = prog.func_params[fi.params_start].mode == ParamMode.Mut
+                    for i in 0..<ex.items_len {
+                        let p_idx = i + 1
+                        if p_idx < fi.params_len {
+                            let pt = prog.func_params[(fi.params_start + p_idx).usize].type_id
+                            if prog.types.kind_of(pt) == TyKind.View {
+                                let vid = prog.types.infos[pt].decl_id
+                                let aid = ast.call_args[ast.u32_pool[(ex.items_start + i).usize]].expr_id
+                                let arg_p = place_root_path(ast, prog, aid)
+                                if arg_p.1 && vid != NO_ID && vid.usize < prog.views.len {
+                                    let vw = prog.views[vid]
+                                    for j in 0..<vw.fields_len {
+                                        let vf = prog.view_fields[(vw.fields_start + j).usize]
+                                        if recv_mut || vf.is_mut {
+                                            var vp = arg_p.0.clone
+                                            vp.pushByte('.')
+                                            vp.pushString(prog.strs[vf.name_id])
+                                            if paths_overlap(recv_p.0, vp) {
+                                                diags.error_str("E0302", ex.sp, "conflicting borrow: receiver overlaps with `view` argument")
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             for i in 0..<ex.items_len {
                 let ca = ast.call_args[ast.u32_pool[(ex.items_start + i).usize]]
                 self.check_expr_bc(ast, prog, ca.expr_id, mut diags)

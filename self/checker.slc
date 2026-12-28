@@ -42,6 +42,23 @@ struct ResolvedBitField {
     fixed_val u64
 }
 
+struct ViewFieldInfo {
+    name_id u32
+    is_mut bool
+    sub_view_id u32
+    type_id u32
+}
+
+struct ViewInfo {
+    name_id u32
+    decl_id u32
+    type_id u32
+    target_sid u32
+    target_tid u32
+    fields_start u32
+    fields_len u32
+}
+
 struct BitStructInfo {
     name_id u32
     decl_id u32
@@ -110,6 +127,7 @@ enum ResKind {
     IndirectCall
     IsTestOp
     TryOp
+    StateOp
 }
 
 struct ExprRes {
@@ -146,6 +164,10 @@ struct CheckedProg {
     bitstruct_map Map[String, u32]
     bit_fields List[ResolvedBitField]
 
+    views List[ViewInfo]
+    view_map Map[String, u32]
+    view_fields List[ViewFieldInfo]
+
     consts List[ConstInfo]
     const_map Map[String, u32]
 
@@ -163,6 +185,7 @@ struct CheckedProg {
     stmt_types List[u32]
     stmt_aux List[u32]
     case_res List[CaseRes]
+    state_err_tid u32
 }
 
 impl CheckedProg {
@@ -320,6 +343,20 @@ impl CheckedProg {
         for i in 0..<fl {
             let f = self.bit_fields[(fs + i).usize]
             if !f.is_wild && self.strs[f.name_id] == name {
+                return (i, f.type_id, true)
+            }
+        }
+        (0, TY_ERROR, false)
+    }
+
+    fn find_view_field(vid u32, name String) (u32, u32, bool) {
+        if vid == NO_ID || vid.usize >= self.views.len {
+            return (0, TY_ERROR, false)
+        }
+        let vw = self.views[vid]
+        for i in 0..<vw.fields_len {
+            let f = self.view_fields[(vw.fields_start + i).usize]
+            if self.strs[f.name_id] == name {
                 return (i, f.type_id, true)
             }
         }
@@ -581,6 +618,8 @@ struct ScopeVar {
     type_id u32
     is_mut bool
     is_self bool
+    narrow_kind u32 // 0=none, 1=union, 2=option
+    narrow_tag u32
 }
 
 struct CheckerState {
@@ -597,6 +636,7 @@ struct CheckerState {
     generic_structs Map[String, u32]
     generic_funcs Map[String, u32]
     generic_impls List[u32]
+    interface_map Map[String, u32]
     mono_structs Map[String, u32]
     mono_funcs Map[String, u32]
     type_subst Map[String, u32]
@@ -635,6 +675,9 @@ fn new_checked_prog(mut ast Ast) CheckedProg {
         bitstructs: List[BitStructInfo].new,
         bitstruct_map: Map[String, u32].new,
         bit_fields: List[ResolvedBitField].new,
+        views: List[ViewInfo].new,
+        view_map: Map[String, u32].new,
+        view_fields: List[ViewFieldInfo].new,
         consts: List[ConstInfo].new,
         const_map: Map[String, u32].new,
         funcs: List[FuncInfo].new,
@@ -649,6 +692,7 @@ fn new_checked_prog(mut ast Ast) CheckedProg {
         stmt_types: move stmt_types,
         stmt_aux: move stmt_aux,
         case_res: move case_res,
+        state_err_tid: NO_ID,
     }
 }
 
@@ -678,7 +722,24 @@ impl CheckerState {
 
     mut fn define_var(move name String, tid u32, is_mut bool, is_self bool) {
         let nid = self.prog.intern_str(move name)
-        self.vars.push(ScopeVar{name_id: nid, type_id: tid, is_mut: is_mut, is_self: is_self})
+        self.vars.push(ScopeVar{name_id: nid, type_id: tid, is_mut: is_mut, is_self: is_self, narrow_kind: 0, narrow_tag: 0})
+    }
+
+    mut fn define_narrow_var(move name String, tid u32, is_mut bool, narrow_kind u32, narrow_tag u32) {
+        let nid = self.prog.intern_str(move name)
+        self.vars.push(ScopeVar{name_id: nid, type_id: tid, is_mut: is_mut, is_self: false, narrow_kind: narrow_kind, narrow_tag: narrow_tag})
+    }
+
+    fn lookup_var_narrow(name String) (u32, u32) {
+        var i = self.vars.len
+        for i > 0 {
+            i -= 1
+            let sv = self.vars[i]
+            if self.prog.strs[sv.name_id] == name {
+                return (sv.narrow_kind, sv.narrow_tag)
+            }
+        }
+        (0, 0)
     }
 
     fn lookup_var(name String) (u32, bool, bool) {
@@ -1023,6 +1084,8 @@ impl CheckerState {
         self.prog.structs[sid].fields_len = items_len
 
         // Instantiate matching generic impl methods for this struct
+        let saved_self_opt = self.type_subst.get(String.from("Self"))
+        self.type_subst.set(move String.from("Self"), tid)
         let struct_pkg = self.cur_pkg.clone
         for gi in 0..<self.generic_impls.len {
             let idid = self.generic_impls[gi]
@@ -1037,6 +1100,10 @@ impl CheckerState {
                     let _ = self.instantiate_func(mut ast, mdid, tid, mname.clone, true, targs, cargs, sp, mut diags)
                 }
             }
+        }
+        if saved_self_opt {
+        prev_self u32 => self.type_subst.set(move String.from("Self"), prev_self)
+        none => { let _ = self.type_subst.remove(String.from("Self")) }
         }
 
         // Restore substitution maps
@@ -1243,7 +1310,7 @@ impl CheckerState {
         fidx
     }
 
-    mut fn infer_pattern_type(ast Ast, pat_tid u32, actual u32, mut inferred Map[String, u32]) {
+    mut fn infer_pattern_type(ast Ast, pat_tid u32, actual u32, mut inferred Map[String, u32], mut inferred_const Map[String, u64]) {
         if pat_tid == NO_ID || actual == TY_ERROR || actual == NO_ID { return }
         let tn = ast.types[pat_tid]
         let ati = self.prog.types.infos[actual]
@@ -1257,38 +1324,44 @@ impl CheckerState {
                         inferred.set(move nm, actual)
                     }
                 } else if tn.args_len == 1 && (nm == "List" && ati.kind == TyKind.List || nm == "Own" && ati.kind == TyKind.Own) {
-                    self.infer_pattern_type(ast, ast.u32_pool[tn.args_start], ati.elem, mut inferred)
+                    self.infer_pattern_type(ast, ast.u32_pool[tn.args_start], ati.elem, mut inferred, mut inferred_const)
                 }
             }
         }
         TypeKind.Slice => {
             if ati.kind == TyKind.Slice {
-                self.infer_pattern_type(ast, tn.elem_id, ati.elem, mut inferred)
+                self.infer_pattern_type(ast, tn.elem_id, ati.elem, mut inferred, mut inferred_const)
             }
         }
         TypeKind.Ptr => {
             if ati.kind == TyKind.Ptr {
-                self.infer_pattern_type(ast, tn.elem_id, ati.elem, mut inferred)
+                self.infer_pattern_type(ast, tn.elem_id, ati.elem, mut inferred, mut inferred_const)
             }
         }
         TypeKind.Option => {
             if ati.kind == TyKind.Option {
-                self.infer_pattern_type(ast, tn.elem_id, ati.elem, mut inferred)
+                self.infer_pattern_type(ast, tn.elem_id, ati.elem, mut inferred, mut inferred_const)
             }
         }
         TypeKind.Array => {
             if ati.kind == TyKind.Array {
-                self.infer_pattern_type(ast, tn.elem_id, ati.elem, mut inferred)
+                self.infer_pattern_type(ast, tn.elem_id, ati.elem, mut inferred, mut inferred_const)
+                if tn.key_id != NO_ID && ast.exprs[tn.key_id].kind == ExprKind.Ident {
+                    let lnm = ast.strs[ast.exprs[tn.key_id].text_id].clone
+                    if !inferred_const.has(lnm) {
+                        inferred_const.set(move lnm, ati.arr_len)
+                    }
+                }
             }
         }
         TypeKind.FnPtr => {
             if ati.kind == TyKind.FnPtr {
                 if tn.elem_id != NO_ID {
-                    self.infer_pattern_type(ast, tn.elem_id, ati.elem, mut inferred)
+                    self.infer_pattern_type(ast, tn.elem_id, ati.elem, mut inferred, mut inferred_const)
                 }
                 var i u32 = 0
                 for i + 1 < tn.args_len && i + 1 < ati.elems_len {
-                    self.infer_pattern_type(ast, ast.u32_pool[(tn.args_start + i + 1).usize], self.prog.types.elem_pool[(ati.elems_start + i + 1).usize], mut inferred)
+                    self.infer_pattern_type(ast, ast.u32_pool[(tn.args_start + i + 1).usize], self.prog.types.elem_pool[(ati.elems_start + i + 1).usize], mut inferred, mut inferred_const)
                     i += 2
                 }
             }
@@ -1425,6 +1498,9 @@ impl CheckerState {
                 }
                 none => {}
                 }
+                if name == "StateErr" && self.prog.state_err_tid != NO_ID {
+                    return self.prog.state_err_tid
+                }
             }
             let builtin = if tn.pkg_name == NO_ID { self.prog.types.resolve_builtin_name(name) } else { NO_ID }
             if builtin != NO_ID {
@@ -1485,6 +1561,12 @@ impl CheckerState {
             if self.prog.bitstruct_map.get(lookup_key) {
             bid u32 => {
                 return self.prog.bitstructs[bid].type_id
+            }
+            none => {}
+            }
+            if self.prog.view_map.get(lookup_key) {
+            vid u32 => {
+                return self.prog.views[vid].type_id
             }
             none => {}
             }
@@ -1555,6 +1637,34 @@ impl CheckerState {
                         self.prog.bitstruct_map.set(move key, bid)
                     }
                 }
+                DeclKind.View => {
+                    if ast.decls[did].name != NO_ID {
+                        let nm = ast.strs[ast.decls[did].name].clone
+                        let key = self.pkg_key(self.cur_pkg, nm)
+                        let cname = self.pkg_mangle(self.cur_pkg, nm)
+                        let vid = self.prog.views.len.u32
+                        let tid = self.prog.types.make_view(vid, cname.clone)
+                        let nid = self.prog.intern_str(move cname)
+                        self.prog.views.push(ViewInfo{
+                            name_id: nid, decl_id: did, type_id: tid,
+                            target_sid: NO_ID, target_tid: TY_ERROR,
+                            fields_start: 0, fields_len: 0,
+                        })
+                        self.prog.view_map.set(move key, vid)
+                    }
+                }
+                DeclKind.Interface => {
+                    if ast.decls[did].name != NO_ID {
+                        let nm = ast.strs[ast.decls[did].name].clone
+                        let key = self.pkg_key(self.cur_pkg, nm)
+                        self.interface_map.set(move key, did)
+                    }
+                }
+                DeclKind.Impl => {
+                    if ast.decls[did].tparams_len > 0 || ast.decls[did].targs_len > 0 {
+                        self.generic_impls.push(did)
+                    }
+                }
                 _ => {}
                 }
             }
@@ -1579,12 +1689,63 @@ impl CheckerState {
             self.prog.structs[si].fields_len = items_len
         }
 
+        // Resolve view targets & fields
+        for vi in 0..<self.prog.views.len {
+            let did = self.prog.views[vi].decl_id
+            if did == NO_ID { continue }
+            let vf_fid = ast.decls[did].sp.file_id
+            self.set_file_ctx_by_id(mut ast, vf_fid)
+            let tname = ast.strs[ast.decls[did].target_name].clone
+            let tkey = self.pkg_key(self.cur_pkg, tname)
+            var tsid = NO_ID
+            var ttid = TY_ERROR
+            if self.prog.struct_map.get(tkey) {
+            sid u32 => {
+                tsid = sid
+                ttid = self.prog.structs[sid].type_id
+            }
+            none => {}
+            }
+            self.prog.views[vi].target_sid = tsid
+            self.prog.views[vi].target_tid = ttid
+            let fstart = self.prog.view_fields.len.u32
+            let items_start = ast.decls[did].items_start
+            let items_len = ast.decls[did].items_len
+            for j in 0..<items_len {
+                let vfid = ast.u32_pool[(items_start + j).usize]
+                let vfn = ast.view_fields[vfid]
+                let fname = ast.strs[vfn.name].clone
+                var ftid = TY_ERROR
+                var sub_vid = NO_ID
+                if vfn.sub_view != NO_ID {
+                    let sname = ast.strs[vfn.sub_view].clone
+                    let skey = self.pkg_key(self.cur_pkg, sname)
+                    if self.prog.view_map.get(skey) {
+                    svid u32 => {
+                        sub_vid = svid
+                        ftid = self.prog.views[svid].type_id
+                    }
+                    none => {}
+                    }
+                } else if tsid != NO_ID {
+                    let fr = self.prog.find_struct_field(tsid, fname.clone)
+                    if fr.2 { ftid = fr.1 }
+                }
+                let fnid = self.prog.intern_str(move fname)
+                self.prog.view_fields.push(ViewFieldInfo{name_id: fnid, is_mut: vfn.is_mut, sub_view_id: sub_vid, type_id: ftid})
+            }
+            self.prog.views[vi].fields_start = fstart
+            self.prog.views[vi].fields_len = items_len
+        }
+
         // Validate @state structs: reject platform-dependent (usize/isize) or non-POD fields.
+        var has_any_state = false
         for si in 0..<self.prog.structs.len {
             let did = self.prog.structs[si].decl_id
             if did == NO_ID || !self.decl_has_attr(ast, did, "state") {
                 continue
             }
+            has_any_state = true
             let st = self.prog.structs[si]
             for j in 0..<st.fields_len {
                 let ft = self.prog.struct_fields[(st.fields_start + j).usize].type_id
@@ -1594,9 +1755,34 @@ impl CheckerState {
                 }
             }
         }
+        for ei in 0..<self.prog.enums.len {
+            let did = self.prog.enums[ei].decl_id
+            if did != NO_ID && self.decl_has_attr(ast, did, "state") { has_any_state = true }
+        }
+        for bi in 0..<self.prog.bitstructs.len {
+            let did = self.prog.bitstructs[bi].decl_id
+            if did != NO_ID && self.decl_has_attr(ast, did, "state") { has_any_state = true }
+        }
+        if has_any_state && !self.prog.enum_map.has(String.from("StateErr")) {
+            let eid = self.prog.enums.len.u32
+            let tid = self.prog.types.make_enum(eid, String.from("StateErr"))
+            let nid = self.prog.intern_str(move String.from("StateErr"))
+            let vstart = self.prog.enum_variants.len.u32
+            let v0 = self.prog.intern_str(move String.from("BufferTooSmall"))
+            let v1 = self.prog.intern_str(move String.from("InvalidTag"))
+            self.prog.enum_variants.push(ResolvedVariant{name_id: v0, tag: 0, value: 0, payloads_start: 0, payloads_len: 0})
+            self.prog.enum_variants.push(ResolvedVariant{name_id: v1, tag: 1, value: 1, payloads_start: 0, payloads_len: 0})
+            self.prog.enums.push(EnumInfo{
+                name_id: nid, decl_id: NO_ID, type_id: tid, has_payloads: false,
+                is_error: true, variants_start: vstart, variants_len: 2,
+            })
+            self.prog.enum_map.set(move String.from("StateErr"), eid)
+            self.prog.state_err_tid = tid
+        }
 
         for ei in 0..<self.prog.enums.len {
             let did = self.prog.enums[ei].decl_id
+            if did == NO_ID { continue }
             let _ast_arg_15 = ast.decls[did].sp.file_id
             self.set_file_ctx_by_id(mut ast, _ast_arg_15)
             let items_start = ast.decls[did].items_start
@@ -1739,6 +1925,37 @@ impl CheckerState {
                         let nm = ast.strs[ast.decls[did].name].clone
                         let key = self.pkg_key(self.cur_pkg, nm)
                         self.generic_funcs.set(move key, did)
+                    } else if ast.decls[did].name != NO_ID {
+                        // Check if any parameter uses an interface type -> treat as generic function
+                        var synth_tps = List[u32].new
+                        let ps = ast.decls[did].items_start
+                        let pl = ast.decls[did].items_len
+                        for pi in 0..<pl {
+                            let pn = ast.params[ast.u32_pool[(ps + pi).usize]]
+                            if pn.type_id != NO_ID && ast.types[pn.type_id].kind == TypeKind.Named && ast.types[pn.type_id].name != NO_ID {
+                                let tn = ast.types[pn.type_id]
+                                let iname = ast.strs[tn.name].clone
+                                let ikey = if tn.pkg_name != NO_ID {
+                                    self.pkg_key(ast.strs[tn.pkg_name].clone, iname)
+                                } else {
+                                    self.pkg_key(self.cur_pkg, iname)
+                                }
+                                if self.interface_map.has(ikey) {
+                                    synth_tps.push(tn.name)
+                                    synth_tps.push(NO_ID)
+                                }
+                            }
+                        }
+                        if synth_tps.len > 0 {
+                            let sl = ast.commit_u32s(synth_tps)
+                            ast.decls[did].tparams_start = sl.0
+                            ast.decls[did].tparams_len = sl.1
+                            let nm = ast.strs[ast.decls[did].name].clone
+                            let key = self.pkg_key(self.cur_pkg, nm)
+                            self.generic_funcs.set(move key, did)
+                        } else {
+                            self.register_func(mut ast, did, NO_ID, String.new, false, false, mut diags)
+                        }
                     } else {
                         self.register_func(mut ast, did, NO_ID, String.new, false, false, mut diags)
                     }
@@ -1753,7 +1970,7 @@ impl CheckerState {
                 }
                 DeclKind.Impl => {
                     if ast.decls[did].tparams_len > 0 || ast.decls[did].targs_len > 0 {
-                        self.generic_impls.push(did)
+                        // Already registered in Pass 1a
                     } else if ast.decls[did].target_name != NO_ID {
                         let tname = ast.strs[ast.decls[did].target_name].clone
                         let tkey = self.pkg_key(self.cur_pkg, tname)
@@ -1773,9 +1990,16 @@ impl CheckerState {
                                     owner_tid = self.prog.bitstructs[bid].type_id
                                 }
                                 none => {
-                                    let bt = self.prog.types.resolve_builtin_name(tname)
-                                    if bt != NO_ID {
-                                        owner_tid = bt
+                                    if self.prog.view_map.get(tkey) {
+                                    vid u32 => {
+                                        owner_tid = self.prog.views[vid].type_id
+                                    }
+                                    none => {
+                                        let bt = self.prog.types.resolve_builtin_name(tname)
+                                        if bt != NO_ID {
+                                            owner_tid = bt
+                                        }
+                                    }
                                     }
                                 }
                                 }
@@ -1789,11 +2013,12 @@ impl CheckerState {
                             msg.pushByte('`')
                             self.err(mut diags, ast.decls[did].sp, move msg)
                         } else {
+                            let omangle = self.prog.types.mangle_of(owner_tid)
                             let mstart = ast.decls[did].items_start
                             let mlen = ast.decls[did].items_len
                             for j in 0..<mlen {
                                 let mdid = ast.u32_pool[(mstart + j).usize]
-                                self.register_func(mut ast, mdid, owner_tid, tname.clone, true, false, mut diags)
+                                self.register_func(mut ast, mdid, owner_tid, omangle.clone, true, false, mut diags)
                             }
                         }
                     }
@@ -1815,6 +2040,10 @@ impl CheckerState {
         let d_is_pub = ast.decls[did].is_pub
         let d_body_id = ast.decls[did].body_id
         let nm = ast.strs[d_name].clone
+        let saved_self_opt = self.type_subst.get(String.from("Self"))
+        if is_method && owner_tid != NO_ID {
+            self.type_subst.set(move String.from("Self"), owner_tid)
+        }
         let pstart = self.prog.func_params.len.u32
         for i in 0..<d_items_len {
             let pid = ast.u32_pool[(d_items_start + i).usize]
@@ -1836,6 +2065,12 @@ impl CheckerState {
         var ret_tid = TY_VOID
         if d_type_id != NO_ID {
             ret_tid = self.resolve_type(mut ast, d_type_id, mut diags)
+        }
+        if is_method && owner_tid != NO_ID {
+            if saved_self_opt {
+            prev_self u32 => self.type_subst.set(move String.from("Self"), prev_self)
+            none => { let _ = self.type_subst.remove(String.from("Self")) }
+            }
         }
         if !is_method && nm == "main" && (d_items_len != 0 || (ret_tid != TY_VOID && ret_tid != TY_I32 && ret_tid != TY_ERROR)) {
             self.err(mut diags, ast.decls[did].sp, move String.from("`main` takes no parameters and returns nothing or `i32`, the exit code"))
@@ -1966,6 +2201,22 @@ impl CheckerState {
         }
         if expected == got {
             return true
+        }
+        // A target struct (or another view of it) converts implicitly to a `view` of that struct.
+        if self.prog.types.kind_of(expected) == TyKind.View {
+            let vid = self.prog.types.infos[expected].decl_id
+            if vid != NO_ID && vid.usize < self.prog.views.len {
+                let target_tid = self.prog.views[vid].target_tid
+                if got == target_tid {
+                    return true
+                }
+                if self.prog.types.kind_of(got) == TyKind.View {
+                    let gvid = self.prog.types.infos[got].decl_id
+                    if gvid != NO_ID && gvid.usize < self.prog.views.len && self.prog.views[gvid].target_tid == target_tid {
+                        return true
+                    }
+                }
+            }
         }
         if self.prog.types.is_untyped(got) {
             let ek = self.prog.types.kind_of(expected)
@@ -2833,7 +3084,51 @@ impl CheckerState {
             if ct != TY_ERROR && ct != TY_BOOL {
                 self.err(mut diags, ast.exprs[ex.lhs_id].sp, move String.from("`if` condition must be `bool`"))
             }
+            // Flow-sensitive narrowing for `if x is T` / `if x is not T`
+            var has_then_narrow = false
+            var narrow_name = String.new
+            var narrow_tid u32 = TY_ERROR
+            var narrow_kind u32 = 0
+            var narrow_tag u32 = 0
+            var narrow_mut = false
+            let cond_ex = ast.exprs[ex.lhs_id]
+            if cond_ex.kind == ExprKind.IsTest && ast.exprs[cond_ex.lhs_id].kind == ExprKind.Ident && self.prog.expr_res[cond_ex.lhs_id].kind == ResKind.Local {
+                let vnm = ast.strs[ast.exprs[cond_ex.lhs_id].text_id].clone
+                let lv = self.lookup_var(vnm)
+                if lv.2 {
+                    let vti = self.prog.types.infos[lv.0]
+                    let er_is = self.prog.expr_res[ex.lhs_id]
+                    let mask = er_is.aux_id
+                    let is_neg = cond_ex.bool_val
+                    if vti.kind == TyKind.Union && vti.elems_len == 2 && (mask == 1 || mask == 2) {
+                        let m0 = self.prog.types.elem_pool[vti.elems_start]
+                        let m1 = self.prog.types.elem_pool[(vti.elems_start + 1).usize]
+                        let hit_idx u32 = if mask == 1 { 0 } else { 1 }
+                        let target_idx = if is_neg { 1 - hit_idx } else { hit_idx }
+                        has_then_narrow = true
+                        narrow_name = vnm
+                        narrow_tid = if target_idx == 0 { m0 } else { m1 }
+                        narrow_kind = 1
+                        narrow_tag = target_idx
+                        narrow_mut = lv.1
+                    } else if vti.kind == TyKind.Option && ((is_neg && mask == 2) || (!is_neg && mask == 1)) {
+                        has_then_narrow = true
+                        narrow_name = vnm
+                        narrow_tid = vti.elem
+                        narrow_kind = 2
+                        narrow_tag = 0
+                        narrow_mut = lv.1
+                    }
+                }
+            }
+            if has_then_narrow {
+                self.push_scope()
+                self.define_narrow_var(move narrow_name, narrow_tid, narrow_mut, narrow_kind, narrow_tag)
+            }
             let tt = self.check_block(mut ast, ex.rhs_id, expected, mut diags)
+            if has_then_narrow {
+                self.pop_scope()
+            }
             if ex.extra_id != NO_ID {
                 let et = self.check_expr(mut ast, ex.extra_id, if expected != NO_ID && expected != TY_VOID { expected } else { tt }, mut diags)
                 if expected == TY_VOID {
@@ -3122,7 +3417,12 @@ impl CheckerState {
             if lv.1 {
                 mflag = 1
             }
-            self.prog.expr_res[eid] = mk_expr_res(ResKind.Local, 0, mflag, false)
+            let nw = self.lookup_var_narrow(name)
+            if nw.0 != 0 {
+                self.prog.expr_res[eid] = mk_expr_res(ResKind.Local, nw.1 + 2, nw.0, false)
+            } else {
+                self.prog.expr_res[eid] = mk_expr_res(ResKind.Local, 0, mflag, false)
+            }
             return lv.0
         }
         if self.const_subst.get(name) {
@@ -3151,6 +3451,36 @@ impl CheckerState {
             return self.prog.funcs[fid].ret_type
         }
         none => {}
+        }
+        // Implicit `self.` field/method access inside `impl` methods
+        let sr = self.lookup_self
+        if sr.2 {
+            let stid = sr.0
+            let sti = self.prog.types.infos[stid]
+            var has_member = false
+            if sti.kind == TyKind.Struct && sti.decl_id != NO_ID {
+                let fr = self.prog.find_struct_field(sti.decl_id, name)
+                if fr.2 { has_member = true }
+            } else if sti.kind == TyKind.BitStruct && sti.decl_id != NO_ID {
+                let bfr = self.prog.find_bitstruct_field(sti.decl_id, name)
+                if bfr.2 { has_member = true }
+            }
+            if !has_member {
+                var mkey = self.prog.types.mangle_of(stid)
+                mkey.pushByte('.')
+                mkey.pushString(name)
+                if self.prog.method_map.get(mkey) {
+                u32 => has_member = true
+                none => {}
+                }
+            }
+            if has_member {
+                let self_eid = ast.add_expr(mk_empty_expr(ExprKind.SelfRef, ex.sp))
+                self.sync_prog_tables(ast)
+                ast.exprs[eid].kind = ExprKind.Field
+                ast.exprs[eid].lhs_id = self_eid
+                return self.check_field(mut ast, eid, ast.exprs[eid], NO_ID, mut diags)
+            }
         }
         var msg = String.from("undefined identifier `")
         msg.pushString(name)
@@ -3409,6 +3739,7 @@ impl CheckerState {
                 if self.generic_funcs.get(pkey) {
                 gdid u32 => {
                     var inferred = Map[String, u32].new
+                    var inferred_const = Map[String, u64].new
                     let d_pstart = ast.decls[gdid].items_start
                     let d_plen = ast.decls[gdid].items_len
                     var arg_types = List[u32].new
@@ -3418,14 +3749,14 @@ impl CheckerState {
                         arg_types.push(at)
                         if i < d_plen && !self.prog.types.is_untyped(at) {
                             let pn = ast.params[ast.u32_pool[(d_pstart + i).usize]]
-                            self.infer_pattern_type(ast, pn.type_id, at, mut inferred)
+                            self.infer_pattern_type(ast, pn.type_id, at, mut inferred, mut inferred_const)
                         }
                     }
                     for i in 0..<ex.items_len {
                         if i < d_plen && self.prog.types.is_untyped(arg_types[i]) {
                             let fallback = if arg_types[i] == TY_UNTYPED_FLOAT { TY_F64 } else { TY_U64 }
                             let pn = ast.params[ast.u32_pool[(d_pstart + i).usize]]
-                            self.infer_pattern_type(ast, pn.type_id, fallback, mut inferred)
+                            self.infer_pattern_type(ast, pn.type_id, fallback, mut inferred, mut inferred_const)
                         }
                     }
                     var targs = List[u32].new
@@ -3439,7 +3770,7 @@ impl CheckerState {
                         if ctid == NO_ID {
                             targs.push(inferred.get(pname) ?? TY_ERROR)
                         } else {
-                            cargs.push(0)
+                            cargs.push(inferred_const.get(pname) ?? 0)
                         }
                         pi += 2
                     }
@@ -3449,6 +3780,26 @@ impl CheckerState {
                     return self.prog.funcs[fid].ret_type
                 }
                 none => {}
+                }
+                // Implicit `self.method(...)` inside `impl` methods
+                let sr = self.lookup_self
+                if sr.2 {
+                    var mkey = self.prog.types.mangle_of(sr.0)
+                    mkey.pushByte('.')
+                    mkey.pushString(name)
+                    var has_m = false
+                    if self.prog.method_map.get(mkey) {
+                    u32 => has_m = true
+                    none => {}
+                    }
+                    if has_m {
+                        let self_eid = ast.add_expr(mk_empty_expr(ExprKind.SelfRef, ex.sp))
+                        self.sync_prog_tables(ast)
+                        ast.exprs[eid].kind = ExprKind.MethodCall
+                        ast.exprs[eid].lhs_id = self_eid
+                        ast.exprs[eid].text_id = callee.text_id
+                        return self.check_method_call(mut ast, eid, ast.exprs[eid], expected, mut diags)
+                    }
                 }
                 var msg = String.from("undefined function `")
                 msg.pushString(name)
@@ -3824,6 +4175,51 @@ impl CheckerState {
                     }
                     none => {}
                     }
+                    if self.generic_funcs.get(qkey) {
+                    gdid u32 => {
+                        var inferred = Map[String, u32].new
+                        var inferred_const = Map[String, u64].new
+                        let d_pstart = ast.decls[gdid].items_start
+                        let d_plen = ast.decls[gdid].items_len
+                        var arg_types = List[u32].new
+                        for i in 0..<ex.items_len {
+                            let aid = ast.call_args[ast.u32_pool[(ex.items_start + i).usize]].expr_id
+                            let at = self.check_expr(mut ast, aid, NO_ID, mut diags)
+                            arg_types.push(at)
+                            if i < d_plen && !self.prog.types.is_untyped(at) {
+                                let pn = ast.params[ast.u32_pool[(d_pstart + i).usize]]
+                                self.infer_pattern_type(ast, pn.type_id, at, mut inferred, mut inferred_const)
+                            }
+                        }
+                        for i in 0..<ex.items_len {
+                            if i < d_plen && self.prog.types.is_untyped(arg_types[i]) {
+                                let fallback = if arg_types[i] == TY_UNTYPED_FLOAT { TY_F64 } else { TY_U64 }
+                                let pn = ast.params[ast.u32_pool[(d_pstart + i).usize]]
+                                self.infer_pattern_type(ast, pn.type_id, fallback, mut inferred, mut inferred_const)
+                            }
+                        }
+                        var targs = List[u32].new
+                        var cargs = List[u64].new
+                        let tp_start = ast.decls[gdid].tparams_start
+                        let tp_len = ast.decls[gdid].tparams_len
+                        var pi u32 = 0
+                        for pi + 1 < tp_len {
+                            let pname = ast.strs[ast.u32_pool[(tp_start + pi).usize]].clone
+                            let ctid = ast.u32_pool[(tp_start + pi + 1).usize]
+                            if ctid == NO_ID {
+                                targs.push(inferred.get(pname) ?? TY_ERROR)
+                            } else {
+                                cargs.push(inferred_const.get(pname) ?? 0)
+                            }
+                            pi += 2
+                        }
+                        let fid = self.instantiate_func(mut ast, gdid, NO_ID, String.new, false, targs, cargs, ex.sp, mut diags)
+                        self.prog.expr_res[eid] = mk_expr_res(ResKind.Func, fid, NO_ID, false)
+                        self.check_call_args_against(mut ast, fid, false, ex.items_start, ex.items_len, ex.sp, mut diags)
+                        return self.prog.funcs[fid].ret_type
+                    }
+                    none => {}
+                    }
                 }
                 let ekey = self.pkg_key(self.cur_pkg, rname)
                 if self.prog.enum_map.get(ekey) {
@@ -3834,6 +4230,31 @@ impl CheckerState {
                     }
                 }
                 none => {}
+                }
+                // Static `@state` method: `T.state_size()`
+                if method == "state_size" {
+                    var st_tid u32 = NO_ID
+                    var st_did u32 = NO_ID
+                    if self.prog.struct_map.get(ekey) {
+                    sid u32 => { st_tid = self.prog.structs[sid].type_id; st_did = self.prog.structs[sid].decl_id }
+                    none => {}
+                    }
+                    if st_tid == NO_ID {
+                        if self.prog.enum_map.get(ekey) {
+                        enid u32 => { st_tid = self.prog.enums[enid].type_id; st_did = self.prog.enums[enid].decl_id }
+                        none => {}
+                        }
+                    }
+                    if st_tid == NO_ID {
+                        if self.prog.bitstruct_map.get(ekey) {
+                        bid u32 => { st_tid = self.prog.bitstructs[bid].type_id; st_did = self.prog.bitstructs[bid].decl_id }
+                        none => {}
+                        }
+                    }
+                    if st_tid != NO_ID && st_did != NO_ID && self.decl_has_attr(ast, st_did, "state") {
+                        self.prog.expr_res[eid] = mk_expr_res(ResKind.StateOp, st_tid, 0, false)
+                        return TY_USIZE
+                    }
                 }
             }
         } else if recv_ex.kind == ExprKind.Index {
@@ -3937,6 +4358,26 @@ impl CheckerState {
             return self.prog.funcs[fid].ret_type
         }
         none => {}
+        }
+        // Built-in `@state` methods: `save_state(buf)` and `load_state(buf)`
+        if (method == "save_state" || method == "load_state") && self.prog.state_err_tid != NO_ID {
+            let rti = self.prog.types.infos[rt]
+            var st_did u32 = NO_ID
+            if rti.kind == TyKind.Struct && rti.decl_id != NO_ID { st_did = self.prog.structs[rti.decl_id].decl_id }
+            else if rti.kind == TyKind.Enum && rti.decl_id != NO_ID { st_did = self.prog.enums[rti.decl_id].decl_id }
+            else if rti.kind == TyKind.BitStruct && rti.decl_id != NO_ID { st_did = self.prog.bitstructs[rti.decl_id].decl_id }
+            if st_did != NO_ID && self.decl_has_attr(ast, st_did, "state") {
+                if ex.items_len == 1 {
+                    let a0 = ast.call_args[ast.u32_pool[ex.items_start]].expr_id
+                    let _ = self.check_expr(mut ast, a0, NO_ID, mut diags)
+                }
+                let op u32 = if method == "save_state" { 1 } else { 2 }
+                self.prog.expr_res[eid] = mk_expr_res(ResKind.StateOp, rt, op, false)
+                var ms = List[u32].new
+                ms.push(TY_USIZE)
+                ms.push(self.prog.state_err_tid)
+                return self.prog.types.make_union(ms)
+            }
         }
         // Built-in methods
         let bm = self.check_builtin_method(mut ast, eid, ex.lhs_id, rt, method.clone, ex.items_start, ex.items_len, ex.sp, mut diags)
@@ -4135,6 +4576,29 @@ impl CheckerState {
     }
 
     // Checks one bound of a value pattern: a literal or the name of an integer constant.
+    mut fn resolve_qualified_bound(mut ast Ast, sid u32, mut diags DiagBag) u32 {
+        let name = ast.strs[sid].clone
+        var dot usize = 0
+        var has_dot = false
+        for i in 0..<name.len {
+            if name.byteAt(i) == '.' { dot = i; has_dot = true; break }
+        }
+        if !has_dot { return sid }
+        let pkg = String.fromSlice(name, 0, dot)
+        let cname = String.fromSlice(name, dot + 1, name.len)
+        let ckey = self.pkg_key(pkg, cname)
+        if self.has_import(pkg) && self.prog.const_map.has(ckey) {
+            let cid_c = self.prog.const_map.get(ckey) ?? 0
+            let cv = self.eval_const_int_depth(mut ast, self.prog.consts[cid_c].val_expr, 0, mut diags)
+            if cv.1 {
+                var vs = String.new
+                vs.pushU64(cv.0)
+                return ast.intern_str(move vs)
+            }
+        }
+        sid
+    }
+
     fn check_case_bound(mut ast Ast, sid u32, sp Span, mut diags DiagBag) {
         let name = ast.strs[sid].clone
         let b0 = name.byteAt(0)
@@ -4304,6 +4768,16 @@ impl CheckerState {
             if fr.2 {
                 self.prog.expr_res[eid] = mk_expr_res(ResKind.Field, fr.0, tti.decl_id, false)
                 return fr.1
+            }
+        }
+        // 1b. View field
+        if tti.kind == TyKind.View && tti.decl_id != NO_ID && tti.decl_id.usize < self.prog.views.len {
+            let vfr = self.prog.find_view_field(tti.decl_id, field)
+            if vfr.2 {
+                let vw = self.prog.views[tti.decl_id]
+                let sfr = self.prog.find_struct_field(vw.target_sid, field)
+                self.prog.expr_res[eid] = mk_expr_res(ResKind.Field, sfr.0, vw.target_sid, false)
+                return vfr.1
             }
         }
         // 1b. Direct bitstruct field / `.raw`
@@ -4513,6 +4987,22 @@ impl CheckerState {
                             }
                             self.prog.case_res[cid] = CaseRes{enum_id: eid, variant_id: gidx, binds_start: bstart, binds_len: ci.segs_len}
                         }
+                    } else if sti.kind == TyKind.Int && ci.text_id != NO_ID && ci.aux_text_id != NO_ID {
+                        let pkg = ast.strs[ci.text_id].clone
+                        let cname = ast.strs[ci.aux_text_id].clone
+                        let ckey = self.pkg_key(pkg, cname)
+                        if self.has_import(pkg) && self.prog.const_map.has(ckey) {
+                            let cid_c = self.prog.const_map.get(ckey) ?? 0
+                            let cv = self.eval_const_int_depth(mut ast, self.prog.consts[cid_c].val_expr, 0, mut diags)
+                            if cv.1 {
+                                var vs = String.new
+                                vs.pushU64(cv.0)
+                                ast.case_items[cid].kind = CaseItemKind.Int
+                                ast.case_items[cid].text_id = ast.intern_str(move vs)
+                            }
+                        } else {
+                            self.err(mut diags, ci.sp, move String.from("an enum pattern requires an enum value"))
+                        }
                     } else if st != TY_ERROR {
                         self.err(mut diags, ci.sp, move String.from("an enum pattern requires an enum value"))
                     }
@@ -4525,8 +5015,12 @@ impl CheckerState {
                     }
                 }
                 CaseItemKind.IntRange => {
-                    self.check_case_bound(mut ast, ci.text_id, ci.sp, mut diags)
-                    self.check_case_bound(mut ast, ci.aux_text_id, ci.sp, mut diags)
+                    let lo_sid = self.resolve_qualified_bound(mut ast, ci.text_id, mut diags)
+                    let hi_sid = self.resolve_qualified_bound(mut ast, ci.aux_text_id, mut diags)
+                    ast.case_items[cid].text_id = lo_sid
+                    ast.case_items[cid].aux_text_id = hi_sid
+                    self.check_case_bound(mut ast, lo_sid, ci.sp, mut diags)
+                    self.check_case_bound(mut ast, hi_sid, ci.sp, mut diags)
                 }
                 CaseItemKind.BitPat => {
                     for k in 0..<ci.segs_len {
@@ -4610,6 +5104,7 @@ pub fn check_files(sm SourceMap, mut ast Ast, mut diags DiagBag) CheckedProg {
         generic_structs: Map[String, u32].new,
         generic_funcs: Map[String, u32].new,
         generic_impls: List[u32].new,
+        interface_map: Map[String, u32].new,
         mono_structs: Map[String, u32].new,
         mono_funcs: Map[String, u32].new,
         type_subst: Map[String, u32].new,

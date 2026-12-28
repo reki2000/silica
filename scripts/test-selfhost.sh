@@ -132,6 +132,7 @@ check_run_output() {
 check_run_output "$ROOT_DIR/tests/run/syntax_core.slc" "$SYNTAX_CORE_OUT"
 check_run_output "$ROOT_DIR/tests/run/optional.slc" "$OPTIONAL_OUT"
 check_run_output "$ROOT_DIR/tests/run/function_pointers.slc" "3 5 42 24 9 12 2 11 4 4 8 6 hello 42 36 11 same"
+check_run_output "$ROOT_DIR/tests/run/syntax_full.slc" "21 11 49 5 0 41 10 24 1 7 1231 123 66 7 2 4 6 5"
 
 check_portable_and_modes() {
     local src="$1"
@@ -161,9 +162,10 @@ check_portable_and_modes() {
     fi
 }
 
-for src in arrays.slc array_values.slc cascade.slc evaluation_order.slc loop_exits.slc copy.slc; do
+for src in arrays.slc array_values.slc cascade.slc evaluation_order.slc loop_exits.slc copy.slc v06_issues.slc; do
     check_portable_and_modes "$ROOT_DIR/tests/run/$src"
 done
+check_portable_and_modes "$ROOT_DIR/tests/run/packages/app"
 
 # 4. Copy bounds and length mismatch failures
 echo "[4/8] copy error cases"
@@ -673,7 +675,7 @@ echo "[10/10] UI fixtures & examples"
 for f in "$ROOT_DIR"/tests/ui/*.slc; do
     base="$(basename "$f" .slc)"
     case "$base" in
-        e0302_pipe_data|e0302_scope_overlap|e0302_view_overlap|e0310_*|e0311_*|e0313_*|e0314_*)
+        e0302_pipe_data|e0302_scope_overlap|e0310_*|e0311_*|e0313_*|e0314_*)
             continue
             ;;
     esac

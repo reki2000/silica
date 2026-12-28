@@ -403,6 +403,12 @@ impl TypeArena {
         self.intern_type(ti, move name.clone)
     }
 
+    mut fn make_view(vid u32, name String) u32 {
+        var ti = mk_type_info(TyKind.View)
+        ti.decl_id = vid
+        self.intern_type(ti, move name.clone)
+    }
+
     mut fn resolve_builtin_name(name String) u32 {
         if {
         name == "void" => return TY_VOID
