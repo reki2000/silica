@@ -29,13 +29,13 @@ struct Ppu {
     mode u8
 }
 
-struct GameBoy {
+struct Pocket8 {
     cpu Sm83
     ppu Ppu
     ram [65536]u8
 }
 
-view CpuBus of GameBoy {
+view CpuBus of Pocket8 {
     mut ppu
     mut ram
 }
@@ -166,7 +166,7 @@ impl Sm83 {
     }
 }
 
-pub fn run_instruction(mut gb GameBoy) u32 = gb.cpu.step_one(mut gb)
+pub fn run_instruction(mut pm Pocket8) u32 = pm.cpu.step_one(mut pm)
 
 pub fn mask_indices_simd(indices [16]u8, mut out_masked [16]u8) {
     let idx_v = u8x16.load(indices)
@@ -181,38 +181,38 @@ extern "C" {
 }
 
 @export(flutter)
-pub fn gb_create() *mut GameBoy = unsafe { bitcast(*mut GameBoy, calloc(1, 73728)) }
+pub fn p8_create() *mut Pocket8 = unsafe { bitcast(*mut Pocket8, calloc(1, 73728)) }
 
 @export(flutter)
-pub fn gb_destroy(gb *mut GameBoy) {
-    unsafe { free(bitcast(*mut u8, gb)) }
+pub fn p8_destroy(pm *mut Pocket8) {
+    unsafe { free(bitcast(*mut u8, pm)) }
 }
 
 @export(flutter)
-pub fn gb_load_rom(gb *mut GameBoy, data *const u8, len usize) {
+pub fn p8_load_rom(pm *mut Pocket8, data *const u8, len usize) {
     unsafe {
         var i usize = 0
         for i < len && i < 65536 {
-            gb->ram[i] = data[i]
+            pm->ram[i] = data[i]
             i += 1
         }
     }
 }
 
 @export(flutter)
-pub fn gb_step(gb *mut GameBoy) u32 = unsafe { run_instruction(mut *gb) }
+pub fn p8_step(pm *mut Pocket8) u32 = unsafe { run_instruction(mut *pm) }
 
 @export(flutter)
-pub fn gb_get_a(gb *const GameBoy) u8 = unsafe { gb->cpu.a }
+pub fn p8_get_a(pm *const Pocket8) u8 = unsafe { pm->cpu.a }
 
 @export(flutter)
-pub fn gb_get_pc(gb *const GameBoy) u16 = unsafe { gb->cpu.pc }
+pub fn p8_get_pc(pm *const Pocket8) u16 = unsafe { pm->cpu.pc }
 
 @export(flutter)
-pub fn gb_get_flags(gb *const GameBoy) u8 = unsafe { gb->cpu.f.raw }
+pub fn p8_get_flags(pm *const Pocket8) u8 = unsafe { pm->cpu.f.raw }
 
 @export(flutter)
-pub fn gb_colorize_row(indices *const u8, palette *const u32, out_rgba *mut u32) {
+pub fn p8_colorize_row(indices *const u8, palette *const u32, out_rgba *mut u32) {
     var raw_idx [16]u8 = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
     var masked [16]u8 = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
     unsafe {
@@ -234,7 +234,7 @@ pub fn gb_colorize_row(indices *const u8, palette *const u32, out_rgba *mut u32)
 }
 
 pub fn main() {
-    let gb = gb_create()
+    let pm = p8_create()
     let rom [6]u8 = [
         0x3E, 0x0F,
         0x06, 0x01,
@@ -242,25 +242,25 @@ pub fn main() {
         0x76,
     ]
     unsafe {
-        gb_load_rom(gb, &rom[0], 6)
-        gb->ram
+        p8_load_rom(pm, &rom[0], 6)
+        pm->ram
             ..[10] = 0x55
             ..[11] = 0xAA
     }
-    assertEq(unsafe { gb->ram[10].u64 }, 0x55)
-    assertEq(unsafe { gb->ram[11].u64 }, 0xAA)
+    assertEq(unsafe { pm->ram[10].u64 }, 0x55)
+    assertEq(unsafe { pm->ram[11].u64 }, 0xAA)
 
     var steps u32 = 0
     for steps < 5 {
-        let halted = unsafe { gb->cpu.halted }
+        let halted = unsafe { pm->cpu.halted }
         if halted { break }
-        gb_step(gb)
+        p8_step(pm)
         steps += 1
     }
 
-    let a = gb_get_a(gb)
-    let f = gb_get_flags(gb)
-    let pc = gb_get_pc(gb)
+    let a = p8_get_a(pm)
+    let f = p8_get_flags(pm)
+    let pc = p8_get_pc(pm)
 
     a.u64.assertEq(0x10)
     assertEq((f & 0x20).u64, 0x20)
@@ -272,7 +272,7 @@ pub fn main() {
     let pal [4]u32 = [0xFF000000, 0xFF555555, 0xFFAAAAAA, 0xFFFFFFFF]
     var out [16]u32 = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
     unsafe {
-        gb_colorize_row(&idx[0], &pal[0], &mut out[0])
+        p8_colorize_row(&idx[0], &pal[0], &mut out[0])
     }
     out[0].u64.assertEq(0xFF000000)
     out[1].u64.assertEq(0xFF555555)
@@ -281,5 +281,5 @@ pub fn main() {
     out[5].u64.assertEq(0xFF555555)
 
     a.u64.printHex
-    gb_destroy(gb)
+    p8_destroy(pm)
 }

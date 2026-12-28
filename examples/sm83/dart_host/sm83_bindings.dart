@@ -3,7 +3,7 @@
 
 import 'dart:ffi' as ffi;
 
-final class GameBoy extends ffi.Opaque {}
+final class Pocket8 extends ffi.Opaque {}
 
 class Sm83Bindings {
   final ffi.DynamicLibrary _lib;
@@ -13,82 +13,82 @@ class Sm83Bindings {
   factory Sm83Bindings.open(String path) =>
       Sm83Bindings(ffi.DynamicLibrary.open(path));
 
-  late final ffi.Pointer<GameBoy> Function() _gbCreate = _lib.lookupFunction<
-      ffi.Pointer<GameBoy> Function(),
-      ffi.Pointer<GameBoy> Function()>('gb_create');
+  late final ffi.Pointer<Pocket8> Function() _p8Create = _lib.lookupFunction<
+      ffi.Pointer<Pocket8> Function(),
+      ffi.Pointer<Pocket8> Function()>('p8_create');
 
-  ffi.Pointer<GameBoy> gbCreate() => _gbCreate();
+  ffi.Pointer<Pocket8> p8Create() => _p8Create();
 
-  late final void Function(ffi.Pointer<GameBoy>) _gbDestroy = _lib.lookupFunction<
-      ffi.Void Function(ffi.Pointer<GameBoy>),
-      void Function(ffi.Pointer<GameBoy>)>('gb_destroy');
+  late final void Function(ffi.Pointer<Pocket8>) _p8Destroy = _lib.lookupFunction<
+      ffi.Void Function(ffi.Pointer<Pocket8>),
+      void Function(ffi.Pointer<Pocket8>)>('p8_destroy');
 
-  void gbDestroy(ffi.Pointer<GameBoy> gb) => _gbDestroy(gb);
+  void p8Destroy(ffi.Pointer<Pocket8> pm) => _p8Destroy(pm);
 
-  late final void Function(ffi.Pointer<GameBoy>, ffi.Pointer<ffi.Uint8>, int) _gbLoadRom = _lib.lookupFunction<
-      ffi.Void Function(ffi.Pointer<GameBoy>, ffi.Pointer<ffi.Uint8>, ffi.Size),
-      void Function(ffi.Pointer<GameBoy>, ffi.Pointer<ffi.Uint8>, int)>('gb_load_rom');
+  late final void Function(ffi.Pointer<Pocket8>, ffi.Pointer<ffi.Uint8>, int) _p8LoadRom = _lib.lookupFunction<
+      ffi.Void Function(ffi.Pointer<Pocket8>, ffi.Pointer<ffi.Uint8>, ffi.Size),
+      void Function(ffi.Pointer<Pocket8>, ffi.Pointer<ffi.Uint8>, int)>('p8_load_rom');
 
-  void gbLoadRom(ffi.Pointer<GameBoy> gb, ffi.Pointer<ffi.Uint8> data, int len) => _gbLoadRom(gb, data, len);
+  void p8LoadRom(ffi.Pointer<Pocket8> pm, ffi.Pointer<ffi.Uint8> data, int len) => _p8LoadRom(pm, data, len);
 
-  late final int Function(ffi.Pointer<GameBoy>) _gbStep = _lib.lookupFunction<
-      ffi.Uint32 Function(ffi.Pointer<GameBoy>),
-      int Function(ffi.Pointer<GameBoy>)>('gb_step');
+  late final int Function(ffi.Pointer<Pocket8>) _p8Step = _lib.lookupFunction<
+      ffi.Uint32 Function(ffi.Pointer<Pocket8>),
+      int Function(ffi.Pointer<Pocket8>)>('p8_step');
 
-  int gbStep(ffi.Pointer<GameBoy> gb) => _gbStep(gb);
+  int p8Step(ffi.Pointer<Pocket8> pm) => _p8Step(pm);
 
-  late final int Function(ffi.Pointer<GameBoy>) _gbGetA = _lib.lookupFunction<
-      ffi.Uint8 Function(ffi.Pointer<GameBoy>),
-      int Function(ffi.Pointer<GameBoy>)>('gb_get_a');
+  late final int Function(ffi.Pointer<Pocket8>) _p8GetA = _lib.lookupFunction<
+      ffi.Uint8 Function(ffi.Pointer<Pocket8>),
+      int Function(ffi.Pointer<Pocket8>)>('p8_get_a');
 
-  int gbGetA(ffi.Pointer<GameBoy> gb) => _gbGetA(gb);
+  int p8GetA(ffi.Pointer<Pocket8> pm) => _p8GetA(pm);
 
-  late final int Function(ffi.Pointer<GameBoy>) _gbGetPc = _lib.lookupFunction<
-      ffi.Uint16 Function(ffi.Pointer<GameBoy>),
-      int Function(ffi.Pointer<GameBoy>)>('gb_get_pc');
+  late final int Function(ffi.Pointer<Pocket8>) _p8GetPc = _lib.lookupFunction<
+      ffi.Uint16 Function(ffi.Pointer<Pocket8>),
+      int Function(ffi.Pointer<Pocket8>)>('p8_get_pc');
 
-  int gbGetPc(ffi.Pointer<GameBoy> gb) => _gbGetPc(gb);
+  int p8GetPc(ffi.Pointer<Pocket8> pm) => _p8GetPc(pm);
 
-  late final int Function(ffi.Pointer<GameBoy>) _gbGetFlags = _lib.lookupFunction<
-      ffi.Uint8 Function(ffi.Pointer<GameBoy>),
-      int Function(ffi.Pointer<GameBoy>)>('gb_get_flags');
+  late final int Function(ffi.Pointer<Pocket8>) _p8GetFlags = _lib.lookupFunction<
+      ffi.Uint8 Function(ffi.Pointer<Pocket8>),
+      int Function(ffi.Pointer<Pocket8>)>('p8_get_flags');
 
-  int gbGetFlags(ffi.Pointer<GameBoy> gb) => _gbGetFlags(gb);
+  int p8GetFlags(ffi.Pointer<Pocket8> pm) => _p8GetFlags(pm);
 
-  late final void Function(ffi.Pointer<ffi.Uint8>, ffi.Pointer<ffi.Uint32>, ffi.Pointer<ffi.Uint32>) _gbColorizeRow = _lib.lookupFunction<
+  late final void Function(ffi.Pointer<ffi.Uint8>, ffi.Pointer<ffi.Uint32>, ffi.Pointer<ffi.Uint32>) _p8ColorizeRow = _lib.lookupFunction<
       ffi.Void Function(ffi.Pointer<ffi.Uint8>, ffi.Pointer<ffi.Uint32>, ffi.Pointer<ffi.Uint32>),
-      void Function(ffi.Pointer<ffi.Uint8>, ffi.Pointer<ffi.Uint32>, ffi.Pointer<ffi.Uint32>)>('gb_colorize_row');
+      void Function(ffi.Pointer<ffi.Uint8>, ffi.Pointer<ffi.Uint32>, ffi.Pointer<ffi.Uint32>)>('p8_colorize_row');
 
-  void gbColorizeRow(ffi.Pointer<ffi.Uint8> indices, ffi.Pointer<ffi.Uint32> palette, ffi.Pointer<ffi.Uint32> outRgba) => _gbColorizeRow(indices, palette, outRgba);
+  void p8ColorizeRow(ffi.Pointer<ffi.Uint8> indices, ffi.Pointer<ffi.Uint32> palette, ffi.Pointer<ffi.Uint32> outRgba) => _p8ColorizeRow(indices, palette, outRgba);
 
-  late final ffi.Pointer<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<GameBoy>)>>
-      _gameBoyDestroyPtr =
-      _lib.lookup<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<GameBoy>)>>(
-          'gb_destroy');
+  late final ffi.Pointer<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<Pocket8>)>>
+      _pocket8DestroyPtr =
+      _lib.lookup<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<Pocket8>)>>(
+          'p8_destroy');
 
-  late final ffi.NativeFinalizer _gameBoyFinalizer =
-      ffi.NativeFinalizer(_gameBoyDestroyPtr.cast());
+  late final ffi.NativeFinalizer _pocket8Finalizer =
+      ffi.NativeFinalizer(_pocket8DestroyPtr.cast());
 }
 
-final class GameBoyHandle implements ffi.Finalizable {
+final class Pocket8Handle implements ffi.Finalizable {
   final Sm83Bindings _bindings;
-  final ffi.Pointer<GameBoy> _ptr;
+  final ffi.Pointer<Pocket8> _ptr;
   bool _disposed = false;
 
-  GameBoyHandle(this._bindings, this._ptr) {
-    _bindings._gameBoyFinalizer.attach(
+  Pocket8Handle(this._bindings, this._ptr) {
+    _bindings._pocket8Finalizer.attach(
       this,
       _ptr.cast<ffi.Void>(),
       detach: this,
     );
   }
 
-  factory GameBoyHandle.create(Sm83Bindings bindings) =>
-      GameBoyHandle(bindings, bindings.gbCreate());
+  factory Pocket8Handle.create(Sm83Bindings bindings) =>
+      Pocket8Handle(bindings, bindings.p8Create());
 
-  ffi.Pointer<GameBoy> get pointer {
+  ffi.Pointer<Pocket8> get pointer {
     if (_disposed) {
-      throw StateError('GameBoyHandle has been disposed');
+      throw StateError('Pocket8Handle has been disposed');
     }
     return _ptr;
   }
@@ -98,7 +98,7 @@ final class GameBoyHandle implements ffi.Finalizable {
   void dispose() {
     if (_disposed) return;
     _disposed = true;
-    _bindings._gameBoyFinalizer.detach(this);
-    _bindings.gbDestroy(_ptr);
+    _bindings._pocket8Finalizer.detach(this);
+    _bindings.p8Destroy(_ptr);
   }
 }

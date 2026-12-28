@@ -22,20 +22,20 @@ void main(List<String> args) {
       ffi.Void Function(ffi.Pointer<ffi.Void>),
       void Function(ffi.Pointer<ffi.Void>)>('free');
 
-  // Test explicit GameBoyHandle creation & disposal
-  final gbHandle = GameBoyHandle.create(bindings);
-  if (gbHandle.isDisposed) {
-    throw StateError('Newly created GameBoyHandle should not be disposed');
+  // Test explicit Pocket8Handle creation & disposal
+  final p8Handle = Pocket8Handle.create(bindings);
+  if (p8Handle.isDisposed) {
+    throw StateError('Newly created Pocket8Handle should not be disposed');
   }
-  gbHandle.dispose();
-  if (!gbHandle.isDisposed) {
-    throw StateError('Disposed GameBoyHandle should have isDisposed == true');
+  p8Handle.dispose();
+  if (!p8Handle.isDisposed) {
+    throw StateError('Disposed Pocket8Handle should have isDisposed == true');
   }
 
-  // Now create working GameBoy instance via bindings directly or handle
-  final gb = bindings.gbCreate();
-  if (gb == ffi.nullptr) {
-    throw StateError('gbCreate returned null pointer');
+  // Now create working Pocket8 instance via bindings directly or handle
+  final pm = bindings.p8Create();
+  if (pm == ffi.nullptr) {
+    throw StateError('p8Create returned null pointer');
   }
 
   try {
@@ -47,21 +47,21 @@ void main(List<String> args) {
       for (var i = 0; i < romBytes.length; i++) {
         romPtr[i] = romBytes[i];
       }
-      bindings.gbLoadRom(gb, romPtr, romBytes.length);
+      bindings.p8LoadRom(pm, romPtr, romBytes.length);
     } finally {
       free(romPtr.cast<ffi.Void>());
     }
 
-    // Call gbStep 4 times (or until halted / PC == 6)
+    // Call p8Step 4 times (or until halted / PC == 6)
     for (var step = 0; step < 5; step++) {
-      final pc = bindings.gbGetPc(gb);
+      final pc = bindings.p8GetPc(pm);
       if (pc >= 6) break;
-      bindings.gbStep(gb);
+      bindings.p8Step(pm);
     }
 
-    final a = bindings.gbGetA(gb);
-    final flags = bindings.gbGetFlags(gb);
-    final pc = bindings.gbGetPc(gb);
+    final a = bindings.p8GetA(pm);
+    final flags = bindings.p8GetFlags(pm);
+    final pc = bindings.p8GetPc(pm);
 
     print('Execution result: a=0x${a.toRadixString(16)}, pc=$pc, flags=0x${flags.toRadixString(16)}');
 
@@ -81,7 +81,7 @@ void main(List<String> args) {
       throw StateError('Expected PC == 6, got $pc');
     }
 
-    // Test gbColorizeRow(indices, palette, outRgba)
+    // Test p8ColorizeRow(indices, palette, outRgba)
     final indicesList = <int>[0, 1, 2, 3, 4, 5, 6, 7, 3, 2, 1, 0, 0, 1, 2, 3];
     final paletteList = <int>[0xFF000000, 0xFF555555, 0xFFAAAAAA, 0xFFFFFFFF];
 
@@ -97,7 +97,7 @@ void main(List<String> args) {
         palettePtr[i] = paletteList[i];
       }
 
-      bindings.gbColorizeRow(indicesPtr, palettePtr, outRgbaPtr);
+      bindings.p8ColorizeRow(indicesPtr, palettePtr, outRgbaPtr);
 
       final out0 = outRgbaPtr[0];
       final out1 = outRgbaPtr[1];
@@ -118,6 +118,6 @@ void main(List<String> args) {
 
     print('DART_FFI_OK a=0x10 pc=6 flags=0x20');
   } finally {
-    bindings.gbDestroy(gb);
+    bindings.p8Destroy(pm);
   }
 }

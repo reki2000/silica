@@ -6,7 +6,7 @@
 
 - **Hardware-close performance** — No GC, implicit heap allocations, or hidden dynamic dispatch. Built-in arbitrary-width integers (`u1`..`u64`, `i2`..`i64`, wrapping by default), explicit endian types (`u16le`..`u64be`), SIMD vectors (`u8x16`..`f64x2`), auto-packed `bitstruct`s, exhaustive `bits(...)` decoders, `@state` binary serialization, and `@interp` / `become` tail-call dispatch.
 - **Memory safety without lifetime annotations** — Value ownership, explicit `mut` / `move` modes, deterministic recursive `drop` and LIFO `defer`, `@linear` resources, non-escaping capturing closures (`|x| ...`), and explicit copies (`.clone`, `copyFrom`, `copyWithin`).
-- **Disjoint `view` borrowing** — Split a composite struct (e.g. `GameBoy`) into non-overlapping subsystem `view`s (`view CpuBus of GameBoy`) with compile-time exclusivity checking, alongside second-class slices (`splitAtMut`, `swapAt`, `.as_u16le`..`.as_u64be_mut`).
+- **Disjoint `view` borrowing** — Split a composite struct (e.g. `Pocket8`) into non-overlapping subsystem `view`s (`view CpuBus of Pocket8`) with compile-time exclusivity checking, alongside second-class slices (`splitAtMut`, `swapAt`, `.as_u16le`..`.as_u64be_mut`).
 - **Low-boilerplate syntax** — Unified `if` branching (`pat => expr`, `cond => expr`, `_ => expr`), flattened `T | E` + `None` unions with flow-sensitive narrowing and `?` / `??`, `[T, N usize]` generics, optional semicolons, implicit `self.` access, `()` omission on reads, f-strings, and `..` cascades.
 - **Structured concurrency & FFI** — `std.thread` (`spawn`, `thread.scope`, `Pipe[T]`, `Latch[T]`), explicit `unsafe` blocks for raw pointers / `extern "C"` / `asm(...)`, `@export(flutter)` / `slc bindgen` (C, Dart/Flutter, WGSL), and `wasm32` / `std.gpu` targets.
 - **Zero-Go self-hosting** — The self-hosted compiler in [`self/`](self/) reaches a byte-for-byte fixed point (`slc1 == slc2`) and bootstraps from [`bootstrap/slc_boot.c`](bootstrap/slc_boot.c) using Clang or GCC alone.
@@ -32,7 +32,7 @@ struct Sm83 {
     pc u16
 }
 
-struct GameBoy {
+struct Pocket8 {
     cpu Sm83
     ram [65536]u8
 }
@@ -42,8 +42,8 @@ interface Bus {
     mut fn write8(addr u16, val u8)
 }
 
-// Exposes only `ram`, disjoint from `gb.cpu`
-view CpuBus of GameBoy {
+// Exposes only `ram`, disjoint from `pm.cpu`
+view CpuBus of Pocket8 {
     mut ram
 }
 
@@ -75,7 +75,7 @@ impl Sm83 {
     }
 }
 
-pub fn tick(mut gb GameBoy) u32 = gb.cpu.step(mut gb)
+pub fn tick(mut pm Pocket8) u32 = pm.cpu.step(mut pm)
 ```
 
 ## Quick Start
@@ -112,7 +112,8 @@ slc --version
 
 | Example | Description |
 | :--- | :--- |
-| [`examples/sm83/`](examples/sm83/) | SM83 (Game Boy) CPU core with `bitstruct`, `view`, `bits(...)`, `aluAdd`, `@export(flutter)`, and Dart FFI host ([`dart_host/`](examples/sm83/dart_host/)) |
+| [`examples/sm83/`](examples/sm83/) | `Pocket8` (SM83 8-bit handheld) CPU core with `bitstruct`, `view`, `bits(...)`, `aluAdd`, `@export(flutter)`, and Dart FFI host ([`dart_host/`](examples/sm83/dart_host/)) |
+| [`examples/mandelbulb_flutter/`](examples/mandelbulb_flutter/) | 3D Mandelbulb raymarching animation computed on GPU (WGSL compute shader) and displayed in Flutter via `@export(flutter)` external `Texture` |
 | [`examples/mini_psp/`](examples/mini_psp/) | Multi-file Allegrex/VFPU subset using split `impl`, tuples, optionals, `bit(n)`, unaligned endian ops, and `math.*` |
 | [`examples/mini_lang/`](examples/mini_lang/) | Multi-file mini language lexer/AST/evaluator using tagged `enum`s, `List[T]`, `Map[K, V]`, and `String` |
 | [`examples/interp/threaded.slc`](examples/interp/threaded.slc) | Direct-threaded bytecode interpreter using `@interp` and `become` tail calls |
