@@ -3408,7 +3408,16 @@ impl Codegen {
             let bf = prog.bit_fields[(prog.bitstructs[bid].fields_start + lr.target_id).usize]
             let bname = prog.strs[prog.bitstructs[bid].name_id].clone
             let fname = prog.strs[bf.name_id].clone
-            let target_s = self.emit_mut_lvalue(ast, prog, ast.exprs[lhs_id].lhs_id)
+            // the place is used twice, and its index must run once
+            let slot = self.next_temp("bits")
+            write_indent(mut out, ind)
+            out.pushString(bname.clone); out.pushStr("* "); out.pushString(slot.clone); out.pushStr(" = ")
+            let bits_id = ast.exprs[lhs_id].lhs_id
+            out.pushString(if ast.exprs[lhs_id].kind == ExprKind.PtrField { self.emit_ptr_base(ast, prog, bits_id, true, ast.exprs[lhs_id].sp) } else { self.emit_addr_impl(ast, prog, bits_id, true) })
+            out.pushStr(";\n")
+            var target_s = String.from("(*")
+            target_s.pushString(slot)
+            target_s.pushByte(')')
             var rhs_s = self.emit_expr(ast, prog, rhs_id)
             if op != AssignOp.Eq {
                 var cur = bname.clone
@@ -4644,6 +4653,10 @@ impl Codegen {
         fa
     }
 
+    // Emits the pointer on the left side of `->`.
+    mut fn emit_ptr_base(ast Ast, prog CheckedProg, ptr_eid u32, mutable bool, sp Span) String =
+        if self.debug { self.emit_checked_ptr(ast, prog, ptr_eid, mutable, "null pointer field access", sp) } else { self.emit_expr(ast, prog, ptr_eid) }
+
     mut fn emit_checked_ptr(ast Ast, prog CheckedProg, ptr_eid u32, mutable bool, what Str, sp Span) String {
         let raw = self.emit_expr(ast, prog, ptr_eid)
         if !self.debug {
@@ -5330,29 +5343,77 @@ impl Codegen {
             var s = String.from("((bool)(isinf("); s.pushString(s0); s.pushStr(") != 0))"); s
         }
         20 => {
-            let s1 = self.emit_expr(ast, prog, ast.call_args[ast.u32_pool[(args_start + 1).usize]].expr_id)
-            let t1 = prog.expr_types[ast.call_args[ast.u32_pool[(args_start + 1).usize]].expr_id]
-            let w1 = prog.types.infos[t1].width
-            var s = String.from("(("); s.pushString(c_type_str(prog, ft)); s.pushStr(")(((uint64_t)(")
-            s.pushString(s0); s.pushStr(") << "); s.pushU64(w1.u64); s.pushStr("U) | (uint64_t)("); s.pushString(s1); s.pushStr(")))"); s
+            // each argument moves the value to the left and fills its low bits
+            let tmp = self.next_temp("cat")
+            var s = String.from("({ uint64_t "); s.pushString(tmp); s.pushStr(" = 0; ")
+            for i in 0..<args_len {
+                let aid = ast.call_args[ast.u32_pool[(args_start + i).usize]].expr_id
+                let w = prog.types.infos[prog.expr_types[aid]].width
+                s.pushString(tmp); s.pushStr(" = ("); s.pushString(tmp); s.pushStr(" << "); s.pushU64(w.u64); s.pushStr("U) | ((uint64_t)(")
+                s.pushString(if i == 0 { s0.clone } else { self.emit_expr(ast, prog, aid) }); s.pushStr(") & "); s.pushU64(full_mask_u64(w)); s.pushStr("ULL); ")
+            }
+            s.pushByte('('); s.pushString(c_type_str(prog, ft)); s.pushByte(')'); s.pushString(tmp); s.pushStr("; })")
+            s
         }
         21 | 22 => {
             let s1 = self.emit_expr(ast, prog, ast.call_args[ast.u32_pool[args_start]].expr_id)
             let s2 = self.emit_expr(ast, prog, ast.call_args[ast.u32_pool[(args_start + 1).usize]].expr_id)
-            let is_sub = op == 22
-            var s = String.from("({ uint32_t _a = (uint32_t)("); s.pushString(s0)
-            s.pushStr("), _b = (uint32_t)("); s.pushString(s1)
-            s.pushStr("), _ci = (uint32_t)("); s.pushString(s2)
-            if !is_sub {
-                s.pushStr("); uint32_t _sum = _a + _b + _ci; uint8_t _r = (uint8_t)(_sum & 0xFFU); (")
-                s.pushString(c_type_str(prog, ft))
-                s.pushStr("){ .val = _r, .z = (_r == 0) ? 1U : 0U, .h = (((_a & 0xFU) + (_b & 0xFU) + _ci) > 0xFU) ? 1U : 0U, .c = (_sum > 0xFFU) ? 1U : 0U, .v = 0U }; })")
+            let xt = prog.expr_types[a0]
+            let xi = prog.types.infos[xt]
+            let w u64 = if xi.width > 0 { xi.width.u64 } else { 64 }
+            var mask = String.new
+            mask.pushU64(full_mask_u64(w.u8)); mask.pushStr("ULL")
+            // the half carry leaves the low nibble of a byte, bit 11 of 16 bits, and the low half of the others
+            let h_bits u64 = if w == 16 { 12 } else if w > 1 { w / 2 } else { 1 }
+            var hm = String.new
+            hm.pushU64(full_mask_u64(h_bits.u8)); hm.pushStr("ULL")
+            let t = self.next_temp("alu")
+            var a = t.clone; a.pushStr("_a")
+            var b = t.clone; b.pushStr("_b")
+            var c = t.clone; c.pushStr("_c")
+            var r = t.clone; r.pushStr("_r")
+            var s = String.from("({ uint64_t "); s.pushString(a); s.pushStr(" = (uint64_t)("); s.pushString(s0); s.pushStr(") & "); s.pushString(mask)
+            s.pushStr("; uint64_t "); s.pushString(b); s.pushStr(" = (uint64_t)("); s.pushString(s1); s.pushStr(") & "); s.pushString(mask)
+            s.pushStr("; uint64_t "); s.pushString(c); s.pushStr(" = (uint64_t)("); s.pushString(s2); s.pushStr(") & 1ULL; uint64_t "); s.pushString(r)
+            let sign = if op == 21 { " + " } else { " - " }
+            s.pushStr(" = ("); s.pushString(a); s.pushStr(sign); s.pushString(b); s.pushStr(sign); s.pushString(c); s.pushStr(") & "); s.pushString(mask)
+            s.pushStr("; ("); s.pushString(c_type_str(prog, ft)); s.pushStr("){ .val = "); s.pushByte('('); s.pushString(c_type_str(prog, xt)); s.pushByte(')')
+            if xi.is_signed && w < 64 { s.pushStr("slc_sx("); s.pushString(r); s.pushStr(", "); s.pushU64(w); s.pushStr("U)") } else { s.pushString(r) }
+            s.pushStr(", .z = "); s.pushString(r); s.pushStr(" == 0, .h = ("); s.pushString(a); s.pushStr(" & "); s.pushString(hm)
+            if op == 21 {
+                s.pushStr(") + ("); s.pushString(b); s.pushStr(" & "); s.pushString(hm); s.pushStr(") + "); s.pushString(c); s.pushStr(" > "); s.pushString(hm)
+                // the carry leaves the top bit when the sum is smaller than an operand
+                s.pushStr(", .c = "); s.pushString(r); s.pushStr(" < "); s.pushString(a); s.pushStr(" || ("); s.pushString(c); s.pushStr(" && "); s.pushString(r); s.pushStr(" == "); s.pushString(a)
+                s.pushStr("), .v = ((~("); s.pushString(a); s.pushStr(" ^ "); s.pushString(b)
             } else {
-                s.pushStr("); int32_t _diff = (int32_t)_a - (int32_t)_b - (int32_t)_ci; uint8_t _r = (uint8_t)(_diff & 0xFF); (")
-                s.pushString(c_type_str(prog, ft))
-                s.pushStr("){ .val = _r, .z = (_r == 0) ? 1U : 0U, .h = (((int32_t)(_a & 0xFU) - (int32_t)(_b & 0xFU) - (int32_t)_ci) < 0) ? 1U : 0U, .c = (_diff < 0) ? 1U : 0U, .v = 0U }; })")
+                s.pushStr(") < ("); s.pushString(b); s.pushStr(" & "); s.pushString(hm); s.pushStr(") + "); s.pushString(c)
+                s.pushStr(", .c = "); s.pushString(a); s.pushStr(" < "); s.pushString(b); s.pushStr(" || ("); s.pushString(c); s.pushStr(" && "); s.pushString(a); s.pushStr(" == "); s.pushString(b)
+                s.pushStr("), .v = (((" ); s.pushString(a); s.pushStr(" ^ "); s.pushString(b)
             }
+            s.pushStr(") & ("); s.pushString(a); s.pushStr(" ^ "); s.pushString(r); s.pushStr(")) >> "); s.pushU64(w - 1)
+            s.pushStr(") & 1U, .n = ("); s.pushString(r); s.pushStr(" >> "); s.pushU64(w - 1); s.pushStr(") & 1U }; })")
             s
+        }
+        43 => {
+            // the carry out of bit `ft`: the sum of the bits up to it does not fit
+            let t = self.next_temp("cy")
+            let xs = self.emit_expr(ast, prog, ast.call_args[ast.u32_pool[(args_start + 1).usize]].expr_id)
+            let ys = self.emit_expr(ast, prog, ast.call_args[ast.u32_pool[(args_start + 2).usize]].expr_id)
+            let cs = self.emit_expr(ast, prog, ast.call_args[ast.u32_pool[(args_start + 3).usize]].expr_id)
+            var mask = String.new
+            mask.pushU64(full_mask_u64((ft + 1).u8)); mask.pushStr("ULL")
+            var a = t.clone; a.pushStr("_a")
+            var c = t.clone; c.pushStr("_c")
+            var s = String.from("({ uint64_t "); s.pushString(a); s.pushStr(" = (uint64_t)("); s.pushString(xs); s.pushStr(") & "); s.pushString(mask)
+            s.pushStr("; uint64_t "); s.pushString(t); s.pushStr(" = (uint64_t)("); s.pushString(ys); s.pushStr(") & "); s.pushString(mask)
+            s.pushStr("; uint64_t "); s.pushString(c); s.pushStr(" = (uint64_t)("); s.pushString(cs); s.pushStr(") & 1ULL; "); s.pushString(t); s.pushStr(" = ("); s.pushString(a); s.pushStr(" + "); s.pushString(t); s.pushStr(" + "); s.pushString(c)
+            s.pushStr(") & "); s.pushString(mask); s.pushStr("; (uint8_t)("); s.pushString(t); s.pushStr(" < "); s.pushString(a); s.pushStr(" || ("); s.pushString(c); s.pushStr(" && "); s.pushString(t); s.pushStr(" == "); s.pushString(a); s.pushStr(")); })")
+            s
+        }
+        44 => {
+            let dst = prog.expr_types[eid]
+            var s = String.from("(("); s.pushString(c_type_str(prog, dst)); s.pushStr(")(((uint64_t)("); s.pushString(s0); s.pushStr(") >> "); s.pushU64(ft.u64)
+            s.pushStr("U) & "); s.pushU64(full_mask_u64(prog.types.infos[dst].width)); s.pushStr("ULL))"); s
         }
         30 | 31 | 32 | 33 | 34 | 35 | 36 | 37 | 38 => {
             var s1 = String.new
@@ -6181,7 +6242,12 @@ impl Codegen {
         }
         ExprKind.PtrField => {
             let fname = ast.strs[ast.exprs[eid].text_id].clone
-            let ptr_s = if self.debug { self.emit_checked_ptr(ast, prog, ast.exprs[eid].lhs_id, false, "null pointer field access", ast.exprs[eid].sp) } else { self.emit_expr(ast, prog, ast.exprs[eid].lhs_id) }
+            let ptr_s = self.emit_ptr_base(ast, prog, ast.exprs[eid].lhs_id, false, ast.exprs[eid].sp)
+            if er.kind == ResKind.BitField && er.target_id != NO_ID {
+                var g = prog.strs[prog.bitstructs[er.aux_id].name_id].clone
+                g.pushStr("_get_"); g.pushString(fname); g.pushStr("(*("); g.pushString(ptr_s); g.pushStr("))")
+                return g
+            }
             var s = String.from("(("); s.pushString(ptr_s); s.pushStr(")->"); s.pushString(c_ident(fname)); s.pushByte(')'); s
         }
         ExprKind.TupleIndex => {
@@ -6240,7 +6306,7 @@ impl Codegen {
                     let fnm = ast.strs[si.field_name].clone
                     let fr = prog.find_bitstruct_field(ti.decl_id, fnm)
                     if fr.2 {
-                        let bf = prog.bit_fields[fr.0]
+                        let bf = prog.bit_fields[(bs.fields_start + fr.0).usize]
                         let fmask = full_mask_u64(bf.width)
                         s.pushStr(" | (((uint64_t)("); s.pushString(self.emit_expr(ast, prog, si.expr_id)); s.pushStr(") & "); s.pushU64(fmask); s.pushStr("ULL) << "); s.pushU64(bf.lsb.u64); s.pushStr("U)")
                     }

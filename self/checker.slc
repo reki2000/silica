@@ -4574,6 +4574,11 @@ impl CheckerState {
                 if rt.1 {
                     return self.check_runtime_call(mut ast, eid, rt.0, NO_ID, ex.items_start, ex.items_len, ex.sp, mut diags)
                 }
+                if (name == "satAdd" || name == "satSub") && ex.items_len == 2 && !self.has_fn(self.pkg_key(self.cur_pkg, name)) {
+                    let a0 = ast.call_args[ast.u32_pool[ex.items_start]].expr_id
+                    let _ = self.check_expr(mut ast, a0, NO_ID, mut diags)
+                    return self.check_bit_op(mut ast, eid, bit_op_code(name), NO_ID, ex.items_start, ex.items_len, ex.sp, mut diags)
+                }
                 if name == "sliceFromRaw" && ex.items_len == 2 {
                     let a0 = ast.call_args[ast.u32_pool[ex.items_start]].expr_id
                     let a1 = ast.call_args[ast.u32_pool[(ex.items_start + 1).usize]].expr_id
@@ -5038,10 +5043,15 @@ impl CheckerState {
         if rti.kind == TyKind.Int && (method == "aluAdd" || method == "aluSub") && args_len == 2 {
             let a0 = ast.call_args[ast.u32_pool[args_start]].expr_id
             let a1 = ast.call_args[ast.u32_pool[(args_start + 1).usize]].expr_id
+            let a0_sp = ast.exprs[a0].sp
+            let a1_sp = ast.exprs[a1].sp
+            let flag_t = self.prog.types.make_int(1, false)
             let _ = self.check_expr(mut ast, a0, rt, mut diags)
-            let _ = self.check_expr(mut ast, a1, TY_U8, mut diags)
+            let _ = self.unify_assign(mut ast, rt, a0, a0_sp, mut diags)
+            let _ = self.check_expr(mut ast, a1, flag_t, mut diags)
+            let _ = self.unify_assign(mut ast, flag_t, a1, a1_sp, mut diags)
             var aname = String.from("slc_alu_res_")
-            aname.pushU64(rti.width.u64)
+            aname.pushString(self.prog.types.mangles[rt])
             var atid = NO_ID
             if self.prog.struct_map.get(aname) {
             sid u32 => atid = self.prog.structs[sid].type_id
@@ -5056,7 +5066,8 @@ impl CheckerState {
                 self.prog.struct_fields.push(ResolvedField{name_id: self.prog.intern_str(move String.from("h")), type_id: u1_t})
                 self.prog.struct_fields.push(ResolvedField{name_id: self.prog.intern_str(move String.from("c")), type_id: u1_t})
                 self.prog.struct_fields.push(ResolvedField{name_id: self.prog.intern_str(move String.from("v")), type_id: u1_t})
-                self.prog.structs.push(StructInfo{name_id: nid, decl_id: NO_ID, type_id: atid, fields_start: fstart, fields_len: 5, drop_fn_id: NO_ID, args_start: 0, args_len: 0})
+                self.prog.struct_fields.push(ResolvedField{name_id: self.prog.intern_str(move String.from("n")), type_id: u1_t})
+                self.prog.structs.push(StructInfo{name_id: nid, decl_id: NO_ID, type_id: atid, fields_start: fstart, fields_len: 6, drop_fn_id: NO_ID, args_start: 0, args_len: 0})
                 self.prog.struct_map.set(move aname, sid)
             }
             }
@@ -5177,6 +5188,79 @@ impl CheckerState {
 
     // Checks `x.op(arg)` with the receiver `recv_id`, or `bits.op(x, arg)` when it is `NO_ID`.
     // The type of `x` is known already.
+    fn has_fn(key String) bool {
+        if self.prog.fn_map.get(key) {
+        u32 => true
+        none => false
+        }
+    }
+
+    // Checks `bits.concat(a, b, ...)`, `bits.carryAt(bit, a, b, cin)` or `bits.extract(x, hi, lo)`.
+    mut fn check_bits_call(mut ast Ast, eid u32, method String, args_start u32, args_len u32, sp Span, mut diags DiagBag) u32 {
+        var ids = List[u32].new
+        for i in 0..<args_len {
+            ids.push(ast.call_args[ast.u32_pool[(args_start + i).usize]].expr_id)
+        }
+        if method == "concat" {
+            var width u32 = 0
+            for i in 0..<ids.len {
+                let t = self.check_expr(mut ast, ids[i], NO_ID, mut diags)
+                if t == TY_ERROR { return TY_ERROR }
+                if self.prog.types.kind_of(t) != TyKind.Int || t == TY_UNTYPED_INT {
+                    self.err(mut diags, ast.exprs[ids[i]].sp, move String.from("`bits.concat` takes integers that have a type"))
+                    return TY_ERROR
+                }
+                width += self.prog.types.infos[t].width.u32
+            }
+            if ids.len < 2 || width > 64 {
+                self.err(mut diags, sp, move String.from("`bits.concat` takes two or more integers with at most 64 bits in all"))
+                return TY_ERROR
+            }
+            let dst = self.prog.types.make_int(width.u8, false)
+            self.prog.expr_res[eid] = mk_expr_res(ResKind.MathOp, 20, dst, false)
+            return dst
+        }
+        let is_carry = method == "carryAt"
+        if ids.len != (if is_carry { 4.usize } else { 3 }) {
+            self.err(mut diags, sp, move String.from(if is_carry { "`bits.carryAt(bit, a, b, cin)` takes 4 arguments" } else { "`bits.extract(x, hi, lo)` takes 3 arguments" }))
+            return TY_ERROR
+        }
+        let x_id = if is_carry { ids[1] } else { ids[0] }
+        let _ = self.check_expr(mut ast, x_id, NO_ID, mut diags)
+        let xt = self.materialize_untyped(mut ast, x_id)
+        if xt == TY_ERROR { return TY_ERROR }
+        let xi = self.prog.types.infos[xt]
+        if xi.kind != TyKind.Int {
+            self.err(mut diags, sp, move String.from("this bit helper requires an integer"))
+            return TY_ERROR
+        }
+        let hi_id = if is_carry { ids[0] } else { ids[1] }
+        let _ = self.check_expr(mut ast, hi_id, TY_U32, mut diags)
+        let hi = self.eval_const_int_depth(mut ast, hi_id, 0, mut diags)
+        var lo = (0.u64, true)
+        if !is_carry {
+            let _ = self.check_expr(mut ast, ids[2], TY_U32, mut diags)
+            lo = self.eval_const_int_depth(mut ast, ids[2], 0, mut diags)
+        }
+        if !hi.1 || !lo.1 || hi.0 >= xi.width.u64 || lo.0 > hi.0 {
+            self.err(mut diags, sp, move String.from("the bit positions must be constants inside the integer, from high to low"))
+            return TY_ERROR
+        }
+        if !is_carry {
+            self.prog.expr_res[eid] = mk_expr_res(ResKind.MathOp, 44, lo.0.u32, false)
+            return self.prog.types.make_int((hi.0 - lo.0 + 1).u8, false)
+        }
+        let flag_t = self.prog.types.make_int(1, false)
+        for i in 2..<ids.len {
+            let want = if i == 2 { xt } else { flag_t }
+            let a_sp = ast.exprs[ids[i]].sp
+            let _ = self.check_expr(mut ast, ids[i], want, mut diags)
+            let _ = self.unify_assign(mut ast, want, ids[i], a_sp, mut diags)
+        }
+        self.prog.expr_res[eid] = mk_expr_res(ResKind.MathOp, 43, hi.0.u32, false)
+        flag_t
+    }
+
     mut fn check_bit_op(mut ast Ast, eid u32, op u32, recv_id u32, args_start u32, args_len u32, sp Span, mut diags DiagBag) u32 {
         let skip u32 = if recv_id != NO_ID { 0 } else { 1 }
         let x_id = if recv_id != NO_ID { recv_id } else { ast.call_args[ast.u32_pool[args_start]].expr_id }
@@ -5280,17 +5364,25 @@ impl CheckerState {
             let rname = ast.strs[recv_ex.text_id].clone
             let lv = self.lookup_var(rname)
             if !lv.2 {
-                // `bits.concat(hi, lo)`
-                if rname == "bits" && method == "concat" && ex.items_len == 2 {
+                if rname == "bits" && (method == "concat" || method == "carryAt" || method == "extract") {
+                    return self.check_bits_call(mut ast, eid, method, ex.items_start, ex.items_len, ex.sp, mut diags)
+                }
+                if rname == "alu" && (method == "add" || method == "sub") && ex.items_len == 3 {
+                    // `alu.add(a, b, c)` is `a.aluAdd(b, c)`
                     let a0 = ast.call_args[ast.u32_pool[ex.items_start]].expr_id
-                    let a1 = ast.call_args[ast.u32_pool[(ex.items_start + 1).usize]].expr_id
-                    let t0 = self.check_expr(mut ast, a0, NO_ID, mut diags)
-                    let t1 = self.check_expr(mut ast, a1, NO_ID, mut diags)
-                    let w0 = if t0 != TY_ERROR { self.prog.types.infos[t0].width } else { 8 }
-                    let w1 = if t1 != TY_ERROR { self.prog.types.infos[t1].width } else { 8 }
-                    let dst = self.prog.types.make_int((w0 + w1).u8, false)
-                    self.prog.expr_res[eid] = mk_expr_res(ResKind.MathOp, 20, dst, false)
-                    return dst
+                    let _ = self.check_expr(mut ast, a0, NO_ID, mut diags)
+                    let at = self.materialize_untyped(mut ast, a0)
+                    if at == TY_ERROR { return TY_ERROR }
+                    if self.prog.types.kind_of(at) != TyKind.Int {
+                        self.err(mut diags, ex.sp, move String.from("the operands of `alu.add` and `alu.sub` must be integers"))
+                        return TY_ERROR
+                    }
+                    let mname = String.from(if method == "add" { "aluAdd" } else { "aluSub" })
+                    ast.exprs[eid].text_id = ast.intern_str(move mname.clone)
+                    ast.exprs[eid].lhs_id = a0
+                    ast.exprs[eid].items_start = ex.items_start + 1
+                    ast.exprs[eid].items_len = 2
+                    return self.check_builtin_method(mut ast, eid, a0, at, mname, ex.items_start + 1, 2, ex.sp, mut diags).0
                 }
                 // `u8x16.load(arr)` / `f64x2.splat(val)`
                 if (method == "load" || method == "splat") && ex.items_len == 1 && rname.len >= 5 {
@@ -5317,10 +5409,20 @@ impl CheckerState {
                         var ft = TY_F64
                         for i in 0..<ex.items_len {
                             let aid = ast.call_args[ast.u32_pool[(ex.items_start + i).usize]].expr_id
-                            let t = self.check_expr(mut ast, aid, if i == 0 { expected } else { ft }, mut diags)
+                            let _ = self.check_expr(mut ast, aid, if i == 0 { expected } else { ft }, mut diags)
                             if i == 0 {
-                                ft = t
+                                ft = self.materialize_untyped(mut ast, aid)
+                            } else {
+                                let a_sp = ast.exprs[aid].sp
+                                let _ = self.unify_assign(mut ast, ft, aid, a_sp, mut diags)
                             }
+                        }
+                        if ft == TY_ERROR { return TY_ERROR }
+                        if self.prog.types.kind_of(ft) != TyKind.Float || ex.items_len != (if mo.0 == 8 { 3.u32 } else { 1 }) {
+                            var msg = String.from("wrong arguments for `math.")
+                            msg.pushString(method); msg.pushStr("`, which takes floating-point values")
+                            self.err(mut diags, ex.sp, move msg)
+                            return TY_ERROR
                         }
                         self.prog.expr_res[eid] = mk_expr_res(ResKind.MathOp, mo.0, ft, false)
                         if mo.0 == 6 || mo.0 == 7 {
@@ -5420,6 +5522,7 @@ impl CheckerState {
                         return TY_USIZE
                     }
                 }
+                if self.is_type_key(ekey) { return self.check_qualified_assoc(mut ast, eid, mut diags) }
             }
         } else if recv_ex.kind == ExprKind.Index {
             var gkey = String.new
@@ -5463,6 +5566,7 @@ impl CheckerState {
                     mkey.pushString(method)
                     if self.prog.method_map.get(mkey) {
                     fid u32 => {
+                        self.check_no_self(fid, ex.sp, mut diags)
                         self.prog.expr_res[eid] = mk_expr_res(ResKind.Func, fid, NO_ID, false)
                         self.check_call_args_against(mut ast, fid, false, ex.items_start, ex.items_len, ex.sp, mut diags)
                         return self.prog.funcs[fid].ret_type
@@ -5515,6 +5619,7 @@ impl CheckerState {
         mkey.pushString(method)
         if self.prog.method_map.get(mkey) {
         fid u32 => {
+            self.check_has_self(fid, ex.sp, mut diags)
             self.prog.expr_res[eid] = mk_expr_res(ResKind.Method, fid, NO_ID, false)
             self.check_call_args_against(mut ast, fid, false, ex.items_start, ex.items_len, ex.sp, mut diags)
             return self.prog.funcs[fid].ret_type
@@ -5579,6 +5684,7 @@ impl CheckerState {
                 pi += 2
             }
             let fid = self.instantiate_func(mut ast, mdid, rt, self.prog.types.mangle_of(rt), true, targs, cargs, ex.sp, mut diags)
+            self.check_has_self(fid, ex.sp, mut diags)
             self.prog.expr_res[eid] = mk_expr_res(ResKind.Method, fid, NO_ID, false)
             self.check_call_args_against(mut ast, fid, false, ex.items_start, ex.items_len, ex.sp, mut diags)
             return self.prog.funcs[fid].ret_type
@@ -5910,10 +6016,33 @@ impl CheckerState {
 
     fn is_type_key(key String) bool = self.prog.struct_map.has(key) || self.prog.bitstruct_map.has(key) || self.prog.enum_map.has(key)
 
-    // Checks `pkg.Type.member(...)` as `Type.member(...)`.
+    // Reports whether the enum has a function `name` in an `impl` block.
+    fn enum_has_fn(enum_id u32, name String) bool {
+        var key = self.prog.types.mangle_of(self.prog.enums[enum_id].type_id)
+        key.pushByte('.')
+        key.pushString(name)
+        self.prog.method_map.has(key)
+    }
+
+    // A call through a value needs a `self` to take it.
+    fn check_has_self(fid u32, sp Span, mut diags DiagBag) {
+        let f = self.prog.funcs[fid]
+        if f.params_len > 0 && self.prog.func_params[f.params_start].is_self { return }
+        self.err(mut diags, sp, move quote1("`", self.prog.strs[f.name_id], "` is a `static fn`, so it is called on the type and not on a value"))
+    }
+
+    // A call through the type gives no value for `self`.
+    fn check_no_self(fid u32, sp Span, mut diags DiagBag) {
+        let f = self.prog.funcs[fid]
+        if f.params_len == 0 || !self.prog.func_params[f.params_start].is_self { return }
+        self.err(mut diags, sp, move quote1("`", self.prog.strs[f.name_id], "` takes `self`, so it needs a value on its left side; declare it with `static fn` to call it on the type"))
+    }
+
+    // Checks `Type.member(...)` and `pkg.Type.member(...)` as a call of an associated function.
     mut fn check_qualified_assoc(mut ast Ast, eid u32, mut diags DiagBag) u32 {
         let tex = ast.exprs[ast.exprs[eid].lhs_id]
-        let tid = ast.add_type(TypeNode{kind: TypeKind.Named, is_mut: false, is_inferred: false, pkg_name: ast.exprs[tex.lhs_id].text_id, name: tex.text_id, elem_id: NO_ID, key_id: NO_ID, args_start: 0, args_len: 0, sp: tex.sp})
+        let pkg = if tex.kind == ExprKind.Field { ast.exprs[tex.lhs_id].text_id } else { NO_ID }
+        let tid = ast.add_type(TypeNode{kind: TypeKind.Named, is_mut: false, is_inferred: false, pkg_name: pkg, name: tex.text_id, elem_id: NO_ID, key_id: NO_ID, args_start: 0, args_len: 0, sp: tex.sp})
         ast.exprs[eid].kind = ExprKind.TypeAssoc
         ast.exprs[eid].extra_id = tid
         ast.exprs[eid].lhs_id = NO_ID
@@ -5946,6 +6075,7 @@ impl CheckerState {
         mkey.pushString(member)
         if self.prog.method_map.get(mkey) {
         fid u32 => {
+            self.check_no_self(fid, ex.sp, mut diags)
             self.prog.expr_res[eid] = mk_expr_res(ResKind.Func, fid, NO_ID, false)
             self.check_call_args_against(mut ast, fid, false, ex.items_start, ex.items_len, ex.sp, mut diags)
             return self.prog.funcs[fid].ret_type
@@ -6055,6 +6185,7 @@ impl CheckerState {
                         }
                         return self.prog.enums[enum_id].type_id
                     }
+                    if self.enum_has_fn(enum_id, field) { return self.check_qualified_assoc(mut ast, eid, mut diags) }
                     var msg = String.from("enum `")
                     msg.pushString(tname)
                     msg.pushStr("` has no variant `")
@@ -6065,6 +6196,7 @@ impl CheckerState {
                 }
                 none => {}
                 }
+                if self.is_type_key(ekey) { return self.check_qualified_assoc(mut ast, eid, mut diags) }
             }
         } else if target_ex.kind == ExprKind.Field && ast.exprs[target_ex.lhs_id].kind == ExprKind.Ident {
             let pkg = ast.strs[ast.exprs[target_ex.lhs_id].text_id].clone
@@ -6083,6 +6215,7 @@ impl CheckerState {
                         }
                         return self.prog.enums[enum_id].type_id
                     }
+                    if self.enum_has_fn(enum_id, field) { return self.check_qualified_assoc(mut ast, eid, mut diags) }
                     var msg = String.from("enum `")
                     msg.pushString(ename)
                     msg.pushStr("` has no variant `")
@@ -6151,6 +6284,7 @@ impl CheckerState {
         mkey.pushString(field)
         if self.prog.method_map.get(mkey) {
         fid u32 => {
+            self.check_has_self(fid, ex.sp, mut diags)
             self.prog.expr_res[eid] = mk_expr_res(ResKind.Method, fid, NO_ID, false)
             self.check_dropped_parens(fid, ex.sp, field, mut diags)
             return self.prog.funcs[fid].ret_type
