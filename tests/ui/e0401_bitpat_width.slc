@@ -3,8 +3,8 @@ package test
 
 pub fn foo(x u8) u32 =
     if x {
-    case bits(01, dst u3): 1
-    else: 0
+    bits(01, dst u3) => 1
+    _ => 0
     }
 
 pub fn main() {}

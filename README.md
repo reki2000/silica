@@ -6,7 +6,7 @@
 
 1. **Predictable hardware-close performance & systems practicality** — No GC, implicit heap allocations, or hidden dynamic dispatch; arbitrary-width integers, explicit endianness, `bitstruct`/`bits(...)`, SIMD, `@interp`/`become` tail calls, C/Wasm FFI, and zero-copy memory handoff out of the box.
 2. **Pragmatic static safety** — Explicit `mut`/`move`, deterministic `drop`, and second-class slices/`view`s without lifetime annotation noise; low-level operations stay inside `unsafe`.
-3. **Minimal symbols & keywords, low real-world boilerplate** — Unified `T | E` + `None` unions, flow-sensitive narrowing, unified `if`/`case`/`else:` branching, colon-free types, optional semicolons, `()` omission on reads, `..` cascades, and `??`.
+3. **Minimal symbols & keywords, low real-world boilerplate** — Unified `T | E` + `None` unions, flow-sensitive narrowing, unified `if` branching (`pat => expr`, `cond => expr`, `_ => expr`), colon-free types, optional semicolons, `()` omission on reads, `..` cascades, and `??`.
 4. **Transparent execution & unambiguous grammar for fast compilation** — No hidden conversions or runtime costs; minimal-lookahead grammar and linear local analysis keep compile times fast and the compiler simple enough to self-host (`self/`).
 
 ## Key Features
@@ -14,7 +14,7 @@
 - **Memory safety without lifetime annotations** — Value ownership, explicit `mut`/`move` parameter modes, second-class slices and `view`s (with last-use NLL release, single-`self` borrow returns, `split_at`/`split_at_mut`/`swap_at`, and `.as_u16le`..`.as_i64be` endian reinterpret views), field-level partial move & refill, `@linear` must-consume resources, non-escaping capturing closures (`|x| ...`), deterministic recursive `drop` and LIFO `defer`, explicit copies (`.clone`, `copy_from`, `copy_within`) for large plain data, and left-to-right call/binary evaluation order.
 - **Simple, readable syntax** — No `<...>` angle brackets (type and const generics use `[T, N usize]`), optional semicolons via parser-side ASI, `@` restricted to declaration attributes, UFCS where reads need no `()`, implicit block returns, f-strings, and Dart-style `..` cascades.
 - **Unified errors, unions & function pointers** — Flattened `T | E` + `None` unions with flow-sensitive narrowing, `error` enums with postfix `?` and diverging `??`, non-null `fn(T1, mut T2, move T3) R` function pointers, and directory-based `import` packages.
-- **Built for emulators and binary protocols** — Arbitrary-width integers (`u1`..`u64`, `i2`..`i64`), default two's-complement wrapping arithmetic, explicit endian types (`u16le`..`u64be`, `i16le`..`i64be`), SIMD vectors (`u8x16`..`f64x2`), auto-packed `bitstruct`s, exhaustive `case bits(...)` instruction decoders, inferred array lengths (`[_]T`), and `@state` deterministic binary serialization (`state_size`, `save_state`, `load_state`).
+- **Built for emulators and binary protocols** — Arbitrary-width integers (`u1`..`u64`, `i2`..`i64`), default two's-complement wrapping arithmetic, explicit endian types (`u16le`..`u64be`, `i16le`..`i64be`), SIMD vectors (`u8x16`..`f64x2`), auto-packed `bitstruct`s, exhaustive `bits(...)` instruction decoders, inferred array lengths (`[_]T`), and `@state` deterministic binary serialization (`state_size`, `save_state`, `load_state`).
 - **Disjoint `view` borrowing** — Split a composite machine struct (e.g., `GameBoy`) into non-overlapping subsystem views (`view CpuBus of GameBoy`) with compile-time exclusivity checking.
 - **Fast dispatch & low-level control** — `@interp` + `become` tail-call dispatch (`preserve_none` + `musttail` on Clang C23), explicit `unsafe` blocks for raw pointers (`ptr->field`), `extern "C"`, and inline `asm(...)`.
 - **Flutter & Dart FFI / WebAssembly / GPU** — Annotate exported APIs with `@export(flutter)` and run `slc bindgen --flutter` for C/Dart/Flutter bindings, target `wasm32` / `wasm32-webgpu` / `wasm32-wasi`, and verify `std.gpu` `@gpu_layout` structs against WGSL via `slc bindgen --wgsl`.
@@ -45,21 +45,24 @@ impl Sm83 {
         let op = bus.read8(self.pc)
         self.pc += 1
         if op {
-        case bits(00, dst u3, 110):
+        bits(00, dst u3, 110) => {
             let imm = bus.read8(self.pc)
             self.pc += 1
             self.set_reg8(dst, imm, mut bus)
             8
-        case bits(01, dst u3, src u3):
+        }
+        bits(01, dst u3, src u3) => {
             let v = self.get_reg8(src, bus)
             self.set_reg8(dst, v, mut bus)
             if dst == 6 || src == 6 { 8 } else { 4 }
-        case bits(10_000, src u3):
+        }
+        bits(10_000, src u3) => {
             let v = self.get_reg8(src, bus)
             let r = self.a.alu_add(v, 0)
             self.a = r.val
             self.f ..z = r.z ..n = 0 ..h = r.h ..c = r.c
             if src == 6 { 8 } else { 4 }
+        }
         }
     }
 }
@@ -113,7 +116,7 @@ slc bindgen --wgsl <file.slc | dir> -o <out.wgsl>
 
 | Example | Description |
 | :--- | :--- |
-| [`examples/sm83/`](examples/sm83/) | SM83 (Game Boy) CPU core with `bitstruct`, `view`, `case bits(...)`, `alu_add`, `@export(flutter)`, and Dart FFI host ([`dart_host/`](examples/sm83/dart_host/)) |
+| [`examples/sm83/`](examples/sm83/) | SM83 (Game Boy) CPU core with `bitstruct`, `view`, `bits(...)`, `alu_add`, `@export(flutter)`, and Dart FFI host ([`dart_host/`](examples/sm83/dart_host/)) |
 | [`examples/mini_psp/`](examples/mini_psp/) | Multi-file Allegrex/VFPU subset using split `impl`, tuples, optionals, `bit(n)`, unaligned endian ops, and `math.*` |
 | [`examples/mini_lang/`](examples/mini_lang/) | Multi-file mini language lexer/AST/evaluator using tagged `enum`s, `List[T]`, `Map[K, V]`, and `String` |
 | [`examples/interp/threaded.slc`](examples/interp/threaded.slc) | Direct-threaded bytecode interpreter using `@interp` and `become` tail calls |

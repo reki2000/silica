@@ -437,14 +437,14 @@ pub fn main() {
     let p3 = parse_and_double(3)
     var got u32 = 0
     if p3 {
-    case v u32: got = v
-    case e Error: got = 999
+    v u32 => got = v
+    e Error => got = 999
     }
     got.u64.assert_eq(60)
     var err_hit u32 = 0
     if p2 {
-    case v u32: err_hit = v
-    case e Error: err_hit = 77
+    v u32 => err_hit = v
+    e Error => err_hit = 77
     }
     err_hit.u64.assert_eq(77)
     assert_true(opt_chain(0) is None)
@@ -502,8 +502,8 @@ fn either(green bool) shapes.Color | units.Mode {
 }
 fn describe(green bool) u32 {
     if either(green) {
-    case shapes.Color: 1
-    case m units.Mode: m.level.u32
+    shapes.Color => 1
+    m units.Mode => m.level.u32
     }
 }
 pub fn main() {
@@ -544,9 +544,9 @@ impl[T, N usize] Ring[T, N] {
 fn id[T](x T) T = x
 fn texel[PSM u32](x u32) u32 {
     if PSM {
-    case PSMCT32: x * 4
-    case PSMT8: x
-    else: 0
+    PSMCT32 => x * 4
+    PSMT8 => x
+    _ => 0
     }
 }
 fn apply_u32(v u32, f fn(u32) u32) u32 = f(v)

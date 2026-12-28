@@ -547,19 +547,21 @@ impl Ast {
         }
         var s = self.stmts[sid]
         if s.kind {
-        case StmtKind.Let, StmtKind.Var, StmtKind.Return, StmtKind.Become, StmtKind.Defer, StmtKind.Expr:
+        StmtKind.Let | StmtKind.Var | StmtKind.Return | StmtKind.Become | StmtKind.Defer | StmtKind.Expr =>
             s.rhs_id = self.clone_expr(s.rhs_id)
-        case StmtKind.LetTuple:
+        StmtKind.LetTuple =>
             s.rhs_id = self.clone_expr(s.rhs_id)
-        case StmtKind.Assign, StmtKind.While, StmtKind.ForIn:
+        StmtKind.Assign | StmtKind.While | StmtKind.ForIn => {
             s.lhs_id = self.clone_expr(s.lhs_id)
             s.rhs_id = self.clone_expr(s.rhs_id)
-        case StmtKind.ForClause:
+        }
+        StmtKind.ForClause => {
             s.lhs_id = self.clone_stmt(s.lhs_id)
             s.rhs_id = self.clone_expr(s.rhs_id)
             s.extra_id = self.clone_stmt(s.extra_id)
             s.aux_start = self.clone_expr(s.aux_start)
-        else:
+        }
+        _ => {}
         }
         self.add_stmt(s)
     }
@@ -570,12 +572,13 @@ impl Ast {
         }
         var e = self.exprs[eid]
         if e.kind {
-        case ExprKind.Unary, ExprKind.Field, ExprKind.PtrField, ExprKind.TupleIndex, ExprKind.Unsafe, ExprKind.Bitcast, ExprKind.IsTest, ExprKind.Try, ExprKind.ReturnExpr:
+        ExprKind.Unary | ExprKind.Field | ExprKind.PtrField | ExprKind.TupleIndex | ExprKind.Unsafe | ExprKind.Bitcast | ExprKind.IsTest | ExprKind.Try | ExprKind.ReturnExpr =>
             e.lhs_id = self.clone_expr(e.lhs_id)
-        case ExprKind.Binary, ExprKind.Coalesce, ExprKind.Range:
+        ExprKind.Binary | ExprKind.Coalesce | ExprKind.Range => {
             e.lhs_id = self.clone_expr(e.lhs_id)
             e.rhs_id = self.clone_expr(e.rhs_id)
-        case ExprKind.Index:
+        }
+        ExprKind.Index => {
             e.lhs_id = self.clone_expr(e.lhs_id)
             e.rhs_id = self.clone_expr(e.rhs_id)
             if e.items_len > 0 {
@@ -587,11 +590,13 @@ impl Ast {
                 e.items_start = sl.0
                 e.items_len = sl.1
             }
-        case ExprKind.SliceRange:
+        }
+        ExprKind.SliceRange => {
             e.lhs_id = self.clone_expr(e.lhs_id)
             e.extra_id = self.clone_expr(e.extra_id)
             e.rhs_id = self.clone_expr(e.rhs_id)
-        case ExprKind.Call, ExprKind.MethodCall, ExprKind.TypeAssoc, ExprKind.EnumShorthand:
+        }
+        ExprKind.Call | ExprKind.MethodCall | ExprKind.TypeAssoc | ExprKind.EnumShorthand => {
             e.lhs_id = self.clone_expr(e.lhs_id)
             if e.items_len > 0 {
                 var ncas = List[u32].new
@@ -604,7 +609,8 @@ impl Ast {
                 e.items_start = sl.0
                 e.items_len = sl.1
             }
-        case ExprKind.StructLit:
+        }
+        ExprKind.StructLit => {
             if e.items_len > 0 {
                 var nsis = List[u32].new
                 for i in 0..<e.items_len {
@@ -616,7 +622,8 @@ impl Ast {
                 e.items_start = sl.0
                 e.items_len = sl.1
             }
-        case ExprKind.ArrayLit, ExprKind.TupleLit:
+        }
+        ExprKind.ArrayLit | ExprKind.TupleLit => {
             if e.items_len > 0 {
                 var nes = List[u32].new
                 for i in 0..<e.items_len {
@@ -626,7 +633,8 @@ impl Ast {
                 e.items_start = sl.0
                 e.items_len = sl.1
             }
-        case ExprKind.Block:
+        }
+        ExprKind.Block => {
             if e.items_len > 0 {
                 var nss = List[u32].new
                 for i in 0..<e.items_len {
@@ -637,11 +645,13 @@ impl Ast {
                 e.items_len = sl.1
             }
             e.rhs_id = self.clone_expr(e.rhs_id)
-        case ExprKind.If:
+        }
+        ExprKind.If => {
             e.lhs_id = self.clone_expr(e.lhs_id)
             e.rhs_id = self.clone_expr(e.rhs_id)
             e.extra_id = self.clone_expr(e.extra_id)
-        case ExprKind.Switch:
+        }
+        ExprKind.Switch => {
             e.lhs_id = self.clone_expr(e.lhs_id)
             if e.items_len > 0 {
                 var narms = List[u32].new
@@ -665,7 +675,8 @@ impl Ast {
                 e.items_start = asl.0
                 e.items_len = asl.1
             }
-        case ExprKind.Cascade:
+        }
+        ExprKind.Cascade => {
             e.lhs_id = self.clone_expr(e.lhs_id)
             if e.items_len > 0 {
                 var nsteps = List[u32].new
@@ -679,7 +690,8 @@ impl Ast {
                 e.items_start = sl.0
                 e.items_len = sl.1
             }
-        case ExprKind.FString:
+        }
+        ExprKind.FString => {
             if e.items_len > 0 {
                 var nps = List[u32].new
                 for i in 0..<e.items_len {
@@ -693,9 +705,10 @@ impl Ast {
                 e.items_start = sl.0
                 e.items_len = sl.1
             }
-        case ExprKind.Closure:
+        }
+        ExprKind.Closure =>
             e.lhs_id = self.clone_expr(e.lhs_id)
-        else:
+        _ => {}
         }
         self.add_expr(e)
     }

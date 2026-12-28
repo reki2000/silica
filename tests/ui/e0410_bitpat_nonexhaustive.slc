@@ -3,8 +3,8 @@ package test
 
 pub fn foo(x u8) u32 =
     if x {
-    case 0x00: 1
-    case 0x76: 2
+    0x00 => 1
+    0x76 => 2
     }
 
 pub fn main() {}

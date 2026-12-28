@@ -94,15 +94,15 @@ pub fn main() {
     var wire [20]u8
     let written = cpu.save_state(wire[0..<20])
     if written {
-    case n usize: n.u64.assert_eq(20)
-    case e StateErr: assert_true(false)
+    n usize => n.u64.assert_eq(20)
+    e StateErr => assert_true(false)
     }
 
     var restored Cpu
     let read_n = restored.load_state(wire[0..<20])
     if read_n {
-    case n usize: n.u64.assert_eq(20)
-    case e StateErr: assert_true(false)
+    n usize => n.u64.assert_eq(20)
+    e StateErr => assert_true(false)
     }
     restored.pc.u64.assert_eq(0xABCD)
     restored.regs[0].u64.assert_eq(30)
@@ -111,8 +111,8 @@ pub fn main() {
     restored.flags.h.u64.assert_eq(1)
     restored.halted.assert_true_eq(false)
     if restored.mode {
-    case .Run(v): v.u64.assert_eq(0x1234)
-    case .Halt: assert_true(false)
+    .Run(v) => v.u64.assert_eq(0x1234)
+    .Halt => assert_true(false)
     }
 
     // Corrupt bool byte -> InvalidTag, and `restored` remains unchanged!

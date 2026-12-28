@@ -64,7 +64,7 @@ fn build_bitpat_cube(ast Ast, prog CheckedProg, ci CaseItemNode, scrut_width u8,
     for s in 0..<ci.segs_len {
         let seg = ast.bit_segs[ast.u32_pool[(ci.segs_start + s).usize]]
         if seg.kind == BitSegKind.Raw {
-            let txt = ast.strs[seg.text_id]
+            let txt = ast.strs[seg.text_id].clone
             for k in 0..<txt.len {
                 let b = txt.byte_at(k)
                 if b == '_' { continue }
@@ -83,7 +83,7 @@ fn build_bitpat_cube(ast Ast, prog CheckedProg, ci CaseItemNode, scrut_width u8,
             if seg.type_id != NO_ID {
                 let tn = ast.types[seg.type_id]
                 if tn.kind == TypeKind.Named && tn.name != NO_ID {
-                    let tnm = ast.strs[tn.name]
+                    let tnm = ast.strs[tn.name].clone
                     if tnm.len >= 2 && (tnm.byte_at(0) == 'u' || tnm.byte_at(0) == 'i') {
                         var w u32 = 0
                         for k in 1..<tnm.len {
@@ -138,9 +138,10 @@ fn check_int_switch_patterns(ast Ast, prog CheckedProg, ex ExprNode, scrut_width
             let cid = ast.u32_pool[(arm.items_start + j).usize]
             let ci = ast.case_items[cid]
             if ci.kind {
-            case CaseItemKind.Wildcard:
+            CaseItemKind.Wildcard => {
                 has_default = true
-            case CaseItemKind.BitPat:
+            }
+            CaseItemKind.BitPat => {
                 has_bitpat = true
                 let r = build_bitpat_cube(ast, prog, ci, scrut_width, mut diags)
                 if r.1 {
@@ -151,7 +152,8 @@ fn check_int_switch_patterns(ast Ast, prog CheckedProg, ex ExprNode, scrut_width
                         uncovered = subtract_cube_from_set(uncovered, r.0)
                     }
                 }
-            case CaseItemKind.Int:
+            }
+            CaseItemKind.Int => {
                 let bv = case_bound_value(ast, ci.text_id)
                 if bv.1 {
                     let c = BitCube{mask: wmask, val: bv.0 & wmask}
@@ -162,7 +164,8 @@ fn check_int_switch_patterns(ast Ast, prog CheckedProg, ex ExprNode, scrut_width
                         uncovered = subtract_cube_from_set(uncovered, c)
                     }
                 }
-            case CaseItemKind.IntRange:
+            }
+            CaseItemKind.IntRange => {
                 let lo = case_bound_value(ast, ci.text_id)
                 let hi = case_bound_value(ast, ci.aux_text_id)
                 if lo.1 && hi.1 {
@@ -185,7 +188,8 @@ fn check_int_switch_patterns(ast Ast, prog CheckedProg, ex ExprNode, scrut_width
                         has_default = true
                     }
                 }
-            else:
+            }
+            _ => {}
             }
         }
     }
@@ -194,7 +198,7 @@ fn check_int_switch_patterns(ast Ast, prog CheckedProg, ex ExprNode, scrut_width
     if !has_default && uncovered.len > 0 && is_value {
         // Check whether the switch itself is used as a value or contains bitpats
         let _ = has_bitpat
-        diags.error_str("E0410", ex.sp, "non-exhaustive `if` switch (add missing cases or `else:`)")
+        diags.error_str("E0410", ex.sp, "non-exhaustive `if` switch (add missing arms or `_ =>`)")
     }
 }
 
@@ -224,21 +228,22 @@ fn expr_is_pure_no_effect(ast Ast, prog CheckedProg, eid u32) bool {
     }
     let ex = ast.exprs[eid]
     if ex.kind {
-    case ExprKind.IntLit, ExprKind.FloatLit, ExprKind.StringLit, ExprKind.CharLit,
-        ExprKind.BoolLit, ExprKind.NoneLit, ExprKind.Ident, ExprKind.SelfRef,
-        ExprKind.SizeOf, ExprKind.OffsetOf, ExprKind.Closure:
+    ExprKind.IntLit | ExprKind.FloatLit | ExprKind.StringLit | ExprKind.CharLit |
+        ExprKind.BoolLit | ExprKind.NoneLit | ExprKind.Ident | ExprKind.SelfRef |
+        ExprKind.SizeOf | ExprKind.OffsetOf | ExprKind.Closure =>
         true
-    case ExprKind.Unary:
+    ExprKind.Unary =>
         expr_is_pure_no_effect(ast, prog, ex.lhs_id)
-    case ExprKind.Binary, ExprKind.Range:
+    ExprKind.Binary | ExprKind.Range =>
         expr_is_pure_no_effect(ast, prog, ex.lhs_id) && expr_is_pure_no_effect(ast, prog, ex.rhs_id)
-    case ExprKind.IsTest, ExprKind.Bitcast, ExprKind.TupleIndex, ExprKind.PtrField:
+    ExprKind.IsTest | ExprKind.Bitcast | ExprKind.TupleIndex | ExprKind.PtrField =>
         expr_is_pure_no_effect(ast, prog, ex.lhs_id)
-    case ExprKind.Field:
+    ExprKind.Field => {
         let rk = prog.expr_res[eid].kind
         (rk == ResKind.Field || rk == ResKind.BitField || rk == ResKind.SliceLen || rk == ResKind.Convert || rk == ResKind.EnumLit || rk == ResKind.Const) &&
             expr_is_pure_no_effect(ast, prog, ex.lhs_id)
-    else:
+    }
+    _ =>
         false
     }
 }

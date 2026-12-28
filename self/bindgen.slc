@@ -98,9 +98,9 @@ fn dart_native_type(prog CheckedProg, tid u32, is_mut bool) String {
     if tid == NO_ID || tid.usize >= prog.types.infos.len { return String.from("ffi.Void") }
     let ti = prog.types.infos[tid]
     if ti.kind {
-    case TyKind.Void: String.from("ffi.Void")
-    case TyKind.Bool: String.from("ffi.Bool")
-    case TyKind.Int:
+    TyKind.Void => String.from("ffi.Void")
+    TyKind.Bool => String.from("ffi.Bool")
+    TyKind.Int => {
         if ti.is_usize {
             if ti.is_signed { String.from("ffi.IntPtr") } else { String.from("ffi.Size") }
         } else if ti.is_signed {
@@ -114,15 +114,18 @@ fn dart_native_type(prog CheckedProg, tid u32, is_mut bool) String {
             else if ti.width <= 32 { String.from("ffi.Uint32") }
             else { String.from("ffi.Uint64") }
         }
-    case TyKind.Float:
+    }
+    TyKind.Float => {
         if ti.width <= 32 { String.from("ffi.Float") } else { String.from("ffi.Double") }
-    case TyKind.Ptr, TyKind.Own:
+    }
+    TyKind.Ptr | TyKind.Own => {
         var s = String.from("ffi.Pointer<")
         s.push_string(dart_native_type(prog, ti.elem, false))
         s.push_byte('>')
         s
-    case TyKind.Struct: prog.strs[prog.structs[ti.decl_id].name_id].clone
-    else: String.from("ffi.Int64")
+    }
+    TyKind.Struct => prog.strs[prog.structs[ti.decl_id].name_id].clone
+    _ => String.from("ffi.Int64")
     }
 }
 
@@ -133,13 +136,13 @@ fn dart_value_type(prog CheckedProg, tid u32, is_mut bool) String {
     if tid == NO_ID || tid.usize >= prog.types.infos.len { return String.from("void") }
     let ti = prog.types.infos[tid]
     if ti.kind {
-    case TyKind.Void: String.from("void")
-    case TyKind.Bool: String.from("bool")
-    case TyKind.Int: String.from("int")
-    case TyKind.Float: String.from("double")
-    case TyKind.Ptr, TyKind.Own: dart_native_type(prog, tid, false)
-    case TyKind.Struct: prog.strs[prog.structs[ti.decl_id].name_id].clone
-    else: String.from("int")
+    TyKind.Void => String.from("void")
+    TyKind.Bool => String.from("bool")
+    TyKind.Int => String.from("int")
+    TyKind.Float => String.from("double")
+    TyKind.Ptr | TyKind.Own => dart_native_type(prog, tid, false)
+    TyKind.Struct => prog.strs[prog.structs[ti.decl_id].name_id].clone
+    _ => String.from("int")
     }
 }
 
@@ -196,18 +199,19 @@ fn wgsl_type_str(prog CheckedProg, tid u32) String {
     if tid == NO_ID || tid.usize >= prog.types.infos.len { return String.from("u32") }
     let ti = prog.types.infos[tid]
     if ti.kind {
-    case TyKind.Int: if ti.is_signed { String.from("i32") } else { String.from("u32") }
-    case TyKind.Float: String.from("f32")
-    case TyKind.BitStruct: String.from("u32")
-    case TyKind.Struct: prog.strs[prog.structs[ti.decl_id].name_id].clone
-    case TyKind.Array:
+    TyKind.Int => if ti.is_signed { String.from("i32") } else { String.from("u32") }
+    TyKind.Float => String.from("f32")
+    TyKind.BitStruct => String.from("u32")
+    TyKind.Struct => prog.strs[prog.structs[ti.decl_id].name_id].clone
+    TyKind.Array => {
         var s = String.from("array<")
         s.push_string(wgsl_type_str(prog, ti.elem))
         s.push_str(", ")
         s.push_u64(ti.arr_len)
         s.push_byte('>')
         s
-    else: String.from("u32")
+    }
+    _ => String.from("u32")
     }
 }
 

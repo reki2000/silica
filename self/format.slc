@@ -71,29 +71,29 @@ fn scan_gap_items(src String, start usize, end usize, mut out List[FmtItem]) u32
 
 fn is_space_around_op(k TokKind) bool {
     if k {
-    case TokKind.Eq, TokKind.PlusEq, TokKind.MinusEq, TokKind.PipeEq, TokKind.AmpEq,
-        TokKind.CaretEq, TokKind.ShlEq, TokKind.ShrEq,
-        TokKind.EqEq, TokKind.BangEq, TokKind.LT, TokKind.LE, TokKind.GT, TokKind.GE,
-        TokKind.AndAnd, TokKind.OrOr, TokKind.QuestionQuestion,
-        TokKind.Plus, TokKind.Slash, TokKind.Percent, TokKind.Shl, TokKind.Shr,
-        TokKind.Pipe, TokKind.Caret: true
-    else: false
+    TokKind.Eq | TokKind.PlusEq | TokKind.MinusEq | TokKind.PipeEq | TokKind.AmpEq |
+        TokKind.CaretEq | TokKind.ShlEq | TokKind.ShrEq |
+        TokKind.EqEq | TokKind.BangEq | TokKind.LT | TokKind.LE | TokKind.GT | TokKind.GE |
+        TokKind.AndAnd | TokKind.OrOr | TokKind.QuestionQuestion | TokKind.FatArrow |
+        TokKind.Plus | TokKind.Slash | TokKind.Percent | TokKind.Shl | TokKind.Shr |
+        TokKind.Pipe | TokKind.Caret => true
+    _ => false
     }
 }
 
 fn is_unary_context(prev TokKind) bool {
     if prev {
-    case TokKind.Invalid, TokKind.LParen, TokKind.LBracket, TokKind.LBrace,
-        TokKind.Comma, TokKind.Colon, TokKind.Semicolon, TokKind.Return,
-        TokKind.Become, TokKind.If, TokKind.Case, TokKind.Eq, TokKind.PlusEq,
-        TokKind.MinusEq, TokKind.PipeEq, TokKind.AmpEq, TokKind.CaretEq,
-        TokKind.ShlEq, TokKind.ShrEq, TokKind.EqEq, TokKind.BangEq,
-        TokKind.LT, TokKind.LE, TokKind.GT, TokKind.GE, TokKind.AndAnd,
-        TokKind.OrOr, TokKind.QuestionQuestion, TokKind.Plus, TokKind.Minus,
-        TokKind.Star, TokKind.Slash, TokKind.Percent, TokKind.Shl, TokKind.Shr,
-        TokKind.Amp, TokKind.Pipe, TokKind.Caret, TokKind.Bang, TokKind.Tilde,
-        TokKind.DotDotLT, TokKind.DotDotEq: true
-    else: false
+    TokKind.Invalid | TokKind.LParen | TokKind.LBracket | TokKind.LBrace |
+        TokKind.Comma | TokKind.Colon | TokKind.Semicolon | TokKind.Return |
+        TokKind.Become | TokKind.If | TokKind.FatArrow | TokKind.Eq | TokKind.PlusEq |
+        TokKind.MinusEq | TokKind.PipeEq | TokKind.AmpEq | TokKind.CaretEq |
+        TokKind.ShlEq | TokKind.ShrEq | TokKind.EqEq | TokKind.BangEq |
+        TokKind.LT | TokKind.LE | TokKind.GT | TokKind.GE | TokKind.AndAnd |
+        TokKind.OrOr | TokKind.QuestionQuestion | TokKind.Plus | TokKind.Minus |
+        TokKind.Star | TokKind.Slash | TokKind.Percent | TokKind.Shl | TokKind.Shr |
+        TokKind.Amp | TokKind.Pipe | TokKind.Caret | TokKind.Bang | TokKind.Tilde |
+        TokKind.DotDotLT | TokKind.DotDotEq => true
+    _ => false
     }
 }
 
@@ -132,7 +132,7 @@ fn need_space_between(prev FmtItem, cur FmtItem, prev2_kind TokKind) bool {
     }
     if ck == TokKind.LParen {
         // Space before `(` after control keywords and operators, not after fn/call names
-        if pk == TokKind.If || pk == TokKind.For || pk == TokKind.Case || pk == TokKind.Return ||
+        if pk == TokKind.If || pk == TokKind.For || pk == TokKind.FatArrow || pk == TokKind.Return ||
             pk == TokKind.Become || pk == TokKind.Defer || pk == TokKind.Let || pk == TokKind.Var ||
             is_space_around_op(pk) || pk == TokKind.Minus || pk == TokKind.Star || pk == TokKind.Amp ||
             pk == TokKind.Comma || pk == TokKind.Colon {
@@ -196,8 +196,12 @@ pub fn format_source(path String, src String, mut diags DiagBag) (String, bool) 
     let _af = parse_file(sm, fid, toks, mut ast, mut local_diags)
     if local_diags.has_errors {
         for i in 0..<local_diags.items.len {
-            let d = local_diags.items[i]
-            diags.items.push(Diag{code: d.code.clone, sp: d.sp, msg: d.msg.clone})
+            diags.items.push(Diag{
+                code: local_diags.items[i].code.clone,
+                sp: local_diags.items[i].sp,
+                msg: local_diags.items[i].msg.clone,
+                is_warn: local_diags.items[i].is_warn,
+            })
             diags.err_count += 1
         }
         return (String.new, false)
@@ -252,14 +256,6 @@ pub fn format_source(path String, src String, mut diags DiagBag) (String, bool) 
                 out.push_byte('\n')
             }
             var cur_ind = indent
-            // `case` and `else:` align with their enclosing `if`
-            if !it_comment && cur_ind > 0 {
-                if it_kind == TokKind.Case {
-                    cur_ind -= 1
-                } else if it_kind == TokKind.Else && i + 1 < items.len && !items[i + 1].is_comment && items[i + 1].kind == TokKind.Colon {
-                    cur_ind -= 1
-                }
-            }
             if paren_d > 0 {
                 cur_ind += 1
             }

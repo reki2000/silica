@@ -37,16 +37,16 @@ impl Allegrex {
         var ins = MipsInsn{}
         ins.raw = w
         if ins.op {
-        case 0x00, // SPECIAL
-                0x1C: // SPECIAL2
-            if ins.fn == 0x21 {
-                self.r[ins.rd] = self.r[ins.rs] + self.r[ins.rt]
-            } else if ins.fn == 0x23 {
-                self.r[ins.rd] = self.r[ins.rs] - self.r[ins.rt]
-            }
-        case 0x09: // ADDIU
-            self.r[ins.rt] = self.r[ins.rs] + ins.raw.u16.i16.i32.u32
-        else:
+        0x00 | // SPECIAL
+                0x1C => // SPECIAL2
+                if ins.fn == 0x21 {
+                    self.r[ins.rd] = self.r[ins.rs] + self.r[ins.rt]
+                } else if ins.fn == 0x23 {
+                    self.r[ins.rd] = self.r[ins.rs] - self.r[ins.rt]
+                }
+        0x09 => // ADDIU
+                self.r[ins.rt] = self.r[ins.rs] + ins.raw.u16.i16.i32.u32
+        _ => {}
         }
         self.r[0] = 0
     }

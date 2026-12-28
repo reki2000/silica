@@ -9,16 +9,17 @@ fn type_is_second_class(prog CheckedProg, tid u32, depth u32) bool {
     }
     let ti = prog.types.infos[tid]
     if ti.kind {
-    case TyKind.Slice, TyKind.View: true
-    case TyKind.Option, TyKind.Array: type_is_second_class(prog, ti.elem, depth + 1)
-    case TyKind.Tuple, TyKind.Union:
+    TyKind.Slice | TyKind.View => true
+    TyKind.Option | TyKind.Array => type_is_second_class(prog, ti.elem, depth + 1)
+    TyKind.Tuple | TyKind.Union => {
         for i in 0..<ti.elems_len {
             if type_is_second_class(prog, prog.types.elem_pool[(ti.elems_start + i).usize], depth + 1) {
                 return true
             }
         }
         false
-    else: false
+    }
+    _ => false
     }
 }
 
@@ -28,18 +29,20 @@ fn approx_type_size(prog CheckedProg, tid u32, depth u32) u64 {
     }
     let ti = prog.types.infos[tid]
     if ti.kind {
-    case TyKind.Bool: 1
-    case TyKind.Int, TyKind.Endian:
+    TyKind.Bool => 1
+    TyKind.Int | TyKind.Endian => {
         if ti.is_usize { 8 } else if ti.width <= 8 { 1 } else if ti.width <= 16 { 2 } else if ti.width <= 32 { 4 } else { 8 }
-    case TyKind.Float:
+    }
+    TyKind.Float => {
         if ti.width <= 32 { 4 } else { 8 }
-    case TyKind.Ptr, TyKind.FnPtr, TyKind.Own: 8
-    case TyKind.Str, TyKind.Slice: 16
-    case TyKind.String, TyKind.List: 24
-    case TyKind.Map: 40
-    case TyKind.Vec: 16
-    case TyKind.Array: approx_type_size(prog, ti.elem, depth + 1) * ti.arr_len
-    case TyKind.Struct:
+    }
+    TyKind.Ptr | TyKind.FnPtr | TyKind.Own => 8
+    TyKind.Str | TyKind.Slice => 16
+    TyKind.String | TyKind.List => 24
+    TyKind.Map => 40
+    TyKind.Vec => 16
+    TyKind.Array => approx_type_size(prog, ti.elem, depth + 1) * ti.arr_len
+    TyKind.Struct => {
         var sz u64 = 0
         if ti.decl_id != NO_ID && ti.decl_id.usize < prog.structs.len {
             let fs = prog.structs[ti.decl_id].fields_start
@@ -49,13 +52,15 @@ fn approx_type_size(prog CheckedProg, tid u32, depth u32) u64 {
             }
         }
         sz
-    case TyKind.Tuple:
+    }
+    TyKind.Tuple => {
         var sz u64 = 0
         for i in 0..<ti.elems_len {
             sz += approx_type_size(prog, prog.types.elem_pool[(ti.elems_start + i).usize], depth + 1)
         }
         sz
-    else: 8
+    }
+    _ => 8
     }
 }
 
@@ -83,15 +88,17 @@ fn place_root_path(ast Ast, prog CheckedProg, eid u32) (String, bool) {
     }
     let ex = ast.exprs[eid]
     if ex.kind {
-    case ExprKind.Ident:
+    ExprKind.Ident => {
         if prog.expr_res[eid].kind == ResKind.Local {
             (ast.strs[ex.text_id].clone, true)
         } else {
             (String.new, false)
         }
-    case ExprKind.SelfRef:
+    }
+    ExprKind.SelfRef => {
         (String.from("self"), true)
-    case ExprKind.Field:
+    }
+    ExprKind.Field => {
         if prog.expr_res[eid].kind != ResKind.Field {
             (String.new, false)
         } else {
@@ -105,16 +112,20 @@ fn place_root_path(ast Ast, prog CheckedProg, eid u32) (String, bool) {
                 (p, true)
             }
         }
-    case ExprKind.Index, ExprKind.SliceRange:
+    }
+    ExprKind.Index | ExprKind.SliceRange => {
         place_root_path(ast, prog, ex.lhs_id)
-    case ExprKind.Unary:
+    }
+    ExprKind.Unary => {
         if ex.u_op == UnaryOp.Move {
             place_root_path(ast, prog, ex.lhs_id)
         } else {
             (String.new, false)
         }
-    else:
+    }
+    _ => {
         (String.new, false)
+    }
     }
 }
 
@@ -162,7 +173,7 @@ impl BorrowChecker {
         let ex = ast.exprs[eid]
         let er = prog.expr_res[eid]
         if ex.kind {
-        case ExprKind.Ident:
+        ExprKind.Ident => {
             if er.kind == ResKind.Local {
                 let nm = ast.strs[ex.text_id].clone
                 if self.moved.has(nm) {
@@ -172,7 +183,8 @@ impl BorrowChecker {
                     diags.error("E0305", ex.sp, move msg)
                 }
             }
-        case ExprKind.Unary:
+        }
+        ExprKind.Unary => {
             if ex.u_op == UnaryOp.Deref {
                 let ot = prog.expr_types[ex.lhs_id]
                 if prog.types.kind_of(ot) == TyKind.Ptr && !self.in_unsafe {
@@ -186,12 +198,14 @@ impl BorrowChecker {
                     self.mark_moved(move pr.0)
                 }
             }
-        case ExprKind.PtrField:
+        }
+        ExprKind.PtrField => {
             if !self.in_unsafe {
                 diags.error_str("E0308", ex.sp, "raw pointer field access `->` requires an `unsafe` block or `unsafe fn`")
             }
             self.check_expr_bc(ast, prog, ex.lhs_id, mut diags)
-        case ExprKind.Index:
+        }
+        ExprKind.Index => {
             if prog.types.kind_of(prog.expr_types[ex.lhs_id]) == TyKind.Ptr && !self.in_unsafe {
                 diags.error_str("E0308", ex.sp, "raw pointer indexing requires an `unsafe` block or `unsafe fn`")
             }
@@ -204,7 +218,8 @@ impl BorrowChecker {
             }
             self.check_expr_bc(ast, prog, ex.lhs_id, mut diags)
             self.check_expr_bc(ast, prog, ex.rhs_id, mut diags)
-        case ExprKind.Field:
+        }
+        ExprKind.Field => {
             let pr = place_root_path(ast, prog, eid)
             if pr.1 && self.moved.has(pr.0) {
                 var msg = String.from("use of moved value `")
@@ -213,7 +228,8 @@ impl BorrowChecker {
                 diags.error("E0305", ex.sp, move msg)
             }
             self.check_expr_bc(ast, prog, ex.lhs_id, mut diags)
-        case ExprKind.Asm:
+        }
+        ExprKind.Asm => {
             if !self.in_unsafe {
                 diags.error_str("E0308", ex.sp, "inline `asm(...)` requires an `unsafe` block or `unsafe fn`")
             }
@@ -221,14 +237,17 @@ impl BorrowChecker {
                 let opid = ast.u32_pool[(ex.items_start + i).usize]
                 self.check_expr_bc(ast, prog, ast.asm_ops[opid].expr_id, mut diags)
             }
-        case ExprKind.Unsafe:
+        }
+        ExprKind.Unsafe => {
             let prev = self.in_unsafe
             self.in_unsafe = true
             self.check_block_bc(ast, prog, ex.lhs_id, mut diags)
             self.in_unsafe = prev
-        case ExprKind.Block:
+        }
+        ExprKind.Block => {
             self.check_block_bc(ast, prog, eid, mut diags)
-        case ExprKind.If:
+        }
+        ExprKind.If => {
             self.check_expr_bc(ast, prog, ex.lhs_id, mut diags)
             let saved_keys = self.snapshot_moved()
             self.check_block_bc(ast, prog, ex.rhs_id, mut diags)
@@ -237,7 +256,8 @@ impl BorrowChecker {
                 self.check_expr_bc(ast, prog, ex.extra_id, mut diags)
                 self.restore_moved(saved_keys)
             }
-        case ExprKind.Switch:
+        }
+        ExprKind.Switch => {
             self.check_expr_bc(ast, prog, ex.lhs_id, mut diags)
             let saved_keys = self.snapshot_moved()
             for i in 0..<ex.items_len {
@@ -246,14 +266,17 @@ impl BorrowChecker {
                 self.check_block_bc(ast, prog, arm.body_id, mut diags)
             }
             self.restore_moved(saved_keys)
-        case ExprKind.Binary, ExprKind.Coalesce, ExprKind.Range:
+        }
+        ExprKind.Binary | ExprKind.Coalesce | ExprKind.Range => {
             self.check_expr_bc(ast, prog, ex.lhs_id, mut diags)
             self.check_expr_bc(ast, prog, ex.rhs_id, mut diags)
-        case ExprKind.SliceRange:
+        }
+        ExprKind.SliceRange => {
             self.check_expr_bc(ast, prog, ex.lhs_id, mut diags)
             self.check_expr_bc(ast, prog, ex.extra_id, mut diags)
             self.check_expr_bc(ast, prog, ex.rhs_id, mut diags)
-        case ExprKind.Call:
+        }
+        ExprKind.Call => {
             if er.kind == ResKind.Func && er.target_id != NO_ID && er.target_id.usize < prog.funcs.len {
                 let fi = prog.funcs[er.target_id]
                 if fi.is_extern && !self.in_unsafe {
@@ -276,7 +299,8 @@ impl BorrowChecker {
                     }
                 }
             }
-        case ExprKind.MethodCall:
+        }
+        ExprKind.MethodCall => {
             self.check_expr_bc(ast, prog, ex.lhs_id, mut diags)
             // Check disjoint borrow for copy_from(dst, src)
             if er.kind == ResKind.CopyOp && er.target_id == 1 && ex.items_len >= 1 {
@@ -297,30 +321,36 @@ impl BorrowChecker {
                     }
                 }
             }
-        case ExprKind.ArrayLit, ExprKind.TupleLit:
+        }
+        ExprKind.ArrayLit | ExprKind.TupleLit => {
             for i in 0..<ex.items_len {
                 self.check_expr_bc(ast, prog, ast.u32_pool[(ex.items_start + i).usize], mut diags)
             }
-        case ExprKind.StructLit:
+        }
+        ExprKind.StructLit => {
             for i in 0..<ex.items_len {
                 let si = ast.struct_inits[ast.u32_pool[(ex.items_start + i).usize]]
                 self.check_expr_bc(ast, prog, si.expr_id, mut diags)
             }
-        case ExprKind.Cascade:
+        }
+        ExprKind.Cascade => {
             self.check_expr_bc(ast, prog, ex.lhs_id, mut diags)
             for i in 0..<ex.items_len {
                 let st = ast.cascade_steps[ast.u32_pool[(ex.items_start + i).usize]]
                 self.check_expr_bc(ast, prog, st.expr_id, mut diags)
                 self.check_expr_bc(ast, prog, st.rhs_id, mut diags)
             }
-        case ExprKind.FString:
+        }
+        ExprKind.FString => {
             for i in 0..<ex.items_len {
                 let p = ast.fstring_parts[ast.u32_pool[(ex.items_start + i).usize]]
                 if p.is_expr { self.check_expr_bc(ast, prog, p.expr_id, mut diags) }
             }
-        case ExprKind.Bitcast, ExprKind.TupleIndex, ExprKind.IsTest, ExprKind.Try, ExprKind.ReturnExpr:
+        }
+        ExprKind.Bitcast | ExprKind.TupleIndex | ExprKind.IsTest | ExprKind.Try | ExprKind.ReturnExpr => {
             self.check_expr_bc(ast, prog, ex.lhs_id, mut diags)
-        else:
+        }
+        _ => {}
         }
     }
 
@@ -362,7 +392,7 @@ impl BorrowChecker {
         }
         let s = ast.stmts[sid]
         if s.kind {
-        case StmtKind.Let, StmtKind.Var:
+        StmtKind.Let | StmtKind.Var => {
             if s.rhs_id != NO_ID {
                 self.check_expr_bc(ast, prog, s.rhs_id, mut diags)
             }
@@ -371,9 +401,11 @@ impl BorrowChecker {
                 self.locals.set(move nm.clone, 1)
                 let _ = self.moved.remove(nm)
             }
-        case StmtKind.LetTuple:
+        }
+        StmtKind.LetTuple => {
             self.check_expr_bc(ast, prog, s.rhs_id, mut diags)
-        case StmtKind.Assign:
+        }
+        StmtKind.Assign => {
             self.check_expr_bc(ast, prog, s.rhs_id, mut diags)
             // Moving a large array/struct or owned value via plain `=` marks the source place moved
             if s.assign_op == AssignOp.Eq {
@@ -393,11 +425,13 @@ impl BorrowChecker {
             } else {
                 self.check_expr_bc(ast, prog, s.lhs_id, mut diags)
             }
-        case StmtKind.Return:
+        }
+        StmtKind.Return => {
             if s.rhs_id != NO_ID {
                 self.check_expr_bc(ast, prog, s.rhs_id, mut diags)
             }
-        case StmtKind.Become:
+        }
+        StmtKind.Become => {
             if s.rhs_id != NO_ID {
                 self.check_expr_bc(ast, prog, s.rhs_id, mut diags)
                 let cex = ast.exprs[s.rhs_id]
@@ -414,20 +448,25 @@ impl BorrowChecker {
                     }
                 }
             }
-        case StmtKind.While:
+        }
+        StmtKind.While => {
             self.check_expr_bc(ast, prog, s.lhs_id, mut diags)
             self.check_block_bc(ast, prog, s.rhs_id, mut diags)
-        case StmtKind.ForIn:
+        }
+        StmtKind.ForIn => {
             self.check_expr_bc(ast, prog, s.lhs_id, mut diags)
             self.check_block_bc(ast, prog, s.rhs_id, mut diags)
-        case StmtKind.ForClause:
+        }
+        StmtKind.ForClause => {
             self.check_stmt_bc(ast, prog, s.lhs_id, mut diags)
             self.check_expr_bc(ast, prog, s.rhs_id, mut diags)
             self.check_stmt_bc(ast, prog, s.extra_id, mut diags)
             self.check_block_bc(ast, prog, s.aux_start, mut diags)
-        case StmtKind.Defer, StmtKind.Expr:
+        }
+        StmtKind.Defer | StmtKind.Expr => {
             self.check_expr_bc(ast, prog, s.rhs_id, mut diags)
-        else:
+        }
+        _ => {}
         }
     }
 }

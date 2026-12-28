@@ -3,9 +3,9 @@ package test
 
 pub fn foo(x u8) u32 =
     if x {
-    case bits(01, _ u6): 1
-    case 0x76: 2
-    else: 0
+    bits(01, _ u6) => 1
+    0x76 => 2
+    _ => 0
     }
 
 pub fn main() {}
