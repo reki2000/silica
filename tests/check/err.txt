@@ -1859,3 +1859,12 @@ pub fn main() {
     let N = 5.u32
     printU64(w[N]().u64)
 }
+=== convert_to_parameter_not_a_number E0201
+package a
+struct P { v u32 }
+fn f[T](x u32) T = x.T
+pub fn main() { let _ = f[P](1) }
+=== convert_call_to_parameter_not_a_number E0201
+package a
+fn f[T](x u32) T = T(x)
+pub fn main() { let _ = f[bool](1) }

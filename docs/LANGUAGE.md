@@ -105,6 +105,7 @@ The receiver and the arguments of a call, and the operands of a binary operator,
   - Shrinking truncates low bits (`x.u8` / `u8(x)`).
   - Same-width signed/unsigned reinterprets bits.
   - Widening zero-extends unsigned sources and sign-extends signed sources (`rel.i8.i16` reinterprets `u8` as `i8`, then sign-extends to `i16`).
+  - In a generic declaration, `x.T` / `T(x)` converts to the type parameter `T` in the same way. An instance with a `T` that is not a number is an error (`E0201`).
   - Endian conversion uses `x.native` / `x.u16be` / `u16be(x)` / `u16be.from(x)`. Direct arithmetic on endian types is rejected (`E0201`).
 - Bit/pointer reinterpretation uses `bitcast(DstType, src)`.
 
