@@ -30,6 +30,7 @@ import std.thread           // stdlib: std.alu, std.thread, std.gpu
 
 const MAX u32 = 256
 const LUT [_]u8 = [1, 2, 3] // `_` infers array length from initializer
+const ZEROS [256]u8 = [0; 256] // repeated value
 
 struct Point[T] { x T, y T }
 enum Shape { Circle(f64), Rect(f64, f64), Empty }
@@ -101,6 +102,7 @@ if opt { val u32 => use(val), none => fallback() }
 
 // Loops (only `for`)
 for i in 0..<n { ... }                // exclusive range (`..=` for inclusive)
+for i in 0..<4 { f(i) }               // `i` takes the integer type that its use needs, else `usize`
 for i, v in items { ... }             // index + element
 for cond { ... }                      // while-style
 for { if done { break } }             // infinite

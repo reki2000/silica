@@ -1746,3 +1746,54 @@ fn f(v u32x4) f32x4 = v.to_f32x4
 package a
 @unsafe_send
 struct S { p *const u8 }
+=== const_arg_not_constant E0201
+package a
+struct S { n u32 }
+impl S { fn go[W u32](x u32) u32 = x << W }
+pub fn main() {
+    let s = S{n: 1}
+    let w = 3.u32
+    printU64(s.go[w](1).u64)
+}
+=== const_arg_not_inferred E0201
+package a
+struct S { n u32 }
+impl S { fn go[W u32](x u32) u32 = x << W }
+pub fn main() {
+    let s = S{n: 1}
+    printU64(s.go(1).u64)
+}
+=== const_arg_does_not_fit E0201
+package a
+fn go[W u8](x u32) u32 = x << W.u32
+pub fn main() { printU64(go[256](1).u64) }
+=== const_arg_too_many E0201
+package a
+struct S { n u32 }
+impl S { fn go[W u32](x u32) u32 = x << W }
+pub fn main() {
+    let s = S{n: 1}
+    printU64(s.go[1, 2](1).u64)
+}
+=== loop_bound_does_not_fit E0201
+package a
+fn byte(x u8) u8 = x
+pub fn main() { for i in 0..<256 { printU64(byte(i).u64) } }
+=== loop_variable_two_types E0201
+package a
+fn f(x u32) u32 = x
+fn g(x u16) u16 = x
+pub fn main() { for i in 0..<4 { printU64(f(i).u64 + g(i).u64) } }
+=== array_fill_owned E0201
+package a
+pub fn main() {
+    let a = ["x".toString; 4]
+    os.println(a[0])
+}
+=== array_fill_length E0201
+package a
+pub fn main() {
+    let n = 4.usize
+    let a = [0.u32; n]
+    printU64(a[0].u64)
+}

@@ -626,6 +626,7 @@ impl Ast {
             }
         }
         ExprKind.ArrayLit | ExprKind.TupleLit => {
+            e.extraId = self.cloneExpr(e.extraId)
             if e.itemsLen > 0 {
                 var nes = List[u32].new
                 for i in 0..<e.itemsLen {

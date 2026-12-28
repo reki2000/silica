@@ -1,0 +1,88 @@
+package main
+
+struct Counter {
+    n u32
+    table [4]u32
+}
+
+interface Sink {
+    mut fn put(v u32)
+}
+
+struct Sum {
+    v u32
+}
+
+impl Sink for Sum {
+    mut fn put(v u32) { self.v += v }
+}
+
+impl Counter {
+    mut fn add[STEP u32, TWICE bool](times u32) {
+        for _ in 0..<times { n += if TWICE { STEP * 2 } else { STEP } }
+    }
+
+    fn bytes[T]() usize = sizeOf(T)
+
+    fn same[T](v T) T = v
+
+    fn sum[N u32](values [N]u32) u32 {
+        var s = N
+        for i in 0..<N { s += values[i] }
+        s
+    }
+
+    fn feed[K u32](mut out Sink, v u32) { out.put(v * K) }
+
+    mut fn run(kind u32) {
+        if kind {
+            0 => add[1, false](3)
+            1 => self.add[10, true](2)
+            _ => add[BASE + 1, FLAG](1)
+        }
+    }
+}
+
+const BASE u32 = 100
+const FLAG bool = true
+
+fn scale[K u32](v u32) u32 = v * K
+fn scaleAll[K i32, T](v T) (i32, T) = (K, v)
+
+// the body of the loop keeps the types of the parameters
+fn shifted[K u32, ON bool]() u32 {
+    var s = 0.u32
+    for i in 0..<4 { if ON { s += i.max(K) * (K - 0) } }
+    s
+}
+
+pub fn main() {
+    var c = Counter{n: 0, table: [1, 2, 3, 4]}
+    c.run(0)
+    assertEq(c.n, 3)
+    c.run(1)
+    assertEq(c.n, 43)
+    c.run(2)
+    assertEq(c.n, 245)
+    assertEq(c.bytes[u64](), 8)
+    assertEq(c.bytes[u8](), 1)
+    assertEq(c.same(9.u16), 9)
+    assertEq(c.same[u8](9), 9)
+    // the length comes from the argument, also next to a name in brackets
+    assertEq(c.sum(c.table), 14)
+    assertEq(c.sum[4](c.table), 14)
+
+    var s = Sum{v: 0}
+    c.feed[3](mut s, 5)
+    c.feed[2](mut s, 1)
+    assertEq(s.v, 17)
+
+    assertEq(scale[BASE](3), 300)
+    // the parameters that the brackets leave out come from the arguments
+    let r = scaleAll[-2](4.u8)
+    assertEq(r.0, -2)
+    assertEq(r.1, 4)
+    assertEq(shifted[2, true](), 18)
+    assertEq(shifted[2, false](), 0)
+    os.println("ok")
+}
