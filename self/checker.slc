@@ -1032,6 +1032,8 @@ impl CheckerState {
                 msg.pushString(self.prog.types.mangle_of(bt))
                 msg.pushByte('`')
                 self.err(mut diags, blk.sp, move msg)
+            } else if !leaves_block(ast, self.prog, fn_info.body_id) {
+                self.err(mut diags, blk.sp, move quote3("the body of `", self.prog.strs[fn_info.name_id], "` must end with a value of the type `", self.prog.types.mangle_of(fn_info.ret_type), "`"))
             }
         }
         self.pop_scope()
@@ -1904,6 +1906,10 @@ impl CheckerState {
                     var cargs = List[u64].new
                     let tp_start = ast.decls[gdid].tparams_start
                     let tp_len = ast.decls[gdid].tparams_len
+                    if tn.args_len * 2 != tp_len {
+                        self.err(mut diags, tn.sp, move quote1("wrong number of type arguments for `", name, "`"))
+                        return TY_ERROR
+                    }
                     var pi u32 = 0
                     for i in 0..<tn.args_len {
                         let arg_tid = ast.u32_pool[(tn.args_start + i).usize]
@@ -3082,7 +3088,7 @@ impl CheckerState {
             if s.rhs_id != NO_ID {
                 let expected_ret = self.cur_ret
                 let _ = self.check_expr(mut ast, s.rhs_id, expected_ret, mut diags)
-                if expected_ret != TY_VOID {
+                if expected_ret == TY_VOID { self.check_void_return(ast, s.rhs_id, mut diags) } else {
                     let _ast_arg_28 = ast.exprs[s.rhs_id].sp
                     let _ = self.unify_assign(mut ast, expected_ret, s.rhs_id, _ast_arg_28, mut diags)
                 }
@@ -3091,10 +3097,13 @@ impl CheckerState {
         StmtKind.Become => {
             if s.rhs_id != NO_ID {
                 let expected_ret = self.cur_ret
-                let _ = self.check_expr(mut ast, s.rhs_id, expected_ret, mut diags)
+                let t = self.check_expr(mut ast, s.rhs_id, expected_ret, mut diags)
+                if t != expected_ret && t != TY_ERROR && expected_ret != TY_ERROR {
+                    self.err(mut diags, s.sp, move quote3("`become` calls a function that returns `", self.prog.types.mangle_of(t), "`, but this one returns `", self.prog.types.mangle_of(expected_ret), "`"))
+                }
             }
         }
-        StmtKind.Break | StmtKind.Continue => {}
+        StmtKind.Break | StmtKind.Continue => self.check_in_loop(s.sp, mut diags)
         StmtKind.Defer => {
             let prev_defer = self.in_defer
             self.in_defer = true
@@ -3127,6 +3136,8 @@ impl CheckerState {
                 var bt = up.0
                 if !up.1 {
                     self.err(mut diags, iter_ex.sp, move String.from("mismatched types in range bounds"))
+                } else if bt != TY_ERROR && bt != TY_UNTYPED_INT && self.prog.types.kind_of(bt) != TyKind.Int {
+                    self.err(mut diags, iter_ex.sp, move String.from("the bounds of a range must be integers"))
                 } else if bt == TY_UNTYPED_INT {
                     self.coerce_expr(mut ast, iter_ex.lhs_id, TY_USIZE)
                     self.coerce_expr(mut ast, iter_ex.rhs_id, TY_USIZE)
@@ -3211,6 +3222,7 @@ impl CheckerState {
             self.pop_scope()
         }
         StmtKind.Assign => {
+            defer self.check_writable(ast, s.lhs_id, mut diags)
             if ast.exprs[s.lhs_id].kind == ExprKind.Ident && s.assign_op == AssignOp.Eq {
                 // The right side still sees the narrowed variable, as in `x = x + 1`
                 let nm = ast.strs[ast.exprs[s.lhs_id].text_id].clone
@@ -3259,6 +3271,15 @@ impl CheckerState {
             }
         }
         }
+    }
+
+    fn check_void_return(ast Ast, eid u32, mut diags DiagBag) {
+        let t = self.prog.expr_types[eid]
+        if t != TY_VOID && t != TY_ERROR { self.err(mut diags, ast.exprs[eid].sp, move String.from("this function returns no value")) }
+    }
+
+    fn check_in_loop(sp Span, mut diags DiagBag) {
+        if self.in_loop == 0 { self.err(mut diags, sp, move String.from("`break` and `continue` need a loop around them")) }
     }
 
     mut fn check_expr(mut ast Ast, eid u32, expected u32, mut diags DiagBag) u32 {
@@ -3387,7 +3408,9 @@ impl CheckerState {
         }
         ExprKind.PtrField => {
             let pt = self.check_expr(mut ast, ex.lhs_id, NO_ID, mut diags)
-            if pt != TY_ERROR && self.prog.types.kind_of(pt) == TyKind.Ptr {
+            if pt != TY_ERROR && self.prog.types.kind_of(pt) != TyKind.Ptr {
+                self.err(mut diags, ex.sp, move String.from("`->` needs a pointer on its left side"))
+            } else if pt != TY_ERROR {
                 let elem = self.prog.types.infos[pt].elem
                 let fname = ast.strs[ex.text_id].clone
                 if self.prog.types.kind_of(elem) == TyKind.Struct {
@@ -3463,6 +3486,8 @@ impl CheckerState {
                     let want_mut = expected != NO_ID && expected.usize < self.prog.types.infos.len && self.prog.types.infos[expected].kind == TyKind.Slice && self.prog.types.infos[expected].is_mut
                     let is_mut = if ti.kind == TyKind.Slice { ti.is_mut } else { want_mut }
                     res = self.prog.types.make_slice(ti.elem, is_mut)
+                } else if ti.kind == TyKind.Int {
+                    self.err(mut diags, ex.sp, move String.from("cannot slice an integer; use `bits.extract(x, hi, lo)`"))
                 }
             }
         }
@@ -3717,8 +3742,8 @@ impl CheckerState {
                                     mask |= 1.u32 << i
                                 }
                             }
-                        } else if lt == tt {
-                            mask = 1
+                        } else {
+                            self.err(mut diags, ex.sp, move String.from("`is` needs a union on its left side"))
                         }
                     }
                 }
@@ -3781,7 +3806,7 @@ impl CheckerState {
             if ex.lhs_id != NO_ID {
                 let expected_ret = self.cur_ret
                 let _ = self.check_expr(mut ast, ex.lhs_id, expected_ret, mut diags)
-                if expected_ret != TY_VOID {
+                if expected_ret == TY_VOID { self.check_void_return(ast, ex.lhs_id, mut diags) } else {
                     let _ast_arg_35 = ast.exprs[ex.lhs_id].sp
                     let _ = self.unify_assign(mut ast, expected_ret, ex.lhs_id, _ast_arg_35, mut diags)
                 }
@@ -3790,6 +3815,7 @@ impl CheckerState {
             res = if expected != NO_ID { expected } else { TY_VOID }
         }
         ExprKind.BreakExpr | ExprKind.ContinueExpr => {
+            self.check_in_loop(ex.sp, mut diags)
             self.prog.expr_res[eid] = mk_expr_res(ResKind.Diverge, 0, 0, false)
             res = if expected != NO_ID { expected } else { TY_VOID }
         }
@@ -4244,7 +4270,10 @@ impl CheckerState {
         }
         UnaryOp.Addr => self.prog.types.make_ptr(ot, false)
         UnaryOp.AddrMut => self.prog.types.make_ptr(ot, true)
-        UnaryOp.Move => ot
+        UnaryOp.Move => {
+            if self.prog.expr_res[ex.lhs_id].kind == ResKind.Const { self.err(mut diags, ex.sp, move String.from("cannot move a constant")) }
+            ot
+        }
         }
     }
 
@@ -4359,6 +4388,67 @@ impl CheckerState {
         TY_VOID
     }
 
+    // The call shows how it passes each argument: `f(x, mut y, move z)`.
+    fn check_arg_mode(ast Ast, ca CallArgNode, want ParamMode, mut diags DiagBag) {
+        let ex = ast.exprs[ca.expr_id]
+        let got = if ca.mode == ParamMode.Read && ex.kind == ExprKind.Unary && ex.u_op == UnaryOp.Move { ParamMode.Move } else { ca.mode }
+        if got == want { return }
+        self.err(mut diags, ca.sp, move String.from(if want {
+        ParamMode.Read => "the parameter reads its argument; remove `mut` or `move`"
+        ParamMode.Mut => "the parameter changes its argument; write `mut` before it"
+        ParamMode.Move => "the parameter takes its argument over; write `move` before it"
+        }))
+    }
+
+    // Reports an assignment to a place that is read-only.
+    fn check_writable(ast Ast, eid u32, mut diags DiagBag) {
+        let ex = ast.exprs[eid]
+        let er = self.prog.expr_res[eid]
+        let bt = if ex.lhs_id != NO_ID && ex.lhs_id.usize < self.prog.expr_types.len { self.prog.expr_types[ex.lhs_id] } else { TY_ERROR }
+        let bi = self.prog.types.infos[bt]
+        if ex.kind {
+        ExprKind.Ident | ExprKind.SelfRef => {
+            if er.kind == ResKind.Const {
+                self.err(mut diags, ex.sp, move quote1("cannot assign to the constant `", ast.strs[ex.text_id], "`"))
+            }
+        }
+        ExprKind.PtrField => {
+            if bi.kind == TyKind.Ptr && !bi.is_mut { self.err(mut diags, ex.sp, move String.from("cannot assign through a `*const` pointer")) }
+        }
+        ExprKind.Unary => {
+            if ex.u_op != UnaryOp.Deref { return }
+            if bi.kind == TyKind.Ptr && !bi.is_mut { self.err(mut diags, ex.sp, move String.from("cannot assign through a `*const` pointer")) }
+            if bi.kind == TyKind.Own { self.check_writable(ast, ex.lhs_id, mut diags) }
+        }
+        ExprKind.Index => {
+            if bi.kind {
+            TyKind.Ptr => { if !bi.is_mut { self.err(mut diags, ex.sp, move String.from("cannot assign through a `*const` pointer")) } }
+            TyKind.Slice => { if !bi.is_mut { self.err(mut diags, ex.sp, move String.from("cannot assign through a read-only slice `[]T`")) } }
+            _ => self.check_writable(ast, ex.lhs_id, mut diags)
+            }
+        }
+        ExprKind.TupleIndex => self.check_writable(ast, ex.lhs_id, mut diags)
+        ExprKind.Field => {
+            if er.kind == ResKind.Const {
+                self.err(mut diags, ex.sp, move quote1("cannot assign to the constant `", ast.strs[ex.text_id], "`"))
+                return
+            }
+            if er.kind != ResKind.Field && er.kind != ResKind.BitField { return }
+            if bi.kind == TyKind.View {
+                let v = self.prog.views[bi.decl_id]
+                for i in 0..<v.fields_len {
+                    let vf = self.prog.view_fields[(v.fields_start + i).usize]
+                    if vf.is_mut || self.prog.strs[vf.name_id] != ast.strs[ex.text_id] { continue }
+                    self.err(mut diags, ex.sp, move quote1("cannot assign to the read-only field `", ast.strs[ex.text_id], "` of a view"))
+                    return
+                }
+            }
+            self.check_writable(ast, ex.lhs_id, mut diags)
+        }
+        _ => {}
+        }
+    }
+
     mut fn check_call_args_against(mut ast Ast, fid u32, is_ufcs bool, args_start u32, args_len u32, sp Span, mut diags DiagBag) {
         let fi = self.prog.funcs[fid]
         var p_off u32 = 0
@@ -4383,6 +4473,7 @@ impl CheckerState {
         for i in 0..<args_len {
             let ca = ast.call_args[ast.u32_pool[(args_start + i).usize]]
             let p = self.prog.func_params[(fi.params_start + p_off + i).usize]
+            self.check_arg_mode(ast, ca, p.mode, mut diags)
             let _ = self.check_expr(mut ast, ca.expr_id, p.type_id, mut diags)
             let _ = self.unify_assign(mut ast, p.type_id, ca.expr_id, ca.sp, mut diags)
             if p.mode == ParamMode.Mut && self.prog.expr_wrap[ca.expr_id] != NO_ID {
@@ -4404,9 +4495,7 @@ impl CheckerState {
                 let pt = self.prog.types.elem_pool[(ti.elems_start + i * 2 + 1).usize]
                 var want_mode = ParamMode.Read
                 if pm == 1 { want_mode = ParamMode.Mut } else if pm == 2 { want_mode = ParamMode.Move }
-                if ca.mode != want_mode {
-                    self.err(mut diags, ca.sp, move String.from("argument passing mode mismatch in function pointer call"))
-                }
+                self.check_arg_mode(ast, ca, want_mode, mut diags)
                 let _ = self.check_expr(mut ast, ca.expr_id, pt, mut diags)
                 let _ast_arg_37 = ast.exprs[ca.expr_id].sp
                 let _ = self.unify_assign(mut ast, pt, ca.expr_id, _ast_arg_37, mut diags)
@@ -4663,7 +4752,13 @@ impl CheckerState {
         for i in 0..<args_len {
             let aid = ast.call_args[ast.u32_pool[(args_start + i).usize]].expr_id
             let exp = if op == 1 { TY_USIZE } else if op == 10 { TY_I32 } else { NO_ID }
-            let _ = self.check_expr(mut ast, aid, exp, mut diags)
+            let at = self.check_expr(mut ast, aid, exp, mut diags)
+            if exp != NO_ID {
+                let a_sp = ast.exprs[aid].sp
+                let _ = self.unify_assign(mut ast, exp, aid, a_sp, mut diags)
+            } else if op != 5 && at != TY_ERROR && !self.prog.types.is_string_like(at) {
+                self.err(mut diags, ast.exprs[aid].sp, move quote1("`os.", member, "` takes a `Str` or a `String`"))
+            }
         }
         self.prog.expr_res[eid] = mk_expr_res(ResKind.OsOp, op, NO_ID, false)
         if op {
@@ -4678,6 +4773,10 @@ impl CheckerState {
         15 => TY_U64                                                            // pid
         _ => TY_ERROR
         }
+    }
+
+    fn check_arg_count(method String, got u32, want u32, sp Span, mut diags DiagBag) {
+        if got != want { self.err(mut diags, sp, move quote1("wrong number of arguments for `", method, "`")) }
     }
 
     mut fn check_builtin_method(mut ast Ast, eid u32, recv_id u32, rt u32, method String, args_start u32, args_len u32, sp Span, mut diags DiagBag) (u32, bool) {
@@ -4706,14 +4805,27 @@ impl CheckerState {
             _ => {}
             }
             if sop != NO_ID {
+                if sop >= 5 && sop != 16 && sop != 17 && sop != 11 && sop != 12 && sop != 13 && sop != 14 && sop != 15 && rti.kind != TyKind.String {
+                    self.err(mut diags, sp, move quote1("`", method, "` needs a `String`"))
+                }
+                self.check_arg_count(method, args_len, if (sop >= 5 && sop <= 10) || sop == 13 || sop == 16 || sop == 17 { 1 } else { 0 }, sp, mut diags)
                 for i in 0..<args_len {
                     let aid = ast.call_args[ast.u32_pool[(args_start + i).usize]].expr_id
                     var exp = NO_ID
                     if sop == 5 { exp = TY_U8 }
                     else if sop == 8 || sop == 10 { exp = TY_U64 }
                     else if sop == 9 { exp = TY_I64 }
-                    else if sop == 13 { exp = TY_USIZE }
-                    let _ = self.check_expr(mut ast, aid, exp, mut diags)
+                    else if sop == 13 {
+                        self.check_index_expr(mut ast, aid, mut diags)
+                        continue
+                    }
+                    let at = self.check_expr(mut ast, aid, exp, mut diags)
+                    if exp != NO_ID {
+                        let a_sp = ast.exprs[aid].sp
+                        let _ = self.unify_assign(mut ast, exp, aid, a_sp, mut diags)
+                    } else if at != TY_ERROR && !self.prog.types.is_string_like(at) {
+                        self.err(mut diags, ast.exprs[aid].sp, move quote1("`", method, "` takes a `Str` or a `String`"))
+                    }
                 }
                 self.prog.expr_res[eid] = mk_expr_res(ResKind.StringOp, sop, rt, false)
                 return (ret, true)
@@ -4733,6 +4845,7 @@ impl CheckerState {
             _ => {}
             }
             if lop != NO_ID {
+                self.check_arg_count(method, args_len, if lop == 2 { 1 } else { 0 }, sp, mut diags)
                 for i in 0..<args_len {
                     let aid = ast.call_args[ast.u32_pool[(args_start + i).usize]].expr_id
                     let exp = if lop == 2 { rti.elem } else { NO_ID }
@@ -4760,6 +4873,7 @@ impl CheckerState {
             _ => {}
             }
             if mop != NO_ID {
+                self.check_arg_count(method, args_len, if mop == 1 { 2 } else if mop <= 4 { 1 } else { 0 }, sp, mut diags)
                 for i in 0..<args_len {
                     let aid = ast.call_args[ast.u32_pool[(args_start + i).usize]].expr_id
                     var exp = NO_ID
@@ -5698,10 +5812,14 @@ impl CheckerState {
         sid
     }
 
-    fn check_case_bound(mut ast Ast, sid u32, sp Span, mut diags DiagBag) {
+    fn check_case_bound(mut ast Ast, sid u32, sp Span, scrut u32, mut diags DiagBag) {
         let name = ast.strs[sid].clone
         let b0 = name.byteAt(0)
         if b0 == '-' || b0 == '\'' || is_digit(b0) {
+            let ti = self.prog.types.infos[scrut]
+            if ti.kind == TyKind.Int && is_digit(b0) && parse_int_lit_u64(name) > low_mask(if ti.is_signed { ti.width.u32 - 1 } else { ti.width.u32 }) {
+                self.err(mut diags, sp, move quote3("the pattern `", name, "` does not fit in `", self.prog.types.mangle_of(scrut), "`"))
+            }
             return
         }
         if self.prog.const_map.get(name) {
@@ -5989,6 +6107,7 @@ impl CheckerState {
             for i in 0..<ex.items_len {
                 let aid = ast.u32_pool[(ex.items_start + i).usize]
                 let arm = ast.arms[aid]
+                if has_default { self.err_code(mut diags, "E0409", arm.sp, move String.from("this arm is after `_ =>` and never runs")) }
                 if arm.is_default {
                     has_default = true
                 }
@@ -6019,7 +6138,7 @@ impl CheckerState {
             }
             self.pop_scope()
             if expected != NO_ID && expected != TY_VOID && !has_default {
-                self.err_code(mut diags, "E0410", ex.sp, move String.from("`if { case ... }` used as a value must have an `else:` arm"))
+                self.err_code(mut diags, "E0410", ex.sp, move String.from("`if { ... }` used as a value must have a `_ =>` arm"))
             }
             return res
         }
@@ -6042,6 +6161,7 @@ impl CheckerState {
         for i in 0..<ex.items_len {
             let aid = ast.u32_pool[(ex.items_start + i).usize]
             let arm = ast.arms[aid]
+            if has_default { self.err_code(mut diags, "E0409", arm.sp, move String.from("this arm is after `_ =>` and never runs")) }
             if arm.is_default {
                 has_default = true
             }
@@ -6124,6 +6244,7 @@ impl CheckerState {
                             let rv = self.prog.enum_variants[gidx]
                             let local_idx = (gidx - self.prog.enums[eid].variants_start).usize
                             if local_idx < covered_variants.len {
+                                if covered_variants[local_idx] { self.err_code(mut diags, "E0409", ci.sp, move quote1("an arm before this one has the variant `", vname, "`")) }
                                 covered_variants[local_idx] = true
                             }
                             let bstart = self.prog.u32_pool.len.u32
@@ -6167,7 +6288,7 @@ impl CheckerState {
                     if sti.kind != TyKind.Option {
                         let v_sid = self.resolve_qualified_bound(mut ast, ci.text_id, mut diags)
                         ast.case_items[cid].text_id = v_sid
-                        self.check_case_bound(mut ast, v_sid, ci.sp, mut diags)
+                        self.check_case_bound(mut ast, v_sid, ci.sp, st, mut diags)
                     } else if self.check_type_pattern(mut ast, cid, false, st, mut diags) {
                         covered_value = true
                     }
@@ -6177,8 +6298,8 @@ impl CheckerState {
                     let hi_sid = self.resolve_qualified_bound(mut ast, ci.aux_text_id, mut diags)
                     ast.case_items[cid].text_id = lo_sid
                     ast.case_items[cid].aux_text_id = hi_sid
-                    self.check_case_bound(mut ast, lo_sid, ci.sp, mut diags)
-                    self.check_case_bound(mut ast, hi_sid, ci.sp, mut diags)
+                    self.check_case_bound(mut ast, lo_sid, ci.sp, st, mut diags)
+                    self.check_case_bound(mut ast, hi_sid, ci.sp, st, mut diags)
                 }
                 CaseItemKind.BitPat => {
                     for k in 0..<ci.segs_len {
@@ -6203,6 +6324,9 @@ impl CheckerState {
                     _ => if self.prog.case_res[cid].binds_len == 1 { arm_mask |= self.prog.case_res[cid].enum_id }
                     }
                 }
+                if !arm.is_default && arm_mask != 0 && (arm_mask & left_mask) == 0 {
+                    self.err_code(mut diags, "E0409", arm.sp, move String.from("the arms before this one cover its types"))
+                }
                 left_mask &= ~arm_mask
                 var facts = List[NarrowFact].new
                 self.member_fact(ast, ex.lhs_id, arm_mask, mut facts)
@@ -6222,7 +6346,7 @@ impl CheckerState {
 
         if !has_default {
             if sti.kind == TyKind.Option && !(covered_value && covered_none) {
-                self.err_code(mut diags, "E0410", ex.sp, move String.from("non-exhaustive `if` on `T | None`; cover the value type and `none`, or add `else:`"))
+                self.err_code(mut diags, "E0410", ex.sp, move String.from("non-exhaustive `if` on `T | None`; cover the value type and `none`, or add `_ =>`"))
             } else if sti.kind == TyKind.Union && left_mask != 0 {
                 for i in 0..<sti.elems_len {
                     if ((left_mask >> i) & 1) == 0 { continue }
@@ -6257,6 +6381,7 @@ impl CheckerState {
             if st.kind {
             CascadeStepKind.Assign => {
                 let lt = self.check_expr(mut ast, st.expr_id, NO_ID, mut diags)
+                self.check_writable(ast, st.expr_id, mut diags)
                 let _ = self.check_expr(mut ast, st.rhs_id, lt, mut diags)
                 let _ast_arg_45 = ast.exprs[st.rhs_id].sp
                 let _ = self.unify_assign(mut ast, lt, st.rhs_id, _ast_arg_45, mut diags)
@@ -6300,6 +6425,7 @@ pub fn check_files(sm SourceMap, mut ast Ast, mut diags DiagBag) CheckedProg {
     }
     cs.collect_decls(mut ast, mut diags)
     cs.check_bodies(mut ast, mut diags)
+    if !diags.has_errors { validate_program(ast, cs.prog, mut diags) }
     if !diags.has_errors {
         check_patterns_and_discards(ast, cs.prog, mut diags)
         check_borrows(ast, cs.prog, mut diags)

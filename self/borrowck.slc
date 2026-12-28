@@ -525,7 +525,7 @@ impl BorrowChecker {
                     return if self.cascade_targets.len > 0 { self.cascade_targets[self.cascade_targets.len - 1] } else { no_place() }
                 }
             }
-            let name = self.intern(if ex.kind == ExprKind.SelfRef { String.from("self") } else { ast.strs[ex.text_id].clone })
+            let name = self.intern(move if ex.kind == ExprKind.SelfRef { String.from("self") } else { ast.strs[ex.text_id].clone })
             let i = self.lookup(name)
             Place{ok: true, direct: true, var_id: if i < self.vars.len { self.vars[i].id } else { NO_ID }, path: name}
         }
