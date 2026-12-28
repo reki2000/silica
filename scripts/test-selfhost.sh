@@ -170,7 +170,7 @@ check_portable_and_modes() {
 }
 
 for src in arrays.slc array_values.slc borrowing_v06.slc cascade.slc evaluation_order.slc loop_exits.slc copy.slc v06_issues.slc threads.slc thread_scope.slc thread_device.slc unions.slc \
-    alu.slc array_expressions.slc associated_fns.slc bit_helpers.slc bitstruct_literals.slc call_order.slc defer.slc error_unions.slc f_strings.slc features.slc fn_pointer_bitcast.slc \
+    alu.slc array_expressions.slc associated_fns.slc bit_helpers.slc bitstruct_literals.slc call_order.slc container_growth.slc defer.slc error_unions.slc f_strings.slc features.slc fn_pointer_bitcast.slc \
     generics.slc gpu_buffers.slc gpu_layout.slc gpu_ring.slc impl_builtin_types.slc moves.slc nested_lists.slc os_strings.slc own_option.slc shifts_and_consts.slc simd.slc simd_lanes.slc; do
     check_portable_and_modes "$ROOT_DIR/tests/run/$src"
 done
