@@ -97,6 +97,14 @@ struct ResolvedParam {
     isSelf bool
 }
 
+// What `@inline` asks of the C compiler.
+enum InlineMode {
+    Auto
+    Hint
+    Always
+    Never
+}
+
 struct FuncInfo {
     nameId u32
     mangledId u32
@@ -108,6 +116,7 @@ struct FuncInfo {
     isUnsafe bool
     isExport bool
     isExportWasm bool
+    inlineMode InlineMode
     paramsStart u32
     paramsLen u32
     retType u32
@@ -621,6 +630,17 @@ fn osOpCode(name String) (u32, bool) {
         name == "flush" => (19, true)
         _ => (0, false)
     }
+}
+
+fn declInlineMode(ast Ast, did u32) InlineMode {
+    for i in 0..<ast.decls[did].attrsLen {
+        let a = ast.attrs[ast.u32Pool[(ast.decls[did].attrsStart + i).usize]]
+        if a.name == NO_ID || ast.strs[a.name] != "inline" { continue }
+        if a.argsLen == 0 { return .Hint }
+        let arg = ast.exprs[ast.u32Pool[a.argsStart]]
+        return if arg.textId != NO_ID && ast.strs[arg.textId] == "never" { .Never } else { .Always }
+    }
+    .Auto
 }
 
 fn declExportFlags(mut ast Ast, did u32) (bool, bool) {
@@ -1821,6 +1841,7 @@ impl CheckerState {
             isUnsafe: ast.decls[did].isUnsafe,
             isExport: false,
             isExportWasm: false,
+            inlineMode: declInlineMode(ast, did),
             paramsStart: pstart,
             paramsLen: dItemsLen,
             retType: retTid,
@@ -2805,6 +2826,7 @@ impl CheckerState {
             isUnsafe: ast.decls[did].isUnsafe,
             isExport: isExp,
             isExportWasm: isExpWasm,
+            inlineMode: declInlineMode(ast, did),
             paramsStart: pstart,
             paramsLen: dItemsLen,
             retType: retTid,
@@ -4363,6 +4385,7 @@ impl CheckerState {
                     isUnsafe: false,
                     isExport: false,
                     isExportWasm: false,
+                    inlineMode: .Auto,
                     paramsStart: pstart,
                     paramsLen: ex.itemsLen,
                     retType: bodyT,
