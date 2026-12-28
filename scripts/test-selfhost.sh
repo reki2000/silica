@@ -162,7 +162,7 @@ check_portable_and_modes() {
     fi
 }
 
-for src in arrays.slc array_values.slc cascade.slc evaluation_order.slc loop_exits.slc copy.slc v06_issues.slc; do
+for src in arrays.slc array_values.slc borrowing_v06.slc cascade.slc evaluation_order.slc loop_exits.slc copy.slc v06_issues.slc; do
     check_portable_and_modes "$ROOT_DIR/tests/run/$src"
 done
 check_portable_and_modes "$ROOT_DIR/tests/run/packages/app"
@@ -688,6 +688,7 @@ for f in "$ROOT_DIR"/tests/ui/*.slc; do
     fi
 done
 
+check_portable_and_modes "$ROOT_DIR/examples/sm83/sm83.slc"
 check_portable_and_modes "$ROOT_DIR/examples/interp/threaded.slc"
 check_portable_and_modes "$ROOT_DIR/examples/mini_psp"
 check_portable_and_modes "$ROOT_DIR/examples/mini_lang"

@@ -42,6 +42,12 @@ struct ResolvedBitField {
     fixed_val u64
 }
 
+struct ClosureCap {
+    fid u32
+    name_id u32
+    type_id u32
+}
+
 struct ViewFieldInfo {
     name_id u32
     is_mut bool
@@ -186,6 +192,7 @@ struct CheckedProg {
     stmt_aux List[u32]
     case_res List[CaseRes]
     state_err_tid u32
+    closure_caps List[ClosureCap]
 }
 
 impl CheckedProg {
@@ -471,6 +478,9 @@ fn named_const_value(ast Ast, name String, depth u32) (u64, bool) {
 
 // Evaluates a bound of a value pattern: `12`, `-3`, `'a'`, or `NAME`.
 fn case_bound_value(ast Ast, sid u32) (u64, bool) {
+    if sid == NO_ID || sid.usize >= ast.strs.len {
+        return (0, false)
+    }
     let raw = ast.strs[sid].clone
     let b0 = raw.byteAt(0)
     if {
@@ -583,9 +593,41 @@ fn endian_mem_op_code(name String) (u32, u32, bool, bool) {
     }
 }
 
+fn ast_expr_uses_ident(ast Ast, eid u32, name String) bool {
+    if eid == NO_ID || eid.usize >= ast.exprs.len { return false }
+    let ex = ast.exprs[eid]
+    if ex.kind {
+    ExprKind.Ident => ex.text_id != NO_ID && ast.strs[ex.text_id] == name
+    ExprKind.Unary | ExprKind.Field | ExprKind.PtrField | ExprKind.TupleIndex | ExprKind.Unsafe | ExprKind.Bitcast | ExprKind.IsTest | ExprKind.Try | ExprKind.ReturnExpr =>
+            ast_expr_uses_ident(ast, ex.lhs_id, name)
+    ExprKind.Binary | ExprKind.Coalesce | ExprKind.Range | ExprKind.Index =>
+            ast_expr_uses_ident(ast, ex.lhs_id, name) || ast_expr_uses_ident(ast, ex.rhs_id, name)
+    ExprKind.SliceRange =>
+            ast_expr_uses_ident(ast, ex.lhs_id, name) || ast_expr_uses_ident(ast, ex.extra_id, name) || ast_expr_uses_ident(ast, ex.rhs_id, name)
+    ExprKind.Call | ExprKind.MethodCall | ExprKind.TypeAssoc | ExprKind.EnumShorthand => {
+        if ast_expr_uses_ident(ast, ex.lhs_id, name) { return true }
+        for i in 0..<ex.items_len {
+            if ast_expr_uses_ident(ast, ast.call_args[ast.u32_pool[(ex.items_start + i).usize]].expr_id, name) { return true }
+        }
+        false
+    }
+    ExprKind.Block => {
+        for i in 0..<ex.items_len {
+            let s = ast.stmts[ast.u32_pool[(ex.items_start + i).usize]]
+            if ast_expr_uses_ident(ast, s.lhs_id, name) || ast_expr_uses_ident(ast, s.rhs_id, name) { return true }
+        }
+        ast_expr_uses_ident(ast, ex.rhs_id, name)
+    }
+    ExprKind.If =>
+            ast_expr_uses_ident(ast, ex.lhs_id, name) || ast_expr_uses_ident(ast, ex.rhs_id, name) || ast_expr_uses_ident(ast, ex.extra_id, name)
+    _ => false
+    }
+}
+
 fn is_numeric_conv_name(name String) bool {
     if {
-    name == "usize" || name == "isize" || name == "f32" || name == "f64" => return true
+    name == "usize" || name == "isize" || name == "f32" || name == "f64" ||
+            name == "u16le" || name == "u16be" || name == "u32le" || name == "u32be" || name == "u64le" || name == "u64be" => return true
     _ => {}
     }
     if name.len < 2 {
@@ -635,6 +677,7 @@ struct CheckerState {
     method_names List[String]
     generic_structs Map[String, u32]
     generic_funcs Map[String, u32]
+    generic_methods Map[String, u32]
     generic_impls List[u32]
     interface_map Map[String, u32]
     mono_structs Map[String, u32]
@@ -693,6 +736,7 @@ fn new_checked_prog(mut ast Ast) CheckedProg {
         stmt_aux: move stmt_aux,
         case_res: move case_res,
         state_err_tid: NO_ID,
+        closure_caps: List[ClosureCap].new,
     }
 }
 
@@ -1137,7 +1181,7 @@ impl CheckerState {
         }
         let tp_start = ast.decls[did].tparams_start
         let tp_len = ast.decls[did].tparams_len
-        if !is_method {
+        if !is_method || tp_len > 0 {
             var ti_idx usize = 0
             var ci_idx usize = 0
             var p u32 = 0
@@ -1173,7 +1217,7 @@ impl CheckerState {
         var added_ts = List[String].new
         var added_cs = List[String].new
 
-        if !is_method {
+        if !is_method || tp_len > 0 {
             var ti_idx usize = 0
             var ci_idx usize = 0
             var p u32 = 0
@@ -1296,7 +1340,7 @@ impl CheckerState {
             let _ = saved_vars_mark
         }
 
-        if !is_method {
+        if !is_method || tp_len > 0 {
             for i in 0..<added_ts.len { let _ = self.type_subst.remove(added_ts[i]) }
             for i in 0..<prev_ts_keys.len { self.type_subst.set(move prev_ts_keys[i].clone, prev_ts_vals[i]) }
             for i in 0..<added_cs.len { let _ = self.const_subst.remove(added_cs[i]); let _ = self.const_subst_types.remove(added_cs[i]) }
@@ -2018,7 +2062,32 @@ impl CheckerState {
                             let mlen = ast.decls[did].items_len
                             for j in 0..<mlen {
                                 let mdid = ast.u32_pool[(mstart + j).usize]
-                                self.register_func(mut ast, mdid, owner_tid, omangle.clone, true, false, mut diags)
+                                var synth_tps = List[u32].new
+                                let ps = ast.decls[mdid].items_start
+                                let pl = ast.decls[mdid].items_len
+                                for pi in 0..<pl {
+                                    let pn = ast.params[ast.u32_pool[(ps + pi).usize]]
+                                    if pn.type_id != NO_ID && ast.types[pn.type_id].kind == TypeKind.Named && ast.types[pn.type_id].name != NO_ID {
+                                        let tn = ast.types[pn.type_id]
+                                        let iname = ast.strs[tn.name].clone
+                                        let ikey = if tn.pkg_name != NO_ID { self.pkg_key(ast.strs[tn.pkg_name].clone, iname) } else { self.pkg_key(self.cur_pkg, iname) }
+                                        if self.interface_map.has(ikey) {
+                                            synth_tps.push(tn.name)
+                                            synth_tps.push(NO_ID)
+                                        }
+                                    }
+                                }
+                                if synth_tps.len > 0 {
+                                    let sl = ast.commit_u32s(synth_tps)
+                                    ast.decls[mdid].tparams_start = sl.0
+                                    ast.decls[mdid].tparams_len = sl.1
+                                    var gmkey = omangle.clone
+                                    gmkey.pushByte('.')
+                                    gmkey.pushString(ast.strs[ast.decls[mdid].name])
+                                    self.generic_methods.set(move gmkey, mdid)
+                                } else {
+                                    self.register_func(mut ast, mdid, owner_tid, omangle.clone, true, false, mut diags)
+                                }
                             }
                         }
                     }
@@ -2201,6 +2270,14 @@ impl CheckerState {
         }
         if expected == got {
             return true
+        }
+        // `*mut T` coerces implicitly to `*const T`
+        if self.prog.types.kind_of(expected) == TyKind.Ptr && self.prog.types.kind_of(got) == TyKind.Ptr {
+            let eti = self.prog.types.infos[expected]
+            let gti = self.prog.types.infos[got]
+            if !eti.is_mut && gti.is_mut && eti.elem == gti.elem {
+                return true
+            }
         }
         // A target struct (or another view of it) converts implicitly to a `view` of that struct.
         if self.prog.types.kind_of(expected) == TyKind.View {
@@ -3378,9 +3455,24 @@ impl CheckerState {
             }
             self.cur_ret = saved_ret
             self.pop_scope()
-            // Ensure no outer variable was captured (capturing closures not yet supported in Stage 1)
-            let _ = saved_vars_len
             let fidx = self.prog.funcs.len.u32
+            // Collect captured outer local variables referenced inside closure body
+            var cparam_set = Map[String, u32].new
+            for i in 0..<ex.items_len {
+                let pn = ast.params[ast.u32_pool[(ex.items_start + i).usize]]
+                if pn.name != NO_ID { cparam_set.set(move ast.strs[pn.name].clone, 1) }
+            }
+            var seen_cap = Map[String, u32].new
+            var oi = saved_vars_len
+            for oi > 0 {
+                oi -= 1
+                let sv = self.vars[oi]
+                let vnm = self.prog.strs[sv.name_id].clone
+                if !sv.is_self && !cparam_set.has(vnm) && !seen_cap.has(vnm) && ast_expr_uses_ident(ast, ex.lhs_id, vnm) {
+                    seen_cap.set(move vnm, 1)
+                    self.prog.closure_caps.push(ClosureCap{fid: fidx, name_id: sv.name_id, type_id: sv.type_id})
+                }
+            }
             var cname = String.from("__slc_closure_")
             cname.pushU64(eid.u64)
             let nid = self.prog.intern_str(move cname.clone)
@@ -4069,6 +4161,94 @@ impl CheckerState {
         if cop != NO_ID {
             return (self.check_copy_method(mut ast, eid, recv_id, rt, cop, want, args_start, args_len, sp, mut diags), true)
         }
+        // Array / Slice `splitAt`, `splitAtMut`, `swapAt`, and `as_u16le`..`as_u64be_mut`
+        if is_seq {
+            if (method == "splitAt" || method == "splitAtMut") && args_len == 1 {
+                let is_mut = method == "splitAtMut"
+                let aid = ast.call_args[ast.u32_pool[args_start]].expr_id
+                let _ = self.check_expr(mut ast, aid, TY_USIZE, mut diags)
+                let sl_t = self.prog.types.make_slice(rti.elem, is_mut)
+                var elems = List[u32].new
+                elems.push(sl_t)
+                elems.push(sl_t)
+                let tup_t = self.prog.types.make_tuple(elems)
+                self.prog.expr_res[eid] = mk_expr_res(ResKind.CopyOp, if is_mut { 4 } else { 3 }, tup_t, false)
+                return (tup_t, true)
+            }
+            if method == "swapAt" && args_len == 2 {
+                let a0 = ast.call_args[ast.u32_pool[args_start]].expr_id
+                let a1 = ast.call_args[ast.u32_pool[(args_start + 1).usize]].expr_id
+                let _ = self.check_expr(mut ast, a0, TY_USIZE, mut diags)
+                let _ = self.check_expr(mut ast, a1, TY_USIZE, mut diags)
+                self.prog.expr_res[eid] = mk_expr_res(ResKind.CopyOp, 5, rt, false)
+                return (TY_VOID, true)
+            }
+            if rti.elem == TY_U8 && args_len == 0 {
+                var etid u32 = NO_ID
+                var emut = false
+                if {
+                method == "as_u16le" => etid = self.prog.types.make_endian(16, false, false)
+                method == "as_u16be" => etid = self.prog.types.make_endian(16, false, true)
+                method == "as_u32le" => etid = self.prog.types.make_endian(32, false, false)
+                method == "as_u32be" => etid = self.prog.types.make_endian(32, false, true)
+                method == "as_u64le" => etid = self.prog.types.make_endian(64, false, false)
+                method == "as_u64be" => etid = self.prog.types.make_endian(64, false, true)
+                method == "as_u16le_mut" => { etid = self.prog.types.make_endian(16, false, false); emut = true }
+                method == "as_u16be_mut" => { etid = self.prog.types.make_endian(16, false, true); emut = true }
+                method == "as_u32le_mut" => { etid = self.prog.types.make_endian(32, false, false); emut = true }
+                method == "as_u32be_mut" => { etid = self.prog.types.make_endian(32, false, true); emut = true }
+                method == "as_u64le_mut" => { etid = self.prog.types.make_endian(64, false, false); emut = true }
+                method == "as_u64be_mut" => { etid = self.prog.types.make_endian(64, false, true); emut = true }
+                _ => {}
+                }
+                if etid != NO_ID {
+                    let sl_t = self.prog.types.make_slice(etid, emut)
+                    self.prog.expr_res[eid] = mk_expr_res(ResKind.CopyOp, 6, sl_t, false)
+                    return (sl_t, true)
+                }
+            }
+        }
+        // `a.aluAdd(b, c)` / `a.aluSub(b, c)` on integers, and `v.store(mut dst)` on SIMD vectors
+        if rti.kind == TyKind.Int && (method == "aluAdd" || method == "aluSub") && args_len == 2 {
+            let a0 = ast.call_args[ast.u32_pool[args_start]].expr_id
+            let a1 = ast.call_args[ast.u32_pool[(args_start + 1).usize]].expr_id
+            let _ = self.check_expr(mut ast, a0, rt, mut diags)
+            let _ = self.check_expr(mut ast, a1, TY_U8, mut diags)
+            var aname = String.from("slc_alu_res_")
+            aname.pushU64(rti.width.u64)
+            var atid = NO_ID
+            if self.prog.struct_map.get(aname) {
+            sid u32 => atid = self.prog.structs[sid].type_id
+            none => {
+                let sid = self.prog.structs.len.u32
+                atid = self.prog.types.make_struct(sid, aname.clone)
+                let nid = self.prog.intern_str(move aname.clone)
+                let fstart = self.prog.struct_fields.len.u32
+                let u1_t = self.prog.types.make_int(1, false)
+                self.prog.struct_fields.push(ResolvedField{name_id: self.prog.intern_str(move String.from("val")), type_id: rt})
+                self.prog.struct_fields.push(ResolvedField{name_id: self.prog.intern_str(move String.from("z")), type_id: u1_t})
+                self.prog.struct_fields.push(ResolvedField{name_id: self.prog.intern_str(move String.from("h")), type_id: u1_t})
+                self.prog.struct_fields.push(ResolvedField{name_id: self.prog.intern_str(move String.from("c")), type_id: u1_t})
+                self.prog.struct_fields.push(ResolvedField{name_id: self.prog.intern_str(move String.from("v")), type_id: u1_t})
+                self.prog.structs.push(StructInfo{name_id: nid, decl_id: NO_ID, type_id: atid, fields_start: fstart, fields_len: 5})
+                self.prog.struct_map.set(move aname, sid)
+            }
+            }
+            self.prog.expr_res[eid] = mk_expr_res(ResKind.MathOp, if method == "aluAdd" { 21 } else { 22 }, atid, true)
+            return (atid, true)
+        }
+        if rti.kind == TyKind.Vec && method == "store" && args_len == 1 {
+            let a0 = ast.call_args[ast.u32_pool[args_start]].expr_id
+            let _ = self.check_expr(mut ast, a0, NO_ID, mut diags)
+            self.prog.expr_res[eid] = mk_expr_res(ResKind.MathOp, 25, rt, true)
+            return (TY_VOID, true)
+        }
+        // Endian `.native` conversion
+        if rti.kind == TyKind.Endian && method == "native" && args_len == 0 {
+            let dst = self.prog.types.make_int(rti.width, false)
+            self.prog.expr_res[eid] = mk_expr_res(ResKind.Convert, rt, dst, false)
+            return (dst, true)
+        }
         // Array / Slice `.len`
         if (rti.kind == TyKind.Array || rti.kind == TyKind.Slice) && method == "len" && args_len == 0 {
             self.prog.expr_res[eid] = mk_expr_res(ResKind.SliceLen, 0, rt, false)
@@ -4144,6 +4324,31 @@ impl CheckerState {
             let rname = ast.strs[recv_ex.text_id].clone
             let lv = self.lookup_var(rname)
             if !lv.2 {
+                // `bits.concat(hi, lo)`
+                if rname == "bits" && method == "concat" && ex.items_len == 2 {
+                    let a0 = ast.call_args[ast.u32_pool[ex.items_start]].expr_id
+                    let a1 = ast.call_args[ast.u32_pool[(ex.items_start + 1).usize]].expr_id
+                    let t0 = self.check_expr(mut ast, a0, NO_ID, mut diags)
+                    let t1 = self.check_expr(mut ast, a1, NO_ID, mut diags)
+                    let w0 = if t0 != TY_ERROR { self.prog.types.infos[t0].width } else { 8 }
+                    let w1 = if t1 != TY_ERROR { self.prog.types.infos[t1].width } else { 8 }
+                    let dst = self.prog.types.make_int((w0 + w1).u8, false)
+                    self.prog.expr_res[eid] = mk_expr_res(ResKind.MathOp, 20, dst, false)
+                    return dst
+                }
+                // `u8x16.load(arr)` / `u8x16.splat(val)`
+                if rname == "u8x16" && (method == "load" || method == "splat") && ex.items_len == 1 {
+                    let a0 = ast.call_args[ast.u32_pool[ex.items_start]].expr_id
+                    let vt = self.prog.types.resolve_builtin_name(rname)
+                    if method == "load" {
+                        let _ = self.check_expr(mut ast, a0, NO_ID, mut diags)
+                        self.prog.expr_res[eid] = mk_expr_res(ResKind.MathOp, 23, vt, false)
+                    } else {
+                        let _ = self.check_expr(mut ast, a0, TY_U8, mut diags)
+                        self.prog.expr_res[eid] = mk_expr_res(ResKind.MathOp, 24, vt, false)
+                    }
+                    return vt
+                }
                 if rname == "os" {
                     return self.check_os_call(mut ast, eid, method, ex.items_start, ex.items_len, ex.sp, mut diags)
                 }
@@ -4353,6 +4558,70 @@ impl CheckerState {
         mkey.pushString(method)
         if self.prog.method_map.get(mkey) {
         fid u32 => {
+            self.prog.expr_res[eid] = mk_expr_res(ResKind.Method, fid, NO_ID, false)
+            self.check_call_args_against(mut ast, fid, false, ex.items_start, ex.items_len, ex.sp, mut diags)
+            return self.prog.funcs[fid].ret_type
+        }
+        none => {}
+        }
+        // Generic / interface-parameter method lookup
+        if self.generic_methods.get(mkey) {
+        mdid u32 => {
+            var inferred = Map[String, u32].new
+            var inferred_const = Map[String, u64].new
+            let d_pstart = ast.decls[mdid].items_start
+            let d_plen = ast.decls[mdid].items_len
+            for i in 0..<ex.items_len {
+                let aid = ast.call_args[ast.u32_pool[(ex.items_start + i).usize]].expr_id
+                let at = self.check_expr(mut ast, aid, NO_ID, mut diags)
+                if i + 1 < d_plen && !self.prog.types.is_untyped(at) {
+                    let pn = ast.params[ast.u32_pool[(d_pstart + i + 1).usize]]
+                    self.infer_pattern_type(ast, pn.type_id, at, mut inferred, mut inferred_const)
+                }
+            }
+            var targs = List[u32].new
+            var cargs = List[u64].new
+            let tp_start = ast.decls[mdid].tparams_start
+            let tp_len = ast.decls[mdid].tparams_len
+            var pi u32 = 0
+            for pi + 1 < tp_len {
+                let pname = ast.strs[ast.u32_pool[(tp_start + pi).usize]].clone
+                let ctid = ast.u32_pool[(tp_start + pi + 1).usize]
+                if ctid == NO_ID {
+                    var arg_t = inferred.get(pname) ?? TY_ERROR
+                    // If an interface param received a struct `S`, check if a `view` of `S` implements the interface
+                    if arg_t != TY_ERROR && self.prog.types.kind_of(arg_t) == TyKind.Struct {
+                        let ikey = self.pkg_key(self.cur_pkg, pname)
+                        if self.interface_map.get(ikey) {
+                        idid u32 => {
+                            let is_start = ast.decls[idid].items_start
+                            let is_len = ast.decls[idid].items_len
+                            if is_len > 0 {
+                                let m0 = ast.strs[ast.decls[ast.u32_pool[is_start]].name].clone
+                                var sk = self.prog.types.mangle_of(arg_t)
+                                sk.pushByte('.'); sk.pushString(m0.clone)
+                                if !self.prog.method_map.has(sk) {
+                                    for vi in 0..<self.prog.views.len {
+                                        if self.prog.views[vi].target_tid == arg_t {
+                                            var vk = self.prog.types.mangle_of(self.prog.views[vi].type_id)
+                                            vk.pushByte('.'); vk.pushString(m0.clone)
+                                            if self.prog.method_map.has(vk) {
+                                                arg_t = self.prog.views[vi].type_id
+                                                break
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        none => {}
+                        }
+                    }
+                    targs.push(arg_t)
+                } else { cargs.push(inferred_const.get(pname) ?? 0) }
+                pi += 2
+            }
+            let fid = self.instantiate_func(mut ast, mdid, rt, self.prog.types.mangle_of(rt), true, targs, cargs, ex.sp, mut diags)
             self.prog.expr_res[eid] = mk_expr_res(ResKind.Method, fid, NO_ID, false)
             self.check_call_args_against(mut ast, fid, false, ex.items_start, ex.items_len, ex.sp, mut diags)
             return self.prog.funcs[fid].ret_type
@@ -4665,6 +4934,16 @@ impl CheckerState {
             if member == "fromSlice" {
                 self.prog.expr_res[eid] = mk_expr_res(ResKind.StringOp, 3, tid, false)
                 return TY_STRING
+            }
+        }
+        TyKind.Vec => {
+            if member == "load" && ex.items_len == 1 {
+                self.prog.expr_res[eid] = mk_expr_res(ResKind.MathOp, 23, tid, false)
+                return tid
+            }
+            if member == "splat" && ex.items_len == 1 {
+                self.prog.expr_res[eid] = mk_expr_res(ResKind.MathOp, 24, tid, false)
+                return tid
             }
         }
         _ => {}
@@ -5103,6 +5382,7 @@ pub fn check_files(sm SourceMap, mut ast Ast, mut diags DiagBag) CheckedProg {
         method_names: List[String].new,
         generic_structs: Map[String, u32].new,
         generic_funcs: Map[String, u32].new,
+        generic_methods: Map[String, u32].new,
         generic_impls: List[u32].new,
         interface_map: Map[String, u32].new,
         mono_structs: Map[String, u32].new,

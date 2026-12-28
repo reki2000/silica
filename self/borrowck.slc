@@ -397,7 +397,11 @@ impl BorrowChecker {
                 let fi = prog.funcs[er.target_id]
                 let recv_p = place_root_path(ast, prog, ex.lhs_id)
                 if recv_p.1 && fi.params_len >= 1 {
-                    let recv_mut = prog.func_params[fi.params_start].mode == ParamMode.Mut
+                    let recv_mode = prog.func_params[fi.params_start].mode
+                    if recv_mode == ParamMode.Move && (type_is_move(prog, prog.expr_types[ex.lhs_id]) || type_is_linear(ast, prog, prog.expr_types[ex.lhs_id])) {
+                        self.mark_moved(move recv_p.0.clone)
+                    }
+                    let recv_mut = recv_mode == ParamMode.Mut
                     for i in 0..<ex.items_len {
                         let p_idx = i + 1
                         if p_idx < fi.params_len {
