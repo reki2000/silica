@@ -72,7 +72,7 @@ func TestFunctionPointers(t *testing.T) {
 	}
 }
 
-// TestBorrowingV06 runs the v0.6 borrowing extensions (NLL, split_at_mut/swap_at,
+// TestBorrowingV06 runs the v0.6 borrowing extensions (NLL, splitAtMut/swapAt,
 // endian reinterpret views, single-self borrow returns, partial move & refill,
 // @linear resources, second-class closures, and thread.scope) in both -O2 and --debug.
 func TestBorrowingV06(t *testing.T) {
@@ -109,12 +109,12 @@ func TestCopy(t *testing.T) {
 			runSLC(t, bin, "run", opt, filepath.Join("run", "copy.slc"))
 		}
 		for name, body := range map[string]string{
-			"copy_from":    "let b = a.clone\n    a[0..<n].copy_from(b[0..<4])",
-			"bounds check": "a.copy_within(0, 6, n)",
-			"E0201":        "let b [4]u32 = [0, 0, 0, 0]\n    a.copy_from(b)",
+			"copyFrom":    "let b = a.clone\n    a[0..<n].copyFrom(b[0..<4])",
+			"bounds check": "a.copyWithin(0, 6, n)",
+			"E0201":        "let b [4]u32 = [0, 0, 0, 0]\n    a.copyFrom(b)",
 		} {
 			src := filepath.Join(t.TempDir(), "fail.slc")
-			text := "package main\n\npub fn main() {\n    var a [8]u32\n    let n = a[0].usize + 3\n    n.u64.assert_eq(3)\n    " + body + "\n}\n"
+			text := "package main\n\npub fn main() {\n    var a [8]u32\n    let n = a[0].usize + 3\n    n.u64.assertEq(3)\n    " + body + "\n}\n"
 			if err := os.WriteFile(src, []byte(text), 0o644); err != nil {
 				t.Fatal(err)
 			}
@@ -170,22 +170,22 @@ struct S {
     a [2]String
 }
 
-fn arr() [2]String = ["x".to_string, "yz".to_string]
-fn mk() S = S{name: "abc".to_string, n: 5, a: arr()}
+fn arr() [2]String = ["x".toString, "yz".toString]
+fn mk() S = S{name: "abc".toString, n: 5, a: arr()}
 fn plain() [3]u32 = [1, 2, 3]
-fn tup() (String, u32) = ("abc".to_string, 4)
+fn tup() (String, u32) = ("abc".toString, 4)
 fn list() List[u32] = List[u32].new
 
 pub fn main() {
     `
 	for _, body := range []string{
-		"arr()[1].len.u64.assert_eq(2)",
-		"mk().name.len.u64.assert_eq(3)",
-		"mk().n.u64.assert_eq(5)",
-		"mk().a[1].len.u64.assert_eq(2)",
-		"tup().1.u64.assert_eq(4)",
-		"let s = plain()[0..<2]\n    s[1].u64.assert_eq(2)",
-		"let s = list().as_slice\n    s.len.u64.assert_eq(0)",
+		"arr()[1].len.u64.assertEq(2)",
+		"mk().name.len.u64.assertEq(3)",
+		"mk().n.u64.assertEq(5)",
+		"mk().a[1].len.u64.assertEq(2)",
+		"tup().1.u64.assertEq(4)",
+		"let s = plain()[0..<2]\n    s[1].u64.assertEq(2)",
+		"let s = list().asSlice\n    s.len.u64.assertEq(0)",
 	} {
 		src := filepath.Join(t.TempDir(), "temp.slc")
 		if err := os.WriteFile(src, []byte(decls+body+"\n}\n"), 0o644); err != nil {

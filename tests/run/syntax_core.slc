@@ -78,7 +78,7 @@ fn find(xs []u32, k u32) usize | None {
 
 fn show(v u64) {
     var s = String.new
-    s.push_u64(v)
+    s.pushU64(v)
     os.println(s)
 }
 

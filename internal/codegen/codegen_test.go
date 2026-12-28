@@ -295,7 +295,7 @@ func TestMiniLangCompilerExecute(t *testing.T) {
 		t.Fatalf("mini_lang output = %q, want containing 25 and MINI_LANG_OK", out)
 	}
 
-	// Also verify custom input file passed through os.argc / os.argv / os.read_file.
+	// Also verify custom input file passed through os.argc / os.argv / os.readFile.
 	inPath := filepath.Join(t.TempDir(), "in.expr")
 	if err := os.WriteFile(inPath, []byte("x * 4 + 1"), 0644); err != nil {
 		t.Fatalf("write input file: %v", err)
@@ -397,83 +397,83 @@ fn make_node(tag u32, s Str) Node = Node{tag: tag, label: String.from(s)}
 pub fn main() {
     // 1. bitstruct auto-pack, fixed = 0 normalization, signed bitfield extraction
     var st = Status{en: 1, mode: 5}
-    assert_eq(st.raw.u64, 0xD0)
+    assertEq(st.raw.u64, 0xD0)
     st ..mode = 3 ..en = 0
-    assert_eq(st.raw.u64, 0x30)
-    assert_eq(st.en.u64, 0)
-    assert_eq(st.mode.u64, 3)
+    assertEq(st.raw.u64, 0x30)
+    assertEq(st.en.u64, 0)
+    assertEq(st.mode.u64, 3)
 
     // RValue cascade
     let st2 = Status{} ..en = 1 ..mode = 2
-    assert_eq(st2.raw.u64, 0xA0)
+    assertEq(st2.raw.u64, 0xA0)
 
     var sb = SignedBits{off: 0 - 3}
-    assert_eq(sb.raw.u64, 0x0D)
-    assert_eq(sb.off.i64.u64, 0xFFFFFFFFFFFFFFFD)
+    assertEq(sb.raw.u64, 0x0D)
+    assertEq(sb.off.i64.u64, 0xFFFFFFFFFFFFFFFD)
 
     // 2. endian u16be / u32le / u32be
     let be16 = u16be.from(0x1234)
-    assert_eq(be16.native.u64, 0x1234)
+    assertEq(be16.native.u64, 0x1234)
     let le32 = u32le.from(0xDEADBEEF)
-    assert_eq(le32.native.u64, 0xDEADBEEF)
+    assertEq(le32.native.u64, 0xDEADBEEF)
     let be32 = u32be.from(0x11223344)
-    assert_eq(be32.native.u64, 0x11223344)
+    assertEq(be32.native.u64, 0x11223344)
 
-    // 3. alu.add / alu.sub / carry_at
+    // 3. alu.add / alu.sub / carryAt
     let z0 u8 = 0x00
     let z1 u8 = 0xFF
-    let a1 = z0.alu_add(z1, 1)
-    assert_eq(a1.val.u64, 0x00)
-    assert_eq(a1.c.u64, 1)
-    assert_eq(a1.z.u64, 1)
-    assert_eq(a1.h.u64, 1)
-    assert_eq(a1.v.u64, 0)
+    let a1 = z0.aluAdd(z1, 1)
+    assertEq(a1.val.u64, 0x00)
+    assertEq(a1.c.u64, 1)
+    assertEq(a1.z.u64, 1)
+    assertEq(a1.h.u64, 1)
+    assertEq(a1.v.u64, 0)
 
     let x0 u8 = 0x7F
     let x1 u8 = 0x01
     let a2 = alu.add(x0, x1, 0)
-    assert_eq(a2.val.u64, 0x80)
-    assert_eq(a2.c.u64, 0)
-    assert_eq(a2.h.u64, 1)
-    assert_eq(a2.v.u64, 1)
-    assert_eq(a2.n.u64, 1)
+    assertEq(a2.val.u64, 0x80)
+    assertEq(a2.c.u64, 0)
+    assertEq(a2.h.u64, 1)
+    assertEq(a2.v.u64, 1)
+    assertEq(a2.n.u64, 1)
 
-    let s1 = z0.alu_sub(z1, 1)
-    assert_eq(s1.val.u64, 0x00)
-    assert_eq(s1.c.u64, 1)
-    assert_eq(s1.h.u64, 1)
-    assert_eq(s1.z.u64, 1)
-    assert_eq(bits.carry_at(3, 0x0F.u8, 0x01.u8, 0).u64, 1)
+    let s1 = z0.aluSub(z1, 1)
+    assertEq(s1.val.u64, 0x00)
+    assertEq(s1.c.u64, 1)
+    assertEq(s1.h.u64, 1)
+    assertEq(s1.z.u64, 1)
+    assertEq(bits.carryAt(3, 0x0F.u8, 0x01.u8, 0).u64, 1)
 
-    // 4. bits.* helpers + sat_add/sat_sub + x.bit(n)
+    // 4. bits.* helpers + satAdd/satSub + x.bit(n)
     let hi u8 = 0xAB
     let lo u8 = 0xCD
     let w16 u16 = bits.concat(hi, lo)
-    assert_eq(w16.u64, 0xABCD)
-    assert_eq(bits.extract(w16, 11, 4).u64, 0xBC)
-    assert_eq(bits.rol(0x81.u8, 1).u64, 0x03)
-    assert_eq(bits.ror(0x81.u8, 1).u64, 0xC0)
-    assert_eq(bits.rcl(0x80.u8, 1).u64, 0x01)
-    assert_eq(bits.rcr(0x01.u8, 1).u64, 0x80)
-    assert_eq(bits.clz(0.u8).u64, 8)
-    assert_eq(bits.clz(0x10.u8).u64, 3)
-    assert_eq(bits.popcnt(0xB5.u8).u64, 5)
-    assert_eq(bits.rev(0xB0.u8).u64, 0x0D)
-    assert_eq(sat_add(250.u8, 20.u8).u64, 255)
-    assert_eq(sat_sub(5.u8, 20.u8).u64, 0)
-    assert_true(w16.bit(15))
-    assert_true(!w16.bit(14))
+    assertEq(w16.u64, 0xABCD)
+    assertEq(bits.extract(w16, 11, 4).u64, 0xBC)
+    assertEq(bits.rol(0x81.u8, 1).u64, 0x03)
+    assertEq(bits.ror(0x81.u8, 1).u64, 0xC0)
+    assertEq(bits.rcl(0x80.u8, 1).u64, 0x01)
+    assertEq(bits.rcr(0x01.u8, 1).u64, 0x80)
+    assertEq(bits.clz(0.u8).u64, 8)
+    assertEq(bits.clz(0x10.u8).u64, 3)
+    assertEq(bits.popcnt(0xB5.u8).u64, 5)
+    assertEq(bits.rev(0xB0.u8).u64, 0x0D)
+    assertEq(satAdd(250.u8, 20.u8).u64, 255)
+    assertEq(satSub(5.u8, 20.u8).u64, 0)
+    assertTrue(w16.bit(15))
+    assertTrue(!w16.bit(14))
 
     // 5. Wrapping math, masked shifts, rel.i8.i16
     var wrap u8 = 250
     wrap += 10
-    assert_eq(wrap.u64, 4)
+    assertEq(wrap.u64, 4)
     wrap -= 10
-    assert_eq(wrap.u64, 250)
+    assertEq(wrap.u64, 250)
     let sh u8 = 1 << 8
-    assert_eq(sh.u64, 1)
+    assertEq(sh.u64, 1)
     let neg u8 = 0xFE
-    assert_eq(sign_ext_rel(neg, 100).u64, 98)
+    assertEq(sign_ext_rel(neg, 100).u64, 98)
 
     // 6. Function pointer (&fn), raw pointer ->, and tagless switch
     let _fp = &double_u32
@@ -481,51 +481,51 @@ pub fn main() {
     unsafe {
         let p = &mut nd
         p->tag = 9
-        assert_eq(p->tag.u64, 9)
+        assertEq(p->tag.u64, 9)
         let pst = &mut st
         pst->en = 1
-        assert_eq(pst->en.u64, 1)
+        assertEq(pst->en.u64, 1)
         pst->en = 0
-        assert_eq(pst->raw.u64, 0x30)
+        assertEq(pst->raw.u64, 0x30)
     }
-    assert_eq(classify(5).u64, 1)
-    assert_eq(classify(15).u64, 2)
-    assert_eq(classify(25).u64, 3)
+    assertEq(classify(5).u64, 1)
+    assertEq(classify(15).u64, 2)
+    assertEq(classify(25).u64, 3)
 
-    // 7. SIMD u8x16 splat, load, store, swizzle_dyn
+    // 7. SIMD u8x16 splat, load, store, swizzleDyn
     let lut_arr [16]u8 = [10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120, 130, 140, 150, 160]
     let idx_arr [16]u8 = [3, 0, 15, 0x80, 1, 2, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]
     let lut = u8x16.load(lut_arr)
     let idx = u8x16.load(idx_arr)
-    let swz = lut.swizzle_dyn(idx)
+    let swz = lut.swizzleDyn(idx)
     var out_arr [16]u8 = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
     swz.store(mut out_arr)
-    assert_eq(out_arr[0].u64, 40)
-    assert_eq(out_arr[1].u64, 10)
-    assert_eq(out_arr[2].u64, 160)
-    assert_eq(out_arr[3].u64, 0)
+    assertEq(out_arr[0].u64, 40)
+    assertEq(out_arr[1].u64, 10)
+    assertEq(out_arr[2].u64, 160)
+    assertEq(out_arr[3].u64, 0)
     let masked = swz & u8x16.splat(0x0F)
     masked.store(mut out_arr)
-    assert_eq(out_arr[0].u64, 40 & 0x0F)
+    assertEq(out_arr[0].u64, 40 & 0x0F)
 
     // 8. const, for loops (..<, ..=, collection, 3-clause), else-if
     var sum u32 = BASE_OFFSET
     for i in 0..<4 {
         sum += TABLE[i]
     }
-    assert_eq(sum.u64, 0x100 + 100)
+    assertEq(sum.u64, 0x100 + 100)
 
     var inc_sum u8 = 0
     for k in 253..=255 {
         inc_sum += 1
     }
-    assert_eq(inc_sum.u64, 3)
+    assertEq(inc_sum.u64, 3)
 
     var coll_sum u32 = 0
     for i, v in TABLE {
         coll_sum += v + i.u32
     }
-    assert_eq(coll_sum.u64, 106)
+    assertEq(coll_sum.u64, 106)
 
     var c_sum u32 = 0
     for var j u32 = 0; j < 5; j += 1 {
@@ -536,128 +536,128 @@ pub fn main() {
         }
         c_sum += j
     }
-    assert_eq(c_sum.u64, 4)
+    assertEq(c_sum.u64, 4)
 
     // 9. math.* (f32 and f64)
     let f1 f32 = 9.0
-    assert_eq(f1.sqrt.u32.u64, 3)
-    assert_eq(math.abs(-4.5).floor.i64.u64, 4)
-    assert_eq(math.ceil(2.1).i64.u64, 3)
-    assert_eq(math.trunc(2.9).i64.u64, 2)
-    assert_eq(math.round(2.6).i64.u64, 3)
-    assert_true(!math.is_nan(f1))
-    assert_true(!math.is_inf(f1))
-    assert_eq(math.clamp(12.0, 0.0, 5.0).i64.u64, 5)
+    assertEq(f1.sqrt.u32.u64, 3)
+    assertEq(math.abs(-4.5).floor.i64.u64, 4)
+    assertEq(math.ceil(2.1).i64.u64, 3)
+    assertEq(math.trunc(2.9).i64.u64, 2)
+    assertEq(math.round(2.6).i64.u64, 3)
+    assertTrue(!math.isNaN(f1))
+    assertTrue(!math.isInf(f1))
+    assertEq(math.clamp(12.0, 0.0, 5.0).i64.u64, 5)
 
     // 10. Unaligned endian read/write on [N]u8 and List[u8]
     var buf [8]u8 = [0, 0, 0, 0, 0, 0, 0, 0]
     buf.write_u16le(1, 0x1234)
-    assert_eq(buf.read_u16le(1).u64, 0x1234)
-    assert_eq(buf.read_u16be(1).u64, 0x3412)
+    assertEq(buf.read_u16le(1).u64, 0x1234)
+    assertEq(buf.read_u16be(1).u64, 0x3412)
     buf.write_u32be(3, 0xAABBCCDD)
-    assert_eq(buf.read_u32be(3).u64, 0xAABBCCDD)
-    assert_eq(buf.read_u32le(3).u64, 0xDDCCBBAA)
+    assertEq(buf.read_u32be(3).u64, 0xAABBCCDD)
+    assertEq(buf.read_u32le(3).u64, 0xDDCCBBAA)
 
     var bvec = List[u8].new
     for _i in 0..<8 {
         bvec.push(0)
     }
     bvec.write_u16le(1, 0x5678)
-    assert_eq(bvec.read_u16le(1).u64, 0x5678)
-    assert_eq(bvec.read_u16be(1).u64, 0x7856)
+    assertEq(bvec.read_u16le(1).u64, 0x5678)
+    assertEq(bvec.read_u16be(1).u64, 0x7856)
     bvec.write_u32le(2, 0xCAFEBABE)
-    assert_eq(bvec.read_u32le(2).u64, 0xCAFEBABE)
-    assert_eq(bvec.read_u32be(2).u64, 0xBEBAFECA)
+    assertEq(bvec.read_u32le(2).u64, 0xCAFEBABE)
+    assertEq(bvec.read_u32be(2).u64, 0xBEBAFECA)
 
     // 11. Tuples, Optionals, ??, narrowing
     let (pa, pb) = make_pair(10, 20)
-    assert_eq(pa.u64, 11)
-    assert_eq(pb.u64, 22)
+    assertEq(pa.u64, 11)
+    assertEq(pb.u64, 22)
     let tup = make_pair(3, 4)
-    assert_eq(tup.0.u64, 4)
-    assert_eq(tup.1.u64, 6)
+    assertEq(tup.0.u64, 4)
+    assertEq(tup.1.u64, 6)
 
-    assert_true(make_opt(true) != none)
-    assert_true(make_opt(false) == none)
-    assert_eq((make_opt(true) ?? os.exit(1)).u64, 77)
-    assert_eq((make_opt(false) ?? 55).u64, 55)
+    assertTrue(make_opt(true) != none)
+    assertTrue(make_opt(false) == none)
+    assertEq((make_opt(true) ?? os.exit(1)).u64, 77)
+    assertEq((make_opt(false) ?? 55).u64, 55)
     let s = make_str_opt(true)
     if s != none {
-        assert_true(s == "owned")
+        assertTrue(s == "owned")
     } else {
-        assert_true(false)
+        assertTrue(false)
     }
 
     // 12. Tagged enum & recursive drop
     let ev = Value.Pair(9, String.from("hi"))
     if ev {
     Value.Empty =>
-        assert_true(false)
+        assertTrue(false)
     Value.Num(n) => {
-        n.assert_eq(0)
-        assert_true(false)
+        n.assertEq(0)
+        assertTrue(false)
     }
     Value.Pair(k, txt) => {
-        k.u64.assert_eq(9)
-        assert_true(txt == "hi")
+        k.u64.assertEq(9)
+        assertTrue(txt == "hi")
     }
     }
 
     // 13. Generics Box[T] and swap[T]
     let bx = Box[u32].make(move 88)
-    assert_eq(bx.get.u64, 88)
+    assertEq(bx.get.u64, 88)
     var swa u32 = 1
     var swb u32 = 2
     swap(mut swa, mut swb)
-    assert_eq(swa.u64, 2)
-    assert_eq(swb.u64, 1)
+    assertEq(swa.u64, 2)
+    assertEq(swb.u64, 1)
 
     // 14. List[String], Map[String, u64], String, Str ==, recursive drop on structs
     var items = List[String].new
     items.push(String.from("alpha"))
     items.push(String.from("beta"))
-    assert_eq(items.len.u64, 2)
-    assert_true(items[0] == "alpha")
+    assertEq(items.len.u64, 2)
+    assertTrue(items[0] == "alpha")
     var str_sum usize = 0
     for item in items {
         str_sum += item.len
     }
-    assert_eq(str_sum.u64, 9)
+    assertEq(str_sum.u64, 9)
     let popped = items.pop()
     if popped != none {
-        assert_true(popped == "beta")
+        assertTrue(popped == "beta")
     } else {
-        assert_true(false)
+        assertTrue(false)
     }
 
     var m = Map[String, u64].new
     m.set(String.from("k1"), 100)
     m.set("k2", 200)
-    assert_true(m.has("k1"))
-    assert_eq((m.get("k1") ?? 0).u64, 100)
-    assert_eq((m.get(String.from("k2")) ?? 0).u64, 200)
+    assertTrue(m.has("k1"))
+    assertEq((m.get("k1") ?? 0).u64, 100)
+    assertEq((m.get(String.from("k2")) ?? 0).u64, 200)
     m.set("k1", 101)
-    assert_eq((m.get("k1") ?? 0).u64, 101)
-    assert_eq((m.remove("k2") ?? 0).u64, 200)
-    assert_eq(m.len.u64, 1)
+    assertEq((m.get("k1") ?? 0).u64, 101)
+    assertEq((m.remove("k2") ?? 0).u64, 200)
+    assertEq(m.len.u64, 1)
 
-    assert_true(GREETING == "hello")
-    var gs = GREETING.to_string
-    gs.push_str(" world")
-    assert_true(gs == "hello world")
-    assert_true(gs != "bye")
+    assertTrue(GREETING == "hello")
+    var gs = GREETING.toString
+    gs.pushStr(" world")
+    assertTrue(gs == "hello world")
+    assertTrue(gs != "bye")
 
     var nodes = List[Node].new
     nodes.push(make_node(1, "one"))
     nodes.push(make_node(2, "two"))
     nodes.clear()
 
-    // 15. os.exec_args safe POSIX spawn
+    // 15. os.execArgs safe POSIX spawn
     var args = List[String].new
     args.push(String.from("true"))
-    assert_eq(os.exec_args(args).u64, 0)
+    assertEq(os.execArgs(args).u64, 0)
 
-    print_u64(42)
+    printU64(42)
 }
 `
 	prog := parseAndCheckSource(t, "features.slc", src)
@@ -696,58 +696,58 @@ func TestSelfHostingOsAndStringClear(t *testing.T) {
 
 pub fn main() {
     let pid = os.pid
-    assert_true(pid > 0)
-    assert_eq(pid, os.pid())
+    assertTrue(pid > 0)
+    assertEq(pid, os.pid())
 
     var base = String.from("/tmp/slc_os_test_")
-    base.push_u64(pid)
+    base.pushU64(pid)
     var nested = base.clone
-    nested.push_str("/sub/dir")
+    nested.pushStr("/sub/dir")
 
-    assert_true(os.mkdir_all(nested))
-    assert_true(os.is_dir(base))
-    assert_true(os.is_dir(nested))
+    assertTrue(os.mkdirAll(nested))
+    assertTrue(os.isDir(base))
+    assertTrue(os.isDir(nested))
 
     var fa = nested.clone
-    fa.push_str("/a.txt")
+    fa.pushStr("/a.txt")
     var fb = nested.clone
-    fb.push_str("/b.txt")
+    fb.pushStr("/b.txt")
     var fc = nested.clone
-    fc.push_str("/c.txt")
+    fc.pushStr("/c.txt")
 
-    assert_true(os.write_file(fc, "c"))
-    assert_true(os.write_file(fa, "a"))
-    assert_true(os.write_file(fb, "b"))
-    assert_true(!os.is_dir(fa))
+    assertTrue(os.writeFile(fc, "c"))
+    assertTrue(os.writeFile(fa, "a"))
+    assertTrue(os.writeFile(fb, "b"))
+    assertTrue(!os.isDir(fa))
 
-    let entries = os.list_dir(nested)
+    let entries = os.listDir(nested)
     if entries != none {
-        assert_eq(entries.len.u64, 3)
-        assert_true(entries[0] == "a.txt")
-        assert_true(entries[1] == "b.txt")
-        assert_true(entries[2] == "c.txt")
+        assertEq(entries.len.u64, 3)
+        assertTrue(entries[0] == "a.txt")
+        assertTrue(entries[1] == "b.txt")
+        assertTrue(entries[2] == "c.txt")
     } else {
-        assert_true(false)
+        assertTrue(false)
     }
 
-    assert_true(os.remove_file(fa))
-    assert_true(os.remove_file(fb))
-    assert_true(os.remove_file(fc))
-    assert_true(os.remove_file(nested))
+    assertTrue(os.removeFile(fa))
+    assertTrue(os.removeFile(fb))
+    assertTrue(os.removeFile(fc))
+    assertTrue(os.removeFile(nested))
     var sub = base.clone
-    sub.push_str("/sub")
-    assert_true(os.remove_file(sub))
-    assert_true(os.remove_file(base))
-    assert_true(!os.is_dir(base))
+    sub.pushStr("/sub")
+    assertTrue(os.removeFile(sub))
+    assertTrue(os.removeFile(base))
+    assertTrue(!os.isDir(base))
 
     var s = String.from("hello")
-    assert_eq(s.len.u64, 5)
+    assertEq(s.len.u64, 5)
     s.clear()
-    assert_eq(s.len.u64, 0)
-    assert_true(s.is_empty)
-    assert_true(s == "")
-    s.push_str("ok")
-    assert_true(s == "ok")
+    assertEq(s.len.u64, 0)
+    assertTrue(s.isEmpty)
+    assertTrue(s == "")
+    s.pushStr("ok")
+    assertTrue(s == "ok")
     os.println(s)
 }
 `
@@ -806,13 +806,13 @@ pub fn main() {
     buckets[0].tags.set(String.from("a"), 77)
     buckets[0].tags.set("b", 88)
 
-    assert_eq(buckets[0].count.u64, 5)
-    assert_true(buckets[0].label == "updated")
-    assert_eq(buckets[0].items.len.u64, 2)
-    assert_eq(buckets[0].items[0].u64, 10)
-    assert_eq(buckets[0].items[1].u64, 20)
-    assert_eq((buckets[0].tags.get("a") ?? 0).u64, 77)
-    assert_eq((buckets[0].tags.get("b") ?? 0).u64, 88)
+    assertEq(buckets[0].count.u64, 5)
+    assertTrue(buckets[0].label == "updated")
+    assertEq(buckets[0].items.len.u64, 2)
+    assertEq(buckets[0].items[0].u64, 10)
+    assertEq(buckets[0].items[1].u64, 20)
+    assertEq((buckets[0].tags.get("a") ?? 0).u64, 77)
+    assertEq((buckets[0].tags.get("b") ?? 0).u64, 88)
     os.println("NESTED_LIST_MUT_OK")
 }
 `
@@ -935,7 +935,7 @@ func TestDecisionTreeCodegenAndRun(t *testing.T) {
 			Type: hir.VoidType(),
 			Stmts: []hir.Stmt{
 				&hir.ExprStmt{Expr: &hir.CallExpr{
-					CalleeName: "assert_eq", CalleeMangled: "assert_eq", IsBuiltinRuntime: true,
+					CalleeName: "assertEq", CalleeMangled: "assertEq", IsBuiltinRuntime: true,
 					Args: []hir.Expr{
 						&hir.CallExpr{CalleeName: "decode16", CalleeMangled: "decode16", Args: []hir.Expr{&hir.IntLitExpr{Value: 0x130A, Type: u16}}, ArgModes: []hir.ParamMode{hir.ModeRead}, Type: u64},
 						&hir.IntLitExpr{Value: 13, Type: u64},
@@ -943,7 +943,7 @@ func TestDecisionTreeCodegenAndRun(t *testing.T) {
 					Type: hir.VoidType(),
 				}},
 				&hir.ExprStmt{Expr: &hir.CallExpr{
-					CalleeName: "assert_eq", CalleeMangled: "assert_eq", IsBuiltinRuntime: true,
+					CalleeName: "assertEq", CalleeMangled: "assertEq", IsBuiltinRuntime: true,
 					Args: []hir.Expr{
 						&hir.CallExpr{CalleeName: "decode16", CalleeMangled: "decode16", Args: []hir.Expr{&hir.IntLitExpr{Value: 0x2FFF, Type: u16}}, ArgModes: []hir.ParamMode{hir.ModeRead}, Type: u64},
 						&hir.IntLitExpr{Value: 99, Type: u64},
@@ -951,7 +951,7 @@ func TestDecisionTreeCodegenAndRun(t *testing.T) {
 					Type: hir.VoidType(),
 				}},
 				&hir.ExprStmt{Expr: &hir.CallExpr{
-					CalleeName: "assert_eq", CalleeMangled: "assert_eq", IsBuiltinRuntime: true,
+					CalleeName: "assertEq", CalleeMangled: "assertEq", IsBuiltinRuntime: true,
 					Args: []hir.Expr{
 						&hir.CallExpr{CalleeName: "decode16", CalleeMangled: "decode16", Args: []hir.Expr{&hir.IntLitExpr{Value: 0x5000, Type: u16}}, ArgModes: []hir.ParamMode{hir.ModeRead}, Type: u64},
 						&hir.IntLitExpr{Value: 7, Type: u64},
@@ -959,7 +959,7 @@ func TestDecisionTreeCodegenAndRun(t *testing.T) {
 					Type: hir.VoidType(),
 				}},
 				&hir.ExprStmt{Expr: &hir.CallExpr{
-					CalleeName: "print_u64", CalleeMangled: "print_u64", IsBuiltinRuntime: true,
+					CalleeName: "printU64", CalleeMangled: "printU64", IsBuiltinRuntime: true,
 					Args: []hir.Expr{&hir.IntLitExpr{Value: 123, Type: u64}},
 					Type: hir.VoidType(),
 				}},
@@ -1029,8 +1029,8 @@ pub fn use_alloc_and_shift(n usize, s usize) usize {
     var xs = List[u8].new
     xs.push((n & 255).u8)
     var msg = String.from("val=")
-    msg.push_u64(n.u64)
-    let _b = msg.byte_at(0)
+    msg.pushU64(n.u64)
+    let _b = msg.byteAt(0)
     let arr = [1.u8, 2, 3, 4]
     let _v = arr[0]
     let shifted = (n << s) | (n >> 1)
@@ -1140,7 +1140,7 @@ func TestCodegenOptimizations(t *testing.T) {
 pub fn pub_u5(x u5) u32 = x.u32
 fn priv_u5(x u5) u32 = x.u32
 pub fn main() {
-    assert_eq(priv_u5(3).u64, 3)
+    assertEq(priv_u5(3).u64, 3)
 }
 `
 	expProg := parseAndCheckSource(t, "assumetst.slc", expSrc)
@@ -1211,7 +1211,7 @@ pub fn read_opt_or(flag bool, v u32) u32 {
     o ?? 99
 }
 pub fn main() {
-    assert_eq(read_opt_or(true, 7).u64, 7)
+    assertEq(read_opt_or(true, 7).u64, 7)
 }
 `)
 	optC, err := EmitC(optProg, EmitOptions{})
@@ -1300,12 +1300,12 @@ fn slow_sh(mut x i32) i32 {
 pub fn main() {
     var a u32 = 3
     a = fast_sh(mut a, 2)
-    assert_eq(a.u64, 6)
+    assertEq(a.u64, 6)
     var s i32 = -16
     s = slow_sh(mut s)
-    assert_true(s == -8)
-    assert_eq(offset_of(Pair, vals).u64, 4)
-    assert_eq(size_of(Pair).u64, 20)
+    assertTrue(s == -8)
+    assertEq(offsetOf(Pair, vals).u64, 4)
+    assertEq(sizeOf(Pair).u64, 20)
     os.println("MA_OK")
 }
 `)
@@ -1345,68 +1345,68 @@ func TestSimdB1RuntimeAndPortability(t *testing.T) {
 pub fn main() {
     // Scalar constructors + constant lane read/write/compound assign
     var fv = f32x4(-3.0, 1.5, 4.0, 10.0)
-    assert_true(fv[0] == -3.0)
+    assertTrue(fv[0] == -3.0)
     fv[1] = 2.0
     fv[2] += 1.0
-    assert_true(fv[1] == 2.0)
-    assert_true(fv[2] == 5.0)
+    assertTrue(fv[1] == 2.0)
+    assertTrue(fv[2] == 5.0)
 
     let dv = f64x2(-0.0, -7.5).abs
-    assert_true(dv[0] == 0.0 && dv[1] == 7.5)
+    assertTrue(dv[0] == 0.0 && dv[1] == 7.5)
 
     // Comparisons, select, min/max/clamp, mask reductions
     let thr = f32x4.splat(3.0)
     let ge_m = fv.ge(thr)
     let lt_m = fv.lt(thr)
-    assert_true(ge_m.any)
-    assert_true(!ge_m.all)
-    assert_eq(ge_m.bitmask.u64, 0b1100)
-    assert_eq(lt_m.bitmask.u64, 0b0011)
-    assert_true(fv.eq(fv).all)
-    assert_true(!fv.ne(fv).any)
-    assert_eq(fv.le(thr).bitmask.u64, 0b0011)
-    assert_eq(fv.gt(thr).bitmask.u64, 0b1100)
+    assertTrue(ge_m.any)
+    assertTrue(!ge_m.all)
+    assertEq(ge_m.bitmask.u64, 0b1100)
+    assertEq(lt_m.bitmask.u64, 0b0011)
+    assertTrue(fv.eq(fv).all)
+    assertTrue(!fv.ne(fv).any)
+    assertEq(fv.le(thr).bitmask.u64, 0b0011)
+    assertEq(fv.gt(thr).bitmask.u64, 0b1100)
 
     let sel = ge_m.select(fv, f32x4.splat(-1.0))
-    assert_true(sel[0] == -1.0 && sel[1] == -1.0 && sel[2] == 5.0 && sel[3] == 10.0)
+    assertTrue(sel[0] == -1.0 && sel[1] == -1.0 && sel[2] == 5.0 && sel[3] == 10.0)
 
     let cl = fv.clamp(f32x4.splat(0.0), f32x4.splat(6.0))
-    assert_true(cl[0] == 0.0 && cl[1] == 2.0 && cl[2] == 5.0 && cl[3] == 6.0)
+    assertTrue(cl[0] == 0.0 && cl[1] == 2.0 && cl[2] == 5.0 && cl[3] == 6.0)
     let mn = fv.min(f32x4.splat(4.0))
     let mx = fv.max(f32x4.splat(4.0))
-    assert_true(mn[3] == 4.0 && mx[0] == 4.0)
+    assertTrue(mn[3] == 4.0 && mx[0] == 4.0)
 
     // Signed integer abs (including INT32_MIN wrapping) and conversions
     let iv = i32x4(-2147483648, -5, 0, 7)
     let ia = iv.abs
-    assert_eq(ia[1].i64.u64, 5)
-    assert_eq(ia[2].i64.u64, 0)
-    assert_eq(ia[3].i64.u64, 7)
-    assert_true(cl.to_i32x4[2] == 5 && cl.to_u32x4[3] == 6)
+    assertEq(ia[1].i64.u64, 5)
+    assertEq(ia[2].i64.u64, 0)
+    assertEq(ia[3].i64.u64, 7)
+    assertTrue(cl.to_i32x4[2] == 5 && cl.to_u32x4[3] == 6)
     let fconv = i32x4(1, 2, 3, 4).to_f32x4
-    assert_true(fconv[3] == 4.0)
+    assertTrue(fconv[3] == 4.0)
     let f64c = i64x2(-3, 9).to_f64x2
-    assert_true(f64c[0] == -3.0 && f64c[1] == 9.0)
+    assertTrue(f64c[0] == -3.0 && f64c[1] == 9.0)
 
     // Saturating pack
     let pu16 = i32x4(-10, 100, 70000, 65535).pack_u16_sat(i32x4(0, 1, 2, 3))
-    assert_eq(pu16[0].u64, 0)
-    assert_eq(pu16[1].u64, 100)
-    assert_eq(pu16[2].u64, 65535)
+    assertEq(pu16[0].u64, 0)
+    assertEq(pu16[1].u64, 100)
+    assertEq(pu16[2].u64, 65535)
     let pi16 = i32x4(-40000, 40000, -1, 1).pack_i16_sat(i32x4(0, 0, 0, 0))
-    assert_true(pi16[0] == -32768 && pi16[1] == 32767)
+    assertTrue(pi16[0] == -32768 && pi16[1] == 32767)
     let pu8 = i16x8(-5, 0, 128, 300, 255, 1, 2, 3).pack_u8_sat(i16x8.splat(42))
-    assert_eq(pu8[0].u64, 0)
-    assert_eq(pu8[3].u64, 255)
-    assert_eq(pu8[8].u64, 42)
+    assertEq(pu8[0].u64, 0)
+    assertEq(pu8[3].u64, 255)
+    assertEq(pu8[8].u64, 42)
     let pi8 = i16x8(-200, 200, 0, 1, -1, 127, -128, 5).pack_i8_sat(i16x8.splat(0))
-    assert_true(pi8[0] == -128 && pi8[1] == 127)
+    assertTrue(pi8[0] == -128 && pi8[1] == 127)
 
     // Widening
-    let wlo = u8x16.splat(200).widen_lo
-    let whi = f32x4(1.0, 2.0, 3.0, 4.0).widen_hi
-    assert_eq(wlo[0].u64, 200)
-    assert_true(whi[0] == 3.0 && whi[1] == 4.0)
+    let wlo = u8x16.splat(200).widenLo
+    let whi = f32x4(1.0, 2.0, 3.0, 4.0).widenHi
+    assertEq(wlo[0].u64, 200)
+    assertTrue(whi[0] == 3.0 && whi[1] == 4.0)
 
     os.println("SIMD_B1_OK")
 }
@@ -1514,8 +1514,8 @@ fn move_out_narrow(kind u32) usize {
         return take_and_drop_str(move r)
     }
     let e = r
-    assert_eq(e.code.u64, kind.u64)
-    assert_true(e.msg == "boom_owned")
+    assertEq(e.code.u64, kind.u64)
+    assertTrue(e.msg == "boom_owned")
     e.msg.len
 }
 
@@ -1552,22 +1552,22 @@ fn coalesce_multi(x u32 | ErrMsg | None) u32 {
 }
 
 pub fn main() {
-    assert_eq(move_out_narrow(0).u64, 11)
-    assert_eq(move_out_narrow(7).u64, 10)
-    assert_eq(switch_break_in_loop().u64, 10)
+    assertEq(move_out_narrow(0).u64, 11)
+    assertEq(move_out_narrow(7).u64, 10)
+    assertEq(switch_break_in_loop().u64, 10)
 
     let au = arr_union(true)
     if au is [4]u8 {
-        assert_eq(au[0].u64, 10)
-        assert_eq(au[3].u64, 40)
+        assertEq(au[0].u64, 10)
+        assertEq(au[3].u64, 40)
     } else {
-        assert_true(false)
+        assertTrue(false)
     }
     let au2 = arr_union(false)
     if au2 is ErrMsg {
-        assert_eq(au2.code.u64, 9)
+        assertEq(au2.code.u64, 9)
     } else {
-        assert_true(false)
+        assertTrue(false)
     }
 
     // List[u32 | None].pop & Map[String, u32 | None].get
@@ -1575,27 +1575,27 @@ pub fn main() {
     lst.push(42)
     lst.push(none)
     let p1 = lst.pop()
-    assert_true(p1 == none)
+    assertTrue(p1 == none)
     let p2 = lst.pop()
     if p2 != none {
-        assert_eq(p2.u64, 42)
+        assertEq(p2.u64, 42)
     } else {
-        assert_true(false)
+        assertTrue(false)
     }
 
     var mp = Map[String, u32 | None].new
     mp.set(String.from("k"), 123)
     let g1 = mp.get("k")
     if g1 != none {
-        assert_eq(g1.u64, 123)
+        assertEq(g1.u64, 123)
     } else {
-        assert_true(false)
+        assertTrue(false)
     }
-    assert_true(mp.get("missing") == none)
+    assertTrue(mp.get("missing") == none)
 
     // Multi-member ??
-    assert_eq(coalesce_multi(none).u64, 99)
-    assert_eq(coalesce_multi(7).u64, 7)
+    assertEq(coalesce_multi(none).u64, 99)
+    assertEq(coalesce_multi(7).u64, 7)
 
     // Switch on owned local union (must inspect tag directly without temp copy)
     let loc u32 | None = 55
@@ -1603,7 +1603,7 @@ pub fn main() {
     v u32 => v
     _ => 0
     }
-    assert_eq(lv.u64, 55)
+    assertEq(lv.u64, 55)
 
     // Unified tagless if { ... => ... _ => ... } as expression
     let sign = if {
@@ -1611,7 +1611,7 @@ pub fn main() {
     lv > 10 => 2
     _ => 1
     }
-    assert_eq(sign.u64, 2)
+    assertEq(sign.u64, 2)
 
     // Nested plain if right before outer _ => in pattern if
     var nested_out u32 = 0
@@ -1623,7 +1623,7 @@ pub fn main() {
     _ =>
         nested_out = 999
     }
-    assert_eq(nested_out.u64, 55)
+    assertEq(nested_out.u64, 55)
 
     os.println("UNION_RT_OK")
 }
@@ -1688,41 +1688,41 @@ pub fn main() {
         }
     }
     let pt = Point{x, y}
-    assert_eq(pt.x.u64, 4)
-    assert_eq(pt.y.u64, 6)
+    assertEq(pt.x.u64, 4)
+    assertEq(pt.y.u64, 6)
 
     // 2. Own[T] | None 8-byte niche layout (0 tag bytes, NULL == None)
-    assert_eq(size_of(Own[u64] | None).u64, 8)
-    assert_eq(size_of(Own[Node] | None).u64, 8)
+    assertEq(sizeOf(Own[u64] | None).u64, 8)
+    assertEq(sizeOf(Own[Node] | None).u64, 8)
 
     let o1 = make_opt_own(77, true)
-    assert_true(o1 != none)
-    assert_true(o1 != none)
+    assertTrue(o1 != none)
+    assertTrue(o1 != none)
     if o1 != none {
-        assert_eq(*o1, 77)
+        assertEq(*o1, 77)
     } else {
-        assert_true(false)
+        assertTrue(false)
     }
 
     let o2 = make_opt_own(0, false)
-    assert_true(o2 == none)
-    assert_true(o2 == none)
+    assertTrue(o2 == none)
+    assertTrue(o2 == none)
     let fb = o2 ?? Own[u64].new(99)
-    assert_eq(*fb, 99)
+    assertEq(*fb, 99)
 
     // 3. Recursive Own[Node] | None linked list with automatic recursive drop
     let tail = Own[Node].new(Node{val: 20, next: none})
     let head = Node{val: 10, next: move tail}
-    assert_eq(head.val.u64, 10)
+    assertEq(head.val.u64, 10)
     if head.next != none {
         // verify non-null via ?? / switch
     }
     let n2 = head.next
     if n2 {
     Own[Node] =>
-        assert_eq(n2.val.u64, 20)
+        assertEq(n2.val.u64, 20)
     _ =>
-        assert_true(false)
+        assertTrue(false)
     }
 
     os.println("NICHE_FOR_SHORTHAND_OK")
@@ -1845,53 +1845,53 @@ pub fn main() {
     // 1. ? propagation (success, IoErr, ParseErr) + is Error flow narrowing
     let r1 = load_chained(true, true)
     if r1 is Error {
-        assert_true(false)
+        assertTrue(false)
     } else {
-        assert_eq(r1, 42)
+        assertEq(r1, 42)
     }
 
     let r2 = load_chained(false, true)
-    assert_true(r2 is Error)
+    assertTrue(r2 is Error)
     if r2 {
-    v u64 => assert_true(false)
+    v u64 => assertTrue(false)
     e Error =>
-        assert_true(e is IoErr)
+        assertTrue(e is IoErr)
     }
 
     let r3 = load_chained(true, false)
-    assert_true(r3 is Error)
+    assertTrue(r3 is Error)
     if r3 {
-    v u64 => assert_true(false)
+    v u64 => assertTrue(false)
     e Error =>
         if e {
-        IoErr => assert_true(false)
+        IoErr => assertTrue(false)
         pe ParseErr =>
             if pe {
-            ParseErr.BadLine(line) => assert_eq(line.u64, 7)
+            ParseErr.BadLine(line) => assertEq(line.u64, 7)
             }
         }
     }
 
     // 2. Explicit wrapping via flow narrowing
     let w1 = load_wrapped(true, true)
-    assert_true(!(w1 is Error))
+    assertTrue(!(w1 is Error))
     let w2 = load_wrapped(false, true)
-    assert_true(w2 is AppErr)
-    assert_true(w2 is Error)
+    assertTrue(w2 is AppErr)
+    assertTrue(w2 is Error)
 
     // 3. ? on Own[T] | None niche with active heap local drop
     let n1 = try_niche_own(true)
-    assert_eq(n1 ?? 0, 88)
+    assertEq(n1 ?? 0, 88)
     let n2 = try_niche_own(false)
-    assert_true(n2 == none)
+    assertTrue(n2 == none)
 
     // 4. Diverging ?? return / ?? break / ?? continue
-    assert_eq(coalesce_return(15) ?? 0, 15)
-    assert_true(coalesce_return(none) == none)
+    assertEq(coalesce_return(15) ?? 0, 15)
+    assertTrue(coalesce_return(none) == none)
 
     let a [4](u64 | None) = [10, 20, none, 40]
-    assert_eq(sum_until_none(a), 30)
-    assert_eq(sum_skip_none(a), 70)
+    assertEq(sum_until_none(a), 30)
+    assertEq(sum_skip_none(a), 70)
 
     os.println("ERROR_TRY_DIVERGE_OK")
 }
@@ -1936,20 +1936,20 @@ pub fn main() {
 
     // Hex, binary, decimal zero-padding
     let s1 = f"pc={pc:04x} addr={addr:08X} f={flags:08b}"
-    assert_true(s1.eq_str("pc=00a4 addr=089000FF f=01010011"))
+    assertTrue(s1.eqStr("pc=00a4 addr=089000FF f=01010011"))
 
     // Signed negative zero-padding & right alignment
     let s2 = f"n={neg:05} r={neg:>5}"
-    assert_true(s2.eq_str("n=-0042 r=  -42"))
+    assertTrue(s2.eqStr("n=-0042 r=  -42"))
 
     // String left/right alignment, float precision, bool, escaped braces
     let s3 = f"[{mnem:<8}] [{mnem:>8}] {fps:.2} {ok} {{ok}}"
-    assert_true(s3.eq_str("[ADDIU   ] [   ADDIU] 59.94 true {ok}"))
+    assertTrue(s3.eqStr("[ADDIU   ] [   ADDIU] 59.94 true {ok}"))
 
     // Owned String rvalue interpolation (must drop temporary with zero leaks under ASan+LSan)
     let owned = String.from("Silica")
     let s4 = f"{greet("world")} from {owned} ({1 + 2:02})"
-    assert_true(s4.eq_str("hello world from Silica (03)"))
+    assertTrue(s4.eqStr("hello world from Silica (03)"))
 
     os.println("FSTRING_OK")
 }
@@ -2012,12 +2012,12 @@ pub fn main() {
         push_event(mut log, 4)
     }
     // Expected: 0, 2, 4, 3, 1
-    assert_eq(log.len.u64, 5)
-    assert_eq(log[0].u64, 0)
-    assert_eq(log[1].u64, 2)
-    assert_eq(log[2].u64, 4)
-    assert_eq(log[3].u64, 3)
-    assert_eq(log[4].u64, 1)
+    assertEq(log.len.u64, 5)
+    assertEq(log[0].u64, 0)
+    assertEq(log[1].u64, 2)
+    assertEq(log[2].u64, 4)
+    assertEq(log[3].u64, 3)
+    assertEq(log[4].u64, 1)
 
     // 2. Loop-scoped defer with continue and break
     var llog = List[u32].new
@@ -2031,21 +2031,21 @@ pub fn main() {
         push_event(mut llog, cur)
     }
     // Iter 0: 0, 10; Iter 1 (continue): 11; Iter 2 (break): 12
-    assert_eq(llog.len.u64, 4)
-    assert_eq(llog[0].u64, 0)
-    assert_eq(llog[1].u64, 10)
-    assert_eq(llog[2].u64, 11)
-    assert_eq(llog[3].u64, 12)
+    assertEq(llog.len.u64, 4)
+    assertEq(llog[0].u64, 0)
+    assertEq(llog[1].u64, 10)
+    assertEq(llog[2].u64, 11)
+    assertEq(llog[3].u64, 12)
 
     // 3. Early return via ? executes defers in LIFO order before dropping earlier locals
     var elog = List[u32].new
     let r = run_with_early_try(mut elog, true)
-    assert_true(r is Fail)
+    assertTrue(r is Fail)
     // Expected: 200, 13 (len of "heap-resource"), 100
-    assert_eq(elog.len.u64, 3)
-    assert_eq(elog[0].u64, 200)
-    assert_eq(elog[1].u64, 13)
-    assert_eq(elog[2].u64, 100)
+    assertEq(elog.len.u64, 3)
+    assertEq(elog[0].u64, 200)
+    assertEq(elog[1].u64, 13)
+    assertEq(elog[2].u64, 100)
 
     os.println("DEFER_OK")
 }
@@ -2087,33 +2087,33 @@ impl u32 {
 impl Str {
     fn starts_with_byte(b u8) bool {
         if self.len == 0 { return false }
-        self.byte_at(0) == b
+        self.byteAt(0) == b
     }
 }
 
 impl String {
     mut fn push_bang() {
-        self.push_byte('!'.u8)
+        self.pushByte('!'.u8)
     }
 }
 
 pub fn main() {
     var x u32 = 10
-    assert_true(x.is_even)
-    assert_true(x.bit(1))
-    assert_true(!x.bit(0))
+    assertTrue(x.is_even)
+    assertTrue(x.bit(1))
+    assertTrue(!x.bit(0))
     x.add_assign(5)
-    assert_eq(x.u64, 15)
-    assert_true(!x.is_even)
-    assert_eq(u32.mask(4).u64, 15)
+    assertEq(x.u64, 15)
+    assertTrue(!x.is_even)
+    assertEq(u32.mask(4).u64, 15)
 
     let s Str = "silica"
-    assert_true(s.starts_with_byte('s'.u8))
-    assert_true(!s.starts_with_byte('x'.u8))
+    assertTrue(s.starts_with_byte('s'.u8))
+    assertTrue(!s.starts_with_byte('x'.u8))
 
     var msg = String.from("hi")
     msg.push_bang()
-    assert_true(msg.eq_str("hi!"))
+    assertTrue(msg.eqStr("hi!"))
 
     os.println("EXT_IMPL_OK")
 }
@@ -2162,8 +2162,8 @@ impl S {
 pub fn main() {
     var s = S{sum: 0}
     s.outer(2)
-    s.sum.u64.assert_eq(2)
-    unsafe { call(bitcast(*const u8, &on_done), 1).u64.assert_eq(2) }
+    s.sum.u64.assertEq(2)
+    unsafe { call(bitcast(*const u8, &on_done), 1).u64.assertEq(2) }
 }
 `)
 	cSrc, err := EmitC(prog, EmitOptions{PortableC: true})
@@ -2227,38 +2227,38 @@ struct Line {
 fn sum(p [2][3]u32) u32 = p[0][0] + p[1][2]
 fn go(n u32) u32 {
     let x = if n == 2 { [n, 0, 1] } else { [0.u32, 0, 0] }
-    row(x).u64.assert_eq(3)
+    row(x).u64.assertEq(3)
     var y = x
     y = if n == 2 { [y[2], 0, y[0]] } else { x }
-    (y[0] * 10 + y[2]).u64.assert_eq(12)
+    (y[0] * 10 + y[2]).u64.assertEq(12)
     let g = Line{cells: if n == 2 { x } else { y }, n: 1}
-    row(g.cells).u64.assert_eq(3)
-    row(unsafe { [n, n, n] }).u64.assert_eq(4)
-    row(if n { 2 => [n, 0, 1.u32], _ => [0.u32, 0, 0] }).u64.assert_eq(3)
+    row(g.cells).u64.assertEq(3)
+    row(unsafe { [n, n, n] }).u64.assertEq(4)
+    row(if n { 2 => [n, 0, 1.u32], _ => [0.u32, 0, 0] }).u64.assertEq(3)
     row(if n == 2 { [n, 0, 1] } else { [0.u32, 0, 0] }) + sum([[n, 1, 1], [1, 1, n * 2]])
 }
 
 pub fn main() {
-    go(2).u64.assert_eq(9)
+    go(2).u64.assertEq(9)
     var a [2][3]u32 = [[1, 2, 3], [4, 5, 6]]
-    total(a).u64.assert_eq(21)
-    row(a[1]).u64.assert_eq(10)
+    total(a).u64.assertEq(21)
+    row(a[1]).u64.assertEq(10)
     fill(mut a, 7)
-    total(a).u64.assert_eq(37)
+    total(a).u64.assertEq(37)
     var b = Grid{cells: a}
     var last u32 = 0
     let n u32 = 9
     let g = Grid{cells: a}
-    total(g.cells).u64.assert_eq(37)
+    total(g.cells).u64.assertEq(37)
     fill(mut b.cells, 1)
     set(mut b.cells[1], 5)
-    row(b.cells[1]).u64.assert_eq(9)
+    row(b.cells[1]).u64.assertEq(9)
     for r in a { last = row(r) }
-    last.u64.assert_eq(11)
-    deep([[[1, 2], [3, 4]], [[5, 6], [7, n]]]).u64.assert_eq(16)
+    last.u64.assertEq(11)
+    deep([[[1, 2], [3, 4]], [[5, 6], [7, n]]]).u64.assertEq(16)
     let t = (1.u32, [4.u32, 5, 6])
-    row(t.1).u64.assert_eq(10)
-    inner(a).u64.assert_eq(37)
+    row(t.1).u64.assertEq(10)
+    inner(a).u64.assertEq(37)
 }
 `)
 	cSrc, err := EmitC(prog, EmitOptions{PortableC: true})
@@ -2302,9 +2302,9 @@ fn next(mut c C) u32 {
 }
 fn main() {
     var c = C{n: 10}
-    pick(mut c)(c.n).u64.assert_eq(11)
+    pick(mut c)(c.n).u64.assertEq(11)
     c.n = 0
-    (next(mut c) * 10 + next(mut c)).u64.assert_eq(12)
+    (next(mut c) * 10 + next(mut c)).u64.assertEq(12)
 }
 `)
 	cSrc, err := EmitC(prog, EmitOptions{PortableC: true})

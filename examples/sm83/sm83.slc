@@ -118,28 +118,28 @@ impl Sm83 {
         }
         bits(10_000, src u3) => {
             let v = self.get_reg8(src, bus)
-            let r = self.a.alu_add(v, 0)
+            let r = self.a.aluAdd(v, 0)
             self.a = r.val
             self.f ..z = r.z ..n = 0 ..h = r.h ..c = r.c
             if src == 6 { 8 } else { 4 }
         }
         bits(10_001, src u3) => {
             let v = self.get_reg8(src, bus)
-            let r = self.a.alu_add(v, self.f.c)
+            let r = self.a.aluAdd(v, self.f.c)
             self.a = r.val
             self.f ..z = r.z ..n = 0 ..h = r.h ..c = r.c
             if src == 6 { 8 } else { 4 }
         }
         bits(10_010, src u3) => {
             let v = self.get_reg8(src, bus)
-            let r = self.a.alu_sub(v, 0)
+            let r = self.a.aluSub(v, 0)
             self.a = r.val
             self.f ..z = r.z ..n = 1 ..h = r.h ..c = r.c
             if src == 6 { 8 } else { 4 }
         }
         bits(00, dst u3, 100) => {
             let v = self.get_reg8(dst, bus)
-            let r = v.alu_add(1, 0)
+            let r = v.aluAdd(1, 0)
             let old_c = self.f.c
             self.set_reg8(dst, r.val, mut bus)
             self.f ..z = r.z ..n = 0 ..h = r.h ..c = old_c
@@ -247,8 +247,8 @@ pub fn main() {
             ..[10] = 0x55
             ..[11] = 0xAA
     }
-    assert_eq(unsafe { gb->ram[10].u64 }, 0x55)
-    assert_eq(unsafe { gb->ram[11].u64 }, 0xAA)
+    assertEq(unsafe { gb->ram[10].u64 }, 0x55)
+    assertEq(unsafe { gb->ram[11].u64 }, 0xAA)
 
     var steps u32 = 0
     for steps < 5 {
@@ -262,11 +262,11 @@ pub fn main() {
     let f = gb_get_flags(gb)
     let pc = gb_get_pc(gb)
 
-    a.u64.assert_eq(0x10)
-    assert_eq((f & 0x20).u64, 0x20)
-    assert_eq((f & 0x80).u64, 0)
-    assert_eq((f & 0x10).u64, 0)
-    pc.u64.assert_eq(6)
+    a.u64.assertEq(0x10)
+    assertEq((f & 0x20).u64, 0x20)
+    assertEq((f & 0x80).u64, 0)
+    assertEq((f & 0x10).u64, 0)
+    pc.u64.assertEq(6)
 
     let idx [16]u8 = [0, 1, 2, 3, 4, 5, 6, 7, 3, 2, 1, 0, 0, 1, 2, 3]
     let pal [4]u32 = [0xFF000000, 0xFF555555, 0xFFAAAAAA, 0xFFFFFFFF]
@@ -274,12 +274,12 @@ pub fn main() {
     unsafe {
         gb_colorize_row(&idx[0], &pal[0], &mut out[0])
     }
-    out[0].u64.assert_eq(0xFF000000)
-    out[1].u64.assert_eq(0xFF555555)
-    out[2].u64.assert_eq(0xFFAAAAAA)
-    out[3].u64.assert_eq(0xFFFFFFFF)
-    out[5].u64.assert_eq(0xFF555555)
+    out[0].u64.assertEq(0xFF000000)
+    out[1].u64.assertEq(0xFF555555)
+    out[2].u64.assertEq(0xFFAAAAAA)
+    out[3].u64.assertEq(0xFFFFFFFF)
+    out[5].u64.assertEq(0xFF555555)
 
-    a.u64.print_hex
+    a.u64.printHex
     gb_destroy(gb)
 }

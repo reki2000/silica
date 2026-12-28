@@ -23,21 +23,21 @@ struct LexerState {
 }
 
 impl LexerState {
-    fn at(src String) u8 = src.byte_at(self.pos)
+    fn at(src String) u8 = src.byteAt(self.pos)
 
     fn peek_at(src String, off usize) u8 {
         if self.pos + off >= self.len {
             return 0
         }
-        src.byte_at(self.pos + off)
+        src.byteAt(self.pos + off)
     }
 
     fn has2(src String, a u8, b u8) bool {
-        self.pos + 1 < self.len && src.byte_at(self.pos) == a && src.byte_at(self.pos + 1) == b
+        self.pos + 1 < self.len && src.byteAt(self.pos) == a && src.byteAt(self.pos + 1) == b
     }
 
     fn has3(src String, a u8, b u8, c u8) bool {
-        self.pos + 2 < self.len && src.byte_at(self.pos) == a && src.byte_at(self.pos + 1) == b && src.byte_at(self.pos + 2) == c
+        self.pos + 2 < self.len && src.byteAt(self.pos) == a && src.byteAt(self.pos + 1) == b && src.byteAt(self.pos + 2) == c
     }
 
     fn make_tok(kind TokKind, start usize, after_nl bool) Token {
@@ -129,7 +129,7 @@ impl LexerState {
         for self.pos < self.len && is_ident_cont(self.at(src)) {
             self.pos += 1
         }
-        let text = String.from_slice(src, start, self.pos)
+        let text = String.fromSlice(src, start, self.pos)
         let kind = lookup_keyword(text)
         self.make_tok(kind, start, after_nl)
     }
@@ -206,10 +206,10 @@ impl LexerState {
 
         if self.pos < self.len && (self.at(src) == 'e' || self.at(src) == 'E') {
             var exp_pos = self.pos + 1
-            if exp_pos < self.len && (src.byte_at(exp_pos) == '+' || src.byte_at(exp_pos) == '-') {
+            if exp_pos < self.len && (src.byteAt(exp_pos) == '+' || src.byteAt(exp_pos) == '-') {
                 exp_pos += 1
             }
-            if exp_pos < self.len && is_digit(src.byte_at(exp_pos)) {
+            if exp_pos < self.len && is_digit(src.byteAt(exp_pos)) {
                 is_float = true
                 self.pos = exp_pos
                 self.scan_dec_digits(src)
@@ -235,7 +235,7 @@ impl LexerState {
         }
         if c == 'x' {
             self.pos += 1
-            if self.pos + 2 <= self.len && is_hex_digit(src.byte_at(self.pos)) && is_hex_digit(src.byte_at(self.pos + 1)) {
+            if self.pos + 2 <= self.len && is_hex_digit(src.byteAt(self.pos)) && is_hex_digit(src.byteAt(self.pos + 1)) {
                 self.pos += 2
                 return true
             }
@@ -244,7 +244,7 @@ impl LexerState {
         }
         self.scan_utf8_step(src)
         var msg = String.from("unknown escape sequence ")
-        msg.push_string(String.from_slice(src, esc_start, self.pos))
+        msg.pushString(String.fromSlice(src, esc_start, self.pos))
         diags.error("E0101", make_span(self.file_id, esc_start.u32, self.pos.u32), move msg)
         false
     }
@@ -545,8 +545,8 @@ impl LexerState {
         _ => {
             self.scan_utf8_step(src)
             var msg = String.from("unexpected character '")
-            msg.push_string(String.from_slice(src, start, self.pos))
-            msg.push_byte('\'')
+            msg.pushString(String.fromSlice(src, start, self.pos))
+            msg.pushByte('\'')
             diags.error("E0101", make_span(self.file_id, start.u32, self.pos.u32), move msg)
             self.make_tok(TokKind.Invalid, start, after_nl)
         }

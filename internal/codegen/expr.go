@@ -1384,7 +1384,7 @@ func (e *emitter) emitCall(x *hir.CallExpr) string {
 // emitCallParts renders a call, and the temporary values that it needs before.
 func (e *emitter) emitCallParts(x *hir.CallExpr) ([]tempDrop, string) {
 	if x.IsBuiltinRuntime {
-		if !e.debug && (x.CalleeName == "debug_assert" || x.CalleeName == "debug_assert_eq") {
+		if !e.debug && (x.CalleeName == "debugAssert" || x.CalleeName == "debugAssertEq") {
 			return nil, "((void)0)"
 		}
 		var temps []tempDrop
@@ -1395,17 +1395,34 @@ func (e *emitter) emitCallParts(x *hir.CallExpr) ([]tempDrop, string) {
 		}
 		if e.debug {
 			switch x.CalleeName {
-			case "assert_eq":
+			case "assertEq":
 				return temps, fmt.Sprintf("slc_assert_eq_loc((uint64_t)(%s), (uint64_t)(%s), %s)", args[0], args[1], e.cLocArgs(x.Span))
-			case "assert_true":
+			case "assertTrue":
 				return temps, fmt.Sprintf("slc_assert_true_loc(%s, %s)", args[0], e.cLocArgs(x.Span))
-			case "debug_assert_eq":
+			case "debugAssertEq":
 				return temps, fmt.Sprintf("slc_debug_assert_eq_loc((uint64_t)(%s), (uint64_t)(%s), %s)", args[0], args[1], e.cLocArgs(x.Span))
-			case "debug_assert":
+			case "debugAssert":
 				return temps, fmt.Sprintf("slc_debug_assert_loc(%s, %s)", args[0], e.cLocArgs(x.Span))
 			}
 		}
-		return temps, fmt.Sprintf("slc_%s(%s)", x.CalleeName, strings.Join(args, ", "))
+		cName := x.CalleeName
+		switch x.CalleeName {
+		case "printU64":
+			cName = "print_u64"
+		case "printI64":
+			cName = "print_i64"
+		case "printHex":
+			cName = "print_hex"
+		case "assertEq":
+			cName = "assert_eq"
+		case "assertTrue":
+			cName = "assert_true"
+		case "debugAssertEq":
+			cName = "debug_assert_eq"
+		case "debugAssert":
+			cName = "debug_assert"
+		}
+		return temps, fmt.Sprintf("slc_%s(%s)", cName, strings.Join(args, ", "))
 	}
 
 	if x.IsExtern {
@@ -1567,23 +1584,23 @@ func (e *emitter) emitBuiltin(x *hir.BuiltinExpr) string {
 		}
 		return e.normIntStr(x.Type, strings.Join(parts, " | "))
 
-	case "alu_add":
+	case "aluAdd":
 		fn := e.registerAlu("add", x.Args[0].ExprType())
 		return fmt.Sprintf("%s(%s, %s, %s)", fn, e.emitExpr(x.Args[0]), e.emitExpr(x.Args[1]), e.emitExpr(x.Args[2]))
 
-	case "alu_sub":
+	case "aluSub":
 		fn := e.registerAlu("sub", x.Args[0].ExprType())
 		return fmt.Sprintf("%s(%s, %s, %s)", fn, e.emitExpr(x.Args[0]), e.emitExpr(x.Args[1]), e.emitExpr(x.Args[2]))
 
-	case "sat_add":
+	case "satAdd":
 		fn := e.registerSat("add", x.Args[0].ExprType())
 		return fmt.Sprintf("%s(%s, %s)", fn, e.emitExpr(x.Args[0]), e.emitExpr(x.Args[1]))
 
-	case "sat_sub":
+	case "satSub":
 		fn := e.registerSat("sub", x.Args[0].ExprType())
 		return fmt.Sprintf("%s(%s, %s)", fn, e.emitExpr(x.Args[0]), e.emitExpr(x.Args[1]))
 
-	case "carry_at":
+	case "carryAt":
 		bit := x.ConstArg
 		a := e.emitExpr(x.Args[0])
 		b := e.emitExpr(x.Args[1])

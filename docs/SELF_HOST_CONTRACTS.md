@@ -19,7 +19,7 @@ All compiler modules live in `self/` and share `package slc`:
 | `self/main.slc` | 1 | Implemented | CLI entry point (`--self-test`, `lex`, `parse`, `check`, `build`, `run`) |
 | `self/version.slc` | 1 | Implemented | `slc_version()`, the only place that holds the version. Stage 0 embeds this file. After a change, regenerate `bootstrap/slc_boot.c` |
 | `self/pat.slc` | 2 | Implemented | 64-bit ternary hypercube solver (`E0401`/`E0409`/`E0410`) and discarded-value checks (`E0412`) |
-| `self/borrowck.slc` | 2 | Implemented | Second-class borrows (`E0301`), disjoint `copy_from` (`E0302`), Move tracking (`E0305`), `become` (`E0306`), and `unsafe` boundary checks (`E0308`) |
+| `self/borrowck.slc` | 2 | Implemented | Second-class borrows (`E0301`), disjoint `copyFrom` (`E0302`), Move tracking (`E0305`), `become` (`E0306`), and `unsafe` boundary checks (`E0308`) |
 | `self/format.slc` | 2 | Implemented | Canonical Silica source formatter (`slc fmt`) |
 | `self/bindgen.slc` | 2 | Implemented | C header (`--c`), Dart FFI (`--dart`), and WGSL (`--wgsl`) binding generator |
 
@@ -44,7 +44,7 @@ All compiler modules live in `self/` and share `package slc`:
 ## 3. Byte-for-Byte Determinism Rule (Fixed-Point `slc1 == slc2`)
 
 - **Never iterate `Map` buckets directly.** Whenever insertion order matters (types, symbols, constants, externs, functions, specializations), maintain a parallel insertion-ordered `List[...]` alongside any lookup `Map`.
-- Directory loading uses `os.list_dir`, which returns entries sorted lexicographically (excluding `.` and `..`).
+- Directory loading uses `os.listDir`, which returns entries sorted lexicographically (excluding `.` and `..`).
 
 ## 4. Stage 0 Compatibility Notes
 
@@ -102,12 +102,12 @@ Wave 3 lowers `Ast` into an interned `TypeArena` and deterministic declaration/s
     - `stmt_types List[u32]`, `stmt_aux List[u32]` (`ForIn` iter kind `0=range_excl, 1=range_incl, 2=array, 3=slice, 4=list, 5=string`; `LetTuple` elem `TypeId` list start in `CheckedProg.u32_pool`).
     - `case_res List[CaseRes]` (`enum_id`, `variant_id`, binding `TypeId` slice in `CheckedProg.u32_pool`).
   - `ResKind` op codes:
-    - `ListOp`: `0=new, 1=with_cap, 2=push, 3=pop, 4=len, 5=is_empty, 6=clear, 7=as_slice` (`aux_id = list_tid`)
+    - `ListOp`: `0=new, 1=withCap, 2=push, 3=pop, 4=len, 5=isEmpty, 6=clear, 7=asSlice` (`aux_id = list_tid`)
     - `MapOp`: `0=new, 1=set, 2=get, 3=has, 4=remove, 5=len, 6=clear` (`aux_id = map_tid`)
-    - `StringOp`: `0=new, 1=from, 2=to_string, 3=from_slice, 4=clone, 5=push_byte, 6=push_str, 7=push_string, 8=push_u64, 9=push_i64, 10=push_hex, 11=len, 12=is_empty, 13=byte_at, 14=as_bytes, 15=cstr, 16=eq, 17=eq_str, 18=clear`
-    - `OsOp`: `0=argc, 1=argv, 2=read_file, 3=write_file, 4=exec, 5=exec_args, 6=print, 7=println, 8=eprint, 9=eprintln, 10=exit, 11=is_dir, 12=list_dir, 13=remove_file, 14=mkdir_all, 15=pid`
-    - `RuntimeOp`: `0=print_u64, 1=print_i64, 2=print_hex, 3=assert_eq, 4=assert_true, 5=debug_assert_eq, 6=debug_assert`
-    - `MathOp`: `0=sqrt, 1=abs, 2=floor, 3=ceil, 4=trunc, 5=round, 6=is_nan, 7=is_inf, 8=clamp`
+    - `StringOp`: `0=new, 1=from, 2=toString, 3=fromSlice, 4=clone, 5=pushByte, 6=pushStr, 7=pushString, 8=pushU64, 9=pushI64, 10=pushHex, 11=len, 12=isEmpty, 13=byteAt, 14=asBytes, 15=cstr, 16=eq, 17=eqStr, 18=clear`
+    - `OsOp`: `0=argc, 1=argv, 2=readFile, 3=writeFile, 4=exec, 5=execArgs, 6=print, 7=println, 8=eprint, 9=eprintln, 10=exit, 11=isDir, 12=listDir, 13=removeFile, 14=mkdirAll, 15=pid`
+    - `RuntimeOp`: `0=printU64, 1=printI64, 2=printHex, 3=assertEq, 4=assertTrue, 5=debugAssertEq, 6=debugAssert`
+    - `MathOp`: `0=sqrt, 1=abs, 2=floor, 3=ceil, 4=trunc, 5=round, 6=isNaN, 7=isInf, 8=clamp`
     - `EndianMemOp`: `0=read_u16le, 1=read_u32le, 2=read_u16be, 3=read_u32be, 4=write_u16le, 5=write_u32le, 6=write_u16be, 7=write_u32be`
   - `pub fn check_files(sm SourceMap, ast Ast, mut diags DiagBag) CheckedProg`
 

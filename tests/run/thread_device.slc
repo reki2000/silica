@@ -55,7 +55,7 @@ pub fn main() {
     var ints u64 = 0
     for i in 0..<100000.u32 {
         for k in 0..<8.usize { bytes[k] = (i + k.u32).u8 }
-        to_device.send_with(.Data, bytes[0..<(i & 63).usize + 1])
+        to_device.sendWith(.Data, bytes[0..<(i & 63).usize + 1])
         if i % 100 == 0 { to_device.send(.Write(7, i)) }
         if i % 50 == 0 {
             to_device.send(.Mark(i.u64))
@@ -70,7 +70,7 @@ pub fn main() {
     }
     to_device.close()
     let sum = h.join()
-    status.load.a[19].assert_eq(sum)
-    sum.assert_eq(0x9632c8e4b499636d)
-    ints.assert_eq(0x95830002724b365c)
+    status.load.a[19].assertEq(sum)
+    sum.assertEq(0x9632c8e4b499636d)
+    ints.assertEq(0x95830002724b365c)
 }

@@ -559,8 +559,8 @@ pub fn f(v u16) u16 {
     let fp = s.f32
     let _back = i16(fp)
     let _cb = &helper
-    assert_eq(wide.u64, be2.native.u64)
-    assert_eq(bitcast(u16, s).u64, 0)
+    assertEq(wide.u64, be2.native.u64)
+    assertEq(bitcast(u16, s).u64, 0)
     return nat
 }
 `)
@@ -589,7 +589,7 @@ struct Regs { a u8, b u8 }
 pub fn builtins(a u8, b u8) u16 {
     let add = alu.add(a, b, 0)
     let sub = alu.sub(add.val, 1, add.c)
-    let hc = bits.carry_at(3, a, b, sub.c)
+    let hc = bits.carryAt(3, a, b, sub.c)
     let ext = bits.extract(bits.concat(add.val, sub.val), 15, 8)
     let r = bits.rol(ext, 1)
     let _ = bits.ror(r, 1)
@@ -598,8 +598,8 @@ pub fn builtins(a u8, b u8) u16 {
     let _ = r.clz
     let _ = r.popcnt
     let _ = r.rev
-    let sa = sat_add(a, b)
-    let _ = sa.sat_sub(1)
+    let sa = satAdd(a, b)
+    let _ = sa.satSub(1)
     return bits.concat(add.val, r)
 }
 
@@ -656,39 +656,39 @@ fn swap[T](mut a T, mut b T) {
 
 pub fn demo() {
     var b = Box[u32].make(move 42)
-    b.get.u64.assert_eq(42)
+    b.get.u64.assertEq(42)
 
     var x u32 = 1
     var y u32 = 2
     swap(mut x, mut y)
 
-    var list = List[u32].with_cap(4)
+    var list = List[u32].withCap(4)
     list.push(10)
     list.push(20)
-    assert_eq(list.len.u64, 2)
-    assert_true(!list.is_empty)
-    let _s = list.as_slice
+    assertEq(list.len.u64, 2)
+    assertTrue(!list.isEmpty)
+    let _s = list.asSlice
     let _p = list.pop()
     list[0] = 30
     list.clear()
 
     var m = Map[Str, u64].new
     m.set("k", 99)
-    assert_true(m.has("k"))
+    assertTrue(m.has("k"))
     let _v = m.get("k")
     let _r = m.remove("k")
-    assert_eq(m.len.u64, 0)
+    assertEq(m.len.u64, 0)
     m.clear()
 
-    var s = "hello".to_string
-    assert_true(s == "hello")
-    assert_true("hello" != s.clone)
-    assert_true(s.eq("hello"))
-    assert_true(s.eq_str("hello"))
+    var s = "hello".toString
+    assertTrue(s == "hello")
+    assertTrue("hello" != s.clone)
+    assertTrue(s.eq("hello"))
+    assertTrue(s.eqStr("hello"))
     let _c = s.cstr
-    let _bs = s.as_bytes
-    s.push_i64(-5)
-    s.push_hex(0xAB)
+    let _bs = s.asBytes
+    s.pushI64(-5)
+    s.pushHex(0xAB)
 
     for i in 0..=3 {
         let _ = i
@@ -701,8 +701,8 @@ pub fn demo() {
     }
 
     let o u32 | None = none
-    assert_true(o == none)
-    assert_true(!(o != none))
+    assertTrue(o == none)
+    assertTrue(!(o != none))
     let t = (1, 2)
     let _ = t.0
     let _ = t.1
@@ -711,7 +711,7 @@ pub fn demo() {
 
     let f f64 = 4.0
     let _ = math.sqrt(f).floor.ceil.trunc.round
-    assert_true(!f.is_nan && !f.is_inf)
+    assertTrue(!f.isNaN && !f.isInf)
 }
 `)
 	if diags.HasErrors() {
@@ -909,7 +909,7 @@ pub fn run(mut x u32) usize {
     let _ = helper1(mut x) + helper2(x) + helper3(x)
     var b = Buf{head: 0, data: [0, 0, 0, 0, 0, 0, 0, 0]}
     let _ = b.data[0]
-    offset_of(Buf, data)
+    offsetOf(Buf, data)
 }
 `)
 		if diags.HasErrors() {
@@ -971,8 +971,8 @@ const N usize = 3
 			{"fn_nonsense", "package t\n@nonsense\npub fn f() {}\n"},
 			{"enum_nonsense", "package t\n@nonsense\nenum E { A = 0 }\n"},
 			{"inline_bogus", "package t\n@inline(bogus)\npub fn f() {}\n"},
-			{"offset_of_bad_field", "package t\nstruct S { x u32 }\npub fn f() usize = offset_of(S, nope)\n"},
-			{"offset_of_non_struct", "package t\npub fn f() usize = offset_of(u32, x)\n"},
+			{"offset_of_bad_field", "package t\nstruct S { x u32 }\npub fn f() usize = offsetOf(S, nope)\n"},
+			{"offset_of_non_struct", "package t\npub fn f() usize = offsetOf(u32, x)\n"},
 		}
 		for _, tc := range badAttrs {
 			_, d := checkSource(t, tc.name+".slc", tc.src)
@@ -1002,7 +1002,7 @@ pub fn f(a f32, b f32, c f32, d f32) f32 {
     let _ = m.bitmask
     let iv = chosen.to_i32x4
     let _p = iv.pack_u16_sat(iv)
-    let _w = iv.widen_lo
+    let _w = iv.widenLo
     let _fd = f64x2(1.0, 2.0)
     chosen[0]
 }
@@ -1170,7 +1170,7 @@ struct Ring[T, N usize] {
 }
 fn main() {
     let r Ring[u32, 2] = Ring{items: [1, 2]}
-    r.items[0].u64.assert_eq(1)
+    r.items[0].u64.assertEq(1)
 }
 `
 	if _, d := checkSource(t, "gen_lit_ok.slc", okSrc); d.HasErrors() {

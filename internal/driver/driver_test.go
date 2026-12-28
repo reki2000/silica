@@ -91,7 +91,7 @@ func TestRunFileNonZeroExit(t *testing.T) {
 	src := `package failtest
 
 pub fn main() {
-    assert_eq(1, 2)
+    assertEq(1, 2)
 }
 `
 	if err := os.WriteFile(srcPath, []byte(src), 0o644); err != nil {
@@ -120,7 +120,7 @@ func TestBuildFileModesAndDefaults(t *testing.T) {
 pub fn add_u32(a u32, b u32) u32 = a + b
 
 pub fn main() {
-    print_u64(42)
+    printU64(42)
 }
 `
 	if err := os.WriteFile(srcPath, []byte(src), 0o644); err != nil {
@@ -230,7 +230,7 @@ func TestBuildFileDirDefaultOutput(t *testing.T) {
 	src := `package mypkg
 
 pub fn main() {
-    print_u64(7)
+    printU64(7)
 }
 `
 	if err := os.WriteFile(filepath.Join(pkgDir, "main.slc"), []byte(src), 0o644); err != nil {

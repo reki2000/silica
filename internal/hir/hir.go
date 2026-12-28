@@ -953,13 +953,13 @@ func (e *CallExpr) exprNode()           {}
 
 // BuiltinExpr represents bit/alu/sat/bitcast/bit built-in operations.
 // Supported Name values:
-// "bitcast", "concat", "alu_add", "alu_sub", "carry_at", "extract",
+// "bitcast", "concat", "aluAdd", "aluSub", "carryAt", "extract",
 // "rol", "ror", "rcl", "rcr", "clz", "popcnt", "rev",
-// "sat_add", "sat_sub", "bit".
+// "satAdd", "satSub", "bit".
 type BuiltinExpr struct {
 	Name      string
 	TypeArg   *Type  // destination type for bitcast
-	ConstArg  uint64 // bit position for carry_at, or hi for extract
+	ConstArg  uint64 // bit position for carryAt, or hi for extract
 	ConstArg2 uint64 // lo for extract
 	Args      []Expr
 	Type      *Type
@@ -1030,11 +1030,11 @@ const (
 )
 
 // VecOpExpr represents SIMD vector operations including splat, load, store,
-// swizzle_dyn, scalar construction, comparisons, select, min/max/clamp/abs,
+// swizzleDyn, scalar construction, comparisons, select, min/max/clamp/abs,
 // mask reductions, element conversions, saturating packs, and widening.
 type VecOpExpr struct {
 	Op       VecOpKind
-	Receiver Expr // non-nil for store / swizzle_dyn
+	Receiver Expr // non-nil for store / swizzleDyn
 	Args     []Expr
 	ArgModes []ParamMode
 	Type     *Type
@@ -1065,11 +1065,11 @@ const (
 	MapLen
 	MapClear
 	ValueClone      // copy of an array or a struct of plain data
-	SliceCopyFrom   // dst.copy_from(src)
-	SliceCopyWithin // s.copy_within(from, to, count)
-	SliceSplitAt    // s.split_at(mid) -> ([]T, []T)
-	SliceSplitAtMut // s.split_at_mut(mid) -> (mut []T, mut []T)
-	SliceSwapAt     // s.swap_at(i, j)
+	SliceCopyFrom   // dst.copyFrom(src)
+	SliceCopyWithin // s.copyWithin(from, to, count)
+	SliceSplitAt    // s.splitAt(mid) -> ([]T, []T)
+	SliceSplitAtMut // s.splitAtMut(mid) -> (mut []T, mut []T)
+	SliceSwapAt     // s.swapAt(i, j)
 	SliceAsEndian   // s.as_u16le / s.as_u16le_mut / ...
 )
 
@@ -1553,7 +1553,7 @@ func (e *ErrorExpr) ExprType() *Type     { return e.Type }
 func (e *ErrorExpr) ExprSpan() span.Span { return e.Span }
 func (e *ErrorExpr) exprNode()           {}
 
-// SizeOfExpr represents `size_of(T)`.
+// SizeOfExpr represents `sizeOf(T)`.
 type SizeOfExpr struct {
 	TargetType *Type
 	Type       *Type
@@ -1564,7 +1564,7 @@ func (e *SizeOfExpr) ExprType() *Type     { return e.Type }
 func (e *SizeOfExpr) ExprSpan() span.Span { return e.Span }
 func (e *SizeOfExpr) exprNode()           {}
 
-// OffsetOfExpr represents `offset_of(T, field)`.
+// OffsetOfExpr represents `offsetOf(T, field)`.
 type OffsetOfExpr struct {
 	TargetType *Type
 	Field      string
@@ -1576,7 +1576,7 @@ func (e *OffsetOfExpr) ExprType() *Type     { return e.Type }
 func (e *OffsetOfExpr) ExprSpan() span.Span { return e.Span }
 func (e *OffsetOfExpr) exprNode()           {}
 
-// SliceFromRawExpr represents `slice_from_raw(ptr, count)`.
+// SliceFromRawExpr represents `sliceFromRaw(ptr, count)`.
 type SliceFromRawExpr struct {
 	Ptr   Expr
 	Count Expr

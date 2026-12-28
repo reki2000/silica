@@ -66,7 +66,7 @@ fn build_bitpat_cube(ast Ast, prog CheckedProg, ci CaseItemNode, scrut_width u8,
         if seg.kind == BitSegKind.Raw {
             let txt = ast.strs[seg.text_id].clone
             for k in 0..<txt.len {
-                let b = txt.byte_at(k)
+                let b = txt.byteAt(k)
                 if b == '_' { continue }
                 total_w += 1
                 mask = mask << 1
@@ -84,10 +84,10 @@ fn build_bitpat_cube(ast Ast, prog CheckedProg, ci CaseItemNode, scrut_width u8,
                 let tn = ast.types[seg.type_id]
                 if tn.kind == TypeKind.Named && tn.name != NO_ID {
                     let tnm = ast.strs[tn.name].clone
-                    if tnm.len >= 2 && (tnm.byte_at(0) == 'u' || tnm.byte_at(0) == 'i') {
+                    if tnm.len >= 2 && (tnm.byteAt(0) == 'u' || tnm.byteAt(0) == 'i') {
                         var w u32 = 0
                         for k in 1..<tnm.len {
-                            let c = tnm.byte_at(k)
+                            let c = tnm.byteAt(k)
                             if c >= '0' && c <= '9' {
                                 w = w * 10 + (c - '0').u32
                             }
@@ -110,9 +110,9 @@ fn build_bitpat_cube(ast Ast, prog CheckedProg, ci CaseItemNode, scrut_width u8,
     }
     if total_w != scrut_width.u32 {
         var msg = String.from("`bits(...)` pattern width ")
-        msg.push_u64(total_w.u64)
-        msg.push_str(" does not match scrutinee width ")
-        msg.push_u64(scrut_width.u64)
+        msg.pushU64(total_w.u64)
+        msg.pushStr(" does not match scrutinee width ")
+        msg.pushU64(scrut_width.u64)
         diags.error("E0401", ci.sp, move msg)
         return (BitCube{mask: 0, val: 0}, false)
     }

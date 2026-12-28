@@ -81,7 +81,7 @@ static inline SLC_UNUSED void slc_print_hex(uint64_t v) { printf("0x%llx\n", (un
 static SLC_UNUSED SLC_COLD void slc_assert_eq_fail(uint64_t got, uint64_t want) { fprintf(stderr, "assertion failed: got %llu (0x%llx), want %llu (0x%llx)\n", (unsigned long long)got, (unsigned long long)got, (unsigned long long)want, (unsigned long long)want); exit(1); }
 static SLC_UNUSED SLC_COLD void slc_assert_true_fail(void) { fprintf(stderr, "assertion failed: condition is false\n"); exit(1); }
 static SLC_UNUSED SLC_COLD void slc_bounds_fail(size_t off, size_t width, size_t len) { fprintf(stderr, "bounds check failed: offset %zu + %zu > len %zu\n", off, width, len); exit(1); }
-static SLC_UNUSED SLC_COLD void slc_copy_len_fail(size_t dst, size_t src) { fprintf(stderr, "copy_from with different lengths: %zu from %zu\n", dst, src); exit(1); }
+static SLC_UNUSED SLC_COLD void slc_copy_len_fail(size_t dst, size_t src) { fprintf(stderr, "copyFrom with different lengths: %zu from %zu\n", dst, src); exit(1); }
 static SLC_UNUSED SLC_COLD void slc_oom_fail(void) { fprintf(stderr, "out of memory\n"); exit(1); }
 static SLC_UNUSED SLC_COLD void slc_str_oob_fail(size_t i, size_t len) { fprintf(stderr, "string index out of bounds: %zu >= %zu\n", i, len); exit(1); }
 static SLC_UNUSED SLC_COLD void slc_str_slice_fail(size_t lo, size_t hi, size_t len) { fprintf(stderr, "string slice bounds out of range: %zu..%zu (len %zu)\n", lo, hi, len); exit(1); }
@@ -5124,7 +5124,7 @@ static SLC_UNUSED void BorrowChecker__check_expr_bc(BorrowChecker* self, const A
             SLC_UNUSED slc_tup_Tup_String_bool src_p_333 = ((slc_tup_Tup_String_bool){0});
             src_p_333 = slc_fn_place_root_path(ast, prog, src_aid_332);
             if ((((((dst_p_331)._1) && ((src_p_333)._1))) && (slc_fn_paths_overlap((&(dst_p_331)._0), (&(src_p_333)._0))))) {
-                DiagBag__error_str(diags, ((slc_str){ .ptr = (const uint8_t*)"E0302", .len = 5ULL }), (&ex_297.sp), ((slc_str){ .ptr = (const uint8_t*)"overlapping mutable and immutable borrows in `copy_from` (use `copy_within` for overlapping ranges)", .len = 99ULL }));
+                DiagBag__error_str(diags, ((slc_str){ .ptr = (const uint8_t*)"E0302", .len = 5ULL }), (&ex_297.sp), ((slc_str){ .ptr = (const uint8_t*)"overlapping mutable and immutable borrows in `copyFrom` (use `copyWithin` for overlapping ranges)", .len = 97ULL }));
             }
             slc_drop_Tup_String_bool(&src_p_333);
             slc_drop_Tup_String_bool(&dst_p_331);
@@ -6087,13 +6087,13 @@ static SLC_UNUSED slc_tup_Tup_u32_bool slc_fn_os_op_code(const slc_string* name)
         return ((slc_tup_Tup_u32_bool){ ._0 = ((uint32_t)0ULL), ._1 = true });
     } else if (slc_str_eq(slc_string_as_str(name), ((slc_str){ .ptr = (const uint8_t*)"argv", .len = 4ULL }))) {
         return ((slc_tup_Tup_u32_bool){ ._0 = ((uint32_t)1ULL), ._1 = true });
-    } else if (slc_str_eq(slc_string_as_str(name), ((slc_str){ .ptr = (const uint8_t*)"read_file", .len = 9ULL }))) {
+    } else if (slc_str_eq(slc_string_as_str(name), ((slc_str){ .ptr = (const uint8_t*)"readFile", .len = 8ULL }))) {
         return ((slc_tup_Tup_u32_bool){ ._0 = ((uint32_t)2ULL), ._1 = true });
-    } else if (slc_str_eq(slc_string_as_str(name), ((slc_str){ .ptr = (const uint8_t*)"write_file", .len = 10ULL }))) {
+    } else if (slc_str_eq(slc_string_as_str(name), ((slc_str){ .ptr = (const uint8_t*)"writeFile", .len = 9ULL }))) {
         return ((slc_tup_Tup_u32_bool){ ._0 = ((uint32_t)3ULL), ._1 = true });
     } else if (slc_str_eq(slc_string_as_str(name), ((slc_str){ .ptr = (const uint8_t*)"exec", .len = 4ULL }))) {
         return ((slc_tup_Tup_u32_bool){ ._0 = ((uint32_t)4ULL), ._1 = true });
-    } else if (slc_str_eq(slc_string_as_str(name), ((slc_str){ .ptr = (const uint8_t*)"exec_args", .len = 9ULL }))) {
+    } else if (slc_str_eq(slc_string_as_str(name), ((slc_str){ .ptr = (const uint8_t*)"execArgs", .len = 8ULL }))) {
         return ((slc_tup_Tup_u32_bool){ ._0 = ((uint32_t)5ULL), ._1 = true });
     } else if (slc_str_eq(slc_string_as_str(name), ((slc_str){ .ptr = (const uint8_t*)"print", .len = 5ULL }))) {
         return ((slc_tup_Tup_u32_bool){ ._0 = ((uint32_t)6ULL), ._1 = true });
@@ -6105,13 +6105,13 @@ static SLC_UNUSED slc_tup_Tup_u32_bool slc_fn_os_op_code(const slc_string* name)
         return ((slc_tup_Tup_u32_bool){ ._0 = ((uint32_t)9ULL), ._1 = true });
     } else if (slc_str_eq(slc_string_as_str(name), ((slc_str){ .ptr = (const uint8_t*)"exit", .len = 4ULL }))) {
         return ((slc_tup_Tup_u32_bool){ ._0 = ((uint32_t)10ULL), ._1 = true });
-    } else if (slc_str_eq(slc_string_as_str(name), ((slc_str){ .ptr = (const uint8_t*)"is_dir", .len = 6ULL }))) {
+    } else if (slc_str_eq(slc_string_as_str(name), ((slc_str){ .ptr = (const uint8_t*)"isDir", .len = 5ULL }))) {
         return ((slc_tup_Tup_u32_bool){ ._0 = ((uint32_t)11ULL), ._1 = true });
-    } else if (slc_str_eq(slc_string_as_str(name), ((slc_str){ .ptr = (const uint8_t*)"list_dir", .len = 8ULL }))) {
+    } else if (slc_str_eq(slc_string_as_str(name), ((slc_str){ .ptr = (const uint8_t*)"listDir", .len = 7ULL }))) {
         return ((slc_tup_Tup_u32_bool){ ._0 = ((uint32_t)12ULL), ._1 = true });
-    } else if (slc_str_eq(slc_string_as_str(name), ((slc_str){ .ptr = (const uint8_t*)"remove_file", .len = 11ULL }))) {
+    } else if (slc_str_eq(slc_string_as_str(name), ((slc_str){ .ptr = (const uint8_t*)"removeFile", .len = 10ULL }))) {
         return ((slc_tup_Tup_u32_bool){ ._0 = ((uint32_t)13ULL), ._1 = true });
-    } else if (slc_str_eq(slc_string_as_str(name), ((slc_str){ .ptr = (const uint8_t*)"mkdir_all", .len = 9ULL }))) {
+    } else if (slc_str_eq(slc_string_as_str(name), ((slc_str){ .ptr = (const uint8_t*)"mkdirAll", .len = 8ULL }))) {
         return ((slc_tup_Tup_u32_bool){ ._0 = ((uint32_t)14ULL), ._1 = true });
     } else if (slc_str_eq(slc_string_as_str(name), ((slc_str){ .ptr = (const uint8_t*)"pid", .len = 3ULL }))) {
         return ((slc_tup_Tup_u32_bool){ ._0 = ((uint32_t)15ULL), ._1 = true });
@@ -6173,19 +6173,19 @@ static SLC_UNUSED slc_tup_Tup_bool_bool slc_fn_decl_export_flags(Ast* ast, uint3
 }
 
 static SLC_UNUSED slc_tup_Tup_u32_bool slc_fn_runtime_op_code(const slc_string* name) {
-    if (slc_str_eq(slc_string_as_str(name), ((slc_str){ .ptr = (const uint8_t*)"print_u64", .len = 9ULL }))) {
+    if (slc_str_eq(slc_string_as_str(name), ((slc_str){ .ptr = (const uint8_t*)"printU64", .len = 8ULL }))) {
         return ((slc_tup_Tup_u32_bool){ ._0 = ((uint32_t)0ULL), ._1 = true });
-    } else if (slc_str_eq(slc_string_as_str(name), ((slc_str){ .ptr = (const uint8_t*)"print_i64", .len = 9ULL }))) {
+    } else if (slc_str_eq(slc_string_as_str(name), ((slc_str){ .ptr = (const uint8_t*)"printI64", .len = 8ULL }))) {
         return ((slc_tup_Tup_u32_bool){ ._0 = ((uint32_t)1ULL), ._1 = true });
-    } else if (slc_str_eq(slc_string_as_str(name), ((slc_str){ .ptr = (const uint8_t*)"print_hex", .len = 9ULL }))) {
+    } else if (slc_str_eq(slc_string_as_str(name), ((slc_str){ .ptr = (const uint8_t*)"printHex", .len = 8ULL }))) {
         return ((slc_tup_Tup_u32_bool){ ._0 = ((uint32_t)2ULL), ._1 = true });
-    } else if (slc_str_eq(slc_string_as_str(name), ((slc_str){ .ptr = (const uint8_t*)"assert_eq", .len = 9ULL }))) {
+    } else if (slc_str_eq(slc_string_as_str(name), ((slc_str){ .ptr = (const uint8_t*)"assertEq", .len = 8ULL }))) {
         return ((slc_tup_Tup_u32_bool){ ._0 = ((uint32_t)3ULL), ._1 = true });
-    } else if (slc_str_eq(slc_string_as_str(name), ((slc_str){ .ptr = (const uint8_t*)"assert_true", .len = 11ULL }))) {
+    } else if (slc_str_eq(slc_string_as_str(name), ((slc_str){ .ptr = (const uint8_t*)"assertTrue", .len = 10ULL }))) {
         return ((slc_tup_Tup_u32_bool){ ._0 = ((uint32_t)4ULL), ._1 = true });
-    } else if (slc_str_eq(slc_string_as_str(name), ((slc_str){ .ptr = (const uint8_t*)"debug_assert_eq", .len = 15ULL }))) {
+    } else if (slc_str_eq(slc_string_as_str(name), ((slc_str){ .ptr = (const uint8_t*)"debugAssertEq", .len = 13ULL }))) {
         return ((slc_tup_Tup_u32_bool){ ._0 = ((uint32_t)5ULL), ._1 = true });
-    } else if (slc_str_eq(slc_string_as_str(name), ((slc_str){ .ptr = (const uint8_t*)"debug_assert", .len = 12ULL }))) {
+    } else if (slc_str_eq(slc_string_as_str(name), ((slc_str){ .ptr = (const uint8_t*)"debugAssert", .len = 11ULL }))) {
         return ((slc_tup_Tup_u32_bool){ ._0 = ((uint32_t)6ULL), ._1 = true });
     } else {
         return ((slc_tup_Tup_u32_bool){ ._0 = ((uint32_t)0ULL), ._1 = false });
@@ -6205,9 +6205,9 @@ static SLC_UNUSED slc_tup_Tup_u32_bool slc_fn_math_op_code(const slc_string* nam
         return ((slc_tup_Tup_u32_bool){ ._0 = ((uint32_t)4ULL), ._1 = true });
     } else if (slc_str_eq(slc_string_as_str(name), ((slc_str){ .ptr = (const uint8_t*)"round", .len = 5ULL }))) {
         return ((slc_tup_Tup_u32_bool){ ._0 = ((uint32_t)5ULL), ._1 = true });
-    } else if (slc_str_eq(slc_string_as_str(name), ((slc_str){ .ptr = (const uint8_t*)"is_nan", .len = 6ULL }))) {
+    } else if (slc_str_eq(slc_string_as_str(name), ((slc_str){ .ptr = (const uint8_t*)"isNaN", .len = 5ULL }))) {
         return ((slc_tup_Tup_u32_bool){ ._0 = ((uint32_t)6ULL), ._1 = true });
-    } else if (slc_str_eq(slc_string_as_str(name), ((slc_str){ .ptr = (const uint8_t*)"is_inf", .len = 6ULL }))) {
+    } else if (slc_str_eq(slc_string_as_str(name), ((slc_str){ .ptr = (const uint8_t*)"isInf", .len = 5ULL }))) {
         return ((slc_tup_Tup_u32_bool){ ._0 = ((uint32_t)7ULL), ._1 = true });
     } else if (slc_str_eq(slc_string_as_str(name), ((slc_str){ .ptr = (const uint8_t*)"clamp", .len = 5ULL }))) {
         return ((slc_tup_Tup_u32_bool){ ._0 = ((uint32_t)8ULL), ._1 = true });
@@ -10006,7 +10006,7 @@ static SLC_UNUSED uint32_t CheckerState__check_expr(CheckerState* self, Ast* ast
             SLC_UNUSED TypeInfo ti_1716 = ((TypeInfo){0});
             ti_1716 = (*slc_list_List_TypeInfo_at_const((&self->prog.types.infos), (size_t)(target_t_1714)));
             if ((ti_1716.kind) != (TyKind_Struct)) {
-                ({ __auto_type __op_1717 = self; __auto_type __op_1718 = diags; CheckerState__err(__op_1717, __op_1718, (&ex_1562.sp), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"`offset_of` requires a struct type", .len = 34ULL }))); });
+                ({ __auto_type __op_1717 = self; __auto_type __op_1718 = diags; CheckerState__err(__op_1717, __op_1718, (&ex_1562.sp), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"`offsetOf` requires a struct type", .len = 33ULL }))); });
             } else if ((ex_1562.text_id) != (NO_ID)) {
                 SLC_UNUSED slc_string fname_1719 = ((slc_string){0});
                 fname_1719 = slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&ast->strs), (size_t)(ex_1562.text_id))));
@@ -10016,7 +10016,7 @@ static SLC_UNUSED uint32_t CheckerState__check_expr(CheckerState* self, Ast* ast
                     SLC_UNUSED slc_string msg_1721 = ((slc_string){0});
                     msg_1721 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"unknown field `", .len = 15ULL }));
                     ({ slc_string __rd_1722 = slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&ast->strs), (size_t)(ex_1562.text_id)))); slc_string_push_str((&msg_1721), slc_string_as_str((&__rd_1722))); slc_drop_String(&__rd_1722); });
-                    slc_string_push_str((&msg_1721), ((slc_str){ .ptr = (const uint8_t*)"` in `offset_of`", .len = 16ULL }));
+                    slc_string_push_str((&msg_1721), ((slc_str){ .ptr = (const uint8_t*)"` in `offsetOf`", .len = 15ULL }));
                     CheckerState__err(self, diags, (&ex_1562.sp), slc_take_String((&msg_1721)));
                     slc_drop_String(&msg_1721);
                 } else {
@@ -11281,40 +11281,40 @@ static SLC_UNUSED slc_tup_Tup_u32_bool CheckerState__check_builtin_method(Checke
         sop_2096 = NO_ID;
         SLC_UNUSED uint32_t ret_2097 = ((uint32_t)0);
         ret_2097 = TY_VOID;
-        if (slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"to_string", .len = 9ULL }))) {
+        if (slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"toString", .len = 8ULL }))) {
             sop_2096 = ((uint32_t)2ULL);
             ret_2097 = TY_STRING;
         } else if (slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"clone", .len = 5ULL }))) {
             sop_2096 = ((uint32_t)4ULL);
             ret_2097 = TY_STRING;
-        } else if (slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"push_byte", .len = 9ULL }))) {
+        } else if (slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"pushByte", .len = 8ULL }))) {
             sop_2096 = ((uint32_t)5ULL);
             ret_2097 = TY_VOID;
-        } else if (slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"push_str", .len = 8ULL }))) {
+        } else if (slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"pushStr", .len = 7ULL }))) {
             sop_2096 = ((uint32_t)6ULL);
             ret_2097 = TY_VOID;
-        } else if (slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"push_string", .len = 11ULL }))) {
+        } else if (slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"pushString", .len = 10ULL }))) {
             sop_2096 = ((uint32_t)7ULL);
             ret_2097 = TY_VOID;
-        } else if (slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"push_u64", .len = 8ULL }))) {
+        } else if (slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"pushU64", .len = 7ULL }))) {
             sop_2096 = ((uint32_t)8ULL);
             ret_2097 = TY_VOID;
-        } else if (slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"push_i64", .len = 8ULL }))) {
+        } else if (slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"pushI64", .len = 7ULL }))) {
             sop_2096 = ((uint32_t)9ULL);
             ret_2097 = TY_VOID;
-        } else if (slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"push_hex", .len = 8ULL }))) {
+        } else if (slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"pushHex", .len = 7ULL }))) {
             sop_2096 = ((uint32_t)10ULL);
             ret_2097 = TY_VOID;
         } else if (slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"len", .len = 3ULL }))) {
             sop_2096 = ((uint32_t)11ULL);
             ret_2097 = TY_USIZE;
-        } else if (slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"is_empty", .len = 8ULL }))) {
+        } else if (slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"isEmpty", .len = 7ULL }))) {
             sop_2096 = ((uint32_t)12ULL);
             ret_2097 = TY_BOOL;
-        } else if (slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"byte_at", .len = 7ULL }))) {
+        } else if (slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"byteAt", .len = 6ULL }))) {
             sop_2096 = ((uint32_t)13ULL);
             ret_2097 = TY_U8;
-        } else if (slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"as_bytes", .len = 8ULL }))) {
+        } else if (slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"asBytes", .len = 7ULL }))) {
             sop_2096 = ((uint32_t)14ULL);
             ret_2097 = TypeArena__make_slice((&self->prog.types), TY_U8, false);
         } else if (slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"cstr", .len = 4ULL }))) {
@@ -11323,7 +11323,7 @@ static SLC_UNUSED slc_tup_Tup_u32_bool CheckerState__check_builtin_method(Checke
         } else if (slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"eq", .len = 2ULL }))) {
             sop_2096 = ((uint32_t)16ULL);
             ret_2097 = TY_BOOL;
-        } else if (slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"eq_str", .len = 6ULL }))) {
+        } else if (slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"eqStr", .len = 5ULL }))) {
             sop_2096 = ((uint32_t)17ULL);
             ret_2097 = TY_BOOL;
         } else if (slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"clear", .len = 5ULL }))) {
@@ -11378,13 +11378,13 @@ static SLC_UNUSED slc_tup_Tup_u32_bool CheckerState__check_builtin_method(Checke
         } else if (slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"len", .len = 3ULL }))) {
             lop_2108 = ((uint32_t)4ULL);
             ret_2109 = TY_USIZE;
-        } else if (slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"is_empty", .len = 8ULL }))) {
+        } else if (slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"isEmpty", .len = 7ULL }))) {
             lop_2108 = ((uint32_t)5ULL);
             ret_2109 = TY_BOOL;
         } else if (slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"clear", .len = 5ULL }))) {
             lop_2108 = ((uint32_t)6ULL);
             ret_2109 = TY_VOID;
-        } else if (slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"as_slice", .len = 8ULL }))) {
+        } else if (slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"asSlice", .len = 7ULL }))) {
             lop_2108 = ((uint32_t)7ULL);
             ret_2109 = TypeArena__make_slice((&self->prog.types), rti_2095.elem, false);
         } else {
@@ -11580,10 +11580,10 @@ static SLC_UNUSED slc_tup_Tup_u32_bool CheckerState__check_builtin_method(Checke
     want_2172 = ((uint32_t)0ULL);
     if (((slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"clone", .len = 5ULL }))) && ((((rti_2095.kind) == (TyKind_Array)) || ((rti_2095.kind) == (TyKind_Struct)))))) {
         cop_2171 = ((uint32_t)0ULL);
-    } else if (((slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"copy_from", .len = 9ULL }))) && (is_seq_2170))) {
+    } else if (((slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"copyFrom", .len = 8ULL }))) && (is_seq_2170))) {
         cop_2171 = ((uint32_t)1ULL);
         want_2172 = ((uint32_t)1ULL);
-    } else if (((slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"copy_within", .len = 11ULL }))) && (is_seq_2170))) {
+    } else if (((slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"copyWithin", .len = 10ULL }))) && (is_seq_2170))) {
         cop_2171 = ((uint32_t)2ULL);
         want_2172 = ((uint32_t)3ULL);
     } else {
@@ -11674,9 +11674,9 @@ static SLC_UNUSED uint32_t CheckerState__check_copy_method(CheckerState* self, A
     SLC_UNUSED TypeInfo sti_2203 = ((TypeInfo){0});
     sti_2203 = (*slc_list_List_TypeInfo_at_const((&self->prog.types.infos), (size_t)(st_2202)));
     if ((((((sti_2203.kind) != (TyKind_Array)) && ((sti_2203.kind) != (TyKind_Slice)))) || ((sti_2203.elem) != (rti_2177.elem)))) {
-        ({ __auto_type __op_2204 = self; __auto_type __op_2205 = diags; __auto_type __op_2206 = sp; CheckerState__err(__op_2204, __op_2205, __op_2206, slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"`.copy_from` expects an array or a slice of the same element type", .len = 65ULL }))); });
+        ({ __auto_type __op_2204 = self; __auto_type __op_2205 = diags; __auto_type __op_2206 = sp; CheckerState__err(__op_2204, __op_2205, __op_2206, slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"`.copyFrom` expects an array or a slice of the same element type", .len = 64ULL }))); });
     } else if ((((((sti_2203.kind) == (TyKind_Array)) && ((rti_2177.kind) == (TyKind_Array)))) && ((sti_2203.arr_len) != (rti_2177.arr_len)))) {
-        ({ __auto_type __op_2207 = self; __auto_type __op_2208 = diags; __auto_type __op_2209 = sp; CheckerState__err(__op_2207, __op_2208, __op_2209, slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"`.copy_from` needs equal lengths", .len = 32ULL }))); });
+        ({ __auto_type __op_2207 = self; __auto_type __op_2208 = diags; __auto_type __op_2209 = sp; CheckerState__err(__op_2207, __op_2208, __op_2209, slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"`.copyFrom` needs equal lengths", .len = 31ULL }))); });
     }
     return TY_VOID;
 }
@@ -12366,7 +12366,7 @@ static SLC_UNUSED uint32_t CheckerState__check_type_assoc(CheckerState* self, As
             slc_drop_String(&member_2409);
             return __ret_2420;
         }
-        if (slc_str_eq(slc_string_as_str((&member_2409)), ((slc_str){ .ptr = (const uint8_t*)"with_cap", .len = 8ULL }))) {
+        if (slc_str_eq(slc_string_as_str((&member_2409)), ((slc_str){ .ptr = (const uint8_t*)"withCap", .len = 7ULL }))) {
             ExprRes __val_2421 = ((ExprRes){0});
             __val_2421 = slc_fn_mk_expr_res(ResKind_ListOp, ((uint32_t)1ULL), tid_2408, false);
             (*slc_list_List_ExprRes_at_mut((&self->prog.expr_res), (size_t)(eid))) = __val_2421;
@@ -12406,7 +12406,7 @@ static SLC_UNUSED uint32_t CheckerState__check_type_assoc(CheckerState* self, As
             slc_drop_String(&member_2409);
             return __ret_2428;
         }
-        if (slc_str_eq(slc_string_as_str((&member_2409)), ((slc_str){ .ptr = (const uint8_t*)"from_slice", .len = 10ULL }))) {
+        if (slc_str_eq(slc_string_as_str((&member_2409)), ((slc_str){ .ptr = (const uint8_t*)"fromSlice", .len = 9ULL }))) {
             ExprRes __val_2429 = ((ExprRes){0});
             __val_2429 = slc_fn_mk_expr_res(ResKind_StringOp, ((uint32_t)3ULL), tid_2408, false);
             (*slc_list_List_ExprRes_at_mut((&self->prog.expr_res), (size_t)(eid))) = __val_2429;
@@ -14595,7 +14595,7 @@ static SLC_UNUSED void Codegen__emit_preamble(const Codegen* self, slc_string* o
         slc_string_push_str(out, ((slc_str){ .ptr = (const uint8_t*)"static SLC_UNUSED SLC_COLD void slc_assert_eq_fail(uint64_t got, uint64_t want) { slc_wasm_err_cstr(\"assertion failed: got \"); slc_wasm_err_u64(got); slc_wasm_err_cstr(\" (\"); slc_wasm_err_hex(got); slc_wasm_err_cstr(\"), want \"); slc_wasm_err_u64(want); slc_wasm_err_cstr(\" (\"); slc_wasm_err_hex(want); slc_wasm_err_cstr(\")\\n\"); __builtin_trap(); }\n", .len = 348ULL }));
         slc_string_push_str(out, ((slc_str){ .ptr = (const uint8_t*)"static SLC_UNUSED SLC_COLD void slc_assert_true_fail(void) { slc_wasm_err_cstr(\"assertion failed: condition is false\\n\"); __builtin_trap(); }\n", .len = 142ULL }));
         slc_string_push_str(out, ((slc_str){ .ptr = (const uint8_t*)"static SLC_UNUSED SLC_COLD void slc_bounds_fail(size_t off, size_t width, size_t len) { slc_wasm_err_cstr(\"bounds check failed: offset \"); slc_wasm_err_u64((uint64_t)off); slc_wasm_err_cstr(\" + \"); slc_wasm_err_u64((uint64_t)width); slc_wasm_err_cstr(\" > len \"); slc_wasm_err_u64((uint64_t)len); slc_wasm_err_cstr(\"\\n\"); __builtin_trap(); }\n", .len = 341ULL }));
-        slc_string_push_str(out, ((slc_str){ .ptr = (const uint8_t*)"static SLC_UNUSED SLC_COLD void slc_copy_len_fail(size_t dst, size_t src) { slc_wasm_err_cstr(\"copy_from with different lengths: \"); slc_wasm_err_u64((uint64_t)dst); slc_wasm_err_cstr(\" from \"); slc_wasm_err_u64((uint64_t)src); slc_wasm_err_cstr(\"\\n\"); __builtin_trap(); }\n", .len = 273ULL }));
+        slc_string_push_str(out, ((slc_str){ .ptr = (const uint8_t*)"static SLC_UNUSED SLC_COLD void slc_copy_len_fail(size_t dst, size_t src) { slc_wasm_err_cstr(\"copyFrom with different lengths: \"); slc_wasm_err_u64((uint64_t)dst); slc_wasm_err_cstr(\" from \"); slc_wasm_err_u64((uint64_t)src); slc_wasm_err_cstr(\"\\n\"); __builtin_trap(); }\n", .len = 272ULL }));
         slc_string_push_str(out, ((slc_str){ .ptr = (const uint8_t*)"static SLC_UNUSED SLC_COLD void slc_oom_fail(void) { slc_wasm_err_cstr(\"out of memory\\n\"); __builtin_trap(); }\n", .len = 111ULL }));
         slc_string_push_str(out, ((slc_str){ .ptr = (const uint8_t*)"static SLC_UNUSED SLC_COLD void slc_str_oob_fail(size_t i, size_t len) { slc_wasm_err_cstr(\"string index out of bounds: \"); slc_wasm_err_u64((uint64_t)i); slc_wasm_err_cstr(\" >= \"); slc_wasm_err_u64((uint64_t)len); slc_wasm_err_cstr(\"\\n\"); __builtin_trap(); }\n", .len = 260ULL }));
         slc_string_push_str(out, ((slc_str){ .ptr = (const uint8_t*)"static SLC_UNUSED SLC_COLD void slc_str_slice_fail(size_t lo, size_t hi, size_t len) { slc_wasm_err_cstr(\"string slice bounds out of range: \"); slc_wasm_err_u64((uint64_t)lo); slc_wasm_err_cstr(\"..\"); slc_wasm_err_u64((uint64_t)hi); slc_wasm_err_cstr(\" (len \"); slc_wasm_err_u64((uint64_t)len); slc_wasm_err_cstr(\")\\n\"); __builtin_trap(); }\n", .len = 341ULL }));
@@ -14635,7 +14635,7 @@ static SLC_UNUSED void Codegen__emit_preamble(const Codegen* self, slc_string* o
         slc_string_push_str(out, ((slc_str){ .ptr = (const uint8_t*)"static SLC_UNUSED SLC_COLD void slc_assert_eq_fail(uint64_t got, uint64_t want) { fprintf(stderr, \"assertion failed: got %llu (0x%llx), want %llu (0x%llx)\\n\", (unsigned long long)got, (unsigned long long)got, (unsigned long long)want, (unsigned long long)want); exit(1); }\n", .len = 273ULL }));
         slc_string_push_str(out, ((slc_str){ .ptr = (const uint8_t*)"static SLC_UNUSED SLC_COLD void slc_assert_true_fail(void) { fprintf(stderr, \"assertion failed: condition is false\\n\"); exit(1); }\n", .len = 131ULL }));
         slc_string_push_str(out, ((slc_str){ .ptr = (const uint8_t*)"static SLC_UNUSED SLC_COLD void slc_bounds_fail(size_t off, size_t width, size_t len) { fprintf(stderr, \"bounds check failed: offset %zu + %zu > len %zu\\n\", off, width, len); exit(1); }\n", .len = 186ULL }));
-        slc_string_push_str(out, ((slc_str){ .ptr = (const uint8_t*)"static SLC_UNUSED SLC_COLD void slc_copy_len_fail(size_t dst, size_t src) { fprintf(stderr, \"copy_from with different lengths: %zu from %zu\\n\", dst, src); exit(1); }\n", .len = 166ULL }));
+        slc_string_push_str(out, ((slc_str){ .ptr = (const uint8_t*)"static SLC_UNUSED SLC_COLD void slc_copy_len_fail(size_t dst, size_t src) { fprintf(stderr, \"copyFrom with different lengths: %zu from %zu\\n\", dst, src); exit(1); }\n", .len = 165ULL }));
         slc_string_push_str(out, ((slc_str){ .ptr = (const uint8_t*)"static SLC_UNUSED SLC_COLD void slc_oom_fail(void) { fprintf(stderr, \"out of memory\\n\"); exit(1); }\n", .len = 100ULL }));
         slc_string_push_str(out, ((slc_str){ .ptr = (const uint8_t*)"static SLC_UNUSED SLC_COLD void slc_str_oob_fail(size_t i, size_t len) { fprintf(stderr, \"string index out of bounds: %zu >= %zu\\n\", i, len); exit(1); }\n", .len = 153ULL }));
         slc_string_push_str(out, ((slc_str){ .ptr = (const uint8_t*)"static SLC_UNUSED SLC_COLD void slc_str_slice_fail(size_t lo, size_t hi, size_t len) { fprintf(stderr, \"string slice bounds out of range: %zu..%zu (len %zu)\\n\", lo, hi, len); exit(1); }\n", .len = 186ULL }));
@@ -14666,8 +14666,8 @@ static SLC_UNUSED void Codegen__emit_preamble(const Codegen* self, slc_string* o
             slc_string_push_str(out, ((slc_str){ .ptr = (const uint8_t*)"#undef SLC_UNREACHABLE\n#define SLC_UNREACHABLE() slc_trap(__FILE__, __LINE__, \"entered unreachable code\")\n#define SLC_UNREACHABLE_AT(file, line) slc_trap((file), (line), \"entered unreachable code\")\n", .len = 198ULL }));
             slc_string_push_str(out, ((slc_str){ .ptr = (const uint8_t*)"static SLC_UNUSED SLC_COLD void slc_assert_eq_fail_loc(uint64_t got, uint64_t want, const char* file, int line) { slc_wasm_err_loc(file, line); slc_wasm_err_cstr(\"assertion failed: got \"); slc_wasm_err_u64(got); slc_wasm_err_cstr(\" (\"); slc_wasm_err_hex(got); slc_wasm_err_cstr(\"), want \"); slc_wasm_err_u64(want); slc_wasm_err_cstr(\" (\"); slc_wasm_err_hex(want); slc_wasm_err_cstr(\")\\n\"); __builtin_trap(); }\n", .len = 410ULL }));
             slc_string_push_str(out, ((slc_str){ .ptr = (const uint8_t*)"static SLC_UNUSED SLC_COLD void slc_assert_true_fail_loc(const char* file, int line) { slc_wasm_err_loc(file, line); slc_wasm_err_cstr(\"assertion failed: condition is false\\n\"); __builtin_trap(); }\n", .len = 198ULL }));
-            slc_string_push_str(out, ((slc_str){ .ptr = (const uint8_t*)"static SLC_UNUSED SLC_COLD void slc_debug_assert_eq_fail_loc(uint64_t got, uint64_t want, const char* file, int line) { slc_wasm_err_loc(file, line); slc_wasm_err_cstr(\"debug_assert_eq failed: got \"); slc_wasm_err_u64(got); slc_wasm_err_cstr(\" (\"); slc_wasm_err_hex(got); slc_wasm_err_cstr(\"), want \"); slc_wasm_err_u64(want); slc_wasm_err_cstr(\" (\"); slc_wasm_err_hex(want); slc_wasm_err_cstr(\")\\n\"); __builtin_trap(); }\n", .len = 422ULL }));
-            slc_string_push_str(out, ((slc_str){ .ptr = (const uint8_t*)"static SLC_UNUSED SLC_COLD void slc_debug_assert_fail_loc(const char* file, int line) { slc_wasm_err_loc(file, line); slc_wasm_err_cstr(\"debug_assert failed: condition is false\\n\"); __builtin_trap(); }\n", .len = 202ULL }));
+            slc_string_push_str(out, ((slc_str){ .ptr = (const uint8_t*)"static SLC_UNUSED SLC_COLD void slc_debug_assert_eq_fail_loc(uint64_t got, uint64_t want, const char* file, int line) { slc_wasm_err_loc(file, line); slc_wasm_err_cstr(\"debugAssertEq failed: got \"); slc_wasm_err_u64(got); slc_wasm_err_cstr(\" (\"); slc_wasm_err_hex(got); slc_wasm_err_cstr(\"), want \"); slc_wasm_err_u64(want); slc_wasm_err_cstr(\" (\"); slc_wasm_err_hex(want); slc_wasm_err_cstr(\")\\n\"); __builtin_trap(); }\n", .len = 420ULL }));
+            slc_string_push_str(out, ((slc_str){ .ptr = (const uint8_t*)"static SLC_UNUSED SLC_COLD void slc_debug_assert_fail_loc(const char* file, int line) { slc_wasm_err_loc(file, line); slc_wasm_err_cstr(\"debugAssert failed: condition is false\\n\"); __builtin_trap(); }\n", .len = 201ULL }));
             slc_string_push_str(out, ((slc_str){ .ptr = (const uint8_t*)"static SLC_UNUSED SLC_COLD void slc_index_oob_fail_loc(size_t idx, size_t len, const char* file, int line) { slc_wasm_err_loc(file, line); slc_wasm_err_cstr(\"index out of bounds: \"); slc_wasm_err_u64((uint64_t)idx); slc_wasm_err_cstr(\" >= \"); slc_wasm_err_u64((uint64_t)len); slc_wasm_err_cstr(\"\\n\"); __builtin_trap(); }\n", .len = 321ULL }));
             slc_string_push_str(out, ((slc_str){ .ptr = (const uint8_t*)"static SLC_UNUSED SLC_COLD void slc_slice_range_fail_loc(size_t lo, size_t hi, size_t len, const char* file, int line) { slc_wasm_err_loc(file, line); slc_wasm_err_cstr(\"slice bounds out of range: \"); slc_wasm_err_u64((uint64_t)lo); slc_wasm_err_cstr(\"..\"); slc_wasm_err_u64((uint64_t)hi); slc_wasm_err_cstr(\" (len \"); slc_wasm_err_u64((uint64_t)len); slc_wasm_err_cstr(\")\\n\"); __builtin_trap(); }\n", .len = 398ULL }));
             slc_string_push_str(out, ((slc_str){ .ptr = (const uint8_t*)"static SLC_UNUSED SLC_COLD void slc_bounds_fail_loc(size_t off, size_t width, size_t len, const char* file, int line) { slc_wasm_err_loc(file, line); slc_wasm_err_cstr(\"bounds check failed: offset \"); slc_wasm_err_u64((uint64_t)off); slc_wasm_err_cstr(\" + \"); slc_wasm_err_u64((uint64_t)width); slc_wasm_err_cstr(\" > len \"); slc_wasm_err_u64((uint64_t)len); slc_wasm_err_cstr(\"\\n\"); __builtin_trap(); }\n", .len = 403ULL }));
@@ -14682,8 +14682,8 @@ static SLC_UNUSED void Codegen__emit_preamble(const Codegen* self, slc_string* o
             slc_string_push_str(out, ((slc_str){ .ptr = (const uint8_t*)"#undef SLC_UNREACHABLE\n#define SLC_UNREACHABLE() slc_trap(__FILE__, __LINE__, \"entered unreachable code\")\n#define SLC_UNREACHABLE_AT(file, line) slc_trap((file), (line), \"entered unreachable code\")\n", .len = 198ULL }));
             slc_string_push_str(out, ((slc_str){ .ptr = (const uint8_t*)"static SLC_UNUSED SLC_COLD void slc_assert_eq_fail_loc(uint64_t got, uint64_t want, const char* file, int line) { fprintf(stderr, \"%s:%d: assertion failed: got %llu (0x%llx), want %llu (0x%llx)\\n\", file, line, (unsigned long long)got, (unsigned long long)got, (unsigned long long)want, (unsigned long long)want); slc_trap_exit(); }\n", .len = 332ULL }));
             slc_string_push_str(out, ((slc_str){ .ptr = (const uint8_t*)"static SLC_UNUSED SLC_COLD void slc_assert_true_fail_loc(const char* file, int line) { fprintf(stderr, \"%s:%d: assertion failed: condition is false\\n\", file, line); slc_trap_exit(); }\n", .len = 184ULL }));
-            slc_string_push_str(out, ((slc_str){ .ptr = (const uint8_t*)"static SLC_UNUSED SLC_COLD void slc_debug_assert_eq_fail_loc(uint64_t got, uint64_t want, const char* file, int line) { fprintf(stderr, \"%s:%d: debug_assert_eq failed: got %llu (0x%llx), want %llu (0x%llx)\\n\", file, line, (unsigned long long)got, (unsigned long long)got, (unsigned long long)want, (unsigned long long)want); slc_trap_exit(); }\n", .len = 344ULL }));
-            slc_string_push_str(out, ((slc_str){ .ptr = (const uint8_t*)"static SLC_UNUSED SLC_COLD void slc_debug_assert_fail_loc(const char* file, int line) { fprintf(stderr, \"%s:%d: debug_assert failed: condition is false\\n\", file, line); slc_trap_exit(); }\n", .len = 188ULL }));
+            slc_string_push_str(out, ((slc_str){ .ptr = (const uint8_t*)"static SLC_UNUSED SLC_COLD void slc_debug_assert_eq_fail_loc(uint64_t got, uint64_t want, const char* file, int line) { fprintf(stderr, \"%s:%d: debugAssertEq failed: got %llu (0x%llx), want %llu (0x%llx)\\n\", file, line, (unsigned long long)got, (unsigned long long)got, (unsigned long long)want, (unsigned long long)want); slc_trap_exit(); }\n", .len = 342ULL }));
+            slc_string_push_str(out, ((slc_str){ .ptr = (const uint8_t*)"static SLC_UNUSED SLC_COLD void slc_debug_assert_fail_loc(const char* file, int line) { fprintf(stderr, \"%s:%d: debugAssert failed: condition is false\\n\", file, line); slc_trap_exit(); }\n", .len = 187ULL }));
             slc_string_push_str(out, ((slc_str){ .ptr = (const uint8_t*)"static SLC_UNUSED SLC_COLD void slc_index_oob_fail_loc(size_t idx, size_t len, const char* file, int line) { fprintf(stderr, \"%s:%d: index out of bounds: %zu >= %zu\\n\", file, line, idx, len); slc_trap_exit(); }\n", .len = 211ULL }));
             slc_string_push_str(out, ((slc_str){ .ptr = (const uint8_t*)"static SLC_UNUSED SLC_COLD void slc_slice_range_fail_loc(size_t lo, size_t hi, size_t len, const char* file, int line) { fprintf(stderr, \"%s:%d: slice bounds out of range: %zu..%zu (len %zu)\\n\", file, line, lo, hi, len); slc_trap_exit(); }\n", .len = 240ULL }));
             slc_string_push_str(out, ((slc_str){ .ptr = (const uint8_t*)"static SLC_UNUSED SLC_COLD void slc_bounds_fail_loc(size_t off, size_t width, size_t len, const char* file, int line) { fprintf(stderr, \"%s:%d: bounds check failed: offset %zu + %zu > len %zu\\n\", file, line, off, width, len); slc_trap_exit(); }\n", .len = 245ULL }));
@@ -25859,7 +25859,7 @@ static SLC_UNUSED void slc_fn_run_self_test(void) {
     SLC_UNUSED SourceMap csm_5830 = ((SourceMap){0});
     csm_5830 = slc_fn_new_source_map();
     SLC_UNUSED slc_string csrc_5831 = ((slc_string){0});
-    csrc_5831 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"package chktest\nconst MAX_N u32 = 4\nenum Val { Num(u64), Empty }\nstruct Box { items List[u32]\n map Map[String, u64]\n count u32 }\nimpl Box {\n    fn total() u64 { self.count.u64 }\n}\nfn helper(x u32) u32 = x + 1\npub fn main() {\n    var b = Box{items: List[u32].new, map: Map[String, u64].new, count: MAX_N}\n    b.items.push(7)\n    b.map.set(String.from(\"k\"), 99)\n    let _t = (b.total, b.items[0].helper)\n    let _v = b.map.get(\"k\") ?? 0\n    if b.items.pop() {\n    top u32 => assert_eq(top.u64, 7)\n    none => {}\n    }\n    let e Val = .Num(42)\n    let _n = if e {\n    .Num(n) => n\n    Val.Empty => 0\n    }\n    for i in 0..<MAX_N { let _k = i }\n}\n", .len = 643ULL }));
+    csrc_5831 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"package chktest\nconst MAX_N u32 = 4\nenum Val { Num(u64), Empty }\nstruct Box { items List[u32]\n map Map[String, u64]\n count u32 }\nimpl Box {\n    fn total() u64 { self.count.u64 }\n}\nfn helper(x u32) u32 = x + 1\npub fn main() {\n    var b = Box{items: List[u32].new, map: Map[String, u64].new, count: MAX_N}\n    b.items.push(7)\n    b.map.set(String.from(\"k\"), 99)\n    let _t = (b.total, b.items[0].helper)\n    let _v = b.map.get(\"k\") ?? 0\n    if b.items.pop() {\n    top u32 => assertEq(top.u64, 7)\n    none => {}\n    }\n    let e Val = .Num(42)\n    let _n = if e {\n    .Num(n) => n\n    Val.Empty => 0\n    }\n    for i in 0..<MAX_N { let _k = i }\n}\n", .len = 642ULL }));
     SLC_UNUSED uint32_t cfid_5832 = ((uint32_t)0);
     cfid_5832 = ({ __auto_type __op_5833 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"chktest.slc", .len = 11ULL })); uint32_t __tr_5834 = SourceMap__add_file((&csm_5830), __op_5833, slc_string_from_str(slc_string_as_str((&csrc_5831)))); __tr_5834; });
     SLC_UNUSED slc_list_List_Token ctoks_5835 = ((slc_list_List_Token){0});
@@ -30854,9 +30854,9 @@ static SLC_UNUSED uint32_t ParserState__parse_primary(ParserState* self, const S
         if (((((slc_fn_tok_eq_str(sm, (&tok_7230), ((slc_str){ .ptr = (const uint8_t*)"bitcast", .len = 7ULL }))) && (ParserState__at(self, toks, TokKind_LParen)))) && ((!(ParserState__cur(self, toks).after_nl))))) {
             return ParserState__parse_bitcast(self, sm, toks, ast, diags, (&start_7119));
         }
-        if (((((((slc_fn_tok_eq_str(sm, (&tok_7230), ((slc_str){ .ptr = (const uint8_t*)"size_of", .len = 7ULL }))) || (slc_fn_tok_eq_str(sm, (&tok_7230), ((slc_str){ .ptr = (const uint8_t*)"offset_of", .len = 9ULL }))))) && (ParserState__at(self, toks, TokKind_LParen)))) && ((!(ParserState__cur(self, toks).after_nl))))) {
+        if (((((((slc_fn_tok_eq_str(sm, (&tok_7230), ((slc_str){ .ptr = (const uint8_t*)"sizeOf", .len = 6ULL }))) || (slc_fn_tok_eq_str(sm, (&tok_7230), ((slc_str){ .ptr = (const uint8_t*)"offsetOf", .len = 8ULL }))))) && (ParserState__at(self, toks, TokKind_LParen)))) && ((!(ParserState__cur(self, toks).after_nl))))) {
             SLC_UNUSED bool is_offset_7231 = false;
-            is_offset_7231 = slc_fn_tok_eq_str(sm, (&tok_7230), ((slc_str){ .ptr = (const uint8_t*)"offset_of", .len = 9ULL }));
+            is_offset_7231 = slc_fn_tok_eq_str(sm, (&tok_7230), ((slc_str){ .ptr = (const uint8_t*)"offsetOf", .len = 8ULL }));
             ParserState__advance(self, toks);
             self->paren_depth = ((uint32_t)(((uint64_t)(self->paren_depth) + (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL));
             SLC_UNUSED uint32_t tid_7232 = ((uint32_t)0);

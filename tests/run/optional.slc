@@ -9,7 +9,7 @@ struct Node {
 
 fn num(v u64) {
     var s = String.new
-    s.push_u64(v)
+    s.pushU64(v)
     os.println(s)
 }
 
@@ -137,15 +137,15 @@ fn main() {
     }
 
     // Comparison with `none`, also on temporary values that own memory.
-    assert_true(!(half(7) != none))
-    assert_true(!(none == half(8)))
-    assert_true(!(label(1) == none))
-    assert_true(!(label(0) != none))
-    assert_true(!(n.name == none || n.size == none))
+    assertTrue(!(half(7) != none))
+    assertTrue(!(none == half(8)))
+    assertTrue(!(label(1) == none))
+    assertTrue(!(label(0) != none))
+    assertTrue(!(n.name == none || n.size == none))
     var stack = List[u32].new
     stack.push(1)
-    assert_true(stack.pop() != none)
-    assert_true(stack.pop() == none)
+    assertTrue(stack.pop() != none)
+    assertTrue(stack.pop() == none)
     var i u32 = 0
     for label(i) == none { i += 1 }
     num(i.u64)

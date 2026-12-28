@@ -177,7 +177,7 @@ package main
 pub fn main() {
     var a [8]u32
     let n = a[0].usize + 3
-    n.u64.assert_eq(3)
+    n.u64.assertEq(3)
     $body
 }
 EOF
@@ -190,9 +190,9 @@ EOF
     fi
 }
 
-check_copy_fail "copy_from" $'let b = a.clone\n    a[0..<n].copy_from(b[0..<4])'
-check_copy_fail "bounds check" 'a.copy_within(0, 6, n)'
-check_copy_fail "E0201" $'let b [4]u32 = [0, 0, 0, 0]\n    a.copy_from(b)'
+check_copy_fail "copyFrom" $'let b = a.clone\n    a[0..<n].copyFrom(b[0..<4])'
+check_copy_fail "bounds check" 'a.copyWithin(0, 6, n)'
+check_copy_fail "E0201" $'let b [4]u32 = [0, 0, 0, 0]\n    a.copyFrom(b)'
 
 # 5. Temporary parts/slices rejection
 echo "[5/8] temporary parts rejection"
@@ -204,10 +204,10 @@ struct S {
     a [2]String
 }
 
-fn arr() [2]String = ["x".to_string, "yz".to_string]
-fn mk() S = S{name: "abc".to_string, n: 5, a: arr()}
+fn arr() [2]String = ["x".toString, "yz".toString]
+fn mk() S = S{name: "abc".toString, n: 5, a: arr()}
 fn plain() [3]u32 = [1, 2, 3]
-fn tup() (String, u32) = ("abc".to_string, 4)
+fn tup() (String, u32) = ("abc".toString, 4)
 fn list() List[u32] = List[u32].new
 
 pub fn main() {'
@@ -225,13 +225,13 @@ check_temp_reject() {
     fi
 }
 
-check_temp_reject 'arr()[1].len.u64.assert_eq(2)'
-check_temp_reject 'mk().name.len.u64.assert_eq(3)'
-check_temp_reject 'mk().n.u64.assert_eq(5)'
-check_temp_reject 'mk().a[1].len.u64.assert_eq(2)'
-check_temp_reject 'tup().1.u64.assert_eq(4)'
-check_temp_reject $'let s = plain()[0..<2]\n    s[1].u64.assert_eq(2)'
-check_temp_reject $'let s = list().as_slice\n    s.len.u64.assert_eq(0)'
+check_temp_reject 'arr()[1].len.u64.assertEq(2)'
+check_temp_reject 'mk().name.len.u64.assertEq(3)'
+check_temp_reject 'mk().n.u64.assertEq(5)'
+check_temp_reject 'mk().a[1].len.u64.assertEq(2)'
+check_temp_reject 'tup().1.u64.assertEq(4)'
+check_temp_reject $'let s = plain()[0..<2]\n    s[1].u64.assertEq(2)'
+check_temp_reject $'let s = list().asSlice\n    s.len.u64.assertEq(0)'
 
 # 6. Parser progress (no stall on malformed separators)
 echo "[6/8] parser progress"
@@ -295,7 +295,7 @@ for bad in 'fn main() u32 { 3 }' 'fn main(x i32) { let _ = x }'; do
     fi
 done
 
-# 8. Stage 1 expanded features (@export, size_of/offset_of, const/inferred arrays, defer/diverge, fn pointers)
+# 8. Stage 1 expanded features (@export, sizeOf/offsetOf, const/inferred arrays, defer/diverge, fn pointers)
 echo "[8/8] Stage 1 expanded features"
 cat >"$TMPDIR/export_test.slc" <<'EOF'
 package main
@@ -345,22 +345,22 @@ fn early_ret(x u32, mut log List[u32]) u32 {
 }
 
 pub fn main() {
-    DOUBLED.len.u64.assert_eq(4)
-    INFERRED.len.u64.assert_eq(5)
-    MAT[2][1].u64.assert_eq(6)
+    DOUBLED.len.u64.assertEq(4)
+    INFERRED.len.u64.assertEq(5)
+    MAT[2][1].u64.assertEq(6)
     let local_inf [_]u16 = [7, 8, 9]
-    local_inf[2].u64.assert_eq(9)
-    size_of(Pair).u64.assert_eq(16)
-    offset_of(Pair, b).u64.assert_eq(8)
+    local_inf[2].u64.assertEq(9)
+    sizeOf(Pair).u64.assertEq(16)
+    offsetOf(Pair, b).u64.assertEq(8)
 
     var log = List[u32].new
-    early_ret(0, mut log).u64.assert_eq(99)
-    log.len.u64.assert_eq(1)
+    early_ret(0, mut log).u64.assertEq(99)
+    log.len.u64.assertEq(1)
     log.clear()
-    early_ret(3, mut log).u64.assert_eq(31)
-    log.len.u64.assert_eq(2)
-    log[0].u64.assert_eq(2)
-    log[1].u64.assert_eq(1)
+    early_ret(3, mut log).u64.assertEq(31)
+    log.len.u64.assertEq(2)
+    log[0].u64.assertEq(2)
+    log[1].u64.assertEq(1)
 
     var sum u32 = 0
     for i in 0..<5 {
@@ -369,31 +369,31 @@ pub fn main() {
         defer { sum += 100 }
         sum += maybe(i.u32 + 1) ?? break
     }
-    sum.u64.assert_eq(380)
+    sum.u64.assertEq(380)
 
     let f fn(u32, u32) u32 = &add
-    f(1, 2).u64.assert_eq(3)
-    OPS[1](9, 4).u64.assert_eq(5)
+    f(1, 2).u64.assertEq(3)
+    OPS[1](9, 4).u64.assertEq(5)
     var d = Device{base: 10, read: &sub}
-    d.read(d.base, 1).u64.assert_eq(9)
+    d.read(d.base, 1).u64.assertEq(9)
     d.read = f
-    d.read(replace(mut d), 1).u64.assert_eq(11)
+    d.read(replace(mut d), 1).u64.assertEq(11)
     let two = &pair
-    two(5)[1].u64.assert_eq(6)
-    assert_true(f == &add)
+    two(5)[1].u64.assertEq(6)
+    assertTrue(f == &add)
 
     let fn_n u32 = 42
     let fn_neg i32 = -7
     let fn_pi f64 = 3.14159
     let fn_name = String.from("slc")
-    assert_true(f"n={fn_n}" == "n=42")
-    assert_true(f"{fn_n:04x}" == "002a")
-    assert_true(f"{fn_n:X}" == "2A")
-    assert_true(f"{5:04b}" == "0101")
-    assert_true(f"{fn_neg:04}" == "-007")
-    assert_true(f"{fn_pi:.2}" == "3.14")
-    assert_true(f"{fn_name:>5}" == "  slc")
-    assert_true(f"{{ok}}" == "{ok}")
+    assertTrue(f"n={fn_n}" == "n=42")
+    assertTrue(f"{fn_n:04x}" == "002a")
+    assertTrue(f"{fn_n:X}" == "2A")
+    assertTrue(f"{5:04b}" == "0101")
+    assertTrue(f"{fn_neg:04}" == "-007")
+    assertTrue(f"{fn_pi:.2}" == "3.14")
+    assertTrue(f"{fn_name:>5}" == "  slc")
+    assertTrue(f"{{ok}}" == "{ok}")
 }
 EOF
 check_portable_and_modes "$TMPDIR/stage1_expanded.slc"
@@ -424,33 +424,33 @@ fn opt_chain(x u32) u32 | None {
 
 pub fn main() {
     let r0 = read_num(0)
-    assert_true(r0 is IoErr)
-    assert_true(r0 is Error)
-    assert_true(r0 is not u32)
+    assertTrue(r0 is IoErr)
+    assertTrue(r0 is Error)
+    assertTrue(r0 is not u32)
     let r2 = read_num(2)
-    assert_true(r2 is u32)
-    assert_true(r2 is not Error)
+    assertTrue(r2 is u32)
+    assertTrue(r2 is not Error)
     let p0 = parse_and_double(0)
-    assert_true(p0 is IoErr)
+    assertTrue(p0 is IoErr)
     let p2 = parse_and_double(2)
-    assert_true(p2 is ParseErr)
+    assertTrue(p2 is ParseErr)
     let p3 = parse_and_double(3)
     var got u32 = 0
     if p3 {
     v u32 => got = v
     e Error => got = 999
     }
-    got.u64.assert_eq(60)
+    got.u64.assertEq(60)
     var err_hit u32 = 0
     if p2 {
     v u32 => err_hit = v
     e Error => err_hit = 77
     }
-    err_hit.u64.assert_eq(77)
-    assert_true(opt_chain(0) is None)
-    assert_true(opt_chain(4) is u32)
+    err_hit.u64.assertEq(77)
+    assertTrue(opt_chain(0) is None)
+    assertTrue(opt_chain(4) is u32)
     let ov = opt_chain(4) ?? 0
-    ov.u64.assert_eq(9)
+    ov.u64.assertEq(9)
 }
 EOF
 check_portable_and_modes "$TMPDIR/stage1_unions.slc"
@@ -508,14 +508,14 @@ fn describe(green bool) u32 {
 }
 pub fn main() {
     let g = shapes.grid(4)
-    g.cells[0].u64.assert_eq(9)
-    g.cells[LAST].u64.assert_eq(11)
-    shapes.sum(g).u64.assert_eq(30)
+    g.cells[0].u64.assertEq(9)
+    g.cells[LAST].u64.assertEq(11)
+    shapes.sum(g).u64.assertEq(30)
     let local_g = Grid{size: 7}
-    local_g.size.u64.assert_eq(7)
-    scale(3).u64.assert_eq(300)
-    describe(true).u64.assert_eq(1)
-    describe(false).u64.assert_eq(5)
+    local_g.size.u64.assertEq(7)
+    scale(3).u64.assertEq(300)
+    describe(true).u64.assertEq(1)
+    describe(false).u64.assertEq(5)
 }
 EOF
 check_portable_and_modes "$TMPDIR/mp/app"
@@ -554,27 +554,27 @@ fn run0(f fn() u32) u32 = f()
 fn mutate(mut p Point, f fn(mut Point)) { f(mut p) }
 
 pub fn main() {
-    id[u64](5).assert_eq(5)
-    id(42.u32).u64.assert_eq(42)
-    texel[PSMCT32](7).u64.assert_eq(28)
-    texel[PSMT8](7).u64.assert_eq(7)
+    id[u64](5).assertEq(5)
+    id(42.u32).u64.assertEq(42)
+    texel[PSMCT32](7).u64.assertEq(28)
+    texel[PSMT8](7).u64.assertEq(7)
 
     var b = Box[u32].of(10)
-    b.get.u64.assert_eq(10)
+    b.get.u64.assertEq(10)
     b.set(25)
-    b.get.u64.assert_eq(25)
+    b.get.u64.assertEq(25)
 
     let r Ring[u32, 4] = Ring{items: [11, 22, 33, 44]}
-    r.first.u64.assert_eq(11)
-    r.cap.u64.assert_eq(4)
+    r.first.u64.assertEq(11)
+    r.cap.u64.assertEq(4)
 
     let dbl fn(u32) u32 = | x u32 | x * 2
-    apply_u32(7, dbl).u64.assert_eq(14)
-    apply_u32(10, | x | x + 5).u64.assert_eq(15)
-    run0(|| 42).u64.assert_eq(42)
+    apply_u32(7, dbl).u64.assertEq(14)
+    apply_u32(10, | x | x + 5).u64.assertEq(15)
+    run0(|| 42).u64.assertEq(42)
     var p = Point{x: 1, y: 2}
     mutate(mut p, | mut q | { q.x += 10 })
-    p.x.u64.assert_eq(11)
+    p.x.u64.assertEq(11)
 }
 EOF
 check_portable_and_modes "$TMPDIR/stage1_generics_closures.slc"

@@ -99,7 +99,7 @@ impl TypeArena {
     mut fn push_predef(info TypeInfo, mangle Str) u32 {
         let id = self.infos.len.u32
         self.infos.push(info)
-        self.mangles.push(move mangle.to_string)
+        self.mangles.push(move mangle.toString)
         self.drop_cache.push(0)
         self.intern.set(mangle, id)
         id
@@ -147,11 +147,11 @@ impl TypeArena {
         }
         var m = String.new
         if signed {
-            m.push_byte('i')
+            m.pushByte('i')
         } else {
-            m.push_byte('u')
+            m.pushByte('u')
         }
-        m.push_u64(width.u64)
+        m.pushU64(width.u64)
         var ti = mk_type_info(TyKind.Int)
         ti.width = width
         ti.is_signed = signed
@@ -161,15 +161,15 @@ impl TypeArena {
     mut fn make_endian(width u8, signed bool, big bool) u32 {
         var m = String.new
         if signed {
-            m.push_byte('i')
+            m.pushByte('i')
         } else {
-            m.push_byte('u')
+            m.pushByte('u')
         }
-        m.push_u64(width.u64)
+        m.pushU64(width.u64)
         if big {
-            m.push_str("be")
+            m.pushStr("be")
         } else {
-            m.push_str("le")
+            m.pushStr("le")
         }
         var ti = mk_type_info(TyKind.Endian)
         ti.width = width
@@ -182,12 +182,12 @@ impl TypeArena {
         var ti = mk_type_info(TyKind.Vec)
         ti.elem = elem
         ti.arr_len = lanes
-        self.intern_type(ti, move mangle.to_string)
+        self.intern_type(ti, move mangle.toString)
     }
 
     mut fn make_option(elem u32) u32 {
         var m = String.from("Opt_")
-        m.push_string(self.mangles[elem])
+        m.pushString(self.mangles[elem])
         var ti = mk_type_info(TyKind.Option)
         ti.elem = elem
         self.intern_type(ti, move m)
@@ -242,8 +242,8 @@ impl TypeArena {
         }
         var mname = String.from("Union")
         for i in 0..<flat.len {
-            mname.push_byte('_')
-            mname.push_string(self.mangles[flat[i]])
+            mname.pushByte('_')
+            mname.pushString(self.mangles[flat[i]])
         }
         if self.intern.get(mname) {
         existing u32 => return existing
@@ -274,7 +274,7 @@ impl TypeArena {
 
     mut fn make_list(elem u32) u32 {
         var m = String.from("List_")
-        m.push_string(self.mangles[elem])
+        m.pushString(self.mangles[elem])
         var ti = mk_type_info(TyKind.List)
         ti.elem = elem
         self.intern_type(ti, move m)
@@ -282,9 +282,9 @@ impl TypeArena {
 
     mut fn make_map(key u32, val u32) u32 {
         var m = String.from("Map_")
-        m.push_string(self.mangles[key])
-        m.push_byte('_')
-        m.push_string(self.mangles[val])
+        m.pushString(self.mangles[key])
+        m.pushByte('_')
+        m.pushString(self.mangles[val])
         var ti = mk_type_info(TyKind.Map)
         ti.key = key
         ti.val = val
@@ -294,8 +294,8 @@ impl TypeArena {
     mut fn make_tuple(elems List[u32]) u32 {
         var m = String.from("Tup")
         for i in 0..<elems.len {
-            m.push_byte('_')
-            m.push_string(self.mangles[elems[i]])
+            m.pushByte('_')
+            m.pushString(self.mangles[elems[i]])
         }
         if self.intern.get(m) {
         existing u32 =>
@@ -314,9 +314,9 @@ impl TypeArena {
 
     mut fn make_array(elem u32, arr_len u64) u32 {
         var m = String.from("Arr_")
-        m.push_u64(arr_len)
-        m.push_byte('_')
-        m.push_string(self.mangles[elem])
+        m.pushU64(arr_len)
+        m.pushByte('_')
+        m.pushString(self.mangles[elem])
         var ti = mk_type_info(TyKind.Array)
         ti.elem = elem
         ti.arr_len = arr_len
@@ -328,7 +328,7 @@ impl TypeArena {
         if is_mut {
             m = String.from("MutSlice_")
         }
-        m.push_string(self.mangles[elem])
+        m.pushString(self.mangles[elem])
         var ti = mk_type_info(TyKind.Slice)
         ti.elem = elem
         ti.is_mut = is_mut
@@ -341,15 +341,15 @@ impl TypeArena {
         for i + 1 < params.len {
             let mode = params[i]
             let pt = params[i + 1]
-            m.push_byte('m')
-            m.push_u64(mode.u64)
-            m.push_byte('_')
-            m.push_string(self.mangles[pt])
-            m.push_byte('_')
+            m.pushByte('m')
+            m.pushU64(mode.u64)
+            m.pushByte('_')
+            m.pushString(self.mangles[pt])
+            m.pushByte('_')
             i += 2
         }
-        m.push_str("R_")
-        m.push_string(self.mangles[ret])
+        m.pushStr("R_")
+        m.pushString(self.mangles[ret])
         if self.intern.get(m) {
         existing u32 => return existing
         none => {}
@@ -370,7 +370,7 @@ impl TypeArena {
         if is_mut {
             m = String.from("MutPtr_")
         }
-        m.push_string(self.mangles[elem])
+        m.pushString(self.mangles[elem])
         var ti = mk_type_info(TyKind.Ptr)
         ti.elem = elem
         ti.is_mut = is_mut
@@ -379,7 +379,7 @@ impl TypeArena {
 
     mut fn make_own(elem u32) u32 {
         var m = String.from("Own_")
-        m.push_string(self.mangles[elem])
+        m.pushString(self.mangles[elem])
         var ti = mk_type_info(TyKind.Own)
         ti.elem = elem
         self.intern_type(ti, move m)
@@ -441,12 +441,12 @@ impl TypeArena {
         _ => {}
         }
         if name.len >= 2 {
-            let c0 = name.byte_at(0)
+            let c0 = name.byteAt(0)
             if c0 == 'u' || c0 == 'i' {
                 var w u32 = 0
                 var ok = true
                 for i in 1..<name.len {
-                    let b = name.byte_at(i)
+                    let b = name.byteAt(i)
                     if b < '0' || b > '9' {
                         ok = false
                         break

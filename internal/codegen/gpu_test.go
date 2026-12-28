@@ -54,39 +54,39 @@ pub struct Params {
 pub fn main() {
     var cfg = gpu.DeviceConfig.defaults
     var dev = gpu.open(cfg) ?? os.exit(1)
-    var dst = gpu.Buffer[u32].storage_rw(mut dev, 4, "dst")
+    var dst = gpu.Buffer[u32].storageRW(mut dev, 4, "dst")
     var ring = gpu.Ring[u32].new(mut dev, 4, 2, "stage")
     var pr = gpu.ParamRing[Params].new(mut dev, 4, 2, "params")
     var rb = gpu.ReadbackRing[u32].new(mut dev, 4, 2, "rb")
 
-    ring.next_frame()
-    pr.next_frame()
+    ring.nextFrame()
+    pr.nextFrame()
     var lease = ring.alloc(2) ?? os.exit(1)
     let s = lease.slice()
     s[0] = 0x11223344
     s[1] = 0x55667788
     let span = ring.commit(move lease)
-    assert_true(ring.alloc(100) == none)
+    assertTrue(ring.alloc(100) == none)
     let _off = pr.push(Params{count: 2, _pad0: 0, _pad1: 0, _pad2: 0}) ?? os.exit(1)
     let _o1 = pr.push(Params{count: 3, _pad0: 0, _pad1: 0, _pad2: 0}) ?? os.exit(1)
     let _o2 = pr.push(Params{count: 4, _pad0: 0, _pad1: 0, _pad2: 0}) ?? os.exit(1)
     let _o3 = pr.push(Params{count: 5, _pad0: 0, _pad1: 0, _pad2: 0}) ?? os.exit(1)
-    assert_true(pr.push(Params{count: 6, _pad0: 0, _pad1: 0, _pad2: 0}) == none)
+    assertTrue(pr.push(Params{count: 6, _pad0: 0, _pad1: 0, _pad2: 0}) == none)
 
     var enc = dev.encoder()
-    enc.copy_buffer(span, mut dst, 0)
-    let ticket = enc.copy_to_readback(dst, 0, 2, mut rb)
+    enc.copyBuffer(span, mut dst, 0)
+    let ticket = enc.copyToReadback(dst, 0, 2, mut rb)
     let _sub = dev.submit(move enc)
 
     let poll = rb.wait(mut dev, ticket)
-    assert_true(poll.is_ready)
+    assertTrue(poll.isReady)
     let guard = poll.take()
     if guard != none {
         let px = guard.slice
-        assert_eq(px[0].u64, 0x11223344)
-        assert_eq(px[1].u64, 0x55667788)
+        assertEq(px[0].u64, 0x11223344)
+        assertEq(px[1].u64, 0x55667788)
     } else {
-        assert_true(false)
+        assertTrue(false)
     }
     os.println("GPU_TEST_OK")
 }
@@ -231,38 +231,38 @@ pub struct DrawParams {
 pub fn main() {
     var backing [1024]u8
     var pbacking [1024]u8
-    var ring = gpu.MappedRing[u32].from_raw(&mut backing[0], 16, 2)
-    var pr = gpu.MappedParamRing[DrawParams].from_raw(&mut pbacking[0], 2, 2)
+    var ring = gpu.MappedRing[u32].fromRaw(&mut backing[0], 16, 2)
+    var pr = gpu.MappedParamRing[DrawParams].fromRaw(&mut pbacking[0], 2, 2)
 
     var lease = ring.alloc(3) ?? os.exit(1)
     let dst = lease.slice()
     dst[0] = 0x11112222
     dst[1] = 0x33334444
     dst[2] = 0x55556666
-    assert_eq(lease.elem_offset.u64, 0)
-    assert_eq(lease.byte_offset.u64, 0)
-    assert_eq(ring.used_bytes.u64, 12)
-    assert_true(ring.alloc(100) == none)
-    assert_true(ring.alloc(0xFFFFFFFFFFFFFFFF) == none)
+    assertEq(lease.elemOffset.u64, 0)
+    assertEq(lease.byteOffset.u64, 0)
+    assertEq(ring.usedBytes.u64, 12)
+    assertTrue(ring.alloc(100) == none)
+    assertTrue(ring.alloc(0xFFFFFFFFFFFFFFFF) == none)
 
     let off0 = pr.push(DrawParams{prim_count: 3, stride: 4, _pad0: 0, _pad1: 0}) ?? os.exit(1)
     let off1 = pr.push(DrawParams{prim_count: 7, stride: 4, _pad0: 0, _pad1: 0}) ?? os.exit(1)
-    assert_eq(off0.u64, 0)
-    assert_eq(off1.u64, 256)
-    assert_true(pr.push(DrawParams{prim_count: 9, stride: 4, _pad0: 0, _pad1: 0}) == none)
+    assertEq(off0.u64, 0)
+    assertEq(off1.u64, 256)
+    assertTrue(pr.push(DrawParams{prim_count: 9, stride: 4, _pad0: 0, _pad1: 0}) == none)
 
-    ring.next_frame()
-    pr.next_frame()
-    assert_eq(ring.current_frame.u64, 1)
-    assert_eq(ring.frame_byte_offset.u64, 64)
-    assert_true(ring.alloc(2) != none)
-    assert_true(pr.push(DrawParams{prim_count: 1, stride: 4, _pad0: 0, _pad1: 0}) != none)
+    ring.nextFrame()
+    pr.nextFrame()
+    assertEq(ring.currentFrame.u64, 1)
+    assertEq(ring.frameByteOffset.u64, 64)
+    assertTrue(ring.alloc(2) != none)
+    assertTrue(pr.push(DrawParams{prim_count: 1, stride: 4, _pad0: 0, _pad1: 0}) != none)
 
     var tape = gpu.CmdTape.new(8)
     tape.push4(1, 0, off1, 3)
     let w = tape.words
-    assert_eq(w.len.u64, 4)
-    assert_eq(w[2].u64, 256)
+    assertEq(w.len.u64, 4)
+    assertEq(w[2].u64, 256)
     os.println("MAPPED_RING_OK")
 }
 `

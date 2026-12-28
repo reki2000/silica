@@ -107,8 +107,8 @@ fn place_root_path(ast Ast, prog CheckedProg, eid u32) (String, bool) {
                 (String.new, false)
             } else {
                 var p = base.0
-                p.push_byte('.')
-                p.push_string(ast.strs[ex.text_id])
+                p.pushByte('.')
+                p.pushString(ast.strs[ex.text_id])
                 (p, true)
             }
         }
@@ -133,15 +133,15 @@ fn paths_overlap(a String, b String) bool {
     if a == b { return true }
     if a.len < b.len {
         var pref = a.clone
-        pref.push_byte('.')
-        if b.len > pref.len && String.from_slice(b, 0, pref.len) == pref {
+        pref.pushByte('.')
+        if b.len > pref.len && String.fromSlice(b, 0, pref.len) == pref {
             return true
         }
     }
     if b.len < a.len {
         var pref = b.clone
-        pref.push_byte('.')
-        if a.len > pref.len && String.from_slice(a, 0, pref.len) == pref {
+        pref.pushByte('.')
+        if a.len > pref.len && String.fromSlice(a, 0, pref.len) == pref {
             return true
         }
     }
@@ -178,8 +178,8 @@ impl BorrowChecker {
                 let nm = ast.strs[ex.text_id].clone
                 if self.moved.has(nm) {
                     var msg = String.from("use of moved value `")
-                    msg.push_string(nm)
-                    msg.push_byte('`')
+                    msg.pushString(nm)
+                    msg.pushByte('`')
                     diags.error("E0305", ex.sp, move msg)
                 }
             }
@@ -212,8 +212,8 @@ impl BorrowChecker {
             let pr = place_root_path(ast, prog, ex.lhs_id)
             if pr.1 && self.moved.has(pr.0) {
                 var msg = String.from("use of moved value `")
-                msg.push_string(pr.0)
-                msg.push_byte('`')
+                msg.pushString(pr.0)
+                msg.pushByte('`')
                 diags.error("E0305", ex.sp, move msg)
             }
             self.check_expr_bc(ast, prog, ex.lhs_id, mut diags)
@@ -223,8 +223,8 @@ impl BorrowChecker {
             let pr = place_root_path(ast, prog, eid)
             if pr.1 && self.moved.has(pr.0) {
                 var msg = String.from("use of moved value `")
-                msg.push_string(pr.0)
-                msg.push_byte('`')
+                msg.pushString(pr.0)
+                msg.pushByte('`')
                 diags.error("E0305", ex.sp, move msg)
             }
             self.check_expr_bc(ast, prog, ex.lhs_id, mut diags)
@@ -302,13 +302,13 @@ impl BorrowChecker {
         }
         ExprKind.MethodCall => {
             self.check_expr_bc(ast, prog, ex.lhs_id, mut diags)
-            // Check disjoint borrow for copy_from(dst, src)
+            // Check disjoint borrow for copyFrom(dst, src)
             if er.kind == ResKind.CopyOp && er.target_id == 1 && ex.items_len >= 1 {
                 let dst_p = place_root_path(ast, prog, ex.lhs_id)
                 let src_aid = ast.call_args[ast.u32_pool[ex.items_start]].expr_id
                 let src_p = place_root_path(ast, prog, src_aid)
                 if dst_p.1 && src_p.1 && paths_overlap(dst_p.0, src_p.0) {
-                    diags.error_str("E0302", ex.sp, "overlapping mutable and immutable borrows in `copy_from` (use `copy_within` for overlapping ranges)")
+                    diags.error_str("E0302", ex.sp, "overlapping mutable and immutable borrows in `copyFrom` (use `copyWithin` for overlapping ranges)")
                 }
             }
             for i in 0..<ex.items_len {

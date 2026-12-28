@@ -8,5 +8,5 @@ pub fn main() {
     var from = move rx
     let data = from.data
     let _ = from.recv()
-    data.len.u64.print_hex
+    data.len.u64.printHex
 }

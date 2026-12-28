@@ -149,30 +149,30 @@ fn below(x u32) u32 {
 
 pub fn main() {
     let c = Cfg{default: 1, view: 2, of: 3, as: 4, case: 5, struct: 6}
-    print_u64((c.default + c.view + c.of + c.as + c.case + c.struct).u64)
+    printU64((c.default + c.view + c.of + c.as + c.case + c.struct).u64)
     let default u32 = 5
     let of u32 = 6
-    print_u64((default + of).u64)
+    printU64((default + of).u64)
     let b = Buf[4].new([9, 8, 7, 6])
-    print_u64(b.cap.u64 * 10 + b.first.u64)
-    print_u64(id[u64](5))
+    printU64(b.cap.u64 * 10 + b.first.u64)
+    printU64(id[u64](5))
     let z = zero[u8]()
-    print_u64(z.len.u64)
-    print_u64((texel[PSMCT32](10) + texel[PSMT8](1) + texel[2 + 3](1)).u64)
-    print_u64(sum([1, 2, 3, 4]).u64)
-    print_u64((area(.Circle(2)) + area(.Rect(3, 4)) + area(.Dot)).u64)
+    printU64(z.len.u64)
+    printU64((texel[PSMCT32](10) + texel[PSMT8](1) + texel[2 + 3](1)).u64)
+    printU64(sum([1, 2, 3, 4]).u64)
+    printU64((area(.Circle(2)) + area(.Rect(3, 4)) + area(.Dot)).u64)
     let c2 = next(.Red)
     if c2 == .Green && .Blue != c2 {
-        print_u64(1)
+        printU64(1)
     }
     let r = load(true)
     if r is not IoErr {
-        print_u64(r.u64)
+        printU64(r.u64)
     }
     let _ = load(false)
     let _ = load(false)
-    print_u64((classify('q') * 1000 + classify('5') * 100 + classify(' ') * 10 + classify('_')).u64)
-    print_u64((below(2) * 100 + below(3) * 10 + below(4)).u64)
+    printU64((classify('q') * 1000 + classify('5') * 100 + classify(' ') * 10 + classify('_')).u64)
+    printU64((below(2) * 100 + below(3) * 10 + below(4)).u64)
     let sum2 = 1
         + 2
         + 3
@@ -180,22 +180,22 @@ pub fn main() {
         && true
         || false
     if both {
-        print_u64(66)
+        printU64(66)
     }
     var cnt = Counter{n: 0}
     cnt.inc()
     cnt
         ..inc()
         ..n += 5
-    print_u64(cnt.get.u64)
+    printU64(cnt.get.u64)
     let fresh = Counter{n: 1}
         ..inc()
-    print_u64(fresh.n.u64)
+    printU64(fresh.n.u64)
     let tab = [Row{x: 3}, Row{x: 4}]
     let IDX usize = 1
-    print_u64(tab[IDX].x)
+    printU64(tab[IDX].x)
     let sl = tab[1..<]
-    print_u64(sl.len.u64 + tab[..<1].len.u64 + tab[0..<2].len.u64 + tab[..<].len.u64)
+    printU64(sl.len.u64 + tab[..<1].len.u64 + tab[0..<2].len.u64 + tab[..<].len.u64)
     let ring = Ring[u32, 3].new([1, 2, 3])
-    print_u64((ring.items[1] + ring.last).u64)
+    printU64((ring.items[1] + ring.last).u64)
 }

@@ -110,12 +110,12 @@ The receiver and the arguments of a call, and the operands of a binary operator,
 
 ### Bit, ALU, Math, Memory & SIMD Helpers
 
-- **ALU flags** (returns `{ val T, c u1, v u1, z u1, n u1, h u1 }`): `alu.add(a, b, cin)` / `a.alu_add(b, cin)`, `alu.sub(a, b, bin)` / `a.alu_sub(b, bin)`.
-- **Saturating arithmetic**: `sat_add(a, b)` / `a.sat_add(b)`, `sat_sub(a, b)` / `a.sat_sub(b)`.
-- **Bit helpers**: `x.bit(n)` (`bool`), `bits.concat(a, b, ...)`, `rol`, `ror`, `rcl`, `rcr`, `clz`, `popcnt`, `rev`, `bits.carry_at(bit, a, b, cin)`, `bits.extract(x, hi, lo)`.
+- **ALU flags** (returns `{ val T, c u1, v u1, z u1, n u1, h u1 }`): `alu.add(a, b, cin)` / `a.aluAdd(b, cin)`, `alu.sub(a, b, bin)` / `a.aluSub(b, bin)`.
+- **Saturating arithmetic**: `satAdd(a, b)` / `a.satAdd(b)`, `satSub(a, b)` / `a.satSub(b)`.
+- **Bit helpers**: `x.bit(n)` (`bool`), `bits.concat(a, b, ...)`, `rol`, `ror`, `rcl`, `rcr`, `clz`, `popcnt`, `rev`, `bits.carryAt(bit, a, b, cin)`, `bits.extract(x, hi, lo)`.
 - **Unaligned endian memory ops** (on `[N]u8`, `[]u8`, `mut []u8`, `List[u8]`): `read_u16le`, `read_u32le`, `read_u16be`, `read_u32be`, `write_u16le`, `write_u32le`, `write_u16be`, `write_u32be`.
-- **Floating-point math** (`f32`/`f64`, UFCS or `math.*`): `sqrt`, `abs`, `floor`, `ceil`, `trunc`, `round`, `is_nan`, `is_inf`, `clamp(lo, hi)`.
-- **SIMD**: `u8x16.splat(v)`, scalar constructors (`f64x2(a, b)`, `f32x4(a, b, c, d)`, `i32x4(...)`, etc.), `u8x16.load(arr)`, `v.store(mut arr)`, `lut.swizzle_dyn(idx)`, constant lane indexing (`v[0]`, `v[1] = x`, `v[2] += y`), elementwise `+`, `-`, `*`, `/`, `&`, `|`, `^`, `<<`, `>>`, `~`, comparisons (`eq`, `ne`, `lt`, `le`, `gt`, `ge`), `mask.select(a, b)`, `min`, `max`, `clamp(lo, hi)`, `abs` (float & signed int), reductions (`any`, `all`, `bitmask`), element conversions (`to_f32x4`, `to_i32x4`, `to_u32x4`, `to_f64x2`, `to_i64x2`, `to_u64x2`, `to_i16x8`, `to_u16x8`, `to_i8x16`, `to_u8x16`), saturating narrowing (`pack_u16_sat`, `pack_i16_sat`, `pack_u8_sat`, `pack_i8_sat`), and widening (`widen_lo`, `widen_hi`).
+- **Floating-point math** (`f32`/`f64`, UFCS or `math.*`): `sqrt`, `abs`, `floor`, `ceil`, `trunc`, `round`, `isNaN`, `isInf`, `clamp(lo, hi)`.
+- **SIMD**: `u8x16.splat(v)`, scalar constructors (`f64x2(a, b)`, `f32x4(a, b, c, d)`, `i32x4(...)`, etc.), `u8x16.load(arr)`, `v.store(mut arr)`, `lut.swizzleDyn(idx)`, constant lane indexing (`v[0]`, `v[1] = x`, `v[2] += y`), elementwise `+`, `-`, `*`, `/`, `&`, `|`, `^`, `<<`, `>>`, `~`, comparisons (`eq`, `ne`, `lt`, `le`, `gt`, `ge`), `mask.select(a, b)`, `min`, `max`, `clamp(lo, hi)`, `abs` (float & signed int), reductions (`any`, `all`, `bitmask`), element conversions (`to_f32x4`, `to_i32x4`, `to_u32x4`, `to_f64x2`, `to_i64x2`, `to_u64x2`, `to_i16x8`, `to_u16x8`, `to_i8x16`, `to_u8x16`), saturating narrowing (`pack_u16_sat`, `pack_i16_sat`, `pack_u8_sat`, `pack_i8_sat`), and widening (`widenLo`, `widenHi`).
 
 ### UFCS, Zero-Arg Calls & Cascades
 
@@ -153,7 +153,7 @@ Resolution order for `x.f(args...)` / `x.f`:
 1. Direct `struct`/`bitstruct`/`view` field (`bitstruct.raw` included; colliding with a 0-arg method is `E0201`).
 2. Numeric/endian type conversion or `.native`.
 3. Method from `impl ... for TypeOf(x)`.
-4. Built-in UFCS helper (`alu_add`, `rol`, `sat_add`, `store`, `swizzle_dyn`, etc.).
+4. Built-in UFCS helper (`aluAdd`, `rol`, `satAdd`, `store`, `swizzleDyn`, etc.).
 5. Free function `f(x, args...)` in the same package.
 
 Dart-style `..` cascades sit immediately above assignment `=`:
@@ -256,9 +256,9 @@ impl Bus for CpuBus {
   ```silica
   let val = cpu.read_reg(3)
   if val != none {
-      val.u64.assert_eq(25)
+      val.u64.assertEq(25)
   } else {
-      assert_true(false)
+      assertTrue(false)
   }
   ```
   Direct reassignment (`x = ...`) or passing `mut x` with the full union type invalidates narrowing; loop bodies pre-invalidate variables mutated inside the loop.
@@ -303,14 +303,14 @@ fn append(mut dst List[String], move item String) {
 - **Temporary values**: A value that owns memory needs a name before a part of it is read. Write `let a = f()` and then `a[0].len`, as `f()[0].len` is `E0305`. A slice of a temporary value is `E0305` too. Methods and arguments take a temporary value as it is, as in `f().len`, and parts of plain data are fine, as in `position().x`.
 - **Explicit copies**: Arrays and structs over 64 bytes move on assignment, so a large copy always shows in the source. These methods copy plain data, which owns no memory and is not `@noncopy`:
   - `value.clone` copies an array or a struct: `self.saved = self.regs.clone`.
-  - `dst.copy_from(src)` copies an array or a slice over another: `b[0..<n].copy_from(a[4..<4 + n])`. The lengths must be equal. This is checked at compile time for two arrays and otherwise at run time, in release builds too.
-  - `s.copy_within(from, to, count)` copies elements inside one array or slice. The ranges may overlap, and their bounds are always checked.
+  - `dst.copyFrom(src)` copies an array or a slice over another: `b[0..<n].copyFrom(a[4..<4 + n])`. The lengths must be equal. This is checked at compile time for two arrays and otherwise at run time, in release builds too.
+  - `s.copyWithin(from, to, count)` copies elements inside one array or slice. The ranges may overlap, and their bounds are always checked.
 - Slices (`[]T`, `mut []T`) and `view`s are second-class borrows and cannot be stored inside `struct` or `enum` fields (`E0301`).
-- **Last-use borrow release (NLL)**: Local borrows (including tuple bindings from `split_at` / `split_at_mut`) end after their last use in the enclosing block, allowing subsequent mutations of the owner without extra `{ ... }` scopes.
+- **Last-use borrow release (NLL)**: Local borrows (including tuple bindings from `splitAt` / `splitAtMut`) end after their last use in the enclosing block, allowing subsequent mutations of the owner without extra `{ ... }` scopes.
 - **Single-receiver borrow returns**: Methods (`fn` / `mut fn`, and free functions with at most one borrowed parameter) may return `[]T`, `mut []T`, or a `view` (e.g., `mut fn cpu_bus() CpuBus = self`). Returning a borrow derived from a local variable or with an ambiguous origin is rejected (`E0301`).
 - **Disjoint slicing, swapping & endian reinterpret views**:
-  - `s.split_at(mid)` -> `([]T, []T)` and `s.split_at_mut(mid)` -> `(mut []T, mut []T)` split an array or slice at `mid` (bounds-checked in release builds too); the two halves from `split_at_mut` are tracked as disjoint from each other while overlapping `s`.
-  - `s.swap_at(i, j)` swaps two elements in place (works for any `T`, including Move and `@linear` types; bounds-checked in release builds too).
+  - `s.splitAt(mid)` -> `([]T, []T)` and `s.splitAtMut(mid)` -> `(mut []T, mut []T)` split an array or slice at `mid` (bounds-checked in release builds too); the two halves from `splitAtMut` are tracked as disjoint from each other while overlapping `s`.
+  - `s.swapAt(i, j)` swaps two elements in place (works for any `T`, including Move and `@linear` types; bounds-checked in release builds too).
   - Byte containers (`[N]u8`, `[]u8`, `mut []u8`) provide `.as_u16le`, `.as_u16be`, `.as_u32le`, `.as_u32be`, `.as_u64le`, `.as_u64be` (and signed `i16..i64` plus `_mut()` variants) returning packed, `may_alias` endian slices (`len = byte_len / sizeof(E)`) with zero UB and full borrow tracking.
 - **Partial move & refill**: Moving out a single field (`let x = move s.field`) leaves sibling fields usable, and plain assignment (`s.field = new_val`) refills the moved field so the whole struct becomes usable again.
 - **`@linear` resources**: A `@linear` struct (implies `@noncopy`) must be explicitly consumed (`move`) on every non-diverging path before leaving scope, returning, `?`, `break`, `continue`, or overwriting; discarding with `_` or as an expression statement is also rejected (`E0315`). A `move fn` method on a `@linear` struct consumes `self` (provided its fields are not `@linear`).
@@ -323,10 +323,10 @@ fn append(mut dst List[String], move item String) {
 - **Tail-call dispatch**: `@interp` functions use `become callee(args...)` to guarantee tail calls (`__attribute__((preserve_none))` + `__attribute__((musttail))` under Clang C23; plain `return` under `--portable-c`). `become` forbids escaping local borrows or skipping live `Own[T]` drops (`E0306`).
 - **C / Flutter / Wasm exports**: `@repr(c)`, `@export(C)`, `@export(flutter)`, `@export(wasm)`, and `extern "C" { fn ... }`.
 - **WebAssembly targets**: `--target=wasm32` (`wasm32-unknown-unknown`) emits freestanding reactor C with `SLC_WASM_FREESTANDING`, SIMD128, tail calls (`return_call`), and exported `slc_alloc`/`slc_free`. `--target=wasm32-wasi` (`wasm32-wasip1`) targets WASI. Use `--target-cpu <cpu>` to pass `-march=<cpu>` (native) or `-mcpu=<cpu>` (`wasm32*`).
-- **Debug runtime checks (`--debug`)**: Enables `-O0 -g` by default, `file:line` diagnostics, bounds checks (fixed array, slice, slice range, SIMD `load`/`store` on slices), integer `/` & `%` zero-division and signed overflow checks (while `+`, `-`, `*`, `<<`, `>>` remain wrapping), `NULL` checks on raw pointer operations in `unsafe`, unreachable traps, `debug_assert` / `debug_assert_eq`, and ASan+UBSan on native non-shared non-Windows executables (on Windows, `-DSLC_DEBUG` runtime checks are enabled without `-fsanitize=address,undefined`).
-- **Bounds checking policy**: Constant out-of-bounds array indices (`[4]T` indexed by `9`) and constant invalid slice bounds (`a[2..<9]`, `a[3..<1]`) are rejected at compile time (`E0201`). Dynamic fixed-array and slice bounds checks run under `--debug` only (omitted in release builds for zero overhead); `List[T]`, `read_u*le` / `write_u*le`, `copy_from` and `copy_within` always check bounds.
-- **Compound shift assignments, attributes, and layout queries**: `<<=` and `>>=` compound assignments follow the same wrapping/masked shift rules as `<<` and `>>`. Unknown `@attr` attributes and invalid `@inline` arguments are compile-time errors (`E0201`); supported function attributes include `@inline` / `@inline(always)` / `@inline(never)`, `@interp`, `@cc(...)`, and `@export(...)`. Fixed array lengths accept compile-time constant integer expressions (`[N * 2]T`). `offset_of(StructType, field)` returns the C field byte offset (`usize`).
-- **GPU & WebGPU (`std.gpu`)**: Import `std.gpu` to access `gpu.*` handles (`Device`, `Buffer[T]`, `Ring[T]`, `Lease[T]`, `ParamRing[T]`, `ReadbackRing[T]`, `MappedRead[T]`, `Texture`, `Sampler`, `Surface`, `KernelSet`, `Encoder`, `ComputePass`, `DirtyPages`) as well as backend-independent zero-dependency adapters (`MappedRing[T]`, `MappedLease[T]`, `MappedParamRing[T]`, `CmdTape`). Structs annotated with `@repr(c) @gpu_layout(storage | uniform)` are verified byte-for-byte against WGSL layout (`E0501`). Built-ins `size_of(T)`, `offset_of(T, field)`, and `unsafe { slice_from_raw(ptr, count) }` support zero-copy staging buffers, and `slc bindgen --wgsl` emits matching WGSL structs and `bitstruct : u32` accessors. Use `--target=wasm32-webgpu` to emit the command-tape backend with a sibling `.webgpu.mjs` bridge, or `--gpu=wgpu` to enable the native `webgpu.h` hook.
+- **Debug runtime checks (`--debug`)**: Enables `-O0 -g` by default, `file:line` diagnostics, bounds checks (fixed array, slice, slice range, SIMD `load`/`store` on slices), integer `/` & `%` zero-division and signed overflow checks (while `+`, `-`, `*`, `<<`, `>>` remain wrapping), `NULL` checks on raw pointer operations in `unsafe`, unreachable traps, `debugAssert` / `debugAssertEq`, and ASan+UBSan on native non-shared non-Windows executables (on Windows, `-DSLC_DEBUG` runtime checks are enabled without `-fsanitize=address,undefined`).
+- **Bounds checking policy**: Constant out-of-bounds array indices (`[4]T` indexed by `9`) and constant invalid slice bounds (`a[2..<9]`, `a[3..<1]`) are rejected at compile time (`E0201`). Dynamic fixed-array and slice bounds checks run under `--debug` only (omitted in release builds for zero overhead); `List[T]`, `read_u*le` / `write_u*le`, `copyFrom` and `copyWithin` always check bounds.
+- **Compound shift assignments, attributes, and layout queries**: `<<=` and `>>=` compound assignments follow the same wrapping/masked shift rules as `<<` and `>>`. Unknown `@attr` attributes and invalid `@inline` arguments are compile-time errors (`E0201`); supported function attributes include `@inline` / `@inline(always)` / `@inline(never)`, `@interp`, `@cc(...)`, and `@export(...)`. Fixed array lengths accept compile-time constant integer expressions (`[N * 2]T`). `offsetOf(StructType, field)` returns the C field byte offset (`usize`).
+- **GPU & WebGPU (`std.gpu`)**: Import `std.gpu` to access `gpu.*` handles (`Device`, `Buffer[T]`, `Ring[T]`, `Lease[T]`, `ParamRing[T]`, `ReadbackRing[T]`, `MappedRead[T]`, `Texture`, `Sampler`, `Surface`, `KernelSet`, `Encoder`, `ComputePass`, `DirtyPages`) as well as backend-independent zero-dependency adapters (`MappedRing[T]`, `MappedLease[T]`, `MappedParamRing[T]`, `CmdTape`). Structs annotated with `@repr(c) @gpu_layout(storage | uniform)` are verified byte-for-byte against WGSL layout (`E0501`). Built-ins `sizeOf(T)`, `offsetOf(T, field)`, and `unsafe { sliceFromRaw(ptr, count) }` support zero-copy staging buffers, and `slc bindgen --wgsl` emits matching WGSL structs and `bitstruct : u32` accessors. Use `--target=wasm32-webgpu` to emit the command-tape backend with a sibling `.webgpu.mjs` bridge, or `--gpu=wgpu` to enable the native `webgpu.h` hook.
 
 ### Threads (`std.thread`)
 
@@ -356,8 +356,8 @@ let h = spawn device_main(move rx, move tx)
 - **`thread.scope { ... }`** opens a lexical parallel scope where `spawn` may borrow outer variables (`[]T`, `mut []T`, `view`, read/`mut` parameters) because all handles created inside the scope cannot escape it (`E0310`) and are joined before the block exits. Conflicting mutable borrows across scoped `spawn` calls or the main thread are rejected (`E0302`).
 - **Arguments** of an unscoped `spawn` are values of the thread: a parameter is either Copy or `move` (`E0311`). Slices and views cannot go to an unscoped thread (`E0310`). A raw pointer needs an `unsafe` block around the `spawn`, or a struct with `@unsafe_send` around the pointer (`E0313`). A struct with `@nonsend` stays on its thread.
 - **`thread.Pipe[T].new(count, bytes)`** gives the two ends of a queue with one sender and one receiver. It holds `count` messages, and `bytes` bytes for the data that comes with them. `T` is plain data (`E0310`).
-  - `send(v)` and `send_with(v, data)` wait while the pipe is full, and return `false` when the receiver is gone. `try_send` and `try_send_with` return `false` instead of waiting.
-  - `recv()` waits for a message, and returns `none` when the sender is gone and the pipe is empty. `try_recv()` returns `none` instead of waiting.
+  - `send(v)` and `sendWith(v, data)` wait while the pipe is full, and return `false` when the receiver is gone. `trySend` and `trySendWith` return `false` instead of waiting.
+  - `recv()` waits for a message, and returns `none` when the sender is gone and the pipe is empty. `tryRecv()` returns `none` instead of waiting.
   - `data` is the data of the last message. It is a borrow of the receiver, so it cannot be used after the next `recv`. The place of a message is free again only at the next `recv`.
   - The program stops when the data of one message is larger than `bytes`.
 - **`thread.Latch[T].new(v)`** gives the two ends of a place for one value, which a new one replaces. `send(v)` never waits. `load` reads the present value, which stays. `recv()` waits for a value that this receiver has not got yet, so it can miss values in between. `share()` makes another receiver.
@@ -370,12 +370,12 @@ A thread that waits looks at the queue for a short time and then sleeps.
 ### `os.*` & Runtime Helpers
 
 - `os.argc`, `os.argv(i)`
-- `os.read_file(path)` (`String | None`), `os.write_file(path, content)` (`bool`)
-- `os.exec(cmd)` (`i32`), `os.exec_args(args List[String])` (`i32`)
+- `os.readFile(path)` (`String | None`), `os.writeFile(path, content)` (`bool`)
+- `os.exec(cmd)` (`i32`), `os.execArgs(args List[String])` (`i32`)
 - `os.print(s)`, `os.println(s)`, `os.eprint(s)`, `os.eprintln(s)`, `os.exit(code)`
-- `os.is_dir(path)` (`bool`), `os.list_dir(path)` (`List[String] | None`, sorted, excluding `.` and `..`)
-- `os.remove_file(path)` (`bool`), `os.mkdir_all(path)` (`bool`), `os.pid` (`u64`)
-- Runtime helpers: `print_u64`, `print_i64`, `print_hex`, `assert_eq`, `assert_true`, `debug_assert` (eliminated in release), `debug_assert_eq` (eliminated in release)
+- `os.isDir(path)` (`bool`), `os.listDir(path)` (`List[String] | None`, sorted, excluding `.` and `..`)
+- `os.removeFile(path)` (`bool`), `os.mkdirAll(path)` (`bool`), `os.pid` (`u64`)
+- Runtime helpers: `printU64`, `printI64`, `printHex`, `assertEq`, `assertTrue`, `debugAssert` (eliminated in release), `debugAssertEq` (eliminated in release)
 
 ### Diagnostic Error Codes
 

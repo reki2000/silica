@@ -862,7 +862,7 @@ func (e *MethodCallExpr) NodeSpan() span.Span { return e.Span }
 func (e *MethodCallExpr) exprNode()           {}
 
 // TypeAssocExpr represents type-associated access or calls such as
-// `List[Expr].new`, `Map[String, u64].new`, `List[u8].with_cap(16)`, `u8x16.load(arr)`, or `String.from(s)`.
+// `List[Expr].new`, `Map[String, u64].new`, `List[u8].withCap(16)`, `u8x16.load(arr)`, or `String.from(s)`.
 type TypeAssocExpr struct {
 	Type      TypeExpr
 	Member    string
@@ -1122,7 +1122,7 @@ type AsmExpr struct {
 func (e *AsmExpr) NodeSpan() span.Span { return e.Span }
 func (e *AsmExpr) exprNode()           {}
 
-// SizeOfExpr represents `size_of(Type)`.
+// SizeOfExpr represents `sizeOf(Type)`.
 type SizeOfExpr struct {
 	Type TypeExpr
 	Span span.Span
@@ -1131,7 +1131,7 @@ type SizeOfExpr struct {
 func (e *SizeOfExpr) NodeSpan() span.Span { return e.Span }
 func (e *SizeOfExpr) exprNode()           {}
 
-// OffsetOfExpr represents `offset_of(Type, field)`.
+// OffsetOfExpr represents `offsetOf(Type, field)`.
 type OffsetOfExpr struct {
 	Type  TypeExpr
 	Field string

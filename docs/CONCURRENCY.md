@@ -62,7 +62,7 @@ Silica v0.3 はヒープクロージャを持たず、また Stage 1 自己ホ�
 
 `T` が `Send`（第 5 節参照）を満たす任意の型であるとき、以下の組み込みジェネリック型を提供する。
 
-- `Chan[T]`: チャネル生成用の型名前空間（値としては実体化せず、関連関数 `new` / `with_cap` でエンドポイント対を生成する。`List[T].new` / `List[T].with_cap(n)` と同一の呼び出し規約）。
+- `Chan[T]`: チャネル生成用の型名前空間（値としては実体化せず、関連関数 `new` / `withCap` でエンドポイント対を生成する。`List[T].new` / `List[T].withCap(n)` と同一の呼び出し規約）。
 - `Sender[T]`: 送信エンドポイントハンドル（`Move` 型、`NeedsDrop == true`、8 バイト不透明ポインタ表現）。
 - `Receiver[T]`: 受信エンドポイントハンドル（`Move` 型、`NeedsDrop == true`、8 バイト不透明ポインタ表現）。
 
@@ -71,11 +71,11 @@ Silica v0.3 はヒープクロージャを持たず、また Stage 1 自己ホ�
 let (tx, rx) = Chan[u64].new
 
 // バッファ付き（容量 64 の FIFO リングバッファ）チャネルの生成
-let (job_tx, job_rx) = Chan[Job].with_cap(64)
+let (job_tx, job_rx) = Chan[Job].withCap(64)
 ```
 
 - `Chan[T].new`: 容量 `0` のランデブーチャネルを生成し、`(Sender[T], Receiver[T])`（初期カウント `tx_count = 1`, `rx_count = 1`）を返す。送信者と受信者が同時に揃った時点でスタック間ゼロコピー転送が行われる。
-- `Chan[T].with_cap(cap usize)`: 容量 `cap` の有界リングバッファチャネルを生成し、`(Sender[T], Receiver[T])` を返す。`cap == 0` を渡した場合は `Chan[T].new` と同一のランデブーチャネルとなる（負数や符号付き整数は既存の `List[T].with_cap` と同様 `E0201`）。
+- `Chan[T].withCap(cap usize)`: 容量 `cap` の有界リングバッファチャネルを生成し、`(Sender[T], Receiver[T])` を返す。`cap == 0` を渡した場合は `Chan[T].new` と同一のランデブーチャネルとなる（負数や符号付き整数は既存の `List[T].withCap` と同様 `E0201`）。
 
 > **不変 `self` レシーバ設計**: チャネル内部の同期は共有ヘッダのミューテックスによってスレッド安全に保護されるため、`Sender[T]` / `Receiver[T]` の全メソッド（`send`, `recv`, `close`, `clone` 等）は変更借用 `mut self` ではなく読み取り借用 `self` をとる。これにより `let (tx, rx) = ...` のまま `var` なしで送受信でき、構造体フィールドに格納された `Sender[T]` からも手軽に送信できる。一方、別スレッドへハンドルの所有権を渡す際は `Move` 型であるため明示的な `move tx` が強制される。
 
@@ -84,10 +84,10 @@ let (job_tx, job_rx) = Chan[Job].with_cap(64)
 | シグネチャ | 説明 |
 | :--- | :--- |
 | `fn send(move val T) bool` *(T が Copy の場合は `val T`)* | ブロッキング送信。バッファに空きがあるか待機中の受信者がいれば `val` の所有権をチャネルへ移転し `true` を返す。満杯（または `cap == 0` で受信者不在）なら空きができるまでブロックする。すべての `Receiver[T]` が既に `drop` されている場合（`rx_count == 0`）はブロックせず、`val` を決定的に `drop` して `false` を返す。**明示的 `tx.close` 済みのチャネルへの `send` は実行時パニックとなる。** |
-| `fn try_send(move val T) TrySend[T]` | 非ブロッキング送信。即座に転送・格納できれば `TrySend.Sent`、満杯（またはランデブー相手不在）なら所有権を呼び出し元へ返却する `TrySend.Full(val)`、明示クローズ済みまたは `rx_count == 0` なら `TrySend.Closed(val)` を返す。 |
+| `fn trySend(move val T) TrySend[T]` | 非ブロッキング送信。即座に転送・格納できれば `TrySend.Sent`、満杯（またはランデブー相手不在）なら所有権を呼び出し元へ返却する `TrySend.Full(val)`、明示クローズ済みまたは `rx_count == 0` なら `TrySend.Closed(val)` を返す。 |
 | `fn close()` | チャネルを明示的にクローズ状態（`explicitly_closed = true`）にし、待機中の全受信者・送信者を起床させる。既に明示的 `close` 済みのチャネルに対する再度の `close` 呼び出しは実行時パニック（double-close panic）となる。 |
 | `fn clone() Sender[T]` | 送信参照カウント `tx_count` をアトミックに +1 し、同一チャネルを指す新しい `Sender[T]` ハンドルを返す（MPMC ファンアウト用）。明示クローズ済みチャネルの `clone` も有効だが、クローズ状態は維持される。 |
-| `fn is_closed() bool` | 明示クローズ済み、または `rx_count == 0`（送信不能状態）であれば `true` を返す。 |
+| `fn isClosed() bool` | 明示クローズ済み、または `rx_count == 0`（送信不能状態）であれば `true` を返す。 |
 | `fn len() usize` | 現在リングバッファ内に滞留している要素数のスナップショットを返す（`cap == 0` では常に `0`）。 |
 | `fn cap() usize` | チャネルのバッファ容量を返す。 |
 
@@ -96,9 +96,9 @@ let (job_tx, job_rx) = Chan[Job].with_cap(64)
 | シグネチャ | 説明 |
 | :--- | :--- |
 | `fn recv() T \| None` | ブロッキング受信。バッファ内要素または待機中の送信者から要素を 1 つ取り出し `T` の値として所有権を返す。空かつ未クローズ（`tx_count > 0 && !explicitly_closed`）の間はブロックする。**クローズ済みかつバッファが空（drained）になった時点で `none` を返す。** |
-| `fn try_recv() TryRecv[T]` | 非ブロッキング受信。即座に要素を取得できれば `TryRecv.Item(val)`、未クローズだが現在要素がなければ `TryRecv.Empty`、クローズ済みかつバッファが空なら `TryRecv.Closed` を返す。 |
+| `fn tryRecv() TryRecv[T]` | 非ブロッキング受信。即座に要素を取得できれば `TryRecv.Item(val)`、未クローズだが現在要素がなければ `TryRecv.Empty`、クローズ済みかつバッファが空なら `TryRecv.Closed` を返す。 |
 | `fn clone() Receiver[T]` | 受信参照カウント `rx_count` をアトミックに +1 し、同一チャネルを指す新しい `Receiver[T]` ハンドルを返す（MPMC ワーカープール用）。複数の受信者が同時に待機する場合、各メッセージはいずれか **1 つの受信者のみ**に FIFO 順で配信される。 |
-| `fn is_closed() bool` | 明示クローズ済みまたは `tx_count == 0` **かつ** バッファが空（今後 `recv` が永久に `none` のみを返す状態）であれば `true` を返す。 |
+| `fn isClosed() bool` | 明示クローズ済みまたは `tx_count == 0` **かつ** バッファが空（今後 `recv` が永久に `none` のみを返す状態）であれば `true` を返す。 |
 | `fn len() usize` | 現在リングバッファ内に滞留している要素数のスナップショットを返す。 |
 | `fn cap() usize` | チャネルのバッファ容量を返す。 |
 
@@ -120,9 +120,9 @@ enum TryRecv[T] {
 }
 ```
 
-- `TrySend[T]` 補助プロパティ（0 引数メソッド）: `.is_sent` (`bool`), `.is_full` (`bool`), `.is_closed` (`bool`)。
-- `TryRecv[T]` 補助プロパティ（0 引数メソッド）: `.is_item` (`bool`), `.is_empty` (`bool`), `.is_closed` (`bool`)。
-- `T` が `NeedsDrop` の場合、`TrySend[T]` および `TryRecv[T]` も自動的に `NeedsDrop` となり、`tx.try_send(move frame)` の戻り値を `case` で取り出さずに捨てた場合でも、`Full(T)` / `Closed(T)` 内のペイロードは文終端で `slc_drop_TrySend_*` により決定的に解放される（メモリリークは一切発生しない）。
+- `TrySend[T]` 補助プロパティ（0 引数メソッド）: `.is_sent` (`bool`), `.is_full` (`bool`), `.isClosed` (`bool`)。
+- `TryRecv[T]` 補助プロパティ（0 引数メソッド）: `.is_item` (`bool`), `.isEmpty` (`bool`), `.isClosed` (`bool`)。
+- `T` が `NeedsDrop` の場合、`TrySend[T]` および `TryRecv[T]` も自動的に `NeedsDrop` となり、`tx.trySend(move frame)` の戻り値を `case` で取り出さずに捨てた場合でも、`Full(T)` / `Closed(T)` 内のペイロードは文終端で `slc_drop_TrySend_*` により決定的に解放される（メモリリークは一切発生しない）。
 
 ### 2.5 クローズ状態遷移と決定的 `drop` の意味論
 
@@ -147,7 +147,7 @@ for msg in rx {
 
 // 0 始まりの受信通し番号 (usize) 付き形式
 for idx, msg in rx {
-    print_u64(idx.u64)
+    printU64(idx.u64)
     process(move msg)
 }
 ```
@@ -178,14 +178,14 @@ fn checksum_worker(id u32, move rx Receiver[List[u8]]) u64 {
 }
 
 pub fn launch() {
-    let (tx, rx) = Chan[List[u8]].with_cap(8)
+    let (tx, rx) = Chan[List[u8]].withCap(8)
     let handle = spawn checksum_worker(1, move rx) // JoinHandle[u64]
     var data = List[u8].new
     data.push(0xAA)
     tx.send(move data)
     tx.close()
     let digest = handle.join()
-    digest.print_hex
+    digest.printHex
 }
 ```
 
@@ -200,14 +200,14 @@ pub fn launch() {
 短いタスクのためにトップレベル関数を別途定義せずに済むよう、**明示キャプチャリスト**を持つインライン `spawn` ブロックを提供する（キャプチャが 0 個で戻り値が `void` の場合は `spawn { ... }` と書ける）。
 
 ```silica
-let (tx, rx) = Chan[String].with_cap(1)
+let (tx, rx) = Chan[String].withCap(1)
 let tag = String.from("worker-0")
 let limit u32 = 100
 
 let h = spawn(move tx, move tag, limit) u32 {
     var msg = move tag
-    msg.push_str(":done=")
-    msg.push_u64(limit.u64)
+    msg.pushStr(":done=")
+    msg.pushU64(limit.u64)
     tx.send(move msg)
     limit
 }
@@ -338,7 +338,7 @@ case after_ms(16):
    - `case tx.send(move pkt):` のように送信アームに `move pkt`（または `Move` 型の右辺値式 `make_pkt()`）を渡した場合、`pkt` は `select` 突入時の先行評価で一時スロット `__sel_val_k` へムーブ（`slc_take_*`）され、**どのアームが選択された場合でも元の変数 `pkt` は消費済み（`defMoved = true`）**となる。
    - その送信アーム `k` が選択された場合、`__sel_val_k` の所有権がチャネルへ移転される。
    - **別のアーム（受信アーム・別送信アーム・`after_*`・`else:`）が選択された場合**、アーム本体の実行に入る直前に未選択送信スロット `__sel_val_k` に対して `slc_drop_<T>(&__sel_val_k)` が確定的に呼び出される。
-   - これにより、実行経路によらず変数のムーブ状態が静的に一意に定まり、二重解放もメモリリークも絶対に発生しない。（送信失敗時に `pkt` の所有権を手元に残して回収したい場合は 2.4 節の `tx.try_send(move pkt)` を使用する。）
+   - これにより、実行経路によらず変数のムーブ状態が静的に一意に定まり、二重解放もメモリリークも絶対に発生しない。（送信失敗時に `pkt` の所有権を手元に残して回収したい場合は 2.4 節の `tx.trySend(move pkt)` を使用する。）
 
 ### 4.3 公平性（擬似乱数ポーリング順）と決定論的再現 (`SLC_SELECT_SEED`)
 
@@ -414,7 +414,7 @@ Silica ではユーザが `impl Send for MyType` のようなトレイト実装�
 | コード | 意味と発生条件 |
 | :--- | :--- |
 | `E0310` | **非 `Send` / 非 `Sync` 型のスレッド境界違反**: 第 2 級借用（`[]T`, `mut []T`, `view`, `Scope`, `ScopedJoinHandle[T]`）または `@nonsend` 型を `Chan[T]` 要素型、非スコープ `spawn` の引数/キャプチャ/戻り値、または `s.spawn` の非 `Sync` 共有借用に使用した場合。 |
-| `E0311` | **スレッド間 `move` / 仮引数モード違反**: 非 `Copy`（`Move`）左辺値を `move` なしで `tx.send` / `tx.try_send` / `spawn(...)` に渡した場合、または非スコープ `spawn` で `mut` 仮引数もしくは非 `Copy` 借用仮引数を持つ関数を呼び出した場合。 |
+| `E0311` | **スレッド間 `move` / 仮引数モード違反**: 非 `Copy`（`Move`）左辺値を `move` なしで `tx.send` / `tx.trySend` / `spawn(...)` に渡した場合、または非スコープ `spawn` で `mut` 仮引数もしくは非 `Copy` 借用仮引数を持つ関数を呼び出した場合。 |
 | `E0312` | **暗黙キャプチャ違反**: インライン `spawn(captures...) { ... }` または `s.spawn(captures...) { ... }` ブロック内で、キャプチャリストに明示列挙されていない外側ローカル変数を参照した場合。 |
 | `E0313` | **生ポインタの非 `unsafe` スレッド境界越え**: `*const T` / `*mut T`（または `@unsafe_send` を持たない生ポインタ内包型）を `Chan[T]` に指定したか、`unsafe` ブロック外で `spawn` / `s.spawn` に渡した場合。 |
 | `E0314` | **未使用 `JoinHandle[T]` の暗黙破棄**: 非スコープ `spawn` の戻り値 `JoinHandle[T]` を変数束縛・格納・`.join`・`.detach` のいずれもせずに式文として破棄した場合。 |
@@ -462,10 +462,10 @@ fn hash_worker(worker_id u32, move job_rx Receiver[Job], move res_tx Sender[JobR
 
 pub fn main() {
     let worker_count usize = 4
-    let (job_tx, job_rx) = Chan[Job].with_cap(32)
-    let (res_tx, res_rx) = Chan[JobResult].with_cap(32)
+    let (job_tx, job_rx) = Chan[Job].withCap(32)
+    let (res_tx, res_rx) = Chan[JobResult].withCap(32)
 
-    var handles = List[JoinHandle[u32]].with_cap(worker_count)
+    var handles = List[JoinHandle[u32]].withCap(worker_count)
     for w in 0..<worker_count {
         let wrx = if w + 1 < worker_count { job_rx.clone } else { move job_rx }
         let wtx = if w + 1 < worker_count { res_tx.clone } else { move res_tx }
@@ -475,7 +475,7 @@ pub fn main() {
     // 生産者タスク: 16 個のバッファ付きジョブをゼロコピー move で投入
     let producer = spawn(move job_tx) {
         for id in 0..<16 {
-            var payload = List[u8].with_cap(64)
+            var payload = List[u8].withCap(64)
             for b in 0..<64 {
                 payload.push(((id * 17 + b).u8))
             }
@@ -496,8 +496,8 @@ pub fn main() {
         total_jobs += h.join()
     }
 
-    total_jobs.u64.assert_eq(16)
-    combined_xor.print_hex
+    total_jobs.u64.assertEq(16)
+    combined_xor.printHex
 }
 ```
 
@@ -628,9 +628,9 @@ fn cpu_ppu_thread(
 }
 
 pub fn main() {
-    let (ctrl_tx, ctrl_rx) = Chan[EmuCtrl].with_cap(16)
-    let (recycle_tx, recycle_rx) = Chan[Own[FrameBuf]].with_cap(3)
-    let (frame_tx, frame_rx) = Chan[Own[FrameBuf]].with_cap(3)
+    let (ctrl_tx, ctrl_rx) = Chan[EmuCtrl].withCap(16)
+    let (recycle_tx, recycle_rx) = Chan[Own[FrameBuf]].withCap(3)
+    let (frame_tx, frame_rx) = Chan[Own[FrameBuf]].withCap(3)
 
     // 起動時に 3 枚だけヒープ確保してリサイクルプールへ投入
     for _i in 0..<3 {
@@ -646,20 +646,20 @@ pub fn main() {
     for expected in 1..=5 {
         let frame = frame_rx.recv
         if frame != none {
-            frame.frame_no.assert_eq(expected.u64)
+            frame.frame_no.assertEq(expected.u64)
             recycle_tx.send(move frame)
         }
     }
 
     ctrl_tx.send(EmuCtrl.Shutdown)
     let rendered = emu_handle.join()
-    assert_true(rendered >= 5)
+    assertTrue(rendered >= 5)
 } // <-- 全チャネルとプール内の Own[FrameBuf] 3 枚が決定的に drop・解放される
 ```
 
 ### 6.3 (c) Flutter / Dart FFI バックグラウンドコアと非ブロッキング UI ポーリング
 
-Flutter アプリケーションでは UI / Raster スレッドを決してブロックしてはならない。`@export(flutter)` で公開された関数群は不透明ハンドル `*mut EmuFfiHost` を介して、コマンド送信には `try_send`、60/120Hz `Ticker` からのフレーム取得には `try_recv` を使用し、`emu_host_destroy` では `Own[EmuFfiHost]` の決定的 `drop` によってバックグラウンドスレッドの安全な停止・`pthread_join`・全バッファ解放を一括で行う。
+Flutter アプリケーションでは UI / Raster スレッドを決してブロックしてはならない。`@export(flutter)` で公開された関数群は不透明ハンドル `*mut EmuFfiHost` を介して、コマンド送信には `trySend`、60/120Hz `Ticker` からのフレーム取得には `tryRecv` を使用し、`emu_host_destroy` では `Own[EmuFfiHost]` の決定的 `drop` によってバックグラウンドスレッドの安全な停止・`pthread_join`・全バッファ解放を一括で行う。
 
 ```silica
 package flutter_emu
@@ -714,7 +714,7 @@ fn core_loop(
             }
         case after_ms(16):
             // 16ms 周期で空きバッファがあれば 1 フレーム生成して UI へ非ブロッキング送出
-            if recycle_rx.try_recv {
+            if recycle_rx.tryRecv {
             case .Item(buf):
                 var frame = move buf
                 seq += 1
@@ -723,7 +723,7 @@ fn core_loop(
                 for i in 0..<23040 {
                     frame.pixels[i] = color
                 }
-                if video_tx.try_send(move frame) {
+                if video_tx.trySend(move frame) {
                 case .Sent:
                 case .Full(_unused):
                 case .Closed(_unused):
@@ -739,9 +739,9 @@ fn core_loop(
 
 @export(flutter)
 pub fn emu_host_create() *mut EmuFfiHost {
-    let (cmd_tx, cmd_rx) = Chan[HostCmd].with_cap(32)
-    let (recycle_tx, recycle_rx) = Chan[Own[VideoFrame]].with_cap(3)
-    let (video_tx, video_rx) = Chan[Own[VideoFrame]].with_cap(2)
+    let (cmd_tx, cmd_rx) = Chan[HostCmd].withCap(32)
+    let (recycle_tx, recycle_rx) = Chan[Own[VideoFrame]].withCap(3)
+    let (video_tx, video_rx) = Chan[Own[VideoFrame]].withCap(2)
 
     for _i in 0..<3 {
         recycle_tx.send(Own[VideoFrame].alloc)
@@ -761,7 +761,7 @@ pub fn emu_host_create() *mut EmuFfiHost {
 @export(flutter)
 pub fn emu_host_set_keys(host *mut EmuFfiHost, key_mask u8) bool {
     unsafe {
-        host->cmd_tx.try_send(HostCmd.KeyMask(key_mask)).is_sent
+        host->cmd_tx.trySend(HostCmd.KeyMask(key_mask)).is_sent
     }
 }
 
@@ -770,13 +770,13 @@ pub fn emu_host_set_keys(host *mut EmuFfiHost, key_mask u8) bool {
 @export(flutter)
 pub fn emu_host_poll_frame(host *mut EmuFfiHost, out_rgba *mut u32) bool {
     unsafe {
-        if host->video_rx.try_recv {
+        if host->video_rx.tryRecv {
         case .Item(frame):
             host->latest_seq = frame.seq
             for i in 0..<23040 {
                 out_rgba[i] = frame.pixels[i]
             }
-            let _ = host->recycle_tx.try_send(move frame)
+            let _ = host->recycle_tx.trySend(move frame)
             true
         case .Empty:
             false
@@ -794,7 +794,7 @@ pub fn emu_host_destroy(host *mut EmuFfiHost) {
     unsafe {
         // Stop を通知してから Own[EmuFfiHost] を復元すると、スコープ終端の自動 drop により
         // worker.join() -> 各チャネル drop -> 全 VideoFrame 解放が決定論的順序で完了する
-        let _ = host->cmd_tx.try_send(HostCmd.Stop)
+        let _ = host->cmd_tx.trySend(HostCmd.Stop)
         let _owned = Own[EmuFfiHost].from_raw(host)
     }
 }
@@ -949,7 +949,7 @@ typedef struct slc_chan {
 ### Phase 1: コアチャネル・タスク生成・`Own[T]` 補完（Stage 0 `internal/*`）
 1. **字句・構文解析**: `TokenSpawn` の追加、`spawn callee(args...)` および `spawn(captures...) RetType? { ... }` の AST 構築。
 2. **型・チェッカ (`internal/hir`)**:
-   - `Chan[T].new` / `Chan[T].with_cap(n)`、`Sender[T]`（`send`, `try_send`, `close`, `clone`, `is_closed`, `len`, `cap`）、`Receiver[T]`（`recv`, `try_recv`, `clone`, `is_closed`, `len`, `cap`）、`JoinHandle[T]`（`join`, `detach`）、`TrySend[T]`、`TryRecv[T]`、`time.*` の型解決。
+   - `Chan[T].new` / `Chan[T].withCap(n)`、`Sender[T]`（`send`, `trySend`, `close`, `clone`, `isClosed`, `len`, `cap`）、`Receiver[T]`（`recv`, `tryRecv`, `clone`, `isClosed`, `len`, `cap`）、`JoinHandle[T]`（`join`, `detach`）、`TrySend[T]`、`TryRecv[T]`、`time.*` の型解決。
    - `Own[T].new(val)` / `Own[T].alloc` / `Own.into_raw` / `Own[T].from_raw` および `Own[Struct]` の安全な `.field` アクセス補完。
    - `IsSend(T)` 自動導出、`@unsafe_send` / `@nonsend` 属性処理。
 3. **借用チェッカ (`internal/borrowck`)**: `E0310`〜`E0314` の静的検査と `JoinHandle[T]` / `Sender[T]` / `Receiver[T]` の Move・`drop` 追跡。

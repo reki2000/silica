@@ -18,7 +18,7 @@ Comment   := "//" ... newline | "/*" ... "*/"  // block comments nest
 
 - A decimal literal has no leading zero: `010` is an error, and octal is `0o10`.
 - **Keywords**: `package` `import` `pub` `struct` `enum` `bitstruct` `interface` `impl` `for` `fn` `unsafe` `extern` `let` `var` `return` `become` `if` `else` `break` `continue` `defer` `move` `mut` `const` `self` `true` `false` `none`.
-- **Contextual words** are ordinary identifiers elsewhere: `view` `of` `as` `error` `static` `in` `is` `not` `bits` `asm` `bitcast` `size_of` `offset_of`.
+- **Contextual words** are ordinary identifiers elsewhere: `view` `of` `as` `error` `static` `in` `is` `not` `bits` `asm` `bitcast` `sizeOf` `offsetOf`.
 - A **member name** may be any identifier or keyword: `x.if`, `S{for: 1}`.
 
 ```ebnf
@@ -161,8 +161,8 @@ Primary   := IntLit | FloatLit | StringLit | FString | CharLit | "true" | "false
 Closure      := ( "||" | "|" ( ClosureParam % "," )? "|" ) ( Block | Expr )
 ClosureParam := ( "mut" | "move" )? Ident TypeAtom?
            | "return" Expr? | "break" | "continue"       // for example after `??`
-           | "bitcast" "(" Type "," Expr ")" | "size_of" "(" Type ")"
-           | "offset_of" "(" Type "," Member ")"
+           | "bitcast" "(" Type "," Expr ")" | "sizeOf" "(" Type ")"
+           | "offsetOf" "(" Type "," Member ")"
            | "asm" "(" StringLit ( "," AsmOperand )* ")"
 StructLit := Ident ( "." Ident )? "{" ( Member ( ":" Expr )? ) % Sep "}"
 AsmOperand := ( "in" | "out" | "inout" | "lateout" ) "(" StringLit ")" Expr

@@ -17,7 +17,7 @@ impl Core {
 }
 
 fn hello(n u32) {
-    n.u64.assert_eq(9)
+    n.u64.assertEq(9)
 }
 
 fn feed(move tx thread.PipeSender[u32]) u32 {
@@ -41,14 +41,14 @@ fn count(move ticks thread.LatchReceiver[u64], move ready thread.PipeSender[u8])
 }
 
 fn check(ok bool) {
-    (if ok { 1.u64 } else { 0.u64 }).assert_eq(1)
+    (if ok { 1.u64 } else { 0.u64 }).assertEq(1)
 }
 
 pub fn main() {
-    let core = Core{name: "ps".to_string, cells: List[u32].new}
+    let core = Core{name: "ps".toString, cells: List[u32].new}
     let h = spawn core.work(5)
     let done = h.join()
-    done.cells.len.u64.assert_eq(5)
+    done.cells.len.u64.assertEq(5)
     let h2 = spawn hello(9)
     h2.join()
     let lost = spawn done.work(2)
@@ -59,7 +59,7 @@ pub fn main() {
     var from = move rx
     for i in 0..<1000.u32 {
         let v = from.recv() ?? 0
-        v.u64.assert_eq(i.u64)
+        v.u64.assertEq(i.u64)
     }
     from.close()
     check((f.join() >= 1000))
@@ -71,26 +71,26 @@ pub fn main() {
     var w = move wait
     let _ = w.recv()
     for i in 1..=5000.u64 { clk.send(i) }
-    clock.load.assert_eq(5000)
+    clock.load.assertEq(5000)
     clk.close()
-    c.join().assert_eq(5000)
+    c.join().assertEq(5000)
 
-    // try and is_closed
+    // try and isClosed
     let (a, b) = thread.Pipe[u32].new(2, 32)
     var s = move a
     var r = move b
-    check((r.try_recv() is None))
+    check((r.tryRecv() is None))
     let bytes [16]u8 = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
-    check(s.try_send_with(1, bytes[0..<16]))
-    check(s.try_send_with(2, bytes[0..<3]))
-    check((!s.try_send(3)))
-    s.len.u64.assert_eq(2)
-    (r.recv() ?? 0).u64.assert_eq(1)
-    r.data.len.u64.assert_eq(16)
-    check((!s.try_send(3)))
-    (r.recv() ?? 0).u64.assert_eq(2)
-    r.data[2].u64.assert_eq(3)
+    check(s.trySendWith(1, bytes[0..<16]))
+    check(s.trySendWith(2, bytes[0..<3]))
+    check((!s.trySend(3)))
+    s.len.u64.assertEq(2)
+    (r.recv() ?? 0).u64.assertEq(1)
+    r.data.len.u64.assertEq(16)
+    check((!s.trySend(3)))
+    (r.recv() ?? 0).u64.assertEq(2)
+    r.data[2].u64.assertEq(3)
     s.close()
-    check(r.is_closed)
+    check(r.isClosed)
     check((r.recv() is None))
 }

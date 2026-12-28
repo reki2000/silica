@@ -280,7 +280,7 @@ func TestExpressionsPrecedenceASIAndGenerics(t *testing.T) {
 fn test_all(gb *mut GameBoy, Tokens []Token, i usize, opt1 u32 | None, opt2 u32 | None, a u32, b u32) u32 {
     let list1 = List[Expr].new
     let map1 = Map[String, u64].new
-    let list2 = List[u8].with_cap(16)
+    let list2 = List[u8].withCap(16)
     let tok_kind = Tokens[i].kind
     let s1 = String.new
     let s2 = String.from("hi")
@@ -348,9 +348,9 @@ fn expr_body(x u32) u32 =
 	if gi := ta1.Target.(*ast.GenericInstExpr); gi.Target.(*ast.IdentExpr).Name != "Map" || len(gi.Args) != 2 || ta1.Field != "new" {
 		t.Fatalf("ta1 = %+v", ta1)
 	}
-	// List[u8].with_cap(16)
+	// List[u8].withCap(16)
 	ta2 := stmts[2].(*ast.LetStmt).Init.(*ast.MethodCallExpr)
-	if ta2.Receiver.(*ast.IndexExpr).Target.(*ast.IdentExpr).Name != "List" || ta2.Method != "with_cap" || len(ta2.Args) != 1 {
+	if ta2.Receiver.(*ast.IndexExpr).Target.(*ast.IdentExpr).Name != "List" || ta2.Method != "withCap" || len(ta2.Args) != 1 {
 		t.Fatalf("ta2 = %+v", ta2)
 	}
 	// Tokens[i].kind MUST stay IndexExpr + FieldExpr
@@ -762,7 +762,7 @@ struct S {
 fn f(mut x u32) usize {
     x <<= 2
     x >>= 1
-    offset_of(S, b)
+    offsetOf(S, b)
 }
 `)
 	sd := f.Decls[1].(*ast.StructDecl)

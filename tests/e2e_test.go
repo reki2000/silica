@@ -744,14 +744,14 @@ func TestDebugRuntimeChecks(t *testing.T) {
 			wantSub: "null pointer",
 		},
 		{
-			name:    "debug_assert",
-			src:     "package t\npub fn main() {\n    let x u32 = 1\n    debug_assert(x == 2)\n}\n",
-			wantSub: "debug_assert failed",
+			name:    "debugAssert",
+			src:     "package t\npub fn main() {\n    let x u32 = 1\n    debugAssert(x == 2)\n}\n",
+			wantSub: "debugAssert failed",
 		},
 		{
-			name:    "debug_assert_eq",
-			src:     "package t\npub fn main() {\n    let x u32 = 3\n    debug_assert_eq(x.u64, 4)\n}\n",
-			wantSub: "debug_assert_eq failed",
+			name:    "debugAssertEq",
+			src:     "package t\npub fn main() {\n    let x u32 = 3\n    debugAssertEq(x.u64, 4)\n}\n",
+			wantSub: "debugAssertEq failed",
 		},
 		{
 			name:    "list_oob_loc",
@@ -760,7 +760,7 @@ func TestDebugRuntimeChecks(t *testing.T) {
 		},
 		{
 			name:    "str_byte_at_loc",
-			src:     "package t\npub fn main() {\n    let s = \"hi\"\n    let _ = s.byte_at(2)\n}\n",
+			src:     "package t\npub fn main() {\n    let s = \"hi\"\n    let _ = s.byteAt(2)\n}\n",
 			wantSub: "string index out of bounds",
 		},
 		{
@@ -783,11 +783,11 @@ pub fn main() {
     // Wrapping arithmetic remains wrapping in debug builds.
     let a u8 = 250
     let b u8 = 10
-    assert_eq((a + b).u64, 4)
-    assert_eq((b - a).u64, 16)
-    assert_eq((a * b).u64, 196)
-    assert_eq((1.u8 << 8).u64, 1)
-    assert_eq((255.u8 >> 8).u64, 255)
+    assertEq((a + b).u64, 4)
+    assertEq((b - a).u64, 16)
+    assertEq((a * b).u64, 196)
+    assertEq((1.u8 << 8).u64, 1)
+    assertEq((255.u8 >> 8).u64, 255)
     os.println("OK_DBG")
 }
 `
@@ -797,8 +797,8 @@ fn boom() bool {
     false
 }
 pub fn main() {
-    debug_assert(boom())
-    debug_assert_eq(1, 2)
+    debugAssert(boom())
+    debugAssertEq(1, 2)
     os.println("REL_OK")
 }
 `
@@ -826,7 +826,7 @@ pub fn main() {
 				t.Fatalf("%s run release failed: %v\n%s", c.name, err, string(relOut))
 			}
 			if strings.Contains(string(relOut), "BOOM_CALLED") || !strings.Contains(string(relOut), "REL_OK") {
-				t.Fatalf("%s release did not eliminate debug_assert:\n%s", c.name, string(relOut))
+				t.Fatalf("%s release did not eliminate debugAssert:\n%s", c.name, string(relOut))
 			}
 
 			for _, tc := range trapCases {

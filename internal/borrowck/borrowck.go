@@ -1446,7 +1446,7 @@ func (fc *fnChecker) checkExpr(expr hir.Expr, isConsume bool) {
 			fc.emit(span.Diagnostic{
 				Code:     "E0308",
 				Severity: span.SeverityError,
-				Message:  "`slice_from_raw(...)` requires an `unsafe` block",
+				Message:  "`sliceFromRaw(...)` requires an `unsafe` block",
 				Labels: []span.Label{
 					{Span: e.Span, Message: "unsafe slice construction outside `unsafe`", Primary: true},
 				},
@@ -1714,7 +1714,7 @@ func (fc *fnChecker) checkCollOpWithRecv(e *hir.CollOpExpr, skipRecvCheck, track
 	case hir.ListNew:
 		name = "List.new"
 	case hir.ListWithCap:
-		name = "List.with_cap"
+		name = "List.withCap"
 	case hir.ListPush:
 		name = "List.push"
 		recvMode = hir.ModeMut
@@ -1731,12 +1731,12 @@ func (fc *fnChecker) checkCollOpWithRecv(e *hir.CollOpExpr, skipRecvCheck, track
 	case hir.ListLen:
 		name = "List.len"
 	case hir.ListIsEmpty:
-		name = "List.is_empty"
+		name = "List.isEmpty"
 	case hir.ListClear:
 		name = "List.clear"
 		recvMode = hir.ModeMut
 	case hir.ListAsSlice:
-		name = "List.as_slice"
+		name = "List.asSlice"
 	case hir.MapNew:
 		name = "Map.new"
 	case hir.MapSet:
@@ -1771,18 +1771,18 @@ func (fc *fnChecker) checkCollOpWithRecv(e *hir.CollOpExpr, skipRecvCheck, track
 	case hir.ValueClone:
 		name = "clone"
 	case hir.SliceCopyFrom:
-		name = "copy_from"
+		name = "copyFrom"
 		recvMode = hir.ModeMut
 	case hir.SliceCopyWithin:
-		name = "copy_within"
+		name = "copyWithin"
 		recvMode = hir.ModeMut
 	case hir.SliceSplitAt:
-		name = "split_at"
+		name = "splitAt"
 	case hir.SliceSplitAtMut:
-		name = "split_at_mut"
+		name = "splitAtMut"
 		recvMode = hir.ModeMut
 	case hir.SliceSwapAt:
-		name = "swap_at"
+		name = "swapAt"
 		recvMode = hir.ModeMut
 	case hir.SliceAsEndian:
 		name = "as_endian"
@@ -1803,43 +1803,43 @@ func (fc *fnChecker) checkStringOpWithRecv(e *hir.StringOpExpr, skipRecvCheck, t
 	case hir.StrFrom:
 		name = "String.from"
 	case hir.StrToString:
-		name = "Str.to_string"
+		name = "Str.toString"
 	case hir.StrFromSlice:
-		name = "String.from_slice"
+		name = "String.fromSlice"
 	case hir.StrClone:
 		name = "String.clone"
 	case hir.StrPushByte:
-		name = "String.push_byte"
+		name = "String.pushByte"
 		recvMode = hir.ModeMut
 	case hir.StrPushStr:
-		name = "String.push_str"
+		name = "String.pushStr"
 		recvMode = hir.ModeMut
 	case hir.StrPushString:
-		name = "String.push_string"
+		name = "String.pushString"
 		recvMode = hir.ModeMut
 	case hir.StrPushU64:
-		name = "String.push_u64"
+		name = "String.pushU64"
 		recvMode = hir.ModeMut
 	case hir.StrPushI64:
-		name = "String.push_i64"
+		name = "String.pushI64"
 		recvMode = hir.ModeMut
 	case hir.StrPushHex:
-		name = "String.push_hex"
+		name = "String.pushHex"
 		recvMode = hir.ModeMut
 	case hir.StrLen:
 		name = "String.len"
 	case hir.StrIsEmpty:
-		name = "String.is_empty"
+		name = "String.isEmpty"
 	case hir.StrByteAt:
-		name = "String.byte_at"
+		name = "String.byteAt"
 	case hir.StrAsBytes:
-		name = "String.as_bytes"
+		name = "String.asBytes"
 	case hir.StrCStr:
 		name = "String.cstr"
 	case hir.StrEq:
 		name = "String.eq"
 	case hir.StrEqStr:
-		name = "String.eq_str"
+		name = "String.eqStr"
 	case hir.StrClear:
 		name = "String.clear"
 		recvMode = hir.ModeMut
@@ -2741,7 +2741,7 @@ func (fc *fnChecker) extractTupleElementBorrows(init hir.Expr, n int) []tupleEle
 		}
 		return out
 	}
-	// `split_at_mut` produces two disjoint mutable slices backed by `Receiver`.
+	// `splitAtMut` produces two disjoint mutable slices backed by `Receiver`.
 	// Give them distinct synthetic sub-paths (`#split0`, `#split1`) under the
 	// receiver path so both overlap the receiver while remaining disjoint from each other.
 	if co, ok := init.(*hir.CollOpExpr); ok && (co.Op == hir.SliceSplitAtMut || co.Op == hir.SliceSplitAt) && co.Receiver != nil {

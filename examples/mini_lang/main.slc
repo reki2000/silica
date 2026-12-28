@@ -4,7 +4,7 @@ pub fn main() {
     let default_in = "/tmp/minilang_in.expr"
     var src = String.new
     if os.argc > 1 {
-        if os.read_file(os.argv(1)) {
+        if os.readFile(os.argv(1)) {
         content String =>
                 src = move content
         none => {
@@ -13,8 +13,8 @@ pub fn main() {
         }
         }
     } else {
-        assert_true(os.write_file(default_in, "x * 3 + 7"))
-        if os.read_file(default_in) {
+        assertTrue(os.writeFile(default_in, "x * 3 + 7"))
+        if os.readFile(default_in) {
         content String =>
                 src = move content
         none => {
@@ -33,15 +33,15 @@ pub fn main() {
 
         var c_src = String.from("#include <stdint.h>\nint main(void) {\n    uint64_t x = 6;\n    uint64_t res = ")
         arena.emit_c(root, mut c_src)
-        c_src.push_str(";\n    return res == ")
-        c_src.push_u64(expected)
-        c_src.push_str("ULL ? 0 : 1;\n}\n")
+        c_src.pushStr(";\n    return res == ")
+        c_src.pushU64(expected)
+        c_src.pushStr("ULL ? 0 : 1;\n}\n")
 
-        assert_true(os.write_file("/tmp/minilang_gen.c", c_src))
+        assertTrue(os.writeFile("/tmp/minilang_gen.c", c_src))
         let rc = os.exec("/usr/bin/clang -O2 /tmp/minilang_gen.c -o /tmp/minilang_gen && /tmp/minilang_gen")
-        assert_eq(rc.u64, 0)
+        assertEq(rc.u64, 0)
 
-        expected.print_u64
+        expected.printU64
         os.println("MINI_LANG_OK")
     }
     none => {

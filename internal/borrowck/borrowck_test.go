@@ -434,7 +434,7 @@ pub fn bad() {
     let s = String.from("hello")
     xs.push(move s)
     let n = s.len
-    n.u64.print_u64
+    n.u64.printU64
 }
 `
 		_, diags, sm := checkSource(t, "list_push_move_use.slc", src)
@@ -464,8 +464,8 @@ pub fn ok() {
     let name = String.from("x")
     let v = m.get(name) ?? 0
     var out = String.new
-    out.push_string(name)
-    out.push_u64(v)
+    out.pushString(name)
+    out.pushU64(v)
     os.println(name)
     os.println(out)
 }
@@ -481,7 +481,7 @@ pub fn ok() {
 
 pub fn bad() {
     var s = String.from("hi")
-    s.push_string(s)
+    s.pushString(s)
 }
 `
 		_, diags, sm := checkSource(t, "str_self_conflict.slc", src)
@@ -495,7 +495,7 @@ fn use_slice(s []u8) {}
 
 pub fn bad() {
     var xs = List[u8].new
-    let sl = xs.as_slice
+    let sl = xs.asSlice
     xs.push(1)
     use_slice(sl)
 }
@@ -627,8 +627,8 @@ pub fn ok() {
         ..n = 2
     os.println(p.s)
     let built = String.new
-        ..push_str("a")
-        ..push_str("b")
+        ..pushStr("a")
+        ..pushStr("b")
     os.println(built)
 }
 `
@@ -866,8 +866,8 @@ pub fn ok() u64 {
 fn use_bytes(b []u8) {}
 pub fn bad_str() {
     var s = String.from("abcd")
-    let b = s.as_bytes
-    s.push_byte(65)
+    let b = s.asBytes
+    s.pushByte(65)
     use_bytes(b)
 }
 pub fn ok_endian() u32 {
@@ -956,10 +956,10 @@ fn drop_guard(move g gpu.MappedRead[u32]) {}
 pub fn bad() {
     var cfg = gpu.DeviceConfig.defaults
     var dev = gpu.open(cfg) ?? os.exit(1)
-    var buf = gpu.Buffer[u32].storage_rw(mut dev, 4, "b")
+    var buf = gpu.Buffer[u32].storageRW(mut dev, 4, "b")
     var rb = gpu.ReadbackRing[u32].new(mut dev, 4, 2, "rb")
     var enc = dev.encoder()
-    let ticket = enc.copy_to_readback(buf, 0, 4, mut rb)
+    let ticket = enc.copyToReadback(buf, 0, 4, mut rb)
     let _sub = dev.submit(move enc)
     let poll = rb.wait(mut dev, ticket)
     let guard = poll.take()
@@ -1002,7 +1002,7 @@ pub struct Holder {
 
 	t.Run("slice_from_raw_requires_unsafe", func(t *testing.T) {
 		src := `package test
-pub fn bad(p *const u32) []u32 = slice_from_raw(p, 4)
+pub fn bad(p *const u32) []u32 = sliceFromRaw(p, 4)
 `
 		_, diags, sm := checkSource(t, "gpu_slice_from_raw.slc", src)
 		assertOnlyCode(t, diags, sm, "E0308")
@@ -1012,7 +1012,7 @@ pub fn bad(p *const u32) []u32 = slice_from_raw(p, 4)
 		src := `package test
 import std.gpu
 pub fn bad(raw *mut u8) {
-    var ring = gpu.MappedRing[u32].from_raw(raw, 8, 2)
+    var ring = gpu.MappedRing[u32].fromRaw(raw, 8, 2)
     var lease = ring.alloc(2) ?? os.exit(1)
     let s1 = lease.slice()
     let s2 = lease.slice()
@@ -1031,15 +1031,15 @@ func TestOsSafeAndReadBorrows(t *testing.T) {
 pub fn ok() {
     let path = String.from("/tmp/x.txt")
     let data = String.from("hello")
-    assert_true(os.write_file(path, data))
+    assertTrue(os.writeFile(path, data))
     os.println(path)
     os.println(data)
     var args = List[String].new
     args.push(String.from("echo"))
-    let rc = os.exec_args(args)
-    rc.u64.print_u64
+    let rc = os.execArgs(args)
+    rc.u64.printU64
     let n = args.len
-    n.u64.print_u64
+    n.u64.printU64
 }
 `
 	_, diags, sm := checkSource(t, "os_safe.slc", src)
@@ -1270,7 +1270,7 @@ pub fn ok() {
     let t = (String.from("hi"), a + b)
     let (s, n) = t
     os.println(s)
-    n.u64.print_u64
+    n.u64.printU64
     let m = Msg.Text(String.from("ok"))
     if m {
     Msg.Text(txt) => os.println(txt)
@@ -1346,7 +1346,7 @@ fn consume_list(move l List[u32]) {}
 pub fn bad() {
     var x List[u32] | None = List[u32].new
     if x != none {
-        let s = x.as_slice
+        let s = x.asSlice
         consume_list(move x)
         let _ = s[0]
     }

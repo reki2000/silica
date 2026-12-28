@@ -18,7 +18,7 @@ impl State {
         self.n = 9
         self.regs[i] = value
     }
-    mut fn restore() { self.regs.copy_from(self.saved) }
+    mut fn restore() { self.regs.copyFrom(self.saved) }
 }
 
 fn total(a []u32) u32 {
@@ -29,7 +29,7 @@ fn total(a []u32) u32 {
 
 fn first(a [32]u64) u64 = a[1]
 
-fn fill(dst mut []u32, src []u32) { dst.copy_from(src) }
+fn fill(dst mut []u32, src []u32) { dst.copyFrom(src) }
 
 struct Regs {
     a [16]u64
@@ -59,14 +59,14 @@ fn take(move s Regs) u64 {
 fn values_of_their_own() {
     var s = Regs{a: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]}
     let c = s.a.clone
-    mix(s.a[0..<16], c.clone).assert_eq(1)
+    mix(s.a[0..<16], c.clone).assertEq(1)
     s.a[0] = 1
-    mix2(mut s, s.clone).assert_eq(1)
-    s.a[0].assert_eq(100)
-    s.a.copy_from(c)
-    s.clone.sum.assert_eq(3)
-    take(move s.clone).assert_eq(52)
-    s.sum.assert_eq(3)
+    mix2(mut s, s.clone).assertEq(1)
+    s.a[0].assertEq(100)
+    s.a.copyFrom(c)
+    s.clone.sum.assertEq(3)
+    take(move s.clone).assertEq(52)
+    s.sum.assertEq(3)
 }
 
 pub fn main() {
@@ -74,55 +74,55 @@ pub fn main() {
     var s State
     s.regs[1] = 7
     s.save()
-    s.saved[1].assert_eq(7)
-    s.regs[1].assert_eq(8)
+    s.saved[1].assertEq(7)
+    s.regs[1].assertEq(8)
 
     s.n = 2
     s.move_to(s.regs[1], s.n)
-    s.regs[2].assert_eq(8)
+    s.regs[2].assertEq(8)
     s.move_to(s.regs[2], 1)
-    s.regs[1].assert_eq(8)
+    s.regs[1].assertEq(8)
 
     // A clone of a struct and of an array are values of their own.
     var t = s.clone
     t.regs[1] = 100
-    s.regs[1].assert_eq(8)
+    s.regs[1].assertEq(8)
     let regs = s.regs.clone
     s.restore()
-    s.regs[1].assert_eq(7)
-    regs[1].assert_eq(8)
-    first(regs.clone).assert_eq(8)
+    s.regs[1].assertEq(7)
+    regs[1].assertEq(8)
+    first(regs.clone).assertEq(8)
     let u = State{regs: regs.clone, saved: t.regs.clone, n: 3}
-    (u.regs[1] + u.saved[1] + regs[1]).assert_eq(116)
+    (u.regs[1] + u.saved[1] + regs[1]).assertEq(116)
 
     // Slices, with a length that is known only at run time.
     var a [8]u32 = [1, 2, 3, 4, 5, 6, 7, 8]
     var b [8]u32
     let n = a[2].usize
-    b[1..<1 + n].copy_from(a[4..<4 + n])
-    b[0].u64.assert_eq(0)
-    total(b[0..<8]).u64.assert_eq(18)
+    b[1..<1 + n].copyFrom(a[4..<4 + n])
+    b[0].u64.assertEq(0)
+    total(b[0..<8]).u64.assertEq(18)
     fill(b[4..<8], a[0..<4])
-    total(b[4..<8]).u64.assert_eq(10)
-    b.copy_from(a)
-    b.copy_from([8, 7, 6, 5, 4, 3, 2, 1])
-    b[0].u64.assert_eq(8)
+    total(b[4..<8]).u64.assertEq(10)
+    b.copyFrom(a)
+    b.copyFrom([8, 7, 6, 5, 4, 3, 2, 1])
+    b[0].u64.assertEq(8)
 
     // Ranges of one array may overlap.
-    a.copy_within(0, 2, 5)
-    total(a[2..<7]).u64.assert_eq(15)
-    a[6].u64.assert_eq(5)
-    a.copy_within(2, 0, 5)
-    a[0].u64.assert_eq(1)
-    a[4].u64.assert_eq(5)
+    a.copyWithin(0, 2, 5)
+    total(a[2..<7]).u64.assertEq(15)
+    a[6].u64.assertEq(5)
+    a.copyWithin(2, 0, 5)
+    a[0].u64.assertEq(1)
+    a[4].u64.assertEq(5)
 
     // An array of structs, and rows of a grid.
     var rows [4][3]u32
     rows[1] = [1, 2, 3]
-    rows[2].copy_from(rows[1].clone)
-    rows[2][2].u64.assert_eq(3)
+    rows[2].copyFrom(rows[1].clone)
+    rows[2][2].u64.assertEq(3)
     var all [2]State
     all[0] = s.clone
-    all.copy_within(0, 1, 1)
-    all[1].regs[1].assert_eq(7)
+    all.copyWithin(0, 1, 1)
+    all[1].regs[1].assertEq(7)
 }

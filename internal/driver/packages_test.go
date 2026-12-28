@@ -53,7 +53,7 @@ func TestPackagePrefixNoCollision(t *testing.T) {
 	dir := t.TempDir()
 	files := map[string]string{
 		"a/a.slc":      "package a\npub fn foo() u32 = 1\n",
-		"main/app.slc": "package main\nimport a\nfn a__foo() u32 = 2\nfn main() { (a.foo() * 10 + a__foo()).u64.assert_eq(12) }\n",
+		"main/app.slc": "package main\nimport a\nfn a__foo() u32 = 2\nfn main() { (a.foo() * 10 + a__foo()).u64.assertEq(12) }\n",
 	}
 	for name, src := range files {
 		path := filepath.Join(dir, name)

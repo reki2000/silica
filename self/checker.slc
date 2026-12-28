@@ -349,8 +349,8 @@ fn parse_int_lit_u64(raw String) u64 {
     }
     var base u64 = 10
     var i usize = 0
-    if raw.len >= 2 && raw.byte_at(0) == '0' {
-        let c1 = raw.byte_at(1)
+    if raw.len >= 2 && raw.byteAt(0) == '0' {
+        let c1 = raw.byteAt(1)
         if c1 == 'x' || c1 == 'X' {
             base = 16
             i = 2
@@ -364,7 +364,7 @@ fn parse_int_lit_u64(raw String) u64 {
     }
     var val u64 = 0
     for i < raw.len {
-        let b = raw.byte_at(i)
+        let b = raw.byteAt(i)
         if b == '_' {
             i += 1
         } else {
@@ -435,10 +435,10 @@ fn named_const_value(ast Ast, name String, depth u32) (u64, bool) {
 // Evaluates a bound of a value pattern: `12`, `-3`, `'a'`, or `NAME`.
 fn case_bound_value(ast Ast, sid u32) (u64, bool) {
     let raw = ast.strs[sid].clone
-    let b0 = raw.byte_at(0)
+    let b0 = raw.byteAt(0)
     if {
     is_digit(b0) => (parse_int_lit_u64(raw), true)
-    b0 == '-' => (0 - parse_int_lit_u64(String.from_slice(raw, 1, raw.len)), true)
+    b0 == '-' => (0 - parse_int_lit_u64(String.fromSlice(raw, 1, raw.len)), true)
     b0 == '\'' => (parse_char_lit_u8(raw).u64, true)
     _ => named_const_value(ast, raw, 0)
     }
@@ -459,19 +459,19 @@ fn os_op_code(name String) (u32, bool) {
     if {
     name == "argc" => (0, true)
     name == "argv" => (1, true)
-    name == "read_file" => (2, true)
-    name == "write_file" => (3, true)
+    name == "readFile" => (2, true)
+    name == "writeFile" => (3, true)
     name == "exec" => (4, true)
-    name == "exec_args" => (5, true)
+    name == "execArgs" => (5, true)
     name == "print" => (6, true)
     name == "println" => (7, true)
     name == "eprint" => (8, true)
     name == "eprintln" => (9, true)
     name == "exit" => (10, true)
-    name == "is_dir" => (11, true)
-    name == "list_dir" => (12, true)
-    name == "remove_file" => (13, true)
-    name == "mkdir_all" => (14, true)
+    name == "isDir" => (11, true)
+    name == "listDir" => (12, true)
+    name == "removeFile" => (13, true)
+    name == "mkdirAll" => (14, true)
     name == "pid" => (15, true)
     _ => (0, false)
     }
@@ -505,13 +505,13 @@ fn decl_export_flags(mut ast Ast, did u32) (bool, bool) {
 
 fn runtime_op_code(name String) (u32, bool) {
     if {
-    name == "print_u64" => (0, true)
-    name == "print_i64" => (1, true)
-    name == "print_hex" => (2, true)
-    name == "assert_eq" => (3, true)
-    name == "assert_true" => (4, true)
-    name == "debug_assert_eq" => (5, true)
-    name == "debug_assert" => (6, true)
+    name == "printU64" => (0, true)
+    name == "printI64" => (1, true)
+    name == "printHex" => (2, true)
+    name == "assertEq" => (3, true)
+    name == "assertTrue" => (4, true)
+    name == "debugAssertEq" => (5, true)
+    name == "debugAssert" => (6, true)
     _ => (0, false)
     }
 }
@@ -524,8 +524,8 @@ fn math_op_code(name String) (u32, bool) {
     name == "ceil" => (3, true)
     name == "trunc" => (4, true)
     name == "round" => (5, true)
-    name == "is_nan" => (6, true)
-    name == "is_inf" => (7, true)
+    name == "isNaN" => (6, true)
+    name == "isInf" => (7, true)
     name == "clamp" => (8, true)
     _ => (0, false)
     }
@@ -554,13 +554,13 @@ fn is_numeric_conv_name(name String) bool {
     if name.len < 2 {
         return false
     }
-    let c0 = name.byte_at(0)
+    let c0 = name.byteAt(0)
     if c0 != 'u' && c0 != 'i' {
         return false
     }
     var w u32 = 0
     for i in 1..<name.len {
-        let b = name.byte_at(i)
+        let b = name.byteAt(i)
         if b < '0' || b > '9' {
             return false
         }
@@ -605,21 +605,21 @@ struct CheckerState {
 }
 
 fn new_checked_prog(mut ast Ast) CheckedProg {
-    var expr_types = List[u32].with_cap(ast.exprs.len)
-    var expr_wrap = List[u32].with_cap(ast.exprs.len)
-    var expr_res = List[ExprRes].with_cap(ast.exprs.len)
+    var expr_types = List[u32].withCap(ast.exprs.len)
+    var expr_wrap = List[u32].withCap(ast.exprs.len)
+    var expr_res = List[ExprRes].withCap(ast.exprs.len)
     for _i in 0..<ast.exprs.len {
         expr_types.push(TY_ERROR)
         expr_wrap.push(NO_ID)
         expr_res.push(mk_expr_res(ResKind.None, NO_ID, NO_ID, false))
     }
-    var stmt_types = List[u32].with_cap(ast.stmts.len)
-    var stmt_aux = List[u32].with_cap(ast.stmts.len)
+    var stmt_types = List[u32].withCap(ast.stmts.len)
+    var stmt_aux = List[u32].withCap(ast.stmts.len)
     for _i in 0..<ast.stmts.len {
         stmt_types.push(TY_VOID)
         stmt_aux.push(NO_ID)
     }
-    var case_res = List[CaseRes].with_cap(ast.case_items.len)
+    var case_res = List[CaseRes].withCap(ast.case_items.len)
     for _i in 0..<ast.case_items.len {
         case_res.push(CaseRes{enum_id: NO_ID, variant_id: NO_ID, binds_start: 0, binds_len: 0})
     }
@@ -717,9 +717,9 @@ impl CheckerState {
             let imp = ast.strs[ast.u32_pool[(af.imports_start + j).usize]].clone
             var start usize = 0
             for k in 0..<imp.len {
-                if imp.byte_at(k) == '.' { start = k + 1 }
+                if imp.byteAt(k) == '.' { start = k + 1 }
             }
-            self.cur_imports.push(String.from_slice(imp, start, imp.len))
+            self.cur_imports.push(String.fromSlice(imp, start, imp.len))
         }
     }
 
@@ -738,8 +738,8 @@ impl CheckerState {
             return name.clone
         }
         var s = pkg.clone
-        s.push_byte('.')
-        s.push_string(name)
+        s.pushByte('.')
+        s.pushString(name)
         s
     }
 
@@ -748,8 +748,8 @@ impl CheckerState {
             return name.clone
         }
         var s = pkg.clone
-        s.push_str("__")
-        s.push_string(name)
+        s.pushStr("__")
+        s.pushString(name)
         s
     }
 
@@ -931,15 +931,15 @@ impl CheckerState {
         var p u32 = 0
         for p + 1 < tp_len {
             let ctid = ast.u32_pool[(tp_start + p + 1).usize]
-            mname.push_str("__")
+            mname.pushStr("__")
             if ctid == NO_ID {
                 if ti_idx < targs.len {
-                    mname.push_string(self.prog.types.mangle_of(targs[ti_idx]))
+                    mname.pushString(self.prog.types.mangle_of(targs[ti_idx]))
                 }
                 ti_idx += 1
             } else {
                 if ci_idx < cargs.len {
-                    mname.push_u64(cargs[ci_idx])
+                    mname.pushU64(cargs[ci_idx])
                 }
                 ci_idx += 1
             }
@@ -1062,8 +1062,8 @@ impl CheckerState {
         let nm = ast.strs[ast.decls[did].name].clone
         var mangled = if is_method {
             var s = owner_name.clone
-            s.push_str("__")
-            s.push_string(nm)
+            s.pushStr("__")
+            s.pushString(nm)
             s
         } else {
             self.pkg_mangle(self.cur_pkg, nm)
@@ -1076,12 +1076,12 @@ impl CheckerState {
             var p u32 = 0
             for p + 1 < tp_len {
                 let ctid = ast.u32_pool[(tp_start + p + 1).usize]
-                mangled.push_str("__")
+                mangled.pushStr("__")
                 if ctid == NO_ID {
-                    if ti_idx < targs.len { mangled.push_string(self.prog.types.mangle_of(targs[ti_idx])) }
+                    if ti_idx < targs.len { mangled.pushString(self.prog.types.mangle_of(targs[ti_idx])) }
                     ti_idx += 1
                 } else {
-                    if ci_idx < cargs.len { mangled.push_u64(cargs[ci_idx]) }
+                    if ci_idx < cargs.len { mangled.pushU64(cargs[ci_idx]) }
                     ci_idx += 1
                 }
                 p += 2
@@ -1198,8 +1198,8 @@ impl CheckerState {
         self.mono_funcs.set(move mangled, fidx)
         if is_method {
             var mkey = owner_name.clone
-            mkey.push_byte('.')
-            mkey.push_string(nm)
+            mkey.pushByte('.')
+            mkey.pushString(nm)
             self.prog.method_map.set(move mkey, fidx)
         }
 
@@ -1489,8 +1489,8 @@ impl CheckerState {
             none => {}
             }
             var msg = String.from("unknown type `")
-            msg.push_string(name)
-            msg.push_byte('`')
+            msg.pushString(name)
+            msg.pushByte('`')
             self.err(mut diags, tn.sp, move msg)
             TY_ERROR
         }
@@ -1769,8 +1769,8 @@ impl CheckerState {
                         }
                         if owner_tid == NO_ID {
                             var msg = String.from("unknown impl target type `")
-                            msg.push_string(tname)
-                            msg.push_byte('`')
+                            msg.pushString(tname)
+                            msg.pushByte('`')
                             self.err(mut diags, ast.decls[did].sp, move msg)
                         } else {
                             let mstart = ast.decls[did].items_start
@@ -1828,8 +1828,8 @@ impl CheckerState {
         let (is_exp, is_exp_wasm) = decl_export_flags(mut ast, did)
         if is_method {
             mangled = owner_name.clone
-            mangled.push_str("__")
-            mangled.push_string(nm)
+            mangled.pushStr("__")
+            mangled.pushString(nm)
         } else if !is_extern && !is_exp && !is_exp_wasm {
             mangled = self.pkg_mangle(self.cur_pkg, nm)
         }
@@ -1853,8 +1853,8 @@ impl CheckerState {
         })
         if is_method {
             var key = owner_name.clone
-            key.push_byte('.')
-            key.push_string(nm)
+            key.pushByte('.')
+            key.pushString(nm)
             self.prog.method_map.set(move key, fidx)
         } else {
             let fkey = self.pkg_key(self.cur_pkg, nm)
@@ -1965,10 +1965,10 @@ impl CheckerState {
 
     fn type_mismatch(expected u32, got u32, sp Span, mut diags DiagBag) {
         var msg = String.from("type mismatch: expected `")
-        msg.push_string(self.prog.types.mangle_of(expected))
-        msg.push_str("`, got `")
-        msg.push_string(self.prog.types.mangle_of(got))
-        msg.push_byte('`')
+        msg.pushString(self.prog.types.mangle_of(expected))
+        msg.pushStr("`, got `")
+        msg.pushString(self.prog.types.mangle_of(got))
+        msg.pushByte('`')
         self.err(mut diags, sp, move msg)
     }
 
@@ -2205,10 +2205,10 @@ impl CheckerState {
                         let _ = self.unify_assign(mut ast, fn_info.ret_type, blk.rhs_id, _ast_arg_26, mut diags)
                     } else if bt != fn_info.ret_type && bt != TY_VOID && bt != TY_ERROR {
                         var msg = String.from("return type mismatch: expected `")
-                        msg.push_string(self.prog.types.mangle_of(fn_info.ret_type))
-                        msg.push_str("`, got `")
-                        msg.push_string(self.prog.types.mangle_of(bt))
-                        msg.push_byte('`')
+                        msg.pushString(self.prog.types.mangle_of(fn_info.ret_type))
+                        msg.pushStr("`, got `")
+                        msg.pushString(self.prog.types.mangle_of(bt))
+                        msg.pushByte('`')
                         self.err(mut diags, blk.sp, move msg)
                     }
                 }
@@ -2661,10 +2661,10 @@ impl CheckerState {
                     let fr = self.prog.find_struct_field(sid, fname)
                     if !fr.2 {
                         var msg = String.from("struct `")
-                        msg.push_string(sname)
-                        msg.push_str("` has no field `")
-                        msg.push_string(fname)
-                        msg.push_byte('`')
+                        msg.pushString(sname)
+                        msg.pushStr("` has no field `")
+                        msg.pushString(fname)
+                        msg.pushByte('`')
                         self.err(mut diags, si.sp, move msg)
                         let _ = self.check_expr(mut ast, si.expr_id, NO_ID, mut diags)
                     } else {
@@ -2686,8 +2686,8 @@ impl CheckerState {
                 }
                 none => {
                     var msg = String.from("unknown struct `")
-                    msg.push_string(sname)
-                    msg.push_byte('`')
+                    msg.pushString(sname)
+                    msg.pushByte('`')
                     self.err(mut diags, ex.sp, move msg)
                 }
                 }
@@ -2806,14 +2806,14 @@ impl CheckerState {
             if target_t != TY_ERROR {
                 let ti = self.prog.types.infos[target_t]
                 if ti.kind != TyKind.Struct {
-                    self.err(mut diags, ex.sp, move String.from("`offset_of` requires a struct type"))
+                    self.err(mut diags, ex.sp, move String.from("`offsetOf` requires a struct type"))
                 } else if ex.text_id != NO_ID {
                     let fname = ast.strs[ex.text_id].clone
                     let fr = self.prog.find_struct_field(ti.decl_id, fname)
                     if !fr.2 {
                         var msg = String.from("unknown field `")
-                        msg.push_string(ast.strs[ex.text_id].clone)
-                        msg.push_str("` in `offset_of`")
+                        msg.pushString(ast.strs[ex.text_id].clone)
+                        msg.pushStr("` in `offsetOf`")
                         self.err(mut diags, ex.sp, move msg)
                     } else {
                         field_idx = fr.0
@@ -3000,7 +3000,7 @@ impl CheckerState {
             let _ = saved_vars_len
             let fidx = self.prog.funcs.len.u32
             var cname = String.from("__slc_closure_")
-            cname.push_u64(eid.u64)
+            cname.pushU64(eid.u64)
             let nid = self.prog.intern_str(move cname.clone)
             let mid = self.prog.intern_str(move cname)
             self.prog.funcs.push(FuncInfo{
@@ -3041,7 +3041,7 @@ impl CheckerState {
         if self.const_subst.get(name) {
         cv u64 => {
             var s = String.new
-            s.push_u64(cv)
+            s.pushU64(cv)
             ast.exprs[eid].kind = ExprKind.IntLit
             ast.exprs[eid].text_id = ast.intern_str(move s)
             self.prog.expr_res[eid] = mk_expr_res(ResKind.None, NO_ID, NO_ID, false)
@@ -3066,8 +3066,8 @@ impl CheckerState {
         none => {}
         }
         var msg = String.from("undefined identifier `")
-        msg.push_string(name)
-        msg.push_byte('`')
+        msg.pushString(name)
+        msg.pushByte('`')
         self.err(mut diags, ex.sp, move msg)
         TY_ERROR
     }
@@ -3161,10 +3161,10 @@ impl CheckerState {
         let up = self.unify_pair(mut ast, ex.lhs_id, ex.rhs_id)
         if !up.1 {
             var msg = String.from("mismatched types in binary expression: `")
-            msg.push_string(self.prog.types.mangle_of(lt))
-            msg.push_str("` vs `")
-            msg.push_string(self.prog.types.mangle_of(rt))
-            msg.push_byte('`')
+            msg.pushString(self.prog.types.mangle_of(lt))
+            msg.pushStr("` vs `")
+            msg.pushString(self.prog.types.mangle_of(rt))
+            msg.pushByte('`')
             self.err(mut diags, ex.sp, move msg)
         }
         if is_cmp {
@@ -3183,7 +3183,7 @@ impl CheckerState {
         let is_ufcs = recv_id != NO_ID
         self.prog.expr_res[eid] = mk_expr_res(ResKind.RuntimeOp, op_code, NO_ID, is_ufcs)
         if op_code == 3 || op_code == 5 {
-            // assert_eq(a, b) / debug_assert_eq(a, b)
+            // assertEq(a, b) / debugAssertEq(a, b)
             var aid = recv_id
             var bid = NO_ID
             if is_ufcs && args_len >= 1 {
@@ -3204,14 +3204,14 @@ impl CheckerState {
             return TY_VOID
         }
         if op_code == 4 || op_code == 6 {
-            // assert_true(cond) / debug_assert(cond)
+            // assertTrue(cond) / debugAssert(cond)
             if !is_ufcs && args_len >= 1 {
                 let cid = ast.call_args[ast.u32_pool[args_start]].expr_id
                 let _ = self.check_expr(mut ast, cid, TY_BOOL, mut diags)
             }
             return TY_VOID
         }
-        // print_u64 / print_i64 / print_hex
+        // printU64 / printI64 / printHex
         if !is_ufcs && args_len >= 1 {
             let aid = ast.call_args[ast.u32_pool[args_start]].expr_id
             let exp = if op_code == 1 { TY_I64 } else { TY_U64 }
@@ -3232,8 +3232,8 @@ impl CheckerState {
         }
         if args_len != exp_len {
             var msg = String.from("argument count mismatch in call to `")
-            msg.push_string(self.prog.strs[fi.name_id])
-            msg.push_byte('`')
+            msg.pushString(self.prog.strs[fi.name_id])
+            msg.pushByte('`')
             self.err(mut diags, sp, move msg)
             for i in 0..<args_len {
                 let ca = ast.call_args[ast.u32_pool[(args_start + i).usize]]
@@ -3286,7 +3286,7 @@ impl CheckerState {
             if self.const_subst.get(name) {
             cv u64 => {
                 var s = String.new
-                s.push_u64(cv)
+                s.pushU64(cv)
                 ast.exprs[eid].kind = ExprKind.IntLit
                 ast.exprs[eid].text_id = ast.intern_str(move s)
                 self.prog.expr_res[eid] = mk_expr_res(ResKind.None, NO_ID, NO_ID, false)
@@ -3364,8 +3364,8 @@ impl CheckerState {
                 none => {}
                 }
                 var msg = String.from("undefined function `")
-                msg.push_string(name)
-                msg.push_byte('`')
+                msg.pushString(name)
+                msg.pushByte('`')
                 self.err(mut diags, ex.sp, move msg)
                 for i in 0..<ex.items_len {
                     let _ast_arg_38 = ast.call_args[ast.u32_pool[(ex.items_start + i).usize]].expr_id
@@ -3450,8 +3450,8 @@ impl CheckerState {
         let ocr = os_op_code(member)
         if !ocr.1 {
             var msg = String.from("unknown `os.` function `")
-            msg.push_string(member)
-            msg.push_byte('`')
+            msg.pushString(member)
+            msg.pushByte('`')
             self.err(mut diags, sp, move msg)
             return TY_ERROR
         }
@@ -3465,12 +3465,12 @@ impl CheckerState {
         if op {
         0 => TY_USIZE                                                           // argc
         1 => TY_STRING                                                          // argv
-        2 => self.prog.types.make_option(TY_STRING)                             // read_file
-        3 => TY_BOOL                                                            // write_file
-        4 | 5 => TY_I32                                                         // exec, exec_args
+        2 => self.prog.types.make_option(TY_STRING)                             // readFile
+        3 => TY_BOOL                                                            // writeFile
+        4 | 5 => TY_I32                                                         // exec, execArgs
         6 | 7 | 8 | 9 | 10 => TY_VOID                                           // print*, exit
-        11 | 13 | 14 => TY_BOOL                                                 // is_dir, remove_file, mkdir_all
-        12 => self.prog.types.make_option(self.prog.types.make_list(TY_STRING)) // list_dir
+        11 | 13 | 14 => TY_BOOL                                                 // isDir, removeFile, mkdirAll
+        12 => self.prog.types.make_option(self.prog.types.make_list(TY_STRING)) // listDir
         15 => TY_U64                                                            // pid
         _ => TY_ERROR
         }
@@ -3483,21 +3483,21 @@ impl CheckerState {
             var sop u32 = NO_ID
             var ret = TY_VOID
             if {
-            method == "to_string" => { sop = 2; ret = TY_STRING }
+            method == "toString" => { sop = 2; ret = TY_STRING }
             method == "clone" => { sop = 4; ret = TY_STRING }
-            method == "push_byte" => { sop = 5; ret = TY_VOID }
-            method == "push_str" => { sop = 6; ret = TY_VOID }
-            method == "push_string" => { sop = 7; ret = TY_VOID }
-            method == "push_u64" => { sop = 8; ret = TY_VOID }
-            method == "push_i64" => { sop = 9; ret = TY_VOID }
-            method == "push_hex" => { sop = 10; ret = TY_VOID }
+            method == "pushByte" => { sop = 5; ret = TY_VOID }
+            method == "pushStr" => { sop = 6; ret = TY_VOID }
+            method == "pushString" => { sop = 7; ret = TY_VOID }
+            method == "pushU64" => { sop = 8; ret = TY_VOID }
+            method == "pushI64" => { sop = 9; ret = TY_VOID }
+            method == "pushHex" => { sop = 10; ret = TY_VOID }
             method == "len" => { sop = 11; ret = TY_USIZE }
-            method == "is_empty" => { sop = 12; ret = TY_BOOL }
-            method == "byte_at" => { sop = 13; ret = TY_U8 }
-            method == "as_bytes" => { sop = 14; ret = self.prog.types.make_slice(TY_U8, false) }
+            method == "isEmpty" => { sop = 12; ret = TY_BOOL }
+            method == "byteAt" => { sop = 13; ret = TY_U8 }
+            method == "asBytes" => { sop = 14; ret = self.prog.types.make_slice(TY_U8, false) }
             method == "cstr" => { sop = 15; ret = self.prog.types.make_ptr(TY_U8, false) }
             method == "eq" => { sop = 16; ret = TY_BOOL }
-            method == "eq_str" => { sop = 17; ret = TY_BOOL }
+            method == "eqStr" => { sop = 17; ret = TY_BOOL }
             method == "clear" => { sop = 18; ret = TY_VOID }
             _ => {}
             }
@@ -3523,9 +3523,9 @@ impl CheckerState {
             method == "push" => { lop = 2; ret = TY_VOID }
             method == "pop" => { lop = 3; ret = self.optional_result(rti.elem, sp, mut diags) }
             method == "len" => { lop = 4; ret = TY_USIZE }
-            method == "is_empty" => { lop = 5; ret = TY_BOOL }
+            method == "isEmpty" => { lop = 5; ret = TY_BOOL }
             method == "clear" => { lop = 6; ret = TY_VOID }
-            method == "as_slice" => { lop = 7; ret = self.prog.types.make_slice(rti.elem, false) }
+            method == "asSlice" => { lop = 7; ret = self.prog.types.make_slice(rti.elem, false) }
             _ => {}
             }
             if lop != NO_ID {
@@ -3618,14 +3618,14 @@ impl CheckerState {
                 return (rt, true)
             }
         }
-        // Explicit copies: `value.clone`, `dst.copy_from(src)`, `s.copy_within(from, to, count)`
+        // Explicit copies: `value.clone`, `dst.copyFrom(src)`, `s.copyWithin(from, to, count)`
         let is_seq = rti.kind == TyKind.Array || rti.kind == TyKind.Slice
         var cop u32 = NO_ID
         var want u32 = 0
         if {
         method == "clone" && (rti.kind == TyKind.Array || rti.kind == TyKind.Struct) => cop = 0
-        method == "copy_from" && is_seq => { cop = 1; want = 1 }
-        method == "copy_within" && is_seq => { cop = 2; want = 3 }
+        method == "copyFrom" && is_seq => { cop = 1; want = 1 }
+        method == "copyWithin" && is_seq => { cop = 2; want = 3 }
         _ => {}
         }
         if cop != NO_ID {
@@ -3675,9 +3675,9 @@ impl CheckerState {
         if st == TY_ERROR { return TY_ERROR }
         let sti = self.prog.types.infos[st]
         if (sti.kind != TyKind.Array && sti.kind != TyKind.Slice) || sti.elem != rti.elem {
-            self.err(mut diags, sp, move String.from("`.copy_from` expects an array or a slice of the same element type"))
+            self.err(mut diags, sp, move String.from("`.copyFrom` expects an array or a slice of the same element type"))
         } else if sti.kind == TyKind.Array && rti.kind == TyKind.Array && sti.arr_len != rti.arr_len {
-            self.err(mut diags, sp, move String.from("`.copy_from` needs equal lengths"))
+            self.err(mut diags, sp, move String.from("`.copyFrom` needs equal lengths"))
         }
         TY_VOID
     }
@@ -3794,8 +3794,8 @@ impl CheckerState {
                     }
                     let otid = self.instantiate_struct(mut ast, gdid, targs, cargs, recv_ex.sp, mut diags)
                     var mkey = self.prog.types.mangle_of(otid)
-                    mkey.push_byte('.')
-                    mkey.push_string(method)
+                    mkey.pushByte('.')
+                    mkey.pushString(method)
                     if self.prog.method_map.get(mkey) {
                     fid u32 => {
                         self.prog.expr_res[eid] = mk_expr_res(ResKind.Func, fid, NO_ID, false)
@@ -3841,8 +3841,8 @@ impl CheckerState {
         }
         // Inherent method lookup
         var mkey = self.prog.types.mangle_of(rt)
-        mkey.push_byte('.')
-        mkey.push_string(method)
+        mkey.pushByte('.')
+        mkey.pushString(method)
         if self.prog.method_map.get(mkey) {
         fid u32 => {
             self.prog.expr_res[eid] = mk_expr_res(ResKind.Method, fid, NO_ID, false)
@@ -3872,10 +3872,10 @@ impl CheckerState {
         none => {}
         }
         var msg = String.from("type `")
-        msg.push_string(self.prog.types.mangle_of(rt))
-        msg.push_str("` has no method `")
-        msg.push_string(method)
-        msg.push_byte('`')
+        msg.pushString(self.prog.types.mangle_of(rt))
+        msg.pushStr("` has no method `")
+        msg.pushString(method)
+        msg.pushByte('`')
         self.err(mut diags, ex.sp, move msg)
         TY_ERROR
     }
@@ -3906,10 +3906,10 @@ impl CheckerState {
         let name = ast.strs[ex.text_id].clone
         if expected == NO_ID || expected == TY_ERROR || self.prog.types.kind_of(expected) != TyKind.Enum {
             var msg = String.from("cannot infer the enum of `.")
-            msg.push_string(name)
-            msg.push_str("` here; write `Enum.")
-            msg.push_string(name)
-            msg.push_byte('`')
+            msg.pushString(name)
+            msg.pushStr("` here; write `Enum.")
+            msg.pushString(name)
+            msg.pushByte('`')
             self.err(mut diags, ex.sp, move msg)
             return TY_ERROR
         }
@@ -3917,10 +3917,10 @@ impl CheckerState {
         let vr = self.prog.find_enum_variant(enum_id, name)
         if !vr.1 {
             var msg = String.from("enum `")
-            msg.push_string(self.prog.types.mangle_of(expected))
-            msg.push_str("` has no variant `")
-            msg.push_string(name)
-            msg.push_byte('`')
+            msg.pushString(self.prog.types.mangle_of(expected))
+            msg.pushStr("` has no variant `")
+            msg.pushString(name)
+            msg.pushByte('`')
             self.err(mut diags, ex.sp, move msg)
             return TY_ERROR
         }
@@ -3931,8 +3931,8 @@ impl CheckerState {
     // drop them.
     fn require_parens(mut diags DiagBag, sp Span, name String) {
         var msg = String.from("write `")
-        msg.push_string(name)
-        msg.push_str("()`; only a method that reads its receiver may be called without `()`")
+        msg.pushString(name)
+        msg.pushStr("()`; only a method that reads its receiver may be called without `()`")
         self.err(mut diags, sp, move msg)
     }
 
@@ -4010,10 +4010,10 @@ impl CheckerState {
                             tag_mask = 1
                         } else if t != TY_ERROR {
                             var msg = String.from("type `")
-                            msg.push_string(self.prog.types.mangle_of(t))
-                            msg.push_str("` is not a member of union `")
-                            msg.push_string(self.prog.types.mangle_of(scrut))
-                            msg.push_byte('`')
+                            msg.pushString(self.prog.types.mangle_of(t))
+                            msg.pushStr("` is not a member of union `")
+                            msg.pushString(self.prog.types.mangle_of(scrut))
+                            msg.pushByte('`')
                             self.err(mut diags, ci.sp, move msg)
                         }
                     } else {
@@ -4023,10 +4023,10 @@ impl CheckerState {
                             tag_mask = 1.u32 << ur.0
                         } else if t != TY_ERROR {
                             var msg = String.from("type `")
-                            msg.push_string(self.prog.types.mangle_of(t))
-                            msg.push_str("` is not a member of union `")
-                            msg.push_string(self.prog.types.mangle_of(scrut))
-                            msg.push_byte('`')
+                            msg.pushString(self.prog.types.mangle_of(t))
+                            msg.pushStr("` is not a member of union `")
+                            msg.pushString(self.prog.types.mangle_of(scrut))
+                            msg.pushByte('`')
                             self.err(mut diags, ci.sp, move msg)
                         }
                     }
@@ -4050,7 +4050,7 @@ impl CheckerState {
     // Checks one bound of a value pattern: a literal or the name of an integer constant.
     fn check_case_bound(mut ast Ast, sid u32, sp Span, mut diags DiagBag) {
         let name = ast.strs[sid].clone
-        let b0 = name.byte_at(0)
+        let b0 = name.byteAt(0)
         if b0 == '-' || b0 == '\'' || is_digit(b0) {
             return
         }
@@ -4067,8 +4067,8 @@ impl CheckerState {
                 return
             }
             var msg = String.from("undefined constant `")
-            msg.push_string(name)
-            msg.push_byte('`')
+            msg.pushString(name)
+            msg.pushByte('`')
             self.err(mut diags, sp, move msg)
         }
         }
@@ -4091,7 +4091,7 @@ impl CheckerState {
                 self.prog.expr_res[eid] = mk_expr_res(ResKind.ListOp, 0, tid, false)
                 return tid
             }
-            if member == "with_cap" {
+            if member == "withCap" {
                 self.prog.expr_res[eid] = mk_expr_res(ResKind.ListOp, 1, tid, false)
                 return tid
             }
@@ -4111,7 +4111,7 @@ impl CheckerState {
                 self.prog.expr_res[eid] = mk_expr_res(ResKind.StringOp, 1, tid, false)
                 return TY_STRING
             }
-            if member == "from_slice" {
+            if member == "fromSlice" {
                 self.prog.expr_res[eid] = mk_expr_res(ResKind.StringOp, 3, tid, false)
                 return TY_STRING
             }
@@ -4119,10 +4119,10 @@ impl CheckerState {
         _ => {}
         }
         var msg = String.from("type `")
-        msg.push_string(self.prog.types.mangle_of(tid))
-        msg.push_str("` has no associated function `")
-        msg.push_string(member)
-        msg.push_byte('`')
+        msg.pushString(self.prog.types.mangle_of(tid))
+        msg.pushStr("` has no associated function `")
+        msg.pushString(member)
+        msg.pushByte('`')
         self.err(mut diags, ex.sp, move msg)
         TY_ERROR
     }
@@ -4166,10 +4166,10 @@ impl CheckerState {
                         return self.prog.enums[enum_id].type_id
                     }
                     var msg = String.from("enum `")
-                    msg.push_string(tname)
-                    msg.push_str("` has no variant `")
-                    msg.push_string(field)
-                    msg.push_byte('`')
+                    msg.pushString(tname)
+                    msg.pushStr("` has no variant `")
+                    msg.pushString(field)
+                    msg.pushByte('`')
                     self.err(mut diags, ex.sp, move msg)
                     return TY_ERROR
                 }
@@ -4194,10 +4194,10 @@ impl CheckerState {
                         return self.prog.enums[enum_id].type_id
                     }
                     var msg = String.from("enum `")
-                    msg.push_string(ename)
-                    msg.push_str("` has no variant `")
-                    msg.push_string(field)
-                    msg.push_byte('`')
+                    msg.pushString(ename)
+                    msg.pushStr("` has no variant `")
+                    msg.pushString(field)
+                    msg.pushByte('`')
                     self.err(mut diags, ex.sp, move msg)
                     return TY_ERROR
                 }
@@ -4245,8 +4245,8 @@ impl CheckerState {
         }
         // 3. 0-arg inherent method
         var mkey = self.prog.types.mangle_of(tt)
-        mkey.push_byte('.')
-        mkey.push_string(field)
+        mkey.pushByte('.')
+        mkey.pushString(field)
         if self.prog.method_map.get(mkey) {
         fid u32 => {
             self.prog.expr_res[eid] = mk_expr_res(ResKind.Method, fid, NO_ID, false)
@@ -4279,10 +4279,10 @@ impl CheckerState {
         none => {}
         }
         var msg = String.from("type `")
-        msg.push_string(self.prog.types.mangle_of(tt))
-        msg.push_str("` has no field or method `")
-        msg.push_string(field)
-        msg.push_byte('`')
+        msg.pushString(self.prog.types.mangle_of(tt))
+        msg.pushStr("` has no field or method `")
+        msg.pushString(field)
+        msg.pushByte('`')
         self.err(mut diags, ex.sp, move msg)
         TY_ERROR
     }
@@ -4399,8 +4399,8 @@ impl CheckerState {
                         let vr = self.prog.find_enum_variant(eid, vname)
                         if !vr.1 {
                             var msg = String.from("unknown enum variant `")
-                            msg.push_string(vname)
-                            msg.push_byte('`')
+                            msg.pushString(vname)
+                            msg.pushByte('`')
                             self.err(mut diags, ci.sp, move msg)
                         } else {
                             let gidx = vr.0
@@ -4474,8 +4474,8 @@ impl CheckerState {
                     if !covered_variants[vi] {
                         let vname = self.prog.strs[self.prog.enum_variants[(self.prog.enums[sti.decl_id].variants_start + vi.u32).usize].name_id].clone
                         var msg = String.from("non-exhaustive `if` on enum; missing variant `")
-                        msg.push_string(vname)
-                        msg.push_byte('`')
+                        msg.pushString(vname)
+                        msg.pushByte('`')
                         self.err_code(mut diags, "E0410", ex.sp, move msg)
                         break
                     }

@@ -2512,8 +2512,8 @@ func (p *parser) parsePrimary(allowStructLit bool) ast.Expr {
 			return p.parseBitcastCall(tok)
 		}
 
-		// Check `size_of(Type)`.
-		if tok.Text == "size_of" && p.at(lexer.TokenLParen) && !p.cur().AfterNL {
+		// Check `sizeOf(Type)`.
+		if tok.Text == "sizeOf" && p.at(lexer.TokenLParen) && !p.cur().AfterNL {
 			p.mark(p.pos, tightBefore)
 			p.advance() // consume `(`
 			p.parenDepth++
@@ -2525,7 +2525,7 @@ func (p *parser) parsePrimary(allowStructLit bool) ast.Expr {
 				Span: p.spanFrom(start),
 			}
 		}
-		if tok.Text == "offset_of" && p.at(lexer.TokenLParen) && !p.cur().AfterNL {
+		if tok.Text == "offsetOf" && p.at(lexer.TokenLParen) && !p.cur().AfterNL {
 			p.mark(p.pos, tightBefore)
 			p.advance() // consume `(`
 			p.parenDepth++

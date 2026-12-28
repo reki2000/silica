@@ -111,7 +111,7 @@ fn f(a u32 | None, b (u32 | None) | E, c [](u32 | None), d List[u32 | None], e M
     let x u8 | None = none
     let y List[[]u8] = List[[]u8].new
     let z = Map[String, List[u32]].new()
-    let w = List[(u32, u8)].with_cap(3)
+    let w = List[(u32, u8)].withCap(3)
 }
 === brackets
 package a
@@ -155,7 +155,7 @@ fn f() u32 {
     let d = P{a: 1, b}
     let e = p->a + (*p).b + *q
     let g = &mut x
-    let h = size_of(u32) + offset_of(P, a)
+    let h = sizeOf(u32) + offsetOf(P, a)
     let i = bitcast(u32, x)
     x <<= 3
     x >>= 1

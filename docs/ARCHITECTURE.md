@@ -34,7 +34,7 @@ To satisfy Silica's value-ownership model without recursive value structs or hea
 
 **Fixed-point determinism rules**:
 - `Map` buckets are **never** iterated directly during checking or code generation. Every symbol table, type registry, constant table, and function table keeps a parallel insertion-ordered `List[...]`.
-- Directory loading relies on `os.list_dir`, which returns entries sorted lexicographically (excluding `.` and `..`).
+- Directory loading relies on `os.listDir`, which returns entries sorted lexicographically (excluding `.` and `..`).
 - `self/codegen.slc` walks type IDs (`0..<prog.types.infos.len`) and declaration lists strictly in insertion order, guaranteeing `diff(slc1, slc2) == 0` on both C23 and `--portable-c` outputs.
 
 ## 4. C23 Backend & `--portable-c` Mode

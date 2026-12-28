@@ -629,7 +629,7 @@ static SLC_UNUSED SLC_COLD void slc_bounds_fail(size_t off, size_t width, size_t
     __builtin_trap();
 }
 static SLC_UNUSED SLC_COLD void slc_copy_len_fail(size_t dst, size_t src) {
-    slc_wasm_err_cstr("copy_from with different lengths: "); slc_wasm_err_u64((uint64_t)dst);
+    slc_wasm_err_cstr("copyFrom with different lengths: "); slc_wasm_err_u64((uint64_t)dst);
     slc_wasm_err_cstr(" from "); slc_wasm_err_u64((uint64_t)src);
     slc_wasm_err_cstr("\n");
     __builtin_trap();
@@ -792,7 +792,7 @@ static SLC_UNUSED SLC_COLD void slc_bounds_fail(size_t off, size_t width, size_t
 }
 
 static SLC_UNUSED SLC_COLD void slc_copy_len_fail(size_t dst, size_t src) {
-    fprintf(stderr, "copy_from with different lengths: %zu from %zu\n", dst, src);
+    fprintf(stderr, "copyFrom with different lengths: %zu from %zu\n", dst, src);
     exit(1);
 }
 
@@ -1022,7 +1022,7 @@ static SLC_UNUSED SLC_COLD void slc_assert_true_fail_loc(const char* file, int l
 }
 static SLC_UNUSED SLC_COLD void slc_debug_assert_eq_fail_loc(uint64_t got, uint64_t want, const char* file, int line) {
     slc_wasm_err_loc(file, line);
-    slc_wasm_err_cstr("debug_assert_eq failed: got "); slc_wasm_err_u64(got);
+    slc_wasm_err_cstr("debugAssertEq failed: got "); slc_wasm_err_u64(got);
     slc_wasm_err_cstr(" ("); slc_wasm_err_hex(got);
     slc_wasm_err_cstr("), want "); slc_wasm_err_u64(want);
     slc_wasm_err_cstr(" ("); slc_wasm_err_hex(want);
@@ -1030,7 +1030,7 @@ static SLC_UNUSED SLC_COLD void slc_debug_assert_eq_fail_loc(uint64_t got, uint6
     __builtin_trap();
 }
 static SLC_UNUSED SLC_COLD void slc_debug_assert_fail_loc(const char* file, int line) {
-    slc_wasm_err_loc(file, line); slc_wasm_err_cstr("debug_assert failed: condition is false\n"); __builtin_trap();
+    slc_wasm_err_loc(file, line); slc_wasm_err_cstr("debugAssert failed: condition is false\n"); __builtin_trap();
 }
 static SLC_UNUSED SLC_COLD void slc_index_oob_fail_loc(size_t idx, size_t len, const char* file, int line) {
     slc_wasm_err_loc(file, line); slc_wasm_err_cstr("index out of bounds: ");
@@ -1103,14 +1103,14 @@ static SLC_UNUSED SLC_COLD void slc_assert_true_fail_loc(const char* file, int l
     slc_trap_exit();
 }
 static SLC_UNUSED SLC_COLD void slc_debug_assert_eq_fail_loc(uint64_t got, uint64_t want, const char* file, int line) {
-    fprintf(stderr, "%s:%d: debug_assert_eq failed: got %llu (0x%llx), want %llu (0x%llx)\n",
+    fprintf(stderr, "%s:%d: debugAssertEq failed: got %llu (0x%llx), want %llu (0x%llx)\n",
             file, line,
             (unsigned long long)got, (unsigned long long)got,
             (unsigned long long)want, (unsigned long long)want);
     slc_trap_exit();
 }
 static SLC_UNUSED SLC_COLD void slc_debug_assert_fail_loc(const char* file, int line) {
-    fprintf(stderr, "%s:%d: debug_assert failed: condition is false\n", file, line);
+    fprintf(stderr, "%s:%d: debugAssert failed: condition is false\n", file, line);
     slc_trap_exit();
 }
 static SLC_UNUSED SLC_COLD void slc_index_oob_fail_loc(size_t idx, size_t len, const char* file, int line) {
@@ -4423,7 +4423,7 @@ func (e *emitter) collectProgramTypes() {
 			e.registerType(p.Type)
 		}
 	}
-	// Always ensure slc_slice_u8 exists because String.as_bytes / Str.as_bytes return it.
+	// Always ensure slc_slice_u8 exists because String.asBytes / Str.asBytes return it.
 	e.registerType(hir.SliceType(hir.IntType(8, false), false))
 
 	for _, fn := range e.prog.Funcs {
@@ -4736,19 +4736,19 @@ func (e *emitter) collectExpr(ex hir.Expr) {
 			e.collectExpr(a)
 		}
 		switch x.Name {
-		case "alu_add":
+		case "aluAdd":
 			if len(x.Args) > 0 {
 				e.registerAlu("add", x.Args[0].ExprType())
 			}
-		case "alu_sub":
+		case "aluSub":
 			if len(x.Args) > 0 {
 				e.registerAlu("sub", x.Args[0].ExprType())
 			}
-		case "sat_add":
+		case "satAdd":
 			if len(x.Args) > 0 {
 				e.registerSat("add", x.Args[0].ExprType())
 			}
-		case "sat_sub":
+		case "satSub":
 			if len(x.Args) > 0 {
 				e.registerSat("sub", x.Args[0].ExprType())
 			}

@@ -10,7 +10,7 @@ fn tok_eq_str(sm SourceMap, tok Token, s Str) bool {
     }
     let base = tok.start.usize
     for i in 0..<tlen {
-        if sm.files[tok.file_id].src.byte_at(base + i) != s.byte_at(i) {
+        if sm.files[tok.file_id].src.byteAt(base + i) != s.byteAt(i) {
             return false
         }
     }
@@ -96,44 +96,44 @@ fn hex_val_u8(b u8) u8 | None {
 }
 
 fn unquote_string(raw String) String {
-    if raw.len < 2 || raw.byte_at(0) != '"' || raw.byte_at(raw.len - 1) != '"' {
+    if raw.len < 2 || raw.byteAt(0) != '"' || raw.byteAt(raw.len - 1) != '"' {
         return raw.clone
     }
     var out = String.new
     var i usize = 1
     let end = raw.len - 1
     for i < end {
-        let c = raw.byte_at(i)
+        let c = raw.byteAt(i)
         if c != '\\' || i + 1 >= end {
-            out.push_byte(c)
+            out.pushByte(c)
             i += 1
         } else {
             i += 1
-            let e = raw.byte_at(i)
+            let e = raw.byteAt(i)
             if {
-            e == 'n' => out.push_byte('\n')
-            e == 'r' => out.push_byte('\r')
-            e == 't' => out.push_byte('\t')
-            e == '\\' => out.push_byte('\\')
-            e == '"' => out.push_byte('"')
-            e == '\'' => out.push_byte('\'')
-            e == '0' => out.push_byte(0)
+            e == 'n' => out.pushByte('\n')
+            e == 'r' => out.pushByte('\r')
+            e == 't' => out.pushByte('\t')
+            e == '\\' => out.pushByte('\\')
+            e == '"' => out.pushByte('"')
+            e == '\'' => out.pushByte('\'')
+            e == '0' => out.pushByte(0)
             e == 'x' && i + 2 < end =>
-                    if hex_val_u8(raw.byte_at(i + 1)) {
+                    if hex_val_u8(raw.byteAt(i + 1)) {
                     h1 u8 =>
-                            if hex_val_u8(raw.byte_at(i + 2)) {
+                            if hex_val_u8(raw.byteAt(i + 2)) {
                             h2 u8 => {
-                                out.push_byte((h1 << 4) | h2)
+                                out.pushByte((h1 << 4) | h2)
                                 i += 2
                             }
                             none =>
-                                    out.push_str("\\x")
+                                    out.pushStr("\\x")
                             }
                     none =>
-                            out.push_str("\\x")
+                            out.pushStr("\\x")
                     }
             _ =>
-                    out.push_byte(e)
+                    out.pushByte(e)
             }
             i += 1
         }
@@ -148,7 +148,7 @@ fn is_dec_int_range(sm SourceMap, tok Token, start_off usize, end_off usize) boo
     let src = sm.files[tok.file_id].src.clone
     let base = tok.start.usize
     for i in start_off..<end_off {
-        let b = src.byte_at(base + i)
+        let b = src.byteAt(base + i)
         if b < '0' || b > '9' {
             return false
         }
@@ -160,13 +160,13 @@ fn parse_builtin_int_type(s String) bool {
     if s.len < 2 {
         return false
     }
-    let c0 = s.byte_at(0)
+    let c0 = s.byteAt(0)
     if c0 != 'u' && c0 != 'i' {
         return false
     }
     var val u32 = 0
     for i in 1..<s.len {
-        let b = s.byte_at(i)
+        let b = s.byteAt(i)
         if b < '0' || b > '9' {
             return false
         }
@@ -202,7 +202,7 @@ fn is_bits_only_str(s String) bool {
         return false
     }
     for i in 0..<s.len {
-        let b = s.byte_at(i)
+        let b = s.byteAt(i)
         if b != '0' && b != '1' && b != '_' {
             return false
         }
@@ -214,7 +214,7 @@ fn is_upper_start(s String) bool {
     if s.len == 0 {
         return false
     }
-    let b = s.byte_at(0)
+    let b = s.byteAt(0)
     b >= 'A' && b <= 'Z'
 }
 
@@ -222,20 +222,20 @@ fn is_strict_snake_case(s String) bool {
     if s.len == 0 {
         return false
     }
-    let first = s.byte_at(0)
+    let first = s.byteAt(0)
     if first < 'a' || first > 'z' {
         return false
     }
-    if s.byte_at(s.len - 1) == '_' {
+    if s.byteAt(s.len - 1) == '_' {
         return false
     }
     for i in 0..<s.len {
-        let b = s.byte_at(i)
+        let b = s.byteAt(i)
         if (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9') {
             continue
         }
         if b == '_' {
-            if i > 0 && s.byte_at(i - 1) == '_' {
+            if i > 0 && s.byteAt(i - 1) == '_' {
                 return false
             }
             continue
@@ -250,10 +250,10 @@ fn check_upper_name(sm SourceMap, tok Token, what Str, mut diags DiagBag) {
     if is_upper_start(txt) {
         return
     }
-    var msg = what.to_string
-    msg.push_str(" `")
-    msg.push_string(txt)
-    msg.push_str("` must start with an uppercase letter")
+    var msg = what.toString
+    msg.pushStr(" `")
+    msg.pushString(txt)
+    msg.pushStr("` must start with an uppercase letter")
     diags.error("E0101", tok_span(tok), move msg)
 }
 
@@ -262,10 +262,10 @@ fn check_snake_name(sm SourceMap, tok Token, what Str, mut diags DiagBag) {
     if is_strict_snake_case(txt) {
         return
     }
-    var msg = what.to_string
-    msg.push_str(" `")
-    msg.push_string(txt)
-    msg.push_str("` must be snake_case")
+    var msg = what.toString
+    msg.pushStr(" `")
+    msg.pushString(txt)
+    msg.pushStr("` must be snake_case")
     diags.error("E0101", tok_span(tok), move msg)
 }
 
@@ -436,24 +436,24 @@ impl ParserState {
 
     mut fn err_cur(sm SourceMap, toks List[Token], mut diags DiagBag, msg Str) {
         let tok = self.cur(toks)
-        var full = msg.to_string
-        full.push_str(", found ")
+        var full = msg.toString
+        full.pushStr(", found ")
         if tok.kind == TokKind.EOF {
-            full.push_str("end of file")
+            full.pushStr("end of file")
         } else {
-            full.push_str(tok_kind_name(tok.kind))
+            full.pushStr(tok_kind_name(tok.kind))
             if tok.kind == TokKind.Ident || tok.kind == TokKind.IntLit || tok.kind == TokKind.FloatLit ||
                 tok.kind == TokKind.StringLit || tok.kind == TokKind.CharLit {
-                full.push_str(" \"")
-                full.push_string(tok_text(sm, tok))
-                full.push_byte('"')
+                full.pushStr(" \"")
+                full.pushString(tok_text(sm, tok))
+                full.pushByte('"')
             }
         }
         self.err(toks, mut diags, tok_span(tok), move full)
     }
 
     mut fn err_cur_plain(toks List[Token], mut diags DiagBag, msg Str) {
-        self.err(toks, mut diags, tok_span(self.cur(toks)), move msg.to_string)
+        self.err(toks, mut diags, tok_span(self.cur(toks)), move msg.toString)
     }
 
     mut fn expect(sm SourceMap, toks List[Token], mut diags DiagBag, k TokKind, what Str) (Token, bool) {
@@ -461,13 +461,13 @@ impl ParserState {
             return (self.advance(toks), true)
         }
         var msg = String.from("expected ")
-        msg.push_str(what)
+        msg.pushStr(what)
         let tok = self.cur(toks)
-        msg.push_str(", found ")
+        msg.pushStr(", found ")
         if tok.kind == TokKind.EOF {
-            msg.push_str("end of file")
+            msg.pushStr("end of file")
         } else {
-            msg.push_str(tok_kind_name(tok.kind))
+            msg.pushStr(tok_kind_name(tok.kind))
         }
         self.err(toks, mut diags, tok_span(tok), move msg)
         (tok, false)
@@ -475,8 +475,8 @@ impl ParserState {
 
     // Reports syntax that Stage 0 accepts but this compiler does not implement.
     fn unsupported(mut diags DiagBag, sp Span, what Str) {
-        var msg = what.to_string
-        msg.push_str(" not supported by the self-hosted compiler yet")
+        var msg = what.toString
+        msg.pushStr(" not supported by the self-hosted compiler yet")
         diags.error("E0199", sp, move msg)
     }
 
@@ -507,7 +507,7 @@ impl ParserState {
     mut fn int_lit(sm SourceMap, toks List[Token], mut diags DiagBag, what Str) (Token, bool) {
         if self.at(toks, TokKind.IntLit) || self.at(toks, TokKind.FloatLit) {
             let txt = tok_text(sm, self.cur(toks))
-            if txt.len > 1 && txt.byte_at(0) == '0' && (txt.byte_at(1) == '_' || is_digit(txt.byte_at(1))) {
+            if txt.len > 1 && txt.byteAt(0) == '0' && (txt.byteAt(1) == '_' || is_digit(txt.byteAt(1))) {
                 self.err_cur_plain(toks, mut diags, "leading zeros are not allowed; write octal literals as `0o...`")
             }
         }
@@ -686,7 +686,7 @@ impl ParserState {
         let first = self.expect(sm, toks, mut diags, TokKind.Ident, "import path identifier")
         if first.1 {
             check_snake_name(sm, first.0, "import package name", mut diags)
-            path.push_string(tok_text(sm, first.0))
+            path.pushString(tok_text(sm, first.0))
         }
         for self.match_tok(toks, TokKind.Dot) {
             let seg = self.expect(sm, toks, mut diags, TokKind.Ident, "import path identifier")
@@ -694,8 +694,8 @@ impl ParserState {
                 break
             }
             check_snake_name(sm, seg.0, "import package name", mut diags)
-            path.push_byte('.')
-            path.push_string(tok_text(sm, seg.0))
+            path.pushByte('.')
+            path.pushString(tok_text(sm, seg.0))
         }
         self.match_tok(toks, TokKind.Semicolon)
         ast.intern_str(move path)
@@ -2324,7 +2324,7 @@ impl ParserState {
                     let itxt = tok_text(sm, itok)
                     var idx u32 = 0
                     for i in 0..<itxt.len {
-                        let b = itxt.byte_at(i)
+                        let b = itxt.byteAt(i)
                         if b >= '0' && b <= '9' {
                             idx = idx * 10 + (b - '0').u32
                         }
@@ -2341,7 +2341,7 @@ impl ParserState {
                     var dot_pos usize = 0
                     var found_dot = false
                     for i in 0..<ftxt.len {
-                        if ftxt.byte_at(i) == '.' {
+                        if ftxt.byteAt(i) == '.' {
                             dot_pos = i
                             found_dot = true
                             break
@@ -2351,15 +2351,15 @@ impl ParserState {
                         is_dec_int_range(sm, ftok, 0, dot_pos) &&
                         is_dec_int_range(sm, ftok, dot_pos + 1, ftxt.len) {
                         self.advance(toks)
-                        let s1 = String.from_slice(ftxt, 0, dot_pos)
-                        let s2 = String.from_slice(ftxt, dot_pos + 1, ftxt.len)
+                        let s1 = String.fromSlice(ftxt, 0, dot_pos)
+                        let s2 = String.fromSlice(ftxt, dot_pos + 1, ftxt.len)
                         var idx1 u32 = 0
                         for i in 0..<s1.len {
-                            idx1 = idx1 * 10 + (s1.byte_at(i) - '0').u32
+                            idx1 = idx1 * 10 + (s1.byteAt(i) - '0').u32
                         }
                         var idx2 u32 = 0
                         for i in 0..<s2.len {
-                            idx2 = idx2 * 10 + (s2.byte_at(i) - '0').u32
+                            idx2 = idx2 * 10 + (s2.byteAt(i) - '0').u32
                         }
                         var ex1 = mk_empty_expr(ExprKind.TupleIndex, make_span(self.file_id, ast.exprs[expr].sp.start, ftok.start + dot_pos.u32))
                         ex1.lhs_id = expr
@@ -2434,7 +2434,7 @@ impl ParserState {
                 if !allow_struct_lit || cur.after_nl || tgt.kind != ExprKind.Field || ast.exprs[tgt.lhs_id].kind != ExprKind.Ident {
                     return expr
                 }
-                let b0 = ast.strs[tgt.text_id].byte_at(0)
+                let b0 = ast.strs[tgt.text_id].byteAt(0)
                 if b0 < 'A' || b0 > 'Z' {
                     return expr
                 }
@@ -2770,8 +2770,8 @@ impl ParserState {
             if tok_eq_str(sm, tok, "bitcast") && self.at(toks, TokKind.LParen) && !self.cur(toks).after_nl {
                 return self.parse_bitcast(sm, toks, mut ast, mut diags, start)
             }
-            if (tok_eq_str(sm, tok, "size_of") || tok_eq_str(sm, tok, "offset_of")) && self.at(toks, TokKind.LParen) && !self.cur(toks).after_nl {
-                let is_offset = tok_eq_str(sm, tok, "offset_of")
+            if (tok_eq_str(sm, tok, "sizeOf") || tok_eq_str(sm, tok, "offsetOf")) && self.at(toks, TokKind.LParen) && !self.cur(toks).after_nl {
+                let is_offset = tok_eq_str(sm, tok, "offsetOf")
                 self.advance(toks) // (
                 self.paren_depth += 1
                 let tid = self.parse_type(sm, toks, mut ast, mut diags)
@@ -2832,28 +2832,28 @@ impl ParserState {
         var i usize = 2
         var lit = String.new
         for i < end_idx {
-            let b = raw.byte_at(i)
+            let b = raw.byteAt(i)
             if b == '\\' && i + 1 < end_idx {
-                let nb = raw.byte_at(i + 1)
+                let nb = raw.byteAt(i + 1)
                 if nb {
-                'n' => lit.push_byte('\n')
-                'r' => lit.push_byte('\r')
-                't' => lit.push_byte('\t')
-                '\\' => lit.push_byte('\\')
-                '"' => lit.push_byte('"')
-                '0' => lit.push_byte(0)
-                _ => lit.push_byte(nb)
+                'n' => lit.pushByte('\n')
+                'r' => lit.pushByte('\r')
+                't' => lit.pushByte('\t')
+                '\\' => lit.pushByte('\\')
+                '"' => lit.pushByte('"')
+                '0' => lit.pushByte(0)
+                _ => lit.pushByte(nb)
                 }
                 i += 2
                 continue
             }
-            if b == '{' && i + 1 < end_idx && raw.byte_at(i + 1) == '{' {
-                lit.push_byte('{')
+            if b == '{' && i + 1 < end_idx && raw.byteAt(i + 1) == '{' {
+                lit.pushByte('{')
                 i += 2
                 continue
             }
-            if b == '}' && i + 1 < end_idx && raw.byte_at(i + 1) == '}' {
-                lit.push_byte('}')
+            if b == '}' && i + 1 < end_idx && raw.byteAt(i + 1) == '}' {
+                lit.pushByte('}')
                 i += 2
                 continue
             }
@@ -2873,7 +2873,7 @@ impl ParserState {
                 var in_str = false
                 var in_chr = false
                 for i < end_idx && depth > 0 {
-                    let c = raw.byte_at(i)
+                    let c = raw.byteAt(i)
                     if in_str {
                         if c == '\\' && i + 1 < end_idx { i += 2; continue }
                         if c == '"' { in_str = false }
@@ -2900,7 +2900,7 @@ impl ParserState {
                 let expr_end = if colon_pos < i { colon_pos } else { i }
                 var expr_src = String.new
                 for k in expr_start..<expr_end {
-                    expr_src.push_byte(raw.byte_at(k))
+                    expr_src.pushByte(raw.byteAt(k))
                 }
                 var sub_sm = new_source_map()
                 let sfid = sub_sm.add_file(move String.from("<fstring>"), move expr_src.clone)
@@ -2925,28 +2925,28 @@ impl ParserState {
                 var base u8 = 0
                 if colon_pos < i {
                     var s = colon_pos + 1
-                    if s < i && (raw.byte_at(s) == '<' || raw.byte_at(s) == '>') {
-                        align = raw.byte_at(s)
+                    if s < i && (raw.byteAt(s) == '<' || raw.byteAt(s) == '>') {
+                        align = raw.byteAt(s)
                         s += 1
                     }
-                    if s < i && raw.byte_at(s) == '0' {
+                    if s < i && raw.byteAt(s) == '0' {
                         zero_pad = true
                         s += 1
                     }
-                    for s < i && raw.byte_at(s) >= '0' && raw.byte_at(s) <= '9' {
-                        width = width * 10 + (raw.byte_at(s) - '0').u32
+                    for s < i && raw.byteAt(s) >= '0' && raw.byteAt(s) <= '9' {
+                        width = width * 10 + (raw.byteAt(s) - '0').u32
                         s += 1
                     }
-                    if s < i && raw.byte_at(s) == '.' {
+                    if s < i && raw.byteAt(s) == '.' {
                         has_prec = true
                         s += 1
-                        for s < i && raw.byte_at(s) >= '0' && raw.byte_at(s) <= '9' {
-                            prec = prec * 10 + (raw.byte_at(s) - '0').u32
+                        for s < i && raw.byteAt(s) >= '0' && raw.byteAt(s) <= '9' {
+                            prec = prec * 10 + (raw.byteAt(s) - '0').u32
                             s += 1
                         }
                     }
-                    if s < i && (raw.byte_at(s) == 'x' || raw.byte_at(s) == 'X' || raw.byte_at(s) == 'b') {
-                        base = raw.byte_at(s)
+                    if s < i && (raw.byteAt(s) == 'x' || raw.byteAt(s) == 'X' || raw.byteAt(s) == 'b') {
+                        base = raw.byteAt(s)
                         s += 1
                     }
                 }
@@ -2954,10 +2954,10 @@ impl ParserState {
                     is_expr: true, lit_id: NO_ID, expr_id: eid,
                     align: align, zero_pad: zero_pad, width: width, has_prec: has_prec, prec: prec, base: base, sp: sp,
                 }))
-                if i < end_idx && raw.byte_at(i) == '}' { i += 1 }
+                if i < end_idx && raw.byteAt(i) == '}' { i += 1 }
                 continue
             }
-            lit.push_byte(b)
+            lit.pushByte(b)
             i += 1
         }
         if lit.len > 0 {
@@ -3390,8 +3390,8 @@ impl ParserState {
         if self.match_tok(toks, TokKind.Dot) {
             let part = self.expect(sm, toks, mut diags, TokKind.Ident, what)
             if part.1 {
-                name.push_byte('.')
-                name.push_string(tok_text(sm, part.0))
+                name.pushByte('.')
+                name.pushString(tok_text(sm, part.0))
             }
         }
         name
@@ -3412,7 +3412,7 @@ impl ParserState {
         }
         if neg {
             var s = String.from("-")
-            s.push_string(tok_text(sm, lr.0))
+            s.pushString(tok_text(sm, lr.0))
             return ast.intern_str(move s)
         }
         ast.intern_str(move tok_text(sm, lr.0))
@@ -3505,11 +3505,11 @@ impl ParserState {
             if self.is_bit_lit_head(sm, cur, next) {
                 var sb = String.new
                 let first = self.advance(toks)
-                sb.push_string(tok_text(sm, first))
+                sb.pushString(tok_text(sm, first))
                 var prev_end = first.end
                 for self.is_bit_lit_tok(sm, self.cur(toks)) && self.cur(toks).start == prev_end {
                     let nt = self.advance(toks)
-                    sb.push_string(tok_text(sm, nt))
+                    sb.pushString(tok_text(sm, nt))
                     prev_end = nt.end
                 }
                 segs.push(ast.add_bit_seg(BitSegNode{

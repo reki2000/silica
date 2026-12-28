@@ -32,42 +32,42 @@ fn names() Map[String, u32] {
 
 pub fn main() {
     // A temporary value that owns memory is read and dropped.
-    numbers().len.u64.assert_eq(2)
-    if numbers().is_empty { os.exit(1) }
-    names().len.u64.assert_eq(1)
+    numbers().len.u64.assertEq(2)
+    if numbers().isEmpty { os.exit(1) }
+    names().len.u64.assertEq(1)
     if names().get("a") {
-    v u32 => v.u64.assert_eq(5)
-    none => (0.u64).assert_eq(1)
+    v u32 => v.u64.assertEq(5)
+    none => (0.u64).assertEq(1)
     }
 
     // A cascade on a new value yields the value.
     let c = counter(1) ..inc() ..add(4) ..n += 2 ..name = String.from("c")
-    c.n.u64.assert_eq(8)
+    c.n.u64.assertEq(8)
     let l = numbers() ..push(3) ..push(4)
-    l.len.u64.assert_eq(4)
+    l.len.u64.assertEq(4)
     let t = table() ..[1] = 7 ..[2] += 10
-    (t[1] + t[2] + t[3]).u64.assert_eq(24)
+    (t[1] + t[2] + t[3]).u64.assertEq(24)
 
     // The array of a flow expression or a cascade can be read in place.
     let x = c.n == 8
-    (table() ..[0] = 6)[0].u64.assert_eq(6)
-    (if x { table() } else { table() })[2].u64.assert_eq(3)
-    sum(if x { table() } else { table() }).u64.assert_eq(3)
-    (if table()[1] { 2 => table(), _ => table() })[3].u64.assert_eq(4)
+    (table() ..[0] = 6)[0].u64.assertEq(6)
+    (if x { table() } else { table() })[2].u64.assertEq(3)
+    sum(if x { table() } else { table() }).u64.assertEq(3)
+    (if table()[1] { 2 => table(), _ => table() })[3].u64.assertEq(4)
     var y [4]u32 = if x { table() } else { table() }
     y = table() ..[3] = 9
-    y[3].u64.assert_eq(9)
+    y[3].u64.assertEq(9)
     let _ = counter(1) ..name = String.from("dropped")
 
     // A cascade on a variable changes it.
     var d = counter(3)
     d ..inc() ..n <<= 1 ..name = String.from("d")
-    d.n.u64.assert_eq(8)
+    d.n.u64.assertEq(8)
     var all = numbers()
     all ..[0] = 5 ..[1] <<= 3
-    all[0].u64.assert_eq(5)
-    all[1].u64.assert_eq(16)
+    all[0].u64.assertEq(5)
+    all[1].u64.assertEq(16)
     var grid [2][2]u32
     grid[1] ..[0] = 4 ..[1] = 6
-    (grid[1][0] + grid[1][1]).u64.assert_eq(10)
+    (grid[1][0] + grid[1][1]).u64.assertEq(10)
 }
