@@ -10,7 +10,7 @@ fn ends_with_slc(s String) bool {
 
 fn join_path(dir String, name String) String {
     var out = dir.clone
-    if out.len > 0 && out.byteAt(out.len - 1) != '/' {
+    if out.len > 0 && !is_separator(out.byteAt(out.len - 1)) {
         out.pushByte('/')
     }
     out.pushString(name)
@@ -387,15 +387,18 @@ fn check_target(target String) {
     os.println(msg)
 }
 
+// Windows has both.
+fn is_separator(c u8) bool = c == '/' || c == '\\'
+
 fn dir_of(path String) String {
     var s = path.clone
-    for s.len > 1 && s.byteAt(s.len - 1) == '/' {
+    for s.len > 1 && is_separator(s.byteAt(s.len - 1)) {
         s = String.fromSlice(s, 0, s.len - 1)
     }
     var last_slash usize = 0
     var has_slash = false
     for i in 0..<s.len {
-        if s.byteAt(i) == '/' {
+        if is_separator(s.byteAt(i)) {
             last_slash = i
             has_slash = true
         }
@@ -476,8 +479,10 @@ fn find_stdlib_dir(sub Str) String {
     var d1 = String.from("stdlib/")
     d1.pushStr(sub)
     if os.isDir(d1) { return d1 }
-    if os.argc > 0 {
-        let exe_dir = dir_of(os.argv(0))
+    // the program may be started by its name alone, so the first argument does not tell its place
+    let exe = os.exePath()
+    if exe.len > 0 {
+        let exe_dir = dir_of(exe)
         let parent = dir_of(exe_dir)
         var d2 = join_path(parent, String.from("stdlib"))
         d2.pushByte('/')
@@ -535,13 +540,13 @@ fn load_and_parse(target String, mut sm SourceMap, mut ast Ast, mut diags DiagBa
 
 fn target_stem(target String) String {
     var s = target.clone
-    for s.len > 1 && s.byteAt(s.len - 1) == '/' {
+    for s.len > 1 && is_separator(s.byteAt(s.len - 1)) {
         s = String.fromSlice(s, 0, s.len - 1)
     }
     var last_slash usize = 0
     var has_slash = false
     for i in 0..<s.len {
-        if s.byteAt(i) == '/' {
+        if is_separator(s.byteAt(i)) {
             last_slash = i
             has_slash = true
         }
@@ -684,7 +689,7 @@ fn write_webgpu_bridge(out_path String) {
     var end = out_path.len
     for i in 0..<out_path.len {
         if out_path.byteAt(i) == '.' { end = i }
-        if out_path.byteAt(i) == '/' { end = out_path.len }
+        if is_separator(out_path.byteAt(i)) { end = out_path.len }
     }
     var path = String.fromSlice(out_path, 0, end)
     path.pushStr(".webgpu.mjs")

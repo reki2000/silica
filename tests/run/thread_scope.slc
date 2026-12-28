@@ -25,7 +25,33 @@ fn bump(mut x u32, by u32) {
     x += by
 }
 
+struct Names {
+    all List[String]
+}
+
+impl Names {
+    fn size() u64 {
+        var n u64 = 0
+        for s in self.all { n += s.len.u64 }
+        n
+    }
+}
+
+fn size_of(names Names, extra u64) u64 = names.size() + extra
+
 pub fn main() {
+    // the threads read a value that they do not own
+    var names = Names{all: List[String].new}
+    names.all.push("abc".toString)
+    names.all.push("de".toString)
+    thread.scope {
+        let h1 = spawn names.size()
+        let h2 = spawn size_of(names, 10)
+        h1.join().assertEq(5)
+        h2.join().assertEq(15)
+    }
+    names.size().assertEq(5)
+
     // 1. Parallel read-borrows of the same array
     let data [6]u32 = [1, 2, 3, 4, 5, 6]
     var s1 u32 = 0

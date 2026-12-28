@@ -381,6 +381,7 @@ A thread that waits looks at the queue for a short time and then sleeps.
 - `os.print(s)`, `os.println(s)`, `os.eprint(s)`, `os.eprintln(s)`, `os.exit(code)`
 - `os.isDir(path)` (`bool`), `os.listDir(path)` (`List[String] | None`, sorted, excluding `.` and `..`)
 - `os.removeFile(path)` (`bool`), `os.mkdirAll(path)` (`bool`), `os.pid` (`u64`)
+- `os.exePath()` (`String`) gives the path of the running program with `/` between its parts, or an empty string when the system does not tell it
 - Runtime helpers: `printU64`, `printI64`, `printHex`, `assertEq`, `assertTrue`, `debugAssert` (eliminated in release), `debugAssertEq` (eliminated in release)
 
 ### Diagnostic Error Codes

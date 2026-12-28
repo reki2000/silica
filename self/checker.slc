@@ -534,6 +534,7 @@ fn os_op_code(name String) (u32, bool) {
     name == "mkdirAll" => (14, true)
     name == "pid" => (15, true)
     name == "readLine" => (16, true)
+    name == "exePath" => (17, true)
     _ => (0, false)
     }
 }
@@ -4846,7 +4847,7 @@ impl CheckerState {
             return TY_ERROR
         }
         let op = ocr.0
-        if op == 16 { self.check_arg_count(member, args_len, 0, sp, mut diags) }
+        if op == 16 || op == 17 { self.check_arg_count(member, args_len, 0, sp, mut diags) }
         for i in 0..<args_len {
             let aid = ast.call_args[ast.u32_pool[(args_start + i).usize]].expr_id
             let exp = if op == 1 { TY_USIZE } else if op == 10 { TY_I32 } else { NO_ID }
@@ -4870,6 +4871,7 @@ impl CheckerState {
         12 => self.prog.types.make_option(self.prog.types.make_list(TY_STRING)) // listDir
         15 => TY_U64                                                            // pid
         16 => self.prog.types.make_option(TY_STRING)                             // readLine
+        17 => TY_STRING                                                         // exePath
         _ => TY_ERROR
         }
     }
