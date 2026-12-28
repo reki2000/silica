@@ -1059,7 +1059,7 @@ impl Codegen {
         if self.target == "wasm32" {
             out.pushStr("#ifndef SLC_WASM_FREESTANDING\n#define SLC_WASM_FREESTANDING 1\n#endif\n#ifndef SLC_WASM_REACTOR\n#define SLC_WASM_REACTOR 1\n#endif\n")
             out.pushStr("#include <stdint.h>\n#include <stdbool.h>\n#include <stddef.h>\n\n")
-            out.pushStr("#define SLC_UNUSED __attribute__((unused))\n#define SLC_NOINLINE __attribute__((noinline))\n")
+            out.pushStr("#define SLC_UNUSED __attribute__((unused))\n#define SLC_NOINLINE __attribute__((noinline))\n#define SLC_ALWAYS_INLINE inline __attribute__((always_inline))\n")
             out.pushStr("#define SLC_NORETURN __attribute__((noreturn))\n")
             out.pushStr("#define SLC_UNLIKELY(x) __builtin_expect(!!(x), 0)\n")
             out.pushStr("#define SLC_COLD __attribute__((noinline, cold, noreturn))\n")
@@ -1124,7 +1124,7 @@ impl Codegen {
             out.pushStr("#include <stdio.h>\n#include <string.h>\n#include <math.h>\n#include <errno.h>\n")
             out.pushStr("#if !defined(_WIN32) && !defined(__wasm__)\n#include <dirent.h>\n#include <sys/stat.h>\n#include <sys/wait.h>\n#include <unistd.h>\n#endif\n#if defined(_WIN32)\n#include <direct.h>\n#include <fcntl.h>\n#include <io.h>\n#include <process.h>\n#include <sys/stat.h>\n#endif\n#if defined(__APPLE__)\n#include <TargetConditionals.h>\n#include <mach-o/dyld.h>\n#endif\n\n")
             out.pushStr("#if defined(__GNUC__) || defined(__clang__)\n")
-            out.pushStr("#define SLC_UNUSED __attribute__((unused))\n#define SLC_NOINLINE __attribute__((noinline))\n")
+            out.pushStr("#define SLC_UNUSED __attribute__((unused))\n#define SLC_NOINLINE __attribute__((noinline))\n#define SLC_ALWAYS_INLINE inline __attribute__((always_inline))\n")
             out.pushStr("#define SLC_NORETURN __attribute__((noreturn))\n")
             out.pushStr("#define SLC_UNLIKELY(x) __builtin_expect(!!(x), 0)\n")
             out.pushStr("#define SLC_COLD __attribute__((noinline, cold, noreturn))\n")
@@ -1133,7 +1133,7 @@ impl Codegen {
             out.pushStr("#define SLC_BSWAP32(x) __builtin_bswap32(x)\n")
             out.pushStr("#define SLC_BSWAP64(x) __builtin_bswap64(x)\n")
             out.pushStr("#else\n")
-            out.pushStr("#define SLC_UNUSED\n#define SLC_NOINLINE\n#define SLC_NORETURN _Noreturn\n#define SLC_UNLIKELY(x) (x)\n#define SLC_COLD _Noreturn\n#define SLC_UNREACHABLE() abort()\n")
+            out.pushStr("#define SLC_UNUSED\n#define SLC_NOINLINE\n#define SLC_ALWAYS_INLINE inline\n#define SLC_NORETURN _Noreturn\n#define SLC_UNLIKELY(x) (x)\n#define SLC_COLD _Noreturn\n#define SLC_UNREACHABLE() abort()\n")
             out.pushStr("static inline uint16_t SLC_BSWAP16(uint16_t x) { return (uint16_t)((x << 8) | (x >> 8)); }\n")
             out.pushStr("static inline uint32_t SLC_BSWAP32(uint32_t x) { return ((x & 0x000000FFU) << 24) | ((x & 0x0000FF00U) << 8) | ((x & 0x00FF0000U) >> 8) | ((x & 0xFF000000U) >> 24); }\n")
             out.pushStr("static inline uint64_t SLC_BSWAP64(uint64_t x) { return ((uint64_t)SLC_BSWAP32((uint32_t)x) << 32) | (uint64_t)SLC_BSWAP32((uint32_t)(x >> 32)); }\n")
@@ -2435,6 +2435,12 @@ impl Codegen {
             s.pushStr("SLC_EXPORT ")
         } else {
             s.pushStr("static SLC_UNUSED ")
+            s.pushStr(if fi.inlineMode {
+                InlineMode.Auto => ""
+                InlineMode.Hint => "inline "
+                InlineMode.Always => if self.debug { "inline " } else { "SLC_ALWAYS_INLINE " }
+                InlineMode.Never => "SLC_NOINLINE "
+            })
         }
         s.pushString(self.cValType(prog, fi.retType))
         s.pushByte(' ')

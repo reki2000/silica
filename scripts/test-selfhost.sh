@@ -666,6 +666,7 @@ fn pair(xs []u8, t (u32, u32), p *const u8) (u32, []u8) {
     if c == .Red && t.0 > 0 ||
         t.1 == 0 { return (0, xs) }
     unsafe { *p }
+    let bits(op 6, _ 26) = t.0
     let q = P{a: [[1, 2, 3], [4, 5, 6]], b: List[[4]u32].new[0]}
     if xs[1] is u8 {}
     if xs[2] {
@@ -689,6 +690,27 @@ if "$SLC" fmt "$TMPDIR/canon_out.slc" 2>"$TMPDIR/err.txt" && diff "$TMPDIR/canon
     pass
 else
     fail "fmt changes a canonical file: $(cat "$TMPDIR/err.txt")"
+fi
+
+# `@inline` reaches the C code, for generic functions too
+cat >"$TMPDIR/inline.slc" <<'EOF'
+package main
+
+@inline(always)
+fn first[T](x T) T = x
+@inline(never)
+fn second(x u32) u32 = x
+@inline
+fn third(x u32) u32 = x
+pub fn main() { printU64((first(1.u32) + second(2) + third(3)).u64) }
+EOF
+"$SLC" build --emit-c "$TMPDIR/inline.slc" -o "$TMPDIR/inline.c" 2>"$TMPDIR/err.txt" || true
+if grep -q '^static SLC_UNUSED SLC_ALWAYS_INLINE uint32_t slc_fn_first__u32(.*{' "$TMPDIR/inline.c" &&
+    grep -q '^static SLC_UNUSED SLC_NOINLINE uint32_t slc_fn_second(.*{' "$TMPDIR/inline.c" &&
+    grep -q '^static SLC_UNUSED inline uint32_t slc_fn_third(.*{' "$TMPDIR/inline.c"; then
+    pass
+else
+    fail "inline: $(cat "$TMPDIR/err.txt"; grep 'slc_fn_\(first\|second\|third\)' "$TMPDIR/inline.c")"
 fi
 
 # the sources of the repository are in canonical form
