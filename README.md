@@ -128,6 +128,7 @@ slc --version
 
 ## Documentation
 
+- [LLM Coding Guide](docs/LLM_GUIDE.md) — Compact (~3.5k-token) reference for AI agents writing idiomatic Silica code.
 - [Language Guide](docs/LANGUAGE.md) — Complete reference for Silica syntax, types, control flow, ownership, low-level features, and diagnostics.
 - [Grammar](docs/GRAMMAR.md) — The complete EBNF, line rules, and the format of `slc fmt`.
 - [Compiler Architecture](docs/ARCHITECTURE.md) — Two-stage compiler design, flat-arena IR, C23 / `--portable-c` backend, zero-Go bootstrap, and Flutter FFI workflow.
