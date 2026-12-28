@@ -39,7 +39,7 @@ type Layout struct {
 
 // ParseLayout parses src like Parse and also returns its tokens and their layout.
 func ParseLayout(file span.FileID, src string, diags *span.DiagBag) (*ast.File, []lexer.Token, *Layout) {
-	return parse(file, src, diags, &Layout{Roles: map[int]Role{}})
+	return parse(file, src, diags, &Layout{Roles: map[int]Role{}}, true)
 }
 
 func (p *parser) mark(pos int, r Role) {

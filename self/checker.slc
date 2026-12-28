@@ -3284,17 +3284,17 @@ impl CheckerState {
             let lv = self.lookup_var(name)
             var is_c = false
             if self.const_subst.get(name) {
-        cv u64 => {
-            var s = String.new
-            s.push_u64(cv)
-            ast.exprs[eid].kind = ExprKind.IntLit
-            ast.exprs[eid].text_id = ast.intern_str(move s)
-            self.prog.expr_res[eid] = mk_expr_res(ResKind.None, NO_ID, NO_ID, false)
-            return self.const_subst_types.get(name) ?? TY_USIZE
-        }
-        none => {}
-        }
-        let pkey = self.pkg_key(self.cur_pkg, name)
+            cv u64 => {
+                var s = String.new
+                s.push_u64(cv)
+                ast.exprs[eid].kind = ExprKind.IntLit
+                ast.exprs[eid].text_id = ast.intern_str(move s)
+                self.prog.expr_res[eid] = mk_expr_res(ResKind.None, NO_ID, NO_ID, false)
+                return self.const_subst_types.get(name) ?? TY_USIZE
+            }
+            none => {}
+            }
+            let pkey = self.pkg_key(self.cur_pkg, name)
             if self.prog.const_map.get(pkey) {
             u32 => is_c = true
             none => {}
@@ -3467,9 +3467,9 @@ impl CheckerState {
         1 => TY_STRING                                                          // argv
         2 => self.prog.types.make_option(TY_STRING)                             // read_file
         3 => TY_BOOL                                                            // write_file
-        4 | 5 => TY_I32                                                          // exec, exec_args
-        6 | 7 | 8 | 9 | 10 => TY_VOID                                               // print*, exit
-        11 | 13 | 14 => TY_BOOL                                                   // is_dir, remove_file, mkdir_all
+        4 | 5 => TY_I32                                                         // exec, exec_args
+        6 | 7 | 8 | 9 | 10 => TY_VOID                                           // print*, exit
+        11 | 13 | 14 => TY_BOOL                                                 // is_dir, remove_file, mkdir_all
         12 => self.prog.types.make_option(self.prog.types.make_list(TY_STRING)) // list_dir
         15 => TY_U64                                                            // pid
         _ => TY_ERROR
@@ -3953,20 +3953,20 @@ impl CheckerState {
         if ex.kind {
         ExprKind.IntLit | ExprKind.FloatLit | ExprKind.StringLit | ExprKind.CharLit | ExprKind.BoolLit |
                 ExprKind.NoneLit | ExprKind.SelfRef | ExprKind.Ident =>
-            true
+                true
         ExprKind.Unary =>
-            ex.u_op != UnaryOp.Move && self.is_pure_expr(mut ast, ex.lhs_id)
+                ex.u_op != UnaryOp.Move && self.is_pure_expr(mut ast, ex.lhs_id)
         ExprKind.Binary | ExprKind.Index | ExprKind.Range =>
-            self.is_pure_expr(mut ast, ex.lhs_id) && self.is_pure_expr(mut ast, ex.rhs_id)
+                self.is_pure_expr(mut ast, ex.lhs_id) && self.is_pure_expr(mut ast, ex.rhs_id)
         ExprKind.PtrField | ExprKind.TupleIndex =>
-            self.is_pure_expr(mut ast, ex.lhs_id)
+                self.is_pure_expr(mut ast, ex.lhs_id)
         ExprKind.Field =>
-            rk == ResKind.EnumLit || rk == ResKind.EnumCtor ||
+                rk == ResKind.EnumLit || rk == ResKind.EnumCtor ||
                 ((rk == ResKind.Field || rk == ResKind.BitField || rk == ResKind.Convert) && self.is_pure_expr(mut ast, ex.lhs_id))
         ExprKind.EnumShorthand =>
-            ex.items_len == 0
+                ex.items_len == 0
         _ =>
-            false
+                false
         }
     }
 

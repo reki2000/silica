@@ -72,11 +72,11 @@ fn scan_gap_items(src String, start usize, end usize, mut out List[FmtItem]) u32
 fn is_space_around_op(k TokKind) bool {
     if k {
     TokKind.Eq | TokKind.PlusEq | TokKind.MinusEq | TokKind.PipeEq | TokKind.AmpEq |
-        TokKind.CaretEq | TokKind.ShlEq | TokKind.ShrEq |
-        TokKind.EqEq | TokKind.BangEq | TokKind.LT | TokKind.LE | TokKind.GT | TokKind.GE |
-        TokKind.AndAnd | TokKind.OrOr | TokKind.QuestionQuestion | TokKind.FatArrow |
-        TokKind.Plus | TokKind.Slash | TokKind.Percent | TokKind.Shl | TokKind.Shr |
-        TokKind.Pipe | TokKind.Caret => true
+            TokKind.CaretEq | TokKind.ShlEq | TokKind.ShrEq |
+            TokKind.EqEq | TokKind.BangEq | TokKind.LT | TokKind.LE | TokKind.GT | TokKind.GE |
+            TokKind.AndAnd | TokKind.OrOr | TokKind.QuestionQuestion | TokKind.FatArrow |
+            TokKind.Plus | TokKind.Slash | TokKind.Percent | TokKind.Shl | TokKind.Shr |
+            TokKind.Pipe | TokKind.Caret => true
     _ => false
     }
 }
@@ -84,15 +84,15 @@ fn is_space_around_op(k TokKind) bool {
 fn is_unary_context(prev TokKind) bool {
     if prev {
     TokKind.Invalid | TokKind.LParen | TokKind.LBracket | TokKind.LBrace |
-        TokKind.Comma | TokKind.Colon | TokKind.Semicolon | TokKind.Return |
-        TokKind.Become | TokKind.If | TokKind.FatArrow | TokKind.Eq | TokKind.PlusEq |
-        TokKind.MinusEq | TokKind.PipeEq | TokKind.AmpEq | TokKind.CaretEq |
-        TokKind.ShlEq | TokKind.ShrEq | TokKind.EqEq | TokKind.BangEq |
-        TokKind.LT | TokKind.LE | TokKind.GT | TokKind.GE | TokKind.AndAnd |
-        TokKind.OrOr | TokKind.QuestionQuestion | TokKind.Plus | TokKind.Minus |
-        TokKind.Star | TokKind.Slash | TokKind.Percent | TokKind.Shl | TokKind.Shr |
-        TokKind.Amp | TokKind.Pipe | TokKind.Caret | TokKind.Bang | TokKind.Tilde |
-        TokKind.DotDotLT | TokKind.DotDotEq => true
+            TokKind.Comma | TokKind.Colon | TokKind.Semicolon | TokKind.Return |
+            TokKind.Become | TokKind.If | TokKind.FatArrow | TokKind.Eq | TokKind.PlusEq |
+            TokKind.MinusEq | TokKind.PipeEq | TokKind.AmpEq | TokKind.CaretEq |
+            TokKind.ShlEq | TokKind.ShrEq | TokKind.EqEq | TokKind.BangEq |
+            TokKind.LT | TokKind.LE | TokKind.GT | TokKind.GE | TokKind.AndAnd |
+            TokKind.OrOr | TokKind.QuestionQuestion | TokKind.Plus | TokKind.Minus |
+            TokKind.Star | TokKind.Slash | TokKind.Percent | TokKind.Shl | TokKind.Shr |
+            TokKind.Amp | TokKind.Pipe | TokKind.Caret | TokKind.Bang | TokKind.Tilde |
+            TokKind.DotDotLT | TokKind.DotDotEq => true
     _ => false
     }
 }

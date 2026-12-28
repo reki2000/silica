@@ -98,3 +98,40 @@ static fn f() {}
 === extern_static_fn
 package a
 extern "C" { static fn f() }
+=== lowercase_struct_name
+package a
+struct point { x u32 }
+=== lowercase_enum_name
+package a
+enum color { Red }
+=== lowercase_enum_variant
+package a
+enum Color { red }
+=== lowercase_error_name
+package a
+error io_err { Failed }
+=== lowercase_bitstruct_name
+package a
+bitstruct flags : u8 { a u8 }
+=== lowercase_view_name
+package a
+view head of S { x }
+=== lowercase_interface_name
+package a
+interface reader { fn read() u32 }
+=== lowercase_type_param
+package a
+struct Box[t] { v t }
+=== package_uppercase
+package MyPkg
+=== package_camel_case
+package myPkg
+=== package_leading_underscore
+package _pkg
+=== package_trailing_underscore
+package pkg_
+=== package_double_underscore
+package my__pkg
+=== import_not_snake_case
+package a
+import myPkg

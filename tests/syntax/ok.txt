@@ -7,7 +7,7 @@ pub struct P[T, N usize] { a T, b [N]u32; c [4 * 2]u8
     type_ u32
     for u8
 }
-enum E { A, B(u32, P[u8, 4]), C = -3, none }
+enum E { A, B(u32, P[u8, 4]), C = -3, None }
 error ParseError { Eof, Bad(u32) }
 bitstruct B : u8 { op u4[7:4], _ u1 = 0, fn u3 }
 view V of P { mut a, b as W }
@@ -218,3 +218,12 @@ const M [_][_]u8 = [[1, 2], [3, 4]]
 fn f() {
     let b [_]u8 = [1, 2]
 }
+=== naming_conventions
+package my_pkg_2
+import std.my_sub_1
+struct Box[T, n usize] { val T }
+enum Color { Red, DarkBlue }
+error IoErr { Eof }
+bitstruct Flags : u8 { a u8 }
+view Head of Box { val }
+interface Reader { fn read() u32 }

@@ -74,6 +74,10 @@ Param         := ( "mut" | "move" )? Ident Type
 
 Attributes are not allowed on `const`.
 
+**Naming rules** (enforced by the parser with `E0101`):
+- **Type declarations, enum variants, and generic type parameters** must start with an uppercase ASCII letter (`A`–`Z`): `struct`, `enum`, `error`, `bitstruct`, `view`, `interface`, enum/error variants, and type parameters in `[T, ...]` (const generic parameters like `N usize` are exempt).
+- **Package names** (in `package` and each `import` path segment) must be strict `snake_case`: start with a lowercase ASCII letter (`a`–`z`), contain only `a`–`z`, `0`–`9`, and `_`, with no trailing `_` and no consecutive `__`.
+
 ## 4. Types
 
 ```ebnf

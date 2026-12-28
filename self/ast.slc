@@ -347,12 +347,12 @@ struct FStringPartNode {
     is_expr bool
     lit_id u32
     expr_id u32
-    align u8     // 0=default, '<', '>'
+    align u8 // 0=default, '<', '>'
     zero_pad bool
     width u32
     has_prec bool
     prec u32
-    base u8      // 0=default, 'x', 'X', 'b'
+    base u8 // 0=default, 'x', 'X', 'b'
     sp Span
 }
 
@@ -548,9 +548,9 @@ impl Ast {
         var s = self.stmts[sid]
         if s.kind {
         StmtKind.Let | StmtKind.Var | StmtKind.Return | StmtKind.Become | StmtKind.Defer | StmtKind.Expr =>
-            s.rhs_id = self.clone_expr(s.rhs_id)
+                s.rhs_id = self.clone_expr(s.rhs_id)
         StmtKind.LetTuple =>
-            s.rhs_id = self.clone_expr(s.rhs_id)
+                s.rhs_id = self.clone_expr(s.rhs_id)
         StmtKind.Assign | StmtKind.While | StmtKind.ForIn => {
             s.lhs_id = self.clone_expr(s.lhs_id)
             s.rhs_id = self.clone_expr(s.rhs_id)
@@ -573,7 +573,7 @@ impl Ast {
         var e = self.exprs[eid]
         if e.kind {
         ExprKind.Unary | ExprKind.Field | ExprKind.PtrField | ExprKind.TupleIndex | ExprKind.Unsafe | ExprKind.Bitcast | ExprKind.IsTest | ExprKind.Try | ExprKind.ReturnExpr =>
-            e.lhs_id = self.clone_expr(e.lhs_id)
+                e.lhs_id = self.clone_expr(e.lhs_id)
         ExprKind.Binary | ExprKind.Coalesce | ExprKind.Range => {
             e.lhs_id = self.clone_expr(e.lhs_id)
             e.rhs_id = self.clone_expr(e.rhs_id)
@@ -707,7 +707,7 @@ impl Ast {
             }
         }
         ExprKind.Closure =>
-            e.lhs_id = self.clone_expr(e.lhs_id)
+                e.lhs_id = self.clone_expr(e.lhs_id)
         _ => {}
         }
         self.add_expr(e)

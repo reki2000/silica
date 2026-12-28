@@ -203,7 +203,7 @@ func CheckFiles(files []*ast.File, diags *span.DiagBag) *Program {
 					if path == "std.thread" {
 						c.prog.UsesThreads = true
 					}
-					stdAST := parser.Parse(span.FileID(0), src, diags)
+					stdAST := parser.ParseInternal(span.FileID(0), src, diags)
 					c.collectDecls(stdAST)
 				}
 			}

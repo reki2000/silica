@@ -229,22 +229,22 @@ fn expr_is_pure_no_effect(ast Ast, prog CheckedProg, eid u32) bool {
     let ex = ast.exprs[eid]
     if ex.kind {
     ExprKind.IntLit | ExprKind.FloatLit | ExprKind.StringLit | ExprKind.CharLit |
-        ExprKind.BoolLit | ExprKind.NoneLit | ExprKind.Ident | ExprKind.SelfRef |
-        ExprKind.SizeOf | ExprKind.OffsetOf | ExprKind.Closure =>
-        true
+            ExprKind.BoolLit | ExprKind.NoneLit | ExprKind.Ident | ExprKind.SelfRef |
+            ExprKind.SizeOf | ExprKind.OffsetOf | ExprKind.Closure =>
+            true
     ExprKind.Unary =>
-        expr_is_pure_no_effect(ast, prog, ex.lhs_id)
+            expr_is_pure_no_effect(ast, prog, ex.lhs_id)
     ExprKind.Binary | ExprKind.Range =>
-        expr_is_pure_no_effect(ast, prog, ex.lhs_id) && expr_is_pure_no_effect(ast, prog, ex.rhs_id)
+            expr_is_pure_no_effect(ast, prog, ex.lhs_id) && expr_is_pure_no_effect(ast, prog, ex.rhs_id)
     ExprKind.IsTest | ExprKind.Bitcast | ExprKind.TupleIndex | ExprKind.PtrField =>
-        expr_is_pure_no_effect(ast, prog, ex.lhs_id)
+            expr_is_pure_no_effect(ast, prog, ex.lhs_id)
     ExprKind.Field => {
         let rk = prog.expr_res[eid].kind
         (rk == ResKind.Field || rk == ResKind.BitField || rk == ResKind.SliceLen || rk == ResKind.Convert || rk == ResKind.EnumLit || rk == ResKind.Const) &&
             expr_is_pure_no_effect(ast, prog, ex.lhs_id)
     }
     _ =>
-        false
+            false
     }
 }
 

@@ -15,32 +15,79 @@ import (
 // Parse lexes and parses src into an *ast.File, recording syntax errors
 // (code E0101) in diags if diags is non-nil.
 func Parse(file span.FileID, src string, diags *span.DiagBag) *ast.File {
-	f, _, _ := parse(file, src, diags, nil)
+	f, _, _ := parse(file, src, diags, nil, false)
 	return f
 }
 
-func parse(file span.FileID, src string, diags *span.DiagBag, layout *Layout) (*ast.File, []lexer.Token, *Layout) {
+// ParseInternal is like Parse, but relaxes user-facing naming conventions
+// (e.g. `gpu__DeviceConfig`) for embedded standard-library sources.
+func ParseInternal(file span.FileID, src string, diags *span.DiagBag) *ast.File {
+	f, _, _ := parse(file, src, diags, nil, true)
+	return f
+}
+
+func parse(file span.FileID, src string, diags *span.DiagBag, layout *Layout, allowInternal bool) (*ast.File, []lexer.Token, *Layout) {
 	lex := lexer.New(file, src, diags)
 	tokens := lex.Tokenize()
 	p := &parser{
-		file:       file,
-		tokens:     tokens,
-		diags:      diags,
-		lastErrPos: -1,
-		layout:     layout,
+		file:               file,
+		tokens:             tokens,
+		diags:              diags,
+		lastErrPos:         -1,
+		layout:             layout,
+		allowInternalNames: allowInternal,
 	}
 	return p.parseFile(), tokens, layout
 }
 
 type parser struct {
-	file       span.FileID
-	tokens     []lexer.Token
-	pos        int
-	diags      *span.DiagBag
-	lastErrPos int
-	parenDepth int
-	inBrackets bool    // parsing directly inside `target[...]`, where type syntax is also accepted
-	layout     *Layout // token roles for the formatter; nil during compilation
+	file               span.FileID
+	tokens             []lexer.Token
+	pos                int
+	diags              *span.DiagBag
+	lastErrPos         int
+	parenDepth         int
+	inBrackets         bool    // parsing directly inside `target[...]`, where type syntax is also accepted
+	layout             *Layout // token roles for the formatter; nil during compilation
+	allowInternalNames bool    // skip naming-convention checks for internal stdlib sources
+}
+
+func isUpperStart(name string) bool {
+	return len(name) > 0 && name[0] >= 'A' && name[0] <= 'Z'
+}
+
+func isStrictSnakeCase(name string) bool {
+	if len(name) == 0 || name[0] < 'a' || name[0] > 'z' || name[len(name)-1] == '_' {
+		return false
+	}
+	for i := 0; i < len(name); i++ {
+		b := name[i]
+		if (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9') {
+			continue
+		}
+		if b == '_' {
+			if i > 0 && name[i-1] == '_' {
+				return false
+			}
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+func (p *parser) checkUpperName(tok lexer.Token, what string) {
+	if p.allowInternalNames || isUpperStart(tok.Text) {
+		return
+	}
+	p.error(tok.Span, fmt.Sprintf("%s `%s` must start with an uppercase letter", what, tok.Text))
+}
+
+func (p *parser) checkSnakeName(tok lexer.Token, what string) {
+	if p.allowInternalNames || isStrictSnakeCase(tok.Text) {
+		return
+	}
+	p.error(tok.Span, fmt.Sprintf("%s `%s` must be snake_case", what, tok.Text))
 }
 
 func (p *parser) cur() lexer.Token {
@@ -187,6 +234,7 @@ func (p *parser) parseFile() *ast.File {
 	p.mark(p.pos, lineStart)
 	if p.match(lexer.TokenPackage) {
 		if nameTok, ok := p.expect(lexer.TokenIdent, "package name"); ok {
+			p.checkSnakeName(nameTok, "package name")
 			file.Package = nameTok.Text
 		}
 		file.PackageSpan = p.spanFrom(start)
@@ -221,10 +269,12 @@ func (p *parser) parseImport() ast.ImportDecl {
 	p.advance() // consume `import`
 	var path []string
 	if seg, ok := p.expect(lexer.TokenIdent, "import path identifier"); ok {
+		p.checkSnakeName(seg, "import package name")
 		path = append(path, seg.Text)
 	}
 	for p.match(lexer.TokenDot) {
 		if seg, ok := p.expect(lexer.TokenIdent, "import path identifier"); ok {
+			p.checkSnakeName(seg, "import package name")
 			path = append(path, seg.Text)
 		} else {
 			break
@@ -419,6 +469,7 @@ func (p *parser) parseStructDecl(start span.Span, attrs []ast.Attr, pub bool) *a
 	p.advance() // consume `struct`
 	var name string
 	if tok, ok := p.expect(lexer.TokenIdent, "struct name"); ok {
+		p.checkUpperName(tok, "struct name")
 		name = tok.Text
 	}
 	var typeParams []string
@@ -464,6 +515,11 @@ func (p *parser) parseEnumDecl(start span.Span, attrs []ast.Attr, pub bool, isEr
 	p.advance() // consume `enum` or `error`
 	var name string
 	if tok, ok := p.expect(lexer.TokenIdent, "enum name"); ok {
+		what := "enum name"
+		if isError {
+			what = "error name"
+		}
+		p.checkUpperName(tok, what)
 		name = tok.Text
 	}
 	p.expect(lexer.TokenLBrace, "`{`")
@@ -477,6 +533,7 @@ func (p *parser) parseEnumDecl(start span.Span, attrs []ast.Attr, pub bool, isEr
 			p.synchronizeMember(lexer.TokenRBrace)
 			continue
 		}
+		p.checkUpperName(tok, "enum variant name")
 		var payloads []ast.TypeExpr
 		var val ast.Expr
 		hasVal := false
@@ -539,6 +596,7 @@ func (p *parser) parseBitStructDecl(start span.Span, attrs []ast.Attr, pub bool)
 	p.advance() // consume `bitstruct`
 	var name string
 	if tok, ok := p.expect(lexer.TokenIdent, "bitstruct name"); ok {
+		p.checkUpperName(tok, "bitstruct name")
 		name = tok.Text
 	}
 	p.mark(p.pos, spaceBefore)
@@ -627,6 +685,7 @@ func (p *parser) parseViewDecl(start span.Span, attrs []ast.Attr, pub bool) *ast
 	p.advance() // consume `view`
 	var name, target string
 	if tok, ok := p.expect(lexer.TokenIdent, "view name"); ok {
+		p.checkUpperName(tok, "view name")
 		name = tok.Text
 	}
 	if p.atWord("of") {
@@ -688,6 +747,7 @@ func (p *parser) parseInterfaceDecl(start span.Span, attrs []ast.Attr, pub bool)
 	p.advance() // consume `interface`
 	var name string
 	if tok, ok := p.expect(lexer.TokenIdent, "interface name"); ok {
+		p.checkUpperName(tok, "interface name")
 		name = tok.Text
 	}
 	p.expect(lexer.TokenLBrace, "`{`")
@@ -997,6 +1057,8 @@ func (p *parser) parseTypeParams() (params []string, types []ast.TypeExpr) {
 		if !p.at(lexer.TokenComma) && !p.at(lexer.TokenRBracket) {
 			ct = p.parseType()
 			hasConst = true
+		} else {
+			p.checkUpperName(tok, "type parameter name")
 		}
 		types = append(types, ct)
 		if !p.match(lexer.TokenComma) {
