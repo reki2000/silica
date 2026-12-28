@@ -1002,7 +1002,8 @@ func TestRemovedSyntax(t *testing.T) {
 	parseOK(t, "package a\nfn f(while u32, default u32) u32 {\n    let switch = while + default\n    switch\n}\n")
 }
 
-// A separator where a member is expected must not stall the parser.
+// A separator where a member is expected, an arm that does not start with an
+// expression, or a missing name in a list must not stall the parser.
 func TestMemberRecoveryMakesProgress(t *testing.T) {
 	for _, src := range []string{
 		"extern \"C\" {\n    fn a(), fn b()\n}",
@@ -1010,6 +1011,10 @@ func TestMemberRecoveryMakesProgress(t *testing.T) {
 		"fn f() {\n    let s = S{; a: 1}\n}",
 		"extern fn a(v i32) i32\nextern fn b(x u32, y u32) u32",
 		"extern \"C\" fn a(x u32, y u32) u32",
+		"fn f(n u32) u32 {\n    if {\n    n > 1 => 7\n    else: 0\n    }\n}",
+		"fn f(n u32) u32 {\n    if {\n    ) => 7\n    _ => 0\n    }\n}",
+		"fn f(n u32) u32 {\n    if n {\n    1 => 7\n    else: 0\n    }\n}",
+		"fn f(n E) u32 {\n    if n {\n    .A(fn) => 7\n    _ => 0\n    }\n}",
 	} {
 		full := "package a\n" + src + "\nfn g() {}\n"
 		diags := &span.DiagBag{}

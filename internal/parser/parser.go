@@ -2844,7 +2844,7 @@ func (p *parser) parseSwitchBody(start span.Span, scrutinee ast.Expr) ast.Expr {
 
 	var arms []ast.SwitchArm
 	for !p.at(lexer.TokenRBrace) && !p.at(lexer.TokenEOF) {
-		aStart := p.cur().Span
+		aStart, aPos := p.cur().Span, p.pos
 		p.mark(p.pos, lineStart|armStart)
 		if p.at(lexer.TokenUnderscore) && p.peek(1).Kind == lexer.TokenFatArrow {
 			p.advance() // consume `_`
@@ -2877,7 +2877,7 @@ func (p *parser) parseSwitchBody(start span.Span, scrutinee ast.Expr) ast.Expr {
 			}
 		}
 		if _, ok := p.expect(lexer.TokenFatArrow, "`=>`"); !ok {
-			p.synchronizeSwitchArm()
+			p.synchronizeSwitchArm(aPos)
 			continue
 		}
 		body := p.parseSwitchArmBody()
@@ -2956,7 +2956,13 @@ func (p *parser) parseSwitchArmBody() *ast.BlockExpr {
 	return &ast.BlockExpr{TailExpr: expr, Span: p.spanFrom(start)}
 }
 
-func (p *parser) synchronizeSwitchArm() {
+// synchronizeSwitchArm skips to the next arm after an error in the one that starts
+// at token `start`. It passes at least one token, as an arm that starts with a token
+// of no expression would else be parsed again and again.
+func (p *parser) synchronizeSwitchArm(start int) {
+	if p.pos == start {
+		p.advance()
+	}
 	for !p.at(lexer.TokenEOF) {
 		if p.atAny(lexer.TokenRBrace, lexer.TokenComma, lexer.TokenSemicolon) {
 			p.match(lexer.TokenComma)
@@ -3113,7 +3119,9 @@ func (p *parser) parseEnumPatternBindings() []string {
 				bindings = append(bindings, bTok.Text)
 			} else {
 				p.synchronizeDelim(lexer.TokenComma, lexer.TokenRParen)
-				p.match(lexer.TokenComma)
+				if !p.match(lexer.TokenComma) {
+					break
+				}
 				continue
 			}
 			if !p.match(lexer.TokenComma) {
