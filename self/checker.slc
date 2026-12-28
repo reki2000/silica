@@ -533,6 +533,7 @@ fn os_op_code(name String) (u32, bool) {
     name == "removeFile" => (13, true)
     name == "mkdirAll" => (14, true)
     name == "pid" => (15, true)
+    name == "readLine" => (16, true)
     _ => (0, false)
     }
 }
@@ -4845,6 +4846,7 @@ impl CheckerState {
             return TY_ERROR
         }
         let op = ocr.0
+        if op == 16 { self.check_arg_count(member, args_len, 0, sp, mut diags) }
         for i in 0..<args_len {
             let aid = ast.call_args[ast.u32_pool[(args_start + i).usize]].expr_id
             let exp = if op == 1 { TY_USIZE } else if op == 10 { TY_I32 } else { NO_ID }
@@ -4867,12 +4869,23 @@ impl CheckerState {
         11 | 13 | 14 => TY_BOOL                                                 // isDir, removeFile, mkdirAll
         12 => self.prog.types.make_option(self.prog.types.make_list(TY_STRING)) // listDir
         15 => TY_U64                                                            // pid
+        16 => self.prog.types.make_option(TY_STRING)                             // readLine
         _ => TY_ERROR
         }
     }
 
     fn check_arg_count(method String, got u32, want u32, sp Span, mut diags DiagBag) {
         if got != want { self.err(mut diags, sp, move quote1("wrong number of arguments for `", method, "`")) }
+    }
+
+    // Reports whether `clone` can copy an element of a list: plain data, a `String`, or a list of these.
+    fn can_clone(ast Ast, tid u32) bool {
+        let ti = self.prog.types.infos[tid]
+        if ti.kind {
+        TyKind.String => true
+        TyKind.List => self.can_clone(ast, ti.elem)
+        _ => !type_has(ast, self.prog, tid, TypeTrait.NoCopy, 0)
+        }
     }
 
     mut fn check_builtin_method(mut ast Ast, eid u32, recv_id u32, rt u32, method String, args_start u32, args_len u32, sp Span, mut diags DiagBag) (u32, bool) {
@@ -4938,9 +4951,14 @@ impl CheckerState {
             method == "isEmpty" => { lop = 5; ret = TY_BOOL }
             method == "clear" => { lop = 6; ret = TY_VOID }
             method == "asSlice" => { lop = 7; ret = self.prog.types.make_slice(rti.elem, false) }
+            method == "clone" => { lop = 8; ret = rt }
             _ => {}
             }
             if lop != NO_ID {
+                if lop == 8 && !self.can_clone(ast, rti.elem) {
+                    self.err(mut diags, sp, move String.from("cannot clone a list whose elements cannot be copied"))
+                    return (TY_ERROR, true)
+                }
                 self.check_arg_count(method, args_len, if lop == 2 { 1 } else { 0 }, sp, mut diags)
                 for i in 0..<args_len {
                     let aid = ast.call_args[ast.u32_pool[(args_start + i).usize]].expr_id

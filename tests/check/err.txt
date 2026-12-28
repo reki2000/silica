@@ -1683,3 +1683,17 @@ package a
 struct A { v u32 }
 struct B { v u32 }
 fn f(x u32 | A | B, c bool) { if x is A || c { let e A | B = x } }
+=== list_clone_noncopy E0201
+package a
+@noncopy
+struct S { v u32 }
+fn f(l List[S]) usize { let c = l.clone
+ c.len }
+=== list_clone_owner E0201
+package a
+struct S { v String }
+fn f(l List[S]) usize { let c = l.clone
+ c.len }
+=== read_line_argument E0201
+package a
+fn f() String | None = os.readLine("x")

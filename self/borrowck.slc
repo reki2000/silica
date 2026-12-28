@@ -128,6 +128,7 @@ fn struct_has_attr(ast Ast, prog CheckedProg, sid u32, name Str) bool {
 enum TypeTrait {
     OwnsMemory // the value needs a drop
     MovesOnUse // the value is not copied when it is used
+    NoCopy     // the value owns memory, or its type forbids a copy
     Linear     // the value must be consumed
 }
 
@@ -148,7 +149,7 @@ fn type_has(ast Ast, prog CheckedProg, tid u32, what TypeTrait, depth u32) bool 
         let st = prog.structs[ti.decl_id]
         if what != TypeTrait.Linear && st.drop_fn_id != NO_ID { return true }
         if what != TypeTrait.OwnsMemory && struct_has_attr(ast, prog, ti.decl_id, "linear") { return true }
-        if what == TypeTrait.MovesOnUse && struct_has_attr(ast, prog, ti.decl_id, "noncopy") { return true }
+        if (what == TypeTrait.MovesOnUse || what == TypeTrait.NoCopy) && struct_has_attr(ast, prog, ti.decl_id, "noncopy") { return true }
         for i in 0..<st.fields_len {
             if type_has(ast, prog, prog.struct_fields[(st.fields_start + i).usize].type_id, what, depth + 1) { return true }
         }

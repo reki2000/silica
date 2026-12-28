@@ -1,0 +1,131 @@
+package container_growth
+
+// Lists and maps while they grow, keys of every short length, and ranges up to the limit of a type.
+
+fn key(len usize, seed usize) String {
+    var s = String.new
+    for i in 0..<len { s.pushByte(97 + ((i * 7 + seed) % 26).u8) }
+    s
+}
+
+fn test_lists() {
+    var outer = List[List[u64]].new
+    for i in 0..<100 {
+        var inner = List[u64].new
+        for j in 0..<i { inner.push((i * j).u64) }
+        outer.push(move inner)
+    }
+    for i in 0..<100 {
+        assertEq(outer[i].len, i)
+        for j in 0..<i { assertEq(outer[i][j], (i * j).u64) }
+    }
+    var names = List[String].new
+    for i in 0..<100 { names.push(move f"n{i}") }
+    for i in 0..<100 { assertTrue(names[i] == f"n{i}") }
+}
+
+fn test_string_keys() {
+    var m = Map[String, usize].new
+    for len in 0..<40 {
+        for seed in 0..<(if len == 0 { 1 } else { 26 }) { m.set(move key(len, seed), len * 100 + seed) }
+    }
+    assertEq(m.len, 39 * 26 + 1)
+    for len in 1..<40 {
+        for seed in 0..<26 { assertEq(m.get(key(len, seed)) ?? 9999, len * 100 + seed) }
+    }
+    assertEq(m.get("") ?? 9999, 0)
+    assertTrue(!m.has("A"))
+}
+
+fn test_int_keys() {
+    // keys that differ only in the high bits, only in the low bits, or by a large step
+    for shift in 0..<54 {
+        var m = Map[u64, u64].new
+        for i in 0..<1000 { m.set(i.u64 << shift.u64, i.u64) }
+        assertEq(m.len, 1000)
+        for i in 0..<1000 { assertEq(m.get(i.u64 << shift.u64) ?? 9999, i.u64) }
+        for i in 0..<500 { let _ = m.remove(i.u64 << shift.u64) }
+        assertEq(m.len, 500)
+        assertTrue(!m.has(0))
+    }
+    var neg = Map[i32, i32].new
+    for i in 0..<100 { neg.set(-i.i32, i.i32) }
+    assertEq(neg.get(-99) ?? 0, 99)
+}
+
+fn test_ranges() {
+    var n = 0
+    let top u8 = 255
+    for i in 250..<top { if i == 252 { continue }
+        n += 1 }
+    assertEq(n, 4)
+    let low i8 = -128
+    var sum i32 = 0
+    for i in low..<127 { sum += i.i32 }
+    assertEq(sum, -255)
+    n = 0
+    for _i in top..<250 { n += 1 }
+    for i in low..<low { n += i.u8.u64 }
+    assertEq(n, 0)
+}
+
+struct Point { x i32, y i32 }
+
+fn total(l List[u32]) u32 {
+    var sum u32 = 0
+    for x in l { sum += x }
+    sum
+}
+
+fn make() List[u32] {
+    var l = List[u32].new
+    l.push(5)
+    l.push(6)
+    l
+}
+
+fn test_clone() {
+    let a = make()
+    var b = a.clone
+    b.push(7)
+    b[0] = 1
+    assertEq(a.len, 2)
+    assertEq(a[0], 5)
+    assertEq(total(b), 14)
+    assertEq(total(a.clone()), 11)
+    assertEq(make().clone.len, 2)
+    assertTrue(List[u32].new.clone.isEmpty)
+
+    var words = List[List[String]].new
+    for i in 0..<3 {
+        var row = List[String].new
+        for j in 0..<i { row.push(move f"{i}-{j}") }
+        words.push(move row)
+    }
+    var copy = words.clone
+    copy[2][1].pushStr("!")
+    assertTrue(words[2][1] == "2-1")
+    assertTrue(copy[2][1] == "2-1!")
+    copy = words.clone
+    assertTrue(copy[2][1] == "2-1")
+
+    var points = List[Point].new
+    points.push(Point{x: 1, y: 2})
+    let more = points.clone
+    points[0].x = 9
+    assertEq(more[0].x, 1)
+
+    var grid = List[[3]u8].new
+    grid.push([1, 2, 3])
+    let grid2 = grid.clone
+    assertEq(grid2[0][2], 3)
+}
+
+fn main() {
+    test_lists()
+    test_string_keys()
+    test_int_keys()
+    test_ranges()
+    test_clone()
+    os.println("CONTAINER_GROWTH_OK")
+}

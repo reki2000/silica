@@ -170,7 +170,7 @@ check_portable_and_modes() {
 }
 
 for src in arrays.slc array_values.slc borrowing_v06.slc cascade.slc evaluation_order.slc loop_exits.slc copy.slc v06_issues.slc threads.slc thread_scope.slc thread_device.slc unions.slc \
-    alu.slc array_expressions.slc associated_fns.slc bit_helpers.slc bitstruct_literals.slc call_order.slc defer.slc error_unions.slc f_strings.slc features.slc fn_pointer_bitcast.slc \
+    alu.slc array_expressions.slc associated_fns.slc bit_helpers.slc bitstruct_literals.slc call_order.slc container_growth.slc defer.slc error_unions.slc f_strings.slc features.slc fn_pointer_bitcast.slc \
     generics.slc gpu_buffers.slc gpu_layout.slc gpu_ring.slc impl_builtin_types.slc moves.slc nested_lists.slc os_strings.slc own_option.slc shifts_and_consts.slc simd.slc simd_lanes.slc; do
     check_portable_and_modes "$ROOT_DIR/tests/run/$src"
 done
@@ -645,6 +645,51 @@ else
     fail "fmt: $(cat "$TMPDIR/err.txt" "$TMPDIR/messy.slc")"
 fi
 
+# Spaces around types, struct literals, blocks and unary operators. The file is in canonical form.
+cat >"$TMPDIR/canon.slc" <<'EOF'
+package main
+
+bitstruct Flags : u8 { z u1, _ u7 }
+enum Color { Red, Green }
+struct P { a [2][3]u8, b []u32 }
+
+fn pair(xs []u8, t (u32, u32), p *const u8) (u32, []u8) {
+    let ys [2](u32 | None) = [1, none]
+    let c = if xs[0] == 1 { .Red } else { .Green }
+    if c == .Red && t.0 > 0 ||
+        t.1 == 0 { return (0, xs) }
+    unsafe { *p }
+    let q = P{a: [[1, 2, 3], [4, 5, 6]], b: List[[4]u32].new[0]}
+    if xs[1] is u8 {}
+    call(Q{
+        a: -1,
+        b: Q{},
+    })
+    (1, xs)
+}
+EOF
+cp "$TMPDIR/canon.slc" "$TMPDIR/canon_out.slc"
+if "$SLC" fmt "$TMPDIR/canon_out.slc" 2>"$TMPDIR/err.txt" && diff "$TMPDIR/canon.slc" "$TMPDIR/canon_out.slc" >>"$TMPDIR/err.txt"; then
+    pass
+else
+    fail "fmt changes a canonical file: $(cat "$TMPDIR/err.txt")"
+fi
+
+cat >"$TMPDIR/read_line.slc" <<'EOF'
+package main
+fn main() {
+    for { let line = os.readLine() ?? break
+        os.println(f"[{line}]") }
+    assertTrue(os.readLine() is None)
+}
+EOF
+if "$SLC" build "$TMPDIR/read_line.slc" -o "$TMPDIR/read_line" 2>"$TMPDIR/err.txt" &&
+    got="$(printf 'one\r\n\n%0300d\nlast' 7 | "$TMPDIR/read_line")" && [[ "$got" == "$(printf '[one]\n[]\n[%0300d]\n[last]' 7)" ]]; then
+    pass
+else
+    fail "os.readLine: $(cat "$TMPDIR/err.txt") got '${got:-}'"
+fi
+
 cat >"$TMPDIR/bind_src.slc" <<'EOF'
 package demo
 @repr(c)
@@ -758,7 +803,7 @@ check_run_output "$TMPDIR/release_assert.slc" "OK"
 SAN_CC="${CC_PORTABLE:-cc}"
 echo 'int main(void) { return 0; }' >"$TMPDIR/san.c"
 if "$SAN_CC" -fsanitize=address,undefined "$TMPDIR/san.c" -o "$TMPDIR/san" 2>/dev/null && "$TMPDIR/san" 2>/dev/null; then
-    for name in moves unions gpu_ring error_unions os_strings own_option; do
+    for name in moves unions gpu_ring error_unions os_strings own_option container_growth; do
         if "$SLC" build --emit-c --portable-c "$ROOT_DIR/tests/run/$name.slc" -o "$TMPDIR/san_$name.c" >/dev/null 2>"$TMPDIR/err.txt" &&
             "$SAN_CC" -std=gnu11 -w -g -fsanitize=address,undefined -fno-sanitize-recover=undefined "$TMPDIR/san_$name.c" -lm -pthread -o "$TMPDIR/san_$name" 2>"$TMPDIR/err.txt" &&
             "$TMPDIR/san_$name" >/dev/null 2>"$TMPDIR/err.txt"; then

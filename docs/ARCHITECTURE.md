@@ -43,10 +43,10 @@ Silica emits readable C source rather than custom machine code or LLVM IR, letti
 
 | Feature | C23 Mode (default) | `--portable-c` Mode |
 | :--- | :--- | :--- |
-| Target compiler | Clang C23 (`/usr/bin/clang -std=c23`) | Clang C23 and GCC `gnu11` |
+| Target compiler | Clang C23 (`/usr/bin/clang -std=c23`), Clang 18 or later | Clang C23 and GCC `gnu11` |
 | `@interp` / `become` | `__attribute__((preserve_none))` + `__attribute__((musttail))` | Plain `return` |
 | SIMD vectors | `ext_vector_type(N)` | GCC `vector_size` + portable splat helper |
-| Constants & attributes | `static constexpr` / C23 attributes | `static const` + portable `SLC_*` macros |
+| Constants & attributes | `static constexpr` (`static const` on Clang 18) / C23 attributes | `static const` + portable `SLC_*` macros |
 
 Ownership lowering emits deterministic `slc_drop_<Type>` and `slc_take_<Type>` helpers for every type where `needs_drop` is true. Owned locals are dropped in reverse scope order on block exit, `return`, `break`, and `continue`, while owned rvalues passed by read-only borrow are captured in temporary-cleanup statement expressions. The compiler passes Clang `-std=c23 -Wall -Wextra -Werror -Wno-unused-parameter -Wno-unused-function -fsanitize=address,undefined` (ASan, LSan, UBSan) with zero warnings, zero leaks, zero use-after-free errors, and zero UB.
 

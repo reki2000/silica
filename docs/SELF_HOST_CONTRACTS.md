@@ -102,10 +102,10 @@ Wave 3 lowers `Ast` into an interned `TypeArena` and deterministic declaration/s
     - `stmt_types List[u32]`, `stmt_aux List[u32]` (`ForIn` iter kind `0=range_excl, 1=range_incl, 2=array, 3=slice, 4=list, 5=string`; `LetTuple` elem `TypeId` list start in `CheckedProg.u32_pool`).
     - `case_res List[CaseRes]` (`enum_id`, `variant_id`, binding `TypeId` slice in `CheckedProg.u32_pool`).
   - `ResKind` op codes:
-    - `ListOp`: `0=new, 1=withCap, 2=push, 3=pop, 4=len, 5=isEmpty, 6=clear, 7=asSlice` (`aux_id = list_tid`)
+    - `ListOp`: `0=new, 1=withCap, 2=push, 3=pop, 4=len, 5=isEmpty, 6=clear, 7=asSlice, 8=clone` (`aux_id = list_tid`)
     - `MapOp`: `0=new, 1=set, 2=get, 3=has, 4=remove, 5=len, 6=clear` (`aux_id = map_tid`)
     - `StringOp`: `0=new, 1=from, 2=toString, 3=fromSlice, 4=clone, 5=pushByte, 6=pushStr, 7=pushString, 8=pushU64, 9=pushI64, 10=pushHex, 11=len, 12=isEmpty, 13=byteAt, 14=asBytes, 15=cstr, 16=eq, 17=eqStr, 18=clear`
-    - `OsOp`: `0=argc, 1=argv, 2=readFile, 3=writeFile, 4=exec, 5=execArgs, 6=print, 7=println, 8=eprint, 9=eprintln, 10=exit, 11=isDir, 12=listDir, 13=removeFile, 14=mkdirAll, 15=pid`
+    - `OsOp`: `0=argc, 1=argv, 2=readFile, 3=writeFile, 4=exec, 5=execArgs, 6=print, 7=println, 8=eprint, 9=eprintln, 10=exit, 11=isDir, 12=listDir, 13=removeFile, 14=mkdirAll, 15=pid, 16=readLine`
     - `RuntimeOp`: `0=printU64, 1=printI64, 2=printHex, 3=assertEq, 4=assertTrue, 5=debugAssertEq, 6=debugAssert`
     - `MathOp`: `0=sqrt, 1=abs, 2=floor, 3=ceil, 4=trunc, 5=round, 6=isNaN, 7=isInf, 8=clamp`
     - `EndianMemOp`: `0=read_u16le, 1=read_u32le, 2=read_u16be, 3=read_u32be, 4=write_u16le, 5=write_u32le, 6=write_u16be, 7=write_u32be`

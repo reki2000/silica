@@ -127,7 +127,7 @@ for { if done { break } }             // infinite
 - **`String`**: `String.new`, `String.from(s)`, `.len`, `.isEmpty`, `.byteAt(i)`, `.asBytes`, `.pushByte(b)`, `.pushStr(s)`, `.pushString(s)`, `.pushU64(n)`, `.clone`.
 - **`List[T]`**: `List[T].new`, `.len`, `.isEmpty`, `.push(v)`, `.pop()`, `.asSlice`, `.clone`.
 - **`Map[K, V]`**: `Map[K, V].new`, `.len`, `.get(k)` (`V | None`), `.set(k, v)`, `.has(k)`, `.remove(k)`.
-- **`os.*`**: `os.println(s)`, `os.eprintln(s)`, `os.readFile(p)`, `os.writeFile(p, s)`, `os.args()`, `os.isDir(p)`, `os.exit(code)`.
+- **`os.*`**: `os.println(s)`, `os.eprintln(s)`, `os.readFile(p)`, `os.readLine()` (`String | None`), `os.writeFile(p, s)`, `os.args()`, `os.isDir(p)`, `os.exit(code)`.
 - **`std.thread`**: `spawn`, `thread.scope(|s| { ... })`, `Pipe[T]` (`send`, `recv`, `trySend`, `tryRecv`, `close`), `Latch[T]`.
 - **FFI / GPU**: `extern "C" { fn ... }`, `@repr(c)`, `@gpu_layout(storage | uniform)`, `@export(c | flutter | wasm)`, `unsafe { ... }`.
 
