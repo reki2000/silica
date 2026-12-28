@@ -94,6 +94,12 @@ if op {
     _ => 4
 }
 
+// Fields of an integer; a number instead of a type gives the variable the type of `ins`
+let bits(op 6, rs 5, rt 5, imm i16) = ins
+
+// One arm for each value, with `format` as a constant in it
+inline if format { 0..=15 => unpack[format](src), _ => unknown(format) }
+
 // Union / optional handling
 let x = maybeFn() ?? defaultVal       // unwrap T | None or T | E with fallback
 let y = fallibleFn()?                 // propagate E or None to caller

@@ -940,6 +940,7 @@ struct ScopeVar {
     narrowKind u32 // 0=none, 1=union, 2=option, 3=some members of a union
     narrowTag u32  // for 3, a mask of the members
     loopIdx u32    // index in `loopWants` of a loop variable whose type is still open, or NO_ID
+    isConst bool   // the variable of an `inline if` in an arm; its value is in `constSubst`
 }
 
 // A fact that a condition proves about a union variable: it holds the member `typeId`.
@@ -972,10 +973,11 @@ struct CheckerState {
     typeSubst Map[String, u32]
     constSubst Map[String, u64]
     constSubstTypes Map[String, u32]
-    loopWants List[u32]     // the type that a use wants for each open loop variable, or NO_ID
-    loopTypes Map[u32, u32] // the type found for the variable of a `for` statement
-    loopsDone List[u32]     // the statements in `loopTypes`, for the loops around them
-    leftMasks Map[u32, u32] // the members that narrowing leaves at a use of a union variable
+    loopWants List[u32]      // the type that a use wants for each open loop variable, or NO_ID
+    loopTypes Map[u32, u32]  // the type found for the variable of a `for` statement
+    loopsDone List[u32]      // the statements in `loopTypes`, for the loops around them
+    inlineArms Map[u32, u64] // the arms of an `inline if` in the source: start << 32 | length
+    leftMasks Map[u32, u32]  // the members that narrowing leaves at a use of a union variable
     substNames List[String]
     pending List[PendingBody]
     pendingTypes List[PendingSubst]
@@ -997,6 +999,12 @@ struct PendingSubst {
     name u32 // index in `substNames`
     typeId u32
     value u64
+}
+
+// The active substitutions of type and constant parameters.
+struct SavedSubst {
+    types List[PendingSubst]
+    consts List[PendingSubst]
 }
 
 fn newCheckedProg(mut ast Ast) CheckedProg {
@@ -1080,6 +1088,33 @@ impl CheckerState {
     mut fn setConstSubst(move name String, v u64) {
         self.noteSubstName(name)
         self.constSubst.set(move name, v)
+    }
+
+    fn activeSubst() SavedSubst {
+        var types = List[PendingSubst].new
+        var consts = List[PendingSubst].new
+        for i in 0..<self.substNames.len {
+            if self.typeSubst.get(self.substNames[i]) {
+                t u32 => types.push(PendingSubst{name: i.u32, typeId: t, value: 0})
+                none => {}
+            }
+            if self.constSubst.get(self.substNames[i]) {
+                v u64 => consts.push(PendingSubst{name: i.u32, typeId: self.constSubstTypes.get(self.substNames[i]) ?? TY_USIZE, value: v})
+                none => {}
+            }
+        }
+        SavedSubst{types: move types, consts: move consts}
+    }
+
+    mut fn installSubst(s SavedSubst) {
+        self.typeSubst.clear()
+        self.constSubst.clear()
+        self.constSubstTypes.clear()
+        for i in 0..<s.types.len { self.typeSubst.set(move self.substNames[s.types[i].name].clone, s.types[i].typeId) }
+        for i in 0..<s.consts.len {
+            self.constSubst.set(move self.substNames[s.consts[i].name].clone, s.consts[i].value)
+            self.constSubstTypes.set(move self.substNames[s.consts[i].name].clone, s.consts[i].typeId)
+        }
     }
 
     // Queues the body of the instantiated function `fid` with the active substitutions.
@@ -1178,12 +1213,12 @@ impl CheckerState {
 
     mut fn defineVar(move name String, tid u32, isMut bool, isSelf bool) {
         let nid = self.prog.internStr(move name)
-        self.vars.push(ScopeVar{nameId: nid, typeId: tid, isMut: isMut, isSelf: isSelf, narrowKind: 0, narrowTag: 0, loopIdx: NO_ID})
+        self.vars.push(ScopeVar{nameId: nid, typeId: tid, isMut: isMut, isSelf: isSelf, narrowKind: 0, narrowTag: 0, loopIdx: NO_ID, isConst: false})
     }
 
     mut fn defineNarrowVar(move name String, tid u32, isMut bool, narrowKind u32, narrowTag u32) {
         let nid = self.prog.internStr(move name)
-        self.vars.push(ScopeVar{nameId: nid, typeId: tid, isMut: isMut, isSelf: false, narrowKind: narrowKind, narrowTag: narrowTag, loopIdx: NO_ID})
+        self.vars.push(ScopeVar{nameId: nid, typeId: tid, isMut: isMut, isSelf: false, narrowKind: narrowKind, narrowTag: narrowTag, loopIdx: NO_ID, isConst: false})
     }
 
     fn lookupVarNarrow(name String) (u32, u32) {
@@ -1198,17 +1233,20 @@ impl CheckerState {
         (0, 0)
     }
 
-    fn lookupVar(name String) (u32, bool, bool) {
-        // Returns (typeId, isMut, found)
+    // Finds the variable `name`, and gives its index and whether it is there.
+    fn findVar(name String) (usize, bool) {
         var i = self.vars.len
         for i > 0 {
             i -= 1
-            let v = self.vars[i]
-            if self.prog.strs[v.nameId] == name {
-                return (v.typeId, v.isMut, true)
-            }
+            if self.prog.strs[self.vars[i].nameId] == name { return (i, true) }
         }
-        (TY_ERROR, false, false)
+        (0, false)
+    }
+
+    // Returns (typeId, isMut, found)
+    fn lookupVar(name String) (u32, bool, bool) {
+        let v = self.findVar(name)
+        if v.1 { (self.vars[v.0].typeId, self.vars[v.0].isMut, true) } else { (TY_ERROR, false, false) }
     }
 
     fn lookupSelf() (u32, bool, bool) {
@@ -1592,14 +1630,9 @@ impl CheckerState {
         self.prog.structs.push(StructInfo{nameId: nid, declId: did, typeId: tid, fieldsStart: 0, fieldsLen: 0, dropFnId: dfid, argsStart: argsStart, argsLen: tpLen / 2})
         self.monoStructs.set(move mname.clone, sid)
 
-        // Save outer substitution maps
-        var prevTsKeys = List[String].new
-        var prevTsVals = List[u32].new
-        var prevCsKeys = List[String].new
-        var prevCsVals = List[u64].new
-        var prevCstVals = List[u32].new
-        var addedTs = List[String].new
-        var addedCs = List[String].new
+        // the substitutions of the code around do not apply to the declaration
+        let outer = self.activeSubst()
+        self.installSubst(SavedSubst{types: List[PendingSubst].new, consts: List[PendingSubst].new})
 
         tiIdx = 0
         ciIdx = 0
@@ -1608,24 +1641,12 @@ impl CheckerState {
             let pname = ast.strs[ast.u32Pool[(tpStart + p).usize]].clone
             let ctid = ast.u32Pool[(tpStart + p + 1).usize]
             if ctid == NO_ID {
-                if self.typeSubst.get(pname) {
-                    old u32 => { prevTsKeys.push(pname.clone); prevTsVals.push(old) }
-                    none => addedTs.push(pname.clone)
-                }
                 if tiIdx < targs.len {
                     self.setTypeSubst(move pname, targs[tiIdx])
                 }
                 tiIdx += 1
             } else {
                 let ct = self.resolveType(mut ast, ctid, mut diags)
-                if self.constSubst.get(pname) {
-                    old u64 => {
-                        prevCsKeys.push(pname.clone)
-                        prevCsVals.push(old)
-                        prevCstVals.push(self.constSubstTypes.get(pname) ?? TY_USIZE)
-                    }
-                    none => addedCs.push(pname.clone)
-                }
                 if ciIdx < cargs.len {
                     self.setConstSubst(move pname.clone, cargs[ciIdx])
                     self.constSubstTypes.set(move pname, ct)
@@ -1654,7 +1675,6 @@ impl CheckerState {
         self.prog.structs[sid].fieldsLen = itemsLen
 
         // Instantiate matching generic impl methods for this struct
-        let savedSelfOpt = self.typeSubst.get(String.from("Self"))
         self.setTypeSubst(move String.from("Self"), tid)
         let structPkg = self.curPkg.clone
         for gi in 0..<self.genericImpls.len {
@@ -1671,19 +1691,7 @@ impl CheckerState {
                 }
             }
         }
-        if savedSelfOpt {
-            prevSelf u32 => self.setTypeSubst(move String.from("Self"), prevSelf)
-            none => { let _ = self.typeSubst.remove(String.from("Self")) }
-        }
-
-        // Restore substitution maps
-        for i in 0..<addedTs.len { let _ = self.typeSubst.remove(addedTs[i]) }
-        for i in 0..<prevTsKeys.len { self.setTypeSubst(move prevTsKeys[i].clone, prevTsVals[i]) }
-        for i in 0..<addedCs.len { let _ = self.constSubst.remove(addedCs[i]); let _ = self.constSubstTypes.remove(addedCs[i]) }
-        for i in 0..<prevCsKeys.len {
-            self.setConstSubst(move prevCsKeys[i].clone, prevCsVals[i])
-            self.constSubstTypes.set(move prevCsKeys[i].clone, prevCstVals[i])
-        }
+        self.installSubst(outer)
         self.curPkg = savedPkg
         self.curImports = move savedImports
         tid
@@ -1734,16 +1742,13 @@ impl CheckerState {
             none => {}
         }
 
-        // Save/install substitutions for non-method generic functions (method inherits struct's subst)
-        var prevTsKeys = List[String].new
-        var prevTsVals = List[u32].new
-        var prevCsKeys = List[String].new
-        var prevCsVals = List[u64].new
-        var prevCstVals = List[u32].new
-        var addedTs = List[String].new
-        var addedCs = List[String].new
-
-        if !isMethod || tpLen > 0 {
+        // A method without parameters of its own keeps the substitutions of its struct. The ones of
+        // the code around do not apply to another declaration.
+        let ownSubst = !isMethod || tpLen > 0
+        let outer = self.activeSubst()
+        if ownSubst {
+            self.installSubst(SavedSubst{types: List[PendingSubst].new, consts: List[PendingSubst].new})
+            if ownerTid != NO_ID { self.setTypeSubst(move String.from("Self"), ownerTid) }
             var tiIdx usize = 0
             var ciIdx usize = 0
             var p u32 = 0
@@ -1751,22 +1756,10 @@ impl CheckerState {
                 let pname = ast.strs[ast.u32Pool[(tpStart + p).usize]].clone
                 let ctid = ast.u32Pool[(tpStart + p + 1).usize]
                 if ctid == NO_ID {
-                    if self.typeSubst.get(pname) {
-                        old u32 => { prevTsKeys.push(pname.clone); prevTsVals.push(old) }
-                        none => addedTs.push(pname.clone)
-                    }
                     if tiIdx < targs.len { self.setTypeSubst(move pname, targs[tiIdx]) }
                     tiIdx += 1
                 } else {
                     let ct = self.resolveType(mut ast, ctid, mut diags)
-                    if self.constSubst.get(pname) {
-                        old u64 => {
-                            prevCsKeys.push(pname.clone)
-                            prevCsVals.push(old)
-                            prevCstVals.push(self.constSubstTypes.get(pname) ?? TY_USIZE)
-                        }
-                        none => addedCs.push(pname.clone)
-                    }
                     if ciIdx < cargs.len {
                         self.setConstSubst(move pname.clone, cargs[ciIdx])
                         self.constSubstTypes.set(move pname, ct)
@@ -1845,15 +1838,7 @@ impl CheckerState {
             self.deferBody(fidx, ast.decls[did].sp.fileId)
         }
 
-        if !isMethod || tpLen > 0 {
-            for i in 0..<addedTs.len { let _ = self.typeSubst.remove(addedTs[i]) }
-            for i in 0..<prevTsKeys.len { self.setTypeSubst(move prevTsKeys[i].clone, prevTsVals[i]) }
-            for i in 0..<addedCs.len { let _ = self.constSubst.remove(addedCs[i]); let _ = self.constSubstTypes.remove(addedCs[i]) }
-            for i in 0..<prevCsKeys.len {
-                self.setConstSubst(move prevCsKeys[i].clone, prevCsVals[i])
-                self.constSubstTypes.set(move prevCsKeys[i].clone, prevCstVals[i])
-            }
-        }
+        if ownSubst { self.installSubst(outer) }
         self.curPkg = savedPkg
         self.curImports = move savedImports
         fidx
@@ -1862,7 +1847,12 @@ impl CheckerState {
     // Evaluates the argument of a constant parameter of the type `tid`, or of any type for NO_ID.
     mut fn constArg(mut ast Ast, eid u32, tid u32, mut diags DiagBag) u64 {
         let cv = self.evalConstIntDepth(mut ast, eid, 0, mut diags)
-        if !cv.1 {
+        var isVar = false
+        if ast.exprs[eid].kind == ExprKind.Ident {
+            let v = self.findVar(ast.strs[ast.exprs[eid].textId])
+            isVar = v.1 && !self.vars[v.0].isConst
+        }
+        if !cv.1 || isVar {
             self.err(mut diags, ast.exprs[eid].sp, move String.from("the argument of a constant parameter must be a constant"))
             return 0
         }
@@ -3472,6 +3462,24 @@ impl CheckerState {
                     }
                 }
             }
+            StmtKind.LetBits => {
+                var it = self.checkExpr(mut ast, s.rhsId, NO_ID, mut diags)
+                if self.prog.types.isUntyped(it) { it = self.materializeUntyped(mut ast, s.rhsId) }
+                let ci = ast.caseItems[s.lhsId]
+                let ti = self.prog.types.infos[it]
+                if it != TY_ERROR && (ti.kind != TyKind.Int || ti.width == 0 || ti.width > 64) {
+                    self.err(mut diags, ast.exprs[s.rhsId].sp, move String.from("`let bits(...)` needs an integer"))
+                    it = TY_ERROR
+                }
+                for k in 0..<ci.segsLen {
+                    let seg = ast.bitSegs[ast.u32Pool[(ci.segsStart + k).usize]]
+                    if seg.kind == BitSegKind.Raw { self.err(mut diags, seg.sp, move String.from("`let bits(...)` must match each value; write `_ u3` for bits that it ignores")) }
+                }
+                let errs = diags.errCount
+                self.bindBits(mut ast, s.lhsId, it, s.isMut, mut diags)
+                if it != TY_ERROR && diags.errCount == errs { let _ = buildBitpatCube(ast, self.prog, ci, ti.width, mut diags) }
+                self.prog.stmtTypes[sid] = it
+            }
             StmtKind.LetTuple => {
                 let it = self.checkExpr(mut ast, s.rhsId, NO_ID, mut diags)
                 let estart = self.prog.u32Pool.len.u32
@@ -4060,7 +4068,9 @@ impl CheckerState {
             ExprKind.Switch => {
                 // an arm can change a variable that the arms after it do not see
                 self.dropLoopNarrowing(ast, eid)
-                res = self.checkSwitch(mut ast, ex, expected, mut diags)
+                if ex.boolVal && !self.expandInlineIf(mut ast, eid, mut diags) { return TY_ERROR }
+                let expanded = ast.exprs[eid]
+                res = self.checkSwitch(mut ast, expanded, expected, mut diags)
                 if self.isUnionLike(expected) && ex.itemsLen > 0 {
                     let _ = self.unifyAssign(mut ast, expected, eid, ex.sp, mut diags)
                     res = expected
@@ -4569,7 +4579,9 @@ impl CheckerState {
     mut fn checkIdent(mut ast Ast, eid u32, ex ExprNode, mut diags DiagBag) u32 {
         let name = ast.strs[ex.textId].clone
         let lv = self.lookupVar(name)
-        if lv.2 {
+        let found = self.findVar(name)
+        // while the type of a loop variable is open, its uses in `inline if` decide it as elsewhere
+        if lv.2 && (!self.vars[found.0].isConst || self.vars[found.0].loopIdx != NO_ID) {
             var mflag u32 = 0
             if lv.1 {
                 mflag = 1
@@ -4872,6 +4884,7 @@ impl CheckerState {
                     self.err(mut diags, ex.sp, move quote1("cannot assign to the constant `", ast.strs[ex.textId], "`"))
                 }
             }
+            ExprKind.IntLit | ExprKind.BoolLit => self.err(mut diags, ex.sp, move String.from("cannot assign to a constant"))
             ExprKind.PtrField => {
                 if bi.kind == TyKind.Ptr && !bi.isMut { self.err(mut diags, ex.sp, move String.from("cannot assign through a `*const` pointer")) }
             }
@@ -6651,6 +6664,153 @@ impl CheckerState {
         TY_ERROR
     }
 
+    // Defines the names of a `bits(...)` pattern for a value of the type `st`.
+    mut fn bindBits(mut ast Ast, cid u32, st u32, isMut bool, mut diags DiagBag) {
+        let ci = ast.caseItems[cid]
+        var types = List[u32].new
+        for k in 0..<ci.segsLen {
+            let seg = ast.bitSegs[ast.u32Pool[(ci.segsStart + k).usize]]
+            var t = if seg.kind == BitSegKind.Raw { TY_ERROR } else { st }
+            if seg.typeId != NO_ID {
+                t = self.resolveType(mut ast, seg.typeId, mut diags)
+                if t != TY_ERROR && self.prog.types.kindOf(t) != TyKind.Int {
+                    self.err(mut diags, seg.sp, move String.from("a field of `bits(...)` needs an integer type or a number of bits"))
+                    t = TY_ERROR
+                }
+            }
+            types.push(t)
+            if seg.kind == BitSegKind.Bind { self.defineVar(move ast.strs[seg.textId].clone, t, isMut, false) }
+        }
+        let start = self.prog.u32Pool.len.u32
+        for k in 0..<types.len { let _ = self.prog.pushU32(types[k]) }
+        self.prog.caseRes[cid] = CaseRes{enumId: NO_ID, variantId: NO_ID, bindsStart: start, bindsLen: ci.segsLen}
+    }
+
+    // Gives each value of the patterns of an `inline if` an arm with a copy of the body. The copies
+    // come from the arms of the source each time, since a check can change a body.
+    mut fn expandInlineIf(mut ast Ast, eid u32, mut diags DiagBag) bool {
+        let ex = ast.exprs[eid]
+        let src = self.inlineArms.get(eid) ?? ex.itemsStart.u64 << 32 | ex.itemsLen.u64
+        if !self.inlineArms.has(eid) {
+            self.inlineArms.set(eid, src)
+            if ast.exprs[ex.lhsId].kind != ExprKind.Ident {
+                self.err(mut diags, ast.exprs[ex.lhsId].sp, move String.from("`inline if` needs the name of a variable, which is a constant in the arms"))
+                return false
+            }
+        }
+        let st = self.checkExpr(mut ast, ex.lhsId, NO_ID, mut diags)
+        if st == TY_ERROR { return false }
+        if self.prog.types.kindOf(st) != TyKind.Int {
+            self.err(mut diags, ast.exprs[ex.lhsId].sp, move String.from("`inline if` needs an integer"))
+            return false
+        }
+        let isSigned = self.prog.types.infos[st].isSigned
+        var seen = Map[u64, bool].new
+        var arms = List[u32].new
+        for i in 0..<src.u32 {
+            let arm = ast.arms[ast.u32Pool[((src >> 32).u32 + i).usize]]
+            var isDefault = arm.isDefault
+            var values = List[u32].new // the case items of the new arms
+            for j in 0..<arm.itemsLen {
+                var ci = ast.caseItems[ast.u32Pool[(arm.itemsStart + j).usize]]
+                if ci.kind == CaseItemKind.Wildcard {
+                    isDefault = true
+                    continue
+                }
+                if ci.kind == CaseItemKind.EnumPat && ci.textId != NO_ID && ci.segsLen == 0 && self.hasImport(ast.strs[ci.textId]) {
+                    // `pkg.NAME`
+                    ci.kind = CaseItemKind.Int
+                    ci.textId = ast.internStr(move f"{ast.strs[ci.textId]}.{ast.strs[ci.auxTextId]}")
+                }
+                if ci.kind != CaseItemKind.Int && ci.kind != CaseItemKind.IntRange {
+                    self.err(mut diags, ci.sp, move String.from("an arm of `inline if` needs integer constants"))
+                    return false
+                }
+                let loSid = self.resolveQualifiedBound(mut ast, ci.textId, mut diags)
+                let hiSid = if ci.kind == CaseItemKind.Int { loSid } else { self.resolveQualifiedBound(mut ast, ci.auxTextId, mut diags) }
+                self.checkCaseBound(mut ast, loSid, ci.sp, st, mut diags)
+                if ci.kind == CaseItemKind.IntRange { self.checkCaseBound(mut ast, hiSid, ci.sp, st, mut diags) }
+                let lo = caseBoundValue(ast, loSid)
+                let hi = caseBoundValue(ast, hiSid)
+                if !lo.1 || !hi.1 { return false }
+                let count = if ci.halfOpen { hi.0 - lo.0 } else { hi.0 - lo.0 + 1 }
+                if count == 0 || count > 256 {
+                    self.err(mut diags, ci.sp, move String.from("a range in `inline if` has 1 to 256 values"))
+                    return false
+                }
+                for n in 0..<count {
+                    let v = lo.0 + n
+                    if seen.has(v) {
+                        self.errCode(mut diags, "E0409", ci.sp, move String.from("an arm before this one has a value of this pattern"))
+                        return false
+                    }
+                    seen.set(v, true)
+                    let text = if isSigned && v >> 63 == 1 { f"-{0 - v}" } else { f"{v}" }
+                    ci.kind = CaseItemKind.Int
+                    ci.typeId = NO_ID
+                    ci.halfOpen = false
+                    ci.textId = ast.internStr(move text)
+                    ci.auxTextId = NO_ID
+                    values.push(ast.addCaseItem(ci))
+                }
+            }
+            if isDefault { values.clear() }
+            for j in 0..<if isDefault { 1 } else { values.len } {
+                var copy = arm
+                copy.isDefault = isDefault
+                copy.itemsStart = 0
+                copy.itemsLen = 0
+                if !isDefault {
+                    var one = List[u32].new
+                    one.push(values[j])
+                    let sl = ast.commitU32s(one)
+                    copy.itemsStart = sl.0
+                    copy.itemsLen = sl.1
+                }
+                copy.bodyId = ast.cloneExpr(arm.bodyId)
+                arms.push(ast.addArm(copy))
+            }
+            if arms.len > 257 {
+                self.err(mut diags, ex.sp, move String.from("`inline if` makes more than 256 arms"))
+                return false
+            }
+        }
+        let sl = ast.commitU32s(arms)
+        ast.exprs[eid].itemsStart = sl.0
+        ast.exprs[eid].itemsLen = sl.1
+        self.syncProgTables(ast)
+        true
+    }
+
+    // Checks an arm that `expandInlineIf` made. The variable of the `if` is a constant in it.
+    mut fn checkInlineArm(mut ast Ast, ex ExprNode, arm SwitchArmNode, st u32, expected u32, mut diags DiagBag) u32 {
+        let scrut = ast.exprs[ex.lhsId]
+        // a check before this one can have made a literal of the name
+        if arm.itemsLen == 0 || scrut.kind != ExprKind.Ident { return self.checkBlock(mut ast, arm.bodyId, expected, mut diags) }
+        let name = ast.strs[scrut.textId].clone
+        let v = self.findVar(name)
+        let oldValue = self.constSubst.get(name)
+        let oldType = self.constSubstTypes.get(name) ?? TY_USIZE
+        self.setConstSubst(move name.clone, caseBoundValue(ast, ast.caseItems[ast.u32Pool[arm.itemsStart]].textId).0)
+        self.constSubstTypes.set(move name.clone, st)
+        let loopIdx = if v.1 { self.vars[v.0].loopIdx } else { NO_ID }
+        self.defineVar(move name.clone, st, false, false)
+        self.vars[self.vars.len - 1].isConst = true
+        self.vars[self.vars.len - 1].loopIdx = loopIdx
+        let bt = self.checkBlock(mut ast, arm.bodyId, expected, mut diags)
+        if oldValue {
+            u u64 => {
+                self.constSubst.set(move name.clone, u)
+                self.constSubstTypes.set(move name.clone, oldType)
+            }
+            none => {
+                let _ = self.constSubst.remove(name)
+                let _ = self.constSubstTypes.remove(name)
+            }
+        }
+        bt
+    }
+
     mut fn checkSwitch(mut ast Ast, ex ExprNode, expected u32, mut diags DiagBag) u32 {
         var res = TY_VOID
         var setRes = false
@@ -6708,6 +6868,7 @@ impl CheckerState {
             }
         }
 
+        var failedArm = NO_ID
         let isUnion = sti.kind == TyKind.Union || sti.kind == TyKind.Option
         // the members of a union that no arm has yet; `T | None` has the members `T` and `None`
         var leftMask = if sti.kind == TyKind.Union { (1.u32 << sti.elemsLen) - 1 } else { 3 }
@@ -6855,14 +7016,7 @@ impl CheckerState {
                         self.checkCaseBound(mut ast, hiSid, ci.sp, st, mut diags)
                     }
                     CaseItemKind.BitPat => {
-                        for k in 0..<ci.segsLen {
-                            let bsid = ast.u32Pool[(ci.segsStart + k).usize]
-                            let bs = ast.bitSegs[bsid]
-                            if bs.kind == BitSegKind.Bind {
-                                let bt = self.resolveType(mut ast, bs.typeId, mut diags)
-                                self.defineVar(move ast.strs[bs.textId].clone, bt, false, false)
-                            }
-                        }
+                        self.bindBits(mut ast, cid, st, false, mut diags)
                     }
                     CaseItemKind.Cond => {}
                 }
@@ -6885,7 +7039,14 @@ impl CheckerState {
                 self.memberFact(ast, ex.lhsId, armMask, mut facts)
                 self.applyFacts(ast, facts)
             }
-            let bt = self.checkBlock(mut ast, arm.bodyId, expected, mut diags)
+            // the arms that `inline if` makes of one arm mostly have the same errors
+            if ex.boolVal && arm.sp.start == failedArm {
+                self.popScope()
+                continue
+            }
+            let errs = diags.errCount
+            let bt = if ex.boolVal { self.checkInlineArm(mut ast, ex, arm, st, expected, mut diags) } else { self.checkBlock(mut ast, arm.bodyId, expected, mut diags) }
+            if diags.errCount != errs { failedArm = arm.sp.start }
             self.popScope()
             if expected != TY_VOID {
                 if !setRes {
@@ -6975,6 +7136,7 @@ pub fn checkFiles(sm SourceMap, mut ast Ast, mut diags DiagBag) CheckedProg {
         loopWants: List[u32].new,
         loopTypes: Map[u32, u32].new,
         loopsDone: List[u32].new,
+        inlineArms: Map[u32, u64].new,
         leftMasks: Map[u32, u32].new,
         substNames: List[String].new,
         pending: List[PendingBody].new,

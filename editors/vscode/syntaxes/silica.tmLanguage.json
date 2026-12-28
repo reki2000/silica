@@ -217,7 +217,7 @@
           }
         },
         {
-          "match": "\\b(let|var)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+          "match": "\\b(let|var)\\s+(?!bits\\()([A-Za-z_][A-Za-z0-9_]*)",
           "captures": {
             "1": {
               "name": "storage.type.silica"
@@ -334,7 +334,7 @@
         },
         {
           "name": "keyword.control.silica",
-          "match": "\\bspawn\\b(?=\\s+[A-Za-z_])"
+          "match": "\\b(?:spawn\\b(?=\\s+[A-Za-z_])|inline\\b(?=\\s+if\\b))"
         },
         {
           "name": "keyword.operator.word.silica",

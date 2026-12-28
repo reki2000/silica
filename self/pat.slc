@@ -79,23 +79,7 @@ fn buildBitpatCube(ast Ast, prog CheckedProg, ci CaseItemNode, scrutWidth u8, mu
                 }
             }
         } else {
-            var sw u32 = 0
-            if seg.typeId != NO_ID {
-                let tn = ast.types[seg.typeId]
-                if tn.kind == TypeKind.Named && tn.name != NO_ID {
-                    let tnm = ast.strs[tn.name].clone
-                    if tnm.len >= 2 && (tnm.byteAt(0) == 'u' || tnm.byteAt(0) == 'i') {
-                        var w u32 = 0
-                        for k in 1..<tnm.len {
-                            let c = tnm.byteAt(k)
-                            if c >= '0' && c <= '9' {
-                                w = w * 10 + (c - '0').u32
-                            }
-                        }
-                        sw = w
-                    }
-                }
-            }
+            let sw = bitSegWidth(ast, seg)
             if sw > 0 {
                 totalW += sw
                 if sw >= 64 {
@@ -118,6 +102,22 @@ fn buildBitpatCube(ast Ast, prog CheckedProg, ci CaseItemNode, scrutWidth u8, mu
     }
     let wmask = if scrutWidth >= 64 { 0xFFFFFFFFFFFFFFFF.u64 } else { (1.u64 << scrutWidth.u64) - 1 }
     (BitCube{mask: mask & wmask, val: val & wmask}, true)
+}
+
+// Reports a value that two arms have.
+fn checkRepeatedInts(ast Ast, ex ExprNode, mut diags DiagBag) {
+    var seen = Map[u64, bool].new
+    for i in 0..<ex.itemsLen {
+        let arm = ast.arms[ast.u32Pool[(ex.itemsStart + i).usize]]
+        for j in 0..<arm.itemsLen {
+            let ci = ast.caseItems[ast.u32Pool[(arm.itemsStart + j).usize]]
+            if ci.kind != CaseItemKind.Int { continue }
+            let v = caseBoundValue(ast, ci.textId)
+            if !v.1 { continue }
+            if seen.has(v.0) { diags.errorStr("E0409", ci.sp, "unreachable pattern shadowed by earlier arm") }
+            seen.set(v.0, true)
+        }
+    }
 }
 
 fn checkIntSwitchPatterns(ast Ast, prog CheckedProg, ex ExprNode, scrutWidth u8, mut diags DiagBag) {
@@ -269,6 +269,8 @@ pub fn checkPatternsAndDiscards(ast Ast, prog CheckedProg, mut diags DiagBag) {
                     let swT = prog.exprTypes[ei]
                     if hasBitpat || (swT != TY_VOID && swT != TY_ERROR) {
                         checkIntSwitchPatterns(ast, prog, ex, sti.width, mut diags)
+                    } else {
+                        checkRepeatedInts(ast, ex, mut diags)
                     }
                 }
             }

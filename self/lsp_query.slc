@@ -555,7 +555,16 @@ fn localsAt(an Analysis, fid u32, at u32) List[LocalName] {
             k == TokKind.Semicolon => armStart = i + 1
             k == TokKind.Let || k == TokKind.Var => {
                 var j = i + 1
-                if j < toks.len && toks[j].kind == TokKind.LParen {
+                if j + 1 < toks.len && toks[j + 1].kind == TokKind.LParen && tokText(an.sm, toks[j]) == "bits" {
+                    // `let bits(op u6, imm 10)`
+                    j += 2
+                    for j < toks.len && toks[j].kind != TokKind.RParen {
+                        if toks[j].kind == TokKind.Ident && (toks[j - 1].kind == TokKind.LParen || toks[j - 1].kind == TokKind.Comma) {
+                            names.push(LocalName{sp: tokSpan(toks[j]), depth: depth, arm: false, isParam: false})
+                        }
+                        j += 1
+                    }
+                } else if j < toks.len && toks[j].kind == TokKind.LParen {
                     for j < toks.len && toks[j].kind != TokKind.RParen {
                         if toks[j].kind == TokKind.Ident { names.push(LocalName{sp: tokSpan(toks[j]), depth: depth, arm: false, isParam: false}) }
                         j += 1
@@ -667,6 +676,13 @@ fn localType(an Analysis, sp Span, word String) String {
     var best = NO_ID
     for i in 0..<an.ast.stmts.len {
         let s = an.ast.stmts[i]
+        if s.kind == StmtKind.LetBits && inside(s.sp, sp.fileId, sp.start, sp.end) && known(an.prog.stmtTypes[i]) {
+            let ci = an.ast.caseItems[s.lhsId]
+            for k in 0..<ci.segsLen {
+                let seg = an.ast.bitSegs[an.ast.u32Pool[(ci.segsStart + k).usize]]
+                if inside(seg.sp, sp.fileId, sp.start, sp.end) { return typeText(an, an.prog.u32Pool[(an.prog.caseRes[s.lhsId].bindsStart + k).usize]) }
+            }
+        }
         if s.name == NO_ID || !inside(s.sp, sp.fileId, sp.start, sp.end) || i >= an.prog.stmtTypes.len { continue }
         if s.kind != StmtKind.Let && s.kind != StmtKind.Var && s.kind != StmtKind.ForIn { continue }
         if an.ast.strs[s.name] != word || !known(an.prog.stmtTypes[i]) { continue }

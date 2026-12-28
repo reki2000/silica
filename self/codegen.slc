@@ -3314,6 +3314,33 @@ impl Codegen {
         out.pushStr(";\n")
     }
 
+    // Defines the names of the `bits(...)` pattern `cid` from the C variable `value`.
+    mut fn emitBits(ast Ast, prog CheckedProg, cid u32, value String, mut out String, ind u32) {
+        let ci = ast.caseItems[cid]
+        var left u32 = 0 // the bits after the field
+        for k in 0..<ci.segsLen { left += bitSegWidth(ast, ast.bitSegs[ast.u32Pool[(ci.segsStart + k).usize]]) }
+        for k in 0..<ci.segsLen {
+            let seg = ast.bitSegs[ast.u32Pool[(ci.segsStart + k).usize]]
+            let width = bitSegWidth(ast, seg)
+            left -= width
+            if seg.kind != BitSegKind.Bind { continue }
+            let name = ast.strs[seg.textId].clone
+            let t = prog.u32Pool[(prog.caseRes[cid].bindsStart + k).usize]
+            self.tempId += 1
+            let cName = f"{cIdent(name.clone)}_{self.tempId}"
+            writeIndent(mut out, ind)
+            out.pushStr("SLC_UNUSED ")
+            out.pushString(cDeclStr(prog, t, cName.clone))
+            out.pushString(f" = ({cTypeStr(prog, t)})")
+            if seg.typeId != NO_ID && prog.types.infos[t].isSigned {
+                out.pushString(f"((int64_t)((uint64_t)({value}) << {64 - left - width}U) >> {64 - width}U);\n")
+            } else {
+                out.pushString(f"(((uint64_t)({value}) >> {left}U) & {fullMaskU64(width.u8)}ULL);\n")
+            }
+            self.bindLocal(move name, move cName, t, false, false, false, false)
+        }
+    }
+
     mut fn emitStmt(ast Ast, prog CheckedProg, sid u32, mut out String, ind u32) {
         let sk = ast.stmts[sid].kind
         let sName = ast.stmts[sid].name
@@ -3365,6 +3392,16 @@ impl Codegen {
                     self.emitAssignVal(ast, prog, cnm.clone, sRhs, mut out, ind)
                 }
                 self.bindLocal(move rawName, move cnm, tid, false, false, isOwn, false)
+            }
+            StmtKind.LetBits => {
+                let tmp = self.nextTemp("bits")
+                writeIndent(mut out, ind)
+                out.pushStr("SLC_UNUSED ")
+                out.pushString(cDeclStr(prog, prog.stmtTypes[sid], tmp.clone))
+                out.pushStr(" = ")
+                out.pushString(self.emitExpr(ast, prog, sRhs))
+                out.pushStr(";\n")
+                self.emitBits(ast, prog, sLhs, tmp, mut out, ind)
             }
             StmtKind.LetTuple => {
                 let tupTid = prog.stmtTypes[sid]
@@ -4216,21 +4253,7 @@ impl Codegen {
                                         else if b == '0' { bpMask |= 1 }
                                     }
                                 } else {
-                                    var sw u32 = 1
-                                    if seg.typeId != NO_ID {
-                                        let tn = ast.types[seg.typeId]
-                                        if tn.kind == TypeKind.Named && tn.name != NO_ID {
-                                            let tnm = ast.strs[tn.name].clone
-                                            if tnm.len >= 2 && (tnm.byteAt(0) == 'u' || tnm.byteAt(0) == 'i') {
-                                                var w u32 = 0
-                                                for k in 1..<tnm.len {
-                                                    let c = tnm.byteAt(k)
-                                                    if c >= '0' && c <= '9' { w = w * 10 + (c - '0').u32 }
-                                                }
-                                                if w > 0 { sw = w }
-                                            }
-                                        }
-                                    }
+                                    let sw = bitSegWidth(ast, seg)
                                     bpMask = bpMask << sw.u64
                                     bpVal = bpVal << sw.u64
                                 }
@@ -4252,69 +4275,18 @@ impl Codegen {
                     if arm.itemsLen == 1 && !isDef {
                         let ci = ast.caseItems[ast.u32Pool[arm.itemsStart]]
                         if ci.kind == CaseItemKind.BitPat {
-                            // Compute total width first
-                            var totW u32 = 0
-                            for sIdx in 0..<ci.segsLen {
-                                let seg = ast.bitSegs[ast.u32Pool[(ci.segsStart + sIdx).usize]]
-                                if seg.kind == BitSegKind.Raw {
-                                    let txt = ast.strs[seg.textId].clone
-                                    for k in 0..<txt.len { if txt.byteAt(k) != '_' { totW += 1 } }
-                                } else {
-                                    var sw u32 = 1
-                                    if seg.typeId != NO_ID {
-                                        let tn = ast.types[seg.typeId]
-                                        if tn.kind == TypeKind.Named && tn.name != NO_ID {
-                                            let tnm = ast.strs[tn.name].clone
-                                            if tnm.len >= 2 && (tnm.byteAt(0) == 'u' || tnm.byteAt(0) == 'i') {
-                                                var w u32 = 0
-                                                for k in 1..<tnm.len { let c = tnm.byteAt(k); if c >= '0' && c <= '9' { w = w * 10 + (c - '0').u32 } }
-                                                if w > 0 { sw = w }
-                                            }
-                                        }
-                                    }
-                                    totW += sw
-                                }
-                            }
-                            var remW = totW
-                            for sIdx in 0..<ci.segsLen {
-                                let seg = ast.bitSegs[ast.u32Pool[(ci.segsStart + sIdx).usize]]
-                                if seg.kind == BitSegKind.Raw {
-                                    let txt = ast.strs[seg.textId].clone
-                                    for k in 0..<txt.len { if txt.byteAt(k) != '_' { remW -= 1 } }
-                                } else {
-                                    var sw u32 = 1
-                                    if seg.typeId != NO_ID {
-                                        let tn = ast.types[seg.typeId]
-                                        if tn.kind == TypeKind.Named && tn.name != NO_ID {
-                                            let tnm = ast.strs[tn.name].clone
-                                            if tnm.len >= 2 && (tnm.byteAt(0) == 'u' || tnm.byteAt(0) == 'i') {
-                                                var w u32 = 0
-                                                for k in 1..<tnm.len { let c = tnm.byteAt(k); if c >= '0' && c <= '9' { w = w * 10 + (c - '0').u32 } }
-                                                if w > 0 { sw = w }
-                                            }
-                                        }
-                                    }
-                                    remW -= sw
-                                    let bnm = ast.strs[seg.textId].clone
-                                    if bnm != "_" {
-                                        var bcn = cIdent(bnm.clone)
-                                        bcn.pushByte('_'); self.tempId += 1; bcn.pushU64(self.tempId.u64)
-                                        let bmask = fullMaskU64(sw.u8)
-                                        let bt = if sw <= 8 { TY_U8 } else if sw <= 16 { TY_U16 } else if sw <= 32 { TY_U32 } else { TY_U64 }
-                                        writeIndent(mut out, ind + 1)
-                                        out.pushStr("SLC_UNUSED "); out.pushString(cDeclStr(prog, bt, bcn.clone))
-                                        out.pushStr(" = ("); out.pushString(cTypeStr(prog, bt)); out.pushStr(")((((uint64_t)(")
-                                        out.pushString(scV); out.pushStr(")) >> "); out.pushU64(remW.u64)
-                                        out.pushStr("U) & "); out.pushU64(bmask); out.pushStr("ULL);\n")
-                                        self.bindLocal(move bnm, move bcn, bt, false, false, false, false)
-                                    }
-                                }
-                            }
+                            self.emitBits(ast, prog, ast.u32Pool[arm.itemsStart], scV, mut out, ind + 1)
                         }
                     }
                     self.emitScopedBlock(ast, prog, arm.bodyId, dstVar.clone, isRet, false, mut out, ind + 1)
                     self.popScopeNoEmit()
                     if isDef { break }
+                    if i + 1 == aLen && isRet {
+                        // the arms cover each value, which the C compiler does not see
+                        writeIndent(mut out, ind)
+                        if self.debug { out.pushString(f"}} else {{ SLC_UNREACHABLE_AT({self.cLocArgs(ast.exprs[eid].sp)});\n") }
+                        else { out.pushStr("} else { SLC_UNREACHABLE();\n") }
+                    }
                 }
                 writeIndent(mut out, ind)
                 out.pushStr("}\n")

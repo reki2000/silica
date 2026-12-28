@@ -98,6 +98,7 @@ Block     := "{" Stmt* "}"                               // the last expression 
 Stmt      := ( "let" | "var" ) Ident Type? "=" Expr
            | "var" Ident Type
            | ( "let" | "var" ) "(" ( Ident | "_" ) % "," ")" "=" Expr
+           | ( "let" | "var" ) "bits" "(" BitSeg % "," ")" "=" Expr   // fields only
            | Expr AssignOp Expr
            | "return" Expr? | "break" | "continue"
            | "become" Expr                               // a call
@@ -176,7 +177,7 @@ AsmOperand := ( "in" | "out" | "inout" | "lateout" ) "(" StringLit ")" Expr
 
 ```ebnf
 If        := "if" Cond Block ( "else" ( If | Block ) )?
-           | "if" Cond "{" ( Pattern % "|" "=>" ArmBody ) % Sep DefaultArm? "}"
+           | "inline"? "if" Cond "{" ( Pattern % "|" "=>" ArmBody ) % Sep DefaultArm? "}"
            | "if" "{" ( Expr % "," "=>" ArmBody ) % Sep DefaultArm? "}"
 DefaultArm := "_" "=>" ArmBody
 ArmBody   := Block | Expr | Expr AssignOp Expr | "return" Expr? | "break" | "continue" | "become" Expr | /* empty before `,`, `;`, `}` */
@@ -187,10 +188,10 @@ Pattern   := "_" | "none"
            | Ident? TypeAtom                                       // `T` or `v T`
            | "bits" "(" BitSeg % "," ")"
 Bound     := "-"? IntLit | CharLit | Ident ( "." Ident )?          // `Ident` is a constant
-BitSeg    := bits of `0` `1` `?` `_` | ( Ident | "_" ) Type
+BitSeg    := bits of `0` `1` `?` `_` | ( Ident | "_" ) ( Type | IntLit )   // `IntLit` is a number of bits
 ```
 
-The arm form is chosen when `{` immediately follows `if` (tagless), or when the first item inside `{ ... }` has a top-level `=>`. Arms are separated by `,`, `;`, or a newline; `_ => ...` is the catch-all/default arm (and narrows the scrutinee to remaining uncovered union members). Multi-statement arm bodies (or `let`/`var`/`for`/`defer`) are wrapped in `{ ... }`. In a pattern, a lone name is a type if a type of that name exists, and otherwise a constant.
+The arm form is chosen when `{` immediately follows `if` (tagless), or when the first item inside `{ ... }` has a top-level `=>`. Arms are separated by `,`, `;`, or a newline; `_ => ...` is the catch-all/default arm (and narrows the scrutinee to remaining uncovered union members). Multi-statement arm bodies (or `let`/`var`/`for`/`defer`) are wrapped in `{ ... }`. `inline` is a keyword only before an `if` on the same line. In a pattern, a lone name is a type if a type of that name exists, and otherwise a constant.
 
 ## 8. Formatter
 
