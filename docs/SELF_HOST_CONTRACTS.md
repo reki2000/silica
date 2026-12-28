@@ -107,7 +107,7 @@ Wave 3 lowers `Ast` into an interned `TypeArena` and deterministic declaration/s
     - `StringOp`: `0=new, 1=from, 2=toString, 3=fromSlice, 4=clone, 5=pushByte, 6=pushStr, 7=pushString, 8=pushU64, 9=pushI64, 10=pushHex, 11=len, 12=isEmpty, 13=byteAt, 14=asBytes, 15=cstr, 16=eq, 17=eqStr, 18=clear`
     - `OsOp`: `0=argc, 1=argv, 2=readFile, 3=writeFile, 4=exec, 5=execArgs, 6=print, 7=println, 8=eprint, 9=eprintln, 10=exit, 11=isDir, 12=listDir, 13=removeFile, 14=mkdirAll, 15=pid, 16=readLine`
     - `RuntimeOp`: `0=printU64, 1=printI64, 2=printHex, 3=assertEq, 4=assertTrue, 5=debugAssertEq, 6=debugAssert`
-    - `MathOp`: `0=sqrt, 1=abs, 2=floor, 3=ceil, 4=trunc, 5=round, 6=isNaN, 7=isInf, 8=clamp`
+    - `MathOp`: `0=sqrt, 1=abs, 2=floor, 3=ceil, 4=trunc, 5=round, 6=isNaN, 7=isInf, 8=clamp, 50=sin, 51=cos, 52=tan, 53=asin, 54=acos, 55=atan, 56=exp, 57=exp2, 58=log, 59=log2, 60=log10, 61=cbrt, 62=atan2, 63=pow, 64=hypot, 65=copysign, 66=min, 67=max, 68=fma`
     - `EndianMemOp`: `0=read_u16le, 1=read_u32le, 2=read_u16be, 3=read_u32be, 4=write_u16le, 5=write_u32le, 6=write_u16be, 7=write_u32be`
   - `pub fn check_files(sm SourceMap, ast Ast, mut diags DiagBag) CheckedProg`
 

@@ -1,0 +1,15 @@
+package main
+
+// Gives the number of the first check that fails, or 0.
+@export(wasm)
+pub fn math_check(x f64, y f32) u32 {
+    if (x.sin - 0.4794255386).abs > 0.000001 { return 1 }
+    if (y.exp.f64 - 1.6487212707).abs > 0.000001 { return 2 }
+    if (x.exp2 - 1.4142135624).abs > 0.000001 { return 3 }
+    if (y.pow(2.0) - 0.25).abs > 0.000001 { return 4 }
+    if (y.atan2(0.5).f64 - 0.7853981634).abs > 0.000001 { return 5 }
+    if x.copysign(-1.0) != -0.5 || y.min(0.25) != 0.25 || x.max(2.0) != 2.0 { return 6 }
+    let nan = 0.0 / (x - x)
+    if math.pow(1.0, nan) != 1.0 { return 7 }
+    0
+}

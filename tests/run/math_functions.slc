@@ -1,0 +1,46 @@
+package main
+
+// A function of the program comes before the built-in one of the same name.
+fn hypot(a f64, b f64) f64 = a + b
+
+fn near(a f64, b f64) bool = (a - b).abs < 0.000001
+
+fn main() {
+    let x f64 = 0.5
+    assertTrue(near(x.sin, 0.4794255386))
+    assertTrue(near(x.cos, 0.8775825619))
+    assertTrue(near(x.tan, 0.5463024898))
+    assertTrue(near(x.asin, 0.5235987756))
+    assertTrue(near(x.acos, 1.0471975512))
+    assertTrue(near(x.atan, 0.4636476090))
+    assertTrue(near(x.exp, 1.6487212707))
+    assertTrue(near(x.exp2, 1.4142135624))
+    assertTrue(near(x.log, -0.6931471806))
+    assertTrue(near(x.log2, -1.0))
+    assertTrue(near(math.log10(1000.0), 3.0))
+    assertTrue(near(math.cbrt(27.0), 3.0))
+    assertTrue(near(x.pow(3.0), 0.125))
+    assertTrue(near(math.atan2(1.0, -1.0), 2.3561944902))
+    assertTrue(near(math.hypot(3.0, 4.0), 5.0))
+    assertTrue(near(x.hypot(4.0), 4.5))
+    assertTrue(math.copysign(3.0, -0.0) == -3.0)
+    assertTrue(math.fma(2.0, 3.0, 4.0) == 10.0)
+
+    // `f32`: the first argument with a type gives the type of the call
+    let y f32 = 0.5
+    let p f32 = math.pow(2.0, y)
+    assertTrue(near(p.f64, 1.4142135624))
+    assertTrue(near(y.sin.f64, 0.4794255386))
+    assertTrue(near(y.atan2(2.0).exp.f64, 1.2775940531))
+    assertTrue(y.fma(2.0, 1.0) == 2.0)
+    let one f32 = 1.0
+    assertTrue(one.sin.f64 != math.sin(1.0))
+
+    // `min` and `max` give the second value when one is NaN
+    let nan = 0.0 / (x - x)
+    assertTrue(x.min(2.0) == 0.5 && x.max(2.0) == 2.0)
+    assertTrue(math.min(y, 0.25) == 0.25 && math.max(0.25, y) == 0.5)
+    assertTrue(nan.min(1.0) == 1.0 && nan.max(1.0) == 1.0)
+    assertTrue(x.min(nan).isNaN && x.max(nan).isNaN)
+    os.println("MATH_FUNCTIONS_OK")
+}

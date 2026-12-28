@@ -122,7 +122,7 @@ for { if done { break } }             // infinite
 ## 5. Built-in Functions & Stdlib (`camelCase`)
 
 - **Core**: `sizeOf(T)`, `offsetOf(S, field)`, `bitcast(T, expr)`, `sliceFromRaw(ptr, len)` (in `unsafe`), `assertTrue(b)`, `assertEq(a, b)`, `debugAssert(b)`, `debugAssertEq(a, b)`, `printU64(n)`, `printI64(n)`, `printHex(n)`.
-- **Numeric / Bits**: `x.abs`, `x.sqrt`, `x.clamp(lo, hi)`, `a.aluAdd(b, cin)` / `a.aluSub(b, bin)` (returns `{val, z, h, c}`), `x.bit(n)`, `bits.concat(hi, lo)`.
+- **Numeric / Bits**: `x.abs`, `x.sqrt`, `x.clamp(lo, hi)`, `x.min(y)`, `x.max(y)`, `x.sin`, `x.exp`, `x.log`, `x.pow(y)`, `y.atan2(x)` and so on (floats, also `math.sin(x)`), `a.aluAdd(b, cin)` / `a.aluSub(b, bin)` (returns `{val, z, h, c}`), `x.bit(n)`, `bits.concat(hi, lo)`.
 - **Slices / Copies**: `s.len`, `s.splitAt(i)`, `s.splitAtMut(i)`, `s.swapAt(i, j)`, `dst.copyFrom(src)`, `s.copyWithin(dst, src, n)`, `bytes.as_u16le`..`as_u64be_mut`.
 - **`String`**: `String.new`, `String.from(s)`, `.len`, `.isEmpty`, `.byteAt(i)`, `.asBytes`, `.pushByte(b)`, `.pushStr(s)`, `.pushString(s)`, `.pushU64(n)`, `.clone`.
 - **`List[T]`**: `List[T].new`, `.len`, `.isEmpty`, `.push(v)`, `.pop()`, `.asSlice`, `.clone`.

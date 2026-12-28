@@ -1697,3 +1697,18 @@ fn f(l List[S]) usize { let c = l.clone
 === read_line_argument E0201
 package a
 fn f() String | None = os.readLine("x")
+=== math_method_arguments E0201
+package a
+fn f(x f64) f64 = x.pow(2.0, 3.0)
+=== math_field_arguments E0201
+package a
+fn f(x f32) f32 = x.atan2
+=== math_function_arguments E0201
+package a
+fn f(x f64) f64 = math.fma(x, 2.0)
+=== math_integer E0201
+package a
+fn f(x u32) u32 = math.max(x, 2)
+=== clamp_arguments E0201
+package a
+fn f(x f64) f64 = x.clamp(1.0)
