@@ -4841,6 +4841,7 @@ static SLC_UNUSED uint32_t CheckerState__checkBitOp(CheckerState* self, Ast* ast
 static SLC_UNUSED uint32_t CheckerState__checkCopyMethod(CheckerState* self, Ast* ast, uint32_t eid, uint32_t recvId, uint32_t rt, uint32_t cop, uint32_t want, uint32_t argsStart, uint32_t argsLen, const Span* sp, DiagBag* diags);
 static SLC_UNUSED void CheckerState__rejectTemporaryRead(CheckerState* self, Ast* ast, uint32_t eid, DiagBag* diags);
 static SLC_UNUSED uint32_t CheckerState__checkMethodCall(CheckerState* self, Ast* ast, uint32_t eid, const ExprNode* ex, uint32_t expected, DiagBag* diags);
+static SLC_UNUSED slc_string CheckerState__convName(const CheckerState* self, const slc_string* name);
 static SLC_UNUSED bool CheckerState__isConvertible(const CheckerState* self, uint32_t t, const slc_string* to);
 static SLC_UNUSED uint32_t CheckerState__checkEnumCtor(CheckerState* self, Ast* ast, uint32_t eid, uint32_t enumId, uint32_t gidx, const ExprNode* ex, DiagBag* diags);
 static SLC_UNUSED uint32_t CheckerState__checkEnumShorthand(CheckerState* self, Ast* ast, uint32_t eid, const ExprNode* ex, uint32_t expected, DiagBag* diags);
@@ -39177,304 +39178,320 @@ static SLC_UNUSED uint32_t CheckerState__checkCall(CheckerState* self, Ast* ast,
                     return __ret_9843;
                 }
             }
-            if (((slc_fn_isNumericConvName((&name_9792))) && ((ex->itemsLen) == (((uint32_t)1ULL))))) {
-                SLC_UNUSED uint32_t dst_9844 = TypeArena__resolveBuiltinName((&self->prog.types), (&name_9792));
-                SLC_UNUSED uint32_t aid_9845 = (*slc_list_List_CallArgNode_at_const((&ast->callArgs), (size_t)((*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(ex->itemsStart)))))).exprId;
-                SLC_UNUSED uint32_t srcT_9846 = CheckerState__checkExpr(self, ast, aid_9845, NO_ID, diags);
-                if (TypeArena__isUntyped((&self->prog.types), srcT_9846)) {
-                    srcT_9846 = CheckerState__materializeUntyped(self, ast, aid_9845);
-                }
-                if ((((srcT_9846) != (TY_ERROR)) && ((!(CheckerState__isConvertible(self, srcT_9846, (&name_9792))))))) {
-                    SLC_UNUSED slc_string msg_9847 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"cannot convert value of type `", .len = 30ULL }));
-                    ({ slc_string __rd_9848 = TypeArena__mangleOf((&self->prog.types), srcT_9846); slc_string_push_str((&msg_9847), slc_string_as_str((&__rd_9848))); slc_drop_String(&__rd_9848); });
-                    slc_string_push_str((&msg_9847), ((slc_str){ .ptr = (const uint8_t*)"` to `", .len = 6ULL }));
-                    slc_string_push_str((&msg_9847), slc_string_as_str((&name_9792)));
-                    slc_string_push_byte((&msg_9847), (uint8_t)(((uint8_t)96U)));
-                    CheckerState__err(self, diags, (&ex->sp), slc_take_String((&msg_9847)));
-                    uint32_t __ret_9849 = TY_ERROR;
-                    slc_drop_String(&msg_9847);
-                    slc_drop_String(&pkey_9803);
-                    slc_drop_String(&name_9792);
-                    return __ret_9849;
-                    slc_drop_String(&msg_9847);
-                }
-                ExprRes __val_9850 = ((ExprRes){0});
-                __val_9850 = slc_fn_mkExprRes(ResKind_Convert, srcT_9846, dst_9844, false);
-                (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_9850;
-                uint32_t __ret_9851 = dst_9844;
+            SLC_UNUSED slc_string conv_9844 = CheckerState__convName(self, (&name_9792));
+            if ((((!(slc_fn_isNumericConvName((&conv_9844))))) && (slc_map_Map_String_u32_has((&self->typeSubst), slc_string_as_str((&name_9792)))))) {
+                ({ __auto_type __op_9845 = self; __auto_type __op_9846 = diags; CheckerState__err(__op_9845, __op_9846, (&ex->sp), slc_fn_quote3(((slc_str){ .ptr = (const uint8_t*)"cannot convert to `", .len = 19ULL }), (&name_9792), ((slc_str){ .ptr = (const uint8_t*)"`, which is `", .len = 13ULL }), (&conv_9844), ((slc_str){ .ptr = (const uint8_t*)"` here", .len = 6ULL }))); });
+                uint32_t __ret_9847 = TY_ERROR;
+                slc_drop_String(&conv_9844);
                 slc_drop_String(&pkey_9803);
                 slc_drop_String(&name_9792);
-                return __ret_9851;
+                return __ret_9847;
             }
-            SLC_UNUSED slc_opt_Opt_u32 __sc_9852 = slc_map_Map_String_u32_get((&self->prog.fnMap), slc_string_as_str((&pkey_9803)));
-            if (__sc_9852.has) {
-                SLC_UNUSED uint32_t fid_9853 = __sc_9852.val;
+            if (((slc_fn_isNumericConvName((&conv_9844))) && ((ex->itemsLen) == (((uint32_t)1ULL))))) {
+                SLC_UNUSED uint32_t dst_9848 = TypeArena__resolveBuiltinName((&self->prog.types), (&conv_9844));
+                SLC_UNUSED uint32_t aid_9849 = (*slc_list_List_CallArgNode_at_const((&ast->callArgs), (size_t)((*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(ex->itemsStart)))))).exprId;
+                SLC_UNUSED uint32_t srcT_9850 = CheckerState__checkExpr(self, ast, aid_9849, NO_ID, diags);
+                if (TypeArena__isUntyped((&self->prog.types), srcT_9850)) {
+                    srcT_9850 = CheckerState__materializeUntyped(self, ast, aid_9849);
+                }
+                if ((((srcT_9850) != (TY_ERROR)) && ((!(CheckerState__isConvertible(self, srcT_9850, (&conv_9844))))))) {
+                    SLC_UNUSED slc_string msg_9851 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"cannot convert value of type `", .len = 30ULL }));
+                    ({ slc_string __rd_9852 = TypeArena__mangleOf((&self->prog.types), srcT_9850); slc_string_push_str((&msg_9851), slc_string_as_str((&__rd_9852))); slc_drop_String(&__rd_9852); });
+                    slc_string_push_str((&msg_9851), ((slc_str){ .ptr = (const uint8_t*)"` to `", .len = 6ULL }));
+                    slc_string_push_str((&msg_9851), slc_string_as_str((&conv_9844)));
+                    slc_string_push_byte((&msg_9851), (uint8_t)(((uint8_t)96U)));
+                    CheckerState__err(self, diags, (&ex->sp), slc_take_String((&msg_9851)));
+                    uint32_t __ret_9853 = TY_ERROR;
+                    slc_drop_String(&msg_9851);
+                    slc_drop_String(&conv_9844);
+                    slc_drop_String(&pkey_9803);
+                    slc_drop_String(&name_9792);
+                    return __ret_9853;
+                    slc_drop_String(&msg_9851);
+                }
                 ExprRes __val_9854 = ((ExprRes){0});
-                __val_9854 = slc_fn_mkExprRes(ResKind_Func, fid_9853, NO_ID, false);
+                __val_9854 = slc_fn_mkExprRes(ResKind_Convert, srcT_9850, dst_9848, false);
                 (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_9854;
-                CheckerState__checkCallArgsAgainst(self, ast, fid_9853, false, ex->itemsStart, ex->itemsLen, (&ex->sp), diags);
-                uint32_t __ret_9855 = (*slc_list_List_FuncInfo_at_const((&self->prog.funcs), (size_t)(fid_9853))).retType;
+                uint32_t __ret_9855 = dst_9848;
+                slc_drop_String(&conv_9844);
                 slc_drop_String(&pkey_9803);
                 slc_drop_String(&name_9792);
                 return __ret_9855;
-            } else if (!__sc_9852.has) {
             }
-            SLC_UNUSED slc_opt_Opt_u32 __sc_9856 = slc_map_Map_String_u32_get((&self->genericFuncs), slc_string_as_str((&pkey_9803)));
+            SLC_UNUSED slc_opt_Opt_u32 __sc_9856 = slc_map_Map_String_u32_get((&self->prog.fnMap), slc_string_as_str((&pkey_9803)));
             if (__sc_9856.has) {
-                SLC_UNUSED uint32_t gdid_9857 = __sc_9856.val;
-                SLC_UNUSED slc_list_List_u32 targs_9858 = slc_list_List_u32_new();
-                SLC_UNUSED slc_list_List_u64 cargs_9859 = slc_list_List_u64_new();
-                CheckerState__genericArgs(self, ast, gdid_9857, ex, NO_ID, ((uint32_t)0ULL), (&targs_9858), (&cargs_9859), diags);
-                SLC_UNUSED uint32_t fid_9860 = ({ __auto_type __op_9861 = self; __auto_type __op_9862 = ast; __auto_type __op_9863 = gdid_9857; __auto_type __op_9864 = NO_ID; slc_string __rd_9865 = slc_string_new(); uint32_t __tr_9866 = CheckerState__instantiateFunc(__op_9861, __op_9862, __op_9863, __op_9864, (&__rd_9865), false, (&targs_9858), (&cargs_9859), (&ex->sp), diags); slc_drop_String(&__rd_9865); __tr_9866; });
-                ExprRes __val_9867 = ((ExprRes){0});
-                __val_9867 = slc_fn_mkExprRes(ResKind_Func, fid_9860, NO_ID, false);
-                (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_9867;
-                CheckerState__checkCallArgsAgainst(self, ast, fid_9860, false, ex->itemsStart, ex->itemsLen, (&ex->sp), diags);
-                uint32_t __ret_9868 = (*slc_list_List_FuncInfo_at_const((&self->prog.funcs), (size_t)(fid_9860))).retType;
-                slc_drop_List_u64(&cargs_9859);
-                slc_drop_List_u32(&targs_9858);
+                SLC_UNUSED uint32_t fid_9857 = __sc_9856.val;
+                ExprRes __val_9858 = ((ExprRes){0});
+                __val_9858 = slc_fn_mkExprRes(ResKind_Func, fid_9857, NO_ID, false);
+                (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_9858;
+                CheckerState__checkCallArgsAgainst(self, ast, fid_9857, false, ex->itemsStart, ex->itemsLen, (&ex->sp), diags);
+                uint32_t __ret_9859 = (*slc_list_List_FuncInfo_at_const((&self->prog.funcs), (size_t)(fid_9857))).retType;
+                slc_drop_String(&conv_9844);
                 slc_drop_String(&pkey_9803);
                 slc_drop_String(&name_9792);
-                return __ret_9868;
-                slc_drop_List_u64(&cargs_9859);
-                slc_drop_List_u32(&targs_9858);
+                return __ret_9859;
             } else if (!__sc_9856.has) {
             }
-            SLC_UNUSED slc_tup_Tup_u32_bool_bool sr_9869 = CheckerState__lookupSelf(self);
-            if ((sr_9869)._2) {
-                SLC_UNUSED slc_string mkey_9870 = TypeArena__mangleOf((&self->prog.types), (sr_9869)._0);
-                slc_string_push_byte((&mkey_9870), (uint8_t)(((uint8_t)46U)));
-                slc_string_push_str((&mkey_9870), slc_string_as_str((&name_9792)));
-                SLC_UNUSED bool hasM_9871 = false;
-                SLC_UNUSED slc_opt_Opt_u32 __sc_9872 = slc_map_Map_String_u32_get((&self->prog.methodMap), slc_string_as_str((&mkey_9870)));
-                if (__sc_9872.has) {
-                    hasM_9871 = true;
-                } else if (!__sc_9872.has) {
+            SLC_UNUSED slc_opt_Opt_u32 __sc_9860 = slc_map_Map_String_u32_get((&self->genericFuncs), slc_string_as_str((&pkey_9803)));
+            if (__sc_9860.has) {
+                SLC_UNUSED uint32_t gdid_9861 = __sc_9860.val;
+                SLC_UNUSED slc_list_List_u32 targs_9862 = slc_list_List_u32_new();
+                SLC_UNUSED slc_list_List_u64 cargs_9863 = slc_list_List_u64_new();
+                CheckerState__genericArgs(self, ast, gdid_9861, ex, NO_ID, ((uint32_t)0ULL), (&targs_9862), (&cargs_9863), diags);
+                SLC_UNUSED uint32_t fid_9864 = ({ __auto_type __op_9865 = self; __auto_type __op_9866 = ast; __auto_type __op_9867 = gdid_9861; __auto_type __op_9868 = NO_ID; slc_string __rd_9869 = slc_string_new(); uint32_t __tr_9870 = CheckerState__instantiateFunc(__op_9865, __op_9866, __op_9867, __op_9868, (&__rd_9869), false, (&targs_9862), (&cargs_9863), (&ex->sp), diags); slc_drop_String(&__rd_9869); __tr_9870; });
+                ExprRes __val_9871 = ((ExprRes){0});
+                __val_9871 = slc_fn_mkExprRes(ResKind_Func, fid_9864, NO_ID, false);
+                (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_9871;
+                CheckerState__checkCallArgsAgainst(self, ast, fid_9864, false, ex->itemsStart, ex->itemsLen, (&ex->sp), diags);
+                uint32_t __ret_9872 = (*slc_list_List_FuncInfo_at_const((&self->prog.funcs), (size_t)(fid_9864))).retType;
+                slc_drop_List_u64(&cargs_9863);
+                slc_drop_List_u32(&targs_9862);
+                slc_drop_String(&conv_9844);
+                slc_drop_String(&pkey_9803);
+                slc_drop_String(&name_9792);
+                return __ret_9872;
+                slc_drop_List_u64(&cargs_9863);
+                slc_drop_List_u32(&targs_9862);
+            } else if (!__sc_9860.has) {
+            }
+            SLC_UNUSED slc_tup_Tup_u32_bool_bool sr_9873 = CheckerState__lookupSelf(self);
+            if ((sr_9873)._2) {
+                SLC_UNUSED slc_string mkey_9874 = TypeArena__mangleOf((&self->prog.types), (sr_9873)._0);
+                slc_string_push_byte((&mkey_9874), (uint8_t)(((uint8_t)46U)));
+                slc_string_push_str((&mkey_9874), slc_string_as_str((&name_9792)));
+                SLC_UNUSED bool hasM_9875 = false;
+                SLC_UNUSED slc_opt_Opt_u32 __sc_9876 = slc_map_Map_String_u32_get((&self->prog.methodMap), slc_string_as_str((&mkey_9874)));
+                if (__sc_9876.has) {
+                    hasM_9875 = true;
+                } else if (!__sc_9876.has) {
                 }
-                if (((hasM_9871) || (CheckerState__hasGenericMethod(self, (sr_9869)._0, (&name_9792))))) {
-                    SLC_UNUSED uint32_t selfEid_9873 = ({ __auto_type __op_9874 = ast; ExprNode __rd_9875 = slc_fn_mkEmptyExpr(ExprKind_SelfRef, (&ex->sp)); uint32_t __tr_9876 = Ast__addExpr(__op_9874, (&__rd_9875)); __tr_9876; });
+                if (((hasM_9875) || (CheckerState__hasGenericMethod(self, (sr_9873)._0, (&name_9792))))) {
+                    SLC_UNUSED uint32_t selfEid_9877 = ({ __auto_type __op_9878 = ast; ExprNode __rd_9879 = slc_fn_mkEmptyExpr(ExprKind_SelfRef, (&ex->sp)); uint32_t __tr_9880 = Ast__addExpr(__op_9878, (&__rd_9879)); __tr_9880; });
                     CheckerState__syncProgTables(self, ast);
                     (*slc_list_List_ExprNode_at_mut((&ast->exprs), (size_t)(eid))).kind = ExprKind_MethodCall;
-                    (*slc_list_List_ExprNode_at_mut((&ast->exprs), (size_t)(eid))).lhsId = selfEid_9873;
+                    (*slc_list_List_ExprNode_at_mut((&ast->exprs), (size_t)(eid))).lhsId = selfEid_9877;
                     (*slc_list_List_ExprNode_at_mut((&ast->exprs), (size_t)(eid))).textId = callee_9791.textId;
-                    SLC_UNUSED ExprNode member_9877 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(eid)));
-                    uint32_t __ret_9878 = CheckerState__checkMethodCall(self, ast, eid, (&member_9877), expected, diags);
-                    slc_drop_String(&mkey_9870);
+                    SLC_UNUSED ExprNode member_9881 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(eid)));
+                    uint32_t __ret_9882 = CheckerState__checkMethodCall(self, ast, eid, (&member_9881), expected, diags);
+                    slc_drop_String(&mkey_9874);
+                    slc_drop_String(&conv_9844);
                     slc_drop_String(&pkey_9803);
                     slc_drop_String(&name_9792);
-                    return __ret_9878;
+                    return __ret_9882;
                 }
-                slc_drop_String(&mkey_9870);
+                slc_drop_String(&mkey_9874);
             }
-            SLC_UNUSED slc_string msg_9879 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"undefined function `", .len = 20ULL }));
-            slc_string_push_str((&msg_9879), slc_string_as_str((&name_9792)));
-            slc_string_push_byte((&msg_9879), (uint8_t)(((uint8_t)96U)));
-            CheckerState__err(self, diags, (&ex->sp), slc_take_String((&msg_9879)));
+            SLC_UNUSED slc_string msg_9883 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"undefined function `", .len = 20ULL }));
+            slc_string_push_str((&msg_9883), slc_string_as_str((&name_9792)));
+            slc_string_push_byte((&msg_9883), (uint8_t)(((uint8_t)96U)));
+            CheckerState__err(self, diags, (&ex->sp), slc_take_String((&msg_9883)));
             {
-                uint32_t __lo_9881 = (uint32_t)(((uint32_t)0ULL));
-                uint32_t __hi_9882 = (uint32_t)(ex->itemsLen);
-                for (uint32_t __cur_9883 = __lo_9881; __cur_9883 < __hi_9882; __cur_9883++) {
-                    SLC_UNUSED uint32_t i_9880 = __cur_9883;
-                    SLC_UNUSED uint32_t _astArg38_9884 = (*slc_list_List_CallArgNode_at_const((&ast->callArgs), (size_t)((*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(ex->itemsStart) + (uint64_t)(i_9880)) & 4294967295ULL))) & 18446744073709551615ULL)))))))).exprId;
-                    SLC_UNUSED uint32_t __discard_9885 = CheckerState__checkExpr(self, ast, _astArg38_9884, NO_ID, diags);
+                uint32_t __lo_9885 = (uint32_t)(((uint32_t)0ULL));
+                uint32_t __hi_9886 = (uint32_t)(ex->itemsLen);
+                for (uint32_t __cur_9887 = __lo_9885; __cur_9887 < __hi_9886; __cur_9887++) {
+                    SLC_UNUSED uint32_t i_9884 = __cur_9887;
+                    SLC_UNUSED uint32_t _astArg38_9888 = (*slc_list_List_CallArgNode_at_const((&ast->callArgs), (size_t)((*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(ex->itemsStart) + (uint64_t)(i_9884)) & 4294967295ULL))) & 18446744073709551615ULL)))))))).exprId;
+                    SLC_UNUSED uint32_t __discard_9889 = CheckerState__checkExpr(self, ast, _astArg38_9888, NO_ID, diags);
                 }
             }
-            uint32_t __ret_9886 = TY_ERROR;
-            slc_drop_String(&msg_9879);
+            uint32_t __ret_9890 = TY_ERROR;
+            slc_drop_String(&msg_9883);
+            slc_drop_String(&conv_9844);
             slc_drop_String(&pkey_9803);
             slc_drop_String(&name_9792);
-            return __ret_9886;
-            slc_drop_String(&msg_9879);
+            return __ret_9890;
+            slc_drop_String(&msg_9883);
+            slc_drop_String(&conv_9844);
         }
         slc_drop_String(&pkey_9803);
         slc_drop_String(&name_9792);
     }
     if ((callee_9791.kind) == (ExprKind_Index)) {
-        SLC_UNUSED slc_string gkey_9887 = slc_string_new();
-        SLC_UNUSED bool hasGkey_9888 = false;
-        SLC_UNUSED ExprNode base_9889 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(callee_9791.lhsId)));
-        if ((base_9889.kind) == (ExprKind_Ident)) {
-            slc_string __mv_9890 = ((slc_string){0});
-            __mv_9890 = ({ __auto_type __op_9891 = self; slc_string __rd_9892 = slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&ast->strs), (size_t)(base_9889.textId)))); slc_string __tr_9893 = CheckerState__pkgKey(__op_9891, (&self->curPkg), (&__rd_9892)); slc_drop_String(&__rd_9892); __tr_9893; });
-            slc_string* __slot_9894 = (&gkey_9887);
-            slc_drop_String(__slot_9894);
-            *__slot_9894 = __mv_9890;
-            hasGkey_9888 = true;
-        } else if ((((base_9889.kind) == (ExprKind_Field)) && (((*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(base_9889.lhsId))).kind) == (ExprKind_Ident)))) {
-            SLC_UNUSED slc_string pkg_9895 = slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&ast->strs), (size_t)((*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(base_9889.lhsId))).textId))));
-            if (CheckerState__hasImport(self, (&pkg_9895))) {
-                slc_string __mv_9896 = ((slc_string){0});
-                __mv_9896 = ({ __auto_type __op_9897 = self; slc_string __rd_9898 = slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&ast->strs), (size_t)(base_9889.textId)))); slc_string __tr_9899 = CheckerState__pkgKey(__op_9897, (&pkg_9895), (&__rd_9898)); slc_drop_String(&__rd_9898); __tr_9899; });
-                slc_string* __slot_9900 = (&gkey_9887);
-                slc_drop_String(__slot_9900);
-                *__slot_9900 = __mv_9896;
-                hasGkey_9888 = true;
+        SLC_UNUSED slc_string gkey_9891 = slc_string_new();
+        SLC_UNUSED bool hasGkey_9892 = false;
+        SLC_UNUSED ExprNode base_9893 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(callee_9791.lhsId)));
+        if ((base_9893.kind) == (ExprKind_Ident)) {
+            slc_string __mv_9894 = ((slc_string){0});
+            __mv_9894 = ({ __auto_type __op_9895 = self; slc_string __rd_9896 = slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&ast->strs), (size_t)(base_9893.textId)))); slc_string __tr_9897 = CheckerState__pkgKey(__op_9895, (&self->curPkg), (&__rd_9896)); slc_drop_String(&__rd_9896); __tr_9897; });
+            slc_string* __slot_9898 = (&gkey_9891);
+            slc_drop_String(__slot_9898);
+            *__slot_9898 = __mv_9894;
+            hasGkey_9892 = true;
+        } else if ((((base_9893.kind) == (ExprKind_Field)) && (((*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(base_9893.lhsId))).kind) == (ExprKind_Ident)))) {
+            SLC_UNUSED slc_string pkg_9899 = slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&ast->strs), (size_t)((*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(base_9893.lhsId))).textId))));
+            if (CheckerState__hasImport(self, (&pkg_9899))) {
+                slc_string __mv_9900 = ((slc_string){0});
+                __mv_9900 = ({ __auto_type __op_9901 = self; slc_string __rd_9902 = slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&ast->strs), (size_t)(base_9893.textId)))); slc_string __tr_9903 = CheckerState__pkgKey(__op_9901, (&pkg_9899), (&__rd_9902)); slc_drop_String(&__rd_9902); __tr_9903; });
+                slc_string* __slot_9904 = (&gkey_9891);
+                slc_drop_String(__slot_9904);
+                *__slot_9904 = __mv_9900;
+                hasGkey_9892 = true;
             }
-            slc_drop_String(&pkg_9895);
+            slc_drop_String(&pkg_9899);
         }
-        if (hasGkey_9888) {
-            SLC_UNUSED slc_opt_Opt_u32 __sc_9901 = slc_map_Map_String_u32_get((&self->genericFuncs), slc_string_as_str((&gkey_9887)));
-            if (__sc_9901.has) {
-                SLC_UNUSED uint32_t gdid_9902 = __sc_9901.val;
-                SLC_UNUSED slc_list_List_u32 targs_9903 = slc_list_List_u32_new();
-                SLC_UNUSED slc_list_List_u64 cargs_9904 = slc_list_List_u64_new();
-                CheckerState__genericArgs(self, ast, gdid_9902, ex, ex->lhsId, ((uint32_t)0ULL), (&targs_9903), (&cargs_9904), diags);
-                SLC_UNUSED uint32_t fid_9905 = ({ __auto_type __op_9906 = self; __auto_type __op_9907 = ast; __auto_type __op_9908 = gdid_9902; __auto_type __op_9909 = NO_ID; slc_string __rd_9910 = slc_string_new(); uint32_t __tr_9911 = CheckerState__instantiateFunc(__op_9906, __op_9907, __op_9908, __op_9909, (&__rd_9910), false, (&targs_9903), (&cargs_9904), (&ex->sp), diags); slc_drop_String(&__rd_9910); __tr_9911; });
-                ExprRes __val_9912 = ((ExprRes){0});
-                __val_9912 = slc_fn_mkExprRes(ResKind_Func, fid_9905, NO_ID, false);
-                (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_9912;
-                CheckerState__checkCallArgsAgainst(self, ast, fid_9905, false, ex->itemsStart, ex->itemsLen, (&ex->sp), diags);
-                uint32_t __ret_9913 = (*slc_list_List_FuncInfo_at_const((&self->prog.funcs), (size_t)(fid_9905))).retType;
-                slc_drop_List_u64(&cargs_9904);
-                slc_drop_List_u32(&targs_9903);
-                slc_drop_String(&gkey_9887);
-                return __ret_9913;
-                slc_drop_List_u64(&cargs_9904);
-                slc_drop_List_u32(&targs_9903);
-            } else if (!__sc_9901.has) {
+        if (hasGkey_9892) {
+            SLC_UNUSED slc_opt_Opt_u32 __sc_9905 = slc_map_Map_String_u32_get((&self->genericFuncs), slc_string_as_str((&gkey_9891)));
+            if (__sc_9905.has) {
+                SLC_UNUSED uint32_t gdid_9906 = __sc_9905.val;
+                SLC_UNUSED slc_list_List_u32 targs_9907 = slc_list_List_u32_new();
+                SLC_UNUSED slc_list_List_u64 cargs_9908 = slc_list_List_u64_new();
+                CheckerState__genericArgs(self, ast, gdid_9906, ex, ex->lhsId, ((uint32_t)0ULL), (&targs_9907), (&cargs_9908), diags);
+                SLC_UNUSED uint32_t fid_9909 = ({ __auto_type __op_9910 = self; __auto_type __op_9911 = ast; __auto_type __op_9912 = gdid_9906; __auto_type __op_9913 = NO_ID; slc_string __rd_9914 = slc_string_new(); uint32_t __tr_9915 = CheckerState__instantiateFunc(__op_9910, __op_9911, __op_9912, __op_9913, (&__rd_9914), false, (&targs_9907), (&cargs_9908), (&ex->sp), diags); slc_drop_String(&__rd_9914); __tr_9915; });
+                ExprRes __val_9916 = ((ExprRes){0});
+                __val_9916 = slc_fn_mkExprRes(ResKind_Func, fid_9909, NO_ID, false);
+                (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_9916;
+                CheckerState__checkCallArgsAgainst(self, ast, fid_9909, false, ex->itemsStart, ex->itemsLen, (&ex->sp), diags);
+                uint32_t __ret_9917 = (*slc_list_List_FuncInfo_at_const((&self->prog.funcs), (size_t)(fid_9909))).retType;
+                slc_drop_List_u64(&cargs_9908);
+                slc_drop_List_u32(&targs_9907);
+                slc_drop_String(&gkey_9891);
+                return __ret_9917;
+                slc_drop_List_u64(&cargs_9908);
+                slc_drop_List_u32(&targs_9907);
+            } else if (!__sc_9905.has) {
             }
         }
-        SLC_UNUSED slc_opt_Opt_u32 __sc_9914 = CheckerState__genericMethodRecv(self, ast, ex->lhsId);
-        if (__sc_9914.has) {
-            SLC_UNUSED uint32_t recv_9915 = __sc_9914.val;
+        SLC_UNUSED slc_opt_Opt_u32 __sc_9918 = CheckerState__genericMethodRecv(self, ast, ex->lhsId);
+        if (__sc_9918.has) {
+            SLC_UNUSED uint32_t recv_9919 = __sc_9918.val;
             (*slc_list_List_ExprNode_at_mut((&ast->exprs), (size_t)(eid))).kind = ExprKind_MethodCall;
-            (*slc_list_List_ExprNode_at_mut((&ast->exprs), (size_t)(eid))).lhsId = recv_9915;
+            (*slc_list_List_ExprNode_at_mut((&ast->exprs), (size_t)(eid))).lhsId = recv_9919;
             (*slc_list_List_ExprNode_at_mut((&ast->exprs), (size_t)(eid))).rhsId = ex->lhsId;
-            (*slc_list_List_ExprNode_at_mut((&ast->exprs), (size_t)(eid))).textId = base_9889.textId;
-            SLC_UNUSED ExprNode member_9916 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(eid)));
-            uint32_t __ret_9917 = CheckerState__checkMethodCall(self, ast, eid, (&member_9916), expected, diags);
-            slc_drop_String(&gkey_9887);
-            return __ret_9917;
-        } else if (!__sc_9914.has) {
+            (*slc_list_List_ExprNode_at_mut((&ast->exprs), (size_t)(eid))).textId = base_9893.textId;
+            SLC_UNUSED ExprNode member_9920 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(eid)));
+            uint32_t __ret_9921 = CheckerState__checkMethodCall(self, ast, eid, (&member_9920), expected, diags);
+            slc_drop_String(&gkey_9891);
+            return __ret_9921;
+        } else if (!__sc_9918.has) {
         }
-        slc_drop_String(&gkey_9887);
+        slc_drop_String(&gkey_9891);
     }
-    SLC_UNUSED uint32_t ct_9918 = CheckerState__checkExpr(self, ast, ex->lhsId, NO_ID, diags);
-    if ((((ct_9918) != (TY_ERROR)) && ((TypeArena__kindOf((&self->prog.types), ct_9918)) == (TyKind_FnPtr)))) {
-        ExprRes __val_9919 = ((ExprRes){0});
-        __val_9919 = slc_fn_mkExprRes(ResKind_IndirectCall, ct_9918, ((uint32_t)0ULL), false);
-        (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_9919;
-        CheckerState__checkIndirectCallArgs(self, ast, ct_9918, ex->itemsStart, ex->itemsLen, (&ex->sp), diags);
-        return (*slc_list_List_TypeInfo_at_const((&self->prog.types.infos), (size_t)(ct_9918))).elem;
+    SLC_UNUSED uint32_t ct_9922 = CheckerState__checkExpr(self, ast, ex->lhsId, NO_ID, diags);
+    if ((((ct_9922) != (TY_ERROR)) && ((TypeArena__kindOf((&self->prog.types), ct_9922)) == (TyKind_FnPtr)))) {
+        ExprRes __val_9923 = ((ExprRes){0});
+        __val_9923 = slc_fn_mkExprRes(ResKind_IndirectCall, ct_9922, ((uint32_t)0ULL), false);
+        (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_9923;
+        CheckerState__checkIndirectCallArgs(self, ast, ct_9922, ex->itemsStart, ex->itemsLen, (&ex->sp), diags);
+        return (*slc_list_List_TypeInfo_at_const((&self->prog.types.infos), (size_t)(ct_9922))).elem;
     }
-    if ((ct_9918) != (TY_ERROR)) {
-        ({ __auto_type __op_9920 = self; __auto_type __op_9921 = diags; CheckerState__err(__op_9920, __op_9921, (&ex->sp), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"cannot call non-function value", .len = 30ULL }))); });
+    if ((ct_9922) != (TY_ERROR)) {
+        ({ __auto_type __op_9924 = self; __auto_type __op_9925 = diags; CheckerState__err(__op_9924, __op_9925, (&ex->sp), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"cannot call non-function value", .len = 30ULL }))); });
     }
     {
-        uint32_t __lo_9923 = (uint32_t)(((uint32_t)0ULL));
-        uint32_t __hi_9924 = (uint32_t)(ex->itemsLen);
-        for (uint32_t __cur_9925 = __lo_9923; __cur_9925 < __hi_9924; __cur_9925++) {
-            SLC_UNUSED uint32_t i_9922 = __cur_9925;
-            SLC_UNUSED uint32_t _astArg39_9926 = (*slc_list_List_CallArgNode_at_const((&ast->callArgs), (size_t)((*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(ex->itemsStart) + (uint64_t)(i_9922)) & 4294967295ULL))) & 18446744073709551615ULL)))))))).exprId;
-            SLC_UNUSED uint32_t __discard_9927 = CheckerState__checkExpr(self, ast, _astArg39_9926, NO_ID, diags);
+        uint32_t __lo_9927 = (uint32_t)(((uint32_t)0ULL));
+        uint32_t __hi_9928 = (uint32_t)(ex->itemsLen);
+        for (uint32_t __cur_9929 = __lo_9927; __cur_9929 < __hi_9928; __cur_9929++) {
+            SLC_UNUSED uint32_t i_9926 = __cur_9929;
+            SLC_UNUSED uint32_t _astArg39_9930 = (*slc_list_List_CallArgNode_at_const((&ast->callArgs), (size_t)((*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(ex->itemsStart) + (uint64_t)(i_9926)) & 4294967295ULL))) & 18446744073709551615ULL)))))))).exprId;
+            SLC_UNUSED uint32_t __discard_9931 = CheckerState__checkExpr(self, ast, _astArg39_9930, NO_ID, diags);
         }
     }
     return TY_ERROR;
 }
 
 static SLC_UNUSED slc_opt_Opt_u32 CheckerState__genericMethodRecv(CheckerState* self, Ast* ast, uint32_t indexEid) {
-    SLC_UNUSED ExprNode base_9928 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)((*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(indexEid))).lhsId)));
-    if ((((((base_9928.kind) != (ExprKind_Field)) && ((base_9928.kind) != (ExprKind_Ident)))) || ((base_9928.textId) == (NO_ID)))) {
+    SLC_UNUSED ExprNode base_9932 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)((*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(indexEid))).lhsId)));
+    if ((((((base_9932.kind) != (ExprKind_Field)) && ((base_9932.kind) != (ExprKind_Ident)))) || ((base_9932.textId) == (NO_ID)))) {
         return ((slc_opt_Opt_u32){ .has = false });
     }
-    SLC_UNUSED slc_string name_9929 = slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&ast->strs), (size_t)(base_9928.textId))));
-    if ((!(slc_map_Map_String_bool_has((&self->genericNames), slc_string_as_str((&name_9929)))))) {
-        slc_opt_Opt_u32 __ret_9930 = ((slc_opt_Opt_u32){ .has = false });
-        slc_drop_String(&name_9929);
-        return __ret_9930;
+    SLC_UNUSED slc_string name_9933 = slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&ast->strs), (size_t)(base_9932.textId))));
+    if ((!(slc_map_Map_String_bool_has((&self->genericNames), slc_string_as_str((&name_9933)))))) {
+        slc_opt_Opt_u32 __ret_9934 = ((slc_opt_Opt_u32){ .has = false });
+        slc_drop_String(&name_9933);
+        return __ret_9934;
     }
-    if ((base_9928.kind) == (ExprKind_Ident)) {
-        SLC_UNUSED slc_tup_Tup_u32_bool_bool sr_9931 = CheckerState__lookupSelf(self);
-        if ((((((!((sr_9931)._2))) || ((CheckerState__lookupVar(self, (&name_9929)))._2))) || ((!(CheckerState__hasGenericMethod(self, (sr_9931)._0, (&name_9929))))))) {
-            slc_opt_Opt_u32 __ret_9932 = ((slc_opt_Opt_u32){ .has = false });
-            slc_drop_String(&name_9929);
-            return __ret_9932;
+    if ((base_9932.kind) == (ExprKind_Ident)) {
+        SLC_UNUSED slc_tup_Tup_u32_bool_bool sr_9935 = CheckerState__lookupSelf(self);
+        if ((((((!((sr_9935)._2))) || ((CheckerState__lookupVar(self, (&name_9933)))._2))) || ((!(CheckerState__hasGenericMethod(self, (sr_9935)._0, (&name_9933))))))) {
+            slc_opt_Opt_u32 __ret_9936 = ((slc_opt_Opt_u32){ .has = false });
+            slc_drop_String(&name_9933);
+            return __ret_9936;
         }
-        SLC_UNUSED uint32_t selfEid_9933 = ({ __auto_type __op_9934 = ast; ExprNode __rd_9935 = slc_fn_mkEmptyExpr(ExprKind_SelfRef, (&base_9928.sp)); uint32_t __tr_9936 = Ast__addExpr(__op_9934, (&__rd_9935)); __tr_9936; });
+        SLC_UNUSED uint32_t selfEid_9937 = ({ __auto_type __op_9938 = ast; ExprNode __rd_9939 = slc_fn_mkEmptyExpr(ExprKind_SelfRef, (&base_9932.sp)); uint32_t __tr_9940 = Ast__addExpr(__op_9938, (&__rd_9939)); __tr_9940; });
         CheckerState__syncProgTables(self, ast);
-        slc_opt_Opt_u32 __ret_9937 = ((slc_opt_Opt_u32){ .has = true, .val = selfEid_9933 });
-        slc_drop_String(&name_9929);
-        return __ret_9937;
-    }
-    SLC_UNUSED DiagBag unused_9938 = slc_fn_newDiagBag();
-    SLC_UNUSED uint32_t rt_9939 = CheckerState__checkExpr(self, ast, base_9928.lhsId, NO_ID, (&unused_9938));
-    if ((TypeArena__kindOf((&self->prog.types), rt_9939)) == (TyKind_Own)) {
-        rt_9939 = (*slc_list_List_TypeInfo_at_const((&self->prog.types.infos), (size_t)(rt_9939))).elem;
-    }
-    if (CheckerState__hasGenericMethod(self, rt_9939, (&name_9929))) {
-        slc_opt_Opt_u32 __ret_9940 = ((slc_opt_Opt_u32){ .has = true, .val = base_9928.lhsId });
-        slc_drop_DiagBag(&unused_9938);
-        slc_drop_String(&name_9929);
-        return __ret_9940;
-    } else {
-        slc_opt_Opt_u32 __ret_9941 = ((slc_opt_Opt_u32){ .has = false });
-        slc_drop_DiagBag(&unused_9938);
-        slc_drop_String(&name_9929);
+        slc_opt_Opt_u32 __ret_9941 = ((slc_opt_Opt_u32){ .has = true, .val = selfEid_9937 });
+        slc_drop_String(&name_9933);
         return __ret_9941;
+    }
+    SLC_UNUSED DiagBag unused_9942 = slc_fn_newDiagBag();
+    SLC_UNUSED uint32_t rt_9943 = CheckerState__checkExpr(self, ast, base_9932.lhsId, NO_ID, (&unused_9942));
+    if ((TypeArena__kindOf((&self->prog.types), rt_9943)) == (TyKind_Own)) {
+        rt_9943 = (*slc_list_List_TypeInfo_at_const((&self->prog.types.infos), (size_t)(rt_9943))).elem;
+    }
+    if (CheckerState__hasGenericMethod(self, rt_9943, (&name_9933))) {
+        slc_opt_Opt_u32 __ret_9944 = ((slc_opt_Opt_u32){ .has = true, .val = base_9932.lhsId });
+        slc_drop_DiagBag(&unused_9942);
+        slc_drop_String(&name_9933);
+        return __ret_9944;
+    } else {
+        slc_opt_Opt_u32 __ret_9945 = ((slc_opt_Opt_u32){ .has = false });
+        slc_drop_DiagBag(&unused_9942);
+        slc_drop_String(&name_9933);
+        return __ret_9945;
     }
 }
 
 static SLC_UNUSED bool CheckerState__hasGenericMethod(const CheckerState* self, uint32_t tid, const slc_string* name) {
-    SLC_UNUSED slc_string key_9942 = TypeArena__mangleOf((&self->prog.types), tid);
-    slc_string_push_byte((&key_9942), (uint8_t)(((uint8_t)46U)));
-    slc_string_push_str((&key_9942), slc_string_as_str(name));
-    bool __ret_9943 = slc_map_Map_String_u32_has((&self->genericMethods), slc_string_as_str((&key_9942)));
-    slc_drop_String(&key_9942);
-    return __ret_9943;
+    SLC_UNUSED slc_string key_9946 = TypeArena__mangleOf((&self->prog.types), tid);
+    slc_string_push_byte((&key_9946), (uint8_t)(((uint8_t)46U)));
+    slc_string_push_str((&key_9946), slc_string_as_str(name));
+    bool __ret_9947 = slc_map_Map_String_u32_has((&self->genericMethods), slc_string_as_str((&key_9946)));
+    slc_drop_String(&key_9946);
+    return __ret_9947;
 }
 
 static SLC_UNUSED uint32_t CheckerState__checkOsCall(CheckerState* self, Ast* ast, uint32_t eid, const slc_string* member, uint32_t argsStart, uint32_t argsLen, const Span* sp, DiagBag* diags) {
-    SLC_UNUSED slc_tup_Tup_u32_bool ocr_9944 = slc_fn_osOpCode(member);
-    if ((!((ocr_9944)._1))) {
-        SLC_UNUSED slc_string msg_9945 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"unknown `os.` function `", .len = 24ULL }));
-        slc_string_push_str((&msg_9945), slc_string_as_str(member));
-        slc_string_push_byte((&msg_9945), (uint8_t)(((uint8_t)96U)));
-        CheckerState__err(self, diags, sp, slc_take_String((&msg_9945)));
-        uint32_t __ret_9946 = TY_ERROR;
-        slc_drop_String(&msg_9945);
-        return __ret_9946;
-        slc_drop_String(&msg_9945);
+    SLC_UNUSED slc_tup_Tup_u32_bool ocr_9948 = slc_fn_osOpCode(member);
+    if ((!((ocr_9948)._1))) {
+        SLC_UNUSED slc_string msg_9949 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"unknown `os.` function `", .len = 24ULL }));
+        slc_string_push_str((&msg_9949), slc_string_as_str(member));
+        slc_string_push_byte((&msg_9949), (uint8_t)(((uint8_t)96U)));
+        CheckerState__err(self, diags, sp, slc_take_String((&msg_9949)));
+        uint32_t __ret_9950 = TY_ERROR;
+        slc_drop_String(&msg_9949);
+        return __ret_9950;
+        slc_drop_String(&msg_9949);
     }
-    SLC_UNUSED uint32_t op_9947 = (ocr_9944)._0;
-    if ((op_9947) >= (((uint32_t)16ULL))) {
-        ({ __auto_type __op_9948 = self; __auto_type __op_9949 = member; __auto_type __op_9950 = argsLen; __auto_type __op_9952 = ({
-    SLC_UNUSED uint32_t __if_9951 = ((uint32_t)0);
-    if ((op_9947) == (((uint32_t)18ULL))) {
-        __if_9951 = ((uint32_t)1ULL);
+    SLC_UNUSED uint32_t op_9951 = (ocr_9948)._0;
+    if ((op_9951) >= (((uint32_t)16ULL))) {
+        ({ __auto_type __op_9952 = self; __auto_type __op_9953 = member; __auto_type __op_9954 = argsLen; __auto_type __op_9956 = ({
+    SLC_UNUSED uint32_t __if_9955 = ((uint32_t)0);
+    if ((op_9951) == (((uint32_t)18ULL))) {
+        __if_9955 = ((uint32_t)1ULL);
     } else {
-        __if_9951 = ((uint32_t)0ULL);
+        __if_9955 = ((uint32_t)0ULL);
     }
-    __if_9951;
-}); __auto_type __op_9953 = sp; CheckerState__checkArgCount(__op_9948, __op_9949, __op_9950, __op_9952, __op_9953, diags); });
+    __if_9955;
+}); __auto_type __op_9957 = sp; CheckerState__checkArgCount(__op_9952, __op_9953, __op_9954, __op_9956, __op_9957, diags); });
     }
     {
-        uint32_t __lo_9955 = (uint32_t)(((uint32_t)0ULL));
-        uint32_t __hi_9956 = (uint32_t)(argsLen);
-        for (uint32_t __cur_9957 = __lo_9955; __cur_9957 < __hi_9956; __cur_9957++) {
-            SLC_UNUSED uint32_t i_9954 = __cur_9957;
-            SLC_UNUSED uint32_t aid_9958 = (*slc_list_List_CallArgNode_at_const((&ast->callArgs), (size_t)((*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(argsStart) + (uint64_t)(i_9954)) & 4294967295ULL))) & 18446744073709551615ULL)))))))).exprId;
-            SLC_UNUSED uint32_t exp_9959 = ((uint32_t)0);
-            if ((((op_9947) == (((uint32_t)1ULL))) || ((op_9947) == (((uint32_t)18ULL))))) {
-                exp_9959 = TY_USIZE;
-            } else if ((op_9947) == (((uint32_t)10ULL))) {
-                exp_9959 = TY_I32;
+        uint32_t __lo_9959 = (uint32_t)(((uint32_t)0ULL));
+        uint32_t __hi_9960 = (uint32_t)(argsLen);
+        for (uint32_t __cur_9961 = __lo_9959; __cur_9961 < __hi_9960; __cur_9961++) {
+            SLC_UNUSED uint32_t i_9958 = __cur_9961;
+            SLC_UNUSED uint32_t aid_9962 = (*slc_list_List_CallArgNode_at_const((&ast->callArgs), (size_t)((*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(argsStart) + (uint64_t)(i_9958)) & 4294967295ULL))) & 18446744073709551615ULL)))))))).exprId;
+            SLC_UNUSED uint32_t exp_9963 = ((uint32_t)0);
+            if ((((op_9951) == (((uint32_t)1ULL))) || ((op_9951) == (((uint32_t)18ULL))))) {
+                exp_9963 = TY_USIZE;
+            } else if ((op_9951) == (((uint32_t)10ULL))) {
+                exp_9963 = TY_I32;
             } else {
-                exp_9959 = NO_ID;
+                exp_9963 = NO_ID;
             }
-            SLC_UNUSED uint32_t at_9960 = CheckerState__checkExpr(self, ast, aid_9958, exp_9959, diags);
-            if ((exp_9959) != (NO_ID)) {
-                SLC_UNUSED Span aSp_9961 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(aid_9958))).sp;
-                SLC_UNUSED bool __discard_9962 = CheckerState__unifyAssign(self, ast, exp_9959, aid_9958, (&aSp_9961), diags);
-            } else if ((((((op_9947) != (((uint32_t)5ULL))) && ((at_9960) != (TY_ERROR)))) && ((!(TypeArena__isStringLike((&self->prog.types), at_9960)))))) {
-                ({ __auto_type __op_9963 = self; __auto_type __op_9964 = diags; __auto_type __op_9965 = (&(*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(aid_9958))).sp); CheckerState__err(__op_9963, __op_9964, __op_9965, slc_fn_quote1(((slc_str){ .ptr = (const uint8_t*)"`os.", .len = 4ULL }), member, ((slc_str){ .ptr = (const uint8_t*)"` takes a `Str` or a `String`", .len = 29ULL }))); });
+            SLC_UNUSED uint32_t at_9964 = CheckerState__checkExpr(self, ast, aid_9962, exp_9963, diags);
+            if ((exp_9963) != (NO_ID)) {
+                SLC_UNUSED Span aSp_9965 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(aid_9962))).sp;
+                SLC_UNUSED bool __discard_9966 = CheckerState__unifyAssign(self, ast, exp_9963, aid_9962, (&aSp_9965), diags);
+            } else if ((((((op_9951) != (((uint32_t)5ULL))) && ((at_9964) != (TY_ERROR)))) && ((!(TypeArena__isStringLike((&self->prog.types), at_9964)))))) {
+                ({ __auto_type __op_9967 = self; __auto_type __op_9968 = diags; __auto_type __op_9969 = (&(*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(aid_9962))).sp); CheckerState__err(__op_9967, __op_9968, __op_9969, slc_fn_quote1(((slc_str){ .ptr = (const uint8_t*)"`os.", .len = 4ULL }), member, ((slc_str){ .ptr = (const uint8_t*)"` takes a `Str` or a `String`", .len = 29ULL }))); });
             }
         }
     }
-    ExprRes __val_9966 = ((ExprRes){0});
-    __val_9966 = slc_fn_mkExprRes(ResKind_OsOp, op_9947, NO_ID, false);
-    (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_9966;
-    SLC_UNUSED uint32_t __sc_9967 = op_9947;
-    switch (__sc_9967) {
+    ExprRes __val_9970 = ((ExprRes){0});
+    __val_9970 = slc_fn_mkExprRes(ResKind_OsOp, op_9951, NO_ID, false);
+    (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_9970;
+    SLC_UNUSED uint32_t __sc_9971 = op_9951;
+    switch (__sc_9971) {
     case 0ULL:
     {
         return TY_USIZE;
@@ -39556,21 +39573,21 @@ static SLC_UNUSED uint32_t CheckerState__checkOsCall(CheckerState* self, Ast* as
 
 static SLC_UNUSED void CheckerState__checkArgCount(const CheckerState* self, const slc_string* method, uint32_t got, uint32_t want, const Span* sp, DiagBag* diags) {
     if ((got) != (want)) {
-        ({ __auto_type __op_9968 = self; __auto_type __op_9969 = diags; __auto_type __op_9970 = sp; CheckerState__err(__op_9968, __op_9969, __op_9970, slc_fn_quote1(((slc_str){ .ptr = (const uint8_t*)"wrong number of arguments for `", .len = 31ULL }), method, ((slc_str){ .ptr = (const uint8_t*)"`", .len = 1ULL }))); });
+        ({ __auto_type __op_9972 = self; __auto_type __op_9973 = diags; __auto_type __op_9974 = sp; CheckerState__err(__op_9972, __op_9973, __op_9974, slc_fn_quote1(((slc_str){ .ptr = (const uint8_t*)"wrong number of arguments for `", .len = 31ULL }), method, ((slc_str){ .ptr = (const uint8_t*)"`", .len = 1ULL }))); });
     }
 }
 
 static SLC_UNUSED bool CheckerState__hasOwnFn(const CheckerState* self, const slc_string* pkg, const slc_string* name) {
-    SLC_UNUSED slc_string key_9971 = CheckerState__pkgKey(self, pkg, name);
-    bool __ret_9976 = ((({ slc_opt_Opt_u32 __rd_9972 = slc_map_Map_String_u32_get((&self->prog.fnMap), slc_string_as_str((&key_9971))); bool __tr_9973 = (((&__rd_9972))->has); __tr_9973; })) || (({ slc_opt_Opt_u32 __rd_9974 = slc_map_Map_String_u32_get((&self->genericFuncs), slc_string_as_str((&key_9971))); bool __tr_9975 = (((&__rd_9974))->has); __tr_9975; })));
-    slc_drop_String(&key_9971);
-    return __ret_9976;
+    SLC_UNUSED slc_string key_9975 = CheckerState__pkgKey(self, pkg, name);
+    bool __ret_9980 = ((({ slc_opt_Opt_u32 __rd_9976 = slc_map_Map_String_u32_get((&self->prog.fnMap), slc_string_as_str((&key_9975))); bool __tr_9977 = (((&__rd_9976))->has); __tr_9977; })) || (({ slc_opt_Opt_u32 __rd_9978 = slc_map_Map_String_u32_get((&self->genericFuncs), slc_string_as_str((&key_9975))); bool __tr_9979 = (((&__rd_9978))->has); __tr_9979; })));
+    slc_drop_String(&key_9975);
+    return __ret_9980;
 }
 
 static SLC_UNUSED bool CheckerState__canClone(const CheckerState* self, const Ast* ast, uint32_t tid) {
-    SLC_UNUSED TypeInfo ti_9977 = (*slc_list_List_TypeInfo_at_const((&self->prog.types.infos), (size_t)(tid)));
-    SLC_UNUSED TyKind __sc_9978 = ti_9977.kind;
-    switch (__sc_9978) {
+    SLC_UNUSED TypeInfo ti_9981 = (*slc_list_List_TypeInfo_at_const((&self->prog.types.infos), (size_t)(tid)));
+    SLC_UNUSED TyKind __sc_9982 = ti_9981.kind;
+    switch (__sc_9982) {
     case TyKind_String:
     {
         return true;
@@ -39578,7 +39595,7 @@ static SLC_UNUSED bool CheckerState__canClone(const CheckerState* self, const As
     }
     case TyKind_List:
     {
-        return CheckerState__canClone(self, ast, ti_9977.elem);
+        return CheckerState__canClone(self, ast, ti_9981.elem);
         SLC_UNREACHABLE();
     }
     default: {
@@ -39589,1505 +39606,1515 @@ static SLC_UNUSED bool CheckerState__canClone(const CheckerState* self, const As
 }
 
 static SLC_UNUSED slc_tup_Tup_u32_bool CheckerState__checkBuiltinMethod(CheckerState* self, Ast* ast, uint32_t eid, uint32_t recvId, uint32_t rt, const slc_string* method, uint32_t argsStart, uint32_t argsLen, const Span* sp, DiagBag* diags) {
-    SLC_UNUSED TypeInfo rti_9979 = (*slc_list_List_TypeInfo_at_const((&self->prog.types.infos), (size_t)(rt)));
-    if ((((rti_9979.kind) == (TyKind_String)) || ((rti_9979.kind) == (TyKind_Str)))) {
-        SLC_UNUSED uint32_t sop_9980 = NO_ID;
-        SLC_UNUSED uint32_t ret_9981 = TY_VOID;
+    SLC_UNUSED TypeInfo rti_9983 = (*slc_list_List_TypeInfo_at_const((&self->prog.types.infos), (size_t)(rt)));
+    if ((((rti_9983.kind) == (TyKind_String)) || ((rti_9983.kind) == (TyKind_Str)))) {
+        SLC_UNUSED uint32_t sop_9984 = NO_ID;
+        SLC_UNUSED uint32_t ret_9985 = TY_VOID;
         if (slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"toString", .len = 8ULL }))) {
-            sop_9980 = ((uint32_t)2ULL);
-            ret_9981 = TY_STRING;
+            sop_9984 = ((uint32_t)2ULL);
+            ret_9985 = TY_STRING;
         } else if (slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"clone", .len = 5ULL }))) {
-            sop_9980 = ((uint32_t)4ULL);
-            ret_9981 = TY_STRING;
+            sop_9984 = ((uint32_t)4ULL);
+            ret_9985 = TY_STRING;
         } else if (slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"pushByte", .len = 8ULL }))) {
-            sop_9980 = ((uint32_t)5ULL);
-            ret_9981 = TY_VOID;
+            sop_9984 = ((uint32_t)5ULL);
+            ret_9985 = TY_VOID;
         } else if (slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"pushStr", .len = 7ULL }))) {
-            sop_9980 = ((uint32_t)6ULL);
-            ret_9981 = TY_VOID;
+            sop_9984 = ((uint32_t)6ULL);
+            ret_9985 = TY_VOID;
         } else if (slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"pushString", .len = 10ULL }))) {
-            sop_9980 = ((uint32_t)7ULL);
-            ret_9981 = TY_VOID;
+            sop_9984 = ((uint32_t)7ULL);
+            ret_9985 = TY_VOID;
         } else if (slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"pushU64", .len = 7ULL }))) {
-            sop_9980 = ((uint32_t)8ULL);
-            ret_9981 = TY_VOID;
+            sop_9984 = ((uint32_t)8ULL);
+            ret_9985 = TY_VOID;
         } else if (slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"pushI64", .len = 7ULL }))) {
-            sop_9980 = ((uint32_t)9ULL);
-            ret_9981 = TY_VOID;
+            sop_9984 = ((uint32_t)9ULL);
+            ret_9985 = TY_VOID;
         } else if (slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"pushHex", .len = 7ULL }))) {
-            sop_9980 = ((uint32_t)10ULL);
-            ret_9981 = TY_VOID;
+            sop_9984 = ((uint32_t)10ULL);
+            ret_9985 = TY_VOID;
         } else if (slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"len", .len = 3ULL }))) {
-            sop_9980 = ((uint32_t)11ULL);
-            ret_9981 = TY_USIZE;
+            sop_9984 = ((uint32_t)11ULL);
+            ret_9985 = TY_USIZE;
         } else if (slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"isEmpty", .len = 7ULL }))) {
-            sop_9980 = ((uint32_t)12ULL);
-            ret_9981 = TY_BOOL;
+            sop_9984 = ((uint32_t)12ULL);
+            ret_9985 = TY_BOOL;
         } else if (slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"byteAt", .len = 6ULL }))) {
-            sop_9980 = ((uint32_t)13ULL);
-            ret_9981 = TY_U8;
+            sop_9984 = ((uint32_t)13ULL);
+            ret_9985 = TY_U8;
         } else if (slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"asBytes", .len = 7ULL }))) {
-            sop_9980 = ((uint32_t)14ULL);
-            ret_9981 = TypeArena__makeSlice((&self->prog.types), TY_U8, false);
+            sop_9984 = ((uint32_t)14ULL);
+            ret_9985 = TypeArena__makeSlice((&self->prog.types), TY_U8, false);
         } else if (slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"cstr", .len = 4ULL }))) {
-            sop_9980 = ((uint32_t)15ULL);
-            ret_9981 = TypeArena__makePtr((&self->prog.types), TY_U8, false);
+            sop_9984 = ((uint32_t)15ULL);
+            ret_9985 = TypeArena__makePtr((&self->prog.types), TY_U8, false);
         } else if (slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"eq", .len = 2ULL }))) {
-            sop_9980 = ((uint32_t)16ULL);
-            ret_9981 = TY_BOOL;
+            sop_9984 = ((uint32_t)16ULL);
+            ret_9985 = TY_BOOL;
         } else if (slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"eqStr", .len = 5ULL }))) {
-            sop_9980 = ((uint32_t)17ULL);
-            ret_9981 = TY_BOOL;
+            sop_9984 = ((uint32_t)17ULL);
+            ret_9985 = TY_BOOL;
         } else if (slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"clear", .len = 5ULL }))) {
-            sop_9980 = ((uint32_t)18ULL);
-            ret_9981 = TY_VOID;
+            sop_9984 = ((uint32_t)18ULL);
+            ret_9985 = TY_VOID;
         } else {
         }
-        if ((sop_9980) != (NO_ID)) {
-            if ((((((((((((((((((sop_9980) >= (((uint32_t)5ULL))) && ((sop_9980) != (((uint32_t)16ULL))))) && ((sop_9980) != (((uint32_t)17ULL))))) && ((sop_9980) != (((uint32_t)11ULL))))) && ((sop_9980) != (((uint32_t)12ULL))))) && ((sop_9980) != (((uint32_t)13ULL))))) && ((sop_9980) != (((uint32_t)14ULL))))) && ((sop_9980) != (((uint32_t)15ULL))))) && ((rti_9979.kind) != (TyKind_String)))) {
-                ({ __auto_type __op_9982 = self; __auto_type __op_9983 = diags; __auto_type __op_9984 = sp; CheckerState__err(__op_9982, __op_9983, __op_9984, slc_fn_quote1(((slc_str){ .ptr = (const uint8_t*)"`", .len = 1ULL }), method, ((slc_str){ .ptr = (const uint8_t*)"` needs a `String`", .len = 18ULL }))); });
+        if ((sop_9984) != (NO_ID)) {
+            if ((((((((((((((((((sop_9984) >= (((uint32_t)5ULL))) && ((sop_9984) != (((uint32_t)16ULL))))) && ((sop_9984) != (((uint32_t)17ULL))))) && ((sop_9984) != (((uint32_t)11ULL))))) && ((sop_9984) != (((uint32_t)12ULL))))) && ((sop_9984) != (((uint32_t)13ULL))))) && ((sop_9984) != (((uint32_t)14ULL))))) && ((sop_9984) != (((uint32_t)15ULL))))) && ((rti_9983.kind) != (TyKind_String)))) {
+                ({ __auto_type __op_9986 = self; __auto_type __op_9987 = diags; __auto_type __op_9988 = sp; CheckerState__err(__op_9986, __op_9987, __op_9988, slc_fn_quote1(((slc_str){ .ptr = (const uint8_t*)"`", .len = 1ULL }), method, ((slc_str){ .ptr = (const uint8_t*)"` needs a `String`", .len = 18ULL }))); });
             }
-            ({ __auto_type __op_9985 = self; __auto_type __op_9986 = method; __auto_type __op_9987 = argsLen; __auto_type __op_9989 = ({
-    SLC_UNUSED uint32_t __if_9988 = ((uint32_t)0);
-    if ((((((((((sop_9980) >= (((uint32_t)5ULL))) && ((sop_9980) <= (((uint32_t)10ULL))))) || ((sop_9980) == (((uint32_t)13ULL))))) || ((sop_9980) == (((uint32_t)16ULL))))) || ((sop_9980) == (((uint32_t)17ULL))))) {
-        __if_9988 = ((uint32_t)1ULL);
+            ({ __auto_type __op_9989 = self; __auto_type __op_9990 = method; __auto_type __op_9991 = argsLen; __auto_type __op_9993 = ({
+    SLC_UNUSED uint32_t __if_9992 = ((uint32_t)0);
+    if ((((((((((sop_9984) >= (((uint32_t)5ULL))) && ((sop_9984) <= (((uint32_t)10ULL))))) || ((sop_9984) == (((uint32_t)13ULL))))) || ((sop_9984) == (((uint32_t)16ULL))))) || ((sop_9984) == (((uint32_t)17ULL))))) {
+        __if_9992 = ((uint32_t)1ULL);
     } else {
-        __if_9988 = ((uint32_t)0ULL);
+        __if_9992 = ((uint32_t)0ULL);
     }
-    __if_9988;
-}); __auto_type __op_9990 = sp; CheckerState__checkArgCount(__op_9985, __op_9986, __op_9987, __op_9989, __op_9990, diags); });
+    __if_9992;
+}); __auto_type __op_9994 = sp; CheckerState__checkArgCount(__op_9989, __op_9990, __op_9991, __op_9993, __op_9994, diags); });
             {
-                uint32_t __lo_9992 = (uint32_t)(((uint32_t)0ULL));
-                uint32_t __hi_9993 = (uint32_t)(argsLen);
-                for (uint32_t __cur_9994 = __lo_9992; __cur_9994 < __hi_9993; __cur_9994++) {
-                    SLC_UNUSED uint32_t i_9991 = __cur_9994;
-                    SLC_UNUSED uint32_t aid_9995 = (*slc_list_List_CallArgNode_at_const((&ast->callArgs), (size_t)((*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(argsStart) + (uint64_t)(i_9991)) & 4294967295ULL))) & 18446744073709551615ULL)))))))).exprId;
-                    SLC_UNUSED uint32_t exp_9996 = NO_ID;
-                    if ((sop_9980) == (((uint32_t)5ULL))) {
-                        exp_9996 = TY_U8;
-                    } else if ((((sop_9980) == (((uint32_t)8ULL))) || ((sop_9980) == (((uint32_t)10ULL))))) {
-                        exp_9996 = TY_U64;
-                    } else if ((sop_9980) == (((uint32_t)9ULL))) {
-                        exp_9996 = TY_I64;
-                    } else if ((sop_9980) == (((uint32_t)13ULL))) {
-                        CheckerState__checkIndexExpr(self, ast, aid_9995, diags);
+                uint32_t __lo_9996 = (uint32_t)(((uint32_t)0ULL));
+                uint32_t __hi_9997 = (uint32_t)(argsLen);
+                for (uint32_t __cur_9998 = __lo_9996; __cur_9998 < __hi_9997; __cur_9998++) {
+                    SLC_UNUSED uint32_t i_9995 = __cur_9998;
+                    SLC_UNUSED uint32_t aid_9999 = (*slc_list_List_CallArgNode_at_const((&ast->callArgs), (size_t)((*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(argsStart) + (uint64_t)(i_9995)) & 4294967295ULL))) & 18446744073709551615ULL)))))))).exprId;
+                    SLC_UNUSED uint32_t exp_10000 = NO_ID;
+                    if ((sop_9984) == (((uint32_t)5ULL))) {
+                        exp_10000 = TY_U8;
+                    } else if ((((sop_9984) == (((uint32_t)8ULL))) || ((sop_9984) == (((uint32_t)10ULL))))) {
+                        exp_10000 = TY_U64;
+                    } else if ((sop_9984) == (((uint32_t)9ULL))) {
+                        exp_10000 = TY_I64;
+                    } else if ((sop_9984) == (((uint32_t)13ULL))) {
+                        CheckerState__checkIndexExpr(self, ast, aid_9999, diags);
                         continue;
                     }
-                    SLC_UNUSED uint32_t at_9997 = CheckerState__checkExpr(self, ast, aid_9995, exp_9996, diags);
-                    if ((exp_9996) != (NO_ID)) {
-                        SLC_UNUSED Span aSp_9998 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(aid_9995))).sp;
-                        SLC_UNUSED bool __discard_9999 = CheckerState__unifyAssign(self, ast, exp_9996, aid_9995, (&aSp_9998), diags);
-                    } else if ((((at_9997) != (TY_ERROR)) && ((!(TypeArena__isStringLike((&self->prog.types), at_9997)))))) {
-                        ({ __auto_type __op_10000 = self; __auto_type __op_10001 = diags; __auto_type __op_10002 = (&(*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(aid_9995))).sp); CheckerState__err(__op_10000, __op_10001, __op_10002, slc_fn_quote1(((slc_str){ .ptr = (const uint8_t*)"`", .len = 1ULL }), method, ((slc_str){ .ptr = (const uint8_t*)"` takes a `Str` or a `String`", .len = 29ULL }))); });
+                    SLC_UNUSED uint32_t at_10001 = CheckerState__checkExpr(self, ast, aid_9999, exp_10000, diags);
+                    if ((exp_10000) != (NO_ID)) {
+                        SLC_UNUSED Span aSp_10002 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(aid_9999))).sp;
+                        SLC_UNUSED bool __discard_10003 = CheckerState__unifyAssign(self, ast, exp_10000, aid_9999, (&aSp_10002), diags);
+                    } else if ((((at_10001) != (TY_ERROR)) && ((!(TypeArena__isStringLike((&self->prog.types), at_10001)))))) {
+                        ({ __auto_type __op_10004 = self; __auto_type __op_10005 = diags; __auto_type __op_10006 = (&(*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(aid_9999))).sp); CheckerState__err(__op_10004, __op_10005, __op_10006, slc_fn_quote1(((slc_str){ .ptr = (const uint8_t*)"`", .len = 1ULL }), method, ((slc_str){ .ptr = (const uint8_t*)"` takes a `Str` or a `String`", .len = 29ULL }))); });
                     }
                 }
             }
-            ExprRes __val_10003 = ((ExprRes){0});
-            __val_10003 = slc_fn_mkExprRes(ResKind_StringOp, sop_9980, rt, false);
-            (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_10003;
-            return ((slc_tup_Tup_u32_bool){ ._0 = ret_9981, ._1 = true });
+            ExprRes __val_10007 = ((ExprRes){0});
+            __val_10007 = slc_fn_mkExprRes(ResKind_StringOp, sop_9984, rt, false);
+            (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_10007;
+            return ((slc_tup_Tup_u32_bool){ ._0 = ret_9985, ._1 = true });
         }
     }
-    if ((rti_9979.kind) == (TyKind_List)) {
-        SLC_UNUSED uint32_t lop_10005 = NO_ID;
-        SLC_UNUSED uint32_t ret_10006 = TY_VOID;
+    if ((rti_9983.kind) == (TyKind_List)) {
+        SLC_UNUSED uint32_t lop_10009 = NO_ID;
+        SLC_UNUSED uint32_t ret_10010 = TY_VOID;
         if (slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"push", .len = 4ULL }))) {
-            lop_10005 = ((uint32_t)2ULL);
-            ret_10006 = TY_VOID;
+            lop_10009 = ((uint32_t)2ULL);
+            ret_10010 = TY_VOID;
         } else if (slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"pop", .len = 3ULL }))) {
-            lop_10005 = ((uint32_t)3ULL);
-            ret_10006 = CheckerState__optionalResult(self, rti_9979.elem);
+            lop_10009 = ((uint32_t)3ULL);
+            ret_10010 = CheckerState__optionalResult(self, rti_9983.elem);
         } else if (slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"len", .len = 3ULL }))) {
-            lop_10005 = ((uint32_t)4ULL);
-            ret_10006 = TY_USIZE;
+            lop_10009 = ((uint32_t)4ULL);
+            ret_10010 = TY_USIZE;
         } else if (slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"isEmpty", .len = 7ULL }))) {
-            lop_10005 = ((uint32_t)5ULL);
-            ret_10006 = TY_BOOL;
+            lop_10009 = ((uint32_t)5ULL);
+            ret_10010 = TY_BOOL;
         } else if (slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"clear", .len = 5ULL }))) {
-            lop_10005 = ((uint32_t)6ULL);
-            ret_10006 = TY_VOID;
+            lop_10009 = ((uint32_t)6ULL);
+            ret_10010 = TY_VOID;
         } else if (slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"asSlice", .len = 7ULL }))) {
-            lop_10005 = ((uint32_t)7ULL);
-            ret_10006 = TypeArena__makeSlice((&self->prog.types), rti_9979.elem, false);
+            lop_10009 = ((uint32_t)7ULL);
+            ret_10010 = TypeArena__makeSlice((&self->prog.types), rti_9983.elem, false);
         } else if (slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"clone", .len = 5ULL }))) {
-            lop_10005 = ((uint32_t)8ULL);
-            ret_10006 = rt;
+            lop_10009 = ((uint32_t)8ULL);
+            ret_10010 = rt;
         } else {
         }
-        if ((lop_10005) != (NO_ID)) {
-            if ((((lop_10005) == (((uint32_t)8ULL))) && ((!(CheckerState__canClone(self, ast, rti_9979.elem)))))) {
-                ({ __auto_type __op_10007 = self; __auto_type __op_10008 = diags; __auto_type __op_10009 = sp; CheckerState__err(__op_10007, __op_10008, __op_10009, slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"cannot clone a list whose elements cannot be copied", .len = 51ULL }))); });
+        if ((lop_10009) != (NO_ID)) {
+            if ((((lop_10009) == (((uint32_t)8ULL))) && ((!(CheckerState__canClone(self, ast, rti_9983.elem)))))) {
+                ({ __auto_type __op_10011 = self; __auto_type __op_10012 = diags; __auto_type __op_10013 = sp; CheckerState__err(__op_10011, __op_10012, __op_10013, slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"cannot clone a list whose elements cannot be copied", .len = 51ULL }))); });
                 return ((slc_tup_Tup_u32_bool){ ._0 = TY_ERROR, ._1 = true });
             }
-            ({ __auto_type __op_10011 = self; __auto_type __op_10012 = method; __auto_type __op_10013 = argsLen; __auto_type __op_10015 = ({
-    SLC_UNUSED uint32_t __if_10014 = ((uint32_t)0);
-    if ((lop_10005) == (((uint32_t)2ULL))) {
-        __if_10014 = ((uint32_t)1ULL);
+            ({ __auto_type __op_10015 = self; __auto_type __op_10016 = method; __auto_type __op_10017 = argsLen; __auto_type __op_10019 = ({
+    SLC_UNUSED uint32_t __if_10018 = ((uint32_t)0);
+    if ((lop_10009) == (((uint32_t)2ULL))) {
+        __if_10018 = ((uint32_t)1ULL);
     } else {
-        __if_10014 = ((uint32_t)0ULL);
+        __if_10018 = ((uint32_t)0ULL);
     }
-    __if_10014;
-}); __auto_type __op_10016 = sp; CheckerState__checkArgCount(__op_10011, __op_10012, __op_10013, __op_10015, __op_10016, diags); });
+    __if_10018;
+}); __auto_type __op_10020 = sp; CheckerState__checkArgCount(__op_10015, __op_10016, __op_10017, __op_10019, __op_10020, diags); });
             {
-                uint32_t __lo_10018 = (uint32_t)(((uint32_t)0ULL));
-                uint32_t __hi_10019 = (uint32_t)(argsLen);
-                for (uint32_t __cur_10020 = __lo_10018; __cur_10020 < __hi_10019; __cur_10020++) {
-                    SLC_UNUSED uint32_t i_10017 = __cur_10020;
-                    SLC_UNUSED uint32_t aid_10021 = (*slc_list_List_CallArgNode_at_const((&ast->callArgs), (size_t)((*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(argsStart) + (uint64_t)(i_10017)) & 4294967295ULL))) & 18446744073709551615ULL)))))))).exprId;
-                    SLC_UNUSED uint32_t exp_10022 = ((uint32_t)0);
-                    if ((lop_10005) == (((uint32_t)2ULL))) {
-                        exp_10022 = rti_9979.elem;
+                uint32_t __lo_10022 = (uint32_t)(((uint32_t)0ULL));
+                uint32_t __hi_10023 = (uint32_t)(argsLen);
+                for (uint32_t __cur_10024 = __lo_10022; __cur_10024 < __hi_10023; __cur_10024++) {
+                    SLC_UNUSED uint32_t i_10021 = __cur_10024;
+                    SLC_UNUSED uint32_t aid_10025 = (*slc_list_List_CallArgNode_at_const((&ast->callArgs), (size_t)((*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(argsStart) + (uint64_t)(i_10021)) & 4294967295ULL))) & 18446744073709551615ULL)))))))).exprId;
+                    SLC_UNUSED uint32_t exp_10026 = ((uint32_t)0);
+                    if ((lop_10009) == (((uint32_t)2ULL))) {
+                        exp_10026 = rti_9983.elem;
                     } else {
-                        exp_10022 = NO_ID;
+                        exp_10026 = NO_ID;
                     }
-                    SLC_UNUSED uint32_t __discard_10023 = CheckerState__checkExpr(self, ast, aid_10021, exp_10022, diags);
-                    if ((lop_10005) == (((uint32_t)2ULL))) {
-                        SLC_UNUSED Span _astArg40_10024 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(aid_10021))).sp;
-                        SLC_UNUSED bool __discard_10025 = CheckerState__unifyAssign(self, ast, rti_9979.elem, aid_10021, (&_astArg40_10024), diags);
+                    SLC_UNUSED uint32_t __discard_10027 = CheckerState__checkExpr(self, ast, aid_10025, exp_10026, diags);
+                    if ((lop_10009) == (((uint32_t)2ULL))) {
+                        SLC_UNUSED Span _astArg40_10028 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(aid_10025))).sp;
+                        SLC_UNUSED bool __discard_10029 = CheckerState__unifyAssign(self, ast, rti_9983.elem, aid_10025, (&_astArg40_10028), diags);
                     }
                 }
             }
-            ExprRes __val_10026 = ((ExprRes){0});
-            __val_10026 = slc_fn_mkExprRes(ResKind_ListOp, lop_10005, rt, false);
-            (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_10026;
-            return ((slc_tup_Tup_u32_bool){ ._0 = ret_10006, ._1 = true });
+            ExprRes __val_10030 = ((ExprRes){0});
+            __val_10030 = slc_fn_mkExprRes(ResKind_ListOp, lop_10009, rt, false);
+            (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_10030;
+            return ((slc_tup_Tup_u32_bool){ ._0 = ret_10010, ._1 = true });
         }
     }
-    if ((rti_9979.kind) == (TyKind_Map)) {
-        SLC_UNUSED uint32_t mop_10028 = NO_ID;
-        SLC_UNUSED uint32_t ret_10029 = TY_VOID;
+    if ((rti_9983.kind) == (TyKind_Map)) {
+        SLC_UNUSED uint32_t mop_10032 = NO_ID;
+        SLC_UNUSED uint32_t ret_10033 = TY_VOID;
         if (slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"set", .len = 3ULL }))) {
-            mop_10028 = ((uint32_t)1ULL);
-            ret_10029 = TY_VOID;
+            mop_10032 = ((uint32_t)1ULL);
+            ret_10033 = TY_VOID;
         } else if (slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"get", .len = 3ULL }))) {
-            mop_10028 = ((uint32_t)2ULL);
-            ret_10029 = CheckerState__optionalResult(self, rti_9979.val);
+            mop_10032 = ((uint32_t)2ULL);
+            ret_10033 = CheckerState__optionalResult(self, rti_9983.val);
         } else if (slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"has", .len = 3ULL }))) {
-            mop_10028 = ((uint32_t)3ULL);
-            ret_10029 = TY_BOOL;
+            mop_10032 = ((uint32_t)3ULL);
+            ret_10033 = TY_BOOL;
         } else if (slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"remove", .len = 6ULL }))) {
-            mop_10028 = ((uint32_t)4ULL);
-            ret_10029 = CheckerState__optionalResult(self, rti_9979.val);
+            mop_10032 = ((uint32_t)4ULL);
+            ret_10033 = CheckerState__optionalResult(self, rti_9983.val);
         } else if (slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"len", .len = 3ULL }))) {
-            mop_10028 = ((uint32_t)5ULL);
-            ret_10029 = TY_USIZE;
+            mop_10032 = ((uint32_t)5ULL);
+            ret_10033 = TY_USIZE;
         } else if (slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"clear", .len = 5ULL }))) {
-            mop_10028 = ((uint32_t)6ULL);
-            ret_10029 = TY_VOID;
+            mop_10032 = ((uint32_t)6ULL);
+            ret_10033 = TY_VOID;
         } else {
         }
-        if ((mop_10028) != (NO_ID)) {
-            ({ __auto_type __op_10030 = self; __auto_type __op_10031 = method; __auto_type __op_10032 = argsLen; __auto_type __op_10034 = ({
-    SLC_UNUSED uint32_t __if_10033 = ((uint32_t)0);
-    if ((mop_10028) == (((uint32_t)1ULL))) {
-        __if_10033 = ((uint32_t)2ULL);
-    } else if ((mop_10028) <= (((uint32_t)4ULL))) {
-        __if_10033 = ((uint32_t)1ULL);
+        if ((mop_10032) != (NO_ID)) {
+            ({ __auto_type __op_10034 = self; __auto_type __op_10035 = method; __auto_type __op_10036 = argsLen; __auto_type __op_10038 = ({
+    SLC_UNUSED uint32_t __if_10037 = ((uint32_t)0);
+    if ((mop_10032) == (((uint32_t)1ULL))) {
+        __if_10037 = ((uint32_t)2ULL);
+    } else if ((mop_10032) <= (((uint32_t)4ULL))) {
+        __if_10037 = ((uint32_t)1ULL);
     } else {
-        __if_10033 = ((uint32_t)0ULL);
+        __if_10037 = ((uint32_t)0ULL);
     }
-    __if_10033;
-}); __auto_type __op_10035 = sp; CheckerState__checkArgCount(__op_10030, __op_10031, __op_10032, __op_10034, __op_10035, diags); });
+    __if_10037;
+}); __auto_type __op_10039 = sp; CheckerState__checkArgCount(__op_10034, __op_10035, __op_10036, __op_10038, __op_10039, diags); });
             {
-                uint32_t __lo_10037 = (uint32_t)(((uint32_t)0ULL));
-                uint32_t __hi_10038 = (uint32_t)(argsLen);
-                for (uint32_t __cur_10039 = __lo_10037; __cur_10039 < __hi_10038; __cur_10039++) {
-                    SLC_UNUSED uint32_t i_10036 = __cur_10039;
-                    SLC_UNUSED uint32_t aid_10040 = (*slc_list_List_CallArgNode_at_const((&ast->callArgs), (size_t)((*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(argsStart) + (uint64_t)(i_10036)) & 4294967295ULL))) & 18446744073709551615ULL)))))))).exprId;
-                    SLC_UNUSED uint32_t exp_10041 = NO_ID;
-                    if ((((i_10036) == (((uint32_t)0ULL))) && ((((((((mop_10028) == (((uint32_t)1ULL))) || ((mop_10028) == (((uint32_t)2ULL))))) || ((mop_10028) == (((uint32_t)3ULL))))) || ((mop_10028) == (((uint32_t)4ULL))))))) {
-                        if ((!(TypeArena__isStringLike((&self->prog.types), rti_9979.key)))) {
-                            exp_10041 = rti_9979.key;
+                uint32_t __lo_10041 = (uint32_t)(((uint32_t)0ULL));
+                uint32_t __hi_10042 = (uint32_t)(argsLen);
+                for (uint32_t __cur_10043 = __lo_10041; __cur_10043 < __hi_10042; __cur_10043++) {
+                    SLC_UNUSED uint32_t i_10040 = __cur_10043;
+                    SLC_UNUSED uint32_t aid_10044 = (*slc_list_List_CallArgNode_at_const((&ast->callArgs), (size_t)((*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(argsStart) + (uint64_t)(i_10040)) & 4294967295ULL))) & 18446744073709551615ULL)))))))).exprId;
+                    SLC_UNUSED uint32_t exp_10045 = NO_ID;
+                    if ((((i_10040) == (((uint32_t)0ULL))) && ((((((((mop_10032) == (((uint32_t)1ULL))) || ((mop_10032) == (((uint32_t)2ULL))))) || ((mop_10032) == (((uint32_t)3ULL))))) || ((mop_10032) == (((uint32_t)4ULL))))))) {
+                        if ((!(TypeArena__isStringLike((&self->prog.types), rti_9983.key)))) {
+                            exp_10045 = rti_9983.key;
                         }
-                    } else if ((((i_10036) == (((uint32_t)1ULL))) && ((mop_10028) == (((uint32_t)1ULL))))) {
-                        exp_10041 = rti_9979.val;
+                    } else if ((((i_10040) == (((uint32_t)1ULL))) && ((mop_10032) == (((uint32_t)1ULL))))) {
+                        exp_10045 = rti_9983.val;
                     }
-                    SLC_UNUSED uint32_t __discard_10042 = CheckerState__checkExpr(self, ast, aid_10040, exp_10041, diags);
-                    if ((exp_10041) != (NO_ID)) {
-                        SLC_UNUSED Span _astArg41_10043 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(aid_10040))).sp;
-                        SLC_UNUSED bool __discard_10044 = CheckerState__unifyAssign(self, ast, exp_10041, aid_10040, (&_astArg41_10043), diags);
+                    SLC_UNUSED uint32_t __discard_10046 = CheckerState__checkExpr(self, ast, aid_10044, exp_10045, diags);
+                    if ((exp_10045) != (NO_ID)) {
+                        SLC_UNUSED Span _astArg41_10047 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(aid_10044))).sp;
+                        SLC_UNUSED bool __discard_10048 = CheckerState__unifyAssign(self, ast, exp_10045, aid_10044, (&_astArg41_10047), diags);
                     }
                 }
             }
-            ExprRes __val_10045 = ((ExprRes){0});
-            __val_10045 = slc_fn_mkExprRes(ResKind_MapOp, mop_10028, rt, false);
-            (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_10045;
-            return ((slc_tup_Tup_u32_bool){ ._0 = ret_10029, ._1 = true });
+            ExprRes __val_10049 = ((ExprRes){0});
+            __val_10049 = slc_fn_mkExprRes(ResKind_MapOp, mop_10032, rt, false);
+            (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_10049;
+            return ((slc_tup_Tup_u32_bool){ ._0 = ret_10033, ._1 = true });
         }
     }
     if (slc_fn_isByteContainer((&self->prog.types), rt)) {
-        SLC_UNUSED slc_tup_Tup_u32_u32_bool_bool em_10047 = slc_fn_endianMemOpCode(method);
-        if ((em_10047)._3) {
+        SLC_UNUSED slc_tup_Tup_u32_u32_bool_bool em_10051 = slc_fn_endianMemOpCode(method);
+        if ((em_10051)._3) {
             {
-                uint32_t __lo_10049 = (uint32_t)(((uint32_t)0ULL));
-                uint32_t __hi_10050 = (uint32_t)(argsLen);
-                for (uint32_t __cur_10051 = __lo_10049; __cur_10051 < __hi_10050; __cur_10051++) {
-                    SLC_UNUSED uint32_t i_10048 = __cur_10051;
-                    SLC_UNUSED uint32_t aid_10052 = (*slc_list_List_CallArgNode_at_const((&ast->callArgs), (size_t)((*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(argsStart) + (uint64_t)(i_10048)) & 4294967295ULL))) & 18446744073709551615ULL)))))))).exprId;
-                    SLC_UNUSED uint32_t exp_10053 = ((uint32_t)0);
-                    if ((i_10048) == (((uint32_t)0ULL))) {
-                        exp_10053 = TY_USIZE;
+                uint32_t __lo_10053 = (uint32_t)(((uint32_t)0ULL));
+                uint32_t __hi_10054 = (uint32_t)(argsLen);
+                for (uint32_t __cur_10055 = __lo_10053; __cur_10055 < __hi_10054; __cur_10055++) {
+                    SLC_UNUSED uint32_t i_10052 = __cur_10055;
+                    SLC_UNUSED uint32_t aid_10056 = (*slc_list_List_CallArgNode_at_const((&ast->callArgs), (size_t)((*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(argsStart) + (uint64_t)(i_10052)) & 4294967295ULL))) & 18446744073709551615ULL)))))))).exprId;
+                    SLC_UNUSED uint32_t exp_10057 = ((uint32_t)0);
+                    if ((i_10052) == (((uint32_t)0ULL))) {
+                        exp_10057 = TY_USIZE;
                     } else {
-                        exp_10053 = (em_10047)._1;
+                        exp_10057 = (em_10051)._1;
                     }
-                    SLC_UNUSED uint32_t __discard_10054 = CheckerState__checkExpr(self, ast, aid_10052, exp_10053, diags);
+                    SLC_UNUSED uint32_t __discard_10058 = CheckerState__checkExpr(self, ast, aid_10056, exp_10057, diags);
                 }
             }
-            ExprRes __val_10055 = ((ExprRes){0});
-            __val_10055 = slc_fn_mkExprRes(ResKind_EndianMemOp, (em_10047)._0, rt, false);
-            (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_10055;
-            if ((em_10047)._2) {
+            ExprRes __val_10059 = ((ExprRes){0});
+            __val_10059 = slc_fn_mkExprRes(ResKind_EndianMemOp, (em_10051)._0, rt, false);
+            (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_10059;
+            if ((em_10051)._2) {
                 return ((slc_tup_Tup_u32_bool){ ._0 = TY_VOID, ._1 = true });
             }
-            return ((slc_tup_Tup_u32_bool){ ._0 = (em_10047)._1, ._1 = true });
+            return ((slc_tup_Tup_u32_bool){ ._0 = (em_10051)._1, ._1 = true });
         }
     }
-    if ((((rti_9979.kind) == (TyKind_Int)) && (slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"bit", .len = 3ULL }))))) {
+    if ((((rti_9983.kind) == (TyKind_Int)) && (slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"bit", .len = 3ULL }))))) {
         {
-            uint32_t __lo_10059 = (uint32_t)(((uint32_t)0ULL));
-            uint32_t __hi_10060 = (uint32_t)(argsLen);
-            for (uint32_t __cur_10061 = __lo_10059; __cur_10061 < __hi_10060; __cur_10061++) {
-                SLC_UNUSED uint32_t i_10058 = __cur_10061;
-                SLC_UNUSED uint32_t aid_10062 = (*slc_list_List_CallArgNode_at_const((&ast->callArgs), (size_t)((*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(argsStart) + (uint64_t)(i_10058)) & 4294967295ULL))) & 18446744073709551615ULL)))))))).exprId;
-                SLC_UNUSED uint32_t __discard_10063 = CheckerState__checkExpr(self, ast, aid_10062, TY_U32, diags);
+            uint32_t __lo_10063 = (uint32_t)(((uint32_t)0ULL));
+            uint32_t __hi_10064 = (uint32_t)(argsLen);
+            for (uint32_t __cur_10065 = __lo_10063; __cur_10065 < __hi_10064; __cur_10065++) {
+                SLC_UNUSED uint32_t i_10062 = __cur_10065;
+                SLC_UNUSED uint32_t aid_10066 = (*slc_list_List_CallArgNode_at_const((&ast->callArgs), (size_t)((*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(argsStart) + (uint64_t)(i_10062)) & 4294967295ULL))) & 18446744073709551615ULL)))))))).exprId;
+                SLC_UNUSED uint32_t __discard_10067 = CheckerState__checkExpr(self, ast, aid_10066, TY_U32, diags);
             }
         }
-        ExprRes __val_10064 = ((ExprRes){0});
-        __val_10064 = slc_fn_mkExprRes(ResKind_BitTest, ((uint32_t)0ULL), rt, false);
-        (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_10064;
+        ExprRes __val_10068 = ((ExprRes){0});
+        __val_10068 = slc_fn_mkExprRes(ResKind_BitTest, ((uint32_t)0ULL), rt, false);
+        (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_10068;
         return ((slc_tup_Tup_u32_bool){ ._0 = TY_BOOL, ._1 = true });
     }
-    if ((rti_9979.kind) == (TyKind_Int)) {
-        SLC_UNUSED uint32_t bo_10066 = slc_fn_bitOpCode(method);
-        if ((bo_10066) != (NO_ID)) {
-            return ((slc_tup_Tup_u32_bool){ ._0 = CheckerState__checkBitOp(self, ast, eid, bo_10066, recvId, argsStart, argsLen, sp, diags), ._1 = true });
+    if ((rti_9983.kind) == (TyKind_Int)) {
+        SLC_UNUSED uint32_t bo_10070 = slc_fn_bitOpCode(method);
+        if ((bo_10070) != (NO_ID)) {
+            return ((slc_tup_Tup_u32_bool){ ._0 = CheckerState__checkBitOp(self, ast, eid, bo_10070, recvId, argsStart, argsLen, sp, diags), ._1 = true });
         }
     }
-    if ((((rti_9979.kind) == (TyKind_Float)) || ((((rti_9979.kind) == (TyKind_Int)) && ((!(TypeArena__isUntyped((&self->prog.types), rt)))))))) {
-        SLC_UNUSED slc_tup_Tup_u32_bool mo_10068 = slc_fn_mathOpCode(method);
-        if ((((((mo_10068)._1) && ((((((rti_9979.kind) == (TyKind_Float)) || (((mo_10068)._0) == (((uint32_t)66ULL))))) || (((mo_10068)._0) == (((uint32_t)67ULL))))))) && (((((mo_10068)._0) < (((uint32_t)50ULL))) || ((!(CheckerState__hasOwnFn(self, (&self->curPkg), method)))))))) {
-            if ((((uint32_t)(((uint64_t)(argsLen) + (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL))) != (slc_fn_mathOpArity((mo_10068)._0))) {
-                ({ __auto_type __op_10069 = self; __auto_type __op_10070 = method; __auto_type __op_10071 = ((uint32_t)(((uint64_t)(argsLen) + (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL)); __auto_type __op_10072 = slc_fn_mathOpArity((mo_10068)._0); __auto_type __op_10073 = sp; CheckerState__checkArgCount(__op_10069, __op_10070, __op_10071, __op_10072, __op_10073, diags); });
+    if ((((rti_9983.kind) == (TyKind_Float)) || ((((rti_9983.kind) == (TyKind_Int)) && ((!(TypeArena__isUntyped((&self->prog.types), rt)))))))) {
+        SLC_UNUSED slc_tup_Tup_u32_bool mo_10072 = slc_fn_mathOpCode(method);
+        if ((((((mo_10072)._1) && ((((((rti_9983.kind) == (TyKind_Float)) || (((mo_10072)._0) == (((uint32_t)66ULL))))) || (((mo_10072)._0) == (((uint32_t)67ULL))))))) && (((((mo_10072)._0) < (((uint32_t)50ULL))) || ((!(CheckerState__hasOwnFn(self, (&self->curPkg), method)))))))) {
+            if ((((uint32_t)(((uint64_t)(argsLen) + (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL))) != (slc_fn_mathOpArity((mo_10072)._0))) {
+                ({ __auto_type __op_10073 = self; __auto_type __op_10074 = method; __auto_type __op_10075 = ((uint32_t)(((uint64_t)(argsLen) + (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL)); __auto_type __op_10076 = slc_fn_mathOpArity((mo_10072)._0); __auto_type __op_10077 = sp; CheckerState__checkArgCount(__op_10073, __op_10074, __op_10075, __op_10076, __op_10077, diags); });
                 return ((slc_tup_Tup_u32_bool){ ._0 = TY_ERROR, ._1 = true });
             }
-            if (((mo_10068)._0) == (((uint32_t)68ULL))) {
+            if (((mo_10072)._0) == (((uint32_t)68ULL))) {
                 self->prog.usesFma = true;
             }
             {
-                uint32_t __lo_10076 = (uint32_t)(((uint32_t)0ULL));
-                uint32_t __hi_10077 = (uint32_t)(argsLen);
-                for (uint32_t __cur_10078 = __lo_10076; __cur_10078 < __hi_10077; __cur_10078++) {
-                    SLC_UNUSED uint32_t i_10075 = __cur_10078;
-                    SLC_UNUSED uint32_t aid_10079 = (*slc_list_List_CallArgNode_at_const((&ast->callArgs), (size_t)((*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(argsStart) + (uint64_t)(i_10075)) & 4294967295ULL))) & 18446744073709551615ULL)))))))).exprId;
-                    SLC_UNUSED uint32_t __discard_10080 = CheckerState__checkExpr(self, ast, aid_10079, rt, diags);
-                    SLC_UNUSED Span _astArg42_10081 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(aid_10079))).sp;
-                    SLC_UNUSED bool __discard_10082 = CheckerState__unifyAssign(self, ast, rt, aid_10079, (&_astArg42_10081), diags);
+                uint32_t __lo_10080 = (uint32_t)(((uint32_t)0ULL));
+                uint32_t __hi_10081 = (uint32_t)(argsLen);
+                for (uint32_t __cur_10082 = __lo_10080; __cur_10082 < __hi_10081; __cur_10082++) {
+                    SLC_UNUSED uint32_t i_10079 = __cur_10082;
+                    SLC_UNUSED uint32_t aid_10083 = (*slc_list_List_CallArgNode_at_const((&ast->callArgs), (size_t)((*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(argsStart) + (uint64_t)(i_10079)) & 4294967295ULL))) & 18446744073709551615ULL)))))))).exprId;
+                    SLC_UNUSED uint32_t __discard_10084 = CheckerState__checkExpr(self, ast, aid_10083, rt, diags);
+                    SLC_UNUSED Span _astArg42_10085 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(aid_10083))).sp;
+                    SLC_UNUSED bool __discard_10086 = CheckerState__unifyAssign(self, ast, rt, aid_10083, (&_astArg42_10085), diags);
                 }
             }
-            ExprRes __val_10083 = ((ExprRes){0});
-            __val_10083 = slc_fn_mkExprRes(ResKind_MathOp, (mo_10068)._0, rt, true);
-            (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_10083;
-            if (((((mo_10068)._0) == (((uint32_t)6ULL))) || (((mo_10068)._0) == (((uint32_t)7ULL))))) {
+            ExprRes __val_10087 = ((ExprRes){0});
+            __val_10087 = slc_fn_mkExprRes(ResKind_MathOp, (mo_10072)._0, rt, true);
+            (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_10087;
+            if (((((mo_10072)._0) == (((uint32_t)6ULL))) || (((mo_10072)._0) == (((uint32_t)7ULL))))) {
                 return ((slc_tup_Tup_u32_bool){ ._0 = TY_BOOL, ._1 = true });
             }
             return ((slc_tup_Tup_u32_bool){ ._0 = rt, ._1 = true });
         }
     }
-    SLC_UNUSED bool isSeq_10086 = (((rti_9979.kind) == (TyKind_Array)) || ((rti_9979.kind) == (TyKind_Slice)));
-    SLC_UNUSED uint32_t cop_10087 = NO_ID;
-    SLC_UNUSED uint32_t want_10088 = ((uint32_t)0ULL);
-    if (((slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"clone", .len = 5ULL }))) && ((((rti_9979.kind) == (TyKind_Array)) || ((rti_9979.kind) == (TyKind_Struct)))))) {
-        cop_10087 = ((uint32_t)0ULL);
-    } else if (((slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"copyFrom", .len = 8ULL }))) && (isSeq_10086))) {
-        cop_10087 = ((uint32_t)1ULL);
-        want_10088 = ((uint32_t)1ULL);
-    } else if (((slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"copyWithin", .len = 10ULL }))) && (isSeq_10086))) {
-        cop_10087 = ((uint32_t)2ULL);
-        want_10088 = ((uint32_t)3ULL);
+    SLC_UNUSED bool isSeq_10090 = (((rti_9983.kind) == (TyKind_Array)) || ((rti_9983.kind) == (TyKind_Slice)));
+    SLC_UNUSED uint32_t cop_10091 = NO_ID;
+    SLC_UNUSED uint32_t want_10092 = ((uint32_t)0ULL);
+    if (((slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"clone", .len = 5ULL }))) && ((((rti_9983.kind) == (TyKind_Array)) || ((rti_9983.kind) == (TyKind_Struct)))))) {
+        cop_10091 = ((uint32_t)0ULL);
+    } else if (((slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"copyFrom", .len = 8ULL }))) && (isSeq_10090))) {
+        cop_10091 = ((uint32_t)1ULL);
+        want_10092 = ((uint32_t)1ULL);
+    } else if (((slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"copyWithin", .len = 10ULL }))) && (isSeq_10090))) {
+        cop_10091 = ((uint32_t)2ULL);
+        want_10092 = ((uint32_t)3ULL);
     } else {
     }
-    if ((cop_10087) != (NO_ID)) {
-        return ((slc_tup_Tup_u32_bool){ ._0 = CheckerState__checkCopyMethod(self, ast, eid, recvId, rt, cop_10087, want_10088, argsStart, argsLen, sp, diags), ._1 = true });
+    if ((cop_10091) != (NO_ID)) {
+        return ((slc_tup_Tup_u32_bool){ ._0 = CheckerState__checkCopyMethod(self, ast, eid, recvId, rt, cop_10091, want_10092, argsStart, argsLen, sp, diags), ._1 = true });
     }
-    if (isSeq_10086) {
+    if (isSeq_10090) {
         if (((((slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"splitAt", .len = 7ULL }))) || (slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"splitAtMut", .len = 10ULL }))))) && ((argsLen) == (((uint32_t)1ULL))))) {
-            SLC_UNUSED bool isMut_10090 = slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"splitAtMut", .len = 10ULL }));
-            SLC_UNUSED uint32_t aid_10091 = (*slc_list_List_CallArgNode_at_const((&ast->callArgs), (size_t)((*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(argsStart)))))).exprId;
-            SLC_UNUSED uint32_t __discard_10092 = CheckerState__checkExpr(self, ast, aid_10091, TY_USIZE, diags);
-            SLC_UNUSED uint32_t slT_10093 = TypeArena__makeSlice((&self->prog.types), rti_9979.elem, isMut_10090);
-            SLC_UNUSED slc_list_List_u32 elems_10094 = slc_list_List_u32_new();
-            slc_list_List_u32_push((&elems_10094), slT_10093);
-            slc_list_List_u32_push((&elems_10094), slT_10093);
-            SLC_UNUSED uint32_t tupT_10095 = TypeArena__makeTuple((&self->prog.types), (&elems_10094));
-            ExprRes __val_10096 = ((ExprRes){0});
-            __val_10096 = ({ __auto_type __op_10098 = ({
-    SLC_UNUSED uint32_t __if_10097 = ((uint32_t)0);
-    if (isMut_10090) {
-        __if_10097 = ((uint32_t)4ULL);
+            SLC_UNUSED bool isMut_10094 = slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"splitAtMut", .len = 10ULL }));
+            SLC_UNUSED uint32_t aid_10095 = (*slc_list_List_CallArgNode_at_const((&ast->callArgs), (size_t)((*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(argsStart)))))).exprId;
+            SLC_UNUSED uint32_t __discard_10096 = CheckerState__checkExpr(self, ast, aid_10095, TY_USIZE, diags);
+            SLC_UNUSED uint32_t slT_10097 = TypeArena__makeSlice((&self->prog.types), rti_9983.elem, isMut_10094);
+            SLC_UNUSED slc_list_List_u32 elems_10098 = slc_list_List_u32_new();
+            slc_list_List_u32_push((&elems_10098), slT_10097);
+            slc_list_List_u32_push((&elems_10098), slT_10097);
+            SLC_UNUSED uint32_t tupT_10099 = TypeArena__makeTuple((&self->prog.types), (&elems_10098));
+            ExprRes __val_10100 = ((ExprRes){0});
+            __val_10100 = ({ __auto_type __op_10102 = ({
+    SLC_UNUSED uint32_t __if_10101 = ((uint32_t)0);
+    if (isMut_10094) {
+        __if_10101 = ((uint32_t)4ULL);
     } else {
-        __if_10097 = ((uint32_t)3ULL);
+        __if_10101 = ((uint32_t)3ULL);
     }
-    __if_10097;
-}); ExprRes __tr_10099 = slc_fn_mkExprRes(ResKind_CopyOp, __op_10098, tupT_10095, false); __tr_10099; });
-            (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_10096;
-            slc_tup_Tup_u32_bool __ret_10101 = ((slc_tup_Tup_u32_bool){ ._0 = tupT_10095, ._1 = true });
-            slc_drop_List_u32(&elems_10094);
-            return __ret_10101;
-            slc_drop_List_u32(&elems_10094);
+    __if_10101;
+}); ExprRes __tr_10103 = slc_fn_mkExprRes(ResKind_CopyOp, __op_10102, tupT_10099, false); __tr_10103; });
+            (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_10100;
+            slc_tup_Tup_u32_bool __ret_10105 = ((slc_tup_Tup_u32_bool){ ._0 = tupT_10099, ._1 = true });
+            slc_drop_List_u32(&elems_10098);
+            return __ret_10105;
+            slc_drop_List_u32(&elems_10098);
         }
         if (((slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"swapAt", .len = 6ULL }))) && ((argsLen) == (((uint32_t)2ULL))))) {
-            SLC_UNUSED uint32_t a0_10102 = (*slc_list_List_CallArgNode_at_const((&ast->callArgs), (size_t)((*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(argsStart)))))).exprId;
-            SLC_UNUSED uint32_t a1_10103 = (*slc_list_List_CallArgNode_at_const((&ast->callArgs), (size_t)((*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(argsStart) + (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL))) & 18446744073709551615ULL)))))))).exprId;
-            SLC_UNUSED uint32_t __discard_10104 = CheckerState__checkExpr(self, ast, a0_10102, TY_USIZE, diags);
-            SLC_UNUSED uint32_t __discard_10105 = CheckerState__checkExpr(self, ast, a1_10103, TY_USIZE, diags);
-            ExprRes __val_10106 = ((ExprRes){0});
-            __val_10106 = slc_fn_mkExprRes(ResKind_CopyOp, ((uint32_t)5ULL), rt, false);
-            (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_10106;
+            SLC_UNUSED uint32_t a0_10106 = (*slc_list_List_CallArgNode_at_const((&ast->callArgs), (size_t)((*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(argsStart)))))).exprId;
+            SLC_UNUSED uint32_t a1_10107 = (*slc_list_List_CallArgNode_at_const((&ast->callArgs), (size_t)((*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(argsStart) + (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL))) & 18446744073709551615ULL)))))))).exprId;
+            SLC_UNUSED uint32_t __discard_10108 = CheckerState__checkExpr(self, ast, a0_10106, TY_USIZE, diags);
+            SLC_UNUSED uint32_t __discard_10109 = CheckerState__checkExpr(self, ast, a1_10107, TY_USIZE, diags);
+            ExprRes __val_10110 = ((ExprRes){0});
+            __val_10110 = slc_fn_mkExprRes(ResKind_CopyOp, ((uint32_t)5ULL), rt, false);
+            (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_10110;
             return ((slc_tup_Tup_u32_bool){ ._0 = TY_VOID, ._1 = true });
         }
-        if ((((rti_9979.elem) == (TY_U8)) && ((argsLen) == (((uint32_t)0ULL))))) {
-            SLC_UNUSED uint32_t etid_10108 = NO_ID;
-            SLC_UNUSED bool emut_10109 = false;
+        if ((((rti_9983.elem) == (TY_U8)) && ((argsLen) == (((uint32_t)0ULL))))) {
+            SLC_UNUSED uint32_t etid_10112 = NO_ID;
+            SLC_UNUSED bool emut_10113 = false;
             if (slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"asU16le", .len = 7ULL }))) {
-                etid_10108 = TypeArena__makeEndian((&self->prog.types), ((uint8_t)16ULL), false, false);
+                etid_10112 = TypeArena__makeEndian((&self->prog.types), ((uint8_t)16ULL), false, false);
             } else if (slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"asU16be", .len = 7ULL }))) {
-                etid_10108 = TypeArena__makeEndian((&self->prog.types), ((uint8_t)16ULL), false, true);
+                etid_10112 = TypeArena__makeEndian((&self->prog.types), ((uint8_t)16ULL), false, true);
             } else if (slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"asU32le", .len = 7ULL }))) {
-                etid_10108 = TypeArena__makeEndian((&self->prog.types), ((uint8_t)32ULL), false, false);
+                etid_10112 = TypeArena__makeEndian((&self->prog.types), ((uint8_t)32ULL), false, false);
             } else if (slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"asU32be", .len = 7ULL }))) {
-                etid_10108 = TypeArena__makeEndian((&self->prog.types), ((uint8_t)32ULL), false, true);
+                etid_10112 = TypeArena__makeEndian((&self->prog.types), ((uint8_t)32ULL), false, true);
             } else if (slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"asU64le", .len = 7ULL }))) {
-                etid_10108 = TypeArena__makeEndian((&self->prog.types), ((uint8_t)64ULL), false, false);
+                etid_10112 = TypeArena__makeEndian((&self->prog.types), ((uint8_t)64ULL), false, false);
             } else if (slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"asU64be", .len = 7ULL }))) {
-                etid_10108 = TypeArena__makeEndian((&self->prog.types), ((uint8_t)64ULL), false, true);
+                etid_10112 = TypeArena__makeEndian((&self->prog.types), ((uint8_t)64ULL), false, true);
             } else if (slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"asU16leMut", .len = 10ULL }))) {
-                etid_10108 = TypeArena__makeEndian((&self->prog.types), ((uint8_t)16ULL), false, false);
-                emut_10109 = true;
+                etid_10112 = TypeArena__makeEndian((&self->prog.types), ((uint8_t)16ULL), false, false);
+                emut_10113 = true;
             } else if (slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"asU16beMut", .len = 10ULL }))) {
-                etid_10108 = TypeArena__makeEndian((&self->prog.types), ((uint8_t)16ULL), false, true);
-                emut_10109 = true;
+                etid_10112 = TypeArena__makeEndian((&self->prog.types), ((uint8_t)16ULL), false, true);
+                emut_10113 = true;
             } else if (slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"asU32leMut", .len = 10ULL }))) {
-                etid_10108 = TypeArena__makeEndian((&self->prog.types), ((uint8_t)32ULL), false, false);
-                emut_10109 = true;
+                etid_10112 = TypeArena__makeEndian((&self->prog.types), ((uint8_t)32ULL), false, false);
+                emut_10113 = true;
             } else if (slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"asU32beMut", .len = 10ULL }))) {
-                etid_10108 = TypeArena__makeEndian((&self->prog.types), ((uint8_t)32ULL), false, true);
-                emut_10109 = true;
+                etid_10112 = TypeArena__makeEndian((&self->prog.types), ((uint8_t)32ULL), false, true);
+                emut_10113 = true;
             } else if (slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"asU64leMut", .len = 10ULL }))) {
-                etid_10108 = TypeArena__makeEndian((&self->prog.types), ((uint8_t)64ULL), false, false);
-                emut_10109 = true;
+                etid_10112 = TypeArena__makeEndian((&self->prog.types), ((uint8_t)64ULL), false, false);
+                emut_10113 = true;
             } else if (slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"asU64beMut", .len = 10ULL }))) {
-                etid_10108 = TypeArena__makeEndian((&self->prog.types), ((uint8_t)64ULL), false, true);
-                emut_10109 = true;
+                etid_10112 = TypeArena__makeEndian((&self->prog.types), ((uint8_t)64ULL), false, true);
+                emut_10113 = true;
             } else {
             }
-            if ((etid_10108) != (NO_ID)) {
-                SLC_UNUSED uint32_t slT_10110 = TypeArena__makeSlice((&self->prog.types), etid_10108, emut_10109);
-                ExprRes __val_10111 = ((ExprRes){0});
-                __val_10111 = slc_fn_mkExprRes(ResKind_CopyOp, ((uint32_t)6ULL), slT_10110, false);
-                (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_10111;
-                return ((slc_tup_Tup_u32_bool){ ._0 = slT_10110, ._1 = true });
+            if ((etid_10112) != (NO_ID)) {
+                SLC_UNUSED uint32_t slT_10114 = TypeArena__makeSlice((&self->prog.types), etid_10112, emut_10113);
+                ExprRes __val_10115 = ((ExprRes){0});
+                __val_10115 = slc_fn_mkExprRes(ResKind_CopyOp, ((uint32_t)6ULL), slT_10114, false);
+                (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_10115;
+                return ((slc_tup_Tup_u32_bool){ ._0 = slT_10114, ._1 = true });
             }
         }
     }
-    if ((rti_9979.kind) == (TyKind_Vec)) {
+    if ((rti_9983.kind) == (TyKind_Vec)) {
         return CheckerState__checkVecMethod(self, ast, eid, rt, method, argsStart, argsLen, sp, diags);
     }
-    if ((((((rti_9979.kind) == (TyKind_Endian)) && (slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"native", .len = 6ULL }))))) && ((argsLen) == (((uint32_t)0ULL))))) {
-        SLC_UNUSED uint32_t dst_10113 = TypeArena__makeInt((&self->prog.types), rti_9979.width, false);
-        ExprRes __val_10114 = ((ExprRes){0});
-        __val_10114 = slc_fn_mkExprRes(ResKind_Convert, rt, dst_10113, false);
-        (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_10114;
-        return ((slc_tup_Tup_u32_bool){ ._0 = dst_10113, ._1 = true });
+    if ((((((rti_9983.kind) == (TyKind_Endian)) && (slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"native", .len = 6ULL }))))) && ((argsLen) == (((uint32_t)0ULL))))) {
+        SLC_UNUSED uint32_t dst_10117 = TypeArena__makeInt((&self->prog.types), rti_9983.width, false);
+        ExprRes __val_10118 = ((ExprRes){0});
+        __val_10118 = slc_fn_mkExprRes(ResKind_Convert, rt, dst_10117, false);
+        (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_10118;
+        return ((slc_tup_Tup_u32_bool){ ._0 = dst_10117, ._1 = true });
     }
-    if ((((((((rti_9979.kind) == (TyKind_Array)) || ((rti_9979.kind) == (TyKind_Slice)))) && (slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"len", .len = 3ULL }))))) && ((argsLen) == (((uint32_t)0ULL))))) {
-        ExprRes __val_10116 = ((ExprRes){0});
-        __val_10116 = slc_fn_mkExprRes(ResKind_SliceLen, ((uint32_t)0ULL), rt, false);
-        (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_10116;
+    if ((((((((rti_9983.kind) == (TyKind_Array)) || ((rti_9983.kind) == (TyKind_Slice)))) && (slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"len", .len = 3ULL }))))) && ((argsLen) == (((uint32_t)0ULL))))) {
+        ExprRes __val_10120 = ((ExprRes){0});
+        __val_10120 = slc_fn_mkExprRes(ResKind_SliceLen, ((uint32_t)0ULL), rt, false);
+        (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_10120;
         return ((slc_tup_Tup_u32_bool){ ._0 = TY_USIZE, ._1 = true });
     }
     return ((slc_tup_Tup_u32_bool){ ._0 = TY_ERROR, ._1 = false });
 }
 
 static SLC_UNUSED void CheckerState__checkVecMake(CheckerState* self, Ast* ast, uint32_t eid, uint32_t vt, bool load, const ExprNode* ex, DiagBag* diags) {
-    SLC_UNUSED TypeInfo vti_10119 = (*slc_list_List_TypeInfo_at_const((&self->prog.types.infos), (size_t)(vt)));
-    SLC_UNUSED uint32_t aid_10120 = (*slc_list_List_CallArgNode_at_const((&ast->callArgs), (size_t)((*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(ex->itemsStart)))))).exprId;
-    SLC_UNUSED Span sp_10121 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(aid_10120))).sp;
+    SLC_UNUSED TypeInfo vti_10123 = (*slc_list_List_TypeInfo_at_const((&self->prog.types.infos), (size_t)(vt)));
+    SLC_UNUSED uint32_t aid_10124 = (*slc_list_List_CallArgNode_at_const((&ast->callArgs), (size_t)((*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(ex->itemsStart)))))).exprId;
+    SLC_UNUSED Span sp_10125 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(aid_10124))).sp;
     if (load) {
-        SLC_UNUSED uint32_t at_10122 = ({ __auto_type __op_10123 = self; __auto_type __op_10124 = ast; __auto_type __op_10125 = aid_10120; __auto_type __op_10126 = TypeArena__makeArray((&self->prog.types), vti_10119.elem, vti_10119.arrLen); uint32_t __tr_10127 = CheckerState__checkExpr(__op_10123, __op_10124, __op_10125, __op_10126, diags); __tr_10127; });
-        SLC_UNUSED TypeInfo ati_10128 = (*slc_list_List_TypeInfo_at_const((&self->prog.types.infos), (size_t)(at_10122)));
-        if ((((at_10122) != (TY_ERROR)) && ((!((((((ati_10128.kind) == (TyKind_Slice)) || ((((ati_10128.kind) == (TyKind_Array)) && ((ati_10128.arrLen) == (vti_10119.arrLen)))))) && ((ati_10128.elem) == (vti_10119.elem)))))))) {
-            ({ __auto_type __op_10129 = self; __auto_type __op_10130 = diags; CheckerState__err(__op_10129, __op_10130, (&sp_10121), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"`load` expects an array with the lanes of the vector, or a slice", .len = 64ULL }))); });
+        SLC_UNUSED uint32_t at_10126 = ({ __auto_type __op_10127 = self; __auto_type __op_10128 = ast; __auto_type __op_10129 = aid_10124; __auto_type __op_10130 = TypeArena__makeArray((&self->prog.types), vti_10123.elem, vti_10123.arrLen); uint32_t __tr_10131 = CheckerState__checkExpr(__op_10127, __op_10128, __op_10129, __op_10130, diags); __tr_10131; });
+        SLC_UNUSED TypeInfo ati_10132 = (*slc_list_List_TypeInfo_at_const((&self->prog.types.infos), (size_t)(at_10126)));
+        if ((((at_10126) != (TY_ERROR)) && ((!((((((ati_10132.kind) == (TyKind_Slice)) || ((((ati_10132.kind) == (TyKind_Array)) && ((ati_10132.arrLen) == (vti_10123.arrLen)))))) && ((ati_10132.elem) == (vti_10123.elem)))))))) {
+            ({ __auto_type __op_10133 = self; __auto_type __op_10134 = diags; CheckerState__err(__op_10133, __op_10134, (&sp_10125), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"`load` expects an array with the lanes of the vector, or a slice", .len = 64ULL }))); });
         }
     } else {
-        SLC_UNUSED uint32_t __discard_10131 = CheckerState__checkExpr(self, ast, aid_10120, vti_10119.elem, diags);
-        SLC_UNUSED bool __discard_10132 = CheckerState__unifyAssign(self, ast, vti_10119.elem, aid_10120, (&sp_10121), diags);
+        SLC_UNUSED uint32_t __discard_10135 = CheckerState__checkExpr(self, ast, aid_10124, vti_10123.elem, diags);
+        SLC_UNUSED bool __discard_10136 = CheckerState__unifyAssign(self, ast, vti_10123.elem, aid_10124, (&sp_10125), diags);
     }
-    ExprRes __val_10133 = ((ExprRes){0});
-    __val_10133 = ({ __auto_type __op_10135 = ({
-    SLC_UNUSED uint32_t __if_10134 = ((uint32_t)0);
+    ExprRes __val_10137 = ((ExprRes){0});
+    __val_10137 = ({ __auto_type __op_10139 = ({
+    SLC_UNUSED uint32_t __if_10138 = ((uint32_t)0);
     if (load) {
-        __if_10134 = ((uint32_t)23ULL);
+        __if_10138 = ((uint32_t)23ULL);
     } else {
-        __if_10134 = ((uint32_t)24ULL);
+        __if_10138 = ((uint32_t)24ULL);
     }
-    __if_10134;
-}); ExprRes __tr_10136 = slc_fn_mkExprRes(ResKind_MathOp, __op_10135, vt, false); __tr_10136; });
-    (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_10133;
+    __if_10138;
+}); ExprRes __tr_10140 = slc_fn_mkExprRes(ResKind_MathOp, __op_10139, vt, false); __tr_10140; });
+    (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_10137;
 }
 
 static SLC_UNUSED slc_tup_Tup_u32_bool CheckerState__checkVecMethod(CheckerState* self, Ast* ast, uint32_t eid, uint32_t rt, const slc_string* method, uint32_t argsStart, uint32_t argsLen, const Span* sp, DiagBag* diags) {
-    SLC_UNUSED TypeInfo vi_10137 = (*slc_list_List_TypeInfo_at_const((&self->prog.types.infos), (size_t)(rt)));
-    SLC_UNUSED TypeInfo ei_10138 = (*slc_list_List_TypeInfo_at_const((&self->prog.types.infos), (size_t)(vi_10137.elem)));
-    SLC_UNUSED uint8_t w_10139 = ei_10138.width;
-    SLC_UNUSED bool isInt_10140 = (ei_10138.kind) == (TyKind_Int);
-    SLC_UNUSED uint32_t res_10141 = NO_ID;
-    SLC_UNUSED uint32_t want_10142 = ((uint32_t)0ULL);
-    SLC_UNUSED uint32_t argT_10143 = rt;
+    SLC_UNUSED TypeInfo vi_10141 = (*slc_list_List_TypeInfo_at_const((&self->prog.types.infos), (size_t)(rt)));
+    SLC_UNUSED TypeInfo ei_10142 = (*slc_list_List_TypeInfo_at_const((&self->prog.types.infos), (size_t)(vi_10141.elem)));
+    SLC_UNUSED uint8_t w_10143 = ei_10142.width;
+    SLC_UNUSED bool isInt_10144 = (ei_10142.kind) == (TyKind_Int);
+    SLC_UNUSED uint32_t res_10145 = NO_ID;
+    SLC_UNUSED uint32_t want_10146 = ((uint32_t)0ULL);
+    SLC_UNUSED uint32_t argT_10147 = rt;
     if (slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"store", .len = 5ULL }))) {
-        res_10141 = TY_VOID;
-        want_10142 = ((uint32_t)1ULL);
-        argT_10143 = NO_ID;
+        res_10145 = TY_VOID;
+        want_10146 = ((uint32_t)1ULL);
+        argT_10147 = NO_ID;
     } else if (slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"swizzleDyn", .len = 10ULL }))) {
-        res_10141 = rt;
-        want_10142 = ((uint32_t)1ULL);
-        argT_10143 = NO_ID;
+        res_10145 = rt;
+        want_10146 = ((uint32_t)1ULL);
+        argT_10147 = NO_ID;
     } else if (((((((((((slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"eq", .len = 2ULL }))) || (slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"ne", .len = 2ULL }))))) || (slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"lt", .len = 2ULL }))))) || (slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"le", .len = 2ULL }))))) || (slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"gt", .len = 2ULL }))))) || (slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"ge", .len = 2ULL }))))) {
-        res_10141 = CheckerState__laneVec(self, true, w_10139);
-        want_10142 = ((uint32_t)1ULL);
+        res_10145 = CheckerState__laneVec(self, true, w_10143);
+        want_10146 = ((uint32_t)1ULL);
     } else if (((slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"min", .len = 3ULL }))) || (slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"max", .len = 3ULL }))))) {
-        res_10141 = rt;
-        want_10142 = ((uint32_t)1ULL);
+        res_10145 = rt;
+        want_10146 = ((uint32_t)1ULL);
     } else if (slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"clamp", .len = 5ULL }))) {
-        res_10141 = rt;
-        want_10142 = ((uint32_t)2ULL);
-    } else if (((slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"abs", .len = 3ULL }))) && ((((!(isInt_10140))) || (ei_10138.isSigned))))) {
-        res_10141 = rt;
-    } else if (((slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"select", .len = 6ULL }))) && (isInt_10140))) {
-        res_10141 = rt;
-        want_10142 = ((uint32_t)2ULL);
-        argT_10143 = NO_ID;
-    } else if (((((slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"any", .len = 3ULL }))) || (slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"all", .len = 3ULL }))))) && (isInt_10140))) {
-        res_10141 = TY_BOOL;
-    } else if (((slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"bitmask", .len = 7ULL }))) && (isInt_10140))) {
-        res_10141 = TY_U32;
-    } else if (((((slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"packU16Sat", .len = 10ULL }))) && (isInt_10140))) && ((w_10139) == (((uint8_t)32ULL))))) {
-        res_10141 = CheckerState__laneVec(self, false, ((uint8_t)16ULL));
-        want_10142 = ((uint32_t)1ULL);
-    } else if (((((((slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"packI16Sat", .len = 10ULL }))) && (isInt_10140))) && ((w_10139) == (((uint8_t)32ULL))))) && (ei_10138.isSigned))) {
-        res_10141 = CheckerState__laneVec(self, true, ((uint8_t)16ULL));
-        want_10142 = ((uint32_t)1ULL);
-    } else if (((((slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"packU8Sat", .len = 9ULL }))) && (isInt_10140))) && ((w_10139) == (((uint8_t)16ULL))))) {
-        res_10141 = CheckerState__laneVec(self, false, ((uint8_t)8ULL));
-        want_10142 = ((uint32_t)1ULL);
-    } else if (((((((slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"packI8Sat", .len = 9ULL }))) && (isInt_10140))) && ((w_10139) == (((uint8_t)16ULL))))) && (ei_10138.isSigned))) {
-        res_10141 = CheckerState__laneVec(self, true, ((uint8_t)8ULL));
-        want_10142 = ((uint32_t)1ULL);
-    } else if (((((slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"widenLo", .len = 7ULL }))) || (slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"widenHi", .len = 7ULL }))))) && ((w_10139) <= (((uint8_t)32ULL))))) {
-        if (isInt_10140) {
-            res_10141 = CheckerState__laneVec(self, ei_10138.isSigned, ((uint8_t)(((uint64_t)(w_10139) * (uint64_t)(((uint8_t)2ULL))) & 255ULL)));
+        res_10145 = rt;
+        want_10146 = ((uint32_t)2ULL);
+    } else if (((slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"abs", .len = 3ULL }))) && ((((!(isInt_10144))) || (ei_10142.isSigned))))) {
+        res_10145 = rt;
+    } else if (((slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"select", .len = 6ULL }))) && (isInt_10144))) {
+        res_10145 = rt;
+        want_10146 = ((uint32_t)2ULL);
+        argT_10147 = NO_ID;
+    } else if (((((slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"any", .len = 3ULL }))) || (slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"all", .len = 3ULL }))))) && (isInt_10144))) {
+        res_10145 = TY_BOOL;
+    } else if (((slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"bitmask", .len = 7ULL }))) && (isInt_10144))) {
+        res_10145 = TY_U32;
+    } else if (((((slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"packU16Sat", .len = 10ULL }))) && (isInt_10144))) && ((w_10143) == (((uint8_t)32ULL))))) {
+        res_10145 = CheckerState__laneVec(self, false, ((uint8_t)16ULL));
+        want_10146 = ((uint32_t)1ULL);
+    } else if (((((((slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"packI16Sat", .len = 10ULL }))) && (isInt_10144))) && ((w_10143) == (((uint8_t)32ULL))))) && (ei_10142.isSigned))) {
+        res_10145 = CheckerState__laneVec(self, true, ((uint8_t)16ULL));
+        want_10146 = ((uint32_t)1ULL);
+    } else if (((((slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"packU8Sat", .len = 9ULL }))) && (isInt_10144))) && ((w_10143) == (((uint8_t)16ULL))))) {
+        res_10145 = CheckerState__laneVec(self, false, ((uint8_t)8ULL));
+        want_10146 = ((uint32_t)1ULL);
+    } else if (((((((slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"packI8Sat", .len = 9ULL }))) && (isInt_10144))) && ((w_10143) == (((uint8_t)16ULL))))) && (ei_10142.isSigned))) {
+        res_10145 = CheckerState__laneVec(self, true, ((uint8_t)8ULL));
+        want_10146 = ((uint32_t)1ULL);
+    } else if (((((slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"widenLo", .len = 7ULL }))) || (slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"widenHi", .len = 7ULL }))))) && ((w_10143) <= (((uint8_t)32ULL))))) {
+        if (isInt_10144) {
+            res_10145 = CheckerState__laneVec(self, ei_10142.isSigned, ((uint8_t)(((uint64_t)(w_10143) * (uint64_t)(((uint8_t)2ULL))) & 255ULL)));
         } else {
-            res_10141 = ({ slc_string __rd_10144 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"f64x2", .len = 5ULL })); uint32_t __tr_10145 = TypeArena__resolveBuiltinName((&self->prog.types), (&__rd_10144)); slc_drop_String(&__rd_10144); __tr_10145; });
+            res_10145 = ({ slc_string __rd_10148 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"f64x2", .len = 5ULL })); uint32_t __tr_10149 = TypeArena__resolveBuiltinName((&self->prog.types), (&__rd_10148)); slc_drop_String(&__rd_10148); __tr_10149; });
         }
-    } else if ((((((((slc_str_len(slc_string_as_str(method))) > (((size_t)3ULL))) && (({ slc_string __rd_10146 = slc_string_from_slice_str(slc_string_as_str(method), (size_t)(((size_t)0ULL)), (size_t)(((size_t)2ULL))); bool __tr_10147 = slc_str_eq(slc_string_as_str((&__rd_10146)), ((slc_str){ .ptr = (const uint8_t*)"to", .len = 2ULL })); slc_drop_String(&__rd_10146); __tr_10147; })))) && ((slc_str_byte_at(slc_string_as_str(method), (size_t)(((size_t)2ULL)))) >= (((uint8_t)65U))))) && ((slc_str_byte_at(slc_string_as_str(method), (size_t)(((size_t)2ULL)))) <= (((uint8_t)90U))))) {
-        SLC_UNUSED slc_string target_10148 = slc_string_new();
-        slc_string_push_byte((&target_10148), (uint8_t)(((uint8_t)(((uint64_t)(slc_str_byte_at(slc_string_as_str(method), (size_t)(((size_t)2ULL)))) + (uint64_t)(((uint8_t)32ULL))) & 255ULL))));
-        ({ slc_string __rd_10149 = slc_string_from_slice_str(slc_string_as_str(method), (size_t)(((size_t)3ULL)), (size_t)(slc_str_len(slc_string_as_str(method)))); slc_string_push_str((&target_10148), slc_string_as_str((&__rd_10149))); slc_drop_String(&__rd_10149); });
-        SLC_UNUSED uint32_t t_10150 = TypeArena__resolveBuiltinName((&self->prog.types), (&target_10148));
-        if ((((((t_10150) != (NO_ID)) && ((TypeArena__kindOf((&self->prog.types), t_10150)) == (TyKind_Vec)))) && (((*slc_list_List_TypeInfo_at_const((&self->prog.types.infos), (size_t)(t_10150))).arrLen) == (vi_10137.arrLen)))) {
-            res_10141 = t_10150;
+    } else if ((((((((slc_str_len(slc_string_as_str(method))) > (((size_t)3ULL))) && (({ slc_string __rd_10150 = slc_string_from_slice_str(slc_string_as_str(method), (size_t)(((size_t)0ULL)), (size_t)(((size_t)2ULL))); bool __tr_10151 = slc_str_eq(slc_string_as_str((&__rd_10150)), ((slc_str){ .ptr = (const uint8_t*)"to", .len = 2ULL })); slc_drop_String(&__rd_10150); __tr_10151; })))) && ((slc_str_byte_at(slc_string_as_str(method), (size_t)(((size_t)2ULL)))) >= (((uint8_t)65U))))) && ((slc_str_byte_at(slc_string_as_str(method), (size_t)(((size_t)2ULL)))) <= (((uint8_t)90U))))) {
+        SLC_UNUSED slc_string target_10152 = slc_string_new();
+        slc_string_push_byte((&target_10152), (uint8_t)(((uint8_t)(((uint64_t)(slc_str_byte_at(slc_string_as_str(method), (size_t)(((size_t)2ULL)))) + (uint64_t)(((uint8_t)32ULL))) & 255ULL))));
+        ({ slc_string __rd_10153 = slc_string_from_slice_str(slc_string_as_str(method), (size_t)(((size_t)3ULL)), (size_t)(slc_str_len(slc_string_as_str(method)))); slc_string_push_str((&target_10152), slc_string_as_str((&__rd_10153))); slc_drop_String(&__rd_10153); });
+        SLC_UNUSED uint32_t t_10154 = TypeArena__resolveBuiltinName((&self->prog.types), (&target_10152));
+        if ((((((t_10154) != (NO_ID)) && ((TypeArena__kindOf((&self->prog.types), t_10154)) == (TyKind_Vec)))) && (((*slc_list_List_TypeInfo_at_const((&self->prog.types.infos), (size_t)(t_10154))).arrLen) == (vi_10141.arrLen)))) {
+            res_10145 = t_10154;
         }
-        slc_drop_String(&target_10148);
+        slc_drop_String(&target_10152);
     } else {
     }
-    if ((res_10141) == (NO_ID)) {
+    if ((res_10145) == (NO_ID)) {
         return ((slc_tup_Tup_u32_bool){ ._0 = TY_ERROR, ._1 = false });
     }
-    if ((argsLen) != (want_10142)) {
-        ({ __auto_type __op_10152 = self; __auto_type __op_10153 = diags; __auto_type __op_10154 = sp; CheckerState__err(__op_10152, __op_10153, __op_10154, slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"wrong number of arguments for this SIMD method", .len = 46ULL }))); });
+    if ((argsLen) != (want_10146)) {
+        ({ __auto_type __op_10156 = self; __auto_type __op_10157 = diags; __auto_type __op_10158 = sp; CheckerState__err(__op_10156, __op_10157, __op_10158, slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"wrong number of arguments for this SIMD method", .len = 46ULL }))); });
         return ((slc_tup_Tup_u32_bool){ ._0 = TY_ERROR, ._1 = true });
     }
     {
-        uint32_t __lo_10157 = (uint32_t)(((uint32_t)0ULL));
-        uint32_t __hi_10158 = (uint32_t)(argsLen);
-        for (uint32_t __cur_10159 = __lo_10157; __cur_10159 < __hi_10158; __cur_10159++) {
-            SLC_UNUSED uint32_t i_10156 = __cur_10159;
-            SLC_UNUSED uint32_t aid_10160 = (*slc_list_List_CallArgNode_at_const((&ast->callArgs), (size_t)((*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(argsStart) + (uint64_t)(i_10156)) & 4294967295ULL))) & 18446744073709551615ULL)))))))).exprId;
-            SLC_UNUSED Span aSp_10161 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(aid_10160))).sp;
-            SLC_UNUSED uint32_t t_10162 = CheckerState__checkExpr(self, ast, aid_10160, argT_10143, diags);
-            if ((argT_10143) != (NO_ID)) {
-                SLC_UNUSED bool __discard_10163 = CheckerState__unifyAssign(self, ast, argT_10143, aid_10160, (&aSp_10161), diags);
+        uint32_t __lo_10161 = (uint32_t)(((uint32_t)0ULL));
+        uint32_t __hi_10162 = (uint32_t)(argsLen);
+        for (uint32_t __cur_10163 = __lo_10161; __cur_10163 < __hi_10162; __cur_10163++) {
+            SLC_UNUSED uint32_t i_10160 = __cur_10163;
+            SLC_UNUSED uint32_t aid_10164 = (*slc_list_List_CallArgNode_at_const((&ast->callArgs), (size_t)((*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(argsStart) + (uint64_t)(i_10160)) & 4294967295ULL))) & 18446744073709551615ULL)))))))).exprId;
+            SLC_UNUSED Span aSp_10165 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(aid_10164))).sp;
+            SLC_UNUSED uint32_t t_10166 = CheckerState__checkExpr(self, ast, aid_10164, argT_10147, diags);
+            if ((argT_10147) != (NO_ID)) {
+                SLC_UNUSED bool __discard_10167 = CheckerState__unifyAssign(self, ast, argT_10147, aid_10164, (&aSp_10165), diags);
                 continue;
             }
-            if ((t_10162) == (TY_ERROR)) {
+            if ((t_10166) == (TY_ERROR)) {
                 continue;
             }
-            SLC_UNUSED TypeInfo ti_10164 = (*slc_list_List_TypeInfo_at_const((&self->prog.types.infos), (size_t)(t_10162)));
-            SLC_UNUSED bool ok_10165 = (((ti_10164.kind) == (TyKind_Vec)) && ((ti_10164.arrLen) == (vi_10137.arrLen)));
+            SLC_UNUSED TypeInfo ti_10168 = (*slc_list_List_TypeInfo_at_const((&self->prog.types.infos), (size_t)(t_10166)));
+            SLC_UNUSED bool ok_10169 = (((ti_10168.kind) == (TyKind_Vec)) && ((ti_10168.arrLen) == (vi_10141.arrLen)));
             if (slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"store", .len = 5ULL }))) {
-                ok_10165 = (((ti_10164.elem) == (vi_10137.elem)) && ((((((ti_10164.kind) == (TyKind_Slice)) && (ti_10164.isMut))) || ((((ti_10164.kind) == (TyKind_Array)) && ((ti_10164.arrLen) == (vi_10137.arrLen)))))));
+                ok_10169 = (((ti_10168.elem) == (vi_10141.elem)) && ((((((ti_10168.kind) == (TyKind_Slice)) && (ti_10168.isMut))) || ((((ti_10168.kind) == (TyKind_Array)) && ((ti_10168.arrLen) == (vi_10141.arrLen)))))));
             } else if (slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"select", .len = 6ULL }))) {
-                ok_10165 = ((ok_10165) && (((*slc_list_List_TypeInfo_at_const((&self->prog.types.infos), (size_t)(ti_10164.elem))).width) == (w_10139)));
-                res_10141 = t_10162;
-                argT_10143 = t_10162;
+                ok_10169 = ((ok_10169) && (((*slc_list_List_TypeInfo_at_const((&self->prog.types.infos), (size_t)(ti_10168.elem))).width) == (w_10143)));
+                res_10145 = t_10166;
+                argT_10147 = t_10166;
             } else {
-                ok_10165 = ((ok_10165) && (TypeArena__isInt((&self->prog.types), ti_10164.elem)));
+                ok_10169 = ((ok_10169) && (TypeArena__isInt((&self->prog.types), ti_10168.elem)));
             }
-            if ((!(ok_10165))) {
-                ({ __auto_type __op_10166 = self; __auto_type __op_10167 = diags; CheckerState__err(__op_10166, __op_10167, (&aSp_10161), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"wrong argument type for this SIMD method", .len = 40ULL }))); });
+            if ((!(ok_10169))) {
+                ({ __auto_type __op_10170 = self; __auto_type __op_10171 = diags; CheckerState__err(__op_10170, __op_10171, (&aSp_10165), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"wrong argument type for this SIMD method", .len = 40ULL }))); });
             }
         }
     }
-    ExprRes __val_10168 = ((ExprRes){0});
-    __val_10168 = slc_fn_mkExprRes(ResKind_MathOp, ((uint32_t)40ULL), res_10141, true);
-    (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_10168;
-    return ((slc_tup_Tup_u32_bool){ ._0 = res_10141, ._1 = true });
+    ExprRes __val_10172 = ((ExprRes){0});
+    __val_10172 = slc_fn_mkExprRes(ResKind_MathOp, ((uint32_t)40ULL), res_10145, true);
+    (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_10172;
+    return ((slc_tup_Tup_u32_bool){ ._0 = res_10145, ._1 = true });
 }
 
 static SLC_UNUSED uint32_t CheckerState__laneVec(CheckerState* self, bool slc_v_signed, uint8_t w) {
-    return ({ slc_string __rd_10170 = slc_string_from_str(({
-    SLC_UNUSED slc_str __sw_10171 = ((slc_str){0});
-    SLC_UNUSED uint8_t __sc_10172 = w;
-    switch (__sc_10172) {
+    return ({ slc_string __rd_10174 = slc_string_from_str(({
+    SLC_UNUSED slc_str __sw_10175 = ((slc_str){0});
+    SLC_UNUSED uint8_t __sc_10176 = w;
+    switch (__sc_10176) {
     case 8ULL:
     {
         if (slc_v_signed) {
-            __sw_10171 = ((slc_str){ .ptr = (const uint8_t*)"i8x16", .len = 5ULL });
+            __sw_10175 = ((slc_str){ .ptr = (const uint8_t*)"i8x16", .len = 5ULL });
         } else {
-            __sw_10171 = ((slc_str){ .ptr = (const uint8_t*)"u8x16", .len = 5ULL });
+            __sw_10175 = ((slc_str){ .ptr = (const uint8_t*)"u8x16", .len = 5ULL });
         }
         break;
     }
     case 16ULL:
     {
         if (slc_v_signed) {
-            __sw_10171 = ((slc_str){ .ptr = (const uint8_t*)"i16x8", .len = 5ULL });
+            __sw_10175 = ((slc_str){ .ptr = (const uint8_t*)"i16x8", .len = 5ULL });
         } else {
-            __sw_10171 = ((slc_str){ .ptr = (const uint8_t*)"u16x8", .len = 5ULL });
+            __sw_10175 = ((slc_str){ .ptr = (const uint8_t*)"u16x8", .len = 5ULL });
         }
         break;
     }
     case 32ULL:
     {
         if (slc_v_signed) {
-            __sw_10171 = ((slc_str){ .ptr = (const uint8_t*)"i32x4", .len = 5ULL });
+            __sw_10175 = ((slc_str){ .ptr = (const uint8_t*)"i32x4", .len = 5ULL });
         } else {
-            __sw_10171 = ((slc_str){ .ptr = (const uint8_t*)"u32x4", .len = 5ULL });
+            __sw_10175 = ((slc_str){ .ptr = (const uint8_t*)"u32x4", .len = 5ULL });
         }
         break;
     }
     default: {
         if (slc_v_signed) {
-            __sw_10171 = ((slc_str){ .ptr = (const uint8_t*)"i64x2", .len = 5ULL });
+            __sw_10175 = ((slc_str){ .ptr = (const uint8_t*)"i64x2", .len = 5ULL });
         } else {
-            __sw_10171 = ((slc_str){ .ptr = (const uint8_t*)"u64x2", .len = 5ULL });
+            __sw_10175 = ((slc_str){ .ptr = (const uint8_t*)"u64x2", .len = 5ULL });
         }
         break;
     }
     }
-    __sw_10171;
-})); uint32_t __tr_10173 = TypeArena__resolveBuiltinName((&self->prog.types), (&__rd_10170)); slc_drop_String(&__rd_10170); __tr_10173; });
+    __sw_10175;
+})); uint32_t __tr_10177 = TypeArena__resolveBuiltinName((&self->prog.types), (&__rd_10174)); slc_drop_String(&__rd_10174); __tr_10177; });
 }
 
 static SLC_UNUSED bool CheckerState__hasFn(const CheckerState* self, const slc_string* key) {
-    SLC_UNUSED slc_opt_Opt_u32 __sc_10174 = slc_map_Map_String_u32_get((&self->prog.fnMap), slc_string_as_str(key));
-    if (__sc_10174.has) {
+    SLC_UNUSED slc_opt_Opt_u32 __sc_10178 = slc_map_Map_String_u32_get((&self->prog.fnMap), slc_string_as_str(key));
+    if (__sc_10178.has) {
         return true;
-    } else if (!__sc_10174.has) {
+    } else if (!__sc_10178.has) {
         return false;
     } else { SLC_UNREACHABLE(); }
 }
 
 static SLC_UNUSED uint32_t CheckerState__checkBitsCall(CheckerState* self, Ast* ast, uint32_t eid, const slc_string* method, uint32_t argsStart, uint32_t argsLen, const Span* sp, DiagBag* diags) {
-    SLC_UNUSED slc_list_List_u32 ids_10175 = slc_list_List_u32_new();
+    SLC_UNUSED slc_list_List_u32 ids_10179 = slc_list_List_u32_new();
     {
-        uint32_t __lo_10177 = (uint32_t)(((uint32_t)0ULL));
-        uint32_t __hi_10178 = (uint32_t)(argsLen);
-        for (uint32_t __cur_10179 = __lo_10177; __cur_10179 < __hi_10178; __cur_10179++) {
-            SLC_UNUSED uint32_t i_10176 = __cur_10179;
-            slc_list_List_u32_push((&ids_10175), (*slc_list_List_CallArgNode_at_const((&ast->callArgs), (size_t)((*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(argsStart) + (uint64_t)(i_10176)) & 4294967295ULL))) & 18446744073709551615ULL)))))))).exprId);
+        uint32_t __lo_10181 = (uint32_t)(((uint32_t)0ULL));
+        uint32_t __hi_10182 = (uint32_t)(argsLen);
+        for (uint32_t __cur_10183 = __lo_10181; __cur_10183 < __hi_10182; __cur_10183++) {
+            SLC_UNUSED uint32_t i_10180 = __cur_10183;
+            slc_list_List_u32_push((&ids_10179), (*slc_list_List_CallArgNode_at_const((&ast->callArgs), (size_t)((*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(argsStart) + (uint64_t)(i_10180)) & 4294967295ULL))) & 18446744073709551615ULL)))))))).exprId);
         }
     }
     if (slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"concat", .len = 6ULL }))) {
-        SLC_UNUSED uint32_t width_10180 = ((uint32_t)0ULL);
+        SLC_UNUSED uint32_t width_10184 = ((uint32_t)0ULL);
         {
-            size_t __lo_10182 = (size_t)(((size_t)0ULL));
-            size_t __hi_10183 = (size_t)(slc_list_List_u32_len((&ids_10175)));
-            for (size_t __cur_10184 = __lo_10182; __cur_10184 < __hi_10183; __cur_10184++) {
-                SLC_UNUSED size_t i_10181 = __cur_10184;
-                SLC_UNUSED uint32_t t_10185 = CheckerState__checkExpr(self, ast, (*slc_list_List_u32_at_const((&ids_10175), (size_t)(i_10181))), NO_ID, diags);
-                if ((t_10185) == (TY_ERROR)) {
-                    uint32_t __ret_10186 = TY_ERROR;
-                    slc_drop_List_u32(&ids_10175);
-                    return __ret_10186;
-                }
-                if ((((TypeArena__kindOf((&self->prog.types), t_10185)) != (TyKind_Int)) || ((t_10185) == (TY_UNTYPED_INT)))) {
-                    ({ __auto_type __op_10187 = self; __auto_type __op_10188 = diags; __auto_type __op_10189 = (&(*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)((*slc_list_List_u32_at_const((&ids_10175), (size_t)(i_10181)))))).sp); CheckerState__err(__op_10187, __op_10188, __op_10189, slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"`bits.concat` takes integers that have a type", .len = 45ULL }))); });
+            size_t __lo_10186 = (size_t)(((size_t)0ULL));
+            size_t __hi_10187 = (size_t)(slc_list_List_u32_len((&ids_10179)));
+            for (size_t __cur_10188 = __lo_10186; __cur_10188 < __hi_10187; __cur_10188++) {
+                SLC_UNUSED size_t i_10185 = __cur_10188;
+                SLC_UNUSED uint32_t t_10189 = CheckerState__checkExpr(self, ast, (*slc_list_List_u32_at_const((&ids_10179), (size_t)(i_10185))), NO_ID, diags);
+                if ((t_10189) == (TY_ERROR)) {
                     uint32_t __ret_10190 = TY_ERROR;
-                    slc_drop_List_u32(&ids_10175);
+                    slc_drop_List_u32(&ids_10179);
                     return __ret_10190;
                 }
-                width_10180 = ((uint32_t)(((uint64_t)(width_10180) + (uint64_t)(((uint32_t)((uint64_t)((*slc_list_List_TypeInfo_at_const((&self->prog.types.infos), (size_t)(t_10185))).width) & 4294967295ULL)))) & 4294967295ULL));
+                if ((((TypeArena__kindOf((&self->prog.types), t_10189)) != (TyKind_Int)) || ((t_10189) == (TY_UNTYPED_INT)))) {
+                    ({ __auto_type __op_10191 = self; __auto_type __op_10192 = diags; __auto_type __op_10193 = (&(*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)((*slc_list_List_u32_at_const((&ids_10179), (size_t)(i_10185)))))).sp); CheckerState__err(__op_10191, __op_10192, __op_10193, slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"`bits.concat` takes integers that have a type", .len = 45ULL }))); });
+                    uint32_t __ret_10194 = TY_ERROR;
+                    slc_drop_List_u32(&ids_10179);
+                    return __ret_10194;
+                }
+                width_10184 = ((uint32_t)(((uint64_t)(width_10184) + (uint64_t)(((uint32_t)((uint64_t)((*slc_list_List_TypeInfo_at_const((&self->prog.types.infos), (size_t)(t_10189))).width) & 4294967295ULL)))) & 4294967295ULL));
             }
         }
-        if ((((slc_list_List_u32_len((&ids_10175))) < (((size_t)2ULL))) || ((width_10180) > (((uint32_t)64ULL))))) {
-            ({ __auto_type __op_10191 = self; __auto_type __op_10192 = diags; __auto_type __op_10193 = sp; CheckerState__err(__op_10191, __op_10192, __op_10193, slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"`bits.concat` takes two or more integers with at most 64 bits in all", .len = 68ULL }))); });
-            uint32_t __ret_10194 = TY_ERROR;
-            slc_drop_List_u32(&ids_10175);
-            return __ret_10194;
+        if ((((slc_list_List_u32_len((&ids_10179))) < (((size_t)2ULL))) || ((width_10184) > (((uint32_t)64ULL))))) {
+            ({ __auto_type __op_10195 = self; __auto_type __op_10196 = diags; __auto_type __op_10197 = sp; CheckerState__err(__op_10195, __op_10196, __op_10197, slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"`bits.concat` takes two or more integers with at most 64 bits in all", .len = 68ULL }))); });
+            uint32_t __ret_10198 = TY_ERROR;
+            slc_drop_List_u32(&ids_10179);
+            return __ret_10198;
         }
-        SLC_UNUSED uint32_t dst_10195 = TypeArena__makeInt((&self->prog.types), ((uint8_t)((uint64_t)(width_10180) & 255ULL)), false);
-        ExprRes __val_10196 = ((ExprRes){0});
-        __val_10196 = slc_fn_mkExprRes(ResKind_MathOp, ((uint32_t)20ULL), dst_10195, false);
-        (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_10196;
-        uint32_t __ret_10197 = dst_10195;
-        slc_drop_List_u32(&ids_10175);
-        return __ret_10197;
+        SLC_UNUSED uint32_t dst_10199 = TypeArena__makeInt((&self->prog.types), ((uint8_t)((uint64_t)(width_10184) & 255ULL)), false);
+        ExprRes __val_10200 = ((ExprRes){0});
+        __val_10200 = slc_fn_mkExprRes(ResKind_MathOp, ((uint32_t)20ULL), dst_10199, false);
+        (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_10200;
+        uint32_t __ret_10201 = dst_10199;
+        slc_drop_List_u32(&ids_10179);
+        return __ret_10201;
     }
-    SLC_UNUSED bool isCarry_10198 = slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"carryAt", .len = 7ULL }));
-    if ((slc_list_List_u32_len((&ids_10175))) != (({
-    SLC_UNUSED size_t __if_10199 = ((size_t)0);
-    if (isCarry_10198) {
-        __if_10199 = ((size_t)((uint64_t)(((uint64_t)4ULL)) & 18446744073709551615ULL));
+    SLC_UNUSED bool isCarry_10202 = slc_str_eq(slc_string_as_str(method), ((slc_str){ .ptr = (const uint8_t*)"carryAt", .len = 7ULL }));
+    if ((slc_list_List_u32_len((&ids_10179))) != (({
+    SLC_UNUSED size_t __if_10203 = ((size_t)0);
+    if (isCarry_10202) {
+        __if_10203 = ((size_t)((uint64_t)(((uint64_t)4ULL)) & 18446744073709551615ULL));
     } else {
-        __if_10199 = ((size_t)3ULL);
-    }
-    __if_10199;
-}))) {
-        ({ __auto_type __op_10200 = self; __auto_type __op_10201 = diags; __auto_type __op_10202 = sp; CheckerState__err(__op_10200, __op_10201, __op_10202, slc_string_from_str(({
-    SLC_UNUSED slc_str __if_10203 = ((slc_str){0});
-    if (isCarry_10198) {
-        __if_10203 = ((slc_str){ .ptr = (const uint8_t*)"`bits.carryAt(bit, a, b, cin)` takes 4 arguments", .len = 48ULL });
-    } else {
-        __if_10203 = ((slc_str){ .ptr = (const uint8_t*)"`bits.extract(x, hi, lo)` takes 3 arguments", .len = 43ULL });
+        __if_10203 = ((size_t)3ULL);
     }
     __if_10203;
-}))); });
-        uint32_t __ret_10204 = TY_ERROR;
-        slc_drop_List_u32(&ids_10175);
-        return __ret_10204;
-    }
-    SLC_UNUSED uint32_t xId_10205 = ((uint32_t)0);
-    if (isCarry_10198) {
-        xId_10205 = (*slc_list_List_u32_at_const((&ids_10175), (size_t)(((size_t)1ULL))));
+}))) {
+        ({ __auto_type __op_10204 = self; __auto_type __op_10205 = diags; __auto_type __op_10206 = sp; CheckerState__err(__op_10204, __op_10205, __op_10206, slc_string_from_str(({
+    SLC_UNUSED slc_str __if_10207 = ((slc_str){0});
+    if (isCarry_10202) {
+        __if_10207 = ((slc_str){ .ptr = (const uint8_t*)"`bits.carryAt(bit, a, b, cin)` takes 4 arguments", .len = 48ULL });
     } else {
-        xId_10205 = (*slc_list_List_u32_at_const((&ids_10175), (size_t)(((size_t)0ULL))));
+        __if_10207 = ((slc_str){ .ptr = (const uint8_t*)"`bits.extract(x, hi, lo)` takes 3 arguments", .len = 43ULL });
     }
-    SLC_UNUSED uint32_t __discard_10206 = CheckerState__checkExpr(self, ast, xId_10205, NO_ID, diags);
-    SLC_UNUSED uint32_t xt_10207 = CheckerState__materializeUntyped(self, ast, xId_10205);
-    if ((xt_10207) == (TY_ERROR)) {
+    __if_10207;
+}))); });
         uint32_t __ret_10208 = TY_ERROR;
-        slc_drop_List_u32(&ids_10175);
+        slc_drop_List_u32(&ids_10179);
         return __ret_10208;
     }
-    SLC_UNUSED TypeInfo xi_10209 = (*slc_list_List_TypeInfo_at_const((&self->prog.types.infos), (size_t)(xt_10207)));
-    if ((xi_10209.kind) != (TyKind_Int)) {
-        ({ __auto_type __op_10210 = self; __auto_type __op_10211 = diags; __auto_type __op_10212 = sp; CheckerState__err(__op_10210, __op_10211, __op_10212, slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"this bit helper requires an integer", .len = 35ULL }))); });
-        uint32_t __ret_10213 = TY_ERROR;
-        slc_drop_List_u32(&ids_10175);
-        return __ret_10213;
-    }
-    SLC_UNUSED uint32_t hiId_10214 = ((uint32_t)0);
-    if (isCarry_10198) {
-        hiId_10214 = (*slc_list_List_u32_at_const((&ids_10175), (size_t)(((size_t)0ULL))));
+    SLC_UNUSED uint32_t xId_10209 = ((uint32_t)0);
+    if (isCarry_10202) {
+        xId_10209 = (*slc_list_List_u32_at_const((&ids_10179), (size_t)(((size_t)1ULL))));
     } else {
-        hiId_10214 = (*slc_list_List_u32_at_const((&ids_10175), (size_t)(((size_t)1ULL))));
+        xId_10209 = (*slc_list_List_u32_at_const((&ids_10179), (size_t)(((size_t)0ULL))));
     }
-    SLC_UNUSED uint32_t __discard_10215 = CheckerState__checkExpr(self, ast, hiId_10214, TY_U32, diags);
-    SLC_UNUSED slc_tup_Tup_u64_bool hi_10216 = CheckerState__evalConstIntDepth(self, ast, hiId_10214, ((uint32_t)0ULL), diags);
-    SLC_UNUSED slc_tup_Tup_u64_bool lo_10217 = ((slc_tup_Tup_u64_bool){ ._0 = ((uint64_t)((uint64_t)(((uint64_t)0ULL)) & 18446744073709551615ULL)), ._1 = true });
-    if ((!(isCarry_10198))) {
-        SLC_UNUSED uint32_t __discard_10219 = CheckerState__checkExpr(self, ast, (*slc_list_List_u32_at_const((&ids_10175), (size_t)(((size_t)2ULL)))), TY_U32, diags);
-        lo_10217 = CheckerState__evalConstIntDepth(self, ast, (*slc_list_List_u32_at_const((&ids_10175), (size_t)(((size_t)2ULL)))), ((uint32_t)0ULL), diags);
+    SLC_UNUSED uint32_t __discard_10210 = CheckerState__checkExpr(self, ast, xId_10209, NO_ID, diags);
+    SLC_UNUSED uint32_t xt_10211 = CheckerState__materializeUntyped(self, ast, xId_10209);
+    if ((xt_10211) == (TY_ERROR)) {
+        uint32_t __ret_10212 = TY_ERROR;
+        slc_drop_List_u32(&ids_10179);
+        return __ret_10212;
     }
-    if ((((((((!((hi_10216)._1))) || ((!((lo_10217)._1))))) || (((hi_10216)._0) >= (((uint64_t)((uint64_t)(xi_10209.width) & 18446744073709551615ULL)))))) || (((lo_10217)._0) > ((hi_10216)._0)))) {
-        ({ __auto_type __op_10220 = self; __auto_type __op_10221 = diags; __auto_type __op_10222 = sp; CheckerState__err(__op_10220, __op_10221, __op_10222, slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"the bit positions must be constants inside the integer, from high to low", .len = 72ULL }))); });
-        uint32_t __ret_10223 = TY_ERROR;
-        slc_drop_List_u32(&ids_10175);
-        return __ret_10223;
+    SLC_UNUSED TypeInfo xi_10213 = (*slc_list_List_TypeInfo_at_const((&self->prog.types.infos), (size_t)(xt_10211)));
+    if ((xi_10213.kind) != (TyKind_Int)) {
+        ({ __auto_type __op_10214 = self; __auto_type __op_10215 = diags; __auto_type __op_10216 = sp; CheckerState__err(__op_10214, __op_10215, __op_10216, slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"this bit helper requires an integer", .len = 35ULL }))); });
+        uint32_t __ret_10217 = TY_ERROR;
+        slc_drop_List_u32(&ids_10179);
+        return __ret_10217;
     }
-    if ((!(isCarry_10198))) {
-        ExprRes __val_10224 = ((ExprRes){0});
-        __val_10224 = slc_fn_mkExprRes(ResKind_MathOp, ((uint32_t)44ULL), ((uint32_t)((uint64_t)((lo_10217)._0) & 4294967295ULL)), false);
-        (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_10224;
-        uint32_t __ret_10225 = TypeArena__makeInt((&self->prog.types), ((uint8_t)((uint64_t)(((uint64_t)(((uint64_t)(((uint64_t)(((uint64_t)((hi_10216)._0) - (uint64_t)((lo_10217)._0)) & 18446744073709551615ULL))) + (uint64_t)(((uint64_t)1ULL))) & 18446744073709551615ULL))) & 255ULL)), false);
-        slc_drop_List_u32(&ids_10175);
-        return __ret_10225;
+    SLC_UNUSED uint32_t hiId_10218 = ((uint32_t)0);
+    if (isCarry_10202) {
+        hiId_10218 = (*slc_list_List_u32_at_const((&ids_10179), (size_t)(((size_t)0ULL))));
+    } else {
+        hiId_10218 = (*slc_list_List_u32_at_const((&ids_10179), (size_t)(((size_t)1ULL))));
     }
-    SLC_UNUSED uint32_t flagT_10226 = TypeArena__makeInt((&self->prog.types), ((uint8_t)1ULL), false);
+    SLC_UNUSED uint32_t __discard_10219 = CheckerState__checkExpr(self, ast, hiId_10218, TY_U32, diags);
+    SLC_UNUSED slc_tup_Tup_u64_bool hi_10220 = CheckerState__evalConstIntDepth(self, ast, hiId_10218, ((uint32_t)0ULL), diags);
+    SLC_UNUSED slc_tup_Tup_u64_bool lo_10221 = ((slc_tup_Tup_u64_bool){ ._0 = ((uint64_t)((uint64_t)(((uint64_t)0ULL)) & 18446744073709551615ULL)), ._1 = true });
+    if ((!(isCarry_10202))) {
+        SLC_UNUSED uint32_t __discard_10223 = CheckerState__checkExpr(self, ast, (*slc_list_List_u32_at_const((&ids_10179), (size_t)(((size_t)2ULL)))), TY_U32, diags);
+        lo_10221 = CheckerState__evalConstIntDepth(self, ast, (*slc_list_List_u32_at_const((&ids_10179), (size_t)(((size_t)2ULL)))), ((uint32_t)0ULL), diags);
+    }
+    if ((((((((!((hi_10220)._1))) || ((!((lo_10221)._1))))) || (((hi_10220)._0) >= (((uint64_t)((uint64_t)(xi_10213.width) & 18446744073709551615ULL)))))) || (((lo_10221)._0) > ((hi_10220)._0)))) {
+        ({ __auto_type __op_10224 = self; __auto_type __op_10225 = diags; __auto_type __op_10226 = sp; CheckerState__err(__op_10224, __op_10225, __op_10226, slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"the bit positions must be constants inside the integer, from high to low", .len = 72ULL }))); });
+        uint32_t __ret_10227 = TY_ERROR;
+        slc_drop_List_u32(&ids_10179);
+        return __ret_10227;
+    }
+    if ((!(isCarry_10202))) {
+        ExprRes __val_10228 = ((ExprRes){0});
+        __val_10228 = slc_fn_mkExprRes(ResKind_MathOp, ((uint32_t)44ULL), ((uint32_t)((uint64_t)((lo_10221)._0) & 4294967295ULL)), false);
+        (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_10228;
+        uint32_t __ret_10229 = TypeArena__makeInt((&self->prog.types), ((uint8_t)((uint64_t)(((uint64_t)(((uint64_t)(((uint64_t)(((uint64_t)((hi_10220)._0) - (uint64_t)((lo_10221)._0)) & 18446744073709551615ULL))) + (uint64_t)(((uint64_t)1ULL))) & 18446744073709551615ULL))) & 255ULL)), false);
+        slc_drop_List_u32(&ids_10179);
+        return __ret_10229;
+    }
+    SLC_UNUSED uint32_t flagT_10230 = TypeArena__makeInt((&self->prog.types), ((uint8_t)1ULL), false);
     {
-        size_t __lo_10228 = (size_t)(((size_t)2ULL));
-        size_t __hi_10229 = (size_t)(slc_list_List_u32_len((&ids_10175)));
-        for (size_t __cur_10230 = __lo_10228; __cur_10230 < __hi_10229; __cur_10230++) {
-            SLC_UNUSED size_t i_10227 = __cur_10230;
-            SLC_UNUSED uint32_t want_10231 = ((uint32_t)0);
-            if ((i_10227) == (((size_t)2ULL))) {
-                want_10231 = xt_10207;
+        size_t __lo_10232 = (size_t)(((size_t)2ULL));
+        size_t __hi_10233 = (size_t)(slc_list_List_u32_len((&ids_10179)));
+        for (size_t __cur_10234 = __lo_10232; __cur_10234 < __hi_10233; __cur_10234++) {
+            SLC_UNUSED size_t i_10231 = __cur_10234;
+            SLC_UNUSED uint32_t want_10235 = ((uint32_t)0);
+            if ((i_10231) == (((size_t)2ULL))) {
+                want_10235 = xt_10211;
             } else {
-                want_10231 = flagT_10226;
+                want_10235 = flagT_10230;
             }
-            SLC_UNUSED Span aSp_10232 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)((*slc_list_List_u32_at_const((&ids_10175), (size_t)(i_10227)))))).sp;
-            SLC_UNUSED uint32_t __discard_10233 = CheckerState__checkExpr(self, ast, (*slc_list_List_u32_at_const((&ids_10175), (size_t)(i_10227))), want_10231, diags);
-            SLC_UNUSED bool __discard_10234 = CheckerState__unifyAssign(self, ast, want_10231, (*slc_list_List_u32_at_const((&ids_10175), (size_t)(i_10227))), (&aSp_10232), diags);
+            SLC_UNUSED Span aSp_10236 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)((*slc_list_List_u32_at_const((&ids_10179), (size_t)(i_10231)))))).sp;
+            SLC_UNUSED uint32_t __discard_10237 = CheckerState__checkExpr(self, ast, (*slc_list_List_u32_at_const((&ids_10179), (size_t)(i_10231))), want_10235, diags);
+            SLC_UNUSED bool __discard_10238 = CheckerState__unifyAssign(self, ast, want_10235, (*slc_list_List_u32_at_const((&ids_10179), (size_t)(i_10231))), (&aSp_10236), diags);
         }
     }
-    ExprRes __val_10235 = ((ExprRes){0});
-    __val_10235 = slc_fn_mkExprRes(ResKind_MathOp, ((uint32_t)43ULL), ((uint32_t)((uint64_t)((hi_10216)._0) & 4294967295ULL)), false);
-    (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_10235;
-    uint32_t __ret_10236 = flagT_10226;
-    slc_drop_List_u32(&ids_10175);
-    return __ret_10236;
+    ExprRes __val_10239 = ((ExprRes){0});
+    __val_10239 = slc_fn_mkExprRes(ResKind_MathOp, ((uint32_t)43ULL), ((uint32_t)((uint64_t)((hi_10220)._0) & 4294967295ULL)), false);
+    (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_10239;
+    uint32_t __ret_10240 = flagT_10230;
+    slc_drop_List_u32(&ids_10179);
+    return __ret_10240;
 }
 
 static SLC_UNUSED uint32_t CheckerState__checkBitOp(CheckerState* self, Ast* ast, uint32_t eid, uint32_t op, uint32_t recvId, uint32_t argsStart, uint32_t argsLen, const Span* sp, DiagBag* diags) {
-    SLC_UNUSED uint32_t skip_10237 = ((uint32_t)0);
+    SLC_UNUSED uint32_t skip_10241 = ((uint32_t)0);
     if ((recvId) != (NO_ID)) {
-        skip_10237 = ((uint32_t)0ULL);
+        skip_10241 = ((uint32_t)0ULL);
     } else {
-        skip_10237 = ((uint32_t)1ULL);
+        skip_10241 = ((uint32_t)1ULL);
     }
-    SLC_UNUSED uint32_t xId_10238 = ((uint32_t)0);
+    SLC_UNUSED uint32_t xId_10242 = ((uint32_t)0);
     if ((recvId) != (NO_ID)) {
-        xId_10238 = recvId;
+        xId_10242 = recvId;
     } else {
-        xId_10238 = (*slc_list_List_CallArgNode_at_const((&ast->callArgs), (size_t)((*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(argsStart)))))).exprId;
+        xId_10242 = (*slc_list_List_CallArgNode_at_const((&ast->callArgs), (size_t)((*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(argsStart)))))).exprId;
     }
-    SLC_UNUSED uint32_t xt_10239 = CheckerState__materializeUntyped(self, ast, xId_10238);
-    if ((xt_10239) == (TY_ERROR)) {
+    SLC_UNUSED uint32_t xt_10243 = CheckerState__materializeUntyped(self, ast, xId_10242);
+    if ((xt_10243) == (TY_ERROR)) {
         return TY_ERROR;
     }
-    if ((TypeArena__kindOf((&self->prog.types), xt_10239)) != (TyKind_Int)) {
-        ({ __auto_type __op_10240 = self; __auto_type __op_10241 = diags; __auto_type __op_10242 = sp; CheckerState__err(__op_10240, __op_10241, __op_10242, slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"this bit helper requires an integer", .len = 35ULL }))); });
+    if ((TypeArena__kindOf((&self->prog.types), xt_10243)) != (TyKind_Int)) {
+        ({ __auto_type __op_10244 = self; __auto_type __op_10245 = diags; __auto_type __op_10246 = sp; CheckerState__err(__op_10244, __op_10245, __op_10246, slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"this bit helper requires an integer", .len = 35ULL }))); });
         return TY_ERROR;
     }
-    SLC_UNUSED bool unary_10243 = (((op) >= (((uint32_t)34ULL))) && ((op) <= (((uint32_t)36ULL))));
-    SLC_UNUSED uint32_t want_10244 = ((uint32_t)0);
-    if (unary_10243) {
-        want_10244 = ((uint32_t)0ULL);
+    SLC_UNUSED bool unary_10247 = (((op) >= (((uint32_t)34ULL))) && ((op) <= (((uint32_t)36ULL))));
+    SLC_UNUSED uint32_t want_10248 = ((uint32_t)0);
+    if (unary_10247) {
+        want_10248 = ((uint32_t)0ULL);
     } else {
-        want_10244 = ((uint32_t)1ULL);
+        want_10248 = ((uint32_t)1ULL);
     }
-    if ((argsLen) != (((uint32_t)(((uint64_t)(want_10244) + (uint64_t)(skip_10237)) & 4294967295ULL)))) {
-        ({ __auto_type __op_10245 = self; __auto_type __op_10246 = diags; __auto_type __op_10247 = sp; CheckerState__err(__op_10245, __op_10246, __op_10247, slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"wrong number of arguments for this bit helper", .len = 45ULL }))); });
+    if ((argsLen) != (((uint32_t)(((uint64_t)(want_10248) + (uint64_t)(skip_10241)) & 4294967295ULL)))) {
+        ({ __auto_type __op_10249 = self; __auto_type __op_10250 = diags; __auto_type __op_10251 = sp; CheckerState__err(__op_10249, __op_10250, __op_10251, slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"wrong number of arguments for this bit helper", .len = 45ULL }))); });
         return TY_ERROR;
     }
-    if ((!(unary_10243))) {
-        SLC_UNUSED uint32_t aid_10248 = (*slc_list_List_CallArgNode_at_const((&ast->callArgs), (size_t)((*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(argsStart) + (uint64_t)(skip_10237)) & 4294967295ULL))) & 18446744073709551615ULL)))))))).exprId;
-        SLC_UNUSED Span aSp_10249 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(aid_10248))).sp;
+    if ((!(unary_10247))) {
+        SLC_UNUSED uint32_t aid_10252 = (*slc_list_List_CallArgNode_at_const((&ast->callArgs), (size_t)((*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(argsStart) + (uint64_t)(skip_10241)) & 4294967295ULL))) & 18446744073709551615ULL)))))))).exprId;
+        SLC_UNUSED Span aSp_10253 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(aid_10252))).sp;
         if ((op) <= (((uint32_t)31ULL))) {
-            SLC_UNUSED uint32_t t_10250 = CheckerState__checkExpr(self, ast, aid_10248, NO_ID, diags);
-            if ((t_10250) == (TY_UNTYPED_INT)) {
-                CheckerState__coerceExpr(self, ast, aid_10248, xt_10239);
-            } else if ((((t_10250) != (TY_ERROR)) && ((TypeArena__kindOf((&self->prog.types), t_10250)) != (TyKind_Int)))) {
-                ({ __auto_type __op_10251 = self; __auto_type __op_10252 = diags; CheckerState__err(__op_10251, __op_10252, (&aSp_10249), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"a rotate count must be an integer", .len = 33ULL }))); });
+            SLC_UNUSED uint32_t t_10254 = CheckerState__checkExpr(self, ast, aid_10252, NO_ID, diags);
+            if ((t_10254) == (TY_UNTYPED_INT)) {
+                CheckerState__coerceExpr(self, ast, aid_10252, xt_10243);
+            } else if ((((t_10254) != (TY_ERROR)) && ((TypeArena__kindOf((&self->prog.types), t_10254)) != (TyKind_Int)))) {
+                ({ __auto_type __op_10255 = self; __auto_type __op_10256 = diags; CheckerState__err(__op_10255, __op_10256, (&aSp_10253), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"a rotate count must be an integer", .len = 33ULL }))); });
             }
         } else {
-            SLC_UNUSED uint32_t at_10253 = ((uint32_t)0);
+            SLC_UNUSED uint32_t at_10257 = ((uint32_t)0);
             if ((op) <= (((uint32_t)33ULL))) {
-                at_10253 = TypeArena__makeInt((&self->prog.types), ((uint8_t)1ULL), false);
+                at_10257 = TypeArena__makeInt((&self->prog.types), ((uint8_t)1ULL), false);
             } else {
-                at_10253 = xt_10239;
+                at_10257 = xt_10243;
             }
-            SLC_UNUSED uint32_t __discard_10254 = CheckerState__checkExpr(self, ast, aid_10248, at_10253, diags);
-            SLC_UNUSED bool __discard_10255 = CheckerState__unifyAssign(self, ast, at_10253, aid_10248, (&aSp_10249), diags);
+            SLC_UNUSED uint32_t __discard_10258 = CheckerState__checkExpr(self, ast, aid_10252, at_10257, diags);
+            SLC_UNUSED bool __discard_10259 = CheckerState__unifyAssign(self, ast, at_10257, aid_10252, (&aSp_10253), diags);
         }
     }
-    ExprRes __val_10256 = ((ExprRes){0});
-    __val_10256 = slc_fn_mkExprRes(ResKind_MathOp, op, xt_10239, (recvId) != (NO_ID));
-    (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_10256;
+    ExprRes __val_10260 = ((ExprRes){0});
+    __val_10260 = slc_fn_mkExprRes(ResKind_MathOp, op, xt_10243, (recvId) != (NO_ID));
+    (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_10260;
     if ((((op) == (((uint32_t)34ULL))) || ((op) == (((uint32_t)35ULL))))) {
         return TY_U32;
     } else {
-        return xt_10239;
+        return xt_10243;
     }
 }
 
 static SLC_UNUSED uint32_t CheckerState__checkCopyMethod(CheckerState* self, Ast* ast, uint32_t eid, uint32_t recvId, uint32_t rt, uint32_t cop, uint32_t want, uint32_t argsStart, uint32_t argsLen, const Span* sp, DiagBag* diags) {
-    SLC_UNUSED TypeInfo rti_10257 = (*slc_list_List_TypeInfo_at_const((&self->prog.types.infos), (size_t)(rt)));
+    SLC_UNUSED TypeInfo rti_10261 = (*slc_list_List_TypeInfo_at_const((&self->prog.types.infos), (size_t)(rt)));
     if ((argsLen) != (want)) {
-        ({ __auto_type __op_10258 = self; __auto_type __op_10259 = diags; __auto_type __op_10260 = sp; CheckerState__err(__op_10258, __op_10259, __op_10260, slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"wrong number of arguments for a copy", .len = 36ULL }))); });
+        ({ __auto_type __op_10262 = self; __auto_type __op_10263 = diags; __auto_type __op_10264 = sp; CheckerState__err(__op_10262, __op_10263, __op_10264, slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"wrong number of arguments for a copy", .len = 36ULL }))); });
         return TY_ERROR;
     }
     if (CheckedProg__needsDrop((&self->prog), ({
-    SLC_UNUSED uint32_t __if_10261 = ((uint32_t)0);
+    SLC_UNUSED uint32_t __if_10265 = ((uint32_t)0);
     if ((cop) == (((uint32_t)0ULL))) {
-        __if_10261 = rt;
+        __if_10265 = rt;
     } else {
-        __if_10261 = rti_10257.elem;
+        __if_10265 = rti_10261.elem;
     }
-    __if_10261;
+    __if_10265;
 }))) {
-        ({ __auto_type __op_10262 = self; __auto_type __op_10263 = diags; __auto_type __op_10264 = sp; CheckerState__err(__op_10262, __op_10263, __op_10264, slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"cannot copy a type that owns memory", .len = 35ULL }))); });
+        ({ __auto_type __op_10266 = self; __auto_type __op_10267 = diags; __auto_type __op_10268 = sp; CheckerState__err(__op_10266, __op_10267, __op_10268, slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"cannot copy a type that owns memory", .len = 35ULL }))); });
         return TY_ERROR;
     }
-    ExprRes __val_10265 = ((ExprRes){0});
-    __val_10265 = slc_fn_mkExprRes(ResKind_CopyOp, cop, rt, false);
-    (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_10265;
+    ExprRes __val_10269 = ((ExprRes){0});
+    __val_10269 = slc_fn_mkExprRes(ResKind_CopyOp, cop, rt, false);
+    (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_10269;
     if ((cop) == (((uint32_t)0ULL))) {
         return rt;
     }
-    if ((((rti_10257.kind) == (TyKind_Slice)) && ((!(rti_10257.isMut))))) {
-        SLC_UNUSED ExprNode rex_10266 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(recvId)));
-        if ((((rex_10266.kind) != (ExprKind_SliceRange)) || ((TypeArena__kindOf((&self->prog.types), (*slc_list_List_u32_at_const((&self->prog.exprTypes), (size_t)(rex_10266.lhsId))))) != (TyKind_Array)))) {
-            ({ __auto_type __op_10267 = self; __auto_type __op_10268 = diags; __auto_type __op_10269 = sp; CheckerState__err(__op_10267, __op_10268, __op_10269, slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"cannot copy into an immutable slice", .len = 35ULL }))); });
+    if ((((rti_10261.kind) == (TyKind_Slice)) && ((!(rti_10261.isMut))))) {
+        SLC_UNUSED ExprNode rex_10270 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(recvId)));
+        if ((((rex_10270.kind) != (ExprKind_SliceRange)) || ((TypeArena__kindOf((&self->prog.types), (*slc_list_List_u32_at_const((&self->prog.exprTypes), (size_t)(rex_10270.lhsId))))) != (TyKind_Array)))) {
+            ({ __auto_type __op_10271 = self; __auto_type __op_10272 = diags; __auto_type __op_10273 = sp; CheckerState__err(__op_10271, __op_10272, __op_10273, slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"cannot copy into an immutable slice", .len = 35ULL }))); });
             return TY_ERROR;
         }
-        uint32_t __val_10270 = ((uint32_t)0);
-        __val_10270 = TypeArena__makeSlice((&self->prog.types), rti_10257.elem, true);
-        (*slc_list_List_u32_at_mut((&self->prog.exprTypes), (size_t)(recvId))) = __val_10270;
+        uint32_t __val_10274 = ((uint32_t)0);
+        __val_10274 = TypeArena__makeSlice((&self->prog.types), rti_10261.elem, true);
+        (*slc_list_List_u32_at_mut((&self->prog.exprTypes), (size_t)(recvId))) = __val_10274;
     }
     if ((cop) == (((uint32_t)2ULL))) {
         {
-            uint32_t __lo_10272 = (uint32_t)(((uint32_t)0ULL));
-            uint32_t __hi_10273 = (uint32_t)(argsLen);
-            for (uint32_t __cur_10274 = __lo_10272; __cur_10274 < __hi_10273; __cur_10274++) {
-                SLC_UNUSED uint32_t i_10271 = __cur_10274;
-                SLC_UNUSED uint32_t aid_10275 = (*slc_list_List_CallArgNode_at_const((&ast->callArgs), (size_t)((*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(argsStart) + (uint64_t)(i_10271)) & 4294967295ULL))) & 18446744073709551615ULL)))))))).exprId;
-                SLC_UNUSED uint32_t __discard_10276 = CheckerState__checkExpr(self, ast, aid_10275, TY_USIZE, diags);
-                SLC_UNUSED Span _astArg43_10277 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(aid_10275))).sp;
-                SLC_UNUSED bool __discard_10278 = CheckerState__unifyAssign(self, ast, TY_USIZE, aid_10275, (&_astArg43_10277), diags);
+            uint32_t __lo_10276 = (uint32_t)(((uint32_t)0ULL));
+            uint32_t __hi_10277 = (uint32_t)(argsLen);
+            for (uint32_t __cur_10278 = __lo_10276; __cur_10278 < __hi_10277; __cur_10278++) {
+                SLC_UNUSED uint32_t i_10275 = __cur_10278;
+                SLC_UNUSED uint32_t aid_10279 = (*slc_list_List_CallArgNode_at_const((&ast->callArgs), (size_t)((*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(argsStart) + (uint64_t)(i_10275)) & 4294967295ULL))) & 18446744073709551615ULL)))))))).exprId;
+                SLC_UNUSED uint32_t __discard_10280 = CheckerState__checkExpr(self, ast, aid_10279, TY_USIZE, diags);
+                SLC_UNUSED Span _astArg43_10281 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(aid_10279))).sp;
+                SLC_UNUSED bool __discard_10282 = CheckerState__unifyAssign(self, ast, TY_USIZE, aid_10279, (&_astArg43_10281), diags);
             }
         }
         return TY_VOID;
     }
-    SLC_UNUSED uint32_t aid_10279 = (*slc_list_List_CallArgNode_at_const((&ast->callArgs), (size_t)((*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(argsStart)))))).exprId;
-    SLC_UNUSED uint32_t exp_10280 = ((uint32_t)0);
-    if ((rti_10257.kind) == (TyKind_Array)) {
-        exp_10280 = rt;
+    SLC_UNUSED uint32_t aid_10283 = (*slc_list_List_CallArgNode_at_const((&ast->callArgs), (size_t)((*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(argsStart)))))).exprId;
+    SLC_UNUSED uint32_t exp_10284 = ((uint32_t)0);
+    if ((rti_10261.kind) == (TyKind_Array)) {
+        exp_10284 = rt;
     } else {
-        exp_10280 = TypeArena__makeSlice((&self->prog.types), rti_10257.elem, false);
+        exp_10284 = TypeArena__makeSlice((&self->prog.types), rti_10261.elem, false);
     }
-    SLC_UNUSED uint32_t st_10281 = CheckerState__checkExpr(self, ast, aid_10279, exp_10280, diags);
-    if ((st_10281) == (TY_ERROR)) {
+    SLC_UNUSED uint32_t st_10285 = CheckerState__checkExpr(self, ast, aid_10283, exp_10284, diags);
+    if ((st_10285) == (TY_ERROR)) {
         return TY_ERROR;
     }
-    SLC_UNUSED TypeInfo sti_10282 = (*slc_list_List_TypeInfo_at_const((&self->prog.types.infos), (size_t)(st_10281)));
-    if ((((((sti_10282.kind) != (TyKind_Array)) && ((sti_10282.kind) != (TyKind_Slice)))) || ((sti_10282.elem) != (rti_10257.elem)))) {
-        ({ __auto_type __op_10283 = self; __auto_type __op_10284 = diags; __auto_type __op_10285 = sp; CheckerState__err(__op_10283, __op_10284, __op_10285, slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"`.copyFrom` expects an array or a slice of the same element type", .len = 64ULL }))); });
-    } else if ((((((sti_10282.kind) == (TyKind_Array)) && ((rti_10257.kind) == (TyKind_Array)))) && ((sti_10282.arrLen) != (rti_10257.arrLen)))) {
-        ({ __auto_type __op_10286 = self; __auto_type __op_10287 = diags; __auto_type __op_10288 = sp; CheckerState__err(__op_10286, __op_10287, __op_10288, slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"`.copyFrom` needs equal lengths", .len = 31ULL }))); });
+    SLC_UNUSED TypeInfo sti_10286 = (*slc_list_List_TypeInfo_at_const((&self->prog.types.infos), (size_t)(st_10285)));
+    if ((((((sti_10286.kind) != (TyKind_Array)) && ((sti_10286.kind) != (TyKind_Slice)))) || ((sti_10286.elem) != (rti_10261.elem)))) {
+        ({ __auto_type __op_10287 = self; __auto_type __op_10288 = diags; __auto_type __op_10289 = sp; CheckerState__err(__op_10287, __op_10288, __op_10289, slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"`.copyFrom` expects an array or a slice of the same element type", .len = 64ULL }))); });
+    } else if ((((((sti_10286.kind) == (TyKind_Array)) && ((rti_10261.kind) == (TyKind_Array)))) && ((sti_10286.arrLen) != (rti_10261.arrLen)))) {
+        ({ __auto_type __op_10290 = self; __auto_type __op_10291 = diags; __auto_type __op_10292 = sp; CheckerState__err(__op_10290, __op_10291, __op_10292, slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"`.copyFrom` needs equal lengths", .len = 31ULL }))); });
     }
     return TY_VOID;
 }
 
 static SLC_UNUSED void CheckerState__rejectTemporaryRead(CheckerState* self, Ast* ast, uint32_t eid, DiagBag* diags) {
-    SLC_UNUSED ExprNode ex_10289 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(eid)));
-    SLC_UNUSED ExprRes er_10290 = (*slc_list_List_ExprRes_at_const((&self->prog.exprRes), (size_t)(eid)));
-    SLC_UNUSED bool isSlice_10291 = (((ex_10289.kind) == (ExprKind_SliceRange)) || ((((er_10290.kind) == (ResKind_ListOp)) && ((er_10290.targetId) == (((uint32_t)7ULL))))));
-    if ((((!(isSlice_10291))) && ((!(CheckedProg__isPart((&self->prog), ast, eid)))))) {
+    SLC_UNUSED ExprNode ex_10293 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(eid)));
+    SLC_UNUSED ExprRes er_10294 = (*slc_list_List_ExprRes_at_const((&self->prog.exprRes), (size_t)(eid)));
+    SLC_UNUSED bool isSlice_10295 = (((ex_10293.kind) == (ExprKind_SliceRange)) || ((((er_10294.kind) == (ResKind_ListOp)) && ((er_10294.targetId) == (((uint32_t)7ULL))))));
+    if ((((!(isSlice_10295))) && ((!(CheckedProg__isPart((&self->prog), ast, eid)))))) {
         return;
     }
-    SLC_UNUSED uint32_t bt_10292 = (*slc_list_List_u32_at_const((&self->prog.exprTypes), (size_t)(ex_10289.lhsId)));
-    if ((((((bt_10292) == (TY_ERROR)) || ((bt_10292) == (NO_ID)))) || ((!(CheckedProg__isTemporary((&self->prog), ast, ex_10289.lhsId)))))) {
+    SLC_UNUSED uint32_t bt_10296 = (*slc_list_List_u32_at_const((&self->prog.exprTypes), (size_t)(ex_10293.lhsId)));
+    if ((((((bt_10296) == (TY_ERROR)) || ((bt_10296) == (NO_ID)))) || ((!(CheckedProg__isTemporary((&self->prog), ast, ex_10293.lhsId)))))) {
         return;
     }
-    SLC_UNUSED TyKind kind_10293 = TypeArena__kindOf((&self->prog.types), bt_10292);
-    if (((isSlice_10291) && ((((kind_10293) == (TyKind_Array)) || ((kind_10293) == (TyKind_List)))))) {
-        ({ __auto_type __op_10294 = self; __auto_type __op_10295 = diags; CheckerState__errCode(__op_10294, __op_10295, ((slc_str){ .ptr = (const uint8_t*)"E0305", .len = 5ULL }), (&ex_10289.sp), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"cannot take a slice of a temporary value; give the value a name first", .len = 69ULL }))); });
-    } else if ((((!(CheckedProg__isPart((&self->prog), ast, ex_10289.lhsId)))) && (CheckedProg__needsDrop((&self->prog), bt_10292)))) {
-        ({ __auto_type __op_10296 = self; __auto_type __op_10297 = diags; CheckerState__errCode(__op_10296, __op_10297, ((slc_str){ .ptr = (const uint8_t*)"E0305", .len = 5ULL }), (&ex_10289.sp), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"cannot read a part of a temporary value that owns memory; give the value a name first", .len = 85ULL }))); });
+    SLC_UNUSED TyKind kind_10297 = TypeArena__kindOf((&self->prog.types), bt_10296);
+    if (((isSlice_10295) && ((((kind_10297) == (TyKind_Array)) || ((kind_10297) == (TyKind_List)))))) {
+        ({ __auto_type __op_10298 = self; __auto_type __op_10299 = diags; CheckerState__errCode(__op_10298, __op_10299, ((slc_str){ .ptr = (const uint8_t*)"E0305", .len = 5ULL }), (&ex_10293.sp), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"cannot take a slice of a temporary value; give the value a name first", .len = 69ULL }))); });
+    } else if ((((!(CheckedProg__isPart((&self->prog), ast, ex_10293.lhsId)))) && (CheckedProg__needsDrop((&self->prog), bt_10296)))) {
+        ({ __auto_type __op_10300 = self; __auto_type __op_10301 = diags; CheckerState__errCode(__op_10300, __op_10301, ((slc_str){ .ptr = (const uint8_t*)"E0305", .len = 5ULL }), (&ex_10293.sp), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"cannot read a part of a temporary value that owns memory; give the value a name first", .len = 85ULL }))); });
     }
 }
 
 static SLC_UNUSED uint32_t CheckerState__checkMethodCall(CheckerState* self, Ast* ast, uint32_t eid, const ExprNode* ex, uint32_t expected, DiagBag* diags) {
-    SLC_UNUSED slc_string method_10298 = slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&ast->strs), (size_t)(ex->textId))));
-    SLC_UNUSED ExprNode recvEx_10299 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(ex->lhsId)));
-    if ((recvEx_10299.kind) == (ExprKind_Ident)) {
-        SLC_UNUSED slc_string rname_10300 = slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&ast->strs), (size_t)(recvEx_10299.textId))));
-        SLC_UNUSED slc_tup_Tup_u32_bool_bool lv_10301 = CheckerState__lookupVar(self, (&rname_10300));
-        if ((!((lv_10301)._2))) {
-            if (((slc_str_eq(slc_string_as_str((&rname_10300)), ((slc_str){ .ptr = (const uint8_t*)"bits", .len = 4ULL }))) && (((((slc_str_eq(slc_string_as_str((&method_10298)), ((slc_str){ .ptr = (const uint8_t*)"concat", .len = 6ULL }))) || (slc_str_eq(slc_string_as_str((&method_10298)), ((slc_str){ .ptr = (const uint8_t*)"carryAt", .len = 7ULL }))))) || (slc_str_eq(slc_string_as_str((&method_10298)), ((slc_str){ .ptr = (const uint8_t*)"extract", .len = 7ULL }))))))) {
-                uint32_t __ret_10302 = CheckerState__checkBitsCall(self, ast, eid, (&method_10298), ex->itemsStart, ex->itemsLen, (&ex->sp), diags);
-                slc_drop_String(&rname_10300);
-                slc_drop_String(&method_10298);
-                return __ret_10302;
+    SLC_UNUSED slc_string method_10302 = slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&ast->strs), (size_t)(ex->textId))));
+    SLC_UNUSED ExprNode recvEx_10303 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(ex->lhsId)));
+    if ((recvEx_10303.kind) == (ExprKind_Ident)) {
+        SLC_UNUSED slc_string rname_10304 = slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&ast->strs), (size_t)(recvEx_10303.textId))));
+        SLC_UNUSED slc_tup_Tup_u32_bool_bool lv_10305 = CheckerState__lookupVar(self, (&rname_10304));
+        if ((!((lv_10305)._2))) {
+            if (((slc_str_eq(slc_string_as_str((&rname_10304)), ((slc_str){ .ptr = (const uint8_t*)"bits", .len = 4ULL }))) && (((((slc_str_eq(slc_string_as_str((&method_10302)), ((slc_str){ .ptr = (const uint8_t*)"concat", .len = 6ULL }))) || (slc_str_eq(slc_string_as_str((&method_10302)), ((slc_str){ .ptr = (const uint8_t*)"carryAt", .len = 7ULL }))))) || (slc_str_eq(slc_string_as_str((&method_10302)), ((slc_str){ .ptr = (const uint8_t*)"extract", .len = 7ULL }))))))) {
+                uint32_t __ret_10306 = CheckerState__checkBitsCall(self, ast, eid, (&method_10302), ex->itemsStart, ex->itemsLen, (&ex->sp), diags);
+                slc_drop_String(&rname_10304);
+                slc_drop_String(&method_10302);
+                return __ret_10306;
             }
-            if (((((((slc_str_eq(slc_string_as_str((&method_10298)), ((slc_str){ .ptr = (const uint8_t*)"load", .len = 4ULL }))) || (slc_str_eq(slc_string_as_str((&method_10298)), ((slc_str){ .ptr = (const uint8_t*)"splat", .len = 5ULL }))))) && ((ex->itemsLen) == (((uint32_t)1ULL))))) && ((slc_str_len(slc_string_as_str((&rname_10300)))) >= (((size_t)5ULL))))) {
-                SLC_UNUSED uint32_t vt_10303 = TypeArena__resolveBuiltinName((&self->prog.types), (&rname_10300));
-                if ((((vt_10303) != (NO_ID)) && ((TypeArena__kindOf((&self->prog.types), vt_10303)) == (TyKind_Vec)))) {
-                    CheckerState__checkVecMake(self, ast, eid, vt_10303, slc_str_eq(slc_string_as_str((&method_10298)), ((slc_str){ .ptr = (const uint8_t*)"load", .len = 4ULL })), ex, diags);
-                    uint32_t __ret_10304 = vt_10303;
-                    slc_drop_String(&rname_10300);
-                    slc_drop_String(&method_10298);
-                    return __ret_10304;
-                }
-            }
-            if (slc_str_eq(slc_string_as_str((&rname_10300)), ((slc_str){ .ptr = (const uint8_t*)"bits", .len = 4ULL }))) {
-                SLC_UNUSED uint32_t bo_10305 = slc_fn_bitOpCode((&method_10298));
-                if ((((bo_10305) != (NO_ID)) && ((ex->itemsLen) > (((uint32_t)0ULL))))) {
-                    SLC_UNUSED uint32_t a0_10306 = (*slc_list_List_CallArgNode_at_const((&ast->callArgs), (size_t)((*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(ex->itemsStart)))))).exprId;
-                    SLC_UNUSED uint32_t __discard_10307 = CheckerState__checkExpr(self, ast, a0_10306, NO_ID, diags);
-                    uint32_t __ret_10308 = CheckerState__checkBitOp(self, ast, eid, bo_10305, NO_ID, ex->itemsStart, ex->itemsLen, (&ex->sp), diags);
-                    slc_drop_String(&rname_10300);
-                    slc_drop_String(&method_10298);
+            if (((((((slc_str_eq(slc_string_as_str((&method_10302)), ((slc_str){ .ptr = (const uint8_t*)"load", .len = 4ULL }))) || (slc_str_eq(slc_string_as_str((&method_10302)), ((slc_str){ .ptr = (const uint8_t*)"splat", .len = 5ULL }))))) && ((ex->itemsLen) == (((uint32_t)1ULL))))) && ((slc_str_len(slc_string_as_str((&rname_10304)))) >= (((size_t)5ULL))))) {
+                SLC_UNUSED uint32_t vt_10307 = TypeArena__resolveBuiltinName((&self->prog.types), (&rname_10304));
+                if ((((vt_10307) != (NO_ID)) && ((TypeArena__kindOf((&self->prog.types), vt_10307)) == (TyKind_Vec)))) {
+                    CheckerState__checkVecMake(self, ast, eid, vt_10307, slc_str_eq(slc_string_as_str((&method_10302)), ((slc_str){ .ptr = (const uint8_t*)"load", .len = 4ULL })), ex, diags);
+                    uint32_t __ret_10308 = vt_10307;
+                    slc_drop_String(&rname_10304);
+                    slc_drop_String(&method_10302);
                     return __ret_10308;
                 }
             }
-            if (slc_str_eq(slc_string_as_str((&rname_10300)), ((slc_str){ .ptr = (const uint8_t*)"os", .len = 2ULL }))) {
-                uint32_t __ret_10309 = CheckerState__checkOsCall(self, ast, eid, (&method_10298), ex->itemsStart, ex->itemsLen, (&ex->sp), diags);
-                slc_drop_String(&rname_10300);
-                slc_drop_String(&method_10298);
-                return __ret_10309;
+            if (slc_str_eq(slc_string_as_str((&rname_10304)), ((slc_str){ .ptr = (const uint8_t*)"bits", .len = 4ULL }))) {
+                SLC_UNUSED uint32_t bo_10309 = slc_fn_bitOpCode((&method_10302));
+                if ((((bo_10309) != (NO_ID)) && ((ex->itemsLen) > (((uint32_t)0ULL))))) {
+                    SLC_UNUSED uint32_t a0_10310 = (*slc_list_List_CallArgNode_at_const((&ast->callArgs), (size_t)((*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(ex->itemsStart)))))).exprId;
+                    SLC_UNUSED uint32_t __discard_10311 = CheckerState__checkExpr(self, ast, a0_10310, NO_ID, diags);
+                    uint32_t __ret_10312 = CheckerState__checkBitOp(self, ast, eid, bo_10309, NO_ID, ex->itemsStart, ex->itemsLen, (&ex->sp), diags);
+                    slc_drop_String(&rname_10304);
+                    slc_drop_String(&method_10302);
+                    return __ret_10312;
+                }
             }
-            if (slc_str_eq(slc_string_as_str((&rname_10300)), ((slc_str){ .ptr = (const uint8_t*)"math", .len = 4ULL }))) {
-                SLC_UNUSED slc_tup_Tup_u32_bool mo_10310 = slc_fn_mathOpCode((&method_10298));
-                if ((((mo_10310)._1) && ((!(((CheckerState__hasImport(self, (&rname_10300))) && (CheckerState__hasOwnFn(self, (&rname_10300), (&method_10298))))))))) {
-                    SLC_UNUSED uint32_t ft_10311 = NO_ID;
+            if (slc_str_eq(slc_string_as_str((&rname_10304)), ((slc_str){ .ptr = (const uint8_t*)"os", .len = 2ULL }))) {
+                uint32_t __ret_10313 = CheckerState__checkOsCall(self, ast, eid, (&method_10302), ex->itemsStart, ex->itemsLen, (&ex->sp), diags);
+                slc_drop_String(&rname_10304);
+                slc_drop_String(&method_10302);
+                return __ret_10313;
+            }
+            if (slc_str_eq(slc_string_as_str((&rname_10304)), ((slc_str){ .ptr = (const uint8_t*)"math", .len = 4ULL }))) {
+                SLC_UNUSED slc_tup_Tup_u32_bool mo_10314 = slc_fn_mathOpCode((&method_10302));
+                if ((((mo_10314)._1) && ((!(((CheckerState__hasImport(self, (&rname_10304))) && (CheckerState__hasOwnFn(self, (&rname_10304), (&method_10302))))))))) {
+                    SLC_UNUSED uint32_t ft_10315 = NO_ID;
                     {
-                        uint32_t __lo_10313 = (uint32_t)(((uint32_t)0ULL));
-                        uint32_t __hi_10314 = (uint32_t)(ex->itemsLen);
-                        for (uint32_t __cur_10315 = __lo_10313; __cur_10315 < __hi_10314; __cur_10315++) {
-                            SLC_UNUSED uint32_t i_10312 = __cur_10315;
-                            SLC_UNUSED uint32_t aid_10316 = (*slc_list_List_CallArgNode_at_const((&ast->callArgs), (size_t)((*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(ex->itemsStart) + (uint64_t)(i_10312)) & 4294967295ULL))) & 18446744073709551615ULL)))))))).exprId;
-                            SLC_UNUSED ExprKind k_10317 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(aid_10316))).kind;
-                            SLC_UNUSED bool isLit_10318 = (((((k_10317) == (ExprKind_IntLit)) || ((k_10317) == (ExprKind_FloatLit)))) || ((k_10317) == (ExprKind_Unary)));
-                            SLC_UNUSED uint32_t at_10319 = ({ __auto_type __op_10320 = self; __auto_type __op_10321 = ast; __auto_type __op_10322 = aid_10316; __auto_type __op_10324 = ({
-    SLC_UNUSED uint32_t __sw_10323 = ((uint32_t)0);
-    if ((ft_10311) != (NO_ID)) {
-        __sw_10323 = ft_10311;
-    } else if (isLit_10318) {
-        __sw_10323 = NO_ID;
+                        uint32_t __lo_10317 = (uint32_t)(((uint32_t)0ULL));
+                        uint32_t __hi_10318 = (uint32_t)(ex->itemsLen);
+                        for (uint32_t __cur_10319 = __lo_10317; __cur_10319 < __hi_10318; __cur_10319++) {
+                            SLC_UNUSED uint32_t i_10316 = __cur_10319;
+                            SLC_UNUSED uint32_t aid_10320 = (*slc_list_List_CallArgNode_at_const((&ast->callArgs), (size_t)((*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(ex->itemsStart) + (uint64_t)(i_10316)) & 4294967295ULL))) & 18446744073709551615ULL)))))))).exprId;
+                            SLC_UNUSED ExprKind k_10321 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(aid_10320))).kind;
+                            SLC_UNUSED bool isLit_10322 = (((((k_10321) == (ExprKind_IntLit)) || ((k_10321) == (ExprKind_FloatLit)))) || ((k_10321) == (ExprKind_Unary)));
+                            SLC_UNUSED uint32_t at_10323 = ({ __auto_type __op_10324 = self; __auto_type __op_10325 = ast; __auto_type __op_10326 = aid_10320; __auto_type __op_10328 = ({
+    SLC_UNUSED uint32_t __sw_10327 = ((uint32_t)0);
+    if ((ft_10315) != (NO_ID)) {
+        __sw_10327 = ft_10315;
+    } else if (isLit_10322) {
+        __sw_10327 = NO_ID;
     } else {
-        __sw_10323 = expected;
+        __sw_10327 = expected;
     }
-    __sw_10323;
-}); uint32_t __tr_10325 = CheckerState__checkExpr(__op_10320, __op_10321, __op_10322, __op_10324, diags); __tr_10325; });
-                            if ((((ft_10311) == (NO_ID)) && ((!(TypeArena__isUntyped((&self->prog.types), at_10319)))))) {
-                                ft_10311 = at_10319;
+    __sw_10327;
+}); uint32_t __tr_10329 = CheckerState__checkExpr(__op_10324, __op_10325, __op_10326, __op_10328, diags); __tr_10329; });
+                            if ((((ft_10315) == (NO_ID)) && ((!(TypeArena__isUntyped((&self->prog.types), at_10323)))))) {
+                                ft_10315 = at_10323;
                             }
                         }
                     }
-                    SLC_UNUSED TyKind ek_10326 = TypeArena__kindOf((&self->prog.types), expected);
-                    if ((((ft_10311) == (NO_ID)) && ((((ek_10326) == (TyKind_Float)) || ((((ek_10326) == (TyKind_Int)) && (((((mo_10310)._0) == (((uint32_t)66ULL))) || (((mo_10310)._0) == (((uint32_t)67ULL))))))))))) {
-                        ft_10311 = expected;
+                    SLC_UNUSED TyKind ek_10330 = TypeArena__kindOf((&self->prog.types), expected);
+                    if ((((ft_10315) == (NO_ID)) && ((((ek_10330) == (TyKind_Float)) || ((((ek_10330) == (TyKind_Int)) && (((((mo_10314)._0) == (((uint32_t)66ULL))) || (((mo_10314)._0) == (((uint32_t)67ULL))))))))))) {
+                        ft_10315 = expected;
                     }
                     {
-                        uint32_t __lo_10328 = (uint32_t)(((uint32_t)0ULL));
-                        uint32_t __hi_10329 = (uint32_t)(ex->itemsLen);
-                        for (uint32_t __cur_10330 = __lo_10328; __cur_10330 < __hi_10329; __cur_10330++) {
-                            SLC_UNUSED uint32_t i_10327 = __cur_10330;
-                            SLC_UNUSED uint32_t aid_10331 = (*slc_list_List_CallArgNode_at_const((&ast->callArgs), (size_t)((*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(ex->itemsStart) + (uint64_t)(i_10327)) & 4294967295ULL))) & 18446744073709551615ULL)))))))).exprId;
-                            if ((ft_10311) == (NO_ID)) {
-                                ft_10311 = CheckerState__materializeUntyped(self, ast, aid_10331);
+                        uint32_t __lo_10332 = (uint32_t)(((uint32_t)0ULL));
+                        uint32_t __hi_10333 = (uint32_t)(ex->itemsLen);
+                        for (uint32_t __cur_10334 = __lo_10332; __cur_10334 < __hi_10333; __cur_10334++) {
+                            SLC_UNUSED uint32_t i_10331 = __cur_10334;
+                            SLC_UNUSED uint32_t aid_10335 = (*slc_list_List_CallArgNode_at_const((&ast->callArgs), (size_t)((*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(ex->itemsStart) + (uint64_t)(i_10331)) & 4294967295ULL))) & 18446744073709551615ULL)))))))).exprId;
+                            if ((ft_10315) == (NO_ID)) {
+                                ft_10315 = CheckerState__materializeUntyped(self, ast, aid_10335);
                             }
-                            SLC_UNUSED Span aSp_10332 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(aid_10331))).sp;
-                            SLC_UNUSED bool __discard_10333 = CheckerState__unifyAssign(self, ast, ft_10311, aid_10331, (&aSp_10332), diags);
+                            SLC_UNUSED Span aSp_10336 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(aid_10335))).sp;
+                            SLC_UNUSED bool __discard_10337 = CheckerState__unifyAssign(self, ast, ft_10315, aid_10335, (&aSp_10336), diags);
                         }
                     }
-                    if ((ft_10311) == (TY_ERROR)) {
-                        uint32_t __ret_10334 = TY_ERROR;
-                        slc_drop_String(&rname_10300);
-                        slc_drop_String(&method_10298);
-                        return __ret_10334;
+                    if ((ft_10315) == (TY_ERROR)) {
+                        uint32_t __ret_10338 = TY_ERROR;
+                        slc_drop_String(&rname_10304);
+                        slc_drop_String(&method_10302);
+                        return __ret_10338;
                     }
-                    SLC_UNUSED bool isMinMax_10335 = ((((mo_10310)._0) == (((uint32_t)66ULL))) || (((mo_10310)._0) == (((uint32_t)67ULL))));
-                    SLC_UNUSED bool ftOk_10336 = (((TypeArena__kindOf((&self->prog.types), ft_10311)) == (TyKind_Float)) || (((isMinMax_10335) && ((TypeArena__kindOf((&self->prog.types), ft_10311)) == (TyKind_Int)))));
-                    if ((((!(ftOk_10336))) || ((ex->itemsLen) != (slc_fn_mathOpArity((mo_10310)._0))))) {
-                        SLC_UNUSED slc_string msg_10337 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"wrong arguments for `math.", .len = 26ULL }));
-                        slc_string_push_str((&msg_10337), slc_string_as_str((&method_10298)));
-                        slc_string_push_str((&msg_10337), ({
-    SLC_UNUSED slc_str __if_10338 = ((slc_str){0});
-    if (isMinMax_10335) {
-        __if_10338 = ((slc_str){ .ptr = (const uint8_t*)"`, which takes two numbers", .len = 26ULL });
+                    SLC_UNUSED bool isMinMax_10339 = ((((mo_10314)._0) == (((uint32_t)66ULL))) || (((mo_10314)._0) == (((uint32_t)67ULL))));
+                    SLC_UNUSED bool ftOk_10340 = (((TypeArena__kindOf((&self->prog.types), ft_10315)) == (TyKind_Float)) || (((isMinMax_10339) && ((TypeArena__kindOf((&self->prog.types), ft_10315)) == (TyKind_Int)))));
+                    if ((((!(ftOk_10340))) || ((ex->itemsLen) != (slc_fn_mathOpArity((mo_10314)._0))))) {
+                        SLC_UNUSED slc_string msg_10341 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"wrong arguments for `math.", .len = 26ULL }));
+                        slc_string_push_str((&msg_10341), slc_string_as_str((&method_10302)));
+                        slc_string_push_str((&msg_10341), ({
+    SLC_UNUSED slc_str __if_10342 = ((slc_str){0});
+    if (isMinMax_10339) {
+        __if_10342 = ((slc_str){ .ptr = (const uint8_t*)"`, which takes two numbers", .len = 26ULL });
     } else {
-        __if_10338 = ((slc_str){ .ptr = (const uint8_t*)"`, which takes floating-point values", .len = 36ULL });
+        __if_10342 = ((slc_str){ .ptr = (const uint8_t*)"`, which takes floating-point values", .len = 36ULL });
     }
-    __if_10338;
+    __if_10342;
 }));
-                        CheckerState__err(self, diags, (&ex->sp), slc_take_String((&msg_10337)));
-                        uint32_t __ret_10339 = TY_ERROR;
-                        slc_drop_String(&msg_10337);
-                        slc_drop_String(&rname_10300);
-                        slc_drop_String(&method_10298);
-                        return __ret_10339;
-                        slc_drop_String(&msg_10337);
+                        CheckerState__err(self, diags, (&ex->sp), slc_take_String((&msg_10341)));
+                        uint32_t __ret_10343 = TY_ERROR;
+                        slc_drop_String(&msg_10341);
+                        slc_drop_String(&rname_10304);
+                        slc_drop_String(&method_10302);
+                        return __ret_10343;
+                        slc_drop_String(&msg_10341);
                     }
-                    if (((mo_10310)._0) == (((uint32_t)68ULL))) {
+                    if (((mo_10314)._0) == (((uint32_t)68ULL))) {
                         self->prog.usesFma = true;
                     }
-                    ExprRes __val_10340 = ((ExprRes){0});
-                    __val_10340 = slc_fn_mkExprRes(ResKind_MathOp, (mo_10310)._0, ft_10311, false);
-                    (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_10340;
-                    if (((((mo_10310)._0) == (((uint32_t)6ULL))) || (((mo_10310)._0) == (((uint32_t)7ULL))))) {
-                        uint32_t __ret_10341 = TY_BOOL;
-                        slc_drop_String(&rname_10300);
-                        slc_drop_String(&method_10298);
-                        return __ret_10341;
+                    ExprRes __val_10344 = ((ExprRes){0});
+                    __val_10344 = slc_fn_mkExprRes(ResKind_MathOp, (mo_10314)._0, ft_10315, false);
+                    (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_10344;
+                    if (((((mo_10314)._0) == (((uint32_t)6ULL))) || (((mo_10314)._0) == (((uint32_t)7ULL))))) {
+                        uint32_t __ret_10345 = TY_BOOL;
+                        slc_drop_String(&rname_10304);
+                        slc_drop_String(&method_10302);
+                        return __ret_10345;
                     }
-                    uint32_t __ret_10342 = ft_10311;
-                    slc_drop_String(&rname_10300);
-                    slc_drop_String(&method_10298);
-                    return __ret_10342;
+                    uint32_t __ret_10346 = ft_10315;
+                    slc_drop_String(&rname_10304);
+                    slc_drop_String(&method_10302);
+                    return __ret_10346;
                 }
             }
-            if (CheckerState__hasImport(self, (&rname_10300))) {
-                SLC_UNUSED slc_string qkey_10343 = CheckerState__pkgKey(self, (&rname_10300), (&method_10298));
-                SLC_UNUSED slc_opt_Opt_u32 __sc_10344 = slc_map_Map_String_u32_get((&self->prog.fnMap), slc_string_as_str((&qkey_10343)));
-                if (__sc_10344.has) {
-                    SLC_UNUSED uint32_t fid_10345 = __sc_10344.val;
-                    ExprRes __val_10346 = ((ExprRes){0});
-                    __val_10346 = slc_fn_mkExprRes(ResKind_Func, fid_10345, NO_ID, false);
-                    (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_10346;
-                    CheckerState__checkCallArgsAgainst(self, ast, fid_10345, false, ex->itemsStart, ex->itemsLen, (&ex->sp), diags);
-                    uint32_t __ret_10347 = (*slc_list_List_FuncInfo_at_const((&self->prog.funcs), (size_t)(fid_10345))).retType;
-                    slc_drop_String(&qkey_10343);
-                    slc_drop_String(&rname_10300);
-                    slc_drop_String(&method_10298);
-                    return __ret_10347;
-                } else if (!__sc_10344.has) {
-                }
-                SLC_UNUSED slc_opt_Opt_u32 __sc_10348 = slc_map_Map_String_u32_get((&self->genericFuncs), slc_string_as_str((&qkey_10343)));
+            if (CheckerState__hasImport(self, (&rname_10304))) {
+                SLC_UNUSED slc_string qkey_10347 = CheckerState__pkgKey(self, (&rname_10304), (&method_10302));
+                SLC_UNUSED slc_opt_Opt_u32 __sc_10348 = slc_map_Map_String_u32_get((&self->prog.fnMap), slc_string_as_str((&qkey_10347)));
                 if (__sc_10348.has) {
-                    SLC_UNUSED uint32_t gdid_10349 = __sc_10348.val;
-                    SLC_UNUSED slc_list_List_u32 targs_10350 = slc_list_List_u32_new();
-                    SLC_UNUSED slc_list_List_u64 cargs_10351 = slc_list_List_u64_new();
-                    CheckerState__genericArgs(self, ast, gdid_10349, ex, NO_ID, ((uint32_t)0ULL), (&targs_10350), (&cargs_10351), diags);
-                    SLC_UNUSED uint32_t fid_10352 = ({ __auto_type __op_10353 = self; __auto_type __op_10354 = ast; __auto_type __op_10355 = gdid_10349; __auto_type __op_10356 = NO_ID; slc_string __rd_10357 = slc_string_new(); uint32_t __tr_10358 = CheckerState__instantiateFunc(__op_10353, __op_10354, __op_10355, __op_10356, (&__rd_10357), false, (&targs_10350), (&cargs_10351), (&ex->sp), diags); slc_drop_String(&__rd_10357); __tr_10358; });
-                    ExprRes __val_10359 = ((ExprRes){0});
-                    __val_10359 = slc_fn_mkExprRes(ResKind_Func, fid_10352, NO_ID, false);
-                    (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_10359;
-                    CheckerState__checkCallArgsAgainst(self, ast, fid_10352, false, ex->itemsStart, ex->itemsLen, (&ex->sp), diags);
-                    uint32_t __ret_10360 = (*slc_list_List_FuncInfo_at_const((&self->prog.funcs), (size_t)(fid_10352))).retType;
-                    slc_drop_List_u64(&cargs_10351);
-                    slc_drop_List_u32(&targs_10350);
-                    slc_drop_String(&qkey_10343);
-                    slc_drop_String(&rname_10300);
-                    slc_drop_String(&method_10298);
-                    return __ret_10360;
-                    slc_drop_List_u64(&cargs_10351);
-                    slc_drop_List_u32(&targs_10350);
+                    SLC_UNUSED uint32_t fid_10349 = __sc_10348.val;
+                    ExprRes __val_10350 = ((ExprRes){0});
+                    __val_10350 = slc_fn_mkExprRes(ResKind_Func, fid_10349, NO_ID, false);
+                    (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_10350;
+                    CheckerState__checkCallArgsAgainst(self, ast, fid_10349, false, ex->itemsStart, ex->itemsLen, (&ex->sp), diags);
+                    uint32_t __ret_10351 = (*slc_list_List_FuncInfo_at_const((&self->prog.funcs), (size_t)(fid_10349))).retType;
+                    slc_drop_String(&qkey_10347);
+                    slc_drop_String(&rname_10304);
+                    slc_drop_String(&method_10302);
+                    return __ret_10351;
                 } else if (!__sc_10348.has) {
                 }
-                slc_drop_String(&qkey_10343);
-            }
-            SLC_UNUSED slc_string ekey_10361 = CheckerState__pkgKey(self, (&self->curPkg), (&rname_10300));
-            SLC_UNUSED slc_opt_Opt_u32 __sc_10362 = slc_map_Map_String_u32_get((&self->prog.enumMap), slc_string_as_str((&ekey_10361)));
-            if (__sc_10362.has) {
-                SLC_UNUSED uint32_t enumId_10363 = __sc_10362.val;
-                SLC_UNUSED slc_tup_Tup_u32_bool vr_10364 = CheckedProg__findEnumVariant((&self->prog), enumId_10363, (&method_10298));
-                if ((vr_10364)._1) {
-                    uint32_t __ret_10365 = CheckerState__checkEnumCtor(self, ast, eid, enumId_10363, (vr_10364)._0, ex, diags);
-                    slc_drop_String(&ekey_10361);
-                    slc_drop_String(&rname_10300);
-                    slc_drop_String(&method_10298);
-                    return __ret_10365;
+                SLC_UNUSED slc_opt_Opt_u32 __sc_10352 = slc_map_Map_String_u32_get((&self->genericFuncs), slc_string_as_str((&qkey_10347)));
+                if (__sc_10352.has) {
+                    SLC_UNUSED uint32_t gdid_10353 = __sc_10352.val;
+                    SLC_UNUSED slc_list_List_u32 targs_10354 = slc_list_List_u32_new();
+                    SLC_UNUSED slc_list_List_u64 cargs_10355 = slc_list_List_u64_new();
+                    CheckerState__genericArgs(self, ast, gdid_10353, ex, NO_ID, ((uint32_t)0ULL), (&targs_10354), (&cargs_10355), diags);
+                    SLC_UNUSED uint32_t fid_10356 = ({ __auto_type __op_10357 = self; __auto_type __op_10358 = ast; __auto_type __op_10359 = gdid_10353; __auto_type __op_10360 = NO_ID; slc_string __rd_10361 = slc_string_new(); uint32_t __tr_10362 = CheckerState__instantiateFunc(__op_10357, __op_10358, __op_10359, __op_10360, (&__rd_10361), false, (&targs_10354), (&cargs_10355), (&ex->sp), diags); slc_drop_String(&__rd_10361); __tr_10362; });
+                    ExprRes __val_10363 = ((ExprRes){0});
+                    __val_10363 = slc_fn_mkExprRes(ResKind_Func, fid_10356, NO_ID, false);
+                    (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_10363;
+                    CheckerState__checkCallArgsAgainst(self, ast, fid_10356, false, ex->itemsStart, ex->itemsLen, (&ex->sp), diags);
+                    uint32_t __ret_10364 = (*slc_list_List_FuncInfo_at_const((&self->prog.funcs), (size_t)(fid_10356))).retType;
+                    slc_drop_List_u64(&cargs_10355);
+                    slc_drop_List_u32(&targs_10354);
+                    slc_drop_String(&qkey_10347);
+                    slc_drop_String(&rname_10304);
+                    slc_drop_String(&method_10302);
+                    return __ret_10364;
+                    slc_drop_List_u64(&cargs_10355);
+                    slc_drop_List_u32(&targs_10354);
+                } else if (!__sc_10352.has) {
                 }
-            } else if (!__sc_10362.has) {
+                slc_drop_String(&qkey_10347);
             }
-            if (slc_str_eq(slc_string_as_str((&method_10298)), ((slc_str){ .ptr = (const uint8_t*)"stateSize", .len = 9ULL }))) {
-                SLC_UNUSED uint32_t stTid_10366 = NO_ID;
-                SLC_UNUSED uint32_t stDid_10367 = NO_ID;
-                SLC_UNUSED slc_opt_Opt_u32 __sc_10368 = slc_map_Map_String_u32_get((&self->prog.structMap), slc_string_as_str((&ekey_10361)));
-                if (__sc_10368.has) {
-                    SLC_UNUSED uint32_t sid_10369 = __sc_10368.val;
-                    stTid_10366 = (*slc_list_List_StructInfo_at_const((&self->prog.structs), (size_t)(sid_10369))).typeId;
-                    stDid_10367 = (*slc_list_List_StructInfo_at_const((&self->prog.structs), (size_t)(sid_10369))).declId;
-                } else if (!__sc_10368.has) {
+            SLC_UNUSED slc_string ekey_10365 = CheckerState__pkgKey(self, (&self->curPkg), (&rname_10304));
+            SLC_UNUSED slc_opt_Opt_u32 __sc_10366 = slc_map_Map_String_u32_get((&self->prog.enumMap), slc_string_as_str((&ekey_10365)));
+            if (__sc_10366.has) {
+                SLC_UNUSED uint32_t enumId_10367 = __sc_10366.val;
+                SLC_UNUSED slc_tup_Tup_u32_bool vr_10368 = CheckedProg__findEnumVariant((&self->prog), enumId_10367, (&method_10302));
+                if ((vr_10368)._1) {
+                    uint32_t __ret_10369 = CheckerState__checkEnumCtor(self, ast, eid, enumId_10367, (vr_10368)._0, ex, diags);
+                    slc_drop_String(&ekey_10365);
+                    slc_drop_String(&rname_10304);
+                    slc_drop_String(&method_10302);
+                    return __ret_10369;
                 }
-                if ((stTid_10366) == (NO_ID)) {
-                    SLC_UNUSED slc_opt_Opt_u32 __sc_10370 = slc_map_Map_String_u32_get((&self->prog.enumMap), slc_string_as_str((&ekey_10361)));
-                    if (__sc_10370.has) {
-                        SLC_UNUSED uint32_t enid_10371 = __sc_10370.val;
-                        stTid_10366 = (*slc_list_List_EnumInfo_at_const((&self->prog.enums), (size_t)(enid_10371))).typeId;
-                        stDid_10367 = (*slc_list_List_EnumInfo_at_const((&self->prog.enums), (size_t)(enid_10371))).declId;
-                    } else if (!__sc_10370.has) {
+            } else if (!__sc_10366.has) {
+            }
+            if (slc_str_eq(slc_string_as_str((&method_10302)), ((slc_str){ .ptr = (const uint8_t*)"stateSize", .len = 9ULL }))) {
+                SLC_UNUSED uint32_t stTid_10370 = NO_ID;
+                SLC_UNUSED uint32_t stDid_10371 = NO_ID;
+                SLC_UNUSED slc_opt_Opt_u32 __sc_10372 = slc_map_Map_String_u32_get((&self->prog.structMap), slc_string_as_str((&ekey_10365)));
+                if (__sc_10372.has) {
+                    SLC_UNUSED uint32_t sid_10373 = __sc_10372.val;
+                    stTid_10370 = (*slc_list_List_StructInfo_at_const((&self->prog.structs), (size_t)(sid_10373))).typeId;
+                    stDid_10371 = (*slc_list_List_StructInfo_at_const((&self->prog.structs), (size_t)(sid_10373))).declId;
+                } else if (!__sc_10372.has) {
+                }
+                if ((stTid_10370) == (NO_ID)) {
+                    SLC_UNUSED slc_opt_Opt_u32 __sc_10374 = slc_map_Map_String_u32_get((&self->prog.enumMap), slc_string_as_str((&ekey_10365)));
+                    if (__sc_10374.has) {
+                        SLC_UNUSED uint32_t enid_10375 = __sc_10374.val;
+                        stTid_10370 = (*slc_list_List_EnumInfo_at_const((&self->prog.enums), (size_t)(enid_10375))).typeId;
+                        stDid_10371 = (*slc_list_List_EnumInfo_at_const((&self->prog.enums), (size_t)(enid_10375))).declId;
+                    } else if (!__sc_10374.has) {
                     }
                 }
-                if ((stTid_10366) == (NO_ID)) {
-                    SLC_UNUSED slc_opt_Opt_u32 __sc_10372 = slc_map_Map_String_u32_get((&self->prog.bitstructMap), slc_string_as_str((&ekey_10361)));
-                    if (__sc_10372.has) {
-                        SLC_UNUSED uint32_t bid_10373 = __sc_10372.val;
-                        stTid_10366 = (*slc_list_List_BitStructInfo_at_const((&self->prog.bitstructs), (size_t)(bid_10373))).typeId;
-                        stDid_10367 = (*slc_list_List_BitStructInfo_at_const((&self->prog.bitstructs), (size_t)(bid_10373))).declId;
-                    } else if (!__sc_10372.has) {
+                if ((stTid_10370) == (NO_ID)) {
+                    SLC_UNUSED slc_opt_Opt_u32 __sc_10376 = slc_map_Map_String_u32_get((&self->prog.bitstructMap), slc_string_as_str((&ekey_10365)));
+                    if (__sc_10376.has) {
+                        SLC_UNUSED uint32_t bid_10377 = __sc_10376.val;
+                        stTid_10370 = (*slc_list_List_BitStructInfo_at_const((&self->prog.bitstructs), (size_t)(bid_10377))).typeId;
+                        stDid_10371 = (*slc_list_List_BitStructInfo_at_const((&self->prog.bitstructs), (size_t)(bid_10377))).declId;
+                    } else if (!__sc_10376.has) {
                     }
                 }
-                if ((((((stTid_10366) != (NO_ID)) && ((stDid_10367) != (NO_ID)))) && (CheckerState__declHasAttr(self, ast, stDid_10367, ((slc_str){ .ptr = (const uint8_t*)"state", .len = 5ULL }))))) {
-                    ExprRes __val_10374 = ((ExprRes){0});
-                    __val_10374 = slc_fn_mkExprRes(ResKind_StateOp, stTid_10366, ((uint32_t)0ULL), false);
-                    (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_10374;
-                    uint32_t __ret_10375 = TY_USIZE;
-                    slc_drop_String(&ekey_10361);
-                    slc_drop_String(&rname_10300);
-                    slc_drop_String(&method_10298);
-                    return __ret_10375;
+                if ((((((stTid_10370) != (NO_ID)) && ((stDid_10371) != (NO_ID)))) && (CheckerState__declHasAttr(self, ast, stDid_10371, ((slc_str){ .ptr = (const uint8_t*)"state", .len = 5ULL }))))) {
+                    ExprRes __val_10378 = ((ExprRes){0});
+                    __val_10378 = slc_fn_mkExprRes(ResKind_StateOp, stTid_10370, ((uint32_t)0ULL), false);
+                    (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_10378;
+                    uint32_t __ret_10379 = TY_USIZE;
+                    slc_drop_String(&ekey_10365);
+                    slc_drop_String(&rname_10304);
+                    slc_drop_String(&method_10302);
+                    return __ret_10379;
                 }
             }
-            if (CheckerState__isTypeKey(self, (&ekey_10361))) {
-                uint32_t __ret_10376 = CheckerState__checkQualifiedAssoc(self, ast, eid, diags);
-                slc_drop_String(&ekey_10361);
-                slc_drop_String(&rname_10300);
-                slc_drop_String(&method_10298);
-                return __ret_10376;
+            if (CheckerState__isTypeKey(self, (&ekey_10365))) {
+                uint32_t __ret_10380 = CheckerState__checkQualifiedAssoc(self, ast, eid, diags);
+                slc_drop_String(&ekey_10365);
+                slc_drop_String(&rname_10304);
+                slc_drop_String(&method_10302);
+                return __ret_10380;
             }
-            slc_drop_String(&ekey_10361);
+            slc_drop_String(&ekey_10365);
         }
-        slc_drop_String(&rname_10300);
-    } else if ((recvEx_10299.kind) == (ExprKind_Index)) {
-        SLC_UNUSED slc_string gkey_10377 = slc_string_new();
-        SLC_UNUSED bool hasGkey_10378 = false;
-        SLC_UNUSED ExprNode base_10379 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(recvEx_10299.lhsId)));
-        if ((base_10379.kind) == (ExprKind_Ident)) {
-            slc_string __mv_10380 = ((slc_string){0});
-            __mv_10380 = ({ __auto_type __op_10381 = self; slc_string __rd_10382 = slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&ast->strs), (size_t)(base_10379.textId)))); slc_string __tr_10383 = CheckerState__pkgKey(__op_10381, (&self->curPkg), (&__rd_10382)); slc_drop_String(&__rd_10382); __tr_10383; });
-            slc_string* __slot_10384 = (&gkey_10377);
-            slc_drop_String(__slot_10384);
-            *__slot_10384 = __mv_10380;
-            hasGkey_10378 = true;
-        } else if ((((base_10379.kind) == (ExprKind_Field)) && (((*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(base_10379.lhsId))).kind) == (ExprKind_Ident)))) {
-            SLC_UNUSED slc_string pkg_10385 = slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&ast->strs), (size_t)((*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(base_10379.lhsId))).textId))));
-            if (CheckerState__hasImport(self, (&pkg_10385))) {
-                slc_string __mv_10386 = ((slc_string){0});
-                __mv_10386 = ({ __auto_type __op_10387 = self; slc_string __rd_10388 = slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&ast->strs), (size_t)(base_10379.textId)))); slc_string __tr_10389 = CheckerState__pkgKey(__op_10387, (&pkg_10385), (&__rd_10388)); slc_drop_String(&__rd_10388); __tr_10389; });
-                slc_string* __slot_10390 = (&gkey_10377);
-                slc_drop_String(__slot_10390);
-                *__slot_10390 = __mv_10386;
-                hasGkey_10378 = true;
+        slc_drop_String(&rname_10304);
+    } else if ((recvEx_10303.kind) == (ExprKind_Index)) {
+        SLC_UNUSED slc_string gkey_10381 = slc_string_new();
+        SLC_UNUSED bool hasGkey_10382 = false;
+        SLC_UNUSED ExprNode base_10383 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(recvEx_10303.lhsId)));
+        if ((base_10383.kind) == (ExprKind_Ident)) {
+            slc_string __mv_10384 = ((slc_string){0});
+            __mv_10384 = ({ __auto_type __op_10385 = self; slc_string __rd_10386 = slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&ast->strs), (size_t)(base_10383.textId)))); slc_string __tr_10387 = CheckerState__pkgKey(__op_10385, (&self->curPkg), (&__rd_10386)); slc_drop_String(&__rd_10386); __tr_10387; });
+            slc_string* __slot_10388 = (&gkey_10381);
+            slc_drop_String(__slot_10388);
+            *__slot_10388 = __mv_10384;
+            hasGkey_10382 = true;
+        } else if ((((base_10383.kind) == (ExprKind_Field)) && (((*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(base_10383.lhsId))).kind) == (ExprKind_Ident)))) {
+            SLC_UNUSED slc_string pkg_10389 = slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&ast->strs), (size_t)((*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(base_10383.lhsId))).textId))));
+            if (CheckerState__hasImport(self, (&pkg_10389))) {
+                slc_string __mv_10390 = ((slc_string){0});
+                __mv_10390 = ({ __auto_type __op_10391 = self; slc_string __rd_10392 = slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&ast->strs), (size_t)(base_10383.textId)))); slc_string __tr_10393 = CheckerState__pkgKey(__op_10391, (&pkg_10389), (&__rd_10392)); slc_drop_String(&__rd_10392); __tr_10393; });
+                slc_string* __slot_10394 = (&gkey_10381);
+                slc_drop_String(__slot_10394);
+                *__slot_10394 = __mv_10390;
+                hasGkey_10382 = true;
             }
-            slc_drop_String(&pkg_10385);
+            slc_drop_String(&pkg_10389);
         }
-        if (hasGkey_10378) {
-            SLC_UNUSED slc_opt_Opt_u32 __sc_10391 = slc_map_Map_String_u32_get((&self->genericStructs), slc_string_as_str((&gkey_10377)));
-            if (__sc_10391.has) {
-                SLC_UNUSED uint32_t gdid_10392 = __sc_10391.val;
-                SLC_UNUSED slc_list_List_u32 targs_10393 = slc_list_List_u32_new();
-                SLC_UNUSED slc_list_List_u64 cargs_10394 = slc_list_List_u64_new();
-                SLC_UNUSED uint32_t tpStart_10395 = (*slc_list_List_DeclNode_at_const((&ast->decls), (size_t)(gdid_10392))).tparamsStart;
-                SLC_UNUSED uint32_t tpLen_10396 = (*slc_list_List_DeclNode_at_const((&ast->decls), (size_t)(gdid_10392))).tparamsLen;
-                SLC_UNUSED uint32_t nArgs_10397 = ((uint32_t)0);
-                if ((recvEx_10299.itemsLen) > (((uint32_t)0ULL))) {
-                    nArgs_10397 = recvEx_10299.itemsLen;
+        if (hasGkey_10382) {
+            SLC_UNUSED slc_opt_Opt_u32 __sc_10395 = slc_map_Map_String_u32_get((&self->genericStructs), slc_string_as_str((&gkey_10381)));
+            if (__sc_10395.has) {
+                SLC_UNUSED uint32_t gdid_10396 = __sc_10395.val;
+                SLC_UNUSED slc_list_List_u32 targs_10397 = slc_list_List_u32_new();
+                SLC_UNUSED slc_list_List_u64 cargs_10398 = slc_list_List_u64_new();
+                SLC_UNUSED uint32_t tpStart_10399 = (*slc_list_List_DeclNode_at_const((&ast->decls), (size_t)(gdid_10396))).tparamsStart;
+                SLC_UNUSED uint32_t tpLen_10400 = (*slc_list_List_DeclNode_at_const((&ast->decls), (size_t)(gdid_10396))).tparamsLen;
+                SLC_UNUSED uint32_t nArgs_10401 = ((uint32_t)0);
+                if ((recvEx_10303.itemsLen) > (((uint32_t)0ULL))) {
+                    nArgs_10401 = recvEx_10303.itemsLen;
                 } else {
-                    nArgs_10397 = ((uint32_t)1ULL);
+                    nArgs_10401 = ((uint32_t)1ULL);
                 }
-                SLC_UNUSED uint32_t pi_10398 = ((uint32_t)0ULL);
+                SLC_UNUSED uint32_t pi_10402 = ((uint32_t)0ULL);
                 {
-                    uint32_t __lo_10400 = (uint32_t)(((uint32_t)0ULL));
-                    uint32_t __hi_10401 = (uint32_t)(nArgs_10397);
-                    for (uint32_t __cur_10402 = __lo_10400; __cur_10402 < __hi_10401; __cur_10402++) {
-                        SLC_UNUSED uint32_t i_10399 = __cur_10402;
-                        SLC_UNUSED uint32_t argEid_10403 = ((uint32_t)0);
-                        if ((recvEx_10299.itemsLen) > (((uint32_t)0ULL))) {
-                            argEid_10403 = (*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(recvEx_10299.itemsStart) + (uint64_t)(i_10399)) & 4294967295ULL))) & 18446744073709551615ULL)))));
+                    uint32_t __lo_10404 = (uint32_t)(((uint32_t)0ULL));
+                    uint32_t __hi_10405 = (uint32_t)(nArgs_10401);
+                    for (uint32_t __cur_10406 = __lo_10404; __cur_10406 < __hi_10405; __cur_10406++) {
+                        SLC_UNUSED uint32_t i_10403 = __cur_10406;
+                        SLC_UNUSED uint32_t argEid_10407 = ((uint32_t)0);
+                        if ((recvEx_10303.itemsLen) > (((uint32_t)0ULL))) {
+                            argEid_10407 = (*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(recvEx_10303.itemsStart) + (uint64_t)(i_10403)) & 4294967295ULL))) & 18446744073709551615ULL)))));
                         } else {
-                            argEid_10403 = recvEx_10299.rhsId;
+                            argEid_10407 = recvEx_10303.rhsId;
                         }
-                        SLC_UNUSED bool isConstParam_10404 = (((((uint32_t)(((uint64_t)(pi_10398) + (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL))) < (tpLen_10396)) && (((*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(((uint32_t)(((uint64_t)(tpStart_10395) + (uint64_t)(pi_10398)) & 4294967295ULL))) + (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL))) & 18446744073709551615ULL)))))) != (NO_ID)));
-                        if (isConstParam_10404) {
-                            slc_list_List_u64_push((&cargs_10394), CheckerState__constArg(self, ast, argEid_10403, NO_ID, diags));
+                        SLC_UNUSED bool isConstParam_10408 = (((((uint32_t)(((uint64_t)(pi_10402) + (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL))) < (tpLen_10400)) && (((*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(((uint32_t)(((uint64_t)(tpStart_10399) + (uint64_t)(pi_10402)) & 4294967295ULL))) + (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL))) & 18446744073709551615ULL)))))) != (NO_ID)));
+                        if (isConstParam_10408) {
+                            slc_list_List_u64_push((&cargs_10398), CheckerState__constArg(self, ast, argEid_10407, NO_ID, diags));
                         } else {
-                            SLC_UNUSED uint32_t atid_10405 = CheckerState__exprAsType(self, ast, argEid_10403);
-                            if ((atid_10405) == (NO_ID)) {
-                                ({ __auto_type __op_10406 = self; __auto_type __op_10407 = diags; __auto_type __op_10408 = (&(*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(argEid_10403))).sp); CheckerState__err(__op_10406, __op_10407, __op_10408, slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"expected a type", .len = 15ULL }))); });
+                            SLC_UNUSED uint32_t atid_10409 = CheckerState__exprAsType(self, ast, argEid_10407);
+                            if ((atid_10409) == (NO_ID)) {
+                                ({ __auto_type __op_10410 = self; __auto_type __op_10411 = diags; __auto_type __op_10412 = (&(*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(argEid_10407))).sp); CheckerState__err(__op_10410, __op_10411, __op_10412, slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"expected a type", .len = 15ULL }))); });
                             }
-                            slc_list_List_u32_push((&targs_10393), ({
-    SLC_UNUSED uint32_t __if_10409 = ((uint32_t)0);
-    if ((atid_10405) == (NO_ID)) {
-        __if_10409 = TY_ERROR;
+                            slc_list_List_u32_push((&targs_10397), ({
+    SLC_UNUSED uint32_t __if_10413 = ((uint32_t)0);
+    if ((atid_10409) == (NO_ID)) {
+        __if_10413 = TY_ERROR;
     } else {
-        __if_10409 = CheckerState__resolveType(self, ast, atid_10405, diags);
+        __if_10413 = CheckerState__resolveType(self, ast, atid_10409, diags);
     }
-    __if_10409;
+    __if_10413;
 }));
                         }
-                        pi_10398 = ((uint32_t)(((uint64_t)(pi_10398) + (uint64_t)(((uint32_t)2ULL))) & 4294967295ULL));
+                        pi_10402 = ((uint32_t)(((uint64_t)(pi_10402) + (uint64_t)(((uint32_t)2ULL))) & 4294967295ULL));
                     }
                 }
-                SLC_UNUSED uint32_t otid_10410 = CheckerState__instantiateStruct(self, ast, gdid_10392, (&targs_10393), (&cargs_10394), (&recvEx_10299.sp), diags);
-                SLC_UNUSED slc_string mkey_10411 = TypeArena__mangleOf((&self->prog.types), otid_10410);
-                slc_string_push_byte((&mkey_10411), (uint8_t)(((uint8_t)46U)));
-                slc_string_push_str((&mkey_10411), slc_string_as_str((&method_10298)));
-                SLC_UNUSED slc_opt_Opt_u32 __sc_10412 = slc_map_Map_String_u32_get((&self->prog.methodMap), slc_string_as_str((&mkey_10411)));
-                if (__sc_10412.has) {
-                    SLC_UNUSED uint32_t fid_10413 = __sc_10412.val;
-                    CheckerState__checkNoSelf(self, fid_10413, (&ex->sp), diags);
-                    ExprRes __val_10414 = ((ExprRes){0});
-                    __val_10414 = slc_fn_mkExprRes(ResKind_Func, fid_10413, NO_ID, false);
-                    (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_10414;
-                    CheckerState__checkCallArgsAgainst(self, ast, fid_10413, false, ex->itemsStart, ex->itemsLen, (&ex->sp), diags);
-                    uint32_t __ret_10415 = (*slc_list_List_FuncInfo_at_const((&self->prog.funcs), (size_t)(fid_10413))).retType;
-                    slc_drop_String(&mkey_10411);
-                    slc_drop_List_u64(&cargs_10394);
-                    slc_drop_List_u32(&targs_10393);
-                    slc_drop_String(&gkey_10377);
-                    slc_drop_String(&method_10298);
-                    return __ret_10415;
-                } else if (!__sc_10412.has) {
-                    ({ __auto_type __op_10416 = self; __auto_type __op_10417 = diags; CheckerState__err(__op_10416, __op_10417, (&ex->sp), ({ slc_string __rd_10418 = TypeArena__mangleOf((&self->prog.types), otid_10410); slc_string __tr_10419 = slc_fn_quote3(((slc_str){ .ptr = (const uint8_t*)"type `", .len = 6ULL }), (&__rd_10418), ((slc_str){ .ptr = (const uint8_t*)"` has no associated function `", .len = 30ULL }), (&method_10298), ((slc_str){ .ptr = (const uint8_t*)"`", .len = 1ULL })); slc_drop_String(&__rd_10418); __tr_10419; })); });
-                    uint32_t __ret_10420 = TY_ERROR;
-                    slc_drop_String(&mkey_10411);
-                    slc_drop_List_u64(&cargs_10394);
-                    slc_drop_List_u32(&targs_10393);
-                    slc_drop_String(&gkey_10377);
-                    slc_drop_String(&method_10298);
-                    return __ret_10420;
+                SLC_UNUSED uint32_t otid_10414 = CheckerState__instantiateStruct(self, ast, gdid_10396, (&targs_10397), (&cargs_10398), (&recvEx_10303.sp), diags);
+                SLC_UNUSED slc_string mkey_10415 = TypeArena__mangleOf((&self->prog.types), otid_10414);
+                slc_string_push_byte((&mkey_10415), (uint8_t)(((uint8_t)46U)));
+                slc_string_push_str((&mkey_10415), slc_string_as_str((&method_10302)));
+                SLC_UNUSED slc_opt_Opt_u32 __sc_10416 = slc_map_Map_String_u32_get((&self->prog.methodMap), slc_string_as_str((&mkey_10415)));
+                if (__sc_10416.has) {
+                    SLC_UNUSED uint32_t fid_10417 = __sc_10416.val;
+                    CheckerState__checkNoSelf(self, fid_10417, (&ex->sp), diags);
+                    ExprRes __val_10418 = ((ExprRes){0});
+                    __val_10418 = slc_fn_mkExprRes(ResKind_Func, fid_10417, NO_ID, false);
+                    (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_10418;
+                    CheckerState__checkCallArgsAgainst(self, ast, fid_10417, false, ex->itemsStart, ex->itemsLen, (&ex->sp), diags);
+                    uint32_t __ret_10419 = (*slc_list_List_FuncInfo_at_const((&self->prog.funcs), (size_t)(fid_10417))).retType;
+                    slc_drop_String(&mkey_10415);
+                    slc_drop_List_u64(&cargs_10398);
+                    slc_drop_List_u32(&targs_10397);
+                    slc_drop_String(&gkey_10381);
+                    slc_drop_String(&method_10302);
+                    return __ret_10419;
+                } else if (!__sc_10416.has) {
+                    ({ __auto_type __op_10420 = self; __auto_type __op_10421 = diags; CheckerState__err(__op_10420, __op_10421, (&ex->sp), ({ slc_string __rd_10422 = TypeArena__mangleOf((&self->prog.types), otid_10414); slc_string __tr_10423 = slc_fn_quote3(((slc_str){ .ptr = (const uint8_t*)"type `", .len = 6ULL }), (&__rd_10422), ((slc_str){ .ptr = (const uint8_t*)"` has no associated function `", .len = 30ULL }), (&method_10302), ((slc_str){ .ptr = (const uint8_t*)"`", .len = 1ULL })); slc_drop_String(&__rd_10422); __tr_10423; })); });
+                    uint32_t __ret_10424 = TY_ERROR;
+                    slc_drop_String(&mkey_10415);
+                    slc_drop_List_u64(&cargs_10398);
+                    slc_drop_List_u32(&targs_10397);
+                    slc_drop_String(&gkey_10381);
+                    slc_drop_String(&method_10302);
+                    return __ret_10424;
                 }
-                slc_drop_String(&mkey_10411);
-                slc_drop_List_u64(&cargs_10394);
-                slc_drop_List_u32(&targs_10393);
-            } else if (!__sc_10391.has) {
+                slc_drop_String(&mkey_10415);
+                slc_drop_List_u64(&cargs_10398);
+                slc_drop_List_u32(&targs_10397);
+            } else if (!__sc_10395.has) {
             }
         }
-        slc_drop_String(&gkey_10377);
-    } else if ((((recvEx_10299.kind) == (ExprKind_Field)) && (((*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(recvEx_10299.lhsId))).kind) == (ExprKind_Ident)))) {
-        SLC_UNUSED slc_string pkg_10421 = slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&ast->strs), (size_t)((*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(recvEx_10299.lhsId))).textId))));
-        if (CheckerState__hasImport(self, (&pkg_10421))) {
-            SLC_UNUSED slc_string ename_10422 = slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&ast->strs), (size_t)(recvEx_10299.textId))));
-            SLC_UNUSED slc_string ekey_10423 = CheckerState__pkgKey(self, (&pkg_10421), (&ename_10422));
-            SLC_UNUSED slc_opt_Opt_u32 __sc_10424 = slc_map_Map_String_u32_get((&self->prog.enumMap), slc_string_as_str((&ekey_10423)));
-            if (__sc_10424.has) {
-                SLC_UNUSED uint32_t enumId_10425 = __sc_10424.val;
-                SLC_UNUSED slc_tup_Tup_u32_bool vr_10426 = CheckedProg__findEnumVariant((&self->prog), enumId_10425, (&method_10298));
-                if ((vr_10426)._1) {
-                    uint32_t __ret_10427 = CheckerState__checkEnumCtor(self, ast, eid, enumId_10425, (vr_10426)._0, ex, diags);
-                    slc_drop_String(&ekey_10423);
-                    slc_drop_String(&ename_10422);
-                    slc_drop_String(&pkg_10421);
-                    slc_drop_String(&method_10298);
-                    return __ret_10427;
+        slc_drop_String(&gkey_10381);
+    } else if ((((recvEx_10303.kind) == (ExprKind_Field)) && (((*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(recvEx_10303.lhsId))).kind) == (ExprKind_Ident)))) {
+        SLC_UNUSED slc_string pkg_10425 = slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&ast->strs), (size_t)((*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(recvEx_10303.lhsId))).textId))));
+        if (CheckerState__hasImport(self, (&pkg_10425))) {
+            SLC_UNUSED slc_string ename_10426 = slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&ast->strs), (size_t)(recvEx_10303.textId))));
+            SLC_UNUSED slc_string ekey_10427 = CheckerState__pkgKey(self, (&pkg_10425), (&ename_10426));
+            SLC_UNUSED slc_opt_Opt_u32 __sc_10428 = slc_map_Map_String_u32_get((&self->prog.enumMap), slc_string_as_str((&ekey_10427)));
+            if (__sc_10428.has) {
+                SLC_UNUSED uint32_t enumId_10429 = __sc_10428.val;
+                SLC_UNUSED slc_tup_Tup_u32_bool vr_10430 = CheckedProg__findEnumVariant((&self->prog), enumId_10429, (&method_10302));
+                if ((vr_10430)._1) {
+                    uint32_t __ret_10431 = CheckerState__checkEnumCtor(self, ast, eid, enumId_10429, (vr_10430)._0, ex, diags);
+                    slc_drop_String(&ekey_10427);
+                    slc_drop_String(&ename_10426);
+                    slc_drop_String(&pkg_10425);
+                    slc_drop_String(&method_10302);
+                    return __ret_10431;
                 }
-            } else if (!__sc_10424.has) {
+            } else if (!__sc_10428.has) {
             }
-            if (CheckerState__isTypeKey(self, (&ekey_10423))) {
-                uint32_t __ret_10428 = CheckerState__checkQualifiedAssoc(self, ast, eid, diags);
-                slc_drop_String(&ekey_10423);
-                slc_drop_String(&ename_10422);
-                slc_drop_String(&pkg_10421);
-                slc_drop_String(&method_10298);
-                return __ret_10428;
+            if (CheckerState__isTypeKey(self, (&ekey_10427))) {
+                uint32_t __ret_10432 = CheckerState__checkQualifiedAssoc(self, ast, eid, diags);
+                slc_drop_String(&ekey_10427);
+                slc_drop_String(&ename_10426);
+                slc_drop_String(&pkg_10425);
+                slc_drop_String(&method_10302);
+                return __ret_10432;
             }
-            slc_drop_String(&ekey_10423);
-            slc_drop_String(&ename_10422);
+            slc_drop_String(&ekey_10427);
+            slc_drop_String(&ename_10426);
         }
-        slc_drop_String(&pkg_10421);
+        slc_drop_String(&pkg_10425);
     }
-    SLC_UNUSED uint32_t rt_10429 = CheckerState__checkExpr(self, ast, ex->lhsId, NO_ID, diags);
-    if ((rt_10429) == (TY_ERROR)) {
-        uint32_t __ret_10430 = TY_ERROR;
-        slc_drop_String(&method_10298);
-        return __ret_10430;
+    SLC_UNUSED uint32_t rt_10433 = CheckerState__checkExpr(self, ast, ex->lhsId, NO_ID, diags);
+    if ((rt_10433) == (TY_ERROR)) {
+        uint32_t __ret_10434 = TY_ERROR;
+        slc_drop_String(&method_10302);
+        return __ret_10434;
     }
-    if ((TypeArena__kindOf((&self->prog.types), rt_10429)) == (TyKind_Own)) {
-        rt_10429 = CheckerState__derefOwn(self, ast, eid, rt_10429);
+    if ((TypeArena__kindOf((&self->prog.types), rt_10433)) == (TyKind_Own)) {
+        rt_10433 = CheckerState__derefOwn(self, ast, eid, rt_10433);
     }
-    if ((TypeArena__kindOf((&self->prog.types), rt_10429)) == (TyKind_Struct)) {
-        SLC_UNUSED uint32_t sid_10431 = (*slc_list_List_TypeInfo_at_const((&self->prog.types.infos), (size_t)(rt_10429))).declId;
-        SLC_UNUSED slc_tup_Tup_u32_u32_bool fr_10432 = ({ __auto_type __op_10433 = sid_10431; slc_string __rd_10434 = slc_string_from_str(slc_string_as_str((&method_10298))); slc_tup_Tup_u32_u32_bool __tr_10435 = CheckedProg__findStructField((&self->prog), __op_10433, (&__rd_10434)); slc_drop_String(&__rd_10434); __tr_10435; });
-        if ((((fr_10432)._2) && ((TypeArena__kindOf((&self->prog.types), (fr_10432)._1)) == (TyKind_FnPtr)))) {
-            ExprRes __val_10436 = ((ExprRes){0});
-            __val_10436 = slc_fn_mkExprRes(ResKind_IndirectCall, (fr_10432)._1, ((uint32_t)1ULL), false);
-            (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_10436;
-            CheckerState__checkIndirectCallArgs(self, ast, (fr_10432)._1, ex->itemsStart, ex->itemsLen, (&ex->sp), diags);
-            uint32_t __ret_10437 = (*slc_list_List_TypeInfo_at_const((&self->prog.types.infos), (size_t)((fr_10432)._1))).elem;
-            slc_drop_String(&method_10298);
-            return __ret_10437;
+    if ((TypeArena__kindOf((&self->prog.types), rt_10433)) == (TyKind_Struct)) {
+        SLC_UNUSED uint32_t sid_10435 = (*slc_list_List_TypeInfo_at_const((&self->prog.types.infos), (size_t)(rt_10433))).declId;
+        SLC_UNUSED slc_tup_Tup_u32_u32_bool fr_10436 = ({ __auto_type __op_10437 = sid_10435; slc_string __rd_10438 = slc_string_from_str(slc_string_as_str((&method_10302))); slc_tup_Tup_u32_u32_bool __tr_10439 = CheckedProg__findStructField((&self->prog), __op_10437, (&__rd_10438)); slc_drop_String(&__rd_10438); __tr_10439; });
+        if ((((fr_10436)._2) && ((TypeArena__kindOf((&self->prog.types), (fr_10436)._1)) == (TyKind_FnPtr)))) {
+            ExprRes __val_10440 = ((ExprRes){0});
+            __val_10440 = slc_fn_mkExprRes(ResKind_IndirectCall, (fr_10436)._1, ((uint32_t)1ULL), false);
+            (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_10440;
+            CheckerState__checkIndirectCallArgs(self, ast, (fr_10436)._1, ex->itemsStart, ex->itemsLen, (&ex->sp), diags);
+            uint32_t __ret_10441 = (*slc_list_List_TypeInfo_at_const((&self->prog.types.infos), (size_t)((fr_10436)._1))).elem;
+            slc_drop_String(&method_10302);
+            return __ret_10441;
         }
     }
-    SLC_UNUSED slc_string mkey_10438 = TypeArena__mangleOf((&self->prog.types), rt_10429);
-    slc_string_push_byte((&mkey_10438), (uint8_t)(((uint8_t)46U)));
-    slc_string_push_str((&mkey_10438), slc_string_as_str((&method_10298)));
-    SLC_UNUSED slc_opt_Opt_u32 __sc_10439 = slc_map_Map_String_u32_get((&self->prog.methodMap), slc_string_as_str((&mkey_10438)));
-    if (__sc_10439.has) {
-        SLC_UNUSED uint32_t fid_10440 = __sc_10439.val;
-        CheckerState__checkHasSelf(self, fid_10440, (&ex->sp), diags);
-        ExprRes __val_10441 = ((ExprRes){0});
-        __val_10441 = slc_fn_mkExprRes(ResKind_Method, fid_10440, NO_ID, false);
-        (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_10441;
-        CheckerState__checkCallArgsAgainst(self, ast, fid_10440, false, ex->itemsStart, ex->itemsLen, (&ex->sp), diags);
-        uint32_t __ret_10442 = (*slc_list_List_FuncInfo_at_const((&self->prog.funcs), (size_t)(fid_10440))).retType;
-        slc_drop_String(&mkey_10438);
-        slc_drop_String(&method_10298);
-        return __ret_10442;
-    } else if (!__sc_10439.has) {
-    }
-    SLC_UNUSED slc_opt_Opt_u32 __sc_10443 = slc_map_Map_String_u32_get((&self->genericMethods), slc_string_as_str((&mkey_10438)));
+    SLC_UNUSED slc_string mkey_10442 = TypeArena__mangleOf((&self->prog.types), rt_10433);
+    slc_string_push_byte((&mkey_10442), (uint8_t)(((uint8_t)46U)));
+    slc_string_push_str((&mkey_10442), slc_string_as_str((&method_10302)));
+    SLC_UNUSED slc_opt_Opt_u32 __sc_10443 = slc_map_Map_String_u32_get((&self->prog.methodMap), slc_string_as_str((&mkey_10442)));
     if (__sc_10443.has) {
-        SLC_UNUSED uint32_t mdid_10444 = __sc_10443.val;
-        SLC_UNUSED slc_list_List_u32 targs_10445 = slc_list_List_u32_new();
-        SLC_UNUSED slc_list_List_u64 cargs_10446 = slc_list_List_u64_new();
-        CheckerState__genericArgs(self, ast, mdid_10444, ex, ex->rhsId, ((uint32_t)1ULL), (&targs_10445), (&cargs_10446), diags);
-        SLC_UNUSED uint32_t fid_10447 = ({ __auto_type __op_10448 = self; __auto_type __op_10449 = ast; __auto_type __op_10450 = mdid_10444; __auto_type __op_10451 = rt_10429; slc_string __rd_10452 = TypeArena__mangleOf((&self->prog.types), rt_10429); uint32_t __tr_10453 = CheckerState__instantiateFunc(__op_10448, __op_10449, __op_10450, __op_10451, (&__rd_10452), true, (&targs_10445), (&cargs_10446), (&ex->sp), diags); slc_drop_String(&__rd_10452); __tr_10453; });
-        CheckerState__checkHasSelf(self, fid_10447, (&ex->sp), diags);
-        ExprRes __val_10454 = ((ExprRes){0});
-        __val_10454 = slc_fn_mkExprRes(ResKind_Method, fid_10447, NO_ID, false);
-        (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_10454;
-        CheckerState__checkCallArgsAgainst(self, ast, fid_10447, false, ex->itemsStart, ex->itemsLen, (&ex->sp), diags);
-        uint32_t __ret_10455 = (*slc_list_List_FuncInfo_at_const((&self->prog.funcs), (size_t)(fid_10447))).retType;
-        slc_drop_List_u64(&cargs_10446);
-        slc_drop_List_u32(&targs_10445);
-        slc_drop_String(&mkey_10438);
-        slc_drop_String(&method_10298);
-        return __ret_10455;
-        slc_drop_List_u64(&cargs_10446);
-        slc_drop_List_u32(&targs_10445);
+        SLC_UNUSED uint32_t fid_10444 = __sc_10443.val;
+        CheckerState__checkHasSelf(self, fid_10444, (&ex->sp), diags);
+        ExprRes __val_10445 = ((ExprRes){0});
+        __val_10445 = slc_fn_mkExprRes(ResKind_Method, fid_10444, NO_ID, false);
+        (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_10445;
+        CheckerState__checkCallArgsAgainst(self, ast, fid_10444, false, ex->itemsStart, ex->itemsLen, (&ex->sp), diags);
+        uint32_t __ret_10446 = (*slc_list_List_FuncInfo_at_const((&self->prog.funcs), (size_t)(fid_10444))).retType;
+        slc_drop_String(&mkey_10442);
+        slc_drop_String(&method_10302);
+        return __ret_10446;
     } else if (!__sc_10443.has) {
     }
-    if (((((slc_str_eq(slc_string_as_str((&method_10298)), ((slc_str){ .ptr = (const uint8_t*)"saveState", .len = 9ULL }))) || (slc_str_eq(slc_string_as_str((&method_10298)), ((slc_str){ .ptr = (const uint8_t*)"loadState", .len = 9ULL }))))) && ((self->prog.stateErrTid) != (NO_ID)))) {
-        SLC_UNUSED TypeInfo rti_10456 = (*slc_list_List_TypeInfo_at_const((&self->prog.types.infos), (size_t)(rt_10429)));
-        SLC_UNUSED uint32_t stDid_10457 = NO_ID;
-        if ((((rti_10456.kind) == (TyKind_Struct)) && ((rti_10456.declId) != (NO_ID)))) {
-            stDid_10457 = (*slc_list_List_StructInfo_at_const((&self->prog.structs), (size_t)(rti_10456.declId))).declId;
-        } else if ((((rti_10456.kind) == (TyKind_Enum)) && ((rti_10456.declId) != (NO_ID)))) {
-            stDid_10457 = (*slc_list_List_EnumInfo_at_const((&self->prog.enums), (size_t)(rti_10456.declId))).declId;
-        } else if ((((rti_10456.kind) == (TyKind_BitStruct)) && ((rti_10456.declId) != (NO_ID)))) {
-            stDid_10457 = (*slc_list_List_BitStructInfo_at_const((&self->prog.bitstructs), (size_t)(rti_10456.declId))).declId;
+    SLC_UNUSED slc_opt_Opt_u32 __sc_10447 = slc_map_Map_String_u32_get((&self->genericMethods), slc_string_as_str((&mkey_10442)));
+    if (__sc_10447.has) {
+        SLC_UNUSED uint32_t mdid_10448 = __sc_10447.val;
+        SLC_UNUSED slc_list_List_u32 targs_10449 = slc_list_List_u32_new();
+        SLC_UNUSED slc_list_List_u64 cargs_10450 = slc_list_List_u64_new();
+        CheckerState__genericArgs(self, ast, mdid_10448, ex, ex->rhsId, ((uint32_t)1ULL), (&targs_10449), (&cargs_10450), diags);
+        SLC_UNUSED uint32_t fid_10451 = ({ __auto_type __op_10452 = self; __auto_type __op_10453 = ast; __auto_type __op_10454 = mdid_10448; __auto_type __op_10455 = rt_10433; slc_string __rd_10456 = TypeArena__mangleOf((&self->prog.types), rt_10433); uint32_t __tr_10457 = CheckerState__instantiateFunc(__op_10452, __op_10453, __op_10454, __op_10455, (&__rd_10456), true, (&targs_10449), (&cargs_10450), (&ex->sp), diags); slc_drop_String(&__rd_10456); __tr_10457; });
+        CheckerState__checkHasSelf(self, fid_10451, (&ex->sp), diags);
+        ExprRes __val_10458 = ((ExprRes){0});
+        __val_10458 = slc_fn_mkExprRes(ResKind_Method, fid_10451, NO_ID, false);
+        (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_10458;
+        CheckerState__checkCallArgsAgainst(self, ast, fid_10451, false, ex->itemsStart, ex->itemsLen, (&ex->sp), diags);
+        uint32_t __ret_10459 = (*slc_list_List_FuncInfo_at_const((&self->prog.funcs), (size_t)(fid_10451))).retType;
+        slc_drop_List_u64(&cargs_10450);
+        slc_drop_List_u32(&targs_10449);
+        slc_drop_String(&mkey_10442);
+        slc_drop_String(&method_10302);
+        return __ret_10459;
+        slc_drop_List_u64(&cargs_10450);
+        slc_drop_List_u32(&targs_10449);
+    } else if (!__sc_10447.has) {
+    }
+    if (((((slc_str_eq(slc_string_as_str((&method_10302)), ((slc_str){ .ptr = (const uint8_t*)"saveState", .len = 9ULL }))) || (slc_str_eq(slc_string_as_str((&method_10302)), ((slc_str){ .ptr = (const uint8_t*)"loadState", .len = 9ULL }))))) && ((self->prog.stateErrTid) != (NO_ID)))) {
+        SLC_UNUSED TypeInfo rti_10460 = (*slc_list_List_TypeInfo_at_const((&self->prog.types.infos), (size_t)(rt_10433)));
+        SLC_UNUSED uint32_t stDid_10461 = NO_ID;
+        if ((((rti_10460.kind) == (TyKind_Struct)) && ((rti_10460.declId) != (NO_ID)))) {
+            stDid_10461 = (*slc_list_List_StructInfo_at_const((&self->prog.structs), (size_t)(rti_10460.declId))).declId;
+        } else if ((((rti_10460.kind) == (TyKind_Enum)) && ((rti_10460.declId) != (NO_ID)))) {
+            stDid_10461 = (*slc_list_List_EnumInfo_at_const((&self->prog.enums), (size_t)(rti_10460.declId))).declId;
+        } else if ((((rti_10460.kind) == (TyKind_BitStruct)) && ((rti_10460.declId) != (NO_ID)))) {
+            stDid_10461 = (*slc_list_List_BitStructInfo_at_const((&self->prog.bitstructs), (size_t)(rti_10460.declId))).declId;
         }
-        if ((((stDid_10457) != (NO_ID)) && (CheckerState__declHasAttr(self, ast, stDid_10457, ((slc_str){ .ptr = (const uint8_t*)"state", .len = 5ULL }))))) {
+        if ((((stDid_10461) != (NO_ID)) && (CheckerState__declHasAttr(self, ast, stDid_10461, ((slc_str){ .ptr = (const uint8_t*)"state", .len = 5ULL }))))) {
             if ((ex->itemsLen) == (((uint32_t)1ULL))) {
-                SLC_UNUSED uint32_t a0_10458 = (*slc_list_List_CallArgNode_at_const((&ast->callArgs), (size_t)((*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(ex->itemsStart)))))).exprId;
-                SLC_UNUSED uint32_t __discard_10459 = CheckerState__checkExpr(self, ast, a0_10458, NO_ID, diags);
+                SLC_UNUSED uint32_t a0_10462 = (*slc_list_List_CallArgNode_at_const((&ast->callArgs), (size_t)((*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(ex->itemsStart)))))).exprId;
+                SLC_UNUSED uint32_t __discard_10463 = CheckerState__checkExpr(self, ast, a0_10462, NO_ID, diags);
             }
-            SLC_UNUSED uint32_t op_10460 = ((uint32_t)0);
-            if (slc_str_eq(slc_string_as_str((&method_10298)), ((slc_str){ .ptr = (const uint8_t*)"saveState", .len = 9ULL }))) {
-                op_10460 = ((uint32_t)1ULL);
+            SLC_UNUSED uint32_t op_10464 = ((uint32_t)0);
+            if (slc_str_eq(slc_string_as_str((&method_10302)), ((slc_str){ .ptr = (const uint8_t*)"saveState", .len = 9ULL }))) {
+                op_10464 = ((uint32_t)1ULL);
             } else {
-                op_10460 = ((uint32_t)2ULL);
+                op_10464 = ((uint32_t)2ULL);
             }
-            ExprRes __val_10461 = ((ExprRes){0});
-            __val_10461 = slc_fn_mkExprRes(ResKind_StateOp, rt_10429, op_10460, false);
-            (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_10461;
-            SLC_UNUSED slc_list_List_u32 ms_10462 = slc_list_List_u32_new();
-            slc_list_List_u32_push((&ms_10462), TY_USIZE);
-            slc_list_List_u32_push((&ms_10462), self->prog.stateErrTid);
-            uint32_t __ret_10463 = TypeArena__makeUnion((&self->prog.types), (&ms_10462));
-            slc_drop_List_u32(&ms_10462);
-            slc_drop_String(&mkey_10438);
-            slc_drop_String(&method_10298);
-            return __ret_10463;
-            slc_drop_List_u32(&ms_10462);
+            ExprRes __val_10465 = ((ExprRes){0});
+            __val_10465 = slc_fn_mkExprRes(ResKind_StateOp, rt_10433, op_10464, false);
+            (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_10465;
+            SLC_UNUSED slc_list_List_u32 ms_10466 = slc_list_List_u32_new();
+            slc_list_List_u32_push((&ms_10466), TY_USIZE);
+            slc_list_List_u32_push((&ms_10466), self->prog.stateErrTid);
+            uint32_t __ret_10467 = TypeArena__makeUnion((&self->prog.types), (&ms_10466));
+            slc_drop_List_u32(&ms_10466);
+            slc_drop_String(&mkey_10442);
+            slc_drop_String(&method_10302);
+            return __ret_10467;
+            slc_drop_List_u32(&ms_10466);
         }
     }
-    SLC_UNUSED slc_tup_Tup_u32_bool bm_10464 = ({ __auto_type __op_10465 = self; __auto_type __op_10466 = ast; __auto_type __op_10467 = eid; __auto_type __op_10468 = ex->lhsId; __auto_type __op_10469 = rt_10429; slc_string __rd_10470 = slc_string_from_str(slc_string_as_str((&method_10298))); __auto_type __op_10471 = ex->itemsStart; __auto_type __op_10472 = ex->itemsLen; slc_tup_Tup_u32_bool __tr_10473 = CheckerState__checkBuiltinMethod(__op_10465, __op_10466, __op_10467, __op_10468, __op_10469, (&__rd_10470), __op_10471, __op_10472, (&ex->sp), diags); slc_drop_String(&__rd_10470); __tr_10473; });
-    if ((bm_10464)._1) {
-        uint32_t __ret_10474 = (bm_10464)._0;
-        slc_drop_String(&mkey_10438);
-        slc_drop_String(&method_10298);
-        return __ret_10474;
+    SLC_UNUSED slc_tup_Tup_u32_bool bm_10468 = ({ __auto_type __op_10469 = self; __auto_type __op_10470 = ast; __auto_type __op_10471 = eid; __auto_type __op_10472 = ex->lhsId; __auto_type __op_10473 = rt_10433; slc_string __rd_10474 = slc_string_from_str(slc_string_as_str((&method_10302))); __auto_type __op_10475 = ex->itemsStart; __auto_type __op_10476 = ex->itemsLen; slc_tup_Tup_u32_bool __tr_10477 = CheckerState__checkBuiltinMethod(__op_10469, __op_10470, __op_10471, __op_10472, __op_10473, (&__rd_10474), __op_10475, __op_10476, (&ex->sp), diags); slc_drop_String(&__rd_10474); __tr_10477; });
+    if ((bm_10468)._1) {
+        uint32_t __ret_10478 = (bm_10468)._0;
+        slc_drop_String(&mkey_10442);
+        slc_drop_String(&method_10302);
+        return __ret_10478;
     }
-    SLC_UNUSED slc_tup_Tup_u32_bool rh_10475 = slc_fn_runtimeOpCode((&method_10298));
-    if ((rh_10475)._1) {
-        uint32_t __ret_10476 = CheckerState__checkRuntimeCall(self, ast, eid, (rh_10475)._0, ex->lhsId, ex->itemsStart, ex->itemsLen, (&ex->sp), diags);
-        slc_drop_String(&mkey_10438);
-        slc_drop_String(&method_10298);
-        return __ret_10476;
+    SLC_UNUSED slc_tup_Tup_u32_bool rh_10479 = slc_fn_runtimeOpCode((&method_10302));
+    if ((rh_10479)._1) {
+        uint32_t __ret_10480 = CheckerState__checkRuntimeCall(self, ast, eid, (rh_10479)._0, ex->lhsId, ex->itemsStart, ex->itemsLen, (&ex->sp), diags);
+        slc_drop_String(&mkey_10442);
+        slc_drop_String(&method_10302);
+        return __ret_10480;
     }
-    SLC_UNUSED slc_string ufcsKey_10477 = CheckerState__pkgKey(self, (&self->curPkg), (&method_10298));
-    SLC_UNUSED slc_opt_Opt_u32 __sc_10478 = slc_map_Map_String_u32_get((&self->prog.fnMap), slc_string_as_str((&ufcsKey_10477)));
-    if (__sc_10478.has) {
-        SLC_UNUSED uint32_t fid_10479 = __sc_10478.val;
-        ExprRes __val_10480 = ((ExprRes){0});
-        __val_10480 = slc_fn_mkExprRes(ResKind_Func, fid_10479, NO_ID, true);
-        (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_10480;
-        CheckerState__checkCallArgsAgainst(self, ast, fid_10479, true, ex->itemsStart, ex->itemsLen, (&ex->sp), diags);
-        uint32_t __ret_10481 = (*slc_list_List_FuncInfo_at_const((&self->prog.funcs), (size_t)(fid_10479))).retType;
-        slc_drop_String(&ufcsKey_10477);
-        slc_drop_String(&mkey_10438);
-        slc_drop_String(&method_10298);
-        return __ret_10481;
-    } else if (!__sc_10478.has) {
+    SLC_UNUSED slc_string ufcsKey_10481 = CheckerState__pkgKey(self, (&self->curPkg), (&method_10302));
+    SLC_UNUSED slc_opt_Opt_u32 __sc_10482 = slc_map_Map_String_u32_get((&self->prog.fnMap), slc_string_as_str((&ufcsKey_10481)));
+    if (__sc_10482.has) {
+        SLC_UNUSED uint32_t fid_10483 = __sc_10482.val;
+        ExprRes __val_10484 = ((ExprRes){0});
+        __val_10484 = slc_fn_mkExprRes(ResKind_Func, fid_10483, NO_ID, true);
+        (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_10484;
+        CheckerState__checkCallArgsAgainst(self, ast, fid_10483, true, ex->itemsStart, ex->itemsLen, (&ex->sp), diags);
+        uint32_t __ret_10485 = (*slc_list_List_FuncInfo_at_const((&self->prog.funcs), (size_t)(fid_10483))).retType;
+        slc_drop_String(&ufcsKey_10481);
+        slc_drop_String(&mkey_10442);
+        slc_drop_String(&method_10302);
+        return __ret_10485;
+    } else if (!__sc_10482.has) {
     }
-    SLC_UNUSED slc_string msg_10482 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"type `", .len = 6ULL }));
-    ({ slc_string __rd_10483 = TypeArena__mangleOf((&self->prog.types), rt_10429); slc_string_push_str((&msg_10482), slc_string_as_str((&__rd_10483))); slc_drop_String(&__rd_10483); });
-    slc_string_push_str((&msg_10482), ((slc_str){ .ptr = (const uint8_t*)"` has no method `", .len = 17ULL }));
-    slc_string_push_str((&msg_10482), slc_string_as_str((&method_10298)));
-    slc_string_push_byte((&msg_10482), (uint8_t)(((uint8_t)96U)));
-    CheckerState__err(self, diags, (&ex->sp), slc_take_String((&msg_10482)));
-    uint32_t __ret_10484 = TY_ERROR;
-    slc_drop_String(&msg_10482);
-    slc_drop_String(&ufcsKey_10477);
-    slc_drop_String(&mkey_10438);
-    slc_drop_String(&method_10298);
-    return __ret_10484;
+    SLC_UNUSED slc_string msg_10486 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"type `", .len = 6ULL }));
+    ({ slc_string __rd_10487 = TypeArena__mangleOf((&self->prog.types), rt_10433); slc_string_push_str((&msg_10486), slc_string_as_str((&__rd_10487))); slc_drop_String(&__rd_10487); });
+    slc_string_push_str((&msg_10486), ((slc_str){ .ptr = (const uint8_t*)"` has no method `", .len = 17ULL }));
+    slc_string_push_str((&msg_10486), slc_string_as_str((&method_10302)));
+    slc_string_push_byte((&msg_10486), (uint8_t)(((uint8_t)96U)));
+    CheckerState__err(self, diags, (&ex->sp), slc_take_String((&msg_10486)));
+    uint32_t __ret_10488 = TY_ERROR;
+    slc_drop_String(&msg_10486);
+    slc_drop_String(&ufcsKey_10481);
+    slc_drop_String(&mkey_10442);
+    slc_drop_String(&method_10302);
+    return __ret_10488;
+}
+
+static SLC_UNUSED slc_string CheckerState__convName(const CheckerState* self, const slc_string* name) {
+    SLC_UNUSED slc_opt_Opt_u32 __sc_10489 = slc_map_Map_String_u32_get((&self->typeSubst), slc_string_as_str(name));
+    if (__sc_10489.has) {
+        SLC_UNUSED uint32_t t_10490 = __sc_10489.val;
+        return TypeArena__mangleOf((&self->prog.types), t_10490);
+    } else if (!__sc_10489.has) {
+        return slc_string_from_str(slc_string_as_str(name));
+    } else { SLC_UNREACHABLE(); }
 }
 
 static SLC_UNUSED bool CheckerState__isConvertible(const CheckerState* self, uint32_t t, const slc_string* to) {
     if (((TypeArena__isNumeric((&self->prog.types), t)) || ((TypeArena__kindOf((&self->prog.types), t)) == (TyKind_Endian)))) {
         return true;
     }
-    SLC_UNUSED bool toInt_10485 = ((((!slc_str_eq(slc_string_as_str(to), ((slc_str){ .ptr = (const uint8_t*)"f32", .len = 3ULL }))) && (!slc_str_eq(slc_string_as_str(to), ((slc_str){ .ptr = (const uint8_t*)"f64", .len = 3ULL }))))) && ((!((((slc_str_len(slc_string_as_str(to))) > (((size_t)2ULL))) && ((((slc_str_byte_at(slc_string_as_str(to), (size_t)(((size_t)(((uint64_t)(slc_str_len(slc_string_as_str(to))) - (uint64_t)(((size_t)2ULL))) & 18446744073709551615ULL))))) == (((uint8_t)108U))) || ((slc_str_byte_at(slc_string_as_str(to), (size_t)(((size_t)(((uint64_t)(slc_str_len(slc_string_as_str(to))) - (uint64_t)(((size_t)2ULL))) & 18446744073709551615ULL))))) == (((uint8_t)98U))))))))));
-    SLC_UNUSED TypeInfo ti_10486 = (*slc_list_List_TypeInfo_at_const((&self->prog.types.infos), (size_t)(t)));
-    return ((toInt_10485) && ((((ti_10486.kind) == (TyKind_Bool)) || ((((((ti_10486.kind) == (TyKind_Enum)) && ((ti_10486.declId) != (NO_ID)))) && ((!((*slc_list_List_EnumInfo_at_const((&self->prog.enums), (size_t)(ti_10486.declId))).hasPayloads))))))));
+    SLC_UNUSED bool toInt_10491 = ((((!slc_str_eq(slc_string_as_str(to), ((slc_str){ .ptr = (const uint8_t*)"f32", .len = 3ULL }))) && (!slc_str_eq(slc_string_as_str(to), ((slc_str){ .ptr = (const uint8_t*)"f64", .len = 3ULL }))))) && ((!((((slc_str_len(slc_string_as_str(to))) > (((size_t)2ULL))) && ((((slc_str_byte_at(slc_string_as_str(to), (size_t)(((size_t)(((uint64_t)(slc_str_len(slc_string_as_str(to))) - (uint64_t)(((size_t)2ULL))) & 18446744073709551615ULL))))) == (((uint8_t)108U))) || ((slc_str_byte_at(slc_string_as_str(to), (size_t)(((size_t)(((uint64_t)(slc_str_len(slc_string_as_str(to))) - (uint64_t)(((size_t)2ULL))) & 18446744073709551615ULL))))) == (((uint8_t)98U))))))))));
+    SLC_UNUSED TypeInfo ti_10492 = (*slc_list_List_TypeInfo_at_const((&self->prog.types.infos), (size_t)(t)));
+    return ((toInt_10491) && ((((ti_10492.kind) == (TyKind_Bool)) || ((((((ti_10492.kind) == (TyKind_Enum)) && ((ti_10492.declId) != (NO_ID)))) && ((!((*slc_list_List_EnumInfo_at_const((&self->prog.enums), (size_t)(ti_10492.declId))).hasPayloads))))))));
 }
 
 static SLC_UNUSED uint32_t CheckerState__checkEnumCtor(CheckerState* self, Ast* ast, uint32_t eid, uint32_t enumId, uint32_t gidx, const ExprNode* ex, DiagBag* diags) {
-    SLC_UNUSED ResolvedVariant rv_10487 = (*slc_list_List_ResolvedVariant_at_const((&self->prog.enumVariants), (size_t)(gidx)));
-    if ((ex->itemsLen) != (rv_10487.payloadsLen)) {
-        ({ __auto_type __op_10488 = self; __auto_type __op_10489 = diags; CheckerState__err(__op_10488, __op_10489, (&ex->sp), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"enum variant payload arity mismatch", .len = 35ULL }))); });
+    SLC_UNUSED ResolvedVariant rv_10493 = (*slc_list_List_ResolvedVariant_at_const((&self->prog.enumVariants), (size_t)(gidx)));
+    if ((ex->itemsLen) != (rv_10493.payloadsLen)) {
+        ({ __auto_type __op_10494 = self; __auto_type __op_10495 = diags; CheckerState__err(__op_10494, __op_10495, (&ex->sp), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"enum variant payload arity mismatch", .len = 35ULL }))); });
     }
     {
-        uint32_t __lo_10491 = (uint32_t)(((uint32_t)0ULL));
-        uint32_t __hi_10492 = (uint32_t)(ex->itemsLen);
-        for (uint32_t __cur_10493 = __lo_10491; __cur_10493 < __hi_10492; __cur_10493++) {
-            SLC_UNUSED uint32_t i_10490 = __cur_10493;
-            SLC_UNUSED uint32_t aid_10494 = (*slc_list_List_CallArgNode_at_const((&ast->callArgs), (size_t)((*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(ex->itemsStart) + (uint64_t)(i_10490)) & 4294967295ULL))) & 18446744073709551615ULL)))))))).exprId;
-            SLC_UNUSED uint32_t pt_10495 = NO_ID;
-            if ((i_10490) < (rv_10487.payloadsLen)) {
-                pt_10495 = (*slc_list_List_u32_at_const((&self->prog.u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(rv_10487.payloadsStart) + (uint64_t)(i_10490)) & 4294967295ULL))) & 18446744073709551615ULL)))));
+        uint32_t __lo_10497 = (uint32_t)(((uint32_t)0ULL));
+        uint32_t __hi_10498 = (uint32_t)(ex->itemsLen);
+        for (uint32_t __cur_10499 = __lo_10497; __cur_10499 < __hi_10498; __cur_10499++) {
+            SLC_UNUSED uint32_t i_10496 = __cur_10499;
+            SLC_UNUSED uint32_t aid_10500 = (*slc_list_List_CallArgNode_at_const((&ast->callArgs), (size_t)((*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(ex->itemsStart) + (uint64_t)(i_10496)) & 4294967295ULL))) & 18446744073709551615ULL)))))))).exprId;
+            SLC_UNUSED uint32_t pt_10501 = NO_ID;
+            if ((i_10496) < (rv_10493.payloadsLen)) {
+                pt_10501 = (*slc_list_List_u32_at_const((&self->prog.u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(rv_10493.payloadsStart) + (uint64_t)(i_10496)) & 4294967295ULL))) & 18446744073709551615ULL)))));
             }
-            SLC_UNUSED uint32_t __discard_10496 = CheckerState__checkExpr(self, ast, aid_10494, pt_10495, diags);
-            if ((pt_10495) != (NO_ID)) {
-                SLC_UNUSED Span _astArg44_10497 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(aid_10494))).sp;
-                SLC_UNUSED bool __discard_10498 = CheckerState__unifyAssign(self, ast, pt_10495, aid_10494, (&_astArg44_10497), diags);
+            SLC_UNUSED uint32_t __discard_10502 = CheckerState__checkExpr(self, ast, aid_10500, pt_10501, diags);
+            if ((pt_10501) != (NO_ID)) {
+                SLC_UNUSED Span _astArg44_10503 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(aid_10500))).sp;
+                SLC_UNUSED bool __discard_10504 = CheckerState__unifyAssign(self, ast, pt_10501, aid_10500, (&_astArg44_10503), diags);
             }
         }
     }
-    SLC_UNUSED ResKind kind_10499 = ((ResKind)0);
+    SLC_UNUSED ResKind kind_10505 = ((ResKind)0);
     if ((*slc_list_List_EnumInfo_at_const((&self->prog.enums), (size_t)(enumId))).hasPayloads) {
-        kind_10499 = ResKind_EnumCtor;
+        kind_10505 = ResKind_EnumCtor;
     } else {
-        kind_10499 = ResKind_EnumLit;
+        kind_10505 = ResKind_EnumLit;
     }
-    ExprRes __val_10500 = ((ExprRes){0});
-    __val_10500 = slc_fn_mkExprRes(kind_10499, enumId, gidx, false);
-    (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_10500;
+    ExprRes __val_10506 = ((ExprRes){0});
+    __val_10506 = slc_fn_mkExprRes(kind_10505, enumId, gidx, false);
+    (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_10506;
     return (*slc_list_List_EnumInfo_at_const((&self->prog.enums), (size_t)(enumId))).typeId;
 }
 
 static SLC_UNUSED uint32_t CheckerState__checkEnumShorthand(CheckerState* self, Ast* ast, uint32_t eid, const ExprNode* ex, uint32_t expected, DiagBag* diags) {
-    SLC_UNUSED slc_string name_10501 = slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&ast->strs), (size_t)(ex->textId))));
+    SLC_UNUSED slc_string name_10507 = slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&ast->strs), (size_t)(ex->textId))));
     if ((((((expected) == (NO_ID)) || ((expected) == (TY_ERROR)))) || ((TypeArena__kindOf((&self->prog.types), expected)) != (TyKind_Enum)))) {
-        SLC_UNUSED slc_string msg_10502 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"cannot infer the enum of `.", .len = 27ULL }));
-        slc_string_push_str((&msg_10502), slc_string_as_str((&name_10501)));
-        slc_string_push_str((&msg_10502), ((slc_str){ .ptr = (const uint8_t*)"` here; write `Enum.", .len = 20ULL }));
-        slc_string_push_str((&msg_10502), slc_string_as_str((&name_10501)));
-        slc_string_push_byte((&msg_10502), (uint8_t)(((uint8_t)96U)));
-        CheckerState__err(self, diags, (&ex->sp), slc_take_String((&msg_10502)));
-        uint32_t __ret_10503 = TY_ERROR;
-        slc_drop_String(&msg_10502);
-        slc_drop_String(&name_10501);
-        return __ret_10503;
-        slc_drop_String(&msg_10502);
+        SLC_UNUSED slc_string msg_10508 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"cannot infer the enum of `.", .len = 27ULL }));
+        slc_string_push_str((&msg_10508), slc_string_as_str((&name_10507)));
+        slc_string_push_str((&msg_10508), ((slc_str){ .ptr = (const uint8_t*)"` here; write `Enum.", .len = 20ULL }));
+        slc_string_push_str((&msg_10508), slc_string_as_str((&name_10507)));
+        slc_string_push_byte((&msg_10508), (uint8_t)(((uint8_t)96U)));
+        CheckerState__err(self, diags, (&ex->sp), slc_take_String((&msg_10508)));
+        uint32_t __ret_10509 = TY_ERROR;
+        slc_drop_String(&msg_10508);
+        slc_drop_String(&name_10507);
+        return __ret_10509;
+        slc_drop_String(&msg_10508);
     }
-    SLC_UNUSED uint32_t enumId_10504 = (*slc_list_List_TypeInfo_at_const((&self->prog.types.infos), (size_t)(expected))).declId;
-    SLC_UNUSED slc_tup_Tup_u32_bool vr_10505 = CheckedProg__findEnumVariant((&self->prog), enumId_10504, (&name_10501));
-    if ((!((vr_10505)._1))) {
-        SLC_UNUSED slc_string msg_10506 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"enum `", .len = 6ULL }));
-        ({ slc_string __rd_10507 = TypeArena__mangleOf((&self->prog.types), expected); slc_string_push_str((&msg_10506), slc_string_as_str((&__rd_10507))); slc_drop_String(&__rd_10507); });
-        slc_string_push_str((&msg_10506), ((slc_str){ .ptr = (const uint8_t*)"` has no variant `", .len = 18ULL }));
-        slc_string_push_str((&msg_10506), slc_string_as_str((&name_10501)));
-        slc_string_push_byte((&msg_10506), (uint8_t)(((uint8_t)96U)));
-        CheckerState__err(self, diags, (&ex->sp), slc_take_String((&msg_10506)));
-        uint32_t __ret_10508 = TY_ERROR;
-        slc_drop_String(&msg_10506);
-        slc_drop_String(&name_10501);
-        return __ret_10508;
-        slc_drop_String(&msg_10506);
+    SLC_UNUSED uint32_t enumId_10510 = (*slc_list_List_TypeInfo_at_const((&self->prog.types.infos), (size_t)(expected))).declId;
+    SLC_UNUSED slc_tup_Tup_u32_bool vr_10511 = CheckedProg__findEnumVariant((&self->prog), enumId_10510, (&name_10507));
+    if ((!((vr_10511)._1))) {
+        SLC_UNUSED slc_string msg_10512 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"enum `", .len = 6ULL }));
+        ({ slc_string __rd_10513 = TypeArena__mangleOf((&self->prog.types), expected); slc_string_push_str((&msg_10512), slc_string_as_str((&__rd_10513))); slc_drop_String(&__rd_10513); });
+        slc_string_push_str((&msg_10512), ((slc_str){ .ptr = (const uint8_t*)"` has no variant `", .len = 18ULL }));
+        slc_string_push_str((&msg_10512), slc_string_as_str((&name_10507)));
+        slc_string_push_byte((&msg_10512), (uint8_t)(((uint8_t)96U)));
+        CheckerState__err(self, diags, (&ex->sp), slc_take_String((&msg_10512)));
+        uint32_t __ret_10514 = TY_ERROR;
+        slc_drop_String(&msg_10512);
+        slc_drop_String(&name_10507);
+        return __ret_10514;
+        slc_drop_String(&msg_10512);
     }
-    uint32_t __ret_10509 = CheckerState__checkEnumCtor(self, ast, eid, enumId_10504, (vr_10505)._0, ex, diags);
-    slc_drop_String(&name_10501);
-    return __ret_10509;
+    uint32_t __ret_10515 = CheckerState__checkEnumCtor(self, ast, eid, enumId_10510, (vr_10511)._0, ex, diags);
+    slc_drop_String(&name_10507);
+    return __ret_10515;
 }
 
 static SLC_UNUSED void CheckerState__requireParens(const CheckerState* self, DiagBag* diags, const Span* sp, const slc_string* name) {
-    SLC_UNUSED slc_string msg_10510 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"write `", .len = 7ULL }));
-    slc_string_push_str((&msg_10510), slc_string_as_str(name));
-    slc_string_push_str((&msg_10510), ((slc_str){ .ptr = (const uint8_t*)"()`; only a method that reads its receiver may be called without `()`", .len = 69ULL }));
-    CheckerState__err(self, diags, sp, slc_take_String((&msg_10510)));
-    slc_drop_String(&msg_10510);
+    SLC_UNUSED slc_string msg_10516 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"write `", .len = 7ULL }));
+    slc_string_push_str((&msg_10516), slc_string_as_str(name));
+    slc_string_push_str((&msg_10516), ((slc_str){ .ptr = (const uint8_t*)"()`; only a method that reads its receiver may be called without `()`", .len = 69ULL }));
+    CheckerState__err(self, diags, sp, slc_take_String((&msg_10516)));
+    slc_drop_String(&msg_10516);
 }
 
 static SLC_UNUSED void CheckerState__checkDroppedParens(const CheckerState* self, uint32_t fid, const Span* sp, const slc_string* name, DiagBag* diags) {
-    SLC_UNUSED FuncInfo fi_10511 = (*slc_list_List_FuncInfo_at_const((&self->prog.funcs), (size_t)(fid)));
-    if ((((fi_10511.paramsLen) == (((uint32_t)0ULL))) || (((*slc_list_List_ResolvedParam_at_const((&self->prog.funcParams), (size_t)(fi_10511.paramsStart))).mode) != (ParamMode_Read)))) {
+    SLC_UNUSED FuncInfo fi_10517 = (*slc_list_List_FuncInfo_at_const((&self->prog.funcs), (size_t)(fid)));
+    if ((((fi_10517.paramsLen) == (((uint32_t)0ULL))) || (((*slc_list_List_ResolvedParam_at_const((&self->prog.funcParams), (size_t)(fi_10517.paramsStart))).mode) != (ParamMode_Read)))) {
         CheckerState__requireParens(self, diags, sp, name);
     }
 }
@@ -41096,10 +41123,10 @@ static SLC_UNUSED bool CheckerState__isPureExpr(const CheckerState* self, Ast* a
     if ((eid) == (NO_ID)) {
         return true;
     }
-    SLC_UNUSED ExprNode ex_10512 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(eid)));
-    SLC_UNUSED ResKind rk_10513 = (*slc_list_List_ExprRes_at_const((&self->prog.exprRes), (size_t)(eid))).kind;
-    SLC_UNUSED ExprKind __sc_10514 = ex_10512.kind;
-    switch (__sc_10514) {
+    SLC_UNUSED ExprNode ex_10518 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(eid)));
+    SLC_UNUSED ResKind rk_10519 = (*slc_list_List_ExprRes_at_const((&self->prog.exprRes), (size_t)(eid))).kind;
+    SLC_UNUSED ExprKind __sc_10520 = ex_10518.kind;
+    switch (__sc_10520) {
     case ExprKind_IntLit:
     case ExprKind_FloatLit:
     case ExprKind_StringLit:
@@ -41114,30 +41141,30 @@ static SLC_UNUSED bool CheckerState__isPureExpr(const CheckerState* self, Ast* a
     }
     case ExprKind_Unary:
     {
-        return (((ex_10512.uOp) != (UnaryOp_Move)) && (CheckerState__isPureExpr(self, ast, ex_10512.lhsId)));
+        return (((ex_10518.uOp) != (UnaryOp_Move)) && (CheckerState__isPureExpr(self, ast, ex_10518.lhsId)));
         SLC_UNREACHABLE();
     }
     case ExprKind_Binary:
     case ExprKind_Index:
     case ExprKind_Range:
     {
-        return ((CheckerState__isPureExpr(self, ast, ex_10512.lhsId)) && (CheckerState__isPureExpr(self, ast, ex_10512.rhsId)));
+        return ((CheckerState__isPureExpr(self, ast, ex_10518.lhsId)) && (CheckerState__isPureExpr(self, ast, ex_10518.rhsId)));
         SLC_UNREACHABLE();
     }
     case ExprKind_PtrField:
     case ExprKind_TupleIndex:
     {
-        return CheckerState__isPureExpr(self, ast, ex_10512.lhsId);
+        return CheckerState__isPureExpr(self, ast, ex_10518.lhsId);
         SLC_UNREACHABLE();
     }
     case ExprKind_Field:
     {
-        return (((((rk_10513) == (ResKind_EnumLit)) || ((rk_10513) == (ResKind_EnumCtor)))) || ((((((((rk_10513) == (ResKind_Field)) || ((rk_10513) == (ResKind_BitField)))) || ((rk_10513) == (ResKind_Convert)))) && (CheckerState__isPureExpr(self, ast, ex_10512.lhsId)))));
+        return (((((rk_10519) == (ResKind_EnumLit)) || ((rk_10519) == (ResKind_EnumCtor)))) || ((((((((rk_10519) == (ResKind_Field)) || ((rk_10519) == (ResKind_BitField)))) || ((rk_10519) == (ResKind_Convert)))) && (CheckerState__isPureExpr(self, ast, ex_10518.lhsId)))));
         SLC_UNREACHABLE();
     }
     case ExprKind_EnumShorthand:
     {
-        return (ex_10512.itemsLen) == (((uint32_t)0ULL));
+        return (ex_10518.itemsLen) == (((uint32_t)0ULL));
         SLC_UNREACHABLE();
     }
     default: {
@@ -41148,197 +41175,197 @@ static SLC_UNUSED bool CheckerState__isPureExpr(const CheckerState* self, Ast* a
 }
 
 static SLC_UNUSED bool CheckerState__checkTypePattern(CheckerState* self, Ast* ast, uint32_t cid, bool multi, uint32_t scrut, DiagBag* diags) {
-    SLC_UNUSED CaseItemNode ci_10515 = (*slc_list_List_CaseItemNode_at_const((&ast->caseItems), (size_t)(cid)));
-    SLC_UNUSED bool binds_10516 = (((ci_10515.kind) == (CaseItemKind_TypePat)) && ((ci_10515.textId) != (NO_ID)));
-    SLC_UNUSED uint32_t elem_10517 = TY_ERROR;
-    SLC_UNUSED uint32_t tagMask_10518 = ((uint32_t)0ULL);
+    SLC_UNUSED CaseItemNode ci_10521 = (*slc_list_List_CaseItemNode_at_const((&ast->caseItems), (size_t)(cid)));
+    SLC_UNUSED bool binds_10522 = (((ci_10521.kind) == (CaseItemKind_TypePat)) && ((ci_10521.textId) != (NO_ID)));
+    SLC_UNUSED uint32_t elem_10523 = TY_ERROR;
+    SLC_UNUSED uint32_t tagMask_10524 = ((uint32_t)0ULL);
     if ((scrut) != (TY_ERROR)) {
-        SLC_UNUSED TyKind sk_10519 = TypeArena__kindOf((&self->prog.types), scrut);
-        if ((((sk_10519) != (TyKind_Option)) && ((sk_10519) != (TyKind_Union)))) {
-            ({ __auto_type __op_10520 = self; __auto_type __op_10521 = diags; CheckerState__err(__op_10520, __op_10521, (&ci_10515.sp), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"a type pattern requires a union value", .len = 37ULL }))); });
-        } else if ((ci_10515.typeId) == (NO_ID)) {
-            ({ __auto_type __op_10522 = self; __auto_type __op_10523 = diags; CheckerState__err(__op_10522, __op_10523, (&ci_10515.sp), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"expected a type pattern, `none`, or `_` for a union value", .len = 57ULL }))); });
+        SLC_UNUSED TyKind sk_10525 = TypeArena__kindOf((&self->prog.types), scrut);
+        if ((((sk_10525) != (TyKind_Option)) && ((sk_10525) != (TyKind_Union)))) {
+            ({ __auto_type __op_10526 = self; __auto_type __op_10527 = diags; CheckerState__err(__op_10526, __op_10527, (&ci_10521.sp), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"a type pattern requires a union value", .len = 37ULL }))); });
+        } else if ((ci_10521.typeId) == (NO_ID)) {
+            ({ __auto_type __op_10528 = self; __auto_type __op_10529 = diags; CheckerState__err(__op_10528, __op_10529, (&ci_10521.sp), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"expected a type pattern, `none`, or `_` for a union value", .len = 57ULL }))); });
         } else {
-            SLC_UNUSED bool isErrKw_10524 = ((((((*slc_list_List_TypeNode_at_const((&ast->types), (size_t)(ci_10515.typeId))).kind) == (TypeKind_Named)) && (((*slc_list_List_TypeNode_at_const((&ast->types), (size_t)(ci_10515.typeId))).name) != (NO_ID)))) && (slc_str_eq(slc_string_as_str(slc_list_List_String_at_const((&ast->strs), (size_t)((*slc_list_List_TypeNode_at_const((&ast->types), (size_t)(ci_10515.typeId))).name))), ((slc_str){ .ptr = (const uint8_t*)"Error", .len = 5ULL }))));
-            if (((isErrKw_10524) && ((sk_10519) == (TyKind_Union)))) {
-                SLC_UNUSED TypeInfo ui_10525 = (*slc_list_List_TypeInfo_at_const((&self->prog.types.infos), (size_t)(scrut)));
-                SLC_UNUSED slc_list_List_u32 errs_10526 = slc_list_List_u32_new();
+            SLC_UNUSED bool isErrKw_10530 = ((((((*slc_list_List_TypeNode_at_const((&ast->types), (size_t)(ci_10521.typeId))).kind) == (TypeKind_Named)) && (((*slc_list_List_TypeNode_at_const((&ast->types), (size_t)(ci_10521.typeId))).name) != (NO_ID)))) && (slc_str_eq(slc_string_as_str(slc_list_List_String_at_const((&ast->strs), (size_t)((*slc_list_List_TypeNode_at_const((&ast->types), (size_t)(ci_10521.typeId))).name))), ((slc_str){ .ptr = (const uint8_t*)"Error", .len = 5ULL }))));
+            if (((isErrKw_10530) && ((sk_10525) == (TyKind_Union)))) {
+                SLC_UNUSED TypeInfo ui_10531 = (*slc_list_List_TypeInfo_at_const((&self->prog.types.infos), (size_t)(scrut)));
+                SLC_UNUSED slc_list_List_u32 errs_10532 = slc_list_List_u32_new();
                 {
-                    uint32_t __lo_10528 = (uint32_t)(((uint32_t)0ULL));
-                    uint32_t __hi_10529 = (uint32_t)(ui_10525.elemsLen);
-                    for (uint32_t __cur_10530 = __lo_10528; __cur_10530 < __hi_10529; __cur_10530++) {
-                        SLC_UNUSED uint32_t i_10527 = __cur_10530;
-                        SLC_UNUSED uint32_t mt_10531 = (*slc_list_List_u32_at_const((&self->prog.types.elemPool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(ui_10525.elemsStart) + (uint64_t)(i_10527)) & 4294967295ULL))) & 18446744073709551615ULL)))));
-                        if (CheckedProg__isErrorType((&self->prog), mt_10531)) {
-                            tagMask_10518 = ((uint32_t)(((uint64_t)(tagMask_10518) | (uint64_t)(((uint32_t)(((uint64_t)(((uint32_t)((uint64_t)(((uint64_t)1ULL)) & 4294967295ULL))) << ((uint64_t)(i_10527) & 31ULL)) & 4294967295ULL)))) & 4294967295ULL));
-                            slc_list_List_u32_push((&errs_10526), mt_10531);
+                    uint32_t __lo_10534 = (uint32_t)(((uint32_t)0ULL));
+                    uint32_t __hi_10535 = (uint32_t)(ui_10531.elemsLen);
+                    for (uint32_t __cur_10536 = __lo_10534; __cur_10536 < __hi_10535; __cur_10536++) {
+                        SLC_UNUSED uint32_t i_10533 = __cur_10536;
+                        SLC_UNUSED uint32_t mt_10537 = (*slc_list_List_u32_at_const((&self->prog.types.elemPool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(ui_10531.elemsStart) + (uint64_t)(i_10533)) & 4294967295ULL))) & 18446744073709551615ULL)))));
+                        if (CheckedProg__isErrorType((&self->prog), mt_10537)) {
+                            tagMask_10524 = ((uint32_t)(((uint64_t)(tagMask_10524) | (uint64_t)(((uint32_t)(((uint64_t)(((uint32_t)((uint64_t)(((uint64_t)1ULL)) & 4294967295ULL))) << ((uint64_t)(i_10533) & 31ULL)) & 4294967295ULL)))) & 4294967295ULL));
+                            slc_list_List_u32_push((&errs_10532), mt_10537);
                         }
                     }
                 }
-                if ((slc_list_List_u32_len((&errs_10526))) == (((size_t)1ULL))) {
-                    elem_10517 = (*slc_list_List_u32_at_const((&errs_10526), (size_t)(((size_t)0ULL))));
-                } else if ((slc_list_List_u32_len((&errs_10526))) > (((size_t)1ULL))) {
-                    elem_10517 = TypeArena__makeUnion((&self->prog.types), (&errs_10526));
+                if ((slc_list_List_u32_len((&errs_10532))) == (((size_t)1ULL))) {
+                    elem_10523 = (*slc_list_List_u32_at_const((&errs_10532), (size_t)(((size_t)0ULL))));
+                } else if ((slc_list_List_u32_len((&errs_10532))) > (((size_t)1ULL))) {
+                    elem_10523 = TypeArena__makeUnion((&self->prog.types), (&errs_10532));
                 } else {
-                    ({ __auto_type __op_10532 = self; __auto_type __op_10533 = diags; CheckerState__err(__op_10532, __op_10533, (&ci_10515.sp), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"union has no error member", .len = 25ULL }))); });
+                    ({ __auto_type __op_10538 = self; __auto_type __op_10539 = diags; CheckerState__err(__op_10538, __op_10539, (&ci_10521.sp), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"union has no error member", .len = 25ULL }))); });
                 }
-                slc_drop_List_u32(&errs_10526);
+                slc_drop_List_u32(&errs_10532);
             } else {
-                SLC_UNUSED uint32_t t_10534 = CheckerState__resolveType(self, ast, ci_10515.typeId, diags);
-                if ((sk_10519) == (TyKind_Option)) {
-                    if ((t_10534) == ((*slc_list_List_TypeInfo_at_const((&self->prog.types.infos), (size_t)(scrut))).elem)) {
-                        elem_10517 = t_10534;
-                        tagMask_10518 = ((uint32_t)1ULL);
-                    } else if ((t_10534) != (TY_ERROR)) {
-                        SLC_UNUSED slc_string msg_10535 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"type `", .len = 6ULL }));
-                        ({ slc_string __rd_10536 = TypeArena__mangleOf((&self->prog.types), t_10534); slc_string_push_str((&msg_10535), slc_string_as_str((&__rd_10536))); slc_drop_String(&__rd_10536); });
-                        slc_string_push_str((&msg_10535), ((slc_str){ .ptr = (const uint8_t*)"` is not a member of union `", .len = 28ULL }));
-                        ({ slc_string __rd_10537 = TypeArena__mangleOf((&self->prog.types), scrut); slc_string_push_str((&msg_10535), slc_string_as_str((&__rd_10537))); slc_drop_String(&__rd_10537); });
-                        slc_string_push_byte((&msg_10535), (uint8_t)(((uint8_t)96U)));
-                        CheckerState__err(self, diags, (&ci_10515.sp), slc_take_String((&msg_10535)));
-                        slc_drop_String(&msg_10535);
+                SLC_UNUSED uint32_t t_10540 = CheckerState__resolveType(self, ast, ci_10521.typeId, diags);
+                if ((sk_10525) == (TyKind_Option)) {
+                    if ((t_10540) == ((*slc_list_List_TypeInfo_at_const((&self->prog.types.infos), (size_t)(scrut))).elem)) {
+                        elem_10523 = t_10540;
+                        tagMask_10524 = ((uint32_t)1ULL);
+                    } else if ((t_10540) != (TY_ERROR)) {
+                        SLC_UNUSED slc_string msg_10541 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"type `", .len = 6ULL }));
+                        ({ slc_string __rd_10542 = TypeArena__mangleOf((&self->prog.types), t_10540); slc_string_push_str((&msg_10541), slc_string_as_str((&__rd_10542))); slc_drop_String(&__rd_10542); });
+                        slc_string_push_str((&msg_10541), ((slc_str){ .ptr = (const uint8_t*)"` is not a member of union `", .len = 28ULL }));
+                        ({ slc_string __rd_10543 = TypeArena__mangleOf((&self->prog.types), scrut); slc_string_push_str((&msg_10541), slc_string_as_str((&__rd_10543))); slc_drop_String(&__rd_10543); });
+                        slc_string_push_byte((&msg_10541), (uint8_t)(((uint8_t)96U)));
+                        CheckerState__err(self, diags, (&ci_10521.sp), slc_take_String((&msg_10541)));
+                        slc_drop_String(&msg_10541);
                     }
                 } else {
-                    SLC_UNUSED slc_tup_Tup_u32_bool ur_10538 = TypeArena__unionIndex((&self->prog.types), scrut, t_10534);
-                    if ((ur_10538)._1) {
-                        elem_10517 = t_10534;
-                        tagMask_10518 = ((uint32_t)(((uint64_t)(((uint32_t)((uint64_t)(((uint64_t)1ULL)) & 4294967295ULL))) << ((uint64_t)((ur_10538)._0) & 31ULL)) & 4294967295ULL));
-                    } else if ((t_10534) != (TY_ERROR)) {
-                        SLC_UNUSED slc_string msg_10539 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"type `", .len = 6ULL }));
-                        ({ slc_string __rd_10540 = TypeArena__mangleOf((&self->prog.types), t_10534); slc_string_push_str((&msg_10539), slc_string_as_str((&__rd_10540))); slc_drop_String(&__rd_10540); });
-                        slc_string_push_str((&msg_10539), ((slc_str){ .ptr = (const uint8_t*)"` is not a member of union `", .len = 28ULL }));
-                        ({ slc_string __rd_10541 = TypeArena__mangleOf((&self->prog.types), scrut); slc_string_push_str((&msg_10539), slc_string_as_str((&__rd_10541))); slc_drop_String(&__rd_10541); });
-                        slc_string_push_byte((&msg_10539), (uint8_t)(((uint8_t)96U)));
-                        CheckerState__err(self, diags, (&ci_10515.sp), slc_take_String((&msg_10539)));
-                        slc_drop_String(&msg_10539);
+                    SLC_UNUSED slc_tup_Tup_u32_bool ur_10544 = TypeArena__unionIndex((&self->prog.types), scrut, t_10540);
+                    if ((ur_10544)._1) {
+                        elem_10523 = t_10540;
+                        tagMask_10524 = ((uint32_t)(((uint64_t)(((uint32_t)((uint64_t)(((uint64_t)1ULL)) & 4294967295ULL))) << ((uint64_t)((ur_10544)._0) & 31ULL)) & 4294967295ULL));
+                    } else if ((t_10540) != (TY_ERROR)) {
+                        SLC_UNUSED slc_string msg_10545 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"type `", .len = 6ULL }));
+                        ({ slc_string __rd_10546 = TypeArena__mangleOf((&self->prog.types), t_10540); slc_string_push_str((&msg_10545), slc_string_as_str((&__rd_10546))); slc_drop_String(&__rd_10546); });
+                        slc_string_push_str((&msg_10545), ((slc_str){ .ptr = (const uint8_t*)"` is not a member of union `", .len = 28ULL }));
+                        ({ slc_string __rd_10547 = TypeArena__mangleOf((&self->prog.types), scrut); slc_string_push_str((&msg_10545), slc_string_as_str((&__rd_10547))); slc_drop_String(&__rd_10547); });
+                        slc_string_push_byte((&msg_10545), (uint8_t)(((uint8_t)96U)));
+                        CheckerState__err(self, diags, (&ci_10521.sp), slc_take_String((&msg_10545)));
+                        slc_drop_String(&msg_10545);
                     }
                 }
             }
         }
     }
-    if (binds_10516) {
+    if (binds_10522) {
         if (multi) {
-            ({ __auto_type __op_10542 = self; __auto_type __op_10543 = diags; CheckerState__err(__op_10542, __op_10543, (&ci_10515.sp), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"multi-pattern `case` cannot introduce pattern bindings", .len = 54ULL }))); });
+            ({ __auto_type __op_10548 = self; __auto_type __op_10549 = diags; CheckerState__err(__op_10548, __op_10549, (&ci_10521.sp), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"multi-pattern `case` cannot introduce pattern bindings", .len = 54ULL }))); });
         }
-        ({ __auto_type __op_10544 = self; __auto_type __op_10545 = slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&ast->strs), (size_t)(ci_10515.textId)))); CheckerState__defineVar(__op_10544, __op_10545, elem_10517, false, false); });
+        ({ __auto_type __op_10550 = self; __auto_type __op_10551 = slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&ast->strs), (size_t)(ci_10521.textId)))); CheckerState__defineVar(__op_10550, __op_10551, elem_10523, false, false); });
     }
-    if ((elem_10517) == (TY_ERROR)) {
+    if ((elem_10523) == (TY_ERROR)) {
         return false;
     }
-    SLC_UNUSED uint32_t bstart_10546 = CheckedProg__pushU32((&self->prog), elem_10517);
-    CaseRes __val_10547 = ((CaseRes){0});
-    __val_10547 = ((CaseRes){ .enumId = tagMask_10518, .variantId = NO_ID, .bindsStart = bstart_10546, .bindsLen = ((uint32_t)1ULL) });
-    (*slc_list_List_CaseRes_at_mut((&self->prog.caseRes), (size_t)(cid))) = __val_10547;
+    SLC_UNUSED uint32_t bstart_10552 = CheckedProg__pushU32((&self->prog), elem_10523);
+    CaseRes __val_10553 = ((CaseRes){0});
+    __val_10553 = ((CaseRes){ .enumId = tagMask_10524, .variantId = NO_ID, .bindsStart = bstart_10552, .bindsLen = ((uint32_t)1ULL) });
+    (*slc_list_List_CaseRes_at_mut((&self->prog.caseRes), (size_t)(cid))) = __val_10553;
     return true;
 }
 
 static SLC_UNUSED uint32_t CheckerState__resolveQualifiedBound(CheckerState* self, Ast* ast, uint32_t sid, DiagBag* diags) {
-    SLC_UNUSED slc_string name_10549 = slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&ast->strs), (size_t)(sid))));
-    SLC_UNUSED size_t dot_10550 = ((size_t)0ULL);
-    SLC_UNUSED bool hasDot_10551 = false;
+    SLC_UNUSED slc_string name_10555 = slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&ast->strs), (size_t)(sid))));
+    SLC_UNUSED size_t dot_10556 = ((size_t)0ULL);
+    SLC_UNUSED bool hasDot_10557 = false;
     {
-        size_t __lo_10553 = (size_t)(((size_t)0ULL));
-        size_t __hi_10554 = (size_t)(slc_str_len(slc_string_as_str((&name_10549))));
-        for (size_t __cur_10555 = __lo_10553; __cur_10555 < __hi_10554; __cur_10555++) {
-            SLC_UNUSED size_t i_10552 = __cur_10555;
-            if ((slc_str_byte_at(slc_string_as_str((&name_10549)), (size_t)(i_10552))) == (((uint8_t)46U))) {
-                dot_10550 = i_10552;
-                hasDot_10551 = true;
+        size_t __lo_10559 = (size_t)(((size_t)0ULL));
+        size_t __hi_10560 = (size_t)(slc_str_len(slc_string_as_str((&name_10555))));
+        for (size_t __cur_10561 = __lo_10559; __cur_10561 < __hi_10560; __cur_10561++) {
+            SLC_UNUSED size_t i_10558 = __cur_10561;
+            if ((slc_str_byte_at(slc_string_as_str((&name_10555)), (size_t)(i_10558))) == (((uint8_t)46U))) {
+                dot_10556 = i_10558;
+                hasDot_10557 = true;
                 break;
             }
         }
     }
-    SLC_UNUSED slc_string pkg_10556 = ((slc_string){0});
-    if (hasDot_10551) {
-        pkg_10556 = slc_string_from_slice_str(slc_string_as_str((&name_10549)), (size_t)(((size_t)0ULL)), (size_t)(dot_10550));
+    SLC_UNUSED slc_string pkg_10562 = ((slc_string){0});
+    if (hasDot_10557) {
+        pkg_10562 = slc_string_from_slice_str(slc_string_as_str((&name_10555)), (size_t)(((size_t)0ULL)), (size_t)(dot_10556));
     } else {
-        pkg_10556 = slc_string_from_str(slc_string_as_str((&self->curPkg)));
+        pkg_10562 = slc_string_from_str(slc_string_as_str((&self->curPkg)));
     }
-    SLC_UNUSED slc_string cname_10557 = ((slc_string){0});
-    if (hasDot_10551) {
-        cname_10557 = slc_string_from_slice_str(slc_string_as_str((&name_10549)), (size_t)(((size_t)(((uint64_t)(dot_10550) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL))), (size_t)(slc_str_len(slc_string_as_str((&name_10549)))));
+    SLC_UNUSED slc_string cname_10563 = ((slc_string){0});
+    if (hasDot_10557) {
+        cname_10563 = slc_string_from_slice_str(slc_string_as_str((&name_10555)), (size_t)(((size_t)(((uint64_t)(dot_10556) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL))), (size_t)(slc_str_len(slc_string_as_str((&name_10555)))));
     } else {
-        cname_10557 = slc_string_from_str(slc_string_as_str((&name_10549)));
+        cname_10563 = slc_string_from_str(slc_string_as_str((&name_10555)));
     }
-    SLC_UNUSED slc_string ckey_10558 = CheckerState__pkgKey(self, (&pkg_10556), (&cname_10557));
-    if ((((((!(hasDot_10551))) || (CheckerState__hasImport(self, (&pkg_10556))))) && (slc_map_Map_String_u32_has((&self->prog.constMap), slc_string_as_str((&ckey_10558)))))) {
-        SLC_UNUSED uint32_t cidC_10559 = ({ slc_opt_Opt_u32 __co_10560 = slc_map_Map_String_u32_get((&self->prog.constMap), slc_string_as_str((&ckey_10558))); uint32_t __cr_10561 = ((uint32_t)0); if (__co_10560.has) { __cr_10561 = __co_10560.val; } else { __cr_10561 = ((uint32_t)0ULL); } __cr_10561; });
-        SLC_UNUSED slc_tup_Tup_u64_bool cv_10562 = CheckerState__evalConstIntDepth(self, ast, (*slc_list_List_ConstInfo_at_const((&self->prog.consts), (size_t)(cidC_10559))).valExpr, ((uint32_t)0ULL), diags);
-        if ((cv_10562)._1) {
-            SLC_UNUSED slc_string vs_10563 = slc_string_new();
-            if ((((*slc_list_List_TypeInfo_at_const((&self->prog.types.infos), (size_t)((*slc_list_List_ConstInfo_at_const((&self->prog.consts), (size_t)(cidC_10559))).typeId))).isSigned) && ((((uint64_t)(((uint64_t)((cv_10562)._0) & 18446744073709551615ULL) >> ((uint64_t)(((uint64_t)63ULL)) & 63ULL)))) == (((uint64_t)1ULL))))) {
-                slc_string_push_byte((&vs_10563), (uint8_t)(((uint8_t)45U)));
-                slc_string_push_u64((&vs_10563), (uint64_t)(((uint64_t)(((uint64_t)(((uint64_t)0ULL)) - (uint64_t)((cv_10562)._0)) & 18446744073709551615ULL))));
+    SLC_UNUSED slc_string ckey_10564 = CheckerState__pkgKey(self, (&pkg_10562), (&cname_10563));
+    if ((((((!(hasDot_10557))) || (CheckerState__hasImport(self, (&pkg_10562))))) && (slc_map_Map_String_u32_has((&self->prog.constMap), slc_string_as_str((&ckey_10564)))))) {
+        SLC_UNUSED uint32_t cidC_10565 = ({ slc_opt_Opt_u32 __co_10566 = slc_map_Map_String_u32_get((&self->prog.constMap), slc_string_as_str((&ckey_10564))); uint32_t __cr_10567 = ((uint32_t)0); if (__co_10566.has) { __cr_10567 = __co_10566.val; } else { __cr_10567 = ((uint32_t)0ULL); } __cr_10567; });
+        SLC_UNUSED slc_tup_Tup_u64_bool cv_10568 = CheckerState__evalConstIntDepth(self, ast, (*slc_list_List_ConstInfo_at_const((&self->prog.consts), (size_t)(cidC_10565))).valExpr, ((uint32_t)0ULL), diags);
+        if ((cv_10568)._1) {
+            SLC_UNUSED slc_string vs_10569 = slc_string_new();
+            if ((((*slc_list_List_TypeInfo_at_const((&self->prog.types.infos), (size_t)((*slc_list_List_ConstInfo_at_const((&self->prog.consts), (size_t)(cidC_10565))).typeId))).isSigned) && ((((uint64_t)(((uint64_t)((cv_10568)._0) & 18446744073709551615ULL) >> ((uint64_t)(((uint64_t)63ULL)) & 63ULL)))) == (((uint64_t)1ULL))))) {
+                slc_string_push_byte((&vs_10569), (uint8_t)(((uint8_t)45U)));
+                slc_string_push_u64((&vs_10569), (uint64_t)(((uint64_t)(((uint64_t)(((uint64_t)0ULL)) - (uint64_t)((cv_10568)._0)) & 18446744073709551615ULL))));
             } else {
-                slc_string_push_u64((&vs_10563), (uint64_t)((cv_10562)._0));
+                slc_string_push_u64((&vs_10569), (uint64_t)((cv_10568)._0));
             }
-            uint32_t __ret_10564 = Ast__internStr(ast, slc_take_String((&vs_10563)));
-            slc_drop_String(&vs_10563);
-            slc_drop_String(&ckey_10558);
-            slc_drop_String(&cname_10557);
-            slc_drop_String(&pkg_10556);
-            slc_drop_String(&name_10549);
-            return __ret_10564;
-            slc_drop_String(&vs_10563);
+            uint32_t __ret_10570 = Ast__internStr(ast, slc_take_String((&vs_10569)));
+            slc_drop_String(&vs_10569);
+            slc_drop_String(&ckey_10564);
+            slc_drop_String(&cname_10563);
+            slc_drop_String(&pkg_10562);
+            slc_drop_String(&name_10555);
+            return __ret_10570;
+            slc_drop_String(&vs_10569);
         }
     }
-    uint32_t __ret_10565 = sid;
-    slc_drop_String(&ckey_10558);
-    slc_drop_String(&cname_10557);
-    slc_drop_String(&pkg_10556);
-    slc_drop_String(&name_10549);
-    return __ret_10565;
+    uint32_t __ret_10571 = sid;
+    slc_drop_String(&ckey_10564);
+    slc_drop_String(&cname_10563);
+    slc_drop_String(&pkg_10562);
+    slc_drop_String(&name_10555);
+    return __ret_10571;
 }
 
 static SLC_UNUSED void CheckerState__checkCaseBound(const CheckerState* self, Ast* ast, uint32_t sid, const Span* sp, uint32_t scrut, DiagBag* diags) {
-    SLC_UNUSED slc_string name_10566 = slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&ast->strs), (size_t)(sid))));
-    SLC_UNUSED uint8_t b0_10567 = slc_str_byte_at(slc_string_as_str((&name_10566)), (size_t)(((size_t)0ULL)));
-    if ((((((b0_10567) == (((uint8_t)45U))) || ((b0_10567) == (((uint8_t)39U))))) || (slc_fn_isDigit(b0_10567)))) {
-        SLC_UNUSED TypeInfo ti_10568 = (*slc_list_List_TypeInfo_at_const((&self->prog.types.infos), (size_t)(scrut)));
-        if ((((((ti_10568.kind) == (TyKind_Int)) && (slc_fn_isDigit(b0_10567)))) && ((slc_fn_parseIntLitU64((&name_10566))) > (slc_fn_lowMask(({
-    SLC_UNUSED uint32_t __if_10569 = ((uint32_t)0);
-    if (ti_10568.isSigned) {
-        __if_10569 = ((uint32_t)(((uint64_t)(((uint32_t)((uint64_t)(ti_10568.width) & 4294967295ULL))) - (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL));
+    SLC_UNUSED slc_string name_10572 = slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&ast->strs), (size_t)(sid))));
+    SLC_UNUSED uint8_t b0_10573 = slc_str_byte_at(slc_string_as_str((&name_10572)), (size_t)(((size_t)0ULL)));
+    if ((((((b0_10573) == (((uint8_t)45U))) || ((b0_10573) == (((uint8_t)39U))))) || (slc_fn_isDigit(b0_10573)))) {
+        SLC_UNUSED TypeInfo ti_10574 = (*slc_list_List_TypeInfo_at_const((&self->prog.types.infos), (size_t)(scrut)));
+        if ((((((ti_10574.kind) == (TyKind_Int)) && (slc_fn_isDigit(b0_10573)))) && ((slc_fn_parseIntLitU64((&name_10572))) > (slc_fn_lowMask(({
+    SLC_UNUSED uint32_t __if_10575 = ((uint32_t)0);
+    if (ti_10574.isSigned) {
+        __if_10575 = ((uint32_t)(((uint64_t)(((uint32_t)((uint64_t)(ti_10574.width) & 4294967295ULL))) - (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL));
     } else {
-        __if_10569 = ((uint32_t)((uint64_t)(ti_10568.width) & 4294967295ULL));
+        __if_10575 = ((uint32_t)((uint64_t)(ti_10574.width) & 4294967295ULL));
     }
-    __if_10569;
+    __if_10575;
 })))))) {
-            ({ __auto_type __op_10570 = self; __auto_type __op_10571 = diags; __auto_type __op_10572 = sp; CheckerState__err(__op_10570, __op_10571, __op_10572, ({ slc_string __rd_10573 = TypeArena__mangleOf((&self->prog.types), scrut); slc_string __tr_10574 = slc_fn_quote3(((slc_str){ .ptr = (const uint8_t*)"the pattern `", .len = 13ULL }), (&name_10566), ((slc_str){ .ptr = (const uint8_t*)"` does not fit in `", .len = 19ULL }), (&__rd_10573), ((slc_str){ .ptr = (const uint8_t*)"`", .len = 1ULL })); slc_drop_String(&__rd_10573); __tr_10574; })); });
+            ({ __auto_type __op_10576 = self; __auto_type __op_10577 = diags; __auto_type __op_10578 = sp; CheckerState__err(__op_10576, __op_10577, __op_10578, ({ slc_string __rd_10579 = TypeArena__mangleOf((&self->prog.types), scrut); slc_string __tr_10580 = slc_fn_quote3(((slc_str){ .ptr = (const uint8_t*)"the pattern `", .len = 13ULL }), (&name_10572), ((slc_str){ .ptr = (const uint8_t*)"` does not fit in `", .len = 19ULL }), (&__rd_10579), ((slc_str){ .ptr = (const uint8_t*)"`", .len = 1ULL })); slc_drop_String(&__rd_10579); __tr_10580; })); });
         }
-        slc_drop_String(&name_10566);
+        slc_drop_String(&name_10572);
         return;
     }
-    SLC_UNUSED slc_opt_Opt_u32 __sc_10575 = slc_map_Map_String_u32_get((&self->prog.constMap), slc_string_as_str((&name_10566)));
-    if (__sc_10575.has) {
+    SLC_UNUSED slc_opt_Opt_u32 __sc_10581 = slc_map_Map_String_u32_get((&self->prog.constMap), slc_string_as_str((&name_10572)));
+    if (__sc_10581.has) {
         if ((slc_fn_caseBoundValue(ast, sid))._1) {
-            slc_drop_String(&name_10566);
+            slc_drop_String(&name_10572);
             return;
         }
-        ({ __auto_type __op_10576 = self; __auto_type __op_10577 = diags; __auto_type __op_10578 = sp; CheckerState__err(__op_10576, __op_10577, __op_10578, slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"a `case` constant must be an integer constant expression", .len = 56ULL }))); });
-    } else if (!__sc_10575.has) {
-        if (((((((slc_map_Map_String_u32_has((&self->prog.structMap), slc_string_as_str((&name_10566)))) || (slc_map_Map_String_u32_has((&self->prog.enumMap), slc_string_as_str((&name_10566)))))) || (slc_map_Map_String_u32_has((&self->prog.bitstructMap), slc_string_as_str((&name_10566)))))) || (slc_fn_isBuiltinTypeName((&name_10566))))) {
-            ({ __auto_type __op_10579 = self; __auto_type __op_10580 = diags; __auto_type __op_10581 = sp; CheckerState__err(__op_10579, __op_10580, __op_10581, slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"a type pattern requires a union value", .len = 37ULL }))); });
-            slc_drop_String(&name_10566);
+        ({ __auto_type __op_10582 = self; __auto_type __op_10583 = diags; __auto_type __op_10584 = sp; CheckerState__err(__op_10582, __op_10583, __op_10584, slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"a `case` constant must be an integer constant expression", .len = 56ULL }))); });
+    } else if (!__sc_10581.has) {
+        if (((((((slc_map_Map_String_u32_has((&self->prog.structMap), slc_string_as_str((&name_10572)))) || (slc_map_Map_String_u32_has((&self->prog.enumMap), slc_string_as_str((&name_10572)))))) || (slc_map_Map_String_u32_has((&self->prog.bitstructMap), slc_string_as_str((&name_10572)))))) || (slc_fn_isBuiltinTypeName((&name_10572))))) {
+            ({ __auto_type __op_10585 = self; __auto_type __op_10586 = diags; __auto_type __op_10587 = sp; CheckerState__err(__op_10585, __op_10586, __op_10587, slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"a type pattern requires a union value", .len = 37ULL }))); });
+            slc_drop_String(&name_10572);
             return;
         }
-        SLC_UNUSED slc_string msg_10582 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"undefined constant `", .len = 20ULL }));
-        slc_string_push_str((&msg_10582), slc_string_as_str((&name_10566)));
-        slc_string_push_byte((&msg_10582), (uint8_t)(((uint8_t)96U)));
-        CheckerState__err(self, diags, sp, slc_take_String((&msg_10582)));
-        slc_drop_String(&msg_10582);
+        SLC_UNUSED slc_string msg_10588 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"undefined constant `", .len = 20ULL }));
+        slc_string_push_str((&msg_10588), slc_string_as_str((&name_10572)));
+        slc_string_push_byte((&msg_10588), (uint8_t)(((uint8_t)96U)));
+        CheckerState__err(self, diags, sp, slc_take_String((&msg_10588)));
+        slc_drop_String(&msg_10588);
     }
-    slc_drop_String(&name_10566);
+    slc_drop_String(&name_10572);
 }
 
 static SLC_UNUSED uint32_t CheckerState__exprAsType(CheckerState* self, Ast* ast, uint32_t eid) {
-    SLC_UNUSED ExprNode ex_10583 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(eid)));
-    SLC_UNUSED TypeNode tn_10584 = ((TypeNode){ .kind = TypeKind_Named, .isMut = false, .isInferred = false, .pkgName = NO_ID, .name = ex_10583.textId, .elemId = NO_ID, .keyId = NO_ID, .argsStart = ((uint32_t)0ULL), .argsLen = ((uint32_t)0ULL), .sp = ex_10583.sp });
-    SLC_UNUSED ExprKind __sc_10586 = ex_10583.kind;
-    switch (__sc_10586) {
+    SLC_UNUSED ExprNode ex_10589 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(eid)));
+    SLC_UNUSED TypeNode tn_10590 = ((TypeNode){ .kind = TypeKind_Named, .isMut = false, .isInferred = false, .pkgName = NO_ID, .name = ex_10589.textId, .elemId = NO_ID, .keyId = NO_ID, .argsStart = ((uint32_t)0ULL), .argsLen = ((uint32_t)0ULL), .sp = ex_10589.sp });
+    SLC_UNUSED ExprKind __sc_10592 = ex_10589.kind;
+    switch (__sc_10592) {
     case ExprKind_TypeArg:
     {
-        return ex_10583.extraId;
+        return ex_10589.extraId;
         break;
     }
     case ExprKind_Ident:
@@ -41347,54 +41374,54 @@ static SLC_UNUSED uint32_t CheckerState__exprAsType(CheckerState* self, Ast* ast
     }
     case ExprKind_Field:
     {
-        if (((*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(ex_10583.lhsId))).kind) != (ExprKind_Ident)) {
+        if (((*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(ex_10589.lhsId))).kind) != (ExprKind_Ident)) {
             return NO_ID;
         }
-        tn_10584.pkgName = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(ex_10583.lhsId))).textId;
+        tn_10590.pkgName = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(ex_10589.lhsId))).textId;
         break;
     }
     case ExprKind_Index:
     {
-        SLC_UNUSED uint32_t base_10587 = CheckerState__exprAsType(self, ast, ex_10583.lhsId);
-        if ((base_10587) == (NO_ID)) {
+        SLC_UNUSED uint32_t base_10593 = CheckerState__exprAsType(self, ast, ex_10589.lhsId);
+        if ((base_10593) == (NO_ID)) {
             return NO_ID;
         }
-        SLC_UNUSED slc_list_List_u32 args_10588 = slc_list_List_u32_new();
+        SLC_UNUSED slc_list_List_u32 args_10594 = slc_list_List_u32_new();
         {
-            uint32_t __lo_10591 = (uint32_t)(((uint32_t)0ULL));
-            uint32_t __hi_10592 = (uint32_t)(({
-    SLC_UNUSED uint32_t __if_10590 = ((uint32_t)0);
-    if ((ex_10583.itemsLen) > (((uint32_t)0ULL))) {
-        __if_10590 = ex_10583.itemsLen;
+            uint32_t __lo_10597 = (uint32_t)(((uint32_t)0ULL));
+            uint32_t __hi_10598 = (uint32_t)(({
+    SLC_UNUSED uint32_t __if_10596 = ((uint32_t)0);
+    if ((ex_10589.itemsLen) > (((uint32_t)0ULL))) {
+        __if_10596 = ex_10589.itemsLen;
     } else {
-        __if_10590 = ((uint32_t)1ULL);
+        __if_10596 = ((uint32_t)1ULL);
     }
-    __if_10590;
+    __if_10596;
 }));
-            for (uint32_t __cur_10593 = __lo_10591; __cur_10593 < __hi_10592; __cur_10593++) {
-                SLC_UNUSED uint32_t i_10589 = __cur_10593;
-                SLC_UNUSED uint32_t aid_10594 = ((uint32_t)0);
-                if ((ex_10583.itemsLen) > (((uint32_t)0ULL))) {
-                    aid_10594 = (*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(ex_10583.itemsStart) + (uint64_t)(i_10589)) & 4294967295ULL))) & 18446744073709551615ULL)))));
+            for (uint32_t __cur_10599 = __lo_10597; __cur_10599 < __hi_10598; __cur_10599++) {
+                SLC_UNUSED uint32_t i_10595 = __cur_10599;
+                SLC_UNUSED uint32_t aid_10600 = ((uint32_t)0);
+                if ((ex_10589.itemsLen) > (((uint32_t)0ULL))) {
+                    aid_10600 = (*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(ex_10589.itemsStart) + (uint64_t)(i_10595)) & 4294967295ULL))) & 18446744073709551615ULL)))));
                 } else {
-                    aid_10594 = ex_10583.rhsId;
+                    aid_10600 = ex_10589.rhsId;
                 }
-                SLC_UNUSED uint32_t arg_10595 = CheckerState__exprAsType(self, ast, aid_10594);
-                if ((arg_10595) == (NO_ID)) {
-                    SLC_UNUSED TypeNode an_10596 = tn_10584;
-                    an_10596.kind = TypeKind_ConstArg;
-                    an_10596.name = NO_ID;
-                    an_10596.keyId = aid_10594;
-                    arg_10595 = Ast__addType(ast, (&an_10596));
+                SLC_UNUSED uint32_t arg_10601 = CheckerState__exprAsType(self, ast, aid_10600);
+                if ((arg_10601) == (NO_ID)) {
+                    SLC_UNUSED TypeNode an_10602 = tn_10590;
+                    an_10602.kind = TypeKind_ConstArg;
+                    an_10602.name = NO_ID;
+                    an_10602.keyId = aid_10600;
+                    arg_10601 = Ast__addType(ast, (&an_10602));
                 }
-                slc_list_List_u32_push((&args_10588), arg_10595);
+                slc_list_List_u32_push((&args_10594), arg_10601);
             }
         }
-        SLC_UNUSED slc_tup_Tup_u32_u32 sl_10597 = Ast__commitU32s(ast, (&args_10588));
-        tn_10584 = (*slc_list_List_TypeNode_at_const((&ast->types), (size_t)(base_10587)));
-        tn_10584.argsStart = (sl_10597)._0;
-        tn_10584.argsLen = (sl_10597)._1;
-        slc_drop_List_u32(&args_10588);
+        SLC_UNUSED slc_tup_Tup_u32_u32 sl_10603 = Ast__commitU32s(ast, (&args_10594));
+        tn_10590 = (*slc_list_List_TypeNode_at_const((&ast->types), (size_t)(base_10593)));
+        tn_10590.argsStart = (sl_10603)._0;
+        tn_10590.argsLen = (sl_10603)._1;
+        slc_drop_List_u32(&args_10594);
         break;
     }
     default: {
@@ -41402,7 +41429,7 @@ static SLC_UNUSED uint32_t CheckerState__exprAsType(CheckerState* self, Ast* ast
         break;
     }
     }
-    return Ast__addType(ast, (&tn_10584));
+    return Ast__addType(ast, (&tn_10590));
 }
 
 static SLC_UNUSED bool CheckerState__isTypeKey(const CheckerState* self, const slc_string* key) {
@@ -41410,197 +41437,197 @@ static SLC_UNUSED bool CheckerState__isTypeKey(const CheckerState* self, const s
 }
 
 static SLC_UNUSED bool CheckerState__enumHasFn(const CheckerState* self, uint32_t enumId, const slc_string* name) {
-    SLC_UNUSED slc_string key_10598 = TypeArena__mangleOf((&self->prog.types), (*slc_list_List_EnumInfo_at_const((&self->prog.enums), (size_t)(enumId))).typeId);
-    slc_string_push_byte((&key_10598), (uint8_t)(((uint8_t)46U)));
-    slc_string_push_str((&key_10598), slc_string_as_str(name));
-    bool __ret_10599 = slc_map_Map_String_u32_has((&self->prog.methodMap), slc_string_as_str((&key_10598)));
-    slc_drop_String(&key_10598);
-    return __ret_10599;
+    SLC_UNUSED slc_string key_10604 = TypeArena__mangleOf((&self->prog.types), (*slc_list_List_EnumInfo_at_const((&self->prog.enums), (size_t)(enumId))).typeId);
+    slc_string_push_byte((&key_10604), (uint8_t)(((uint8_t)46U)));
+    slc_string_push_str((&key_10604), slc_string_as_str(name));
+    bool __ret_10605 = slc_map_Map_String_u32_has((&self->prog.methodMap), slc_string_as_str((&key_10604)));
+    slc_drop_String(&key_10604);
+    return __ret_10605;
 }
 
 static SLC_UNUSED void CheckerState__checkHasSelf(const CheckerState* self, uint32_t fid, const Span* sp, DiagBag* diags) {
-    SLC_UNUSED FuncInfo f_10600 = (*slc_list_List_FuncInfo_at_const((&self->prog.funcs), (size_t)(fid)));
-    if ((((f_10600.paramsLen) > (((uint32_t)0ULL))) && ((*slc_list_List_ResolvedParam_at_const((&self->prog.funcParams), (size_t)(f_10600.paramsStart))).isSelf))) {
+    SLC_UNUSED FuncInfo f_10606 = (*slc_list_List_FuncInfo_at_const((&self->prog.funcs), (size_t)(fid)));
+    if ((((f_10606.paramsLen) > (((uint32_t)0ULL))) && ((*slc_list_List_ResolvedParam_at_const((&self->prog.funcParams), (size_t)(f_10606.paramsStart))).isSelf))) {
         return;
     }
-    ({ __auto_type __op_10601 = self; __auto_type __op_10602 = diags; __auto_type __op_10603 = sp; CheckerState__err(__op_10601, __op_10602, __op_10603, slc_fn_quote1(((slc_str){ .ptr = (const uint8_t*)"`", .len = 1ULL }), slc_list_List_String_at_const((&self->prog.strs), (size_t)(f_10600.nameId)), ((slc_str){ .ptr = (const uint8_t*)"` is a `static fn`, so it is called on the type and not on a value", .len = 66ULL }))); });
+    ({ __auto_type __op_10607 = self; __auto_type __op_10608 = diags; __auto_type __op_10609 = sp; CheckerState__err(__op_10607, __op_10608, __op_10609, slc_fn_quote1(((slc_str){ .ptr = (const uint8_t*)"`", .len = 1ULL }), slc_list_List_String_at_const((&self->prog.strs), (size_t)(f_10606.nameId)), ((slc_str){ .ptr = (const uint8_t*)"` is a `static fn`, so it is called on the type and not on a value", .len = 66ULL }))); });
 }
 
 static SLC_UNUSED void CheckerState__checkNoSelf(const CheckerState* self, uint32_t fid, const Span* sp, DiagBag* diags) {
-    SLC_UNUSED FuncInfo f_10604 = (*slc_list_List_FuncInfo_at_const((&self->prog.funcs), (size_t)(fid)));
-    if ((((f_10604.paramsLen) == (((uint32_t)0ULL))) || ((!((*slc_list_List_ResolvedParam_at_const((&self->prog.funcParams), (size_t)(f_10604.paramsStart))).isSelf))))) {
+    SLC_UNUSED FuncInfo f_10610 = (*slc_list_List_FuncInfo_at_const((&self->prog.funcs), (size_t)(fid)));
+    if ((((f_10610.paramsLen) == (((uint32_t)0ULL))) || ((!((*slc_list_List_ResolvedParam_at_const((&self->prog.funcParams), (size_t)(f_10610.paramsStart))).isSelf))))) {
         return;
     }
-    ({ __auto_type __op_10605 = self; __auto_type __op_10606 = diags; __auto_type __op_10607 = sp; CheckerState__err(__op_10605, __op_10606, __op_10607, slc_fn_quote1(((slc_str){ .ptr = (const uint8_t*)"`", .len = 1ULL }), slc_list_List_String_at_const((&self->prog.strs), (size_t)(f_10604.nameId)), ((slc_str){ .ptr = (const uint8_t*)"` takes `self`, so it needs a value on its left side; declare it with `static fn` to call it on the type", .len = 104ULL }))); });
+    ({ __auto_type __op_10611 = self; __auto_type __op_10612 = diags; __auto_type __op_10613 = sp; CheckerState__err(__op_10611, __op_10612, __op_10613, slc_fn_quote1(((slc_str){ .ptr = (const uint8_t*)"`", .len = 1ULL }), slc_list_List_String_at_const((&self->prog.strs), (size_t)(f_10610.nameId)), ((slc_str){ .ptr = (const uint8_t*)"` takes `self`, so it needs a value on its left side; declare it with `static fn` to call it on the type", .len = 104ULL }))); });
 }
 
 static SLC_UNUSED uint32_t CheckerState__checkQualifiedAssoc(CheckerState* self, Ast* ast, uint32_t eid, DiagBag* diags) {
-    SLC_UNUSED ExprNode tex_10608 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)((*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(eid))).lhsId)));
-    SLC_UNUSED uint32_t pkg_10609 = ((uint32_t)0);
-    if ((tex_10608.kind) == (ExprKind_Field)) {
-        pkg_10609 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(tex_10608.lhsId))).textId;
+    SLC_UNUSED ExprNode tex_10614 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)((*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(eid))).lhsId)));
+    SLC_UNUSED uint32_t pkg_10615 = ((uint32_t)0);
+    if ((tex_10614.kind) == (ExprKind_Field)) {
+        pkg_10615 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(tex_10614.lhsId))).textId;
     } else {
-        pkg_10609 = NO_ID;
+        pkg_10615 = NO_ID;
     }
-    SLC_UNUSED uint32_t tid_10610 = ({ __auto_type __op_10611 = ast; TypeNode __rd_10612 = ((TypeNode){ .kind = TypeKind_Named, .isMut = false, .isInferred = false, .pkgName = pkg_10609, .name = tex_10608.textId, .elemId = NO_ID, .keyId = NO_ID, .argsStart = ((uint32_t)0ULL), .argsLen = ((uint32_t)0ULL), .sp = tex_10608.sp }); uint32_t __tr_10614 = Ast__addType(__op_10611, (&__rd_10612)); __tr_10614; });
+    SLC_UNUSED uint32_t tid_10616 = ({ __auto_type __op_10617 = ast; TypeNode __rd_10618 = ((TypeNode){ .kind = TypeKind_Named, .isMut = false, .isInferred = false, .pkgName = pkg_10615, .name = tex_10614.textId, .elemId = NO_ID, .keyId = NO_ID, .argsStart = ((uint32_t)0ULL), .argsLen = ((uint32_t)0ULL), .sp = tex_10614.sp }); uint32_t __tr_10620 = Ast__addType(__op_10617, (&__rd_10618)); __tr_10620; });
     (*slc_list_List_ExprNode_at_mut((&ast->exprs), (size_t)(eid))).kind = ExprKind_TypeAssoc;
-    (*slc_list_List_ExprNode_at_mut((&ast->exprs), (size_t)(eid))).extraId = tid_10610;
+    (*slc_list_List_ExprNode_at_mut((&ast->exprs), (size_t)(eid))).extraId = tid_10616;
     (*slc_list_List_ExprNode_at_mut((&ast->exprs), (size_t)(eid))).lhsId = NO_ID;
-    SLC_UNUSED ExprNode ex_10615 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(eid)));
-    return CheckerState__checkTypeAssoc(self, ast, eid, (&ex_10615), diags);
+    SLC_UNUSED ExprNode ex_10621 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(eid)));
+    return CheckerState__checkTypeAssoc(self, ast, eid, (&ex_10621), diags);
 }
 
 static SLC_UNUSED uint32_t CheckerState__checkTypeAssoc(CheckerState* self, Ast* ast, uint32_t eid, const ExprNode* ex, DiagBag* diags) {
-    SLC_UNUSED uint32_t tid_10616 = CheckerState__resolveType(self, ast, ex->extraId, diags);
-    if ((((tid_10616) == (TY_ERROR)) || ((ex->textId) == (NO_ID)))) {
+    SLC_UNUSED uint32_t tid_10622 = CheckerState__resolveType(self, ast, ex->extraId, diags);
+    if ((((tid_10622) == (TY_ERROR)) || ((ex->textId) == (NO_ID)))) {
         return TY_ERROR;
     }
-    SLC_UNUSED slc_string member_10617 = slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&ast->strs), (size_t)(ex->textId))));
-    SLC_UNUSED TypeInfo ti_10618 = (*slc_list_List_TypeInfo_at_const((&self->prog.types.infos), (size_t)(tid_10616)));
-    if ((((((ti_10618.kind) == (TyKind_Endian)) && ((ex->itemsLen) == (((uint32_t)1ULL))))) && (slc_str_eq(slc_string_as_str((&member_10617)), ((slc_str){ .ptr = (const uint8_t*)"from", .len = 4ULL }))))) {
-        SLC_UNUSED uint32_t aid_10619 = (*slc_list_List_CallArgNode_at_const((&ast->callArgs), (size_t)((*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(ex->itemsStart)))))).exprId;
-        SLC_UNUSED uint32_t nt_10620 = TypeArena__makeInt((&self->prog.types), ti_10618.width, false);
-        SLC_UNUSED uint32_t __discard_10621 = CheckerState__checkExpr(self, ast, aid_10619, nt_10620, diags);
-        SLC_UNUSED Span aSp_10622 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(aid_10619))).sp;
-        SLC_UNUSED bool __discard_10623 = CheckerState__unifyAssign(self, ast, nt_10620, aid_10619, (&aSp_10622), diags);
-        ExprRes __val_10624 = ((ExprRes){0});
-        __val_10624 = slc_fn_mkExprRes(ResKind_Convert, nt_10620, tid_10616, false);
-        (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_10624;
-        uint32_t __ret_10625 = tid_10616;
-        slc_drop_String(&member_10617);
-        return __ret_10625;
-    }
-    if ((((((ti_10618.kind) == (TyKind_Vec)) && ((ex->itemsLen) == (((uint32_t)1ULL))))) && (((slc_str_eq(slc_string_as_str((&member_10617)), ((slc_str){ .ptr = (const uint8_t*)"load", .len = 4ULL }))) || (slc_str_eq(slc_string_as_str((&member_10617)), ((slc_str){ .ptr = (const uint8_t*)"splat", .len = 5ULL }))))))) {
-        CheckerState__checkVecMake(self, ast, eid, tid_10616, slc_str_eq(slc_string_as_str((&member_10617)), ((slc_str){ .ptr = (const uint8_t*)"load", .len = 4ULL })), ex, diags);
-        uint32_t __ret_10626 = tid_10616;
-        slc_drop_String(&member_10617);
-        return __ret_10626;
-    }
-    SLC_UNUSED slc_string mkey_10627 = TypeArena__mangleOf((&self->prog.types), tid_10616);
-    slc_string_push_byte((&mkey_10627), (uint8_t)(((uint8_t)46U)));
-    slc_string_push_str((&mkey_10627), slc_string_as_str((&member_10617)));
-    SLC_UNUSED slc_opt_Opt_u32 __sc_10628 = slc_map_Map_String_u32_get((&self->prog.methodMap), slc_string_as_str((&mkey_10627)));
-    if (__sc_10628.has) {
-        SLC_UNUSED uint32_t fid_10629 = __sc_10628.val;
-        CheckerState__checkNoSelf(self, fid_10629, (&ex->sp), diags);
+    SLC_UNUSED slc_string member_10623 = slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&ast->strs), (size_t)(ex->textId))));
+    SLC_UNUSED TypeInfo ti_10624 = (*slc_list_List_TypeInfo_at_const((&self->prog.types.infos), (size_t)(tid_10622)));
+    if ((((((ti_10624.kind) == (TyKind_Endian)) && ((ex->itemsLen) == (((uint32_t)1ULL))))) && (slc_str_eq(slc_string_as_str((&member_10623)), ((slc_str){ .ptr = (const uint8_t*)"from", .len = 4ULL }))))) {
+        SLC_UNUSED uint32_t aid_10625 = (*slc_list_List_CallArgNode_at_const((&ast->callArgs), (size_t)((*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(ex->itemsStart)))))).exprId;
+        SLC_UNUSED uint32_t nt_10626 = TypeArena__makeInt((&self->prog.types), ti_10624.width, false);
+        SLC_UNUSED uint32_t __discard_10627 = CheckerState__checkExpr(self, ast, aid_10625, nt_10626, diags);
+        SLC_UNUSED Span aSp_10628 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(aid_10625))).sp;
+        SLC_UNUSED bool __discard_10629 = CheckerState__unifyAssign(self, ast, nt_10626, aid_10625, (&aSp_10628), diags);
         ExprRes __val_10630 = ((ExprRes){0});
-        __val_10630 = slc_fn_mkExprRes(ResKind_Func, fid_10629, NO_ID, false);
+        __val_10630 = slc_fn_mkExprRes(ResKind_Convert, nt_10626, tid_10622, false);
         (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_10630;
-        CheckerState__checkCallArgsAgainst(self, ast, fid_10629, false, ex->itemsStart, ex->itemsLen, (&ex->sp), diags);
-        uint32_t __ret_10631 = (*slc_list_List_FuncInfo_at_const((&self->prog.funcs), (size_t)(fid_10629))).retType;
-        slc_drop_String(&mkey_10627);
-        slc_drop_String(&member_10617);
+        uint32_t __ret_10631 = tid_10622;
+        slc_drop_String(&member_10623);
         return __ret_10631;
-    } else if (!__sc_10628.has) {
     }
-    if ((((((ti_10618.kind) == (TyKind_Own)) && (slc_str_eq(slc_string_as_str((&member_10617)), ((slc_str){ .ptr = (const uint8_t*)"new", .len = 3ULL }))))) && ((ex->itemsLen) == (((uint32_t)1ULL))))) {
-        SLC_UNUSED uint32_t aid_10632 = (*slc_list_List_CallArgNode_at_const((&ast->callArgs), (size_t)((*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(ex->itemsStart)))))).exprId;
-        SLC_UNUSED uint32_t __discard_10633 = CheckerState__checkExpr(self, ast, aid_10632, ti_10618.elem, diags);
-        SLC_UNUSED Span aSp_10634 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(aid_10632))).sp;
-        SLC_UNUSED bool __discard_10635 = CheckerState__unifyAssign(self, ast, ti_10618.elem, aid_10632, (&aSp_10634), diags);
+    if ((((((ti_10624.kind) == (TyKind_Vec)) && ((ex->itemsLen) == (((uint32_t)1ULL))))) && (((slc_str_eq(slc_string_as_str((&member_10623)), ((slc_str){ .ptr = (const uint8_t*)"load", .len = 4ULL }))) || (slc_str_eq(slc_string_as_str((&member_10623)), ((slc_str){ .ptr = (const uint8_t*)"splat", .len = 5ULL }))))))) {
+        CheckerState__checkVecMake(self, ast, eid, tid_10622, slc_str_eq(slc_string_as_str((&member_10623)), ((slc_str){ .ptr = (const uint8_t*)"load", .len = 4ULL })), ex, diags);
+        uint32_t __ret_10632 = tid_10622;
+        slc_drop_String(&member_10623);
+        return __ret_10632;
+    }
+    SLC_UNUSED slc_string mkey_10633 = TypeArena__mangleOf((&self->prog.types), tid_10622);
+    slc_string_push_byte((&mkey_10633), (uint8_t)(((uint8_t)46U)));
+    slc_string_push_str((&mkey_10633), slc_string_as_str((&member_10623)));
+    SLC_UNUSED slc_opt_Opt_u32 __sc_10634 = slc_map_Map_String_u32_get((&self->prog.methodMap), slc_string_as_str((&mkey_10633)));
+    if (__sc_10634.has) {
+        SLC_UNUSED uint32_t fid_10635 = __sc_10634.val;
+        CheckerState__checkNoSelf(self, fid_10635, (&ex->sp), diags);
         ExprRes __val_10636 = ((ExprRes){0});
-        __val_10636 = slc_fn_mkExprRes(ResKind_MathOp, ((uint32_t)42ULL), tid_10616, false);
+        __val_10636 = slc_fn_mkExprRes(ResKind_Func, fid_10635, NO_ID, false);
         (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_10636;
-        uint32_t __ret_10637 = tid_10616;
-        slc_drop_String(&mkey_10627);
-        slc_drop_String(&member_10617);
+        CheckerState__checkCallArgsAgainst(self, ast, fid_10635, false, ex->itemsStart, ex->itemsLen, (&ex->sp), diags);
+        uint32_t __ret_10637 = (*slc_list_List_FuncInfo_at_const((&self->prog.funcs), (size_t)(fid_10635))).retType;
+        slc_drop_String(&mkey_10633);
+        slc_drop_String(&member_10623);
         return __ret_10637;
+    } else if (!__sc_10634.has) {
     }
-    SLC_UNUSED bool isFrom_10638 = (((ti_10618.kind) == (TyKind_String)) && (((slc_str_eq(slc_string_as_str((&member_10617)), ((slc_str){ .ptr = (const uint8_t*)"from", .len = 4ULL }))) || (slc_str_eq(slc_string_as_str((&member_10617)), ((slc_str){ .ptr = (const uint8_t*)"fromSlice", .len = 9ULL }))))));
+    if ((((((ti_10624.kind) == (TyKind_Own)) && (slc_str_eq(slc_string_as_str((&member_10623)), ((slc_str){ .ptr = (const uint8_t*)"new", .len = 3ULL }))))) && ((ex->itemsLen) == (((uint32_t)1ULL))))) {
+        SLC_UNUSED uint32_t aid_10638 = (*slc_list_List_CallArgNode_at_const((&ast->callArgs), (size_t)((*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(ex->itemsStart)))))).exprId;
+        SLC_UNUSED uint32_t __discard_10639 = CheckerState__checkExpr(self, ast, aid_10638, ti_10624.elem, diags);
+        SLC_UNUSED Span aSp_10640 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(aid_10638))).sp;
+        SLC_UNUSED bool __discard_10641 = CheckerState__unifyAssign(self, ast, ti_10624.elem, aid_10638, (&aSp_10640), diags);
+        ExprRes __val_10642 = ((ExprRes){0});
+        __val_10642 = slc_fn_mkExprRes(ResKind_MathOp, ((uint32_t)42ULL), tid_10622, false);
+        (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_10642;
+        uint32_t __ret_10643 = tid_10622;
+        slc_drop_String(&mkey_10633);
+        slc_drop_String(&member_10623);
+        return __ret_10643;
+    }
+    SLC_UNUSED bool isFrom_10644 = (((ti_10624.kind) == (TyKind_String)) && (((slc_str_eq(slc_string_as_str((&member_10623)), ((slc_str){ .ptr = (const uint8_t*)"from", .len = 4ULL }))) || (slc_str_eq(slc_string_as_str((&member_10623)), ((slc_str){ .ptr = (const uint8_t*)"fromSlice", .len = 9ULL }))))));
     {
-        uint32_t __lo_10640 = (uint32_t)(((uint32_t)0ULL));
-        uint32_t __hi_10641 = (uint32_t)(ex->itemsLen);
-        for (uint32_t __cur_10642 = __lo_10640; __cur_10642 < __hi_10641; __cur_10642++) {
-            SLC_UNUSED uint32_t i_10639 = __cur_10642;
-            SLC_UNUSED uint32_t aid_10643 = (*slc_list_List_CallArgNode_at_const((&ast->callArgs), (size_t)((*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(ex->itemsStart) + (uint64_t)(i_10639)) & 4294967295ULL))) & 18446744073709551615ULL)))))))).exprId;
-            if (((slc_str_eq(slc_string_as_str((&member_10617)), ((slc_str){ .ptr = (const uint8_t*)"withCap", .len = 7ULL }))) || (((isFrom_10638) && ((i_10639) > (((uint32_t)0ULL))))))) {
-                CheckerState__checkIndexExpr(self, ast, aid_10643, diags);
+        uint32_t __lo_10646 = (uint32_t)(((uint32_t)0ULL));
+        uint32_t __hi_10647 = (uint32_t)(ex->itemsLen);
+        for (uint32_t __cur_10648 = __lo_10646; __cur_10648 < __hi_10647; __cur_10648++) {
+            SLC_UNUSED uint32_t i_10645 = __cur_10648;
+            SLC_UNUSED uint32_t aid_10649 = (*slc_list_List_CallArgNode_at_const((&ast->callArgs), (size_t)((*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(ex->itemsStart) + (uint64_t)(i_10645)) & 4294967295ULL))) & 18446744073709551615ULL)))))))).exprId;
+            if (((slc_str_eq(slc_string_as_str((&member_10623)), ((slc_str){ .ptr = (const uint8_t*)"withCap", .len = 7ULL }))) || (((isFrom_10644) && ((i_10645) > (((uint32_t)0ULL))))))) {
+                CheckerState__checkIndexExpr(self, ast, aid_10649, diags);
                 continue;
             }
-            SLC_UNUSED uint32_t at_10644 = CheckerState__checkExpr(self, ast, aid_10643, NO_ID, diags);
-            if (((((isFrom_10638) && ((at_10644) != (TY_ERROR)))) && ((!(TypeArena__isStringLike((&self->prog.types), at_10644)))))) {
-                ({ __auto_type __op_10645 = self; __auto_type __op_10646 = diags; __auto_type __op_10647 = (&(*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(aid_10643))).sp); CheckerState__err(__op_10645, __op_10646, __op_10647, slc_fn_quote1(((slc_str){ .ptr = (const uint8_t*)"`String.", .len = 8ULL }), (&member_10617), ((slc_str){ .ptr = (const uint8_t*)"` takes a `Str` or a `String`", .len = 29ULL }))); });
+            SLC_UNUSED uint32_t at_10650 = CheckerState__checkExpr(self, ast, aid_10649, NO_ID, diags);
+            if (((((isFrom_10644) && ((at_10650) != (TY_ERROR)))) && ((!(TypeArena__isStringLike((&self->prog.types), at_10650)))))) {
+                ({ __auto_type __op_10651 = self; __auto_type __op_10652 = diags; __auto_type __op_10653 = (&(*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(aid_10649))).sp); CheckerState__err(__op_10651, __op_10652, __op_10653, slc_fn_quote1(((slc_str){ .ptr = (const uint8_t*)"`String.", .len = 8ULL }), (&member_10623), ((slc_str){ .ptr = (const uint8_t*)"` takes a `Str` or a `String`", .len = 29ULL }))); });
             }
         }
     }
-    if ((((((ti_10618.kind) == (TyKind_List)) || ((ti_10618.kind) == (TyKind_Map)))) || ((ti_10618.kind) == (TyKind_String)))) {
-        ({ __auto_type __op_10648 = self; __auto_type __op_10649 = ex->itemsLen; __auto_type __op_10651 = ({
-    SLC_UNUSED uint32_t __if_10650 = ((uint32_t)0);
-    if (slc_str_eq(slc_string_as_str((&member_10617)), ((slc_str){ .ptr = (const uint8_t*)"new", .len = 3ULL }))) {
-        __if_10650 = ((uint32_t)0ULL);
-    } else if (slc_str_eq(slc_string_as_str((&member_10617)), ((slc_str){ .ptr = (const uint8_t*)"fromSlice", .len = 9ULL }))) {
-        __if_10650 = ((uint32_t)3ULL);
+    if ((((((ti_10624.kind) == (TyKind_List)) || ((ti_10624.kind) == (TyKind_Map)))) || ((ti_10624.kind) == (TyKind_String)))) {
+        ({ __auto_type __op_10654 = self; __auto_type __op_10655 = ex->itemsLen; __auto_type __op_10657 = ({
+    SLC_UNUSED uint32_t __if_10656 = ((uint32_t)0);
+    if (slc_str_eq(slc_string_as_str((&member_10623)), ((slc_str){ .ptr = (const uint8_t*)"new", .len = 3ULL }))) {
+        __if_10656 = ((uint32_t)0ULL);
+    } else if (slc_str_eq(slc_string_as_str((&member_10623)), ((slc_str){ .ptr = (const uint8_t*)"fromSlice", .len = 9ULL }))) {
+        __if_10656 = ((uint32_t)3ULL);
     } else {
-        __if_10650 = ((uint32_t)1ULL);
+        __if_10656 = ((uint32_t)1ULL);
     }
-    __if_10650;
-}); CheckerState__checkArgCount(__op_10648, (&member_10617), __op_10649, __op_10651, (&ex->sp), diags); });
+    __if_10656;
+}); CheckerState__checkArgCount(__op_10654, (&member_10623), __op_10655, __op_10657, (&ex->sp), diags); });
     }
-    SLC_UNUSED TyKind __sc_10652 = ti_10618.kind;
-    switch (__sc_10652) {
+    SLC_UNUSED TyKind __sc_10658 = ti_10624.kind;
+    switch (__sc_10658) {
     case TyKind_List:
     {
-        if (slc_str_eq(slc_string_as_str((&member_10617)), ((slc_str){ .ptr = (const uint8_t*)"new", .len = 3ULL }))) {
-            ExprRes __val_10653 = ((ExprRes){0});
-            __val_10653 = slc_fn_mkExprRes(ResKind_ListOp, ((uint32_t)0ULL), tid_10616, false);
-            (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_10653;
-            uint32_t __ret_10654 = tid_10616;
-            slc_drop_String(&mkey_10627);
-            slc_drop_String(&member_10617);
-            return __ret_10654;
+        if (slc_str_eq(slc_string_as_str((&member_10623)), ((slc_str){ .ptr = (const uint8_t*)"new", .len = 3ULL }))) {
+            ExprRes __val_10659 = ((ExprRes){0});
+            __val_10659 = slc_fn_mkExprRes(ResKind_ListOp, ((uint32_t)0ULL), tid_10622, false);
+            (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_10659;
+            uint32_t __ret_10660 = tid_10622;
+            slc_drop_String(&mkey_10633);
+            slc_drop_String(&member_10623);
+            return __ret_10660;
         }
-        if (slc_str_eq(slc_string_as_str((&member_10617)), ((slc_str){ .ptr = (const uint8_t*)"withCap", .len = 7ULL }))) {
-            ExprRes __val_10655 = ((ExprRes){0});
-            __val_10655 = slc_fn_mkExprRes(ResKind_ListOp, ((uint32_t)1ULL), tid_10616, false);
-            (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_10655;
-            uint32_t __ret_10656 = tid_10616;
-            slc_drop_String(&mkey_10627);
-            slc_drop_String(&member_10617);
-            return __ret_10656;
+        if (slc_str_eq(slc_string_as_str((&member_10623)), ((slc_str){ .ptr = (const uint8_t*)"withCap", .len = 7ULL }))) {
+            ExprRes __val_10661 = ((ExprRes){0});
+            __val_10661 = slc_fn_mkExprRes(ResKind_ListOp, ((uint32_t)1ULL), tid_10622, false);
+            (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_10661;
+            uint32_t __ret_10662 = tid_10622;
+            slc_drop_String(&mkey_10633);
+            slc_drop_String(&member_10623);
+            return __ret_10662;
         }
         break;
     }
     case TyKind_Map:
     {
-        if (slc_str_eq(slc_string_as_str((&member_10617)), ((slc_str){ .ptr = (const uint8_t*)"new", .len = 3ULL }))) {
-            ExprRes __val_10657 = ((ExprRes){0});
-            __val_10657 = slc_fn_mkExprRes(ResKind_MapOp, ((uint32_t)0ULL), tid_10616, false);
-            (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_10657;
-            uint32_t __ret_10658 = tid_10616;
-            slc_drop_String(&mkey_10627);
-            slc_drop_String(&member_10617);
-            return __ret_10658;
+        if (slc_str_eq(slc_string_as_str((&member_10623)), ((slc_str){ .ptr = (const uint8_t*)"new", .len = 3ULL }))) {
+            ExprRes __val_10663 = ((ExprRes){0});
+            __val_10663 = slc_fn_mkExprRes(ResKind_MapOp, ((uint32_t)0ULL), tid_10622, false);
+            (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_10663;
+            uint32_t __ret_10664 = tid_10622;
+            slc_drop_String(&mkey_10633);
+            slc_drop_String(&member_10623);
+            return __ret_10664;
         }
         break;
     }
     case TyKind_String:
     {
-        if (slc_str_eq(slc_string_as_str((&member_10617)), ((slc_str){ .ptr = (const uint8_t*)"new", .len = 3ULL }))) {
-            ExprRes __val_10659 = ((ExprRes){0});
-            __val_10659 = slc_fn_mkExprRes(ResKind_StringOp, ((uint32_t)0ULL), tid_10616, false);
-            (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_10659;
-            uint32_t __ret_10660 = TY_STRING;
-            slc_drop_String(&mkey_10627);
-            slc_drop_String(&member_10617);
-            return __ret_10660;
+        if (slc_str_eq(slc_string_as_str((&member_10623)), ((slc_str){ .ptr = (const uint8_t*)"new", .len = 3ULL }))) {
+            ExprRes __val_10665 = ((ExprRes){0});
+            __val_10665 = slc_fn_mkExprRes(ResKind_StringOp, ((uint32_t)0ULL), tid_10622, false);
+            (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_10665;
+            uint32_t __ret_10666 = TY_STRING;
+            slc_drop_String(&mkey_10633);
+            slc_drop_String(&member_10623);
+            return __ret_10666;
         }
-        if (slc_str_eq(slc_string_as_str((&member_10617)), ((slc_str){ .ptr = (const uint8_t*)"from", .len = 4ULL }))) {
-            ExprRes __val_10661 = ((ExprRes){0});
-            __val_10661 = slc_fn_mkExprRes(ResKind_StringOp, ((uint32_t)1ULL), tid_10616, false);
-            (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_10661;
-            uint32_t __ret_10662 = TY_STRING;
-            slc_drop_String(&mkey_10627);
-            slc_drop_String(&member_10617);
-            return __ret_10662;
+        if (slc_str_eq(slc_string_as_str((&member_10623)), ((slc_str){ .ptr = (const uint8_t*)"from", .len = 4ULL }))) {
+            ExprRes __val_10667 = ((ExprRes){0});
+            __val_10667 = slc_fn_mkExprRes(ResKind_StringOp, ((uint32_t)1ULL), tid_10622, false);
+            (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_10667;
+            uint32_t __ret_10668 = TY_STRING;
+            slc_drop_String(&mkey_10633);
+            slc_drop_String(&member_10623);
+            return __ret_10668;
         }
-        if (slc_str_eq(slc_string_as_str((&member_10617)), ((slc_str){ .ptr = (const uint8_t*)"fromSlice", .len = 9ULL }))) {
-            ExprRes __val_10663 = ((ExprRes){0});
-            __val_10663 = slc_fn_mkExprRes(ResKind_StringOp, ((uint32_t)3ULL), tid_10616, false);
-            (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_10663;
-            uint32_t __ret_10664 = TY_STRING;
-            slc_drop_String(&mkey_10627);
-            slc_drop_String(&member_10617);
-            return __ret_10664;
+        if (slc_str_eq(slc_string_as_str((&member_10623)), ((slc_str){ .ptr = (const uint8_t*)"fromSlice", .len = 9ULL }))) {
+            ExprRes __val_10669 = ((ExprRes){0});
+            __val_10669 = slc_fn_mkExprRes(ResKind_StringOp, ((uint32_t)3ULL), tid_10622, false);
+            (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_10669;
+            uint32_t __ret_10670 = TY_STRING;
+            slc_drop_String(&mkey_10633);
+            slc_drop_String(&member_10623);
+            return __ret_10670;
         }
         break;
     }
@@ -41608,865 +41635,879 @@ static SLC_UNUSED uint32_t CheckerState__checkTypeAssoc(CheckerState* self, Ast*
         break;
     }
     }
-    SLC_UNUSED slc_string msg_10665 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"type `", .len = 6ULL }));
-    ({ slc_string __rd_10666 = TypeArena__mangleOf((&self->prog.types), tid_10616); slc_string_push_str((&msg_10665), slc_string_as_str((&__rd_10666))); slc_drop_String(&__rd_10666); });
-    slc_string_push_str((&msg_10665), ((slc_str){ .ptr = (const uint8_t*)"` has no associated function `", .len = 30ULL }));
-    slc_string_push_str((&msg_10665), slc_string_as_str((&member_10617)));
-    slc_string_push_byte((&msg_10665), (uint8_t)(((uint8_t)96U)));
-    CheckerState__err(self, diags, (&ex->sp), slc_take_String((&msg_10665)));
-    uint32_t __ret_10667 = TY_ERROR;
-    slc_drop_String(&msg_10665);
-    slc_drop_String(&mkey_10627);
-    slc_drop_String(&member_10617);
-    return __ret_10667;
+    SLC_UNUSED slc_string msg_10671 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"type `", .len = 6ULL }));
+    ({ slc_string __rd_10672 = TypeArena__mangleOf((&self->prog.types), tid_10622); slc_string_push_str((&msg_10671), slc_string_as_str((&__rd_10672))); slc_drop_String(&__rd_10672); });
+    slc_string_push_str((&msg_10671), ((slc_str){ .ptr = (const uint8_t*)"` has no associated function `", .len = 30ULL }));
+    slc_string_push_str((&msg_10671), slc_string_as_str((&member_10623)));
+    slc_string_push_byte((&msg_10671), (uint8_t)(((uint8_t)96U)));
+    CheckerState__err(self, diags, (&ex->sp), slc_take_String((&msg_10671)));
+    uint32_t __ret_10673 = TY_ERROR;
+    slc_drop_String(&msg_10671);
+    slc_drop_String(&mkey_10633);
+    slc_drop_String(&member_10623);
+    return __ret_10673;
 }
 
 static SLC_UNUSED uint32_t CheckerState__checkField(CheckerState* self, Ast* ast, uint32_t eid, const ExprNode* ex, uint32_t expected, DiagBag* diags) {
-    SLC_UNUSED slc_string field_10668 = slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&ast->strs), (size_t)(ex->textId))));
-    SLC_UNUSED ExprNode targetEx_10669 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(ex->lhsId)));
-    if ((targetEx_10669.kind) == (ExprKind_Ident)) {
-        SLC_UNUSED slc_string tname_10670 = slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&ast->strs), (size_t)(targetEx_10669.textId))));
-        SLC_UNUSED slc_tup_Tup_u32_bool_bool lv_10671 = CheckerState__lookupVar(self, (&tname_10670));
-        if ((!((lv_10671)._2))) {
-            if (((slc_str_eq(slc_string_as_str((&tname_10670)), ((slc_str){ .ptr = (const uint8_t*)"os", .len = 2ULL }))) && (slc_str_eq(slc_string_as_str((&field_10668)), ((slc_str){ .ptr = (const uint8_t*)"argc", .len = 4ULL }))))) {
-                ExprRes __val_10672 = ((ExprRes){0});
-                __val_10672 = slc_fn_mkExprRes(ResKind_OsOp, ((uint32_t)0ULL), NO_ID, false);
-                (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_10672;
-                uint32_t __ret_10673 = TY_USIZE;
-                slc_drop_String(&tname_10670);
-                slc_drop_String(&field_10668);
-                return __ret_10673;
+    SLC_UNUSED slc_string field_10674 = slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&ast->strs), (size_t)(ex->textId))));
+    SLC_UNUSED ExprNode targetEx_10675 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(ex->lhsId)));
+    if ((targetEx_10675.kind) == (ExprKind_Ident)) {
+        SLC_UNUSED slc_string tname_10676 = slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&ast->strs), (size_t)(targetEx_10675.textId))));
+        SLC_UNUSED slc_tup_Tup_u32_bool_bool lv_10677 = CheckerState__lookupVar(self, (&tname_10676));
+        if ((!((lv_10677)._2))) {
+            if (((slc_str_eq(slc_string_as_str((&tname_10676)), ((slc_str){ .ptr = (const uint8_t*)"os", .len = 2ULL }))) && (slc_str_eq(slc_string_as_str((&field_10674)), ((slc_str){ .ptr = (const uint8_t*)"argc", .len = 4ULL }))))) {
+                ExprRes __val_10678 = ((ExprRes){0});
+                __val_10678 = slc_fn_mkExprRes(ResKind_OsOp, ((uint32_t)0ULL), NO_ID, false);
+                (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_10678;
+                uint32_t __ret_10679 = TY_USIZE;
+                slc_drop_String(&tname_10676);
+                slc_drop_String(&field_10674);
+                return __ret_10679;
             }
-            if (((slc_str_eq(slc_string_as_str((&tname_10670)), ((slc_str){ .ptr = (const uint8_t*)"math", .len = 4ULL }))) && ((!(((CheckerState__hasImport(self, (&tname_10670))) && (({ slc_opt_Opt_u32 __rd_10674 = ({ slc_string __rd_10675 = CheckerState__pkgKey(self, (&tname_10670), (&field_10668)); slc_opt_Opt_u32 __tr_10676 = slc_map_Map_String_u32_get((&self->prog.constMap), slc_string_as_str((&__rd_10675))); slc_drop_String(&__rd_10675); __tr_10676; }); bool __tr_10677 = (((&__rd_10674))->has); __tr_10677; })))))))) {
-                SLC_UNUSED slc_str text_10678 = slc_fn_mathConstText((&field_10668));
-                if ((slc_str_len(text_10678)) > (((size_t)0ULL))) {
+            if (((slc_str_eq(slc_string_as_str((&tname_10676)), ((slc_str){ .ptr = (const uint8_t*)"math", .len = 4ULL }))) && ((!(((CheckerState__hasImport(self, (&tname_10676))) && (({ slc_opt_Opt_u32 __rd_10680 = ({ slc_string __rd_10681 = CheckerState__pkgKey(self, (&tname_10676), (&field_10674)); slc_opt_Opt_u32 __tr_10682 = slc_map_Map_String_u32_get((&self->prog.constMap), slc_string_as_str((&__rd_10681))); slc_drop_String(&__rd_10681); __tr_10682; }); bool __tr_10683 = (((&__rd_10680))->has); __tr_10683; })))))))) {
+                SLC_UNUSED slc_str text_10684 = slc_fn_mathConstText((&field_10674));
+                if ((slc_str_len(text_10684)) > (((size_t)0ULL))) {
                     (*slc_list_List_ExprNode_at_mut((&ast->exprs), (size_t)(eid))).kind = ExprKind_FloatLit;
-                    uint32_t __val_10679 = ((uint32_t)0);
-                    __val_10679 = ({ __auto_type __op_10680 = ast; uint32_t __tr_10681 = Ast__internStr(__op_10680, slc_string_from_str(text_10678)); __tr_10681; });
-                    (*slc_list_List_ExprNode_at_mut((&ast->exprs), (size_t)(eid))).textId = __val_10679;
-                    ExprRes __val_10682 = ((ExprRes){0});
-                    __val_10682 = slc_fn_mkExprRes(ResKind_None, NO_ID, NO_ID, false);
-                    (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_10682;
+                    uint32_t __val_10685 = ((uint32_t)0);
+                    __val_10685 = ({ __auto_type __op_10686 = ast; uint32_t __tr_10687 = Ast__internStr(__op_10686, slc_string_from_str(text_10684)); __tr_10687; });
+                    (*slc_list_List_ExprNode_at_mut((&ast->exprs), (size_t)(eid))).textId = __val_10685;
+                    ExprRes __val_10688 = ((ExprRes){0});
+                    __val_10688 = slc_fn_mkExprRes(ResKind_None, NO_ID, NO_ID, false);
+                    (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_10688;
                     if ((TypeArena__kindOf((&self->prog.types), expected)) == (TyKind_Float)) {
-                        uint32_t __ret_10683 = expected;
-                        slc_drop_String(&tname_10670);
-                        slc_drop_String(&field_10668);
-                        return __ret_10683;
+                        uint32_t __ret_10689 = expected;
+                        slc_drop_String(&tname_10676);
+                        slc_drop_String(&field_10674);
+                        return __ret_10689;
                     } else {
-                        uint32_t __ret_10684 = TY_UNTYPED_FLOAT;
-                        slc_drop_String(&tname_10670);
-                        slc_drop_String(&field_10668);
-                        return __ret_10684;
+                        uint32_t __ret_10690 = TY_UNTYPED_FLOAT;
+                        slc_drop_String(&tname_10676);
+                        slc_drop_String(&field_10674);
+                        return __ret_10690;
                     }
                 }
             }
-            if (((slc_str_eq(slc_string_as_str((&tname_10670)), ((slc_str){ .ptr = (const uint8_t*)"os", .len = 2ULL }))) && (slc_str_eq(slc_string_as_str((&field_10668)), ((slc_str){ .ptr = (const uint8_t*)"pid", .len = 3ULL }))))) {
-                ExprRes __val_10685 = ((ExprRes){0});
-                __val_10685 = slc_fn_mkExprRes(ResKind_OsOp, ((uint32_t)15ULL), NO_ID, false);
-                (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_10685;
-                uint32_t __ret_10686 = TY_U64;
-                slc_drop_String(&tname_10670);
-                slc_drop_String(&field_10668);
-                return __ret_10686;
+            if (((slc_str_eq(slc_string_as_str((&tname_10676)), ((slc_str){ .ptr = (const uint8_t*)"os", .len = 2ULL }))) && (slc_str_eq(slc_string_as_str((&field_10674)), ((slc_str){ .ptr = (const uint8_t*)"pid", .len = 3ULL }))))) {
+                ExprRes __val_10691 = ((ExprRes){0});
+                __val_10691 = slc_fn_mkExprRes(ResKind_OsOp, ((uint32_t)15ULL), NO_ID, false);
+                (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_10691;
+                uint32_t __ret_10692 = TY_U64;
+                slc_drop_String(&tname_10676);
+                slc_drop_String(&field_10674);
+                return __ret_10692;
             }
-            if (CheckerState__hasImport(self, (&tname_10670))) {
-                SLC_UNUSED slc_string qkey_10687 = CheckerState__pkgKey(self, (&tname_10670), (&field_10668));
-                SLC_UNUSED slc_opt_Opt_u32 __sc_10688 = slc_map_Map_String_u32_get((&self->prog.constMap), slc_string_as_str((&qkey_10687)));
-                if (__sc_10688.has) {
-                    SLC_UNUSED uint32_t cid_10689 = __sc_10688.val;
-                    ExprRes __val_10690 = ((ExprRes){0});
-                    __val_10690 = slc_fn_mkExprRes(ResKind_Const, cid_10689, NO_ID, false);
-                    (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_10690;
-                    uint32_t __ret_10691 = (*slc_list_List_ConstInfo_at_const((&self->prog.consts), (size_t)(cid_10689))).typeId;
-                    slc_drop_String(&qkey_10687);
-                    slc_drop_String(&tname_10670);
-                    slc_drop_String(&field_10668);
-                    return __ret_10691;
-                } else if (!__sc_10688.has) {
+            if (CheckerState__hasImport(self, (&tname_10676))) {
+                SLC_UNUSED slc_string qkey_10693 = CheckerState__pkgKey(self, (&tname_10676), (&field_10674));
+                SLC_UNUSED slc_opt_Opt_u32 __sc_10694 = slc_map_Map_String_u32_get((&self->prog.constMap), slc_string_as_str((&qkey_10693)));
+                if (__sc_10694.has) {
+                    SLC_UNUSED uint32_t cid_10695 = __sc_10694.val;
+                    ExprRes __val_10696 = ((ExprRes){0});
+                    __val_10696 = slc_fn_mkExprRes(ResKind_Const, cid_10695, NO_ID, false);
+                    (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_10696;
+                    uint32_t __ret_10697 = (*slc_list_List_ConstInfo_at_const((&self->prog.consts), (size_t)(cid_10695))).typeId;
+                    slc_drop_String(&qkey_10693);
+                    slc_drop_String(&tname_10676);
+                    slc_drop_String(&field_10674);
+                    return __ret_10697;
+                } else if (!__sc_10694.has) {
                 }
-                slc_drop_String(&qkey_10687);
+                slc_drop_String(&qkey_10693);
             }
-            SLC_UNUSED slc_string ekey_10692 = CheckerState__pkgKey(self, (&self->curPkg), (&tname_10670));
-            SLC_UNUSED slc_opt_Opt_u32 __sc_10693 = slc_map_Map_String_u32_get((&self->prog.enumMap), slc_string_as_str((&ekey_10692)));
-            if (__sc_10693.has) {
-                SLC_UNUSED uint32_t enumId_10694 = __sc_10693.val;
-                SLC_UNUSED slc_tup_Tup_u32_bool vr_10695 = CheckedProg__findEnumVariant((&self->prog), enumId_10694, (&field_10668));
-                if ((vr_10695)._1) {
-                    SLC_UNUSED uint32_t gidx_10696 = (vr_10695)._0;
-                    if ((*slc_list_List_EnumInfo_at_const((&self->prog.enums), (size_t)(enumId_10694))).hasPayloads) {
-                        ExprRes __val_10697 = ((ExprRes){0});
-                        __val_10697 = slc_fn_mkExprRes(ResKind_EnumCtor, enumId_10694, gidx_10696, false);
-                        (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_10697;
+            SLC_UNUSED slc_string ekey_10698 = CheckerState__pkgKey(self, (&self->curPkg), (&tname_10676));
+            SLC_UNUSED slc_opt_Opt_u32 __sc_10699 = slc_map_Map_String_u32_get((&self->prog.enumMap), slc_string_as_str((&ekey_10698)));
+            if (__sc_10699.has) {
+                SLC_UNUSED uint32_t enumId_10700 = __sc_10699.val;
+                SLC_UNUSED slc_tup_Tup_u32_bool vr_10701 = CheckedProg__findEnumVariant((&self->prog), enumId_10700, (&field_10674));
+                if ((vr_10701)._1) {
+                    SLC_UNUSED uint32_t gidx_10702 = (vr_10701)._0;
+                    if ((*slc_list_List_EnumInfo_at_const((&self->prog.enums), (size_t)(enumId_10700))).hasPayloads) {
+                        ExprRes __val_10703 = ((ExprRes){0});
+                        __val_10703 = slc_fn_mkExprRes(ResKind_EnumCtor, enumId_10700, gidx_10702, false);
+                        (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_10703;
                     } else {
-                        ExprRes __val_10698 = ((ExprRes){0});
-                        __val_10698 = slc_fn_mkExprRes(ResKind_EnumLit, enumId_10694, gidx_10696, false);
-                        (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_10698;
+                        ExprRes __val_10704 = ((ExprRes){0});
+                        __val_10704 = slc_fn_mkExprRes(ResKind_EnumLit, enumId_10700, gidx_10702, false);
+                        (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_10704;
                     }
-                    uint32_t __ret_10699 = (*slc_list_List_EnumInfo_at_const((&self->prog.enums), (size_t)(enumId_10694))).typeId;
-                    slc_drop_String(&ekey_10692);
-                    slc_drop_String(&tname_10670);
-                    slc_drop_String(&field_10668);
-                    return __ret_10699;
+                    uint32_t __ret_10705 = (*slc_list_List_EnumInfo_at_const((&self->prog.enums), (size_t)(enumId_10700))).typeId;
+                    slc_drop_String(&ekey_10698);
+                    slc_drop_String(&tname_10676);
+                    slc_drop_String(&field_10674);
+                    return __ret_10705;
                 }
-                if (CheckerState__enumHasFn(self, enumId_10694, (&field_10668))) {
-                    uint32_t __ret_10700 = CheckerState__checkQualifiedAssoc(self, ast, eid, diags);
-                    slc_drop_String(&ekey_10692);
-                    slc_drop_String(&tname_10670);
-                    slc_drop_String(&field_10668);
-                    return __ret_10700;
+                if (CheckerState__enumHasFn(self, enumId_10700, (&field_10674))) {
+                    uint32_t __ret_10706 = CheckerState__checkQualifiedAssoc(self, ast, eid, diags);
+                    slc_drop_String(&ekey_10698);
+                    slc_drop_String(&tname_10676);
+                    slc_drop_String(&field_10674);
+                    return __ret_10706;
                 }
-                SLC_UNUSED slc_string msg_10701 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"enum `", .len = 6ULL }));
-                slc_string_push_str((&msg_10701), slc_string_as_str((&tname_10670)));
-                slc_string_push_str((&msg_10701), ((slc_str){ .ptr = (const uint8_t*)"` has no variant `", .len = 18ULL }));
-                slc_string_push_str((&msg_10701), slc_string_as_str((&field_10668)));
-                slc_string_push_byte((&msg_10701), (uint8_t)(((uint8_t)96U)));
-                CheckerState__err(self, diags, (&ex->sp), slc_take_String((&msg_10701)));
-                uint32_t __ret_10702 = TY_ERROR;
-                slc_drop_String(&msg_10701);
-                slc_drop_String(&ekey_10692);
-                slc_drop_String(&tname_10670);
-                slc_drop_String(&field_10668);
-                return __ret_10702;
-                slc_drop_String(&msg_10701);
-            } else if (!__sc_10693.has) {
+                SLC_UNUSED slc_string msg_10707 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"enum `", .len = 6ULL }));
+                slc_string_push_str((&msg_10707), slc_string_as_str((&tname_10676)));
+                slc_string_push_str((&msg_10707), ((slc_str){ .ptr = (const uint8_t*)"` has no variant `", .len = 18ULL }));
+                slc_string_push_str((&msg_10707), slc_string_as_str((&field_10674)));
+                slc_string_push_byte((&msg_10707), (uint8_t)(((uint8_t)96U)));
+                CheckerState__err(self, diags, (&ex->sp), slc_take_String((&msg_10707)));
+                uint32_t __ret_10708 = TY_ERROR;
+                slc_drop_String(&msg_10707);
+                slc_drop_String(&ekey_10698);
+                slc_drop_String(&tname_10676);
+                slc_drop_String(&field_10674);
+                return __ret_10708;
+                slc_drop_String(&msg_10707);
+            } else if (!__sc_10699.has) {
             }
-            if (CheckerState__isTypeKey(self, (&ekey_10692))) {
-                uint32_t __ret_10703 = CheckerState__checkQualifiedAssoc(self, ast, eid, diags);
-                slc_drop_String(&ekey_10692);
-                slc_drop_String(&tname_10670);
-                slc_drop_String(&field_10668);
-                return __ret_10703;
+            if (CheckerState__isTypeKey(self, (&ekey_10698))) {
+                uint32_t __ret_10709 = CheckerState__checkQualifiedAssoc(self, ast, eid, diags);
+                slc_drop_String(&ekey_10698);
+                slc_drop_String(&tname_10676);
+                slc_drop_String(&field_10674);
+                return __ret_10709;
             }
-            slc_drop_String(&ekey_10692);
+            slc_drop_String(&ekey_10698);
         }
-        slc_drop_String(&tname_10670);
-    } else if ((((targetEx_10669.kind) == (ExprKind_Field)) && (((*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(targetEx_10669.lhsId))).kind) == (ExprKind_Ident)))) {
-        SLC_UNUSED slc_string pkg_10704 = slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&ast->strs), (size_t)((*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(targetEx_10669.lhsId))).textId))));
-        if (CheckerState__hasImport(self, (&pkg_10704))) {
-            SLC_UNUSED slc_string ename_10705 = slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&ast->strs), (size_t)(targetEx_10669.textId))));
-            SLC_UNUSED slc_string ekey_10706 = CheckerState__pkgKey(self, (&pkg_10704), (&ename_10705));
-            SLC_UNUSED slc_opt_Opt_u32 __sc_10707 = slc_map_Map_String_u32_get((&self->prog.enumMap), slc_string_as_str((&ekey_10706)));
-            if (__sc_10707.has) {
-                SLC_UNUSED uint32_t enumId_10708 = __sc_10707.val;
-                SLC_UNUSED slc_tup_Tup_u32_bool vr_10709 = CheckedProg__findEnumVariant((&self->prog), enumId_10708, (&field_10668));
-                if ((vr_10709)._1) {
-                    SLC_UNUSED uint32_t gidx_10710 = (vr_10709)._0;
-                    if ((*slc_list_List_EnumInfo_at_const((&self->prog.enums), (size_t)(enumId_10708))).hasPayloads) {
-                        ExprRes __val_10711 = ((ExprRes){0});
-                        __val_10711 = slc_fn_mkExprRes(ResKind_EnumCtor, enumId_10708, gidx_10710, false);
-                        (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_10711;
+        slc_drop_String(&tname_10676);
+    } else if ((((targetEx_10675.kind) == (ExprKind_Field)) && (((*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(targetEx_10675.lhsId))).kind) == (ExprKind_Ident)))) {
+        SLC_UNUSED slc_string pkg_10710 = slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&ast->strs), (size_t)((*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(targetEx_10675.lhsId))).textId))));
+        if (CheckerState__hasImport(self, (&pkg_10710))) {
+            SLC_UNUSED slc_string ename_10711 = slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&ast->strs), (size_t)(targetEx_10675.textId))));
+            SLC_UNUSED slc_string ekey_10712 = CheckerState__pkgKey(self, (&pkg_10710), (&ename_10711));
+            SLC_UNUSED slc_opt_Opt_u32 __sc_10713 = slc_map_Map_String_u32_get((&self->prog.enumMap), slc_string_as_str((&ekey_10712)));
+            if (__sc_10713.has) {
+                SLC_UNUSED uint32_t enumId_10714 = __sc_10713.val;
+                SLC_UNUSED slc_tup_Tup_u32_bool vr_10715 = CheckedProg__findEnumVariant((&self->prog), enumId_10714, (&field_10674));
+                if ((vr_10715)._1) {
+                    SLC_UNUSED uint32_t gidx_10716 = (vr_10715)._0;
+                    if ((*slc_list_List_EnumInfo_at_const((&self->prog.enums), (size_t)(enumId_10714))).hasPayloads) {
+                        ExprRes __val_10717 = ((ExprRes){0});
+                        __val_10717 = slc_fn_mkExprRes(ResKind_EnumCtor, enumId_10714, gidx_10716, false);
+                        (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_10717;
                     } else {
-                        ExprRes __val_10712 = ((ExprRes){0});
-                        __val_10712 = slc_fn_mkExprRes(ResKind_EnumLit, enumId_10708, gidx_10710, false);
-                        (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_10712;
+                        ExprRes __val_10718 = ((ExprRes){0});
+                        __val_10718 = slc_fn_mkExprRes(ResKind_EnumLit, enumId_10714, gidx_10716, false);
+                        (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_10718;
                     }
-                    uint32_t __ret_10713 = (*slc_list_List_EnumInfo_at_const((&self->prog.enums), (size_t)(enumId_10708))).typeId;
-                    slc_drop_String(&ekey_10706);
-                    slc_drop_String(&ename_10705);
-                    slc_drop_String(&pkg_10704);
-                    slc_drop_String(&field_10668);
-                    return __ret_10713;
+                    uint32_t __ret_10719 = (*slc_list_List_EnumInfo_at_const((&self->prog.enums), (size_t)(enumId_10714))).typeId;
+                    slc_drop_String(&ekey_10712);
+                    slc_drop_String(&ename_10711);
+                    slc_drop_String(&pkg_10710);
+                    slc_drop_String(&field_10674);
+                    return __ret_10719;
                 }
-                if (CheckerState__enumHasFn(self, enumId_10708, (&field_10668))) {
-                    uint32_t __ret_10714 = CheckerState__checkQualifiedAssoc(self, ast, eid, diags);
-                    slc_drop_String(&ekey_10706);
-                    slc_drop_String(&ename_10705);
-                    slc_drop_String(&pkg_10704);
-                    slc_drop_String(&field_10668);
-                    return __ret_10714;
+                if (CheckerState__enumHasFn(self, enumId_10714, (&field_10674))) {
+                    uint32_t __ret_10720 = CheckerState__checkQualifiedAssoc(self, ast, eid, diags);
+                    slc_drop_String(&ekey_10712);
+                    slc_drop_String(&ename_10711);
+                    slc_drop_String(&pkg_10710);
+                    slc_drop_String(&field_10674);
+                    return __ret_10720;
                 }
-                SLC_UNUSED slc_string msg_10715 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"enum `", .len = 6ULL }));
-                slc_string_push_str((&msg_10715), slc_string_as_str((&ename_10705)));
-                slc_string_push_str((&msg_10715), ((slc_str){ .ptr = (const uint8_t*)"` has no variant `", .len = 18ULL }));
-                slc_string_push_str((&msg_10715), slc_string_as_str((&field_10668)));
-                slc_string_push_byte((&msg_10715), (uint8_t)(((uint8_t)96U)));
-                CheckerState__err(self, diags, (&ex->sp), slc_take_String((&msg_10715)));
-                uint32_t __ret_10716 = TY_ERROR;
-                slc_drop_String(&msg_10715);
-                slc_drop_String(&ekey_10706);
-                slc_drop_String(&ename_10705);
-                slc_drop_String(&pkg_10704);
-                slc_drop_String(&field_10668);
-                return __ret_10716;
-                slc_drop_String(&msg_10715);
-            } else if (!__sc_10707.has) {
+                SLC_UNUSED slc_string msg_10721 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"enum `", .len = 6ULL }));
+                slc_string_push_str((&msg_10721), slc_string_as_str((&ename_10711)));
+                slc_string_push_str((&msg_10721), ((slc_str){ .ptr = (const uint8_t*)"` has no variant `", .len = 18ULL }));
+                slc_string_push_str((&msg_10721), slc_string_as_str((&field_10674)));
+                slc_string_push_byte((&msg_10721), (uint8_t)(((uint8_t)96U)));
+                CheckerState__err(self, diags, (&ex->sp), slc_take_String((&msg_10721)));
+                uint32_t __ret_10722 = TY_ERROR;
+                slc_drop_String(&msg_10721);
+                slc_drop_String(&ekey_10712);
+                slc_drop_String(&ename_10711);
+                slc_drop_String(&pkg_10710);
+                slc_drop_String(&field_10674);
+                return __ret_10722;
+                slc_drop_String(&msg_10721);
+            } else if (!__sc_10713.has) {
             }
-            if (CheckerState__isTypeKey(self, (&ekey_10706))) {
-                uint32_t __ret_10717 = CheckerState__checkQualifiedAssoc(self, ast, eid, diags);
-                slc_drop_String(&ekey_10706);
-                slc_drop_String(&ename_10705);
-                slc_drop_String(&pkg_10704);
-                slc_drop_String(&field_10668);
-                return __ret_10717;
+            if (CheckerState__isTypeKey(self, (&ekey_10712))) {
+                uint32_t __ret_10723 = CheckerState__checkQualifiedAssoc(self, ast, eid, diags);
+                slc_drop_String(&ekey_10712);
+                slc_drop_String(&ename_10711);
+                slc_drop_String(&pkg_10710);
+                slc_drop_String(&field_10674);
+                return __ret_10723;
             }
-            slc_drop_String(&ekey_10706);
-            slc_drop_String(&ename_10705);
+            slc_drop_String(&ekey_10712);
+            slc_drop_String(&ename_10711);
         }
-        slc_drop_String(&pkg_10704);
+        slc_drop_String(&pkg_10710);
     }
-    SLC_UNUSED uint32_t tt_10718 = CheckerState__checkExpr(self, ast, ex->lhsId, NO_ID, diags);
-    if ((tt_10718) == (TY_ERROR)) {
-        uint32_t __ret_10719 = TY_ERROR;
-        slc_drop_String(&field_10668);
-        return __ret_10719;
+    SLC_UNUSED uint32_t tt_10724 = CheckerState__checkExpr(self, ast, ex->lhsId, NO_ID, diags);
+    if ((tt_10724) == (TY_ERROR)) {
+        uint32_t __ret_10725 = TY_ERROR;
+        slc_drop_String(&field_10674);
+        return __ret_10725;
     }
-    if ((TypeArena__kindOf((&self->prog.types), tt_10718)) == (TyKind_Own)) {
-        tt_10718 = CheckerState__derefOwn(self, ast, eid, tt_10718);
+    if ((TypeArena__kindOf((&self->prog.types), tt_10724)) == (TyKind_Own)) {
+        tt_10724 = CheckerState__derefOwn(self, ast, eid, tt_10724);
     }
-    SLC_UNUSED TypeInfo tti_10720 = (*slc_list_List_TypeInfo_at_const((&self->prog.types.infos), (size_t)(tt_10718)));
-    if ((tti_10720.kind) == (TyKind_Struct)) {
-        SLC_UNUSED slc_tup_Tup_u32_u32_bool fr_10721 = CheckedProg__findStructField((&self->prog), tti_10720.declId, (&field_10668));
-        if ((fr_10721)._2) {
-            ExprRes __val_10722 = ((ExprRes){0});
-            __val_10722 = slc_fn_mkExprRes(ResKind_Field, (fr_10721)._0, tti_10720.declId, false);
-            (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_10722;
-            uint32_t __ret_10723 = (fr_10721)._1;
-            slc_drop_String(&field_10668);
-            return __ret_10723;
-        }
-    }
-    if ((((((tti_10720.kind) == (TyKind_View)) && ((tti_10720.declId) != (NO_ID)))) && ((((size_t)((uint64_t)(tti_10720.declId) & 18446744073709551615ULL))) < (slc_list_List_ViewInfo_len((&self->prog.views)))))) {
-        SLC_UNUSED slc_tup_Tup_u32_u32_bool vfr_10724 = CheckedProg__findViewField((&self->prog), tti_10720.declId, (&field_10668));
-        if ((vfr_10724)._2) {
-            SLC_UNUSED ViewInfo vw_10725 = (*slc_list_List_ViewInfo_at_const((&self->prog.views), (size_t)(tti_10720.declId)));
-            SLC_UNUSED slc_tup_Tup_u32_u32_bool sfr_10726 = CheckedProg__findStructField((&self->prog), vw_10725.targetSid, (&field_10668));
-            ExprRes __val_10727 = ((ExprRes){0});
-            __val_10727 = slc_fn_mkExprRes(ResKind_Field, (sfr_10726)._0, vw_10725.targetSid, false);
-            (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_10727;
-            uint32_t __ret_10728 = (vfr_10724)._1;
-            slc_drop_String(&field_10668);
-            return __ret_10728;
+    SLC_UNUSED TypeInfo tti_10726 = (*slc_list_List_TypeInfo_at_const((&self->prog.types.infos), (size_t)(tt_10724)));
+    if ((tti_10726.kind) == (TyKind_Struct)) {
+        SLC_UNUSED slc_tup_Tup_u32_u32_bool fr_10727 = CheckedProg__findStructField((&self->prog), tti_10726.declId, (&field_10674));
+        if ((fr_10727)._2) {
+            ExprRes __val_10728 = ((ExprRes){0});
+            __val_10728 = slc_fn_mkExprRes(ResKind_Field, (fr_10727)._0, tti_10726.declId, false);
+            (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_10728;
+            uint32_t __ret_10729 = (fr_10727)._1;
+            slc_drop_String(&field_10674);
+            return __ret_10729;
         }
     }
-    if ((tti_10720.kind) == (TyKind_BitStruct)) {
-        if (slc_str_eq(slc_string_as_str((&field_10668)), ((slc_str){ .ptr = (const uint8_t*)"raw", .len = 3ULL }))) {
-            ExprRes __val_10729 = ((ExprRes){0});
-            __val_10729 = slc_fn_mkExprRes(ResKind_BitField, NO_ID, tti_10720.declId, false);
-            (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_10729;
-            uint32_t __ret_10730 = (*slc_list_List_BitStructInfo_at_const((&self->prog.bitstructs), (size_t)(tti_10720.declId))).backingType;
-            slc_drop_String(&field_10668);
-            return __ret_10730;
-        }
-        SLC_UNUSED slc_tup_Tup_u32_u32_bool fr_10731 = CheckedProg__findBitstructField((&self->prog), tti_10720.declId, (&field_10668));
-        if ((fr_10731)._2) {
-            ExprRes __val_10732 = ((ExprRes){0});
-            __val_10732 = slc_fn_mkExprRes(ResKind_BitField, (fr_10731)._0, tti_10720.declId, false);
-            (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_10732;
-            uint32_t __ret_10733 = (fr_10731)._1;
-            slc_drop_String(&field_10668);
-            return __ret_10733;
+    if ((((((tti_10726.kind) == (TyKind_View)) && ((tti_10726.declId) != (NO_ID)))) && ((((size_t)((uint64_t)(tti_10726.declId) & 18446744073709551615ULL))) < (slc_list_List_ViewInfo_len((&self->prog.views)))))) {
+        SLC_UNUSED slc_tup_Tup_u32_u32_bool vfr_10730 = CheckedProg__findViewField((&self->prog), tti_10726.declId, (&field_10674));
+        if ((vfr_10730)._2) {
+            SLC_UNUSED ViewInfo vw_10731 = (*slc_list_List_ViewInfo_at_const((&self->prog.views), (size_t)(tti_10726.declId)));
+            SLC_UNUSED slc_tup_Tup_u32_u32_bool sfr_10732 = CheckedProg__findStructField((&self->prog), vw_10731.targetSid, (&field_10674));
+            ExprRes __val_10733 = ((ExprRes){0});
+            __val_10733 = slc_fn_mkExprRes(ResKind_Field, (sfr_10732)._0, vw_10731.targetSid, false);
+            (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_10733;
+            uint32_t __ret_10734 = (vfr_10730)._1;
+            slc_drop_String(&field_10674);
+            return __ret_10734;
         }
     }
-    if (((slc_fn_isNumericConvName((&field_10668))) && (CheckerState__isConvertible(self, tt_10718, (&field_10668))))) {
-        SLC_UNUSED uint32_t dst_10734 = TypeArena__resolveBuiltinName((&self->prog.types), (&field_10668));
-        if ((dst_10734) != (NO_ID)) {
-            SLC_UNUSED uint32_t srcT_10735 = tt_10718;
-            if (TypeArena__isUntyped((&self->prog.types), srcT_10735)) {
-                srcT_10735 = CheckerState__materializeUntyped(self, ast, ex->lhsId);
+    if ((tti_10726.kind) == (TyKind_BitStruct)) {
+        if (slc_str_eq(slc_string_as_str((&field_10674)), ((slc_str){ .ptr = (const uint8_t*)"raw", .len = 3ULL }))) {
+            ExprRes __val_10735 = ((ExprRes){0});
+            __val_10735 = slc_fn_mkExprRes(ResKind_BitField, NO_ID, tti_10726.declId, false);
+            (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_10735;
+            uint32_t __ret_10736 = (*slc_list_List_BitStructInfo_at_const((&self->prog.bitstructs), (size_t)(tti_10726.declId))).backingType;
+            slc_drop_String(&field_10674);
+            return __ret_10736;
+        }
+        SLC_UNUSED slc_tup_Tup_u32_u32_bool fr_10737 = CheckedProg__findBitstructField((&self->prog), tti_10726.declId, (&field_10674));
+        if ((fr_10737)._2) {
+            ExprRes __val_10738 = ((ExprRes){0});
+            __val_10738 = slc_fn_mkExprRes(ResKind_BitField, (fr_10737)._0, tti_10726.declId, false);
+            (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_10738;
+            uint32_t __ret_10739 = (fr_10737)._1;
+            slc_drop_String(&field_10674);
+            return __ret_10739;
+        }
+    }
+    SLC_UNUSED slc_string conv_10740 = CheckerState__convName(self, (&field_10674));
+    if ((((!(slc_fn_isNumericConvName((&conv_10740))))) && (slc_map_Map_String_u32_has((&self->typeSubst), slc_string_as_str((&field_10674)))))) {
+        ({ __auto_type __op_10741 = self; __auto_type __op_10742 = diags; CheckerState__err(__op_10741, __op_10742, (&ex->sp), slc_fn_quote3(((slc_str){ .ptr = (const uint8_t*)"cannot convert to `", .len = 19ULL }), (&field_10674), ((slc_str){ .ptr = (const uint8_t*)"`, which is `", .len = 13ULL }), (&conv_10740), ((slc_str){ .ptr = (const uint8_t*)"` here", .len = 6ULL }))); });
+        uint32_t __ret_10743 = TY_ERROR;
+        slc_drop_String(&conv_10740);
+        slc_drop_String(&field_10674);
+        return __ret_10743;
+    }
+    if (((slc_fn_isNumericConvName((&conv_10740))) && (CheckerState__isConvertible(self, tt_10724, (&conv_10740))))) {
+        SLC_UNUSED uint32_t dst_10744 = TypeArena__resolveBuiltinName((&self->prog.types), (&conv_10740));
+        if ((dst_10744) != (NO_ID)) {
+            SLC_UNUSED uint32_t srcT_10745 = tt_10724;
+            if (TypeArena__isUntyped((&self->prog.types), srcT_10745)) {
+                srcT_10745 = CheckerState__materializeUntyped(self, ast, ex->lhsId);
             }
-            ExprRes __val_10736 = ((ExprRes){0});
-            __val_10736 = slc_fn_mkExprRes(ResKind_Convert, srcT_10735, dst_10734, false);
-            (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_10736;
-            uint32_t __ret_10737 = dst_10734;
-            slc_drop_String(&field_10668);
-            return __ret_10737;
+            ExprRes __val_10746 = ((ExprRes){0});
+            __val_10746 = slc_fn_mkExprRes(ResKind_Convert, srcT_10745, dst_10744, false);
+            (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_10746;
+            uint32_t __ret_10747 = dst_10744;
+            slc_drop_String(&conv_10740);
+            slc_drop_String(&field_10674);
+            return __ret_10747;
         }
     }
-    SLC_UNUSED slc_string mkey_10738 = TypeArena__mangleOf((&self->prog.types), tt_10718);
-    slc_string_push_byte((&mkey_10738), (uint8_t)(((uint8_t)46U)));
-    slc_string_push_str((&mkey_10738), slc_string_as_str((&field_10668)));
-    SLC_UNUSED slc_opt_Opt_u32 __sc_10739 = slc_map_Map_String_u32_get((&self->prog.methodMap), slc_string_as_str((&mkey_10738)));
-    if (__sc_10739.has) {
-        SLC_UNUSED uint32_t fid_10740 = __sc_10739.val;
-        CheckerState__checkHasSelf(self, fid_10740, (&ex->sp), diags);
-        ExprRes __val_10741 = ((ExprRes){0});
-        __val_10741 = slc_fn_mkExprRes(ResKind_Method, fid_10740, NO_ID, false);
-        (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_10741;
-        CheckerState__checkDroppedParens(self, fid_10740, (&ex->sp), (&field_10668), diags);
-        uint32_t __ret_10742 = (*slc_list_List_FuncInfo_at_const((&self->prog.funcs), (size_t)(fid_10740))).retType;
-        slc_drop_String(&mkey_10738);
-        slc_drop_String(&field_10668);
-        return __ret_10742;
-    } else if (!__sc_10739.has) {
+    SLC_UNUSED slc_string mkey_10748 = TypeArena__mangleOf((&self->prog.types), tt_10724);
+    slc_string_push_byte((&mkey_10748), (uint8_t)(((uint8_t)46U)));
+    slc_string_push_str((&mkey_10748), slc_string_as_str((&field_10674)));
+    SLC_UNUSED slc_opt_Opt_u32 __sc_10749 = slc_map_Map_String_u32_get((&self->prog.methodMap), slc_string_as_str((&mkey_10748)));
+    if (__sc_10749.has) {
+        SLC_UNUSED uint32_t fid_10750 = __sc_10749.val;
+        CheckerState__checkHasSelf(self, fid_10750, (&ex->sp), diags);
+        ExprRes __val_10751 = ((ExprRes){0});
+        __val_10751 = slc_fn_mkExprRes(ResKind_Method, fid_10750, NO_ID, false);
+        (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_10751;
+        CheckerState__checkDroppedParens(self, fid_10750, (&ex->sp), (&field_10674), diags);
+        uint32_t __ret_10752 = (*slc_list_List_FuncInfo_at_const((&self->prog.funcs), (size_t)(fid_10750))).retType;
+        slc_drop_String(&mkey_10748);
+        slc_drop_String(&conv_10740);
+        slc_drop_String(&field_10674);
+        return __ret_10752;
+    } else if (!__sc_10749.has) {
     }
-    SLC_UNUSED slc_tup_Tup_u32_bool bm_10743 = ({ __auto_type __op_10744 = self; __auto_type __op_10745 = ast; __auto_type __op_10746 = eid; __auto_type __op_10747 = ex->lhsId; __auto_type __op_10748 = tt_10718; slc_string __rd_10749 = slc_string_from_str(slc_string_as_str((&field_10668))); slc_tup_Tup_u32_bool __tr_10750 = CheckerState__checkBuiltinMethod(__op_10744, __op_10745, __op_10746, __op_10747, __op_10748, (&__rd_10749), ((uint32_t)0ULL), ((uint32_t)0ULL), (&ex->sp), diags); slc_drop_String(&__rd_10749); __tr_10750; });
-    if ((bm_10743)._1) {
-        if (((slc_str_eq(slc_string_as_str((&field_10668)), ((slc_str){ .ptr = (const uint8_t*)"pop", .len = 3ULL }))) || (slc_str_eq(slc_string_as_str((&field_10668)), ((slc_str){ .ptr = (const uint8_t*)"clear", .len = 5ULL }))))) {
-            CheckerState__requireParens(self, diags, (&ex->sp), (&field_10668));
+    SLC_UNUSED slc_tup_Tup_u32_bool bm_10753 = ({ __auto_type __op_10754 = self; __auto_type __op_10755 = ast; __auto_type __op_10756 = eid; __auto_type __op_10757 = ex->lhsId; __auto_type __op_10758 = tt_10724; slc_string __rd_10759 = slc_string_from_str(slc_string_as_str((&field_10674))); slc_tup_Tup_u32_bool __tr_10760 = CheckerState__checkBuiltinMethod(__op_10754, __op_10755, __op_10756, __op_10757, __op_10758, (&__rd_10759), ((uint32_t)0ULL), ((uint32_t)0ULL), (&ex->sp), diags); slc_drop_String(&__rd_10759); __tr_10760; });
+    if ((bm_10753)._1) {
+        if (((slc_str_eq(slc_string_as_str((&field_10674)), ((slc_str){ .ptr = (const uint8_t*)"pop", .len = 3ULL }))) || (slc_str_eq(slc_string_as_str((&field_10674)), ((slc_str){ .ptr = (const uint8_t*)"clear", .len = 5ULL }))))) {
+            CheckerState__requireParens(self, diags, (&ex->sp), (&field_10674));
         }
-        uint32_t __ret_10751 = (bm_10743)._0;
-        slc_drop_String(&mkey_10738);
-        slc_drop_String(&field_10668);
-        return __ret_10751;
+        uint32_t __ret_10761 = (bm_10753)._0;
+        slc_drop_String(&mkey_10748);
+        slc_drop_String(&conv_10740);
+        slc_drop_String(&field_10674);
+        return __ret_10761;
     }
-    SLC_UNUSED slc_tup_Tup_u32_bool rh_10752 = slc_fn_runtimeOpCode((&field_10668));
-    if ((rh_10752)._1) {
-        ExprRes __val_10753 = ((ExprRes){0});
-        __val_10753 = slc_fn_mkExprRes(ResKind_RuntimeOp, (rh_10752)._0, NO_ID, true);
-        (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_10753;
-        uint32_t __ret_10754 = TY_VOID;
-        slc_drop_String(&mkey_10738);
-        slc_drop_String(&field_10668);
-        return __ret_10754;
+    SLC_UNUSED slc_tup_Tup_u32_bool rh_10762 = slc_fn_runtimeOpCode((&field_10674));
+    if ((rh_10762)._1) {
+        ExprRes __val_10763 = ((ExprRes){0});
+        __val_10763 = slc_fn_mkExprRes(ResKind_RuntimeOp, (rh_10762)._0, NO_ID, true);
+        (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_10763;
+        uint32_t __ret_10764 = TY_VOID;
+        slc_drop_String(&mkey_10748);
+        slc_drop_String(&conv_10740);
+        slc_drop_String(&field_10674);
+        return __ret_10764;
     }
-    SLC_UNUSED slc_string ufcsFkey_10755 = CheckerState__pkgKey(self, (&self->curPkg), (&field_10668));
-    SLC_UNUSED slc_opt_Opt_u32 __sc_10756 = slc_map_Map_String_u32_get((&self->prog.fnMap), slc_string_as_str((&ufcsFkey_10755)));
-    if (__sc_10756.has) {
-        SLC_UNUSED uint32_t fid_10757 = __sc_10756.val;
-        ExprRes __val_10758 = ((ExprRes){0});
-        __val_10758 = slc_fn_mkExprRes(ResKind_Func, fid_10757, NO_ID, true);
-        (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_10758;
-        CheckerState__checkDroppedParens(self, fid_10757, (&ex->sp), (&field_10668), diags);
-        uint32_t __ret_10759 = (*slc_list_List_FuncInfo_at_const((&self->prog.funcs), (size_t)(fid_10757))).retType;
-        slc_drop_String(&ufcsFkey_10755);
-        slc_drop_String(&mkey_10738);
-        slc_drop_String(&field_10668);
-        return __ret_10759;
-    } else if (!__sc_10756.has) {
+    SLC_UNUSED slc_string ufcsFkey_10765 = CheckerState__pkgKey(self, (&self->curPkg), (&field_10674));
+    SLC_UNUSED slc_opt_Opt_u32 __sc_10766 = slc_map_Map_String_u32_get((&self->prog.fnMap), slc_string_as_str((&ufcsFkey_10765)));
+    if (__sc_10766.has) {
+        SLC_UNUSED uint32_t fid_10767 = __sc_10766.val;
+        ExprRes __val_10768 = ((ExprRes){0});
+        __val_10768 = slc_fn_mkExprRes(ResKind_Func, fid_10767, NO_ID, true);
+        (*slc_list_List_ExprRes_at_mut((&self->prog.exprRes), (size_t)(eid))) = __val_10768;
+        CheckerState__checkDroppedParens(self, fid_10767, (&ex->sp), (&field_10674), diags);
+        uint32_t __ret_10769 = (*slc_list_List_FuncInfo_at_const((&self->prog.funcs), (size_t)(fid_10767))).retType;
+        slc_drop_String(&ufcsFkey_10765);
+        slc_drop_String(&mkey_10748);
+        slc_drop_String(&conv_10740);
+        slc_drop_String(&field_10674);
+        return __ret_10769;
+    } else if (!__sc_10766.has) {
     }
-    SLC_UNUSED slc_string msg_10760 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"type `", .len = 6ULL }));
-    ({ slc_string __rd_10761 = TypeArena__mangleOf((&self->prog.types), tt_10718); slc_string_push_str((&msg_10760), slc_string_as_str((&__rd_10761))); slc_drop_String(&__rd_10761); });
-    slc_string_push_str((&msg_10760), ((slc_str){ .ptr = (const uint8_t*)"` has no field or method `", .len = 26ULL }));
-    slc_string_push_str((&msg_10760), slc_string_as_str((&field_10668)));
-    slc_string_push_byte((&msg_10760), (uint8_t)(((uint8_t)96U)));
-    CheckerState__err(self, diags, (&ex->sp), slc_take_String((&msg_10760)));
-    uint32_t __ret_10762 = TY_ERROR;
-    slc_drop_String(&msg_10760);
-    slc_drop_String(&ufcsFkey_10755);
-    slc_drop_String(&mkey_10738);
-    slc_drop_String(&field_10668);
-    return __ret_10762;
+    SLC_UNUSED slc_string msg_10770 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"type `", .len = 6ULL }));
+    ({ slc_string __rd_10771 = TypeArena__mangleOf((&self->prog.types), tt_10724); slc_string_push_str((&msg_10770), slc_string_as_str((&__rd_10771))); slc_drop_String(&__rd_10771); });
+    slc_string_push_str((&msg_10770), ((slc_str){ .ptr = (const uint8_t*)"` has no field or method `", .len = 26ULL }));
+    slc_string_push_str((&msg_10770), slc_string_as_str((&field_10674)));
+    slc_string_push_byte((&msg_10770), (uint8_t)(((uint8_t)96U)));
+    CheckerState__err(self, diags, (&ex->sp), slc_take_String((&msg_10770)));
+    uint32_t __ret_10772 = TY_ERROR;
+    slc_drop_String(&msg_10770);
+    slc_drop_String(&ufcsFkey_10765);
+    slc_drop_String(&mkey_10748);
+    slc_drop_String(&conv_10740);
+    slc_drop_String(&field_10674);
+    return __ret_10772;
 }
 
 static SLC_UNUSED void CheckerState__bindBits(CheckerState* self, Ast* ast, uint32_t cid, uint32_t st, bool isMut, DiagBag* diags) {
-    SLC_UNUSED CaseItemNode ci_10763 = (*slc_list_List_CaseItemNode_at_const((&ast->caseItems), (size_t)(cid)));
-    SLC_UNUSED slc_list_List_u32 types_10764 = slc_list_List_u32_new();
+    SLC_UNUSED CaseItemNode ci_10773 = (*slc_list_List_CaseItemNode_at_const((&ast->caseItems), (size_t)(cid)));
+    SLC_UNUSED slc_list_List_u32 types_10774 = slc_list_List_u32_new();
     {
-        uint32_t __lo_10766 = (uint32_t)(((uint32_t)0ULL));
-        uint32_t __hi_10767 = (uint32_t)(ci_10763.segsLen);
-        for (uint32_t __cur_10768 = __lo_10766; __cur_10768 < __hi_10767; __cur_10768++) {
-            SLC_UNUSED uint32_t k_10765 = __cur_10768;
-            SLC_UNUSED BitSegNode seg_10769 = (*slc_list_List_BitSegNode_at_const((&ast->bitSegs), (size_t)((*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(ci_10763.segsStart) + (uint64_t)(k_10765)) & 4294967295ULL))) & 18446744073709551615ULL))))))));
-            SLC_UNUSED uint32_t t_10770 = ((uint32_t)0);
-            if ((seg_10769.kind) == (BitSegKind_Raw)) {
-                t_10770 = TY_ERROR;
+        uint32_t __lo_10776 = (uint32_t)(((uint32_t)0ULL));
+        uint32_t __hi_10777 = (uint32_t)(ci_10773.segsLen);
+        for (uint32_t __cur_10778 = __lo_10776; __cur_10778 < __hi_10777; __cur_10778++) {
+            SLC_UNUSED uint32_t k_10775 = __cur_10778;
+            SLC_UNUSED BitSegNode seg_10779 = (*slc_list_List_BitSegNode_at_const((&ast->bitSegs), (size_t)((*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(ci_10773.segsStart) + (uint64_t)(k_10775)) & 4294967295ULL))) & 18446744073709551615ULL))))))));
+            SLC_UNUSED uint32_t t_10780 = ((uint32_t)0);
+            if ((seg_10779.kind) == (BitSegKind_Raw)) {
+                t_10780 = TY_ERROR;
             } else {
-                t_10770 = st;
+                t_10780 = st;
             }
-            if ((seg_10769.typeId) != (NO_ID)) {
-                t_10770 = CheckerState__resolveType(self, ast, seg_10769.typeId, diags);
-                if ((((t_10770) != (TY_ERROR)) && ((TypeArena__kindOf((&self->prog.types), t_10770)) != (TyKind_Int)))) {
-                    ({ __auto_type __op_10771 = self; __auto_type __op_10772 = diags; CheckerState__err(__op_10771, __op_10772, (&seg_10769.sp), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"a field of `bits(...)` needs an integer type or a number of bits", .len = 64ULL }))); });
-                    t_10770 = TY_ERROR;
+            if ((seg_10779.typeId) != (NO_ID)) {
+                t_10780 = CheckerState__resolveType(self, ast, seg_10779.typeId, diags);
+                if ((((t_10780) != (TY_ERROR)) && ((TypeArena__kindOf((&self->prog.types), t_10780)) != (TyKind_Int)))) {
+                    ({ __auto_type __op_10781 = self; __auto_type __op_10782 = diags; CheckerState__err(__op_10781, __op_10782, (&seg_10779.sp), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"a field of `bits(...)` needs an integer type or a number of bits", .len = 64ULL }))); });
+                    t_10780 = TY_ERROR;
                 }
             }
-            slc_list_List_u32_push((&types_10764), t_10770);
-            if ((seg_10769.kind) == (BitSegKind_Bind)) {
-                ({ __auto_type __op_10773 = self; __auto_type __op_10774 = slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&ast->strs), (size_t)(seg_10769.textId)))); __auto_type __op_10775 = t_10770; CheckerState__defineVar(__op_10773, __op_10774, __op_10775, isMut, false); });
+            slc_list_List_u32_push((&types_10774), t_10780);
+            if ((seg_10779.kind) == (BitSegKind_Bind)) {
+                ({ __auto_type __op_10783 = self; __auto_type __op_10784 = slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&ast->strs), (size_t)(seg_10779.textId)))); __auto_type __op_10785 = t_10780; CheckerState__defineVar(__op_10783, __op_10784, __op_10785, isMut, false); });
             }
         }
     }
-    SLC_UNUSED uint32_t start_10776 = ((uint32_t)((uint64_t)(slc_list_List_u32_len((&self->prog.u32Pool))) & 4294967295ULL));
+    SLC_UNUSED uint32_t start_10786 = ((uint32_t)((uint64_t)(slc_list_List_u32_len((&self->prog.u32Pool))) & 4294967295ULL));
     {
-        size_t __lo_10778 = (size_t)(((size_t)0ULL));
-        size_t __hi_10779 = (size_t)(slc_list_List_u32_len((&types_10764)));
-        for (size_t __cur_10780 = __lo_10778; __cur_10780 < __hi_10779; __cur_10780++) {
-            SLC_UNUSED size_t k_10777 = __cur_10780;
-            SLC_UNUSED uint32_t __discard_10781 = CheckedProg__pushU32((&self->prog), (*slc_list_List_u32_at_const((&types_10764), (size_t)(k_10777))));
+        size_t __lo_10788 = (size_t)(((size_t)0ULL));
+        size_t __hi_10789 = (size_t)(slc_list_List_u32_len((&types_10774)));
+        for (size_t __cur_10790 = __lo_10788; __cur_10790 < __hi_10789; __cur_10790++) {
+            SLC_UNUSED size_t k_10787 = __cur_10790;
+            SLC_UNUSED uint32_t __discard_10791 = CheckedProg__pushU32((&self->prog), (*slc_list_List_u32_at_const((&types_10774), (size_t)(k_10787))));
         }
     }
-    CaseRes __val_10782 = ((CaseRes){0});
-    __val_10782 = ((CaseRes){ .enumId = NO_ID, .variantId = NO_ID, .bindsStart = start_10776, .bindsLen = ci_10763.segsLen });
-    (*slc_list_List_CaseRes_at_mut((&self->prog.caseRes), (size_t)(cid))) = __val_10782;
-    slc_drop_List_u32(&types_10764);
+    CaseRes __val_10792 = ((CaseRes){0});
+    __val_10792 = ((CaseRes){ .enumId = NO_ID, .variantId = NO_ID, .bindsStart = start_10786, .bindsLen = ci_10773.segsLen });
+    (*slc_list_List_CaseRes_at_mut((&self->prog.caseRes), (size_t)(cid))) = __val_10792;
+    slc_drop_List_u32(&types_10774);
 }
 
 static SLC_UNUSED bool CheckerState__expandInlineIf(CheckerState* self, Ast* ast, uint32_t eid, DiagBag* diags) {
-    SLC_UNUSED ExprNode ex_10784 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(eid)));
-    SLC_UNUSED uint64_t src_10785 = ({ slc_opt_Opt_u64 __co_10786 = slc_map_Map_u32_u64_get((&self->inlineArms), eid); uint64_t __cr_10787 = ((uint64_t)0); if (__co_10786.has) { __cr_10787 = __co_10786.val; } else { __cr_10787 = ((uint64_t)(((uint64_t)(((uint64_t)(((uint64_t)(((uint64_t)((uint64_t)(ex_10784.itemsStart) & 18446744073709551615ULL))) << ((uint64_t)(((uint64_t)32ULL)) & 63ULL)) & 18446744073709551615ULL))) | (uint64_t)(((uint64_t)((uint64_t)(ex_10784.itemsLen) & 18446744073709551615ULL)))) & 18446744073709551615ULL)); } __cr_10787; });
+    SLC_UNUSED ExprNode ex_10794 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(eid)));
+    SLC_UNUSED uint64_t src_10795 = ({ slc_opt_Opt_u64 __co_10796 = slc_map_Map_u32_u64_get((&self->inlineArms), eid); uint64_t __cr_10797 = ((uint64_t)0); if (__co_10796.has) { __cr_10797 = __co_10796.val; } else { __cr_10797 = ((uint64_t)(((uint64_t)(((uint64_t)(((uint64_t)(((uint64_t)((uint64_t)(ex_10794.itemsStart) & 18446744073709551615ULL))) << ((uint64_t)(((uint64_t)32ULL)) & 63ULL)) & 18446744073709551615ULL))) | (uint64_t)(((uint64_t)((uint64_t)(ex_10794.itemsLen) & 18446744073709551615ULL)))) & 18446744073709551615ULL)); } __cr_10797; });
     if ((!(slc_map_Map_u32_u64_has((&self->inlineArms), eid)))) {
-        slc_map_Map_u32_u64_set((&self->inlineArms), eid, src_10785);
-        if (((*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(ex_10784.lhsId))).kind) != (ExprKind_Ident)) {
-            ({ __auto_type __op_10788 = self; __auto_type __op_10789 = diags; __auto_type __op_10790 = (&(*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(ex_10784.lhsId))).sp); CheckerState__err(__op_10788, __op_10789, __op_10790, slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"`inline if` needs the name of a variable, which is a constant in the arms", .len = 73ULL }))); });
+        slc_map_Map_u32_u64_set((&self->inlineArms), eid, src_10795);
+        if (((*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(ex_10794.lhsId))).kind) != (ExprKind_Ident)) {
+            ({ __auto_type __op_10798 = self; __auto_type __op_10799 = diags; __auto_type __op_10800 = (&(*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(ex_10794.lhsId))).sp); CheckerState__err(__op_10798, __op_10799, __op_10800, slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"`inline if` needs the name of a variable, which is a constant in the arms", .len = 73ULL }))); });
             return false;
         }
     }
-    SLC_UNUSED uint32_t st_10791 = CheckerState__checkExpr(self, ast, ex_10784.lhsId, NO_ID, diags);
-    if ((st_10791) == (TY_ERROR)) {
+    SLC_UNUSED uint32_t st_10801 = CheckerState__checkExpr(self, ast, ex_10794.lhsId, NO_ID, diags);
+    if ((st_10801) == (TY_ERROR)) {
         return false;
     }
-    if ((TypeArena__kindOf((&self->prog.types), st_10791)) != (TyKind_Int)) {
-        ({ __auto_type __op_10792 = self; __auto_type __op_10793 = diags; __auto_type __op_10794 = (&(*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(ex_10784.lhsId))).sp); CheckerState__err(__op_10792, __op_10793, __op_10794, slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"`inline if` needs an integer", .len = 28ULL }))); });
+    if ((TypeArena__kindOf((&self->prog.types), st_10801)) != (TyKind_Int)) {
+        ({ __auto_type __op_10802 = self; __auto_type __op_10803 = diags; __auto_type __op_10804 = (&(*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(ex_10794.lhsId))).sp); CheckerState__err(__op_10802, __op_10803, __op_10804, slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"`inline if` needs an integer", .len = 28ULL }))); });
         return false;
     }
-    SLC_UNUSED bool isSigned_10795 = (*slc_list_List_TypeInfo_at_const((&self->prog.types.infos), (size_t)(st_10791))).isSigned;
-    SLC_UNUSED slc_map_Map_u64_bool seen_10796 = slc_map_Map_u64_bool_new();
-    SLC_UNUSED slc_list_List_u32 arms_10797 = slc_list_List_u32_new();
+    SLC_UNUSED bool isSigned_10805 = (*slc_list_List_TypeInfo_at_const((&self->prog.types.infos), (size_t)(st_10801))).isSigned;
+    SLC_UNUSED slc_map_Map_u64_bool seen_10806 = slc_map_Map_u64_bool_new();
+    SLC_UNUSED slc_list_List_u32 arms_10807 = slc_list_List_u32_new();
     {
-        uint32_t __lo_10799 = (uint32_t)(((uint32_t)0ULL));
-        uint32_t __hi_10800 = (uint32_t)(((uint32_t)((uint64_t)(src_10785) & 4294967295ULL)));
-        for (uint32_t __cur_10801 = __lo_10799; __cur_10801 < __hi_10800; __cur_10801++) {
-            SLC_UNUSED uint32_t i_10798 = __cur_10801;
-            SLC_UNUSED SwitchArmNode arm_10802 = (*slc_list_List_SwitchArmNode_at_const((&ast->arms), (size_t)((*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(((uint32_t)((uint64_t)(((uint64_t)(((uint64_t)(src_10785) & 18446744073709551615ULL) >> ((uint64_t)(((uint64_t)32ULL)) & 63ULL)))) & 4294967295ULL))) + (uint64_t)(i_10798)) & 4294967295ULL))) & 18446744073709551615ULL))))))));
-            SLC_UNUSED bool isDefault_10803 = arm_10802.isDefault;
-            SLC_UNUSED slc_list_List_u32 values_10804 = slc_list_List_u32_new();
+        uint32_t __lo_10809 = (uint32_t)(((uint32_t)0ULL));
+        uint32_t __hi_10810 = (uint32_t)(((uint32_t)((uint64_t)(src_10795) & 4294967295ULL)));
+        for (uint32_t __cur_10811 = __lo_10809; __cur_10811 < __hi_10810; __cur_10811++) {
+            SLC_UNUSED uint32_t i_10808 = __cur_10811;
+            SLC_UNUSED SwitchArmNode arm_10812 = (*slc_list_List_SwitchArmNode_at_const((&ast->arms), (size_t)((*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(((uint32_t)((uint64_t)(((uint64_t)(((uint64_t)(src_10795) & 18446744073709551615ULL) >> ((uint64_t)(((uint64_t)32ULL)) & 63ULL)))) & 4294967295ULL))) + (uint64_t)(i_10808)) & 4294967295ULL))) & 18446744073709551615ULL))))))));
+            SLC_UNUSED bool isDefault_10813 = arm_10812.isDefault;
+            SLC_UNUSED slc_list_List_u32 values_10814 = slc_list_List_u32_new();
             {
-                uint32_t __lo_10806 = (uint32_t)(((uint32_t)0ULL));
-                uint32_t __hi_10807 = (uint32_t)(arm_10802.itemsLen);
-                for (uint32_t __cur_10808 = __lo_10806; __cur_10808 < __hi_10807; __cur_10808++) {
-                    SLC_UNUSED uint32_t j_10805 = __cur_10808;
-                    SLC_UNUSED CaseItemNode ci_10809 = (*slc_list_List_CaseItemNode_at_const((&ast->caseItems), (size_t)((*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(arm_10802.itemsStart) + (uint64_t)(j_10805)) & 4294967295ULL))) & 18446744073709551615ULL))))))));
-                    if ((ci_10809.kind) == (CaseItemKind_Wildcard)) {
-                        isDefault_10803 = true;
+                uint32_t __lo_10816 = (uint32_t)(((uint32_t)0ULL));
+                uint32_t __hi_10817 = (uint32_t)(arm_10812.itemsLen);
+                for (uint32_t __cur_10818 = __lo_10816; __cur_10818 < __hi_10817; __cur_10818++) {
+                    SLC_UNUSED uint32_t j_10815 = __cur_10818;
+                    SLC_UNUSED CaseItemNode ci_10819 = (*slc_list_List_CaseItemNode_at_const((&ast->caseItems), (size_t)((*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(arm_10812.itemsStart) + (uint64_t)(j_10815)) & 4294967295ULL))) & 18446744073709551615ULL))))))));
+                    if ((ci_10819.kind) == (CaseItemKind_Wildcard)) {
+                        isDefault_10813 = true;
                         continue;
                     }
-                    if ((((((((ci_10809.kind) == (CaseItemKind_EnumPat)) && ((ci_10809.textId) != (NO_ID)))) && ((ci_10809.segsLen) == (((uint32_t)0ULL))))) && (CheckerState__hasImport(self, slc_list_List_String_at_const((&ast->strs), (size_t)(ci_10809.textId)))))) {
-                        ci_10809.kind = CaseItemKind_Int;
-                        ci_10809.textId = ({ __auto_type __op_10810 = ast; uint32_t __tr_10812 = Ast__internStr(__op_10810, ({ slc_string __fs_10811 = slc_string_new(); slc_string_push_fmt_str(&__fs_10811, slc_string_as_str(slc_list_List_String_at_const((&ast->strs), (size_t)(ci_10809.textId))), 0ULL, true); slc_string_push_str(&__fs_10811, (slc_str){ .ptr = (const uint8_t*)".", .len = 1ULL }); slc_string_push_fmt_str(&__fs_10811, slc_string_as_str(slc_list_List_String_at_const((&ast->strs), (size_t)(ci_10809.auxTextId))), 0ULL, true); __fs_10811; })); __tr_10812; });
+                    if ((((((((ci_10819.kind) == (CaseItemKind_EnumPat)) && ((ci_10819.textId) != (NO_ID)))) && ((ci_10819.segsLen) == (((uint32_t)0ULL))))) && (CheckerState__hasImport(self, slc_list_List_String_at_const((&ast->strs), (size_t)(ci_10819.textId)))))) {
+                        ci_10819.kind = CaseItemKind_Int;
+                        ci_10819.textId = ({ __auto_type __op_10820 = ast; uint32_t __tr_10822 = Ast__internStr(__op_10820, ({ slc_string __fs_10821 = slc_string_new(); slc_string_push_fmt_str(&__fs_10821, slc_string_as_str(slc_list_List_String_at_const((&ast->strs), (size_t)(ci_10819.textId))), 0ULL, true); slc_string_push_str(&__fs_10821, (slc_str){ .ptr = (const uint8_t*)".", .len = 1ULL }); slc_string_push_fmt_str(&__fs_10821, slc_string_as_str(slc_list_List_String_at_const((&ast->strs), (size_t)(ci_10819.auxTextId))), 0ULL, true); __fs_10821; })); __tr_10822; });
                     }
-                    if ((((ci_10809.kind) != (CaseItemKind_Int)) && ((ci_10809.kind) != (CaseItemKind_IntRange)))) {
-                        ({ __auto_type __op_10813 = self; __auto_type __op_10814 = diags; CheckerState__err(__op_10813, __op_10814, (&ci_10809.sp), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"an arm of `inline if` needs integer constants", .len = 45ULL }))); });
-                        bool __ret_10815 = false;
-                        slc_drop_List_u32(&values_10804);
-                        slc_drop_List_u32(&arms_10797);
-                        slc_drop_Map_u64_bool(&seen_10796);
-                        return __ret_10815;
+                    if ((((ci_10819.kind) != (CaseItemKind_Int)) && ((ci_10819.kind) != (CaseItemKind_IntRange)))) {
+                        ({ __auto_type __op_10823 = self; __auto_type __op_10824 = diags; CheckerState__err(__op_10823, __op_10824, (&ci_10819.sp), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"an arm of `inline if` needs integer constants", .len = 45ULL }))); });
+                        bool __ret_10825 = false;
+                        slc_drop_List_u32(&values_10814);
+                        slc_drop_List_u32(&arms_10807);
+                        slc_drop_Map_u64_bool(&seen_10806);
+                        return __ret_10825;
                     }
-                    SLC_UNUSED uint32_t loSid_10816 = CheckerState__resolveQualifiedBound(self, ast, ci_10809.textId, diags);
-                    SLC_UNUSED uint32_t hiSid_10817 = ((uint32_t)0);
-                    if ((ci_10809.kind) == (CaseItemKind_Int)) {
-                        hiSid_10817 = loSid_10816;
+                    SLC_UNUSED uint32_t loSid_10826 = CheckerState__resolveQualifiedBound(self, ast, ci_10819.textId, diags);
+                    SLC_UNUSED uint32_t hiSid_10827 = ((uint32_t)0);
+                    if ((ci_10819.kind) == (CaseItemKind_Int)) {
+                        hiSid_10827 = loSid_10826;
                     } else {
-                        hiSid_10817 = CheckerState__resolveQualifiedBound(self, ast, ci_10809.auxTextId, diags);
+                        hiSid_10827 = CheckerState__resolveQualifiedBound(self, ast, ci_10819.auxTextId, diags);
                     }
-                    CheckerState__checkCaseBound(self, ast, loSid_10816, (&ci_10809.sp), st_10791, diags);
-                    if ((ci_10809.kind) == (CaseItemKind_IntRange)) {
-                        CheckerState__checkCaseBound(self, ast, hiSid_10817, (&ci_10809.sp), st_10791, diags);
+                    CheckerState__checkCaseBound(self, ast, loSid_10826, (&ci_10819.sp), st_10801, diags);
+                    if ((ci_10819.kind) == (CaseItemKind_IntRange)) {
+                        CheckerState__checkCaseBound(self, ast, hiSid_10827, (&ci_10819.sp), st_10801, diags);
                     }
-                    SLC_UNUSED slc_tup_Tup_u64_bool lo_10818 = slc_fn_caseBoundValue(ast, loSid_10816);
-                    SLC_UNUSED slc_tup_Tup_u64_bool hi_10819 = slc_fn_caseBoundValue(ast, hiSid_10817);
-                    if ((((!((lo_10818)._1))) || ((!((hi_10819)._1))))) {
-                        bool __ret_10820 = false;
-                        slc_drop_List_u32(&values_10804);
-                        slc_drop_List_u32(&arms_10797);
-                        slc_drop_Map_u64_bool(&seen_10796);
-                        return __ret_10820;
+                    SLC_UNUSED slc_tup_Tup_u64_bool lo_10828 = slc_fn_caseBoundValue(ast, loSid_10826);
+                    SLC_UNUSED slc_tup_Tup_u64_bool hi_10829 = slc_fn_caseBoundValue(ast, hiSid_10827);
+                    if ((((!((lo_10828)._1))) || ((!((hi_10829)._1))))) {
+                        bool __ret_10830 = false;
+                        slc_drop_List_u32(&values_10814);
+                        slc_drop_List_u32(&arms_10807);
+                        slc_drop_Map_u64_bool(&seen_10806);
+                        return __ret_10830;
                     }
-                    SLC_UNUSED uint64_t count_10821 = ((uint64_t)0);
-                    if (ci_10809.halfOpen) {
-                        count_10821 = ((uint64_t)(((uint64_t)((hi_10819)._0) - (uint64_t)((lo_10818)._0)) & 18446744073709551615ULL));
+                    SLC_UNUSED uint64_t count_10831 = ((uint64_t)0);
+                    if (ci_10819.halfOpen) {
+                        count_10831 = ((uint64_t)(((uint64_t)((hi_10829)._0) - (uint64_t)((lo_10828)._0)) & 18446744073709551615ULL));
                     } else {
-                        count_10821 = ((uint64_t)(((uint64_t)(((uint64_t)(((uint64_t)((hi_10819)._0) - (uint64_t)((lo_10818)._0)) & 18446744073709551615ULL))) + (uint64_t)(((uint64_t)1ULL))) & 18446744073709551615ULL));
+                        count_10831 = ((uint64_t)(((uint64_t)(((uint64_t)(((uint64_t)((hi_10829)._0) - (uint64_t)((lo_10828)._0)) & 18446744073709551615ULL))) + (uint64_t)(((uint64_t)1ULL))) & 18446744073709551615ULL));
                     }
-                    if ((((count_10821) == (((uint64_t)0ULL))) || ((count_10821) > (((uint64_t)256ULL))))) {
-                        ({ __auto_type __op_10822 = self; __auto_type __op_10823 = diags; CheckerState__err(__op_10822, __op_10823, (&ci_10809.sp), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"a range in `inline if` has 1 to 256 values", .len = 42ULL }))); });
-                        bool __ret_10824 = false;
-                        slc_drop_List_u32(&values_10804);
-                        slc_drop_List_u32(&arms_10797);
-                        slc_drop_Map_u64_bool(&seen_10796);
-                        return __ret_10824;
+                    if ((((count_10831) == (((uint64_t)0ULL))) || ((count_10831) > (((uint64_t)256ULL))))) {
+                        ({ __auto_type __op_10832 = self; __auto_type __op_10833 = diags; CheckerState__err(__op_10832, __op_10833, (&ci_10819.sp), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"a range in `inline if` has 1 to 256 values", .len = 42ULL }))); });
+                        bool __ret_10834 = false;
+                        slc_drop_List_u32(&values_10814);
+                        slc_drop_List_u32(&arms_10807);
+                        slc_drop_Map_u64_bool(&seen_10806);
+                        return __ret_10834;
                     }
                     {
-                        uint64_t __lo_10826 = (uint64_t)(((uint64_t)0ULL));
-                        uint64_t __hi_10827 = (uint64_t)(count_10821);
-                        for (uint64_t __cur_10828 = __lo_10826; __cur_10828 < __hi_10827; __cur_10828++) {
-                            SLC_UNUSED uint64_t n_10825 = __cur_10828;
-                            SLC_UNUSED uint64_t v_10829 = ((uint64_t)(((uint64_t)((lo_10818)._0) + (uint64_t)(n_10825)) & 18446744073709551615ULL));
-                            if (slc_map_Map_u64_bool_has((&seen_10796), v_10829)) {
-                                ({ __auto_type __op_10830 = self; __auto_type __op_10831 = diags; CheckerState__errCode(__op_10830, __op_10831, ((slc_str){ .ptr = (const uint8_t*)"E0409", .len = 5ULL }), (&ci_10809.sp), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"an arm before this one has a value of this pattern", .len = 50ULL }))); });
-                                bool __ret_10832 = false;
-                                slc_drop_List_u32(&values_10804);
-                                slc_drop_List_u32(&arms_10797);
-                                slc_drop_Map_u64_bool(&seen_10796);
-                                return __ret_10832;
+                        uint64_t __lo_10836 = (uint64_t)(((uint64_t)0ULL));
+                        uint64_t __hi_10837 = (uint64_t)(count_10831);
+                        for (uint64_t __cur_10838 = __lo_10836; __cur_10838 < __hi_10837; __cur_10838++) {
+                            SLC_UNUSED uint64_t n_10835 = __cur_10838;
+                            SLC_UNUSED uint64_t v_10839 = ((uint64_t)(((uint64_t)((lo_10828)._0) + (uint64_t)(n_10835)) & 18446744073709551615ULL));
+                            if (slc_map_Map_u64_bool_has((&seen_10806), v_10839)) {
+                                ({ __auto_type __op_10840 = self; __auto_type __op_10841 = diags; CheckerState__errCode(__op_10840, __op_10841, ((slc_str){ .ptr = (const uint8_t*)"E0409", .len = 5ULL }), (&ci_10819.sp), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"an arm before this one has a value of this pattern", .len = 50ULL }))); });
+                                bool __ret_10842 = false;
+                                slc_drop_List_u32(&values_10814);
+                                slc_drop_List_u32(&arms_10807);
+                                slc_drop_Map_u64_bool(&seen_10806);
+                                return __ret_10842;
                             }
-                            slc_map_Map_u64_bool_set((&seen_10796), v_10829, true);
-                            SLC_UNUSED slc_string text_10833 = ((slc_string){0});
-                            if (((isSigned_10795) && ((((uint64_t)(((uint64_t)(v_10829) & 18446744073709551615ULL) >> ((uint64_t)(((uint64_t)63ULL)) & 63ULL)))) == (((uint64_t)1ULL))))) {
-                                text_10833 = ({ slc_string __fs_10834 = slc_string_new(); slc_string_push_str(&__fs_10834, (slc_str){ .ptr = (const uint8_t*)"-", .len = 1ULL }); slc_string_push_fmt_u64(&__fs_10834, (uint64_t)(((uint64_t)(((uint64_t)(((uint64_t)0ULL)) - (uint64_t)(v_10829)) & 18446744073709551615ULL))), 10U, false, 0ULL, (uint8_t)32, false); __fs_10834; });
+                            slc_map_Map_u64_bool_set((&seen_10806), v_10839, true);
+                            SLC_UNUSED slc_string text_10843 = ((slc_string){0});
+                            if (((isSigned_10805) && ((((uint64_t)(((uint64_t)(v_10839) & 18446744073709551615ULL) >> ((uint64_t)(((uint64_t)63ULL)) & 63ULL)))) == (((uint64_t)1ULL))))) {
+                                text_10843 = ({ slc_string __fs_10844 = slc_string_new(); slc_string_push_str(&__fs_10844, (slc_str){ .ptr = (const uint8_t*)"-", .len = 1ULL }); slc_string_push_fmt_u64(&__fs_10844, (uint64_t)(((uint64_t)(((uint64_t)(((uint64_t)0ULL)) - (uint64_t)(v_10839)) & 18446744073709551615ULL))), 10U, false, 0ULL, (uint8_t)32, false); __fs_10844; });
                             } else {
-                                text_10833 = ({ slc_string __fs_10835 = slc_string_new(); slc_string_push_fmt_u64(&__fs_10835, (uint64_t)(v_10829), 10U, false, 0ULL, (uint8_t)32, false); __fs_10835; });
+                                text_10843 = ({ slc_string __fs_10845 = slc_string_new(); slc_string_push_fmt_u64(&__fs_10845, (uint64_t)(v_10839), 10U, false, 0ULL, (uint8_t)32, false); __fs_10845; });
                             }
-                            ci_10809.kind = CaseItemKind_Int;
-                            ci_10809.typeId = NO_ID;
-                            ci_10809.halfOpen = false;
-                            ci_10809.textId = Ast__internStr(ast, slc_take_String((&text_10833)));
-                            ci_10809.auxTextId = NO_ID;
-                            slc_list_List_u32_push((&values_10804), Ast__addCaseItem(ast, (&ci_10809)));
-                            slc_drop_String(&text_10833);
+                            ci_10819.kind = CaseItemKind_Int;
+                            ci_10819.typeId = NO_ID;
+                            ci_10819.halfOpen = false;
+                            ci_10819.textId = Ast__internStr(ast, slc_take_String((&text_10843)));
+                            ci_10819.auxTextId = NO_ID;
+                            slc_list_List_u32_push((&values_10814), Ast__addCaseItem(ast, (&ci_10819)));
+                            slc_drop_String(&text_10843);
                         }
                     }
                 }
             }
-            if (isDefault_10803) {
-                slc_list_List_u32_clear((&values_10804));
+            if (isDefault_10813) {
+                slc_list_List_u32_clear((&values_10814));
             }
             {
-                size_t __lo_10838 = (size_t)(((size_t)0ULL));
-                size_t __hi_10839 = (size_t)(({
-    SLC_UNUSED size_t __if_10837 = ((size_t)0);
-    if (isDefault_10803) {
-        __if_10837 = ((size_t)1ULL);
+                size_t __lo_10848 = (size_t)(((size_t)0ULL));
+                size_t __hi_10849 = (size_t)(({
+    SLC_UNUSED size_t __if_10847 = ((size_t)0);
+    if (isDefault_10813) {
+        __if_10847 = ((size_t)1ULL);
     } else {
-        __if_10837 = slc_list_List_u32_len((&values_10804));
+        __if_10847 = slc_list_List_u32_len((&values_10814));
     }
-    __if_10837;
+    __if_10847;
 }));
-                for (size_t __cur_10840 = __lo_10838; __cur_10840 < __hi_10839; __cur_10840++) {
-                    SLC_UNUSED size_t j_10836 = __cur_10840;
-                    SLC_UNUSED SwitchArmNode copy_10841 = arm_10802;
-                    copy_10841.isDefault = isDefault_10803;
-                    copy_10841.itemsStart = ((uint32_t)0ULL);
-                    copy_10841.itemsLen = ((uint32_t)0ULL);
-                    if ((!(isDefault_10803))) {
-                        SLC_UNUSED slc_list_List_u32 one_10842 = slc_list_List_u32_new();
-                        slc_list_List_u32_push((&one_10842), (*slc_list_List_u32_at_const((&values_10804), (size_t)(j_10836))));
-                        SLC_UNUSED slc_tup_Tup_u32_u32 sl_10843 = Ast__commitU32s(ast, (&one_10842));
-                        copy_10841.itemsStart = (sl_10843)._0;
-                        copy_10841.itemsLen = (sl_10843)._1;
-                        slc_drop_List_u32(&one_10842);
+                for (size_t __cur_10850 = __lo_10848; __cur_10850 < __hi_10849; __cur_10850++) {
+                    SLC_UNUSED size_t j_10846 = __cur_10850;
+                    SLC_UNUSED SwitchArmNode copy_10851 = arm_10812;
+                    copy_10851.isDefault = isDefault_10813;
+                    copy_10851.itemsStart = ((uint32_t)0ULL);
+                    copy_10851.itemsLen = ((uint32_t)0ULL);
+                    if ((!(isDefault_10813))) {
+                        SLC_UNUSED slc_list_List_u32 one_10852 = slc_list_List_u32_new();
+                        slc_list_List_u32_push((&one_10852), (*slc_list_List_u32_at_const((&values_10814), (size_t)(j_10846))));
+                        SLC_UNUSED slc_tup_Tup_u32_u32 sl_10853 = Ast__commitU32s(ast, (&one_10852));
+                        copy_10851.itemsStart = (sl_10853)._0;
+                        copy_10851.itemsLen = (sl_10853)._1;
+                        slc_drop_List_u32(&one_10852);
                     }
-                    copy_10841.bodyId = Ast__cloneExpr(ast, arm_10802.bodyId);
-                    slc_list_List_u32_push((&arms_10797), Ast__addArm(ast, (&copy_10841)));
+                    copy_10851.bodyId = Ast__cloneExpr(ast, arm_10812.bodyId);
+                    slc_list_List_u32_push((&arms_10807), Ast__addArm(ast, (&copy_10851)));
                 }
             }
-            if ((slc_list_List_u32_len((&arms_10797))) > (((size_t)257ULL))) {
-                ({ __auto_type __op_10844 = self; __auto_type __op_10845 = diags; CheckerState__err(__op_10844, __op_10845, (&ex_10784.sp), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"`inline if` makes more than 256 arms", .len = 36ULL }))); });
-                bool __ret_10846 = false;
-                slc_drop_List_u32(&values_10804);
-                slc_drop_List_u32(&arms_10797);
-                slc_drop_Map_u64_bool(&seen_10796);
-                return __ret_10846;
+            if ((slc_list_List_u32_len((&arms_10807))) > (((size_t)257ULL))) {
+                ({ __auto_type __op_10854 = self; __auto_type __op_10855 = diags; CheckerState__err(__op_10854, __op_10855, (&ex_10794.sp), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"`inline if` makes more than 256 arms", .len = 36ULL }))); });
+                bool __ret_10856 = false;
+                slc_drop_List_u32(&values_10814);
+                slc_drop_List_u32(&arms_10807);
+                slc_drop_Map_u64_bool(&seen_10806);
+                return __ret_10856;
             }
-            slc_drop_List_u32(&values_10804);
+            slc_drop_List_u32(&values_10814);
         }
     }
-    SLC_UNUSED slc_tup_Tup_u32_u32 sl_10847 = Ast__commitU32s(ast, (&arms_10797));
-    (*slc_list_List_ExprNode_at_mut((&ast->exprs), (size_t)(eid))).itemsStart = (sl_10847)._0;
-    (*slc_list_List_ExprNode_at_mut((&ast->exprs), (size_t)(eid))).itemsLen = (sl_10847)._1;
+    SLC_UNUSED slc_tup_Tup_u32_u32 sl_10857 = Ast__commitU32s(ast, (&arms_10807));
+    (*slc_list_List_ExprNode_at_mut((&ast->exprs), (size_t)(eid))).itemsStart = (sl_10857)._0;
+    (*slc_list_List_ExprNode_at_mut((&ast->exprs), (size_t)(eid))).itemsLen = (sl_10857)._1;
     CheckerState__syncProgTables(self, ast);
-    bool __ret_10848 = true;
-    slc_drop_List_u32(&arms_10797);
-    slc_drop_Map_u64_bool(&seen_10796);
-    return __ret_10848;
+    bool __ret_10858 = true;
+    slc_drop_List_u32(&arms_10807);
+    slc_drop_Map_u64_bool(&seen_10806);
+    return __ret_10858;
 }
 
 static SLC_UNUSED uint32_t CheckerState__checkInlineArm(CheckerState* self, Ast* ast, const ExprNode* ex, const SwitchArmNode* arm, uint32_t st, uint32_t expected, DiagBag* diags) {
-    SLC_UNUSED ExprNode scrut_10849 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(ex->lhsId)));
-    if ((((arm->itemsLen) == (((uint32_t)0ULL))) || ((scrut_10849.kind) != (ExprKind_Ident)))) {
+    SLC_UNUSED ExprNode scrut_10859 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(ex->lhsId)));
+    if ((((arm->itemsLen) == (((uint32_t)0ULL))) || ((scrut_10859.kind) != (ExprKind_Ident)))) {
         return CheckerState__checkBlock(self, ast, arm->bodyId, expected, diags);
     }
-    SLC_UNUSED slc_string name_10850 = slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&ast->strs), (size_t)(scrut_10849.textId))));
-    SLC_UNUSED slc_tup_Tup_usize_bool v_10851 = CheckerState__findVar(self, (&name_10850));
-    SLC_UNUSED slc_opt_Opt_u64 oldValue_10852 = slc_map_Map_String_u64_get((&self->constSubst), slc_string_as_str((&name_10850)));
-    SLC_UNUSED uint32_t oldType_10853 = ({ slc_opt_Opt_u32 __co_10854 = slc_map_Map_String_u32_get((&self->constSubstTypes), slc_string_as_str((&name_10850))); uint32_t __cr_10855 = ((uint32_t)0); if (__co_10854.has) { __cr_10855 = __co_10854.val; } else { __cr_10855 = TY_USIZE; } __cr_10855; });
-    ({ __auto_type __op_10856 = self; __auto_type __op_10857 = slc_string_from_str(slc_string_as_str((&name_10850))); CheckerState__setConstSubst(__op_10856, __op_10857, (slc_fn_caseBoundValue(ast, (*slc_list_List_CaseItemNode_at_const((&ast->caseItems), (size_t)((*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(arm->itemsStart)))))).textId))._0); });
-    slc_map_Map_String_u32_set((&self->constSubstTypes), slc_string_from_str(slc_string_as_str((&name_10850))), st);
-    SLC_UNUSED uint32_t loopIdx_10858 = ((uint32_t)0);
-    if ((v_10851)._1) {
-        loopIdx_10858 = (*slc_list_List_ScopeVar_at_const((&self->vars), (size_t)((v_10851)._0))).loopIdx;
+    SLC_UNUSED slc_string name_10860 = slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&ast->strs), (size_t)(scrut_10859.textId))));
+    SLC_UNUSED slc_tup_Tup_usize_bool v_10861 = CheckerState__findVar(self, (&name_10860));
+    SLC_UNUSED slc_opt_Opt_u64 oldValue_10862 = slc_map_Map_String_u64_get((&self->constSubst), slc_string_as_str((&name_10860)));
+    SLC_UNUSED uint32_t oldType_10863 = ({ slc_opt_Opt_u32 __co_10864 = slc_map_Map_String_u32_get((&self->constSubstTypes), slc_string_as_str((&name_10860))); uint32_t __cr_10865 = ((uint32_t)0); if (__co_10864.has) { __cr_10865 = __co_10864.val; } else { __cr_10865 = TY_USIZE; } __cr_10865; });
+    ({ __auto_type __op_10866 = self; __auto_type __op_10867 = slc_string_from_str(slc_string_as_str((&name_10860))); CheckerState__setConstSubst(__op_10866, __op_10867, (slc_fn_caseBoundValue(ast, (*slc_list_List_CaseItemNode_at_const((&ast->caseItems), (size_t)((*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(arm->itemsStart)))))).textId))._0); });
+    slc_map_Map_String_u32_set((&self->constSubstTypes), slc_string_from_str(slc_string_as_str((&name_10860))), st);
+    SLC_UNUSED uint32_t loopIdx_10868 = ((uint32_t)0);
+    if ((v_10861)._1) {
+        loopIdx_10868 = (*slc_list_List_ScopeVar_at_const((&self->vars), (size_t)((v_10861)._0))).loopIdx;
     } else {
-        loopIdx_10858 = NO_ID;
+        loopIdx_10868 = NO_ID;
     }
-    ({ __auto_type __op_10859 = self; __auto_type __op_10860 = slc_string_from_str(slc_string_as_str((&name_10850))); CheckerState__defineVar(__op_10859, __op_10860, st, false, false); });
-    bool __val_10861 = false;
-    __val_10861 = true;
-    (*slc_list_List_ScopeVar_at_mut((&self->vars), (size_t)(((size_t)(((uint64_t)(slc_list_List_ScopeVar_len((&self->vars))) - (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL))))).isConst = __val_10861;
-    uint32_t __val_10862 = ((uint32_t)0);
-    __val_10862 = loopIdx_10858;
-    (*slc_list_List_ScopeVar_at_mut((&self->vars), (size_t)(((size_t)(((uint64_t)(slc_list_List_ScopeVar_len((&self->vars))) - (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL))))).loopIdx = __val_10862;
-    SLC_UNUSED uint32_t bt_10863 = CheckerState__checkBlock(self, ast, arm->bodyId, expected, diags);
-    SLC_UNUSED slc_opt_Opt_u64 __sc_10864 = oldValue_10852;
-    if (__sc_10864.has) {
-        SLC_UNUSED uint64_t u_10865 = __sc_10864.val;
-        slc_map_Map_String_u64_set((&self->constSubst), slc_string_from_str(slc_string_as_str((&name_10850))), u_10865);
-        slc_map_Map_String_u32_set((&self->constSubstTypes), slc_string_from_str(slc_string_as_str((&name_10850))), oldType_10853);
-    } else if (!__sc_10864.has) {
-        SLC_UNUSED slc_opt_Opt_u64 __discard_10866 = slc_map_Map_String_u64_remove((&self->constSubst), slc_string_as_str((&name_10850)));
-        SLC_UNUSED slc_opt_Opt_u32 __discard_10867 = slc_map_Map_String_u32_remove((&self->constSubstTypes), slc_string_as_str((&name_10850)));
+    ({ __auto_type __op_10869 = self; __auto_type __op_10870 = slc_string_from_str(slc_string_as_str((&name_10860))); CheckerState__defineVar(__op_10869, __op_10870, st, false, false); });
+    bool __val_10871 = false;
+    __val_10871 = true;
+    (*slc_list_List_ScopeVar_at_mut((&self->vars), (size_t)(((size_t)(((uint64_t)(slc_list_List_ScopeVar_len((&self->vars))) - (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL))))).isConst = __val_10871;
+    uint32_t __val_10872 = ((uint32_t)0);
+    __val_10872 = loopIdx_10868;
+    (*slc_list_List_ScopeVar_at_mut((&self->vars), (size_t)(((size_t)(((uint64_t)(slc_list_List_ScopeVar_len((&self->vars))) - (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL))))).loopIdx = __val_10872;
+    SLC_UNUSED uint32_t bt_10873 = CheckerState__checkBlock(self, ast, arm->bodyId, expected, diags);
+    SLC_UNUSED slc_opt_Opt_u64 __sc_10874 = oldValue_10862;
+    if (__sc_10874.has) {
+        SLC_UNUSED uint64_t u_10875 = __sc_10874.val;
+        slc_map_Map_String_u64_set((&self->constSubst), slc_string_from_str(slc_string_as_str((&name_10860))), u_10875);
+        slc_map_Map_String_u32_set((&self->constSubstTypes), slc_string_from_str(slc_string_as_str((&name_10860))), oldType_10863);
+    } else if (!__sc_10874.has) {
+        SLC_UNUSED slc_opt_Opt_u64 __discard_10876 = slc_map_Map_String_u64_remove((&self->constSubst), slc_string_as_str((&name_10860)));
+        SLC_UNUSED slc_opt_Opt_u32 __discard_10877 = slc_map_Map_String_u32_remove((&self->constSubstTypes), slc_string_as_str((&name_10860)));
     }
-    uint32_t __ret_10868 = bt_10863;
-    slc_drop_String(&name_10850);
-    return __ret_10868;
+    uint32_t __ret_10878 = bt_10873;
+    slc_drop_String(&name_10860);
+    return __ret_10878;
 }
 
 static SLC_UNUSED uint32_t CheckerState__checkSwitch(CheckerState* self, Ast* ast, const ExprNode* ex, uint32_t expected, DiagBag* diags) {
-    SLC_UNUSED uint32_t res_10869 = TY_VOID;
-    SLC_UNUSED bool setRes_10870 = false;
+    SLC_UNUSED uint32_t res_10879 = TY_VOID;
+    SLC_UNUSED bool setRes_10880 = false;
     if (((ex->tagless) || ((ex->lhsId) == (NO_ID)))) {
-        SLC_UNUSED bool hasDefault_10871 = false;
+        SLC_UNUSED bool hasDefault_10881 = false;
         CheckerState__pushScope(self);
         {
-            uint32_t __lo_10873 = (uint32_t)(((uint32_t)0ULL));
-            uint32_t __hi_10874 = (uint32_t)(ex->itemsLen);
-            for (uint32_t __cur_10875 = __lo_10873; __cur_10875 < __hi_10874; __cur_10875++) {
-                SLC_UNUSED uint32_t i_10872 = __cur_10875;
-                SLC_UNUSED uint32_t aid_10876 = (*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(ex->itemsStart) + (uint64_t)(i_10872)) & 4294967295ULL))) & 18446744073709551615ULL)))));
-                SLC_UNUSED SwitchArmNode arm_10877 = (*slc_list_List_SwitchArmNode_at_const((&ast->arms), (size_t)(aid_10876)));
-                if (hasDefault_10871) {
-                    ({ __auto_type __op_10878 = self; __auto_type __op_10879 = diags; CheckerState__errCode(__op_10878, __op_10879, ((slc_str){ .ptr = (const uint8_t*)"E0409", .len = 5ULL }), (&arm_10877.sp), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"this arm is after `_ =>` and never runs", .len = 39ULL }))); });
+            uint32_t __lo_10883 = (uint32_t)(((uint32_t)0ULL));
+            uint32_t __hi_10884 = (uint32_t)(ex->itemsLen);
+            for (uint32_t __cur_10885 = __lo_10883; __cur_10885 < __hi_10884; __cur_10885++) {
+                SLC_UNUSED uint32_t i_10882 = __cur_10885;
+                SLC_UNUSED uint32_t aid_10886 = (*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(ex->itemsStart) + (uint64_t)(i_10882)) & 4294967295ULL))) & 18446744073709551615ULL)))));
+                SLC_UNUSED SwitchArmNode arm_10887 = (*slc_list_List_SwitchArmNode_at_const((&ast->arms), (size_t)(aid_10886)));
+                if (hasDefault_10881) {
+                    ({ __auto_type __op_10888 = self; __auto_type __op_10889 = diags; CheckerState__errCode(__op_10888, __op_10889, ((slc_str){ .ptr = (const uint8_t*)"E0409", .len = 5ULL }), (&arm_10887.sp), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"this arm is after `_ =>` and never runs", .len = 39ULL }))); });
                 }
-                if (arm_10877.isDefault) {
-                    hasDefault_10871 = true;
+                if (arm_10887.isDefault) {
+                    hasDefault_10881 = true;
                 }
-                SLC_UNUSED slc_list_List_NarrowFact facts_10880 = slc_list_List_NarrowFact_new();
-                SLC_UNUSED slc_list_List_NarrowFact notFacts_10881 = slc_list_List_NarrowFact_new();
+                SLC_UNUSED slc_list_List_NarrowFact facts_10890 = slc_list_List_NarrowFact_new();
+                SLC_UNUSED slc_list_List_NarrowFact notFacts_10891 = slc_list_List_NarrowFact_new();
                 {
-                    uint32_t __lo_10883 = (uint32_t)(((uint32_t)0ULL));
-                    uint32_t __hi_10884 = (uint32_t)(arm_10877.itemsLen);
-                    for (uint32_t __cur_10885 = __lo_10883; __cur_10885 < __hi_10884; __cur_10885++) {
-                        SLC_UNUSED uint32_t j_10882 = __cur_10885;
-                        SLC_UNUSED uint32_t cid_10886 = (*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(arm_10877.itemsStart) + (uint64_t)(j_10882)) & 4294967295ULL))) & 18446744073709551615ULL)))));
-                        SLC_UNUSED CaseItemNode ci_10887 = (*slc_list_List_CaseItemNode_at_const((&ast->caseItems), (size_t)(cid_10886)));
-                        if ((ci_10887.kind) == (CaseItemKind_Cond)) {
-                            SLC_UNUSED uint32_t __discard_10888 = CheckerState__checkExpr(self, ast, ci_10887.exprId, TY_BOOL, diags);
-                            if ((arm_10877.itemsLen) == (((uint32_t)1ULL))) {
-                                CheckerState__conditionFacts(self, ast, ci_10887.exprId, true, (&facts_10880));
+                    uint32_t __lo_10893 = (uint32_t)(((uint32_t)0ULL));
+                    uint32_t __hi_10894 = (uint32_t)(arm_10887.itemsLen);
+                    for (uint32_t __cur_10895 = __lo_10893; __cur_10895 < __hi_10894; __cur_10895++) {
+                        SLC_UNUSED uint32_t j_10892 = __cur_10895;
+                        SLC_UNUSED uint32_t cid_10896 = (*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(arm_10887.itemsStart) + (uint64_t)(j_10892)) & 4294967295ULL))) & 18446744073709551615ULL)))));
+                        SLC_UNUSED CaseItemNode ci_10897 = (*slc_list_List_CaseItemNode_at_const((&ast->caseItems), (size_t)(cid_10896)));
+                        if ((ci_10897.kind) == (CaseItemKind_Cond)) {
+                            SLC_UNUSED uint32_t __discard_10898 = CheckerState__checkExpr(self, ast, ci_10897.exprId, TY_BOOL, diags);
+                            if ((arm_10887.itemsLen) == (((uint32_t)1ULL))) {
+                                CheckerState__conditionFacts(self, ast, ci_10897.exprId, true, (&facts_10890));
                             }
-                            CheckerState__conditionFacts(self, ast, ci_10887.exprId, false, (&notFacts_10881));
+                            CheckerState__conditionFacts(self, ast, ci_10897.exprId, false, (&notFacts_10891));
                         }
                     }
                 }
                 CheckerState__pushScope(self);
-                CheckerState__applyFacts(self, ast, (&facts_10880));
-                SLC_UNUSED uint32_t bt_10889 = CheckerState__checkBlock(self, ast, arm_10877.bodyId, expected, diags);
+                CheckerState__applyFacts(self, ast, (&facts_10890));
+                SLC_UNUSED uint32_t bt_10899 = CheckerState__checkBlock(self, ast, arm_10887.bodyId, expected, diags);
                 CheckerState__popScope(self);
-                CheckerState__applyFacts(self, ast, (&notFacts_10881));
+                CheckerState__applyFacts(self, ast, (&notFacts_10891));
                 if ((expected) != (TY_VOID)) {
-                    if ((!(setRes_10870))) {
-                        res_10869 = bt_10889;
-                        setRes_10870 = true;
+                    if ((!(setRes_10880))) {
+                        res_10879 = bt_10899;
+                        setRes_10880 = true;
                     } else {
-                        res_10869 = CheckerState__joinTypes(self, res_10869, bt_10889);
+                        res_10879 = CheckerState__joinTypes(self, res_10879, bt_10899);
                     }
                 }
-                slc_drop_List_NarrowFact(&notFacts_10881);
-                slc_drop_List_NarrowFact(&facts_10880);
+                slc_drop_List_NarrowFact(&notFacts_10891);
+                slc_drop_List_NarrowFact(&facts_10890);
             }
         }
         CheckerState__popScope(self);
-        if ((((((expected) != (NO_ID)) && ((expected) != (TY_VOID)))) && ((!(hasDefault_10871))))) {
-            ({ __auto_type __op_10890 = self; __auto_type __op_10891 = diags; CheckerState__errCode(__op_10890, __op_10891, ((slc_str){ .ptr = (const uint8_t*)"E0410", .len = 5ULL }), (&ex->sp), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"`if { ... }` used as a value must have a `_ =>` arm", .len = 51ULL }))); });
+        if ((((((expected) != (NO_ID)) && ((expected) != (TY_VOID)))) && ((!(hasDefault_10881))))) {
+            ({ __auto_type __op_10900 = self; __auto_type __op_10901 = diags; CheckerState__errCode(__op_10900, __op_10901, ((slc_str){ .ptr = (const uint8_t*)"E0410", .len = 5ULL }), (&ex->sp), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"`if { ... }` used as a value must have a `_ =>` arm", .len = 51ULL }))); });
         }
-        return res_10869;
+        return res_10879;
     }
-    SLC_UNUSED uint32_t st_10892 = CheckerState__checkExpr(self, ast, ex->lhsId, NO_ID, diags);
-    SLC_UNUSED TypeInfo sti_10893 = (*slc_list_List_TypeInfo_at_const((&self->prog.types.infos), (size_t)(st_10892)));
-    SLC_UNUSED bool hasDefault_10894 = false;
-    SLC_UNUSED bool coveredValue_10895 = false;
-    SLC_UNUSED bool coveredNone_10896 = false;
-    SLC_UNUSED slc_list_List_bool coveredVariants_10897 = slc_list_List_bool_new();
-    if ((((sti_10893.kind) == (TyKind_Enum)) && ((sti_10893.declId) != (NO_ID)))) {
+    SLC_UNUSED uint32_t st_10902 = CheckerState__checkExpr(self, ast, ex->lhsId, NO_ID, diags);
+    SLC_UNUSED TypeInfo sti_10903 = (*slc_list_List_TypeInfo_at_const((&self->prog.types.infos), (size_t)(st_10902)));
+    SLC_UNUSED bool hasDefault_10904 = false;
+    SLC_UNUSED bool coveredValue_10905 = false;
+    SLC_UNUSED bool coveredNone_10906 = false;
+    SLC_UNUSED slc_list_List_bool coveredVariants_10907 = slc_list_List_bool_new();
+    if ((((sti_10903.kind) == (TyKind_Enum)) && ((sti_10903.declId) != (NO_ID)))) {
         {
-            uint32_t __lo_10899 = (uint32_t)(((uint32_t)0ULL));
-            uint32_t __hi_10900 = (uint32_t)((*slc_list_List_EnumInfo_at_const((&self->prog.enums), (size_t)(sti_10893.declId))).variantsLen);
-            for (uint32_t __cur_10901 = __lo_10899; __cur_10901 < __hi_10900; __cur_10901++) {
-                SLC_UNUSED uint32_t _v_10898 = __cur_10901;
-                slc_list_List_bool_push((&coveredVariants_10897), false);
+            uint32_t __lo_10909 = (uint32_t)(((uint32_t)0ULL));
+            uint32_t __hi_10910 = (uint32_t)((*slc_list_List_EnumInfo_at_const((&self->prog.enums), (size_t)(sti_10903.declId))).variantsLen);
+            for (uint32_t __cur_10911 = __lo_10909; __cur_10911 < __hi_10910; __cur_10911++) {
+                SLC_UNUSED uint32_t _v_10908 = __cur_10911;
+                slc_list_List_bool_push((&coveredVariants_10907), false);
             }
         }
     }
-    SLC_UNUSED uint32_t failedArm_10902 = NO_ID;
-    SLC_UNUSED bool isUnion_10903 = (((sti_10893.kind) == (TyKind_Union)) || ((sti_10893.kind) == (TyKind_Option)));
-    SLC_UNUSED uint32_t leftMask_10904 = ((uint32_t)0);
-    if ((sti_10893.kind) == (TyKind_Union)) {
-        leftMask_10904 = ((uint32_t)(((uint64_t)(((uint32_t)(((uint64_t)(((uint32_t)((uint64_t)(((uint64_t)1ULL)) & 4294967295ULL))) << ((uint64_t)(sti_10893.elemsLen) & 31ULL)) & 4294967295ULL))) - (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL));
+    SLC_UNUSED uint32_t failedArm_10912 = NO_ID;
+    SLC_UNUSED bool isUnion_10913 = (((sti_10903.kind) == (TyKind_Union)) || ((sti_10903.kind) == (TyKind_Option)));
+    SLC_UNUSED uint32_t leftMask_10914 = ((uint32_t)0);
+    if ((sti_10903.kind) == (TyKind_Union)) {
+        leftMask_10914 = ((uint32_t)(((uint64_t)(((uint32_t)(((uint64_t)(((uint32_t)((uint64_t)(((uint64_t)1ULL)) & 4294967295ULL))) << ((uint64_t)(sti_10903.elemsLen) & 31ULL)) & 4294967295ULL))) - (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL));
     } else {
-        leftMask_10904 = ((uint32_t)3ULL);
+        leftMask_10914 = ((uint32_t)3ULL);
     }
     {
-        uint32_t __lo_10906 = (uint32_t)(((uint32_t)0ULL));
-        uint32_t __hi_10907 = (uint32_t)(ex->itemsLen);
-        for (uint32_t __cur_10908 = __lo_10906; __cur_10908 < __hi_10907; __cur_10908++) {
-            SLC_UNUSED uint32_t i_10905 = __cur_10908;
-            SLC_UNUSED uint32_t aid_10909 = (*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(ex->itemsStart) + (uint64_t)(i_10905)) & 4294967295ULL))) & 18446744073709551615ULL)))));
-            SLC_UNUSED SwitchArmNode arm_10910 = (*slc_list_List_SwitchArmNode_at_const((&ast->arms), (size_t)(aid_10909)));
-            if (hasDefault_10894) {
-                ({ __auto_type __op_10911 = self; __auto_type __op_10912 = diags; CheckerState__errCode(__op_10911, __op_10912, ((slc_str){ .ptr = (const uint8_t*)"E0409", .len = 5ULL }), (&arm_10910.sp), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"this arm is after `_ =>` and never runs", .len = 39ULL }))); });
+        uint32_t __lo_10916 = (uint32_t)(((uint32_t)0ULL));
+        uint32_t __hi_10917 = (uint32_t)(ex->itemsLen);
+        for (uint32_t __cur_10918 = __lo_10916; __cur_10918 < __hi_10917; __cur_10918++) {
+            SLC_UNUSED uint32_t i_10915 = __cur_10918;
+            SLC_UNUSED uint32_t aid_10919 = (*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(ex->itemsStart) + (uint64_t)(i_10915)) & 4294967295ULL))) & 18446744073709551615ULL)))));
+            SLC_UNUSED SwitchArmNode arm_10920 = (*slc_list_List_SwitchArmNode_at_const((&ast->arms), (size_t)(aid_10919)));
+            if (hasDefault_10904) {
+                ({ __auto_type __op_10921 = self; __auto_type __op_10922 = diags; CheckerState__errCode(__op_10921, __op_10922, ((slc_str){ .ptr = (const uint8_t*)"E0409", .len = 5ULL }), (&arm_10920.sp), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"this arm is after `_ =>` and never runs", .len = 39ULL }))); });
             }
-            if (arm_10910.isDefault) {
-                hasDefault_10894 = true;
+            if (arm_10920.isDefault) {
+                hasDefault_10904 = true;
             }
             CheckerState__pushScope(self);
             {
-                uint32_t __lo_10914 = (uint32_t)(((uint32_t)0ULL));
-                uint32_t __hi_10915 = (uint32_t)(arm_10910.itemsLen);
-                for (uint32_t __cur_10916 = __lo_10914; __cur_10916 < __hi_10915; __cur_10916++) {
-                    SLC_UNUSED uint32_t j_10913 = __cur_10916;
-                    SLC_UNUSED uint32_t cid_10917 = (*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(arm_10910.itemsStart) + (uint64_t)(j_10913)) & 4294967295ULL))) & 18446744073709551615ULL)))));
-                    if (((((isUnion_10903) && (((*slc_list_List_CaseItemNode_at_const((&ast->caseItems), (size_t)(cid_10917))).kind) == (CaseItemKind_Int)))) && (((*slc_list_List_CaseItemNode_at_const((&ast->caseItems), (size_t)(cid_10917))).typeId) != (NO_ID)))) {
-                        (*slc_list_List_CaseItemNode_at_mut((&ast->caseItems), (size_t)(cid_10917))).kind = CaseItemKind_TypePat;
-                        (*slc_list_List_CaseItemNode_at_mut((&ast->caseItems), (size_t)(cid_10917))).textId = NO_ID;
+                uint32_t __lo_10924 = (uint32_t)(((uint32_t)0ULL));
+                uint32_t __hi_10925 = (uint32_t)(arm_10920.itemsLen);
+                for (uint32_t __cur_10926 = __lo_10924; __cur_10926 < __hi_10925; __cur_10926++) {
+                    SLC_UNUSED uint32_t j_10923 = __cur_10926;
+                    SLC_UNUSED uint32_t cid_10927 = (*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(arm_10920.itemsStart) + (uint64_t)(j_10923)) & 4294967295ULL))) & 18446744073709551615ULL)))));
+                    if (((((isUnion_10913) && (((*slc_list_List_CaseItemNode_at_const((&ast->caseItems), (size_t)(cid_10927))).kind) == (CaseItemKind_Int)))) && (((*slc_list_List_CaseItemNode_at_const((&ast->caseItems), (size_t)(cid_10927))).typeId) != (NO_ID)))) {
+                        (*slc_list_List_CaseItemNode_at_mut((&ast->caseItems), (size_t)(cid_10927))).kind = CaseItemKind_TypePat;
+                        (*slc_list_List_CaseItemNode_at_mut((&ast->caseItems), (size_t)(cid_10927))).textId = NO_ID;
                     }
-                    if (((((isUnion_10903) && (((*slc_list_List_CaseItemNode_at_const((&ast->caseItems), (size_t)(cid_10917))).kind) == (CaseItemKind_TypePat)))) && (((*slc_list_List_CaseItemNode_at_const((&ast->caseItems), (size_t)(cid_10917))).textId) == (NO_ID)))) {
-                        SLC_UNUSED TypeNode tn_10918 = (*slc_list_List_TypeNode_at_const((&ast->types), (size_t)((*slc_list_List_CaseItemNode_at_const((&ast->caseItems), (size_t)(cid_10917))).typeId)));
-                        if ((((((((tn_10918.kind) == (TypeKind_Named)) && ((tn_10918.pkgName) == (NO_ID)))) && ((tn_10918.name) != (NO_ID)))) && (slc_str_eq(slc_string_as_str(slc_list_List_String_at_const((&ast->strs), (size_t)(tn_10918.name))), ((slc_str){ .ptr = (const uint8_t*)"None", .len = 4ULL }))))) {
-                            (*slc_list_List_CaseItemNode_at_mut((&ast->caseItems), (size_t)(cid_10917))).kind = CaseItemKind_NonePat;
+                    if (((((isUnion_10913) && (((*slc_list_List_CaseItemNode_at_const((&ast->caseItems), (size_t)(cid_10927))).kind) == (CaseItemKind_TypePat)))) && (((*slc_list_List_CaseItemNode_at_const((&ast->caseItems), (size_t)(cid_10927))).textId) == (NO_ID)))) {
+                        SLC_UNUSED TypeNode tn_10928 = (*slc_list_List_TypeNode_at_const((&ast->types), (size_t)((*slc_list_List_CaseItemNode_at_const((&ast->caseItems), (size_t)(cid_10927))).typeId)));
+                        if ((((((((tn_10928.kind) == (TypeKind_Named)) && ((tn_10928.pkgName) == (NO_ID)))) && ((tn_10928.name) != (NO_ID)))) && (slc_str_eq(slc_string_as_str(slc_list_List_String_at_const((&ast->strs), (size_t)(tn_10928.name))), ((slc_str){ .ptr = (const uint8_t*)"None", .len = 4ULL }))))) {
+                            (*slc_list_List_CaseItemNode_at_mut((&ast->caseItems), (size_t)(cid_10927))).kind = CaseItemKind_NonePat;
                         }
                     }
-                    SLC_UNUSED CaseItemNode ci_10919 = (*slc_list_List_CaseItemNode_at_const((&ast->caseItems), (size_t)(cid_10917)));
-                    SLC_UNUSED CaseItemKind __sc_10920 = ci_10919.kind;
-                    switch (__sc_10920) {
+                    SLC_UNUSED CaseItemNode ci_10929 = (*slc_list_List_CaseItemNode_at_const((&ast->caseItems), (size_t)(cid_10927)));
+                    SLC_UNUSED CaseItemKind __sc_10930 = ci_10929.kind;
+                    switch (__sc_10930) {
                     case CaseItemKind_Wildcard:
                     {
-                        hasDefault_10894 = true;
+                        hasDefault_10904 = true;
                         break;
                     }
                     case CaseItemKind_TypePat:
                     {
-                        if (CheckerState__checkTypePattern(self, ast, cid_10917, (arm_10910.itemsLen) > (((uint32_t)1ULL)), st_10892, diags)) {
-                            coveredValue_10895 = true;
+                        if (CheckerState__checkTypePattern(self, ast, cid_10927, (arm_10920.itemsLen) > (((uint32_t)1ULL)), st_10902, diags)) {
+                            coveredValue_10905 = true;
                         }
                         break;
                     }
                     case CaseItemKind_NonePat:
                     {
-                        coveredNone_10896 = true;
-                        if ((((((sti_10893.kind) != (TyKind_Option)) && ((!((((sti_10893.kind) == (TyKind_Union)) && ((TypeArena__unionIndex((&self->prog.types), st_10892, TY_NONE))._1))))))) && ((st_10892) != (TY_ERROR)))) {
-                            ({ __auto_type __op_10921 = self; __auto_type __op_10922 = diags; CheckerState__err(__op_10921, __op_10922, (&ci_10919.sp), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"`none` requires a union value", .len = 29ULL }))); });
+                        coveredNone_10906 = true;
+                        if ((((((sti_10903.kind) != (TyKind_Option)) && ((!((((sti_10903.kind) == (TyKind_Union)) && ((TypeArena__unionIndex((&self->prog.types), st_10902, TY_NONE))._1))))))) && ((st_10902) != (TY_ERROR)))) {
+                            ({ __auto_type __op_10931 = self; __auto_type __op_10932 = diags; CheckerState__err(__op_10931, __op_10932, (&ci_10929.sp), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"`none` requires a union value", .len = 29ULL }))); });
                         }
                         break;
                     }
                     case CaseItemKind_EnumPat:
                     {
-                        if ((((((((sti_10893.kind) == (TyKind_Union)) || ((sti_10893.kind) == (TyKind_Option)))) && ((ci_10919.typeId) == (NO_ID)))) && ((ci_10919.textId) != (NO_ID)))) {
-                            SLC_UNUSED slc_string qkey_10923 = ({ __auto_type __op_10924 = self; slc_string __rd_10925 = slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&ast->strs), (size_t)(ci_10919.textId)))); slc_string __rd_10926 = slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&ast->strs), (size_t)(ci_10919.auxTextId)))); slc_string __tr_10927 = CheckerState__pkgKey(__op_10924, (&__rd_10925), (&__rd_10926)); slc_drop_String(&__rd_10925); slc_drop_String(&__rd_10926); __tr_10927; });
-                            SLC_UNUSED uint32_t qt_10928 = TY_ERROR;
-                            SLC_UNUSED slc_opt_Opt_u32 __sc_10929 = slc_map_Map_String_u32_get((&self->prog.structMap), slc_string_as_str((&qkey_10923)));
-                            if (__sc_10929.has) {
-                                SLC_UNUSED uint32_t sid_10930 = __sc_10929.val;
-                                qt_10928 = (*slc_list_List_StructInfo_at_const((&self->prog.structs), (size_t)(sid_10930))).typeId;
-                            } else if (!__sc_10929.has) {
-                                SLC_UNUSED slc_opt_Opt_u32 __sc_10931 = slc_map_Map_String_u32_get((&self->prog.enumMap), slc_string_as_str((&qkey_10923)));
-                                if (__sc_10931.has) {
-                                    SLC_UNUSED uint32_t eid_10932 = __sc_10931.val;
-                                    qt_10928 = (*slc_list_List_EnumInfo_at_const((&self->prog.enums), (size_t)(eid_10932))).typeId;
-                                } else if (!__sc_10931.has) {
-                                    SLC_UNUSED slc_opt_Opt_u32 __sc_10933 = slc_map_Map_String_u32_get((&self->prog.bitstructMap), slc_string_as_str((&qkey_10923)));
-                                    if (__sc_10933.has) {
-                                        SLC_UNUSED uint32_t bid_10934 = __sc_10933.val;
-                                        qt_10928 = (*slc_list_List_BitStructInfo_at_const((&self->prog.bitstructs), (size_t)(bid_10934))).typeId;
-                                    } else if (!__sc_10933.has) {
+                        if ((((((((sti_10903.kind) == (TyKind_Union)) || ((sti_10903.kind) == (TyKind_Option)))) && ((ci_10929.typeId) == (NO_ID)))) && ((ci_10929.textId) != (NO_ID)))) {
+                            SLC_UNUSED slc_string qkey_10933 = ({ __auto_type __op_10934 = self; slc_string __rd_10935 = slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&ast->strs), (size_t)(ci_10929.textId)))); slc_string __rd_10936 = slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&ast->strs), (size_t)(ci_10929.auxTextId)))); slc_string __tr_10937 = CheckerState__pkgKey(__op_10934, (&__rd_10935), (&__rd_10936)); slc_drop_String(&__rd_10935); slc_drop_String(&__rd_10936); __tr_10937; });
+                            SLC_UNUSED uint32_t qt_10938 = TY_ERROR;
+                            SLC_UNUSED slc_opt_Opt_u32 __sc_10939 = slc_map_Map_String_u32_get((&self->prog.structMap), slc_string_as_str((&qkey_10933)));
+                            if (__sc_10939.has) {
+                                SLC_UNUSED uint32_t sid_10940 = __sc_10939.val;
+                                qt_10938 = (*slc_list_List_StructInfo_at_const((&self->prog.structs), (size_t)(sid_10940))).typeId;
+                            } else if (!__sc_10939.has) {
+                                SLC_UNUSED slc_opt_Opt_u32 __sc_10941 = slc_map_Map_String_u32_get((&self->prog.enumMap), slc_string_as_str((&qkey_10933)));
+                                if (__sc_10941.has) {
+                                    SLC_UNUSED uint32_t eid_10942 = __sc_10941.val;
+                                    qt_10938 = (*slc_list_List_EnumInfo_at_const((&self->prog.enums), (size_t)(eid_10942))).typeId;
+                                } else if (!__sc_10941.has) {
+                                    SLC_UNUSED slc_opt_Opt_u32 __sc_10943 = slc_map_Map_String_u32_get((&self->prog.bitstructMap), slc_string_as_str((&qkey_10933)));
+                                    if (__sc_10943.has) {
+                                        SLC_UNUSED uint32_t bid_10944 = __sc_10943.val;
+                                        qt_10938 = (*slc_list_List_BitStructInfo_at_const((&self->prog.bitstructs), (size_t)(bid_10944))).typeId;
+                                    } else if (!__sc_10943.has) {
                                     }
                                 }
                             }
-                            if ((qt_10928) != (TY_ERROR)) {
-                                SLC_UNUSED uint32_t mask_10935 = ((uint32_t)0ULL);
-                                if ((((sti_10893.kind) == (TyKind_Option)) && ((qt_10928) == (sti_10893.elem)))) {
-                                    mask_10935 = ((uint32_t)1ULL);
-                                    coveredValue_10895 = true;
-                                } else if ((sti_10893.kind) == (TyKind_Union)) {
-                                    SLC_UNUSED slc_tup_Tup_u32_bool ur_10936 = TypeArena__unionIndex((&self->prog.types), st_10892, qt_10928);
-                                    if ((ur_10936)._1) {
-                                        mask_10935 = ((uint32_t)(((uint64_t)(((uint32_t)((uint64_t)(((uint64_t)1ULL)) & 4294967295ULL))) << ((uint64_t)((ur_10936)._0) & 31ULL)) & 4294967295ULL));
-                                        coveredValue_10895 = true;
+                            if ((qt_10938) != (TY_ERROR)) {
+                                SLC_UNUSED uint32_t mask_10945 = ((uint32_t)0ULL);
+                                if ((((sti_10903.kind) == (TyKind_Option)) && ((qt_10938) == (sti_10903.elem)))) {
+                                    mask_10945 = ((uint32_t)1ULL);
+                                    coveredValue_10905 = true;
+                                } else if ((sti_10903.kind) == (TyKind_Union)) {
+                                    SLC_UNUSED slc_tup_Tup_u32_bool ur_10946 = TypeArena__unionIndex((&self->prog.types), st_10902, qt_10938);
+                                    if ((ur_10946)._1) {
+                                        mask_10945 = ((uint32_t)(((uint64_t)(((uint32_t)((uint64_t)(((uint64_t)1ULL)) & 4294967295ULL))) << ((uint64_t)((ur_10946)._0) & 31ULL)) & 4294967295ULL));
+                                        coveredValue_10905 = true;
                                     }
                                 }
-                                SLC_UNUSED uint32_t bstart_10937 = CheckedProg__pushU32((&self->prog), qt_10928);
-                                CaseRes __val_10938 = ((CaseRes){0});
-                                __val_10938 = ((CaseRes){ .enumId = mask_10935, .variantId = NO_ID, .bindsStart = bstart_10937, .bindsLen = ((uint32_t)1ULL) });
-                                (*slc_list_List_CaseRes_at_mut((&self->prog.caseRes), (size_t)(cid_10917))) = __val_10938;
+                                SLC_UNUSED uint32_t bstart_10947 = CheckedProg__pushU32((&self->prog), qt_10938);
+                                CaseRes __val_10948 = ((CaseRes){0});
+                                __val_10948 = ((CaseRes){ .enumId = mask_10945, .variantId = NO_ID, .bindsStart = bstart_10947, .bindsLen = ((uint32_t)1ULL) });
+                                (*slc_list_List_CaseRes_at_mut((&self->prog.caseRes), (size_t)(cid_10927))) = __val_10948;
                             } else {
-                                ({ __auto_type __op_10940 = self; __auto_type __op_10941 = diags; CheckerState__err(__op_10940, __op_10941, (&ci_10919.sp), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"unknown qualified type in `case` pattern", .len = 40ULL }))); });
+                                ({ __auto_type __op_10950 = self; __auto_type __op_10951 = diags; CheckerState__err(__op_10950, __op_10951, (&ci_10929.sp), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"unknown qualified type in `case` pattern", .len = 40ULL }))); });
                             }
-                            slc_drop_String(&qkey_10923);
-                        } else if ((sti_10893.kind) == (TyKind_Enum)) {
-                            SLC_UNUSED uint32_t eid_10942 = sti_10893.declId;
-                            SLC_UNUSED slc_string vname_10943 = slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&ast->strs), (size_t)(ci_10919.auxTextId))));
-                            SLC_UNUSED slc_tup_Tup_u32_bool vr_10944 = CheckedProg__findEnumVariant((&self->prog), eid_10942, (&vname_10943));
-                            if ((!((vr_10944)._1))) {
-                                SLC_UNUSED slc_string msg_10945 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"unknown enum variant `", .len = 22ULL }));
-                                slc_string_push_str((&msg_10945), slc_string_as_str((&vname_10943)));
-                                slc_string_push_byte((&msg_10945), (uint8_t)(((uint8_t)96U)));
-                                CheckerState__err(self, diags, (&ci_10919.sp), slc_take_String((&msg_10945)));
-                                slc_drop_String(&msg_10945);
+                            slc_drop_String(&qkey_10933);
+                        } else if ((sti_10903.kind) == (TyKind_Enum)) {
+                            SLC_UNUSED uint32_t eid_10952 = sti_10903.declId;
+                            SLC_UNUSED slc_string vname_10953 = slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&ast->strs), (size_t)(ci_10929.auxTextId))));
+                            SLC_UNUSED slc_tup_Tup_u32_bool vr_10954 = CheckedProg__findEnumVariant((&self->prog), eid_10952, (&vname_10953));
+                            if ((!((vr_10954)._1))) {
+                                SLC_UNUSED slc_string msg_10955 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"unknown enum variant `", .len = 22ULL }));
+                                slc_string_push_str((&msg_10955), slc_string_as_str((&vname_10953)));
+                                slc_string_push_byte((&msg_10955), (uint8_t)(((uint8_t)96U)));
+                                CheckerState__err(self, diags, (&ci_10929.sp), slc_take_String((&msg_10955)));
+                                slc_drop_String(&msg_10955);
                             } else {
-                                SLC_UNUSED uint32_t gidx_10946 = (vr_10944)._0;
-                                SLC_UNUSED ResolvedVariant rv_10947 = (*slc_list_List_ResolvedVariant_at_const((&self->prog.enumVariants), (size_t)(gidx_10946)));
-                                SLC_UNUSED size_t localIdx_10948 = ((size_t)((uint64_t)(((uint32_t)(((uint64_t)(gidx_10946) - (uint64_t)((*slc_list_List_EnumInfo_at_const((&self->prog.enums), (size_t)(eid_10942))).variantsStart)) & 4294967295ULL))) & 18446744073709551615ULL));
-                                if ((localIdx_10948) < (slc_list_List_bool_len((&coveredVariants_10897)))) {
-                                    if ((*slc_list_List_bool_at_const((&coveredVariants_10897), (size_t)(localIdx_10948)))) {
-                                        ({ __auto_type __op_10949 = self; __auto_type __op_10950 = diags; CheckerState__errCode(__op_10949, __op_10950, ((slc_str){ .ptr = (const uint8_t*)"E0409", .len = 5ULL }), (&ci_10919.sp), slc_fn_quote1(((slc_str){ .ptr = (const uint8_t*)"an arm before this one has the variant `", .len = 40ULL }), (&vname_10943), ((slc_str){ .ptr = (const uint8_t*)"`", .len = 1ULL }))); });
+                                SLC_UNUSED uint32_t gidx_10956 = (vr_10954)._0;
+                                SLC_UNUSED ResolvedVariant rv_10957 = (*slc_list_List_ResolvedVariant_at_const((&self->prog.enumVariants), (size_t)(gidx_10956)));
+                                SLC_UNUSED size_t localIdx_10958 = ((size_t)((uint64_t)(((uint32_t)(((uint64_t)(gidx_10956) - (uint64_t)((*slc_list_List_EnumInfo_at_const((&self->prog.enums), (size_t)(eid_10952))).variantsStart)) & 4294967295ULL))) & 18446744073709551615ULL));
+                                if ((localIdx_10958) < (slc_list_List_bool_len((&coveredVariants_10907)))) {
+                                    if ((*slc_list_List_bool_at_const((&coveredVariants_10907), (size_t)(localIdx_10958)))) {
+                                        ({ __auto_type __op_10959 = self; __auto_type __op_10960 = diags; CheckerState__errCode(__op_10959, __op_10960, ((slc_str){ .ptr = (const uint8_t*)"E0409", .len = 5ULL }), (&ci_10929.sp), slc_fn_quote1(((slc_str){ .ptr = (const uint8_t*)"an arm before this one has the variant `", .len = 40ULL }), (&vname_10953), ((slc_str){ .ptr = (const uint8_t*)"`", .len = 1ULL }))); });
                                     }
-                                    (*slc_list_List_bool_at_mut((&coveredVariants_10897), (size_t)(localIdx_10948))) = true;
+                                    (*slc_list_List_bool_at_mut((&coveredVariants_10907), (size_t)(localIdx_10958))) = true;
                                 }
-                                SLC_UNUSED uint32_t bstart_10951 = ((uint32_t)((uint64_t)(slc_list_List_u32_len((&self->prog.u32Pool))) & 4294967295ULL));
-                                if ((ci_10919.segsLen) != (rv_10947.payloadsLen)) {
-                                    ({ __auto_type __op_10952 = self; __auto_type __op_10953 = diags; CheckerState__err(__op_10952, __op_10953, (&ci_10919.sp), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"enum pattern binding count mismatch", .len = 35ULL }))); });
+                                SLC_UNUSED uint32_t bstart_10961 = ((uint32_t)((uint64_t)(slc_list_List_u32_len((&self->prog.u32Pool))) & 4294967295ULL));
+                                if ((ci_10929.segsLen) != (rv_10957.payloadsLen)) {
+                                    ({ __auto_type __op_10962 = self; __auto_type __op_10963 = diags; CheckerState__err(__op_10962, __op_10963, (&ci_10929.sp), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"enum pattern binding count mismatch", .len = 35ULL }))); });
                                 }
                                 {
-                                    uint32_t __lo_10955 = (uint32_t)(((uint32_t)0ULL));
-                                    uint32_t __hi_10956 = (uint32_t)(ci_10919.segsLen);
-                                    for (uint32_t __cur_10957 = __lo_10955; __cur_10957 < __hi_10956; __cur_10957++) {
-                                        SLC_UNUSED uint32_t k_10954 = __cur_10957;
-                                        SLC_UNUSED uint32_t pt_10958 = TY_ERROR;
-                                        if ((k_10954) < (rv_10947.payloadsLen)) {
-                                            pt_10958 = (*slc_list_List_u32_at_const((&self->prog.u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(rv_10947.payloadsStart) + (uint64_t)(k_10954)) & 4294967295ULL))) & 18446744073709551615ULL)))));
+                                    uint32_t __lo_10965 = (uint32_t)(((uint32_t)0ULL));
+                                    uint32_t __hi_10966 = (uint32_t)(ci_10929.segsLen);
+                                    for (uint32_t __cur_10967 = __lo_10965; __cur_10967 < __hi_10966; __cur_10967++) {
+                                        SLC_UNUSED uint32_t k_10964 = __cur_10967;
+                                        SLC_UNUSED uint32_t pt_10968 = TY_ERROR;
+                                        if ((k_10964) < (rv_10957.payloadsLen)) {
+                                            pt_10968 = (*slc_list_List_u32_at_const((&self->prog.u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(rv_10957.payloadsStart) + (uint64_t)(k_10964)) & 4294967295ULL))) & 18446744073709551615ULL)))));
                                         }
-                                        SLC_UNUSED uint32_t __discard_10959 = CheckedProg__pushU32((&self->prog), pt_10958);
-                                        SLC_UNUSED slc_string bn_10960 = slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&ast->strs), (size_t)((*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(ci_10919.segsStart) + (uint64_t)(k_10954)) & 4294967295ULL))) & 18446744073709551615ULL)))))))));
-                                        if (!slc_str_eq(slc_string_as_str((&bn_10960)), ((slc_str){ .ptr = (const uint8_t*)"_", .len = 1ULL }))) {
-                                            CheckerState__defineVar(self, slc_take_String((&bn_10960)), pt_10958, false, false);
+                                        SLC_UNUSED uint32_t __discard_10969 = CheckedProg__pushU32((&self->prog), pt_10968);
+                                        SLC_UNUSED slc_string bn_10970 = slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&ast->strs), (size_t)((*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(ci_10929.segsStart) + (uint64_t)(k_10964)) & 4294967295ULL))) & 18446744073709551615ULL)))))))));
+                                        if (!slc_str_eq(slc_string_as_str((&bn_10970)), ((slc_str){ .ptr = (const uint8_t*)"_", .len = 1ULL }))) {
+                                            CheckerState__defineVar(self, slc_take_String((&bn_10970)), pt_10968, false, false);
                                         }
-                                        slc_drop_String(&bn_10960);
+                                        slc_drop_String(&bn_10970);
                                     }
                                 }
-                                CaseRes __val_10961 = ((CaseRes){0});
-                                __val_10961 = ((CaseRes){ .enumId = eid_10942, .variantId = gidx_10946, .bindsStart = bstart_10951, .bindsLen = ci_10919.segsLen });
-                                (*slc_list_List_CaseRes_at_mut((&self->prog.caseRes), (size_t)(cid_10917))) = __val_10961;
+                                CaseRes __val_10971 = ((CaseRes){0});
+                                __val_10971 = ((CaseRes){ .enumId = eid_10952, .variantId = gidx_10956, .bindsStart = bstart_10961, .bindsLen = ci_10929.segsLen });
+                                (*slc_list_List_CaseRes_at_mut((&self->prog.caseRes), (size_t)(cid_10927))) = __val_10971;
                             }
-                            slc_drop_String(&vname_10943);
-                        } else if ((((((sti_10893.kind) == (TyKind_Int)) && ((ci_10919.textId) != (NO_ID)))) && ((ci_10919.auxTextId) != (NO_ID)))) {
-                            SLC_UNUSED slc_string pkg_10963 = slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&ast->strs), (size_t)(ci_10919.textId))));
-                            SLC_UNUSED slc_string cname_10964 = slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&ast->strs), (size_t)(ci_10919.auxTextId))));
-                            SLC_UNUSED slc_string ckey_10965 = CheckerState__pkgKey(self, (&pkg_10963), (&cname_10964));
-                            if (((CheckerState__hasImport(self, (&pkg_10963))) && (slc_map_Map_String_u32_has((&self->prog.constMap), slc_string_as_str((&ckey_10965)))))) {
-                                SLC_UNUSED uint32_t cidC_10966 = ({ slc_opt_Opt_u32 __co_10967 = slc_map_Map_String_u32_get((&self->prog.constMap), slc_string_as_str((&ckey_10965))); uint32_t __cr_10968 = ((uint32_t)0); if (__co_10967.has) { __cr_10968 = __co_10967.val; } else { __cr_10968 = ((uint32_t)0ULL); } __cr_10968; });
-                                SLC_UNUSED slc_tup_Tup_u64_bool cv_10969 = CheckerState__evalConstIntDepth(self, ast, (*slc_list_List_ConstInfo_at_const((&self->prog.consts), (size_t)(cidC_10966))).valExpr, ((uint32_t)0ULL), diags);
-                                if ((cv_10969)._1) {
-                                    SLC_UNUSED slc_string vs_10970 = slc_string_new();
-                                    slc_string_push_u64((&vs_10970), (uint64_t)((cv_10969)._0));
-                                    (*slc_list_List_CaseItemNode_at_mut((&ast->caseItems), (size_t)(cid_10917))).kind = CaseItemKind_Int;
-                                    uint32_t __val_10971 = ((uint32_t)0);
-                                    __val_10971 = Ast__internStr(ast, slc_take_String((&vs_10970)));
-                                    (*slc_list_List_CaseItemNode_at_mut((&ast->caseItems), (size_t)(cid_10917))).textId = __val_10971;
-                                    slc_drop_String(&vs_10970);
+                            slc_drop_String(&vname_10953);
+                        } else if ((((((sti_10903.kind) == (TyKind_Int)) && ((ci_10929.textId) != (NO_ID)))) && ((ci_10929.auxTextId) != (NO_ID)))) {
+                            SLC_UNUSED slc_string pkg_10973 = slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&ast->strs), (size_t)(ci_10929.textId))));
+                            SLC_UNUSED slc_string cname_10974 = slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&ast->strs), (size_t)(ci_10929.auxTextId))));
+                            SLC_UNUSED slc_string ckey_10975 = CheckerState__pkgKey(self, (&pkg_10973), (&cname_10974));
+                            if (((CheckerState__hasImport(self, (&pkg_10973))) && (slc_map_Map_String_u32_has((&self->prog.constMap), slc_string_as_str((&ckey_10975)))))) {
+                                SLC_UNUSED uint32_t cidC_10976 = ({ slc_opt_Opt_u32 __co_10977 = slc_map_Map_String_u32_get((&self->prog.constMap), slc_string_as_str((&ckey_10975))); uint32_t __cr_10978 = ((uint32_t)0); if (__co_10977.has) { __cr_10978 = __co_10977.val; } else { __cr_10978 = ((uint32_t)0ULL); } __cr_10978; });
+                                SLC_UNUSED slc_tup_Tup_u64_bool cv_10979 = CheckerState__evalConstIntDepth(self, ast, (*slc_list_List_ConstInfo_at_const((&self->prog.consts), (size_t)(cidC_10976))).valExpr, ((uint32_t)0ULL), diags);
+                                if ((cv_10979)._1) {
+                                    SLC_UNUSED slc_string vs_10980 = slc_string_new();
+                                    slc_string_push_u64((&vs_10980), (uint64_t)((cv_10979)._0));
+                                    (*slc_list_List_CaseItemNode_at_mut((&ast->caseItems), (size_t)(cid_10927))).kind = CaseItemKind_Int;
+                                    uint32_t __val_10981 = ((uint32_t)0);
+                                    __val_10981 = Ast__internStr(ast, slc_take_String((&vs_10980)));
+                                    (*slc_list_List_CaseItemNode_at_mut((&ast->caseItems), (size_t)(cid_10927))).textId = __val_10981;
+                                    slc_drop_String(&vs_10980);
                                 }
                             } else {
-                                ({ __auto_type __op_10972 = self; __auto_type __op_10973 = diags; CheckerState__err(__op_10972, __op_10973, (&ci_10919.sp), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"an enum pattern requires an enum value", .len = 38ULL }))); });
+                                ({ __auto_type __op_10982 = self; __auto_type __op_10983 = diags; CheckerState__err(__op_10982, __op_10983, (&ci_10929.sp), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"an enum pattern requires an enum value", .len = 38ULL }))); });
                             }
-                            slc_drop_String(&ckey_10965);
-                            slc_drop_String(&cname_10964);
-                            slc_drop_String(&pkg_10963);
-                        } else if ((st_10892) != (TY_ERROR)) {
-                            ({ __auto_type __op_10974 = self; __auto_type __op_10975 = diags; CheckerState__err(__op_10974, __op_10975, (&ci_10919.sp), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"an enum pattern requires an enum value", .len = 38ULL }))); });
+                            slc_drop_String(&ckey_10975);
+                            slc_drop_String(&cname_10974);
+                            slc_drop_String(&pkg_10973);
+                        } else if ((st_10902) != (TY_ERROR)) {
+                            ({ __auto_type __op_10984 = self; __auto_type __op_10985 = diags; CheckerState__err(__op_10984, __op_10985, (&ci_10929.sp), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"an enum pattern requires an enum value", .len = 38ULL }))); });
                         }
                         break;
                     }
                     case CaseItemKind_Int:
                     {
-                        if ((sti_10893.kind) != (TyKind_Option)) {
-                            SLC_UNUSED uint32_t vSid_10976 = CheckerState__resolveQualifiedBound(self, ast, ci_10919.textId, diags);
-                            (*slc_list_List_CaseItemNode_at_mut((&ast->caseItems), (size_t)(cid_10917))).textId = vSid_10976;
-                            CheckerState__checkCaseBound(self, ast, vSid_10976, (&ci_10919.sp), st_10892, diags);
-                        } else if (CheckerState__checkTypePattern(self, ast, cid_10917, false, st_10892, diags)) {
-                            coveredValue_10895 = true;
+                        if ((sti_10903.kind) != (TyKind_Option)) {
+                            SLC_UNUSED uint32_t vSid_10986 = CheckerState__resolveQualifiedBound(self, ast, ci_10929.textId, diags);
+                            (*slc_list_List_CaseItemNode_at_mut((&ast->caseItems), (size_t)(cid_10927))).textId = vSid_10986;
+                            CheckerState__checkCaseBound(self, ast, vSid_10986, (&ci_10929.sp), st_10902, diags);
+                        } else if (CheckerState__checkTypePattern(self, ast, cid_10927, false, st_10902, diags)) {
+                            coveredValue_10905 = true;
                         }
                         break;
                     }
                     case CaseItemKind_IntRange:
                     {
-                        SLC_UNUSED uint32_t loSid_10977 = CheckerState__resolveQualifiedBound(self, ast, ci_10919.textId, diags);
-                        SLC_UNUSED uint32_t hiSid_10978 = CheckerState__resolveQualifiedBound(self, ast, ci_10919.auxTextId, diags);
-                        (*slc_list_List_CaseItemNode_at_mut((&ast->caseItems), (size_t)(cid_10917))).textId = loSid_10977;
-                        (*slc_list_List_CaseItemNode_at_mut((&ast->caseItems), (size_t)(cid_10917))).auxTextId = hiSid_10978;
-                        CheckerState__checkCaseBound(self, ast, loSid_10977, (&ci_10919.sp), st_10892, diags);
-                        CheckerState__checkCaseBound(self, ast, hiSid_10978, (&ci_10919.sp), st_10892, diags);
+                        SLC_UNUSED uint32_t loSid_10987 = CheckerState__resolveQualifiedBound(self, ast, ci_10929.textId, diags);
+                        SLC_UNUSED uint32_t hiSid_10988 = CheckerState__resolveQualifiedBound(self, ast, ci_10929.auxTextId, diags);
+                        (*slc_list_List_CaseItemNode_at_mut((&ast->caseItems), (size_t)(cid_10927))).textId = loSid_10987;
+                        (*slc_list_List_CaseItemNode_at_mut((&ast->caseItems), (size_t)(cid_10927))).auxTextId = hiSid_10988;
+                        CheckerState__checkCaseBound(self, ast, loSid_10987, (&ci_10929.sp), st_10902, diags);
+                        CheckerState__checkCaseBound(self, ast, hiSid_10988, (&ci_10929.sp), st_10902, diags);
                         break;
                     }
                     case CaseItemKind_BitPat:
                     {
-                        CheckerState__bindBits(self, ast, cid_10917, st_10892, false, diags);
+                        CheckerState__bindBits(self, ast, cid_10927, st_10902, false, diags);
                         break;
                     }
                     case CaseItemKind_Cond:
@@ -42477,154 +42518,154 @@ static SLC_UNUSED uint32_t CheckerState__checkSwitch(CheckerState* self, Ast* as
                     }
                 }
             }
-            if (isUnion_10903) {
-                SLC_UNUSED uint32_t armMask_10979 = ((uint32_t)0);
-                if (arm_10910.isDefault) {
-                    armMask_10979 = leftMask_10904;
+            if (isUnion_10913) {
+                SLC_UNUSED uint32_t armMask_10989 = ((uint32_t)0);
+                if (arm_10920.isDefault) {
+                    armMask_10989 = leftMask_10914;
                 } else {
-                    armMask_10979 = ((uint32_t)0ULL);
+                    armMask_10989 = ((uint32_t)0ULL);
                 }
                 {
-                    uint32_t __lo_10981 = (uint32_t)(((uint32_t)0ULL));
-                    uint32_t __hi_10982 = (uint32_t)(arm_10910.itemsLen);
-                    for (uint32_t __cur_10983 = __lo_10981; __cur_10983 < __hi_10982; __cur_10983++) {
-                        SLC_UNUSED uint32_t j_10980 = __cur_10983;
-                        SLC_UNUSED uint32_t cid_10984 = (*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(arm_10910.itemsStart) + (uint64_t)(j_10980)) & 4294967295ULL))) & 18446744073709551615ULL)))));
-                        SLC_UNUSED CaseItemKind __sc_10985 = (*slc_list_List_CaseItemNode_at_const((&ast->caseItems), (size_t)(cid_10984))).kind;
-                        switch (__sc_10985) {
+                    uint32_t __lo_10991 = (uint32_t)(((uint32_t)0ULL));
+                    uint32_t __hi_10992 = (uint32_t)(arm_10920.itemsLen);
+                    for (uint32_t __cur_10993 = __lo_10991; __cur_10993 < __hi_10992; __cur_10993++) {
+                        SLC_UNUSED uint32_t j_10990 = __cur_10993;
+                        SLC_UNUSED uint32_t cid_10994 = (*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(arm_10920.itemsStart) + (uint64_t)(j_10990)) & 4294967295ULL))) & 18446744073709551615ULL)))));
+                        SLC_UNUSED CaseItemKind __sc_10995 = (*slc_list_List_CaseItemNode_at_const((&ast->caseItems), (size_t)(cid_10994))).kind;
+                        switch (__sc_10995) {
                         case CaseItemKind_Wildcard:
                         {
-                            armMask_10979 = ((uint32_t)(((uint64_t)(armMask_10979) | (uint64_t)(leftMask_10904)) & 4294967295ULL));
+                            armMask_10989 = ((uint32_t)(((uint64_t)(armMask_10989) | (uint64_t)(leftMask_10914)) & 4294967295ULL));
                             break;
                         }
                         case CaseItemKind_NonePat:
                         {
-                            armMask_10979 = ((uint32_t)(((uint64_t)(armMask_10979) | (uint64_t)(({
-    SLC_UNUSED uint32_t __if_10986 = ((uint32_t)0);
-    if ((sti_10893.kind) == (TyKind_Option)) {
-        __if_10986 = ((uint32_t)2ULL);
+                            armMask_10989 = ((uint32_t)(((uint64_t)(armMask_10989) | (uint64_t)(({
+    SLC_UNUSED uint32_t __if_10996 = ((uint32_t)0);
+    if ((sti_10903.kind) == (TyKind_Option)) {
+        __if_10996 = ((uint32_t)2ULL);
     } else {
-        __if_10986 = ((uint32_t)(((uint64_t)(((uint32_t)((uint64_t)(((uint64_t)1ULL)) & 4294967295ULL))) << ((uint64_t)(((uint32_t)(((uint64_t)(sti_10893.elemsLen) - (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL))) & 31ULL)) & 4294967295ULL));
+        __if_10996 = ((uint32_t)(((uint64_t)(((uint32_t)((uint64_t)(((uint64_t)1ULL)) & 4294967295ULL))) << ((uint64_t)(((uint32_t)(((uint64_t)(sti_10903.elemsLen) - (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL))) & 31ULL)) & 4294967295ULL));
     }
-    __if_10986;
+    __if_10996;
 }))) & 4294967295ULL));
                             break;
                         }
                         default: {
-                            if (((*slc_list_List_CaseRes_at_const((&self->prog.caseRes), (size_t)(cid_10984))).bindsLen) == (((uint32_t)1ULL))) {
-                                armMask_10979 = ((uint32_t)(((uint64_t)(armMask_10979) | (uint64_t)((*slc_list_List_CaseRes_at_const((&self->prog.caseRes), (size_t)(cid_10984))).enumId)) & 4294967295ULL));
+                            if (((*slc_list_List_CaseRes_at_const((&self->prog.caseRes), (size_t)(cid_10994))).bindsLen) == (((uint32_t)1ULL))) {
+                                armMask_10989 = ((uint32_t)(((uint64_t)(armMask_10989) | (uint64_t)((*slc_list_List_CaseRes_at_const((&self->prog.caseRes), (size_t)(cid_10994))).enumId)) & 4294967295ULL));
                             }
                             break;
                         }
                         }
                     }
                 }
-                if ((((((!(arm_10910.isDefault))) && ((armMask_10979) != (((uint32_t)0ULL))))) && ((((uint32_t)(((uint64_t)(armMask_10979) & (uint64_t)(leftMask_10904)) & 4294967295ULL))) == (((uint32_t)0ULL))))) {
-                    ({ __auto_type __op_10987 = self; __auto_type __op_10988 = diags; CheckerState__errCode(__op_10987, __op_10988, ((slc_str){ .ptr = (const uint8_t*)"E0409", .len = 5ULL }), (&arm_10910.sp), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"the arms before this one cover its types", .len = 40ULL }))); });
+                if ((((((!(arm_10920.isDefault))) && ((armMask_10989) != (((uint32_t)0ULL))))) && ((((uint32_t)(((uint64_t)(armMask_10989) & (uint64_t)(leftMask_10914)) & 4294967295ULL))) == (((uint32_t)0ULL))))) {
+                    ({ __auto_type __op_10997 = self; __auto_type __op_10998 = diags; CheckerState__errCode(__op_10997, __op_10998, ((slc_str){ .ptr = (const uint8_t*)"E0409", .len = 5ULL }), (&arm_10920.sp), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"the arms before this one cover its types", .len = 40ULL }))); });
                 }
-                leftMask_10904 = ((uint32_t)(((uint64_t)(leftMask_10904) & (uint64_t)(((uint32_t)((~(uint64_t)(armMask_10979)) & 4294967295ULL)))) & 4294967295ULL));
-                SLC_UNUSED slc_list_List_NarrowFact facts_10989 = slc_list_List_NarrowFact_new();
-                CheckerState__memberFact(self, ast, ex->lhsId, armMask_10979, (&facts_10989));
-                CheckerState__applyFacts(self, ast, (&facts_10989));
-                slc_drop_List_NarrowFact(&facts_10989);
+                leftMask_10914 = ((uint32_t)(((uint64_t)(leftMask_10914) & (uint64_t)(((uint32_t)((~(uint64_t)(armMask_10989)) & 4294967295ULL)))) & 4294967295ULL));
+                SLC_UNUSED slc_list_List_NarrowFact facts_10999 = slc_list_List_NarrowFact_new();
+                CheckerState__memberFact(self, ast, ex->lhsId, armMask_10989, (&facts_10999));
+                CheckerState__applyFacts(self, ast, (&facts_10999));
+                slc_drop_List_NarrowFact(&facts_10999);
             }
-            if (((ex->boolVal) && ((arm_10910.sp.start) == (failedArm_10902)))) {
+            if (((ex->boolVal) && ((arm_10920.sp.start) == (failedArm_10912)))) {
                 CheckerState__popScope(self);
                 continue;
             }
-            SLC_UNUSED uint32_t errs_10990 = diags->errCount;
-            SLC_UNUSED uint32_t bt_10991 = ((uint32_t)0);
+            SLC_UNUSED uint32_t errs_11000 = diags->errCount;
+            SLC_UNUSED uint32_t bt_11001 = ((uint32_t)0);
             if (ex->boolVal) {
-                bt_10991 = CheckerState__checkInlineArm(self, ast, ex, (&arm_10910), st_10892, expected, diags);
+                bt_11001 = CheckerState__checkInlineArm(self, ast, ex, (&arm_10920), st_10902, expected, diags);
             } else {
-                bt_10991 = CheckerState__checkBlock(self, ast, arm_10910.bodyId, expected, diags);
+                bt_11001 = CheckerState__checkBlock(self, ast, arm_10920.bodyId, expected, diags);
             }
-            if ((diags->errCount) != (errs_10990)) {
-                failedArm_10902 = arm_10910.sp.start;
+            if ((diags->errCount) != (errs_11000)) {
+                failedArm_10912 = arm_10920.sp.start;
             }
             CheckerState__popScope(self);
             if ((expected) != (TY_VOID)) {
-                if ((!(setRes_10870))) {
-                    res_10869 = bt_10991;
-                    setRes_10870 = true;
+                if ((!(setRes_10880))) {
+                    res_10879 = bt_11001;
+                    setRes_10880 = true;
                 } else {
-                    res_10869 = CheckerState__joinTypes(self, res_10869, bt_10991);
+                    res_10879 = CheckerState__joinTypes(self, res_10879, bt_11001);
                 }
             }
         }
     }
-    if ((!(hasDefault_10894))) {
-        if ((((sti_10893.kind) == (TyKind_Option)) && ((!(((coveredValue_10895) && (coveredNone_10896))))))) {
-            ({ __auto_type __op_10992 = self; __auto_type __op_10993 = diags; CheckerState__errCode(__op_10992, __op_10993, ((slc_str){ .ptr = (const uint8_t*)"E0410", .len = 5ULL }), (&ex->sp), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"non-exhaustive `if` on `T | None`; cover the value type and `none`, or add `_ =>`", .len = 81ULL }))); });
-        } else if ((((sti_10893.kind) == (TyKind_Union)) && ((leftMask_10904) != (((uint32_t)0ULL))))) {
+    if ((!(hasDefault_10904))) {
+        if ((((sti_10903.kind) == (TyKind_Option)) && ((!(((coveredValue_10905) && (coveredNone_10906))))))) {
+            ({ __auto_type __op_11002 = self; __auto_type __op_11003 = diags; CheckerState__errCode(__op_11002, __op_11003, ((slc_str){ .ptr = (const uint8_t*)"E0410", .len = 5ULL }), (&ex->sp), slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"non-exhaustive `if` on `T | None`; cover the value type and `none`, or add `_ =>`", .len = 81ULL }))); });
+        } else if ((((sti_10903.kind) == (TyKind_Union)) && ((leftMask_10914) != (((uint32_t)0ULL))))) {
             {
-                uint32_t __lo_10995 = (uint32_t)(((uint32_t)0ULL));
-                uint32_t __hi_10996 = (uint32_t)(sti_10893.elemsLen);
-                for (uint32_t __cur_10997 = __lo_10995; __cur_10997 < __hi_10996; __cur_10997++) {
-                    SLC_UNUSED uint32_t i_10994 = __cur_10997;
-                    if ((((uint32_t)(((uint64_t)(((uint32_t)(((uint64_t)(leftMask_10904) & 4294967295ULL) >> ((uint64_t)(i_10994) & 31ULL)))) & (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL))) == (((uint32_t)0ULL))) {
+                uint32_t __lo_11005 = (uint32_t)(((uint32_t)0ULL));
+                uint32_t __hi_11006 = (uint32_t)(sti_10903.elemsLen);
+                for (uint32_t __cur_11007 = __lo_11005; __cur_11007 < __hi_11006; __cur_11007++) {
+                    SLC_UNUSED uint32_t i_11004 = __cur_11007;
+                    if ((((uint32_t)(((uint64_t)(((uint32_t)(((uint64_t)(leftMask_10914) & 4294967295ULL) >> ((uint64_t)(i_11004) & 31ULL)))) & (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL))) == (((uint32_t)0ULL))) {
                         continue;
                     }
-                    SLC_UNUSED slc_string msg_10998 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"non-exhaustive `if` on a union; missing member `", .len = 48ULL }));
-                    ({ slc_string __rd_10999 = TypeArena__mangleOf((&self->prog.types), (*slc_list_List_u32_at_const((&self->prog.types.elemPool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(sti_10893.elemsStart) + (uint64_t)(i_10994)) & 4294967295ULL))) & 18446744073709551615ULL)))))); slc_string_push_str((&msg_10998), slc_string_as_str((&__rd_10999))); slc_drop_String(&__rd_10999); });
-                    slc_string_push_byte((&msg_10998), (uint8_t)(((uint8_t)96U)));
-                    CheckerState__errCode(self, diags, ((slc_str){ .ptr = (const uint8_t*)"E0410", .len = 5ULL }), (&ex->sp), slc_take_String((&msg_10998)));
-                    slc_drop_String(&msg_10998);
+                    SLC_UNUSED slc_string msg_11008 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"non-exhaustive `if` on a union; missing member `", .len = 48ULL }));
+                    ({ slc_string __rd_11009 = TypeArena__mangleOf((&self->prog.types), (*slc_list_List_u32_at_const((&self->prog.types.elemPool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(sti_10903.elemsStart) + (uint64_t)(i_11004)) & 4294967295ULL))) & 18446744073709551615ULL)))))); slc_string_push_str((&msg_11008), slc_string_as_str((&__rd_11009))); slc_drop_String(&__rd_11009); });
+                    slc_string_push_byte((&msg_11008), (uint8_t)(((uint8_t)96U)));
+                    CheckerState__errCode(self, diags, ((slc_str){ .ptr = (const uint8_t*)"E0410", .len = 5ULL }), (&ex->sp), slc_take_String((&msg_11008)));
+                    slc_drop_String(&msg_11008);
                     break;
-                    slc_drop_String(&msg_10998);
+                    slc_drop_String(&msg_11008);
                 }
             }
-        } else if ((sti_10893.kind) == (TyKind_Enum)) {
+        } else if ((sti_10903.kind) == (TyKind_Enum)) {
             {
-                size_t __lo_11001 = (size_t)(((size_t)0ULL));
-                size_t __hi_11002 = (size_t)(slc_list_List_bool_len((&coveredVariants_10897)));
-                for (size_t __cur_11003 = __lo_11001; __cur_11003 < __hi_11002; __cur_11003++) {
-                    SLC_UNUSED size_t vi_11000 = __cur_11003;
-                    if ((!((*slc_list_List_bool_at_const((&coveredVariants_10897), (size_t)(vi_11000)))))) {
-                        SLC_UNUSED slc_string vname_11004 = slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&self->prog.strs), (size_t)((*slc_list_List_ResolvedVariant_at_const((&self->prog.enumVariants), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)((*slc_list_List_EnumInfo_at_const((&self->prog.enums), (size_t)(sti_10893.declId))).variantsStart) + (uint64_t)(((uint32_t)((uint64_t)(vi_11000) & 4294967295ULL)))) & 4294967295ULL))) & 18446744073709551615ULL))))).nameId))));
-                        SLC_UNUSED slc_string msg_11005 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"non-exhaustive `if` on enum; missing variant `", .len = 46ULL }));
-                        slc_string_push_str((&msg_11005), slc_string_as_str((&vname_11004)));
-                        slc_string_push_byte((&msg_11005), (uint8_t)(((uint8_t)96U)));
-                        CheckerState__errCode(self, diags, ((slc_str){ .ptr = (const uint8_t*)"E0410", .len = 5ULL }), (&ex->sp), slc_take_String((&msg_11005)));
-                        slc_drop_String(&msg_11005);
-                        slc_drop_String(&vname_11004);
+                size_t __lo_11011 = (size_t)(((size_t)0ULL));
+                size_t __hi_11012 = (size_t)(slc_list_List_bool_len((&coveredVariants_10907)));
+                for (size_t __cur_11013 = __lo_11011; __cur_11013 < __hi_11012; __cur_11013++) {
+                    SLC_UNUSED size_t vi_11010 = __cur_11013;
+                    if ((!((*slc_list_List_bool_at_const((&coveredVariants_10907), (size_t)(vi_11010)))))) {
+                        SLC_UNUSED slc_string vname_11014 = slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&self->prog.strs), (size_t)((*slc_list_List_ResolvedVariant_at_const((&self->prog.enumVariants), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)((*slc_list_List_EnumInfo_at_const((&self->prog.enums), (size_t)(sti_10903.declId))).variantsStart) + (uint64_t)(((uint32_t)((uint64_t)(vi_11010) & 4294967295ULL)))) & 4294967295ULL))) & 18446744073709551615ULL))))).nameId))));
+                        SLC_UNUSED slc_string msg_11015 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"non-exhaustive `if` on enum; missing variant `", .len = 46ULL }));
+                        slc_string_push_str((&msg_11015), slc_string_as_str((&vname_11014)));
+                        slc_string_push_byte((&msg_11015), (uint8_t)(((uint8_t)96U)));
+                        CheckerState__errCode(self, diags, ((slc_str){ .ptr = (const uint8_t*)"E0410", .len = 5ULL }), (&ex->sp), slc_take_String((&msg_11015)));
+                        slc_drop_String(&msg_11015);
+                        slc_drop_String(&vname_11014);
                         break;
-                        slc_drop_String(&msg_11005);
-                        slc_drop_String(&vname_11004);
+                        slc_drop_String(&msg_11015);
+                        slc_drop_String(&vname_11014);
                     }
                 }
             }
         }
     }
-    uint32_t __ret_11006 = res_10869;
-    slc_drop_List_bool(&coveredVariants_10897);
-    return __ret_11006;
+    uint32_t __ret_11016 = res_10879;
+    slc_drop_List_bool(&coveredVariants_10907);
+    return __ret_11016;
 }
 
 static SLC_UNUSED uint32_t CheckerState__checkCascade(CheckerState* self, Ast* ast, const ExprNode* ex, DiagBag* diags) {
-    SLC_UNUSED uint32_t tt_11007 = CheckerState__checkExpr(self, ast, ex->lhsId, NO_ID, diags);
+    SLC_UNUSED uint32_t tt_11017 = CheckerState__checkExpr(self, ast, ex->lhsId, NO_ID, diags);
     CheckerState__pushScope(self);
-    ({ __auto_type __op_11008 = self; __auto_type __op_11009 = slc_string_from_str(CASCADE_TARGET); CheckerState__defineVar(__op_11008, __op_11009, tt_11007, true, false); });
+    ({ __auto_type __op_11018 = self; __auto_type __op_11019 = slc_string_from_str(CASCADE_TARGET); CheckerState__defineVar(__op_11018, __op_11019, tt_11017, true, false); });
     {
-        uint32_t __lo_11011 = (uint32_t)(((uint32_t)0ULL));
-        uint32_t __hi_11012 = (uint32_t)(ex->itemsLen);
-        for (uint32_t __cur_11013 = __lo_11011; __cur_11013 < __hi_11012; __cur_11013++) {
-            SLC_UNUSED uint32_t i_11010 = __cur_11013;
-            SLC_UNUSED CascadeStepNode st_11014 = (*slc_list_List_CascadeStepNode_at_const((&ast->cascadeSteps), (size_t)((*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(ex->itemsStart) + (uint64_t)(i_11010)) & 4294967295ULL))) & 18446744073709551615ULL))))))));
-            SLC_UNUSED CascadeStepKind __sc_11015 = st_11014.kind;
-            switch (__sc_11015) {
+        uint32_t __lo_11021 = (uint32_t)(((uint32_t)0ULL));
+        uint32_t __hi_11022 = (uint32_t)(ex->itemsLen);
+        for (uint32_t __cur_11023 = __lo_11021; __cur_11023 < __hi_11022; __cur_11023++) {
+            SLC_UNUSED uint32_t i_11020 = __cur_11023;
+            SLC_UNUSED CascadeStepNode st_11024 = (*slc_list_List_CascadeStepNode_at_const((&ast->cascadeSteps), (size_t)((*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(ex->itemsStart) + (uint64_t)(i_11020)) & 4294967295ULL))) & 18446744073709551615ULL))))))));
+            SLC_UNUSED CascadeStepKind __sc_11025 = st_11024.kind;
+            switch (__sc_11025) {
             case CascadeStepKind_Assign:
             {
-                SLC_UNUSED uint32_t lt_11016 = CheckerState__checkExpr(self, ast, st_11014.exprId, NO_ID, diags);
-                CheckerState__checkWritable(self, ast, st_11014.exprId, diags);
-                SLC_UNUSED uint32_t __discard_11017 = CheckerState__checkExpr(self, ast, st_11014.rhsId, lt_11016, diags);
-                SLC_UNUSED Span _astArg45_11018 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(st_11014.rhsId))).sp;
-                SLC_UNUSED bool __discard_11019 = CheckerState__unifyAssign(self, ast, lt_11016, st_11014.rhsId, (&_astArg45_11018), diags);
+                SLC_UNUSED uint32_t lt_11026 = CheckerState__checkExpr(self, ast, st_11024.exprId, NO_ID, diags);
+                CheckerState__checkWritable(self, ast, st_11024.exprId, diags);
+                SLC_UNUSED uint32_t __discard_11027 = CheckerState__checkExpr(self, ast, st_11024.rhsId, lt_11026, diags);
+                SLC_UNUSED Span _astArg45_11028 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(st_11024.rhsId))).sp;
+                SLC_UNUSED bool __discard_11029 = CheckerState__unifyAssign(self, ast, lt_11026, st_11024.rhsId, (&_astArg45_11028), diags);
                 break;
             }
             case CascadeStepKind_Call:
             {
-                SLC_UNUSED uint32_t __discard_11020 = CheckerState__checkExpr(self, ast, st_11014.exprId, TY_VOID, diags);
+                SLC_UNUSED uint32_t __discard_11030 = CheckerState__checkExpr(self, ast, st_11024.exprId, TY_VOID, diags);
                 break;
             }
             default: break;
@@ -42632,32 +42673,32 @@ static SLC_UNUSED uint32_t CheckerState__checkCascade(CheckerState* self, Ast* a
         }
     }
     CheckerState__popScope(self);
-    return tt_11007;
+    return tt_11017;
 }
 
 static SLC_UNUSED CheckedProg slc_fn_checkFiles(const SourceMap* sm, Ast* ast, DiagBag* diags) {
-    SLC_UNUSED CheckerState cs_11021 = ((CheckerState){ .prog = slc_fn_newCheckedProg(ast), .vars = slc_list_List_ScopeVar_new(), .scopeMarks = slc_list_List_u32_new(), .curRet = TY_VOID, .inLoop = ((uint32_t)0ULL), .inDefer = false, .hasPkg = false, .curPkg = slc_string_new(), .curImports = slc_list_List_String_new(), .methodNames = slc_list_List_String_new(), .genericStructs = slc_map_Map_String_u32_new(), .genericFuncs = slc_map_Map_String_u32_new(), .genericMethods = slc_map_Map_String_u32_new(), .genericNames = slc_map_Map_String_bool_new(), .genericImpls = slc_list_List_u32_new(), .interfaceMap = slc_map_Map_String_u32_new(), .monoStructs = slc_map_Map_String_u32_new(), .monoFuncs = slc_map_Map_String_u32_new(), .typeSubst = slc_map_Map_String_u32_new(), .constSubst = slc_map_Map_String_u64_new(), .constSubstTypes = slc_map_Map_String_u32_new(), .loopWants = slc_list_List_u32_new(), .loopTypes = slc_map_Map_u32_u32_new(), .loopsDone = slc_list_List_u32_new(), .inlineArms = slc_map_Map_u32_u64_new(), .leftMasks = slc_map_Map_u32_u32_new(), .substNames = slc_list_List_String_new(), .pending = slc_list_List_PendingBody_new(), .pendingTypes = slc_list_List_PendingSubst_new(), .pendingConsts = slc_list_List_PendingSubst_new() });
-    CheckerState__collectDecls((&cs_11021), ast, diags);
-    CheckerState__checkBodies((&cs_11021), ast, diags);
+    SLC_UNUSED CheckerState cs_11031 = ((CheckerState){ .prog = slc_fn_newCheckedProg(ast), .vars = slc_list_List_ScopeVar_new(), .scopeMarks = slc_list_List_u32_new(), .curRet = TY_VOID, .inLoop = ((uint32_t)0ULL), .inDefer = false, .hasPkg = false, .curPkg = slc_string_new(), .curImports = slc_list_List_String_new(), .methodNames = slc_list_List_String_new(), .genericStructs = slc_map_Map_String_u32_new(), .genericFuncs = slc_map_Map_String_u32_new(), .genericMethods = slc_map_Map_String_u32_new(), .genericNames = slc_map_Map_String_bool_new(), .genericImpls = slc_list_List_u32_new(), .interfaceMap = slc_map_Map_String_u32_new(), .monoStructs = slc_map_Map_String_u32_new(), .monoFuncs = slc_map_Map_String_u32_new(), .typeSubst = slc_map_Map_String_u32_new(), .constSubst = slc_map_Map_String_u64_new(), .constSubstTypes = slc_map_Map_String_u32_new(), .loopWants = slc_list_List_u32_new(), .loopTypes = slc_map_Map_u32_u32_new(), .loopsDone = slc_list_List_u32_new(), .inlineArms = slc_map_Map_u32_u64_new(), .leftMasks = slc_map_Map_u32_u32_new(), .substNames = slc_list_List_String_new(), .pending = slc_list_List_PendingBody_new(), .pendingTypes = slc_list_List_PendingSubst_new(), .pendingConsts = slc_list_List_PendingSubst_new() });
+    CheckerState__collectDecls((&cs_11031), ast, diags);
+    CheckerState__checkBodies((&cs_11031), ast, diags);
     if ((!(DiagBag__hasErrors(diags)))) {
-        slc_fn_validateProgram(ast, (&cs_11021.prog), diags);
+        slc_fn_validateProgram(ast, (&cs_11031.prog), diags);
     }
     if ((!(DiagBag__hasErrors(diags)))) {
-        slc_fn_checkPatternsAndDiscards(ast, (&cs_11021.prog), diags);
-        slc_fn_checkBorrows(ast, (&cs_11021.prog), diags);
+        slc_fn_checkPatternsAndDiscards(ast, (&cs_11031.prog), diags);
+        slc_fn_checkBorrows(ast, (&cs_11031.prog), diags);
     }
-    CheckedProg __ret_11023 = slc_take_CheckedProg((&cs_11021.prog));
-    slc_drop_CheckerState(&cs_11021);
-    return __ret_11023;
+    CheckedProg __ret_11033 = slc_take_CheckedProg((&cs_11031.prog));
+    slc_drop_CheckerState(&cs_11031);
+    return __ret_11033;
 }
 
 static SLC_UNUSED bool slc_fn_typeIsSecondClass(const CheckedProg* prog, uint32_t tid, uint32_t depth) {
     if ((((((((tid) == (NO_ID)) || ((tid) == (TY_ERROR)))) || ((((size_t)((uint64_t)(tid) & 18446744073709551615ULL))) >= (slc_list_List_TypeInfo_len((&prog->types.infos)))))) || ((depth) > (((uint32_t)32ULL))))) {
         return false;
     }
-    SLC_UNUSED TypeInfo ti_11024 = (*slc_list_List_TypeInfo_at_const((&prog->types.infos), (size_t)(tid)));
-    SLC_UNUSED TyKind __sc_11025 = ti_11024.kind;
-    switch (__sc_11025) {
+    SLC_UNUSED TypeInfo ti_11034 = (*slc_list_List_TypeInfo_at_const((&prog->types.infos), (size_t)(tid)));
+    SLC_UNUSED TyKind __sc_11035 = ti_11034.kind;
+    switch (__sc_11035) {
     case TyKind_Slice:
     case TyKind_View:
     {
@@ -42669,23 +42710,23 @@ static SLC_UNUSED bool slc_fn_typeIsSecondClass(const CheckedProg* prog, uint32_
     case TyKind_List:
     case TyKind_Own:
     {
-        return slc_fn_typeIsSecondClass(prog, ti_11024.elem, ((uint32_t)(((uint64_t)(depth) + (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL)));
+        return slc_fn_typeIsSecondClass(prog, ti_11034.elem, ((uint32_t)(((uint64_t)(depth) + (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL)));
         SLC_UNREACHABLE();
     }
     case TyKind_Map:
     {
-        return ((slc_fn_typeIsSecondClass(prog, ti_11024.key, ((uint32_t)(((uint64_t)(depth) + (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL)))) || (slc_fn_typeIsSecondClass(prog, ti_11024.val, ((uint32_t)(((uint64_t)(depth) + (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL)))));
+        return ((slc_fn_typeIsSecondClass(prog, ti_11034.key, ((uint32_t)(((uint64_t)(depth) + (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL)))) || (slc_fn_typeIsSecondClass(prog, ti_11034.val, ((uint32_t)(((uint64_t)(depth) + (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL)))));
         SLC_UNREACHABLE();
     }
     case TyKind_Tuple:
     case TyKind_Union:
     {
         {
-            uint32_t __lo_11027 = (uint32_t)(((uint32_t)0ULL));
-            uint32_t __hi_11028 = (uint32_t)(ti_11024.elemsLen);
-            for (uint32_t __cur_11029 = __lo_11027; __cur_11029 < __hi_11028; __cur_11029++) {
-                SLC_UNUSED uint32_t i_11026 = __cur_11029;
-                if (slc_fn_typeIsSecondClass(prog, (*slc_list_List_u32_at_const((&prog->types.elemPool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(ti_11024.elemsStart) + (uint64_t)(i_11026)) & 4294967295ULL))) & 18446744073709551615ULL))))), ((uint32_t)(((uint64_t)(depth) + (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL)))) {
+            uint32_t __lo_11037 = (uint32_t)(((uint32_t)0ULL));
+            uint32_t __hi_11038 = (uint32_t)(ti_11034.elemsLen);
+            for (uint32_t __cur_11039 = __lo_11037; __cur_11039 < __hi_11038; __cur_11039++) {
+                SLC_UNUSED uint32_t i_11036 = __cur_11039;
+                if (slc_fn_typeIsSecondClass(prog, (*slc_list_List_u32_at_const((&prog->types.elemPool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(ti_11034.elemsStart) + (uint64_t)(i_11036)) & 4294967295ULL))) & 18446744073709551615ULL))))), ((uint32_t)(((uint64_t)(depth) + (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL)))) {
                     return true;
                 }
             }
@@ -42708,9 +42749,9 @@ static SLC_UNUSED slc_tup_Tup_u64_u64 slc_fn_typeLayout(const CheckedProg* prog,
     if ((((((((tid) == (NO_ID)) || ((tid) == (TY_ERROR)))) || ((((size_t)((uint64_t)(tid) & 18446744073709551615ULL))) >= (slc_list_List_TypeInfo_len((&prog->types.infos)))))) || ((depth) > (((uint32_t)32ULL))))) {
         return ((slc_tup_Tup_u64_u64){ ._0 = ((uint64_t)0ULL), ._1 = ((uint64_t)1ULL) });
     }
-    SLC_UNUSED TypeInfo ti_11031 = (*slc_list_List_TypeInfo_at_const((&prog->types.infos), (size_t)(tid)));
-    SLC_UNUSED TyKind __sc_11032 = ti_11031.kind;
-    switch (__sc_11032) {
+    SLC_UNUSED TypeInfo ti_11041 = (*slc_list_List_TypeInfo_at_const((&prog->types.infos), (size_t)(tid)));
+    SLC_UNUSED TyKind __sc_11042 = ti_11041.kind;
+    switch (__sc_11042) {
     case TyKind_Bool:
     case TyKind_NoneType:
     {
@@ -42721,19 +42762,19 @@ static SLC_UNUSED slc_tup_Tup_u64_u64 slc_fn_typeLayout(const CheckedProg* prog,
     case TyKind_Endian:
     case TyKind_Float:
     {
-        SLC_UNUSED uint64_t n_11034 = ((uint64_t)0);
-        if (ti_11031.isUsize) {
-            n_11034 = ((uint64_t)8ULL);
-        } else if ((ti_11031.width) <= (((uint8_t)8ULL))) {
-            n_11034 = ((uint64_t)1ULL);
-        } else if ((ti_11031.width) <= (((uint8_t)16ULL))) {
-            n_11034 = ((uint64_t)2ULL);
-        } else if ((ti_11031.width) <= (((uint8_t)32ULL))) {
-            n_11034 = ((uint64_t)4ULL);
+        SLC_UNUSED uint64_t n_11044 = ((uint64_t)0);
+        if (ti_11041.isUsize) {
+            n_11044 = ((uint64_t)8ULL);
+        } else if ((ti_11041.width) <= (((uint8_t)8ULL))) {
+            n_11044 = ((uint64_t)1ULL);
+        } else if ((ti_11041.width) <= (((uint8_t)16ULL))) {
+            n_11044 = ((uint64_t)2ULL);
+        } else if ((ti_11041.width) <= (((uint8_t)32ULL))) {
+            n_11044 = ((uint64_t)4ULL);
         } else {
-            n_11034 = ((uint64_t)8ULL);
+            n_11044 = ((uint64_t)8ULL);
         }
-        return ((slc_tup_Tup_u64_u64){ ._0 = n_11034, ._1 = n_11034 });
+        return ((slc_tup_Tup_u64_u64){ ._0 = n_11044, ._1 = n_11044 });
         SLC_UNREACHABLE();
     }
     case TyKind_Str:
@@ -42760,114 +42801,114 @@ static SLC_UNUSED slc_tup_Tup_u64_u64 slc_fn_typeLayout(const CheckedProg* prog,
     }
     case TyKind_Array:
     {
-        SLC_UNUSED slc_tup_Tup_u64_u64 e_11040 = slc_fn_typeLayout(prog, ti_11031.elem, ((uint32_t)(((uint64_t)(depth) + (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL)));
-        return ((slc_tup_Tup_u64_u64){ ._0 = ((uint64_t)(((uint64_t)((e_11040)._0) * (uint64_t)(ti_11031.arrLen)) & 18446744073709551615ULL)), ._1 = (e_11040)._1 });
+        SLC_UNUSED slc_tup_Tup_u64_u64 e_11050 = slc_fn_typeLayout(prog, ti_11041.elem, ((uint32_t)(((uint64_t)(depth) + (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL)));
+        return ((slc_tup_Tup_u64_u64){ ._0 = ((uint64_t)(((uint64_t)((e_11050)._0) * (uint64_t)(ti_11041.arrLen)) & 18446744073709551615ULL)), ._1 = (e_11050)._1 });
         SLC_UNREACHABLE();
     }
     case TyKind_BitStruct:
     {
-        return slc_fn_typeLayout(prog, (*slc_list_List_BitStructInfo_at_const((&prog->bitstructs), (size_t)(ti_11031.declId))).backingType, ((uint32_t)(((uint64_t)(depth) + (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL)));
+        return slc_fn_typeLayout(prog, (*slc_list_List_BitStructInfo_at_const((&prog->bitstructs), (size_t)(ti_11041.declId))).backingType, ((uint32_t)(((uint64_t)(depth) + (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL)));
         SLC_UNREACHABLE();
     }
     case TyKind_Struct:
     {
-        SLC_UNUSED uint64_t size_11042 = ((uint64_t)0ULL);
-        SLC_UNUSED uint64_t align_11043 = ((uint64_t)1ULL);
-        SLC_UNUSED StructInfo st_11044 = (*slc_list_List_StructInfo_at_const((&prog->structs), (size_t)(ti_11031.declId)));
+        SLC_UNUSED uint64_t size_11052 = ((uint64_t)0ULL);
+        SLC_UNUSED uint64_t align_11053 = ((uint64_t)1ULL);
+        SLC_UNUSED StructInfo st_11054 = (*slc_list_List_StructInfo_at_const((&prog->structs), (size_t)(ti_11041.declId)));
         {
-            uint32_t __lo_11046 = (uint32_t)(((uint32_t)0ULL));
-            uint32_t __hi_11047 = (uint32_t)(st_11044.fieldsLen);
-            for (uint32_t __cur_11048 = __lo_11046; __cur_11048 < __hi_11047; __cur_11048++) {
-                SLC_UNUSED uint32_t i_11045 = __cur_11048;
-                SLC_UNUSED slc_tup_Tup_u64_u64 f_11049 = slc_fn_typeLayout(prog, (*slc_list_List_ResolvedField_at_const((&prog->structFields), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(st_11044.fieldsStart) + (uint64_t)(i_11045)) & 4294967295ULL))) & 18446744073709551615ULL))))).typeId, ((uint32_t)(((uint64_t)(depth) + (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL)));
-                size_11042 = ((uint64_t)(((uint64_t)(slc_fn_alignUp(size_11042, (f_11049)._1)) + (uint64_t)((f_11049)._0)) & 18446744073709551615ULL));
-                if (((f_11049)._1) > (align_11043)) {
-                    align_11043 = (f_11049)._1;
+            uint32_t __lo_11056 = (uint32_t)(((uint32_t)0ULL));
+            uint32_t __hi_11057 = (uint32_t)(st_11054.fieldsLen);
+            for (uint32_t __cur_11058 = __lo_11056; __cur_11058 < __hi_11057; __cur_11058++) {
+                SLC_UNUSED uint32_t i_11055 = __cur_11058;
+                SLC_UNUSED slc_tup_Tup_u64_u64 f_11059 = slc_fn_typeLayout(prog, (*slc_list_List_ResolvedField_at_const((&prog->structFields), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(st_11054.fieldsStart) + (uint64_t)(i_11055)) & 4294967295ULL))) & 18446744073709551615ULL))))).typeId, ((uint32_t)(((uint64_t)(depth) + (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL)));
+                size_11052 = ((uint64_t)(((uint64_t)(slc_fn_alignUp(size_11052, (f_11059)._1)) + (uint64_t)((f_11059)._0)) & 18446744073709551615ULL));
+                if (((f_11059)._1) > (align_11053)) {
+                    align_11053 = (f_11059)._1;
                 }
             }
         }
-        return ((slc_tup_Tup_u64_u64){ ._0 = slc_fn_alignUp(size_11042, align_11043), ._1 = align_11043 });
+        return ((slc_tup_Tup_u64_u64){ ._0 = slc_fn_alignUp(size_11052, align_11053), ._1 = align_11053 });
         SLC_UNREACHABLE();
     }
     case TyKind_Tuple:
     {
-        SLC_UNUSED uint64_t size_11051 = ((uint64_t)0ULL);
-        SLC_UNUSED uint64_t align_11052 = ((uint64_t)1ULL);
-        {
-            uint32_t __lo_11054 = (uint32_t)(((uint32_t)0ULL));
-            uint32_t __hi_11055 = (uint32_t)(ti_11031.elemsLen);
-            for (uint32_t __cur_11056 = __lo_11054; __cur_11056 < __hi_11055; __cur_11056++) {
-                SLC_UNUSED uint32_t i_11053 = __cur_11056;
-                SLC_UNUSED slc_tup_Tup_u64_u64 f_11057 = slc_fn_typeLayout(prog, (*slc_list_List_u32_at_const((&prog->types.elemPool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(ti_11031.elemsStart) + (uint64_t)(i_11053)) & 4294967295ULL))) & 18446744073709551615ULL))))), ((uint32_t)(((uint64_t)(depth) + (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL)));
-                size_11051 = ((uint64_t)(((uint64_t)(slc_fn_alignUp(size_11051, (f_11057)._1)) + (uint64_t)((f_11057)._0)) & 18446744073709551615ULL));
-                if (((f_11057)._1) > (align_11052)) {
-                    align_11052 = (f_11057)._1;
-                }
-            }
-        }
-        return ((slc_tup_Tup_u64_u64){ ._0 = slc_fn_alignUp(size_11051, align_11052), ._1 = align_11052 });
-        SLC_UNREACHABLE();
-    }
-    case TyKind_Option:
-    {
-        SLC_UNUSED slc_tup_Tup_u64_u64 e_11059 = slc_fn_typeLayout(prog, ti_11031.elem, ((uint32_t)(((uint64_t)(depth) + (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL)));
-        return ((slc_tup_Tup_u64_u64){ ._0 = slc_fn_alignUp(((uint64_t)(((uint64_t)((e_11059)._0) + (uint64_t)(((uint64_t)1ULL))) & 18446744073709551615ULL)), (e_11059)._1), ._1 = (e_11059)._1 });
-        SLC_UNREACHABLE();
-    }
-    case TyKind_Union:
-    {
         SLC_UNUSED uint64_t size_11061 = ((uint64_t)0ULL);
-        SLC_UNUSED uint64_t align_11062 = ((uint64_t)4ULL);
+        SLC_UNUSED uint64_t align_11062 = ((uint64_t)1ULL);
         {
             uint32_t __lo_11064 = (uint32_t)(((uint32_t)0ULL));
-            uint32_t __hi_11065 = (uint32_t)(ti_11031.elemsLen);
+            uint32_t __hi_11065 = (uint32_t)(ti_11041.elemsLen);
             for (uint32_t __cur_11066 = __lo_11064; __cur_11066 < __hi_11065; __cur_11066++) {
                 SLC_UNUSED uint32_t i_11063 = __cur_11066;
-                SLC_UNUSED slc_tup_Tup_u64_u64 f_11067 = slc_fn_typeLayout(prog, (*slc_list_List_u32_at_const((&prog->types.elemPool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(ti_11031.elemsStart) + (uint64_t)(i_11063)) & 4294967295ULL))) & 18446744073709551615ULL))))), ((uint32_t)(((uint64_t)(depth) + (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL)));
-                if (((f_11067)._0) > (size_11061)) {
-                    size_11061 = (f_11067)._0;
-                }
+                SLC_UNUSED slc_tup_Tup_u64_u64 f_11067 = slc_fn_typeLayout(prog, (*slc_list_List_u32_at_const((&prog->types.elemPool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(ti_11041.elemsStart) + (uint64_t)(i_11063)) & 4294967295ULL))) & 18446744073709551615ULL))))), ((uint32_t)(((uint64_t)(depth) + (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL)));
+                size_11061 = ((uint64_t)(((uint64_t)(slc_fn_alignUp(size_11061, (f_11067)._1)) + (uint64_t)((f_11067)._0)) & 18446744073709551615ULL));
                 if (((f_11067)._1) > (align_11062)) {
                     align_11062 = (f_11067)._1;
                 }
             }
         }
-        return ((slc_tup_Tup_u64_u64){ ._0 = slc_fn_alignUp(((uint64_t)(((uint64_t)(align_11062) + (uint64_t)(size_11061)) & 18446744073709551615ULL)), align_11062), ._1 = align_11062 });
+        return ((slc_tup_Tup_u64_u64){ ._0 = slc_fn_alignUp(size_11061, align_11062), ._1 = align_11062 });
         SLC_UNREACHABLE();
     }
-    case TyKind_Enum:
+    case TyKind_Option:
     {
-        SLC_UNUSED EnumInfo en_11069 = (*slc_list_List_EnumInfo_at_const((&prog->enums), (size_t)(ti_11031.declId)));
-        if ((!(en_11069.hasPayloads))) {
-            return ((slc_tup_Tup_u64_u64){ ._0 = ((uint64_t)4ULL), ._1 = ((uint64_t)4ULL) });
-        }
+        SLC_UNUSED slc_tup_Tup_u64_u64 e_11069 = slc_fn_typeLayout(prog, ti_11041.elem, ((uint32_t)(((uint64_t)(depth) + (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL)));
+        return ((slc_tup_Tup_u64_u64){ ._0 = slc_fn_alignUp(((uint64_t)(((uint64_t)((e_11069)._0) + (uint64_t)(((uint64_t)1ULL))) & 18446744073709551615ULL)), (e_11069)._1), ._1 = (e_11069)._1 });
+        SLC_UNREACHABLE();
+    }
+    case TyKind_Union:
+    {
         SLC_UNUSED uint64_t size_11071 = ((uint64_t)0ULL);
         SLC_UNUSED uint64_t align_11072 = ((uint64_t)4ULL);
         {
             uint32_t __lo_11074 = (uint32_t)(((uint32_t)0ULL));
-            uint32_t __hi_11075 = (uint32_t)(en_11069.variantsLen);
+            uint32_t __hi_11075 = (uint32_t)(ti_11041.elemsLen);
             for (uint32_t __cur_11076 = __lo_11074; __cur_11076 < __hi_11075; __cur_11076++) {
                 SLC_UNUSED uint32_t i_11073 = __cur_11076;
-                SLC_UNUSED ResolvedVariant v_11077 = (*slc_list_List_ResolvedVariant_at_const((&prog->enumVariants), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(en_11069.variantsStart) + (uint64_t)(i_11073)) & 4294967295ULL))) & 18446744073709551615ULL)))));
-                SLC_UNUSED uint64_t vs_11078 = ((uint64_t)0ULL);
-                {
-                    uint32_t __lo_11080 = (uint32_t)(((uint32_t)0ULL));
-                    uint32_t __hi_11081 = (uint32_t)(v_11077.payloadsLen);
-                    for (uint32_t __cur_11082 = __lo_11080; __cur_11082 < __hi_11081; __cur_11082++) {
-                        SLC_UNUSED uint32_t j_11079 = __cur_11082;
-                        SLC_UNUSED slc_tup_Tup_u64_u64 f_11083 = slc_fn_typeLayout(prog, (*slc_list_List_u32_at_const((&prog->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(v_11077.payloadsStart) + (uint64_t)(j_11079)) & 4294967295ULL))) & 18446744073709551615ULL))))), ((uint32_t)(((uint64_t)(depth) + (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL)));
-                        vs_11078 = ((uint64_t)(((uint64_t)(slc_fn_alignUp(vs_11078, (f_11083)._1)) + (uint64_t)((f_11083)._0)) & 18446744073709551615ULL));
-                        if (((f_11083)._1) > (align_11072)) {
-                            align_11072 = (f_11083)._1;
-                        }
-                    }
+                SLC_UNUSED slc_tup_Tup_u64_u64 f_11077 = slc_fn_typeLayout(prog, (*slc_list_List_u32_at_const((&prog->types.elemPool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(ti_11041.elemsStart) + (uint64_t)(i_11073)) & 4294967295ULL))) & 18446744073709551615ULL))))), ((uint32_t)(((uint64_t)(depth) + (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL)));
+                if (((f_11077)._0) > (size_11071)) {
+                    size_11071 = (f_11077)._0;
                 }
-                if ((vs_11078) > (size_11071)) {
-                    size_11071 = vs_11078;
+                if (((f_11077)._1) > (align_11072)) {
+                    align_11072 = (f_11077)._1;
                 }
             }
         }
         return ((slc_tup_Tup_u64_u64){ ._0 = slc_fn_alignUp(((uint64_t)(((uint64_t)(align_11072) + (uint64_t)(size_11071)) & 18446744073709551615ULL)), align_11072), ._1 = align_11072 });
+        SLC_UNREACHABLE();
+    }
+    case TyKind_Enum:
+    {
+        SLC_UNUSED EnumInfo en_11079 = (*slc_list_List_EnumInfo_at_const((&prog->enums), (size_t)(ti_11041.declId)));
+        if ((!(en_11079.hasPayloads))) {
+            return ((slc_tup_Tup_u64_u64){ ._0 = ((uint64_t)4ULL), ._1 = ((uint64_t)4ULL) });
+        }
+        SLC_UNUSED uint64_t size_11081 = ((uint64_t)0ULL);
+        SLC_UNUSED uint64_t align_11082 = ((uint64_t)4ULL);
+        {
+            uint32_t __lo_11084 = (uint32_t)(((uint32_t)0ULL));
+            uint32_t __hi_11085 = (uint32_t)(en_11079.variantsLen);
+            for (uint32_t __cur_11086 = __lo_11084; __cur_11086 < __hi_11085; __cur_11086++) {
+                SLC_UNUSED uint32_t i_11083 = __cur_11086;
+                SLC_UNUSED ResolvedVariant v_11087 = (*slc_list_List_ResolvedVariant_at_const((&prog->enumVariants), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(en_11079.variantsStart) + (uint64_t)(i_11083)) & 4294967295ULL))) & 18446744073709551615ULL)))));
+                SLC_UNUSED uint64_t vs_11088 = ((uint64_t)0ULL);
+                {
+                    uint32_t __lo_11090 = (uint32_t)(((uint32_t)0ULL));
+                    uint32_t __hi_11091 = (uint32_t)(v_11087.payloadsLen);
+                    for (uint32_t __cur_11092 = __lo_11090; __cur_11092 < __hi_11091; __cur_11092++) {
+                        SLC_UNUSED uint32_t j_11089 = __cur_11092;
+                        SLC_UNUSED slc_tup_Tup_u64_u64 f_11093 = slc_fn_typeLayout(prog, (*slc_list_List_u32_at_const((&prog->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(v_11087.payloadsStart) + (uint64_t)(j_11089)) & 4294967295ULL))) & 18446744073709551615ULL))))), ((uint32_t)(((uint64_t)(depth) + (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL)));
+                        vs_11088 = ((uint64_t)(((uint64_t)(slc_fn_alignUp(vs_11088, (f_11093)._1)) + (uint64_t)((f_11093)._0)) & 18446744073709551615ULL));
+                        if (((f_11093)._1) > (align_11082)) {
+                            align_11082 = (f_11093)._1;
+                        }
+                    }
+                }
+                if ((vs_11088) > (size_11081)) {
+                    size_11081 = vs_11088;
+                }
+            }
+        }
+        return ((slc_tup_Tup_u64_u64){ ._0 = slc_fn_alignUp(((uint64_t)(((uint64_t)(align_11082) + (uint64_t)(size_11081)) & 18446744073709551615ULL)), align_11082), ._1 = align_11082 });
         SLC_UNREACHABLE();
     }
     default: {
@@ -42878,18 +42919,18 @@ static SLC_UNUSED slc_tup_Tup_u64_u64 slc_fn_typeLayout(const CheckedProg* prog,
 }
 
 static SLC_UNUSED bool slc_fn_structHasAttr(const Ast* ast, const CheckedProg* prog, uint32_t sid, slc_str name) {
-    SLC_UNUSED uint32_t did_11086 = (*slc_list_List_StructInfo_at_const((&prog->structs), (size_t)(sid))).declId;
-    if ((did_11086) == (NO_ID)) {
+    SLC_UNUSED uint32_t did_11096 = (*slc_list_List_StructInfo_at_const((&prog->structs), (size_t)(sid))).declId;
+    if ((did_11096) == (NO_ID)) {
         return false;
     }
-    SLC_UNUSED DeclNode d_11087 = (*slc_list_List_DeclNode_at_const((&ast->decls), (size_t)(did_11086)));
+    SLC_UNUSED DeclNode d_11097 = (*slc_list_List_DeclNode_at_const((&ast->decls), (size_t)(did_11096)));
     {
-        uint32_t __lo_11089 = (uint32_t)(((uint32_t)0ULL));
-        uint32_t __hi_11090 = (uint32_t)(d_11087.attrsLen);
-        for (uint32_t __cur_11091 = __lo_11089; __cur_11091 < __hi_11090; __cur_11091++) {
-            SLC_UNUSED uint32_t i_11088 = __cur_11091;
-            SLC_UNUSED AttrNode a_11092 = (*slc_list_List_AttrNode_at_const((&ast->attrs), (size_t)((*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(d_11087.attrsStart) + (uint64_t)(i_11088)) & 4294967295ULL))) & 18446744073709551615ULL))))))));
-            if ((((a_11092.name) != (NO_ID)) && (slc_str_eq(slc_string_as_str(slc_list_List_String_at_const((&ast->strs), (size_t)(a_11092.name))), name)))) {
+        uint32_t __lo_11099 = (uint32_t)(((uint32_t)0ULL));
+        uint32_t __hi_11100 = (uint32_t)(d_11097.attrsLen);
+        for (uint32_t __cur_11101 = __lo_11099; __cur_11101 < __hi_11100; __cur_11101++) {
+            SLC_UNUSED uint32_t i_11098 = __cur_11101;
+            SLC_UNUSED AttrNode a_11102 = (*slc_list_List_AttrNode_at_const((&ast->attrs), (size_t)((*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(d_11097.attrsStart) + (uint64_t)(i_11098)) & 4294967295ULL))) & 18446744073709551615ULL))))))));
+            if ((((a_11102.name) != (NO_ID)) && (slc_str_eq(slc_string_as_str(slc_list_List_String_at_const((&ast->strs), (size_t)(a_11102.name))), name)))) {
                 return true;
             }
         }
@@ -42901,12 +42942,12 @@ static SLC_UNUSED bool slc_fn_typeHas(const Ast* ast, const CheckedProg* prog, u
     if ((((((((tid) == (NO_ID)) || ((tid) == (TY_ERROR)))) || ((((size_t)((uint64_t)(tid) & 18446744073709551615ULL))) >= (slc_list_List_TypeInfo_len((&prog->types.infos)))))) || ((depth) > (((uint32_t)32ULL))))) {
         return false;
     }
-    SLC_UNUSED TypeInfo ti_11093 = (*slc_list_List_TypeInfo_at_const((&prog->types.infos), (size_t)(tid)));
-    if ((((((what) == (TypeTrait_MovesOnUse)) && ((((ti_11093.kind) == (TyKind_Array)) || ((ti_11093.kind) == (TyKind_Struct)))))) && (((slc_fn_typeLayout(prog, tid, ((uint32_t)0ULL)))._0) > (((uint64_t)64ULL))))) {
+    SLC_UNUSED TypeInfo ti_11103 = (*slc_list_List_TypeInfo_at_const((&prog->types.infos), (size_t)(tid)));
+    if ((((((what) == (TypeTrait_MovesOnUse)) && ((((ti_11103.kind) == (TyKind_Array)) || ((ti_11103.kind) == (TyKind_Struct)))))) && (((slc_fn_typeLayout(prog, tid, ((uint32_t)0ULL)))._0) > (((uint64_t)64ULL))))) {
         return true;
     }
-    SLC_UNUSED TyKind __sc_11094 = ti_11093.kind;
-    switch (__sc_11094) {
+    SLC_UNUSED TyKind __sc_11104 = ti_11103.kind;
+    switch (__sc_11104) {
     case TyKind_String:
     {
         return (what) != (TypeTrait_Linear);
@@ -42915,7 +42956,7 @@ static SLC_UNUSED bool slc_fn_typeHas(const Ast* ast, const CheckedProg* prog, u
     case TyKind_List:
     case TyKind_Own:
     {
-        return (((what) != (TypeTrait_Linear)) || (slc_fn_typeHas(ast, prog, ti_11093.elem, what, ((uint32_t)(((uint64_t)(depth) + (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL)))));
+        return (((what) != (TypeTrait_Linear)) || (slc_fn_typeHas(ast, prog, ti_11103.elem, what, ((uint32_t)(((uint64_t)(depth) + (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL)))));
         SLC_UNREACHABLE();
     }
     case TyKind_Map:
@@ -42926,27 +42967,27 @@ static SLC_UNUSED bool slc_fn_typeHas(const Ast* ast, const CheckedProg* prog, u
     case TyKind_Array:
     case TyKind_Option:
     {
-        return slc_fn_typeHas(ast, prog, ti_11093.elem, what, ((uint32_t)(((uint64_t)(depth) + (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL)));
+        return slc_fn_typeHas(ast, prog, ti_11103.elem, what, ((uint32_t)(((uint64_t)(depth) + (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL)));
         SLC_UNREACHABLE();
     }
     case TyKind_Struct:
     {
-        SLC_UNUSED StructInfo st_11095 = (*slc_list_List_StructInfo_at_const((&prog->structs), (size_t)(ti_11093.declId)));
-        if ((((what) != (TypeTrait_Linear)) && ((st_11095.dropFnId) != (NO_ID)))) {
+        SLC_UNUSED StructInfo st_11105 = (*slc_list_List_StructInfo_at_const((&prog->structs), (size_t)(ti_11103.declId)));
+        if ((((what) != (TypeTrait_Linear)) && ((st_11105.dropFnId) != (NO_ID)))) {
             return true;
         }
-        if ((((what) != (TypeTrait_OwnsMemory)) && (slc_fn_structHasAttr(ast, prog, ti_11093.declId, ((slc_str){ .ptr = (const uint8_t*)"linear", .len = 6ULL }))))) {
+        if ((((what) != (TypeTrait_OwnsMemory)) && (slc_fn_structHasAttr(ast, prog, ti_11103.declId, ((slc_str){ .ptr = (const uint8_t*)"linear", .len = 6ULL }))))) {
             return true;
         }
-        if ((((((what) == (TypeTrait_MovesOnUse)) || ((what) == (TypeTrait_NoCopy)))) && (slc_fn_structHasAttr(ast, prog, ti_11093.declId, ((slc_str){ .ptr = (const uint8_t*)"noncopy", .len = 7ULL }))))) {
+        if ((((((what) == (TypeTrait_MovesOnUse)) || ((what) == (TypeTrait_NoCopy)))) && (slc_fn_structHasAttr(ast, prog, ti_11103.declId, ((slc_str){ .ptr = (const uint8_t*)"noncopy", .len = 7ULL }))))) {
             return true;
         }
         {
-            uint32_t __lo_11097 = (uint32_t)(((uint32_t)0ULL));
-            uint32_t __hi_11098 = (uint32_t)(st_11095.fieldsLen);
-            for (uint32_t __cur_11099 = __lo_11097; __cur_11099 < __hi_11098; __cur_11099++) {
-                SLC_UNUSED uint32_t i_11096 = __cur_11099;
-                if (slc_fn_typeHas(ast, prog, (*slc_list_List_ResolvedField_at_const((&prog->structFields), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(st_11095.fieldsStart) + (uint64_t)(i_11096)) & 4294967295ULL))) & 18446744073709551615ULL))))).typeId, what, ((uint32_t)(((uint64_t)(depth) + (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL)))) {
+            uint32_t __lo_11107 = (uint32_t)(((uint32_t)0ULL));
+            uint32_t __hi_11108 = (uint32_t)(st_11105.fieldsLen);
+            for (uint32_t __cur_11109 = __lo_11107; __cur_11109 < __hi_11108; __cur_11109++) {
+                SLC_UNUSED uint32_t i_11106 = __cur_11109;
+                if (slc_fn_typeHas(ast, prog, (*slc_list_List_ResolvedField_at_const((&prog->structFields), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(st_11105.fieldsStart) + (uint64_t)(i_11106)) & 4294967295ULL))) & 18446744073709551615ULL))))).typeId, what, ((uint32_t)(((uint64_t)(depth) + (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL)))) {
                     return true;
                 }
             }
@@ -42956,19 +42997,19 @@ static SLC_UNUSED bool slc_fn_typeHas(const Ast* ast, const CheckedProg* prog, u
     }
     case TyKind_Enum:
     {
-        SLC_UNUSED EnumInfo en_11100 = (*slc_list_List_EnumInfo_at_const((&prog->enums), (size_t)(ti_11093.declId)));
+        SLC_UNUSED EnumInfo en_11110 = (*slc_list_List_EnumInfo_at_const((&prog->enums), (size_t)(ti_11103.declId)));
         {
-            uint32_t __lo_11102 = (uint32_t)(((uint32_t)0ULL));
-            uint32_t __hi_11103 = (uint32_t)(en_11100.variantsLen);
-            for (uint32_t __cur_11104 = __lo_11102; __cur_11104 < __hi_11103; __cur_11104++) {
-                SLC_UNUSED uint32_t i_11101 = __cur_11104;
-                SLC_UNUSED ResolvedVariant v_11105 = (*slc_list_List_ResolvedVariant_at_const((&prog->enumVariants), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(en_11100.variantsStart) + (uint64_t)(i_11101)) & 4294967295ULL))) & 18446744073709551615ULL)))));
+            uint32_t __lo_11112 = (uint32_t)(((uint32_t)0ULL));
+            uint32_t __hi_11113 = (uint32_t)(en_11110.variantsLen);
+            for (uint32_t __cur_11114 = __lo_11112; __cur_11114 < __hi_11113; __cur_11114++) {
+                SLC_UNUSED uint32_t i_11111 = __cur_11114;
+                SLC_UNUSED ResolvedVariant v_11115 = (*slc_list_List_ResolvedVariant_at_const((&prog->enumVariants), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(en_11110.variantsStart) + (uint64_t)(i_11111)) & 4294967295ULL))) & 18446744073709551615ULL)))));
                 {
-                    uint32_t __lo_11107 = (uint32_t)(((uint32_t)0ULL));
-                    uint32_t __hi_11108 = (uint32_t)(v_11105.payloadsLen);
-                    for (uint32_t __cur_11109 = __lo_11107; __cur_11109 < __hi_11108; __cur_11109++) {
-                        SLC_UNUSED uint32_t j_11106 = __cur_11109;
-                        if (slc_fn_typeHas(ast, prog, (*slc_list_List_u32_at_const((&prog->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(v_11105.payloadsStart) + (uint64_t)(j_11106)) & 4294967295ULL))) & 18446744073709551615ULL))))), what, ((uint32_t)(((uint64_t)(depth) + (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL)))) {
+                    uint32_t __lo_11117 = (uint32_t)(((uint32_t)0ULL));
+                    uint32_t __hi_11118 = (uint32_t)(v_11115.payloadsLen);
+                    for (uint32_t __cur_11119 = __lo_11117; __cur_11119 < __hi_11118; __cur_11119++) {
+                        SLC_UNUSED uint32_t j_11116 = __cur_11119;
+                        if (slc_fn_typeHas(ast, prog, (*slc_list_List_u32_at_const((&prog->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(v_11115.payloadsStart) + (uint64_t)(j_11116)) & 4294967295ULL))) & 18446744073709551615ULL))))), what, ((uint32_t)(((uint64_t)(depth) + (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL)))) {
                             return true;
                         }
                     }
@@ -42982,11 +43023,11 @@ static SLC_UNUSED bool slc_fn_typeHas(const Ast* ast, const CheckedProg* prog, u
     case TyKind_Union:
     {
         {
-            uint32_t __lo_11111 = (uint32_t)(((uint32_t)0ULL));
-            uint32_t __hi_11112 = (uint32_t)(ti_11093.elemsLen);
-            for (uint32_t __cur_11113 = __lo_11111; __cur_11113 < __hi_11112; __cur_11113++) {
-                SLC_UNUSED uint32_t i_11110 = __cur_11113;
-                if (slc_fn_typeHas(ast, prog, (*slc_list_List_u32_at_const((&prog->types.elemPool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(ti_11093.elemsStart) + (uint64_t)(i_11110)) & 4294967295ULL))) & 18446744073709551615ULL))))), what, ((uint32_t)(((uint64_t)(depth) + (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL)))) {
+            uint32_t __lo_11121 = (uint32_t)(((uint32_t)0ULL));
+            uint32_t __hi_11122 = (uint32_t)(ti_11103.elemsLen);
+            for (uint32_t __cur_11123 = __lo_11121; __cur_11123 < __hi_11122; __cur_11123++) {
+                SLC_UNUSED uint32_t i_11120 = __cur_11123;
+                if (slc_fn_typeHas(ast, prog, (*slc_list_List_u32_at_const((&prog->types.elemPool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(ti_11103.elemsStart) + (uint64_t)(i_11120)) & 4294967295ULL))) & 18446744073709551615ULL))))), what, ((uint32_t)(((uint64_t)(depth) + (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL)))) {
                     return true;
                 }
             }
@@ -43002,9 +43043,9 @@ static SLC_UNUSED bool slc_fn_typeHas(const Ast* ast, const CheckedProg* prog, u
 }
 
 static SLC_UNUSED bool slc_fn_typeIsScalar(const CheckedProg* prog, uint32_t tid) {
-    SLC_UNUSED TypeInfo ti_11114 = (*slc_list_List_TypeInfo_at_const((&prog->types.infos), (size_t)(tid)));
-    SLC_UNUSED TyKind __sc_11115 = ti_11114.kind;
-    switch (__sc_11115) {
+    SLC_UNUSED TypeInfo ti_11124 = (*slc_list_List_TypeInfo_at_const((&prog->types.infos), (size_t)(tid)));
+    SLC_UNUSED TyKind __sc_11125 = ti_11124.kind;
+    switch (__sc_11125) {
     case TyKind_Bool:
     case TyKind_Int:
     case TyKind_Float:
@@ -43019,7 +43060,7 @@ static SLC_UNUSED bool slc_fn_typeIsScalar(const CheckedProg* prog, uint32_t tid
     }
     case TyKind_Enum:
     {
-        return (!((*slc_list_List_EnumInfo_at_const((&prog->enums), (size_t)(ti_11114.declId))).hasPayloads));
+        return (!((*slc_list_List_EnumInfo_at_const((&prog->enums), (size_t)(ti_11124.declId))).hasPayloads));
         SLC_UNREACHABLE();
     }
     default: {
@@ -43034,28 +43075,28 @@ static SLC_UNUSED Place slc_fn_noPlace(void) {
 }
 
 static SLC_UNUSED slc_list_List_FlowEntry slc_fn_copyFlow(const slc_list_List_FlowEntry* f) {
-    SLC_UNUSED slc_list_List_FlowEntry out_11117 = slc_list_List_FlowEntry_new();
+    SLC_UNUSED slc_list_List_FlowEntry out_11127 = slc_list_List_FlowEntry_new();
     {
-        size_t __lo_11119 = (size_t)(((size_t)0ULL));
-        size_t __hi_11120 = (size_t)(slc_list_List_FlowEntry_len(f));
-        for (size_t __cur_11121 = __lo_11119; __cur_11121 < __hi_11120; __cur_11121++) {
-            SLC_UNUSED size_t i_11118 = __cur_11121;
-            slc_list_List_FlowEntry_push((&out_11117), (*slc_list_List_FlowEntry_at_const(f, (size_t)(i_11118))));
+        size_t __lo_11129 = (size_t)(((size_t)0ULL));
+        size_t __hi_11130 = (size_t)(slc_list_List_FlowEntry_len(f));
+        for (size_t __cur_11131 = __lo_11129; __cur_11131 < __hi_11130; __cur_11131++) {
+            SLC_UNUSED size_t i_11128 = __cur_11131;
+            slc_list_List_FlowEntry_push((&out_11127), (*slc_list_List_FlowEntry_at_const(f, (size_t)(i_11128))));
         }
     }
-    slc_list_List_FlowEntry __ret_11122 = slc_take_List_FlowEntry((&out_11117));
-    slc_drop_List_FlowEntry(&out_11117);
-    return __ret_11122;
+    slc_list_List_FlowEntry __ret_11132 = slc_take_List_FlowEntry((&out_11127));
+    slc_drop_List_FlowEntry(&out_11127);
+    return __ret_11132;
 }
 
 static SLC_UNUSED size_t slc_fn_findFlow(const slc_list_List_FlowEntry* f, const FlowEntry* e) {
     {
-        size_t __lo_11124 = (size_t)(((size_t)0ULL));
-        size_t __hi_11125 = (size_t)(slc_list_List_FlowEntry_len(f));
-        for (size_t __cur_11126 = __lo_11124; __cur_11126 < __hi_11125; __cur_11126++) {
-            SLC_UNUSED size_t i_11123 = __cur_11126;
-            if (((((((*slc_list_List_FlowEntry_at_const(f, (size_t)(i_11123))).varId) == (e->varId)) && (((*slc_list_List_FlowEntry_at_const(f, (size_t)(i_11123))).kind) == (e->kind)))) && (((*slc_list_List_FlowEntry_at_const(f, (size_t)(i_11123))).path) == (e->path)))) {
-                return i_11123;
+        size_t __lo_11134 = (size_t)(((size_t)0ULL));
+        size_t __hi_11135 = (size_t)(slc_list_List_FlowEntry_len(f));
+        for (size_t __cur_11136 = __lo_11134; __cur_11136 < __hi_11135; __cur_11136++) {
+            SLC_UNUSED size_t i_11133 = __cur_11136;
+            if (((((((*slc_list_List_FlowEntry_at_const(f, (size_t)(i_11133))).varId) == (e->varId)) && (((*slc_list_List_FlowEntry_at_const(f, (size_t)(i_11133))).kind) == (e->kind)))) && (((*slc_list_List_FlowEntry_at_const(f, (size_t)(i_11133))).path) == (e->path)))) {
+                return i_11133;
             }
         }
     }
@@ -43063,43 +43104,43 @@ static SLC_UNUSED size_t slc_fn_findFlow(const slc_list_List_FlowEntry* f, const
 }
 
 static SLC_UNUSED slc_list_List_FlowEntry slc_fn_mergeFlow(const slc_list_List_FlowEntry* a, const slc_list_List_FlowEntry* b) {
-    SLC_UNUSED slc_list_List_FlowEntry out_11127 = slc_list_List_FlowEntry_new();
+    SLC_UNUSED slc_list_List_FlowEntry out_11137 = slc_list_List_FlowEntry_new();
     {
-        size_t __lo_11129 = (size_t)(((size_t)0ULL));
-        size_t __hi_11130 = (size_t)(slc_list_List_FlowEntry_len(a));
-        for (size_t __cur_11131 = __lo_11129; __cur_11131 < __hi_11130; __cur_11131++) {
-            SLC_UNUSED size_t i_11128 = __cur_11131;
-            SLC_UNUSED FlowEntry e_11132 = (*slc_list_List_FlowEntry_at_const(a, (size_t)(i_11128)));
-            SLC_UNUSED size_t j_11133 = slc_fn_findFlow(b, (&e_11132));
-            if ((j_11133) < (slc_list_List_FlowEntry_len(b))) {
-                if ((!(e_11132.maybe))) {
-                    e_11132.sp = (*slc_list_List_FlowEntry_at_const(b, (size_t)(j_11133))).sp;
+        size_t __lo_11139 = (size_t)(((size_t)0ULL));
+        size_t __hi_11140 = (size_t)(slc_list_List_FlowEntry_len(a));
+        for (size_t __cur_11141 = __lo_11139; __cur_11141 < __hi_11140; __cur_11141++) {
+            SLC_UNUSED size_t i_11138 = __cur_11141;
+            SLC_UNUSED FlowEntry e_11142 = (*slc_list_List_FlowEntry_at_const(a, (size_t)(i_11138)));
+            SLC_UNUSED size_t j_11143 = slc_fn_findFlow(b, (&e_11142));
+            if ((j_11143) < (slc_list_List_FlowEntry_len(b))) {
+                if ((!(e_11142.maybe))) {
+                    e_11142.sp = (*slc_list_List_FlowEntry_at_const(b, (size_t)(j_11143))).sp;
                 }
-                e_11132.maybe = ((e_11132.maybe) || ((*slc_list_List_FlowEntry_at_const(b, (size_t)(j_11133))).maybe));
-                e_11132.certain = ((e_11132.certain) && ((*slc_list_List_FlowEntry_at_const(b, (size_t)(j_11133))).certain));
+                e_11142.maybe = ((e_11142.maybe) || ((*slc_list_List_FlowEntry_at_const(b, (size_t)(j_11143))).maybe));
+                e_11142.certain = ((e_11142.certain) && ((*slc_list_List_FlowEntry_at_const(b, (size_t)(j_11143))).certain));
             } else {
-                e_11132.certain = false;
+                e_11142.certain = false;
             }
-            if (((e_11132.maybe) || (e_11132.certain))) {
-                slc_list_List_FlowEntry_push((&out_11127), e_11132);
+            if (((e_11142.maybe) || (e_11142.certain))) {
+                slc_list_List_FlowEntry_push((&out_11137), e_11142);
             }
         }
     }
     {
-        size_t __lo_11135 = (size_t)(((size_t)0ULL));
-        size_t __hi_11136 = (size_t)(slc_list_List_FlowEntry_len(b));
-        for (size_t __cur_11137 = __lo_11135; __cur_11137 < __hi_11136; __cur_11137++) {
-            SLC_UNUSED size_t i_11134 = __cur_11137;
-            SLC_UNUSED FlowEntry e_11138 = (*slc_list_List_FlowEntry_at_const(b, (size_t)(i_11134)));
-            e_11138.certain = false;
-            if (((e_11138.maybe) && ((slc_fn_findFlow(a, (&e_11138))) == (slc_list_List_FlowEntry_len(a))))) {
-                slc_list_List_FlowEntry_push((&out_11127), e_11138);
+        size_t __lo_11145 = (size_t)(((size_t)0ULL));
+        size_t __hi_11146 = (size_t)(slc_list_List_FlowEntry_len(b));
+        for (size_t __cur_11147 = __lo_11145; __cur_11147 < __hi_11146; __cur_11147++) {
+            SLC_UNUSED size_t i_11144 = __cur_11147;
+            SLC_UNUSED FlowEntry e_11148 = (*slc_list_List_FlowEntry_at_const(b, (size_t)(i_11144)));
+            e_11148.certain = false;
+            if (((e_11148.maybe) && ((slc_fn_findFlow(a, (&e_11148))) == (slc_list_List_FlowEntry_len(a))))) {
+                slc_list_List_FlowEntry_push((&out_11137), e_11148);
             }
         }
     }
-    slc_list_List_FlowEntry __ret_11139 = slc_take_List_FlowEntry((&out_11127));
-    slc_drop_List_FlowEntry(&out_11127);
-    return __ret_11139;
+    slc_list_List_FlowEntry __ret_11149 = slc_take_List_FlowEntry((&out_11137));
+    slc_drop_List_FlowEntry(&out_11137);
+    return __ret_11149;
 }
 
 static SLC_UNUSED bool slc_fn_sameFlow(const slc_list_List_FlowEntry* a, const slc_list_List_FlowEntry* b) {
@@ -43107,12 +43148,12 @@ static SLC_UNUSED bool slc_fn_sameFlow(const slc_list_List_FlowEntry* a, const s
         return false;
     }
     {
-        size_t __lo_11141 = (size_t)(((size_t)0ULL));
-        size_t __hi_11142 = (size_t)(slc_list_List_FlowEntry_len(a));
-        for (size_t __cur_11143 = __lo_11141; __cur_11143 < __hi_11142; __cur_11143++) {
-            SLC_UNUSED size_t i_11140 = __cur_11143;
-            SLC_UNUSED size_t j_11144 = slc_fn_findFlow(b, slc_list_List_FlowEntry_at_const(a, (size_t)(i_11140)));
-            if ((((((j_11144) == (slc_list_List_FlowEntry_len(b))) || (((*slc_list_List_FlowEntry_at_const(b, (size_t)(j_11144))).maybe) != ((*slc_list_List_FlowEntry_at_const(a, (size_t)(i_11140))).maybe)))) || (((*slc_list_List_FlowEntry_at_const(b, (size_t)(j_11144))).certain) != ((*slc_list_List_FlowEntry_at_const(a, (size_t)(i_11140))).certain)))) {
+        size_t __lo_11151 = (size_t)(((size_t)0ULL));
+        size_t __hi_11152 = (size_t)(slc_list_List_FlowEntry_len(a));
+        for (size_t __cur_11153 = __lo_11151; __cur_11153 < __hi_11152; __cur_11153++) {
+            SLC_UNUSED size_t i_11150 = __cur_11153;
+            SLC_UNUSED size_t j_11154 = slc_fn_findFlow(b, slc_list_List_FlowEntry_at_const(a, (size_t)(i_11150)));
+            if ((((((j_11154) == (slc_list_List_FlowEntry_len(b))) || (((*slc_list_List_FlowEntry_at_const(b, (size_t)(j_11154))).maybe) != ((*slc_list_List_FlowEntry_at_const(a, (size_t)(i_11150))).maybe)))) || (((*slc_list_List_FlowEntry_at_const(b, (size_t)(j_11154))).certain) != ((*slc_list_List_FlowEntry_at_const(a, (size_t)(i_11150))).certain)))) {
                 return false;
             }
         }
@@ -43121,107 +43162,107 @@ static SLC_UNUSED bool slc_fn_sameFlow(const slc_list_List_FlowEntry* a, const s
 }
 
 static SLC_UNUSED size_t slc_fn_segmentEnd(const slc_string* s, size_t i) {
-    SLC_UNUSED size_t j_11145 = i;
-    while ((((j_11145) < (slc_str_len(slc_string_as_str(s)))) && ((slc_str_byte_at(slc_string_as_str(s), (size_t)(j_11145))) != (((uint8_t)47U))))) {
-        j_11145 = ((size_t)(((uint64_t)(j_11145) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL));
+    SLC_UNUSED size_t j_11155 = i;
+    while ((((j_11155) < (slc_str_len(slc_string_as_str(s)))) && ((slc_str_byte_at(slc_string_as_str(s), (size_t)(j_11155))) != (((uint8_t)47U))))) {
+        j_11155 = ((size_t)(((uint64_t)(j_11155) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL));
     }
-    return j_11145;
+    return j_11155;
 }
 
 static SLC_UNUSED bool slc_fn_pathsMatch(const slc_string* a, const slc_string* b, bool prefix) {
-    SLC_UNUSED size_t i_11146 = ((size_t)0ULL);
-    SLC_UNUSED size_t j_11147 = ((size_t)0ULL);
-    while ((((i_11146) <= (slc_str_len(slc_string_as_str(a)))) && ((j_11147) <= (slc_str_len(slc_string_as_str(b)))))) {
-        SLC_UNUSED size_t ie_11148 = slc_fn_segmentEnd(a, i_11146);
-        SLC_UNUSED size_t je_11149 = slc_fn_segmentEnd(b, j_11147);
-        SLC_UNUSED bool any_11150 = (((!(prefix))) && ((((((ie_11148) == (((size_t)(((uint64_t)(i_11146) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL)))) && ((slc_str_byte_at(slc_string_as_str(a), (size_t)(i_11146))) == (((uint8_t)42U))))) || ((((je_11149) == (((size_t)(((uint64_t)(j_11147) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL)))) && ((slc_str_byte_at(slc_string_as_str(b), (size_t)(j_11147))) == (((uint8_t)42U))))))));
-        if ((!(any_11150))) {
-            if ((((size_t)(((uint64_t)(ie_11148) - (uint64_t)(i_11146)) & 18446744073709551615ULL))) != (((size_t)(((uint64_t)(je_11149) - (uint64_t)(j_11147)) & 18446744073709551615ULL)))) {
+    SLC_UNUSED size_t i_11156 = ((size_t)0ULL);
+    SLC_UNUSED size_t j_11157 = ((size_t)0ULL);
+    while ((((i_11156) <= (slc_str_len(slc_string_as_str(a)))) && ((j_11157) <= (slc_str_len(slc_string_as_str(b)))))) {
+        SLC_UNUSED size_t ie_11158 = slc_fn_segmentEnd(a, i_11156);
+        SLC_UNUSED size_t je_11159 = slc_fn_segmentEnd(b, j_11157);
+        SLC_UNUSED bool any_11160 = (((!(prefix))) && ((((((ie_11158) == (((size_t)(((uint64_t)(i_11156) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL)))) && ((slc_str_byte_at(slc_string_as_str(a), (size_t)(i_11156))) == (((uint8_t)42U))))) || ((((je_11159) == (((size_t)(((uint64_t)(j_11157) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL)))) && ((slc_str_byte_at(slc_string_as_str(b), (size_t)(j_11157))) == (((uint8_t)42U))))))));
+        if ((!(any_11160))) {
+            if ((((size_t)(((uint64_t)(ie_11158) - (uint64_t)(i_11156)) & 18446744073709551615ULL))) != (((size_t)(((uint64_t)(je_11159) - (uint64_t)(j_11157)) & 18446744073709551615ULL)))) {
                 return false;
             }
             {
-                size_t __lo_11152 = (size_t)(((size_t)0ULL));
-                size_t __hi_11153 = (size_t)(((size_t)(((uint64_t)(ie_11148) - (uint64_t)(i_11146)) & 18446744073709551615ULL)));
-                for (size_t __cur_11154 = __lo_11152; __cur_11154 < __hi_11153; __cur_11154++) {
-                    SLC_UNUSED size_t k_11151 = __cur_11154;
-                    if ((slc_str_byte_at(slc_string_as_str(a), (size_t)(((size_t)(((uint64_t)(i_11146) + (uint64_t)(k_11151)) & 18446744073709551615ULL))))) != (slc_str_byte_at(slc_string_as_str(b), (size_t)(((size_t)(((uint64_t)(j_11147) + (uint64_t)(k_11151)) & 18446744073709551615ULL)))))) {
+                size_t __lo_11162 = (size_t)(((size_t)0ULL));
+                size_t __hi_11163 = (size_t)(((size_t)(((uint64_t)(ie_11158) - (uint64_t)(i_11156)) & 18446744073709551615ULL)));
+                for (size_t __cur_11164 = __lo_11162; __cur_11164 < __hi_11163; __cur_11164++) {
+                    SLC_UNUSED size_t k_11161 = __cur_11164;
+                    if ((slc_str_byte_at(slc_string_as_str(a), (size_t)(((size_t)(((uint64_t)(i_11156) + (uint64_t)(k_11161)) & 18446744073709551615ULL))))) != (slc_str_byte_at(slc_string_as_str(b), (size_t)(((size_t)(((uint64_t)(j_11157) + (uint64_t)(k_11161)) & 18446744073709551615ULL)))))) {
                         return false;
                     }
                 }
             }
         }
-        i_11146 = ((size_t)(((uint64_t)(ie_11148) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL));
-        j_11147 = ((size_t)(((uint64_t)(je_11149) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL));
+        i_11156 = ((size_t)(((uint64_t)(ie_11158) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL));
+        j_11157 = ((size_t)(((uint64_t)(je_11159) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL));
     }
-    return (((!(prefix))) || ((i_11146) > (slc_str_len(slc_string_as_str(a)))));
+    return (((!(prefix))) || ((i_11156) > (slc_str_len(slc_string_as_str(a)))));
 }
 
 static SLC_UNUSED slc_string slc_fn_showPath(const slc_string* p) {
-    SLC_UNUSED slc_string s_11155 = slc_string_new();
-    SLC_UNUSED size_t i_11156 = ((size_t)0ULL);
-    while ((i_11156) <= (slc_str_len(slc_string_as_str(p)))) {
-        SLC_UNUSED size_t e_11157 = slc_fn_segmentEnd(p, i_11156);
-        SLC_UNUSED bool isIndex_11158 = (((((i_11156) > (((size_t)0ULL))) && ((e_11157) > (i_11156)))) && ((((slc_str_byte_at(slc_string_as_str(p), (size_t)(i_11156))) == (((uint8_t)42U))) || ((((slc_str_byte_at(slc_string_as_str(p), (size_t)(i_11156))) >= (((uint8_t)48U))) && ((slc_str_byte_at(slc_string_as_str(p), (size_t)(i_11156))) <= (((uint8_t)57U))))))));
-        if (isIndex_11158) {
-            slc_string_push_byte((&s_11155), (uint8_t)(((uint8_t)91U)));
-        } else if ((i_11156) > (((size_t)0ULL))) {
-            slc_string_push_byte((&s_11155), (uint8_t)(((uint8_t)46U)));
+    SLC_UNUSED slc_string s_11165 = slc_string_new();
+    SLC_UNUSED size_t i_11166 = ((size_t)0ULL);
+    while ((i_11166) <= (slc_str_len(slc_string_as_str(p)))) {
+        SLC_UNUSED size_t e_11167 = slc_fn_segmentEnd(p, i_11166);
+        SLC_UNUSED bool isIndex_11168 = (((((i_11166) > (((size_t)0ULL))) && ((e_11167) > (i_11166)))) && ((((slc_str_byte_at(slc_string_as_str(p), (size_t)(i_11166))) == (((uint8_t)42U))) || ((((slc_str_byte_at(slc_string_as_str(p), (size_t)(i_11166))) >= (((uint8_t)48U))) && ((slc_str_byte_at(slc_string_as_str(p), (size_t)(i_11166))) <= (((uint8_t)57U))))))));
+        if (isIndex_11168) {
+            slc_string_push_byte((&s_11165), (uint8_t)(((uint8_t)91U)));
+        } else if ((i_11166) > (((size_t)0ULL))) {
+            slc_string_push_byte((&s_11165), (uint8_t)(((uint8_t)46U)));
         }
         {
-            size_t __lo_11160 = (size_t)(i_11156);
-            size_t __hi_11161 = (size_t)(e_11157);
-            for (size_t __cur_11162 = __lo_11160; __cur_11162 < __hi_11161; __cur_11162++) {
-                SLC_UNUSED size_t k_11159 = __cur_11162;
-                slc_string_push_byte((&s_11155), (uint8_t)(slc_str_byte_at(slc_string_as_str(p), (size_t)(k_11159))));
+            size_t __lo_11170 = (size_t)(i_11166);
+            size_t __hi_11171 = (size_t)(e_11167);
+            for (size_t __cur_11172 = __lo_11170; __cur_11172 < __hi_11171; __cur_11172++) {
+                SLC_UNUSED size_t k_11169 = __cur_11172;
+                slc_string_push_byte((&s_11165), (uint8_t)(slc_str_byte_at(slc_string_as_str(p), (size_t)(k_11169))));
             }
         }
-        if (isIndex_11158) {
-            slc_string_push_byte((&s_11155), (uint8_t)(((uint8_t)93U)));
+        if (isIndex_11168) {
+            slc_string_push_byte((&s_11165), (uint8_t)(((uint8_t)93U)));
         }
-        i_11156 = ((size_t)(((uint64_t)(e_11157) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL));
+        i_11166 = ((size_t)(((uint64_t)(e_11167) + (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL));
     }
-    slc_string __ret_11163 = slc_take_String((&s_11155));
-    slc_drop_String(&s_11155);
-    return __ret_11163;
+    slc_string __ret_11173 = slc_take_String((&s_11165));
+    slc_drop_String(&s_11165);
+    return __ret_11173;
 }
 
 static SLC_UNUSED uint32_t BorrowChecker__intern(BorrowChecker* self, slc_string s) {
-    SLC_UNUSED slc_opt_Opt_u32 __sc_11164 = slc_map_Map_String_u32_get((&self->strIds), slc_string_as_str((&s)));
-    if (__sc_11164.has) {
-        SLC_UNUSED uint32_t id_11165 = __sc_11164.val;
-        uint32_t __ret_11166 = id_11165;
+    SLC_UNUSED slc_opt_Opt_u32 __sc_11174 = slc_map_Map_String_u32_get((&self->strIds), slc_string_as_str((&s)));
+    if (__sc_11174.has) {
+        SLC_UNUSED uint32_t id_11175 = __sc_11174.val;
+        uint32_t __ret_11176 = id_11175;
         slc_drop_String(&s);
-        return __ret_11166;
-    } else if (!__sc_11164.has) {
+        return __ret_11176;
+    } else if (!__sc_11174.has) {
     }
-    SLC_UNUSED uint32_t id_11167 = ((uint32_t)((uint64_t)(slc_list_List_String_len((&self->strs))) & 4294967295ULL));
-    slc_map_Map_String_u32_set((&self->strIds), slc_string_from_str(slc_string_as_str((&s))), id_11167);
+    SLC_UNUSED uint32_t id_11177 = ((uint32_t)((uint64_t)(slc_list_List_String_len((&self->strs))) & 4294967295ULL));
+    slc_map_Map_String_u32_set((&self->strIds), slc_string_from_str(slc_string_as_str((&s))), id_11177);
     slc_list_List_String_push((&self->strs), slc_take_String((&s)));
-    uint32_t __ret_11168 = id_11167;
+    uint32_t __ret_11178 = id_11177;
     slc_drop_String(&s);
-    return __ret_11168;
+    return __ret_11178;
 }
 
 static SLC_UNUSED void BorrowChecker__error(BorrowChecker* self, slc_str code, const Span* sp, slc_string msg, DiagBag* diags) {
-    SLC_UNUSED slc_string key_11169 = slc_string_from_str(code);
-    slc_string_push_u64((&key_11169), (uint64_t)(((uint64_t)((uint64_t)(sp->fileId) & 18446744073709551615ULL))));
-    slc_string_push_byte((&key_11169), (uint8_t)(((uint8_t)58U)));
-    slc_string_push_u64((&key_11169), (uint64_t)(((uint64_t)((uint64_t)(sp->start) & 18446744073709551615ULL))));
-    slc_string_push_byte((&key_11169), (uint8_t)(((uint8_t)58U)));
-    slc_string_push_u64((&key_11169), (uint64_t)(((uint64_t)((uint64_t)(sp->end) & 18446744073709551615ULL))));
-    if (slc_map_Map_String_u32_has((&self->seen), slc_string_as_str((&key_11169)))) {
-        slc_drop_String(&key_11169);
+    SLC_UNUSED slc_string key_11179 = slc_string_from_str(code);
+    slc_string_push_u64((&key_11179), (uint64_t)(((uint64_t)((uint64_t)(sp->fileId) & 18446744073709551615ULL))));
+    slc_string_push_byte((&key_11179), (uint8_t)(((uint8_t)58U)));
+    slc_string_push_u64((&key_11179), (uint64_t)(((uint64_t)((uint64_t)(sp->start) & 18446744073709551615ULL))));
+    slc_string_push_byte((&key_11179), (uint8_t)(((uint8_t)58U)));
+    slc_string_push_u64((&key_11179), (uint64_t)(((uint64_t)((uint64_t)(sp->end) & 18446744073709551615ULL))));
+    if (slc_map_Map_String_u32_has((&self->seen), slc_string_as_str((&key_11179)))) {
+        slc_drop_String(&key_11179);
         slc_drop_String(&msg);
         return;
     }
-    slc_map_Map_String_u32_set((&self->seen), slc_take_String((&key_11169)), ((uint32_t)1ULL));
+    slc_map_Map_String_u32_set((&self->seen), slc_take_String((&key_11179)), ((uint32_t)1ULL));
     DiagBag__error(diags, code, sp, slc_take_String((&msg)));
-    slc_drop_String(&key_11169);
+    slc_drop_String(&key_11179);
     slc_drop_String(&msg);
 }
 
 static SLC_UNUSED void BorrowChecker__errorStr(BorrowChecker* self, slc_str code, const Span* sp, slc_str msg, DiagBag* diags) {
-    ({ __auto_type __op_11170 = self; __auto_type __op_11171 = code; __auto_type __op_11172 = sp; __auto_type __op_11173 = slc_string_from_str(msg); BorrowChecker__error(__op_11170, __op_11171, __op_11172, __op_11173, diags); });
+    ({ __auto_type __op_11180 = self; __auto_type __op_11181 = code; __auto_type __op_11182 = sp; __auto_type __op_11183 = slc_string_from_str(msg); BorrowChecker__error(__op_11180, __op_11181, __op_11182, __op_11183, diags); });
 }
 
 static SLC_UNUSED void BorrowChecker__needUnsafe(BorrowChecker* self, const Span* sp, slc_str msg, DiagBag* diags) {
@@ -43231,50 +43272,50 @@ static SLC_UNUSED void BorrowChecker__needUnsafe(BorrowChecker* self, const Span
 }
 
 static SLC_UNUSED size_t BorrowChecker__lookup(const BorrowChecker* self, uint32_t name) {
-    SLC_UNUSED size_t i_11174 = slc_list_List_BorrowVar_len((&self->vars));
-    while ((i_11174) > (((size_t)0ULL))) {
-        i_11174 = ((size_t)(((uint64_t)(i_11174) - (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL));
-        if (((*slc_list_List_BorrowVar_at_const((&self->vars), (size_t)(i_11174))).name) == (name)) {
-            return i_11174;
+    SLC_UNUSED size_t i_11184 = slc_list_List_BorrowVar_len((&self->vars));
+    while ((i_11184) > (((size_t)0ULL))) {
+        i_11184 = ((size_t)(((uint64_t)(i_11184) - (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL));
+        if (((*slc_list_List_BorrowVar_at_const((&self->vars), (size_t)(i_11184))).name) == (name)) {
+            return i_11184;
         }
     }
     return slc_list_List_BorrowVar_len((&self->vars));
 }
 
 static SLC_UNUSED size_t BorrowChecker__varIndex(const BorrowChecker* self, uint32_t id) {
-    SLC_UNUSED size_t i_11175 = slc_list_List_BorrowVar_len((&self->vars));
-    while ((i_11175) > (((size_t)0ULL))) {
-        i_11175 = ((size_t)(((uint64_t)(i_11175) - (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL));
-        if (((*slc_list_List_BorrowVar_at_const((&self->vars), (size_t)(i_11175))).id) == (id)) {
-            return i_11175;
+    SLC_UNUSED size_t i_11185 = slc_list_List_BorrowVar_len((&self->vars));
+    while ((i_11185) > (((size_t)0ULL))) {
+        i_11185 = ((size_t)(((uint64_t)(i_11185) - (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL));
+        if (((*slc_list_List_BorrowVar_at_const((&self->vars), (size_t)(i_11185))).id) == (id)) {
+            return i_11185;
         }
     }
     return slc_list_List_BorrowVar_len((&self->vars));
 }
 
 static SLC_UNUSED uint32_t BorrowChecker__define(BorrowChecker* self, const Ast* ast, const CheckedProg* prog, slc_string name, uint32_t tid, const Span* sp, bool ownsDrop, bool isSelf, bool isParam, ParamMode mode) {
-    SLC_UNUSED uint32_t id_11176 = self->nextVar;
+    SLC_UNUSED uint32_t id_11186 = self->nextVar;
     self->nextVar = ((uint32_t)(((uint64_t)(self->nextVar) + (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL));
-    SLC_UNUSED bool isLinear_11177 = (((((!(isParam))) || ((mode) == (ParamMode_Move)))) && (slc_fn_typeHas(ast, prog, tid, TypeTrait_Linear, ((uint32_t)0ULL))));
-    if (((((isLinear_11177) && (isSelf))) && ((TypeArena__kindOf((&prog->types), tid)) == (TyKind_Struct)))) {
-        SLC_UNUSED StructInfo st_11178 = (*slc_list_List_StructInfo_at_const((&prog->structs), (size_t)((*slc_list_List_TypeInfo_at_const((&prog->types.infos), (size_t)(tid))).declId)));
-        isLinear_11177 = false;
+    SLC_UNUSED bool isLinear_11187 = (((((!(isParam))) || ((mode) == (ParamMode_Move)))) && (slc_fn_typeHas(ast, prog, tid, TypeTrait_Linear, ((uint32_t)0ULL))));
+    if (((((isLinear_11187) && (isSelf))) && ((TypeArena__kindOf((&prog->types), tid)) == (TyKind_Struct)))) {
+        SLC_UNUSED StructInfo st_11188 = (*slc_list_List_StructInfo_at_const((&prog->structs), (size_t)((*slc_list_List_TypeInfo_at_const((&prog->types.infos), (size_t)(tid))).declId)));
+        isLinear_11187 = false;
         {
-            uint32_t __lo_11180 = (uint32_t)(((uint32_t)0ULL));
-            uint32_t __hi_11181 = (uint32_t)(st_11178.fieldsLen);
-            for (uint32_t __cur_11182 = __lo_11180; __cur_11182 < __hi_11181; __cur_11182++) {
-                SLC_UNUSED uint32_t i_11179 = __cur_11182;
-                if (slc_fn_typeHas(ast, prog, (*slc_list_List_ResolvedField_at_const((&prog->structFields), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(st_11178.fieldsStart) + (uint64_t)(i_11179)) & 4294967295ULL))) & 18446744073709551615ULL))))).typeId, TypeTrait_Linear, ((uint32_t)0ULL))) {
-                    isLinear_11177 = true;
+            uint32_t __lo_11190 = (uint32_t)(((uint32_t)0ULL));
+            uint32_t __hi_11191 = (uint32_t)(st_11188.fieldsLen);
+            for (uint32_t __cur_11192 = __lo_11190; __cur_11192 < __hi_11191; __cur_11192++) {
+                SLC_UNUSED uint32_t i_11189 = __cur_11192;
+                if (slc_fn_typeHas(ast, prog, (*slc_list_List_ResolvedField_at_const((&prog->structFields), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(st_11188.fieldsStart) + (uint64_t)(i_11189)) & 4294967295ULL))) & 18446744073709551615ULL))))).typeId, TypeTrait_Linear, ((uint32_t)0ULL))) {
+                    isLinear_11187 = true;
                 }
             }
         }
     }
-    SLC_UNUSED uint32_t nid_11183 = BorrowChecker__intern(self, slc_take_String((&name)));
-    slc_list_List_BorrowVar_push((&self->vars), ((BorrowVar){ .id = id_11176, .name = nid_11183, .typeId = tid, .sp = (*sp), .ownsDrop = ownsDrop, .isLinear = isLinear_11177, .isSelf = isSelf, .isParam = isParam, .isMut = ((isParam) && ((mode) != (ParamMode_Read))), .mode = mode }));
-    uint32_t __ret_11185 = id_11176;
+    SLC_UNUSED uint32_t nid_11193 = BorrowChecker__intern(self, slc_take_String((&name)));
+    slc_list_List_BorrowVar_push((&self->vars), ((BorrowVar){ .id = id_11186, .name = nid_11193, .typeId = tid, .sp = (*sp), .ownsDrop = ownsDrop, .isLinear = isLinear_11187, .isSelf = isSelf, .isParam = isParam, .isMut = ((isParam) && ((mode) != (ParamMode_Read))), .mode = mode }));
+    uint32_t __ret_11195 = id_11186;
     slc_drop_String(&name);
-    return __ret_11185;
+    return __ret_11195;
 }
 
 static SLC_UNUSED void BorrowChecker__pushScope(BorrowChecker* self) {
@@ -43282,31 +43323,31 @@ static SLC_UNUSED void BorrowChecker__pushScope(BorrowChecker* self) {
 }
 
 static SLC_UNUSED void BorrowChecker__popScope(BorrowChecker* self, DiagBag* diags) {
-    SLC_UNUSED uint32_t depth_11186 = ((uint32_t)((uint64_t)(slc_list_List_u32_len((&self->scopeMarks))) & 4294967295ULL));
+    SLC_UNUSED uint32_t depth_11196 = ((uint32_t)((uint64_t)(slc_list_List_u32_len((&self->scopeMarks))) & 4294967295ULL));
     if ((!(self->diverged))) {
-        ({ __auto_type __op_11187 = self; __auto_type __op_11188 = ((uint32_t)(((uint64_t)(depth_11186) - (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL)); __auto_type __op_11189 = NO_ID; Span __rd_11190 = slc_fn_makeSpan(((uint32_t)0ULL), ((uint32_t)0ULL), ((uint32_t)0ULL)); BorrowChecker__checkLinearConsumed(__op_11187, __op_11188, __op_11189, (&__rd_11190), ((slc_str){ .ptr = (const uint8_t*)"leaving its scope", .len = 17ULL }), diags); });
+        ({ __auto_type __op_11197 = self; __auto_type __op_11198 = ((uint32_t)(((uint64_t)(depth_11196) - (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL)); __auto_type __op_11199 = NO_ID; Span __rd_11200 = slc_fn_makeSpan(((uint32_t)0ULL), ((uint32_t)0ULL), ((uint32_t)0ULL)); BorrowChecker__checkLinearConsumed(__op_11197, __op_11198, __op_11199, (&__rd_11200), ((slc_str){ .ptr = (const uint8_t*)"leaving its scope", .len = 17ULL }), diags); });
     }
-    SLC_UNUSED uint32_t mark_11191 = ({ slc_opt_Opt_u32 __co_11192 = slc_list_List_u32_pop((&self->scopeMarks)); uint32_t __cr_11193 = ((uint32_t)0); if (__co_11192.has) { __cr_11193 = __co_11192.val; } else { __cr_11193 = ((uint32_t)0ULL); } __cr_11193; });
-    while ((slc_list_List_BorrowVar_len((&self->vars))) > (((size_t)((uint64_t)(mark_11191) & 18446744073709551615ULL)))) {
-        SLC_UNUSED BorrowVar v_11194 = ({ slc_opt_Opt_BorrowVar __co_11195 = slc_list_List_BorrowVar_pop((&self->vars)); BorrowVar __cr_11196 = ((BorrowVar){0}); if (__co_11195.has) { __cr_11196 = __co_11195.val; } else { break;
-} __cr_11196; });
-        SLC_UNUSED slc_list_List_FlowEntry kept_11197 = slc_list_List_FlowEntry_new();
+    SLC_UNUSED uint32_t mark_11201 = ({ slc_opt_Opt_u32 __co_11202 = slc_list_List_u32_pop((&self->scopeMarks)); uint32_t __cr_11203 = ((uint32_t)0); if (__co_11202.has) { __cr_11203 = __co_11202.val; } else { __cr_11203 = ((uint32_t)0ULL); } __cr_11203; });
+    while ((slc_list_List_BorrowVar_len((&self->vars))) > (((size_t)((uint64_t)(mark_11201) & 18446744073709551615ULL)))) {
+        SLC_UNUSED BorrowVar v_11204 = ({ slc_opt_Opt_BorrowVar __co_11205 = slc_list_List_BorrowVar_pop((&self->vars)); BorrowVar __cr_11206 = ((BorrowVar){0}); if (__co_11205.has) { __cr_11206 = __co_11205.val; } else { break;
+} __cr_11206; });
+        SLC_UNUSED slc_list_List_FlowEntry kept_11207 = slc_list_List_FlowEntry_new();
         {
-            size_t __lo_11199 = (size_t)(((size_t)0ULL));
-            size_t __hi_11200 = (size_t)(slc_list_List_FlowEntry_len((&self->flow)));
-            for (size_t __cur_11201 = __lo_11199; __cur_11201 < __hi_11200; __cur_11201++) {
-                SLC_UNUSED size_t i_11198 = __cur_11201;
-                if (((*slc_list_List_FlowEntry_at_const((&self->flow), (size_t)(i_11198))).varId) != (v_11194.id)) {
-                    slc_list_List_FlowEntry_push((&kept_11197), (*slc_list_List_FlowEntry_at_const((&self->flow), (size_t)(i_11198))));
+            size_t __lo_11209 = (size_t)(((size_t)0ULL));
+            size_t __hi_11210 = (size_t)(slc_list_List_FlowEntry_len((&self->flow)));
+            for (size_t __cur_11211 = __lo_11209; __cur_11211 < __hi_11210; __cur_11211++) {
+                SLC_UNUSED size_t i_11208 = __cur_11211;
+                if (((*slc_list_List_FlowEntry_at_const((&self->flow), (size_t)(i_11208))).varId) != (v_11204.id)) {
+                    slc_list_List_FlowEntry_push((&kept_11207), (*slc_list_List_FlowEntry_at_const((&self->flow), (size_t)(i_11208))));
                 }
             }
         }
-        slc_list_List_FlowEntry __mv_11202 = ((slc_list_List_FlowEntry){0});
-        __mv_11202 = slc_take_List_FlowEntry((&kept_11197));
-        slc_list_List_FlowEntry* __slot_11203 = (&self->flow);
-        slc_drop_List_FlowEntry(__slot_11203);
-        *__slot_11203 = __mv_11202;
-        slc_drop_List_FlowEntry(&kept_11197);
+        slc_list_List_FlowEntry __mv_11212 = ((slc_list_List_FlowEntry){0});
+        __mv_11212 = slc_take_List_FlowEntry((&kept_11207));
+        slc_list_List_FlowEntry* __slot_11213 = (&self->flow);
+        slc_drop_List_FlowEntry(__slot_11213);
+        *__slot_11213 = __mv_11212;
+        slc_drop_List_FlowEntry(&kept_11207);
     }
 }
 
@@ -43315,40 +43356,40 @@ static SLC_UNUSED void BorrowChecker__checkLinearConsumed(BorrowChecker* self, u
         return;
     }
     {
-        size_t __lo_11205 = (size_t)(((size_t)((uint64_t)((*slc_list_List_u32_at_const((&self->scopeMarks), (size_t)(firstScope)))) & 18446744073709551615ULL)));
-        size_t __hi_11206 = (size_t)(slc_list_List_BorrowVar_len((&self->vars)));
-        for (size_t __cur_11207 = __lo_11205; __cur_11207 < __hi_11206; __cur_11207++) {
-            SLC_UNUSED size_t i_11204 = __cur_11207;
-            SLC_UNUSED BorrowVar v_11208 = (*slc_list_List_BorrowVar_at_const((&self->vars), (size_t)(i_11204)));
-            if ((((!(v_11208.isLinear))) || (BorrowChecker__isGone(self, v_11208.id)))) {
+        size_t __lo_11215 = (size_t)(((size_t)((uint64_t)((*slc_list_List_u32_at_const((&self->scopeMarks), (size_t)(firstScope)))) & 18446744073709551615ULL)));
+        size_t __hi_11216 = (size_t)(slc_list_List_BorrowVar_len((&self->vars)));
+        for (size_t __cur_11217 = __lo_11215; __cur_11217 < __hi_11216; __cur_11217++) {
+            SLC_UNUSED size_t i_11214 = __cur_11217;
+            SLC_UNUSED BorrowVar v_11218 = (*slc_list_List_BorrowVar_at_const((&self->vars), (size_t)(i_11214)));
+            if ((((!(v_11218.isLinear))) || (BorrowChecker__isGone(self, v_11218.id)))) {
                 continue;
             }
-            SLC_UNUSED slc_string msg_11209 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"`@linear` value `", .len = 17ULL }));
-            slc_string_push_str((&msg_11209), slc_string_as_str(slc_list_List_String_at_const((&self->strs), (size_t)(v_11208.name))));
-            slc_string_push_str((&msg_11209), ((slc_str){ .ptr = (const uint8_t*)"` must be consumed before ", .len = 26ULL }));
-            slc_string_push_str((&msg_11209), when);
-            ({ __auto_type __op_11210 = self; Span __rd_11211 = ({
-    SLC_UNUSED Span __if_11212 = ((Span){0});
+            SLC_UNUSED slc_string msg_11219 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"`@linear` value `", .len = 17ULL }));
+            slc_string_push_str((&msg_11219), slc_string_as_str(slc_list_List_String_at_const((&self->strs), (size_t)(v_11218.name))));
+            slc_string_push_str((&msg_11219), ((slc_str){ .ptr = (const uint8_t*)"` must be consumed before ", .len = 26ULL }));
+            slc_string_push_str((&msg_11219), when);
+            ({ __auto_type __op_11220 = self; Span __rd_11221 = ({
+    SLC_UNUSED Span __if_11222 = ((Span){0});
     if ((file) == (NO_ID)) {
-        __if_11212 = v_11208.sp;
+        __if_11222 = v_11218.sp;
     } else {
-        __if_11212 = (*sp);
+        __if_11222 = (*sp);
     }
-    __if_11212;
-}); __auto_type __op_11213 = slc_take_String((&msg_11209)); BorrowChecker__error(__op_11210, ((slc_str){ .ptr = (const uint8_t*)"E0315", .len = 5ULL }), (&__rd_11211), __op_11213, diags); });
-            slc_drop_String(&msg_11209);
+    __if_11222;
+}); __auto_type __op_11223 = slc_take_String((&msg_11219)); BorrowChecker__error(__op_11220, ((slc_str){ .ptr = (const uint8_t*)"E0315", .len = 5ULL }), (&__rd_11221), __op_11223, diags); });
+            slc_drop_String(&msg_11219);
         }
     }
 }
 
 static SLC_UNUSED bool BorrowChecker__isGone(const BorrowChecker* self, uint32_t varId) {
     {
-        size_t __lo_11215 = (size_t)(((size_t)0ULL));
-        size_t __hi_11216 = (size_t)(slc_list_List_FlowEntry_len((&self->flow)));
-        for (size_t __cur_11217 = __lo_11215; __cur_11217 < __hi_11216; __cur_11217++) {
-            SLC_UNUSED size_t i_11214 = __cur_11217;
-            if (((((*slc_list_List_FlowEntry_at_const((&self->flow), (size_t)(i_11214))).varId) == (varId)) && (((*slc_list_List_FlowEntry_at_const((&self->flow), (size_t)(i_11214))).kind) == (FlowKind_Whole)))) {
-                return (*slc_list_List_FlowEntry_at_const((&self->flow), (size_t)(i_11214))).certain;
+        size_t __lo_11225 = (size_t)(((size_t)0ULL));
+        size_t __hi_11226 = (size_t)(slc_list_List_FlowEntry_len((&self->flow)));
+        for (size_t __cur_11227 = __lo_11225; __cur_11227 < __hi_11226; __cur_11227++) {
+            SLC_UNUSED size_t i_11224 = __cur_11227;
+            if (((((*slc_list_List_FlowEntry_at_const((&self->flow), (size_t)(i_11224))).varId) == (varId)) && (((*slc_list_List_FlowEntry_at_const((&self->flow), (size_t)(i_11224))).kind) == (FlowKind_Whole)))) {
+                return (*slc_list_List_FlowEntry_at_const((&self->flow), (size_t)(i_11224))).certain;
             }
         }
     }
@@ -43357,11 +43398,11 @@ static SLC_UNUSED bool BorrowChecker__isGone(const BorrowChecker* self, uint32_t
 
 static SLC_UNUSED bool BorrowChecker__taintOf(const BorrowChecker* self, uint32_t varId) {
     {
-        size_t __lo_11219 = (size_t)(((size_t)0ULL));
-        size_t __hi_11220 = (size_t)(slc_list_List_FlowEntry_len((&self->flow)));
-        for (size_t __cur_11221 = __lo_11219; __cur_11221 < __hi_11220; __cur_11221++) {
-            SLC_UNUSED size_t i_11218 = __cur_11221;
-            if (((((*slc_list_List_FlowEntry_at_const((&self->flow), (size_t)(i_11218))).varId) == (varId)) && (((*slc_list_List_FlowEntry_at_const((&self->flow), (size_t)(i_11218))).kind) == (FlowKind_Taint)))) {
+        size_t __lo_11229 = (size_t)(((size_t)0ULL));
+        size_t __hi_11230 = (size_t)(slc_list_List_FlowEntry_len((&self->flow)));
+        for (size_t __cur_11231 = __lo_11229; __cur_11231 < __hi_11230; __cur_11231++) {
+            SLC_UNUSED size_t i_11228 = __cur_11231;
+            if (((((*slc_list_List_FlowEntry_at_const((&self->flow), (size_t)(i_11228))).varId) == (varId)) && (((*slc_list_List_FlowEntry_at_const((&self->flow), (size_t)(i_11228))).kind) == (FlowKind_Taint)))) {
                 return true;
             }
         }
@@ -43370,23 +43411,23 @@ static SLC_UNUSED bool BorrowChecker__taintOf(const BorrowChecker* self, uint32_
 }
 
 static SLC_UNUSED void BorrowChecker__dropFlow(BorrowChecker* self, uint32_t varId, FlowKind kind) {
-    SLC_UNUSED slc_list_List_FlowEntry kept_11222 = slc_list_List_FlowEntry_new();
+    SLC_UNUSED slc_list_List_FlowEntry kept_11232 = slc_list_List_FlowEntry_new();
     {
-        size_t __lo_11224 = (size_t)(((size_t)0ULL));
-        size_t __hi_11225 = (size_t)(slc_list_List_FlowEntry_len((&self->flow)));
-        for (size_t __cur_11226 = __lo_11224; __cur_11226 < __hi_11225; __cur_11226++) {
-            SLC_UNUSED size_t i_11223 = __cur_11226;
-            if (((((*slc_list_List_FlowEntry_at_const((&self->flow), (size_t)(i_11223))).varId) != (varId)) || (((*slc_list_List_FlowEntry_at_const((&self->flow), (size_t)(i_11223))).kind) != (kind)))) {
-                slc_list_List_FlowEntry_push((&kept_11222), (*slc_list_List_FlowEntry_at_const((&self->flow), (size_t)(i_11223))));
+        size_t __lo_11234 = (size_t)(((size_t)0ULL));
+        size_t __hi_11235 = (size_t)(slc_list_List_FlowEntry_len((&self->flow)));
+        for (size_t __cur_11236 = __lo_11234; __cur_11236 < __hi_11235; __cur_11236++) {
+            SLC_UNUSED size_t i_11233 = __cur_11236;
+            if (((((*slc_list_List_FlowEntry_at_const((&self->flow), (size_t)(i_11233))).varId) != (varId)) || (((*slc_list_List_FlowEntry_at_const((&self->flow), (size_t)(i_11233))).kind) != (kind)))) {
+                slc_list_List_FlowEntry_push((&kept_11232), (*slc_list_List_FlowEntry_at_const((&self->flow), (size_t)(i_11233))));
             }
         }
     }
-    slc_list_List_FlowEntry __mv_11227 = ((slc_list_List_FlowEntry){0});
-    __mv_11227 = slc_take_List_FlowEntry((&kept_11222));
-    slc_list_List_FlowEntry* __slot_11228 = (&self->flow);
-    slc_drop_List_FlowEntry(__slot_11228);
-    *__slot_11228 = __mv_11227;
-    slc_drop_List_FlowEntry(&kept_11222);
+    slc_list_List_FlowEntry __mv_11237 = ((slc_list_List_FlowEntry){0});
+    __mv_11237 = slc_take_List_FlowEntry((&kept_11232));
+    slc_list_List_FlowEntry* __slot_11238 = (&self->flow);
+    slc_drop_List_FlowEntry(__slot_11238);
+    *__slot_11238 = __mv_11237;
+    slc_drop_List_FlowEntry(&kept_11232);
 }
 
 static SLC_UNUSED void BorrowChecker__setTaint(BorrowChecker* self, uint32_t varId, bool on) {
@@ -43397,56 +43438,56 @@ static SLC_UNUSED void BorrowChecker__setTaint(BorrowChecker* self, uint32_t var
 }
 
 static SLC_UNUSED uint32_t BorrowChecker__subPath(BorrowChecker* self, uint32_t path, const slc_string* name) {
-    SLC_UNUSED slc_string s_11230 = slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&self->strs), (size_t)(path))));
-    slc_string_push_byte((&s_11230), (uint8_t)(((uint8_t)47U)));
-    slc_string_push_str((&s_11230), slc_string_as_str(name));
-    uint32_t __ret_11231 = BorrowChecker__intern(self, slc_take_String((&s_11230)));
-    slc_drop_String(&s_11230);
-    return __ret_11231;
+    SLC_UNUSED slc_string s_11240 = slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&self->strs), (size_t)(path))));
+    slc_string_push_byte((&s_11240), (uint8_t)(((uint8_t)47U)));
+    slc_string_push_str((&s_11240), slc_string_as_str(name));
+    uint32_t __ret_11241 = BorrowChecker__intern(self, slc_take_String((&s_11240)));
+    slc_drop_String(&s_11240);
+    return __ret_11241;
 }
 
 static SLC_UNUSED uint32_t BorrowChecker__derefPath(BorrowChecker* self, uint32_t path) {
-    SLC_UNUSED slc_string shown_11232 = slc_fn_showPath(slc_list_List_String_at_const((&self->strs), (size_t)(path)));
-    SLC_UNUSED slc_string s_11233 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"(*", .len = 2ULL }));
+    SLC_UNUSED slc_string shown_11242 = slc_fn_showPath(slc_list_List_String_at_const((&self->strs), (size_t)(path)));
+    SLC_UNUSED slc_string s_11243 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"(*", .len = 2ULL }));
     {
-        size_t __lo_11235 = (size_t)(((size_t)0ULL));
-        size_t __hi_11236 = (size_t)(slc_str_len(slc_string_as_str((&shown_11232))));
-        for (size_t __cur_11237 = __lo_11235; __cur_11237 < __hi_11236; __cur_11237++) {
-            SLC_UNUSED size_t i_11234 = __cur_11237;
-            slc_string_push_byte((&s_11233), (uint8_t)(({
-    SLC_UNUSED uint8_t __if_11238 = ((uint8_t)0);
-    if ((slc_str_byte_at(slc_string_as_str((&shown_11232)), (size_t)(i_11234))) == (((uint8_t)47U))) {
-        __if_11238 = ((uint8_t)46U);
+        size_t __lo_11245 = (size_t)(((size_t)0ULL));
+        size_t __hi_11246 = (size_t)(slc_str_len(slc_string_as_str((&shown_11242))));
+        for (size_t __cur_11247 = __lo_11245; __cur_11247 < __hi_11246; __cur_11247++) {
+            SLC_UNUSED size_t i_11244 = __cur_11247;
+            slc_string_push_byte((&s_11243), (uint8_t)(({
+    SLC_UNUSED uint8_t __if_11248 = ((uint8_t)0);
+    if ((slc_str_byte_at(slc_string_as_str((&shown_11242)), (size_t)(i_11244))) == (((uint8_t)47U))) {
+        __if_11248 = ((uint8_t)46U);
     } else {
-        __if_11238 = slc_str_byte_at(slc_string_as_str((&shown_11232)), (size_t)(i_11234));
+        __if_11248 = slc_str_byte_at(slc_string_as_str((&shown_11242)), (size_t)(i_11244));
     }
-    __if_11238;
+    __if_11248;
 })));
         }
     }
-    slc_string_push_byte((&s_11233), (uint8_t)(((uint8_t)41U)));
-    uint32_t __ret_11239 = BorrowChecker__intern(self, slc_take_String((&s_11233)));
-    slc_drop_String(&s_11233);
-    slc_drop_String(&shown_11232);
-    return __ret_11239;
+    slc_string_push_byte((&s_11243), (uint8_t)(((uint8_t)41U)));
+    uint32_t __ret_11249 = BorrowChecker__intern(self, slc_take_String((&s_11243)));
+    slc_drop_String(&s_11243);
+    slc_drop_String(&shown_11242);
+    return __ret_11249;
 }
 
 static SLC_UNUSED Place BorrowChecker__place(BorrowChecker* self, const Ast* ast, const CheckedProg* prog, uint32_t eid) {
     if ((((eid) == (NO_ID)) || ((((size_t)((uint64_t)(eid) & 18446744073709551615ULL))) >= (slc_list_List_ExprNode_len((&ast->exprs)))))) {
         return slc_fn_noPlace();
     }
-    SLC_UNUSED ExprNode ex_11240 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(eid)));
-    SLC_UNUSED ExprRes er_11241 = (*slc_list_List_ExprRes_at_const((&prog->exprRes), (size_t)(eid)));
-    SLC_UNUSED ExprKind __sc_11242 = ex_11240.kind;
-    switch (__sc_11242) {
+    SLC_UNUSED ExprNode ex_11250 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(eid)));
+    SLC_UNUSED ExprRes er_11251 = (*slc_list_List_ExprRes_at_const((&prog->exprRes), (size_t)(eid)));
+    SLC_UNUSED ExprKind __sc_11252 = ex_11250.kind;
+    switch (__sc_11252) {
     case ExprKind_Ident:
     case ExprKind_SelfRef:
     {
-        if ((ex_11240.kind) == (ExprKind_Ident)) {
-            if ((er_11241.kind) != (ResKind_Local)) {
+        if ((ex_11250.kind) == (ExprKind_Ident)) {
+            if ((er_11251.kind) != (ResKind_Local)) {
                 return slc_fn_noPlace();
             }
-            if (slc_str_eq(slc_string_as_str(slc_list_List_String_at_const((&ast->strs), (size_t)(ex_11240.textId))), CASCADE_TARGET)) {
+            if (slc_str_eq(slc_string_as_str(slc_list_List_String_at_const((&ast->strs), (size_t)(ex_11250.textId))), CASCADE_TARGET)) {
                 if ((slc_list_List_Place_len((&self->cascadeTargets))) > (((size_t)0ULL))) {
                     return (*slc_list_List_Place_at_const((&self->cascadeTargets), (size_t)(((size_t)(((uint64_t)(slc_list_List_Place_len((&self->cascadeTargets))) - (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL)))));
                 } else {
@@ -43454,47 +43495,47 @@ static SLC_UNUSED Place BorrowChecker__place(BorrowChecker* self, const Ast* ast
                 }
             }
         }
-        SLC_UNUSED uint32_t name_11243 = ({ __auto_type __op_11244 = self; uint32_t __tr_11246 = BorrowChecker__intern(__op_11244, ({
-    SLC_UNUSED slc_string __if_11245 = ((slc_string){0});
-    if ((ex_11240.kind) == (ExprKind_SelfRef)) {
-        __if_11245 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"self", .len = 4ULL }));
+        SLC_UNUSED uint32_t name_11253 = ({ __auto_type __op_11254 = self; uint32_t __tr_11256 = BorrowChecker__intern(__op_11254, ({
+    SLC_UNUSED slc_string __if_11255 = ((slc_string){0});
+    if ((ex_11250.kind) == (ExprKind_SelfRef)) {
+        __if_11255 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"self", .len = 4ULL }));
     } else {
-        __if_11245 = slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&ast->strs), (size_t)(ex_11240.textId))));
+        __if_11255 = slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&ast->strs), (size_t)(ex_11250.textId))));
     }
-    __if_11245;
-})); __tr_11246; });
-        SLC_UNUSED size_t i_11247 = BorrowChecker__lookup(self, name_11243);
+    __if_11255;
+})); __tr_11256; });
+        SLC_UNUSED size_t i_11257 = BorrowChecker__lookup(self, name_11253);
         return ((Place){ .ok = true, .direct = true, .varId = ({
-    SLC_UNUSED uint32_t __if_11249 = ((uint32_t)0);
-    if ((i_11247) < (slc_list_List_BorrowVar_len((&self->vars)))) {
-        __if_11249 = (*slc_list_List_BorrowVar_at_const((&self->vars), (size_t)(i_11247))).id;
+    SLC_UNUSED uint32_t __if_11259 = ((uint32_t)0);
+    if ((i_11257) < (slc_list_List_BorrowVar_len((&self->vars)))) {
+        __if_11259 = (*slc_list_List_BorrowVar_at_const((&self->vars), (size_t)(i_11257))).id;
     } else {
-        __if_11249 = NO_ID;
+        __if_11259 = NO_ID;
     }
-    __if_11249;
-}), .path = name_11243 });
+    __if_11259;
+}), .path = name_11253 });
         SLC_UNREACHABLE();
     }
     case ExprKind_Unary:
     {
-        SLC_UNUSED Place base_11250 = BorrowChecker__place(self, ast, prog, ex_11240.lhsId);
-        if ((((!(base_11250.ok))) || ((ex_11240.uOp) == (UnaryOp_Move)))) {
-            return base_11250;
+        SLC_UNUSED Place base_11260 = BorrowChecker__place(self, ast, prog, ex_11250.lhsId);
+        if ((((!(base_11260.ok))) || ((ex_11250.uOp) == (UnaryOp_Move)))) {
+            return base_11260;
         }
-        SLC_UNUSED UnaryOp __sc_11251 = ex_11240.uOp;
-        switch (__sc_11251) {
+        SLC_UNUSED UnaryOp __sc_11261 = ex_11250.uOp;
+        switch (__sc_11261) {
         case UnaryOp_Deref:
         {
-            if ((TypeArena__kindOf((&prog->types), (*slc_list_List_u32_at_const((&prog->exprTypes), (size_t)(ex_11240.lhsId))))) == (TyKind_Own)) {
-                return base_11250;
+            if ((TypeArena__kindOf((&prog->types), (*slc_list_List_u32_at_const((&prog->exprTypes), (size_t)(ex_11250.lhsId))))) == (TyKind_Own)) {
+                return base_11260;
             }
-            return ((Place){ .ok = true, .direct = false, .varId = NO_ID, .path = BorrowChecker__derefPath(self, base_11250.path) });
+            return ((Place){ .ok = true, .direct = false, .varId = NO_ID, .path = BorrowChecker__derefPath(self, base_11260.path) });
             SLC_UNREACHABLE();
         }
         case UnaryOp_Addr:
         case UnaryOp_AddrMut:
         {
-            return ((Place){ .ok = true, .direct = false, .varId = NO_ID, .path = base_11250.path });
+            return ((Place){ .ok = true, .direct = false, .varId = NO_ID, .path = base_11260.path });
             SLC_UNREACHABLE();
         }
         default: {
@@ -43506,60 +43547,60 @@ static SLC_UNUSED Place BorrowChecker__place(BorrowChecker* self, const Ast* ast
     }
     case ExprKind_Field:
     {
-        if ((((er_11241.kind) != (ResKind_Field)) && ((er_11241.kind) != (ResKind_BitField)))) {
+        if ((((er_11251.kind) != (ResKind_Field)) && ((er_11251.kind) != (ResKind_BitField)))) {
             return slc_fn_noPlace();
         }
-        SLC_UNUSED Place base_11254 = BorrowChecker__place(self, ast, prog, ex_11240.lhsId);
-        if (((base_11254.ok) && ((er_11241.kind) == (ResKind_Field)))) {
-            base_11254.path = BorrowChecker__subPath(self, base_11254.path, slc_list_List_String_at_const((&ast->strs), (size_t)(ex_11240.textId)));
+        SLC_UNUSED Place base_11264 = BorrowChecker__place(self, ast, prog, ex_11250.lhsId);
+        if (((base_11264.ok) && ((er_11251.kind) == (ResKind_Field)))) {
+            base_11264.path = BorrowChecker__subPath(self, base_11264.path, slc_list_List_String_at_const((&ast->strs), (size_t)(ex_11250.textId)));
         }
-        return base_11254;
+        return base_11264;
         SLC_UNREACHABLE();
     }
     case ExprKind_PtrField:
     {
-        SLC_UNUSED Place base_11255 = BorrowChecker__place(self, ast, prog, ex_11240.lhsId);
-        if ((!(base_11255.ok))) {
-            return base_11255;
+        SLC_UNUSED Place base_11265 = BorrowChecker__place(self, ast, prog, ex_11250.lhsId);
+        if ((!(base_11265.ok))) {
+            return base_11265;
         }
-        SLC_UNUSED uint32_t path_11256 = BorrowChecker__derefPath(self, base_11255.path);
-        if ((er_11241.kind) != (ResKind_BitField)) {
-            path_11256 = BorrowChecker__subPath(self, path_11256, slc_list_List_String_at_const((&ast->strs), (size_t)(ex_11240.textId)));
+        SLC_UNUSED uint32_t path_11266 = BorrowChecker__derefPath(self, base_11265.path);
+        if ((er_11251.kind) != (ResKind_BitField)) {
+            path_11266 = BorrowChecker__subPath(self, path_11266, slc_list_List_String_at_const((&ast->strs), (size_t)(ex_11250.textId)));
         }
-        return ((Place){ .ok = true, .direct = false, .varId = NO_ID, .path = path_11256 });
+        return ((Place){ .ok = true, .direct = false, .varId = NO_ID, .path = path_11266 });
         SLC_UNREACHABLE();
     }
     case ExprKind_TupleIndex:
     {
-        SLC_UNUSED Place base_11258 = BorrowChecker__place(self, ast, prog, ex_11240.lhsId);
-        if (base_11258.ok) {
-            SLC_UNUSED slc_string n_11259 = slc_string_new();
-            slc_string_push_u64((&n_11259), (uint64_t)(((uint64_t)((uint64_t)(ex_11240.extraId) & 18446744073709551615ULL))));
-            base_11258.path = BorrowChecker__subPath(self, base_11258.path, (&n_11259));
-            slc_drop_String(&n_11259);
+        SLC_UNUSED Place base_11268 = BorrowChecker__place(self, ast, prog, ex_11250.lhsId);
+        if (base_11268.ok) {
+            SLC_UNUSED slc_string n_11269 = slc_string_new();
+            slc_string_push_u64((&n_11269), (uint64_t)(((uint64_t)((uint64_t)(ex_11250.extraId) & 18446744073709551615ULL))));
+            base_11268.path = BorrowChecker__subPath(self, base_11268.path, (&n_11269));
+            slc_drop_String(&n_11269);
         }
-        return base_11258;
+        return base_11268;
         SLC_UNREACHABLE();
     }
     case ExprKind_Index:
     case ExprKind_SliceRange:
     {
-        SLC_UNUSED Place base_11260 = BorrowChecker__place(self, ast, prog, ex_11240.lhsId);
-        if ((!(base_11260.ok))) {
-            return base_11260;
+        SLC_UNUSED Place base_11270 = BorrowChecker__place(self, ast, prog, ex_11250.lhsId);
+        if ((!(base_11270.ok))) {
+            return base_11270;
         }
-        if ((TypeArena__kindOf((&prog->types), (*slc_list_List_u32_at_const((&prog->exprTypes), (size_t)(ex_11240.lhsId))))) == (TyKind_Ptr)) {
-            base_11260 = ((Place){ .ok = true, .direct = false, .varId = NO_ID, .path = BorrowChecker__derefPath(self, base_11260.path) });
+        if ((TypeArena__kindOf((&prog->types), (*slc_list_List_u32_at_const((&prog->exprTypes), (size_t)(ex_11250.lhsId))))) == (TyKind_Ptr)) {
+            base_11270 = ((Place){ .ok = true, .direct = false, .varId = NO_ID, .path = BorrowChecker__derefPath(self, base_11270.path) });
         }
-        SLC_UNUSED slc_string n_11262 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"*", .len = 1ULL }));
-        if ((((((ex_11240.kind) == (ExprKind_Index)) && ((ex_11240.rhsId) != (NO_ID)))) && (((*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(ex_11240.rhsId))).kind) == (ExprKind_IntLit)))) {
-            slc_string_clear((&n_11262));
-            slc_string_push_u64((&n_11262), (uint64_t)(slc_fn_parseIntLitU64(slc_list_List_String_at_const((&ast->strs), (size_t)((*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(ex_11240.rhsId))).textId)))));
+        SLC_UNUSED slc_string n_11272 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"*", .len = 1ULL }));
+        if ((((((ex_11250.kind) == (ExprKind_Index)) && ((ex_11250.rhsId) != (NO_ID)))) && (((*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(ex_11250.rhsId))).kind) == (ExprKind_IntLit)))) {
+            slc_string_clear((&n_11272));
+            slc_string_push_u64((&n_11272), (uint64_t)(slc_fn_parseIntLitU64(slc_list_List_String_at_const((&ast->strs), (size_t)((*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(ex_11250.rhsId))).textId)))));
         }
-        base_11260.path = BorrowChecker__subPath(self, base_11260.path, (&n_11262));
-        Place __ret_11263 = base_11260;
-        slc_drop_String(&n_11262);
-        return __ret_11263;
+        base_11270.path = BorrowChecker__subPath(self, base_11270.path, (&n_11272));
+        Place __ret_11273 = base_11270;
+        slc_drop_String(&n_11272);
+        return __ret_11273;
         SLC_UNREACHABLE();
     }
     default: {
@@ -43574,11 +43615,11 @@ static SLC_UNUSED slc_string BorrowChecker__show(const BorrowChecker* self, uint
 }
 
 static SLC_UNUSED void BorrowChecker__movedError(BorrowChecker* self, const Span* sp, uint32_t path, DiagBag* diags) {
-    SLC_UNUSED slc_string msg_11264 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"use of moved value `", .len = 20ULL }));
-    ({ slc_string __rd_11265 = BorrowChecker__show(self, path); slc_string_push_str((&msg_11264), slc_string_as_str((&__rd_11265))); slc_drop_String(&__rd_11265); });
-    slc_string_push_byte((&msg_11264), (uint8_t)(((uint8_t)96U)));
-    BorrowChecker__error(self, ((slc_str){ .ptr = (const uint8_t*)"E0305", .len = 5ULL }), sp, slc_take_String((&msg_11264)), diags);
-    slc_drop_String(&msg_11264);
+    SLC_UNUSED slc_string msg_11274 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"use of moved value `", .len = 20ULL }));
+    ({ slc_string __rd_11275 = BorrowChecker__show(self, path); slc_string_push_str((&msg_11274), slc_string_as_str((&__rd_11275))); slc_drop_String(&__rd_11275); });
+    slc_string_push_byte((&msg_11274), (uint8_t)(((uint8_t)96U)));
+    BorrowChecker__error(self, ((slc_str){ .ptr = (const uint8_t*)"E0305", .len = 5ULL }), sp, slc_take_String((&msg_11274)), diags);
+    slc_drop_String(&msg_11274);
 }
 
 static SLC_UNUSED void BorrowChecker__checkNotMoved(BorrowChecker* self, const Place* p, const Span* sp, bool refill, DiagBag* diags) {
@@ -43586,39 +43627,39 @@ static SLC_UNUSED void BorrowChecker__checkNotMoved(BorrowChecker* self, const P
         return;
     }
     {
-        size_t __lo_11267 = (size_t)(((size_t)0ULL));
-        size_t __hi_11268 = (size_t)(slc_list_List_FlowEntry_len((&self->flow)));
-        for (size_t __cur_11269 = __lo_11267; __cur_11269 < __hi_11268; __cur_11269++) {
-            SLC_UNUSED size_t i_11266 = __cur_11269;
-            SLC_UNUSED FlowEntry f_11270 = (*slc_list_List_FlowEntry_at_const((&self->flow), (size_t)(i_11266)));
-            if ((((f_11270.varId) != (p->varId)) || ((!(f_11270.maybe))))) {
+        size_t __lo_11277 = (size_t)(((size_t)0ULL));
+        size_t __hi_11278 = (size_t)(slc_list_List_FlowEntry_len((&self->flow)));
+        for (size_t __cur_11279 = __lo_11277; __cur_11279 < __hi_11278; __cur_11279++) {
+            SLC_UNUSED size_t i_11276 = __cur_11279;
+            SLC_UNUSED FlowEntry f_11280 = (*slc_list_List_FlowEntry_at_const((&self->flow), (size_t)(i_11276)));
+            if ((((f_11280.varId) != (p->varId)) || ((!(f_11280.maybe))))) {
                 continue;
             }
-            SLC_UNUSED bool hit_11271 = false;
-            SLC_UNUSED FlowKind __sc_11272 = f_11270.kind;
-            switch (__sc_11272) {
+            SLC_UNUSED bool hit_11281 = false;
+            SLC_UNUSED FlowKind __sc_11282 = f_11280.kind;
+            switch (__sc_11282) {
             case FlowKind_Whole:
             {
-                hit_11271 = true;
+                hit_11281 = true;
                 break;
             }
             case FlowKind_Part:
             {
                 if (refill) {
-                    hit_11271 = (((f_11270.path) != (p->path)) && (slc_fn_pathsMatch(slc_list_List_String_at_const((&self->strs), (size_t)(f_11270.path)), slc_list_List_String_at_const((&self->strs), (size_t)(p->path)), true)));
+                    hit_11281 = (((f_11280.path) != (p->path)) && (slc_fn_pathsMatch(slc_list_List_String_at_const((&self->strs), (size_t)(f_11280.path)), slc_list_List_String_at_const((&self->strs), (size_t)(p->path)), true)));
                 } else {
-                    hit_11271 = slc_fn_pathsMatch(slc_list_List_String_at_const((&self->strs), (size_t)(f_11270.path)), slc_list_List_String_at_const((&self->strs), (size_t)(p->path)), false);
+                    hit_11281 = slc_fn_pathsMatch(slc_list_List_String_at_const((&self->strs), (size_t)(f_11280.path)), slc_list_List_String_at_const((&self->strs), (size_t)(p->path)), false);
                 }
                 break;
             }
             case FlowKind_Taint:
             {
-                hit_11271 = false;
+                hit_11281 = false;
                 break;
             }
             default: break;
             }
-            if (hit_11271) {
+            if (hit_11281) {
                 BorrowChecker__movedError(self, sp, p->path, diags);
                 return;
             }
@@ -43627,102 +43668,102 @@ static SLC_UNUSED void BorrowChecker__checkNotMoved(BorrowChecker* self, const P
 }
 
 static SLC_UNUSED bool BorrowChecker__isRoot(const BorrowChecker* self, const Place* p) {
-    SLC_UNUSED size_t i_11273 = BorrowChecker__varIndex(self, p->varId);
-    return (((i_11273) < (slc_list_List_BorrowVar_len((&self->vars)))) && (((*slc_list_List_BorrowVar_at_const((&self->vars), (size_t)(i_11273))).name) == (p->path)));
+    SLC_UNUSED size_t i_11283 = BorrowChecker__varIndex(self, p->varId);
+    return (((i_11283) < (slc_list_List_BorrowVar_len((&self->vars)))) && (((*slc_list_List_BorrowVar_at_const((&self->vars), (size_t)(i_11283))).name) == (p->path)));
 }
 
 static SLC_UNUSED void BorrowChecker__markMoved(BorrowChecker* self, const Place* p, const Span* sp) {
     if ((((((!(p->ok))) || ((!(p->direct))))) || ((p->varId) == (NO_ID)))) {
         return;
     }
-    SLC_UNUSED bool whole_11274 = BorrowChecker__isRoot(self, p);
-    if (whole_11274) {
+    SLC_UNUSED bool whole_11284 = BorrowChecker__isRoot(self, p);
+    if (whole_11284) {
         BorrowChecker__dropFlow(self, p->varId, FlowKind_Whole);
         BorrowChecker__dropFlow(self, p->varId, FlowKind_Part);
     }
     slc_list_List_FlowEntry_push((&self->flow), ((FlowEntry){ .varId = p->varId, .kind = ({
-    SLC_UNUSED FlowKind __if_11276 = ((FlowKind)0);
-    if (whole_11274) {
-        __if_11276 = FlowKind_Whole;
+    SLC_UNUSED FlowKind __if_11286 = ((FlowKind)0);
+    if (whole_11284) {
+        __if_11286 = FlowKind_Whole;
     } else {
-        __if_11276 = FlowKind_Part;
+        __if_11286 = FlowKind_Part;
     }
-    __if_11276;
+    __if_11286;
 }), .path = ({
-    SLC_UNUSED uint32_t __if_11277 = ((uint32_t)0);
-    if (whole_11274) {
-        __if_11277 = ((uint32_t)0ULL);
+    SLC_UNUSED uint32_t __if_11287 = ((uint32_t)0);
+    if (whole_11284) {
+        __if_11287 = ((uint32_t)0ULL);
     } else {
-        __if_11277 = p->path;
+        __if_11287 = p->path;
     }
-    __if_11277;
+    __if_11287;
 }), .maybe = true, .certain = true, .sp = (*sp) }));
 }
 
 static SLC_UNUSED bool BorrowChecker__isReadOnly(const BorrowChecker* self, const Ast* ast, const CheckedProg* prog, uint32_t eid) {
-    SLC_UNUSED ExprNode ex_11278 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(eid)));
-    SLC_UNUSED uint32_t bt_11279 = ((uint32_t)0);
-    if ((ex_11278.lhsId) == (NO_ID)) {
-        bt_11279 = TY_ERROR;
+    SLC_UNUSED ExprNode ex_11288 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(eid)));
+    SLC_UNUSED uint32_t bt_11289 = ((uint32_t)0);
+    if ((ex_11288.lhsId) == (NO_ID)) {
+        bt_11289 = TY_ERROR;
     } else {
-        bt_11279 = (*slc_list_List_u32_at_const((&prog->exprTypes), (size_t)(ex_11278.lhsId)));
+        bt_11289 = (*slc_list_List_u32_at_const((&prog->exprTypes), (size_t)(ex_11288.lhsId)));
     }
-    SLC_UNUSED TypeInfo bi_11280 = (*slc_list_List_TypeInfo_at_const((&prog->types.infos), (size_t)(bt_11279)));
-    SLC_UNUSED ExprKind __sc_11281 = ex_11278.kind;
-    switch (__sc_11281) {
+    SLC_UNUSED TypeInfo bi_11290 = (*slc_list_List_TypeInfo_at_const((&prog->types.infos), (size_t)(bt_11289)));
+    SLC_UNUSED ExprKind __sc_11291 = ex_11288.kind;
+    switch (__sc_11291) {
     case ExprKind_Ident:
     case ExprKind_SelfRef:
     {
-        if ((((ex_11278.kind) == (ExprKind_Ident)) && (slc_str_eq(slc_string_as_str(slc_list_List_String_at_const((&ast->strs), (size_t)(ex_11278.textId))), CASCADE_TARGET)))) {
+        if ((((ex_11288.kind) == (ExprKind_Ident)) && (slc_str_eq(slc_string_as_str(slc_list_List_String_at_const((&ast->strs), (size_t)(ex_11288.textId))), CASCADE_TARGET)))) {
             return false;
         }
-        SLC_UNUSED uint32_t id_11282 = ({ slc_opt_Opt_u32 __co_11283 = ({ slc_string __rd_11285 = ({
-    SLC_UNUSED slc_string __if_11286 = ((slc_string){0});
-    if ((ex_11278.kind) == (ExprKind_SelfRef)) {
-        __if_11286 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"self", .len = 4ULL }));
+        SLC_UNUSED uint32_t id_11292 = ({ slc_opt_Opt_u32 __co_11293 = ({ slc_string __rd_11295 = ({
+    SLC_UNUSED slc_string __if_11296 = ((slc_string){0});
+    if ((ex_11288.kind) == (ExprKind_SelfRef)) {
+        __if_11296 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"self", .len = 4ULL }));
     } else {
-        __if_11286 = slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&ast->strs), (size_t)(ex_11278.textId))));
+        __if_11296 = slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&ast->strs), (size_t)(ex_11288.textId))));
     }
-    __if_11286;
-}); slc_opt_Opt_u32 __tr_11287 = slc_map_Map_String_u32_get((&self->strIds), slc_string_as_str((&__rd_11285))); slc_drop_String(&__rd_11285); __tr_11287; }); uint32_t __cr_11284 = ((uint32_t)0); if (__co_11283.has) { __cr_11284 = __co_11283.val; } else { return false;
-} __cr_11284; });
-        SLC_UNUSED size_t i_11288 = BorrowChecker__lookup(self, id_11282);
-        return (((((((i_11288) < (slc_list_List_BorrowVar_len((&self->vars)))) && ((*slc_list_List_BorrowVar_at_const((&self->vars), (size_t)(i_11288))).isParam))) && (((*slc_list_List_BorrowVar_at_const((&self->vars), (size_t)(i_11288))).mode) == (ParamMode_Read)))) && ((TypeArena__kindOf((&prog->types), (*slc_list_List_BorrowVar_at_const((&self->vars), (size_t)(i_11288))).typeId)) != (TyKind_View)));
+    __if_11296;
+}); slc_opt_Opt_u32 __tr_11297 = slc_map_Map_String_u32_get((&self->strIds), slc_string_as_str((&__rd_11295))); slc_drop_String(&__rd_11295); __tr_11297; }); uint32_t __cr_11294 = ((uint32_t)0); if (__co_11293.has) { __cr_11294 = __co_11293.val; } else { return false;
+} __cr_11294; });
+        SLC_UNUSED size_t i_11298 = BorrowChecker__lookup(self, id_11292);
+        return (((((((i_11298) < (slc_list_List_BorrowVar_len((&self->vars)))) && ((*slc_list_List_BorrowVar_at_const((&self->vars), (size_t)(i_11298))).isParam))) && (((*slc_list_List_BorrowVar_at_const((&self->vars), (size_t)(i_11298))).mode) == (ParamMode_Read)))) && ((TypeArena__kindOf((&prog->types), (*slc_list_List_BorrowVar_at_const((&self->vars), (size_t)(i_11298))).typeId)) != (TyKind_View)));
         SLC_UNREACHABLE();
     }
     case ExprKind_Unary:
     {
-        if ((((ex_11278.uOp) == (UnaryOp_Deref)) && ((bi_11280.kind) == (TyKind_Ptr)))) {
-            return (!(bi_11280.isMut));
+        if ((((ex_11288.uOp) == (UnaryOp_Deref)) && ((bi_11290.kind) == (TyKind_Ptr)))) {
+            return (!(bi_11290.isMut));
         }
-        return BorrowChecker__isReadOnly(self, ast, prog, ex_11278.lhsId);
+        return BorrowChecker__isReadOnly(self, ast, prog, ex_11288.lhsId);
         SLC_UNREACHABLE();
     }
     case ExprKind_PtrField:
     {
-        return (!(bi_11280.isMut));
+        return (!(bi_11290.isMut));
         SLC_UNREACHABLE();
     }
     case ExprKind_Field:
     {
-        if ((bi_11280.kind) == (TyKind_View)) {
-            SLC_UNUSED slc_tup_Tup_u32_u32_bool vf_11289 = ({ __auto_type __op_11290 = prog; __auto_type __op_11291 = bi_11280.declId; slc_string __rd_11292 = slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&ast->strs), (size_t)(ex_11278.textId)))); slc_tup_Tup_u32_u32_bool __tr_11293 = CheckedProg__findViewField(__op_11290, __op_11291, (&__rd_11292)); slc_drop_String(&__rd_11292); __tr_11293; });
-            return (!((*slc_list_List_ViewFieldInfo_at_const((&prog->viewFields), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)((*slc_list_List_ViewInfo_at_const((&prog->views), (size_t)(bi_11280.declId))).fieldsStart) + (uint64_t)((vf_11289)._0)) & 4294967295ULL))) & 18446744073709551615ULL))))).isMut));
+        if ((bi_11290.kind) == (TyKind_View)) {
+            SLC_UNUSED slc_tup_Tup_u32_u32_bool vf_11299 = ({ __auto_type __op_11300 = prog; __auto_type __op_11301 = bi_11290.declId; slc_string __rd_11302 = slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&ast->strs), (size_t)(ex_11288.textId)))); slc_tup_Tup_u32_u32_bool __tr_11303 = CheckedProg__findViewField(__op_11300, __op_11301, (&__rd_11302)); slc_drop_String(&__rd_11302); __tr_11303; });
+            return (!((*slc_list_List_ViewFieldInfo_at_const((&prog->viewFields), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)((*slc_list_List_ViewInfo_at_const((&prog->views), (size_t)(bi_11290.declId))).fieldsStart) + (uint64_t)((vf_11299)._0)) & 4294967295ULL))) & 18446744073709551615ULL))))).isMut));
         }
-        return BorrowChecker__isReadOnly(self, ast, prog, ex_11278.lhsId);
+        return BorrowChecker__isReadOnly(self, ast, prog, ex_11288.lhsId);
         SLC_UNREACHABLE();
     }
     case ExprKind_Index:
     {
-        if ((((bi_11280.kind) == (TyKind_Ptr)) || ((bi_11280.kind) == (TyKind_Slice)))) {
-            return (!(bi_11280.isMut));
+        if ((((bi_11290.kind) == (TyKind_Ptr)) || ((bi_11290.kind) == (TyKind_Slice)))) {
+            return (!(bi_11290.isMut));
         }
-        return BorrowChecker__isReadOnly(self, ast, prog, ex_11278.lhsId);
+        return BorrowChecker__isReadOnly(self, ast, prog, ex_11288.lhsId);
         SLC_UNREACHABLE();
     }
     case ExprKind_TupleIndex:
     {
-        return BorrowChecker__isReadOnly(self, ast, prog, ex_11278.lhsId);
+        return BorrowChecker__isReadOnly(self, ast, prog, ex_11288.lhsId);
         SLC_UNREACHABLE();
     }
     default: {
@@ -43733,34 +43774,34 @@ static SLC_UNUSED bool BorrowChecker__isReadOnly(const BorrowChecker* self, cons
 }
 
 static SLC_UNUSED void BorrowChecker__needMut(BorrowChecker* self, const Ast* ast, const CheckedProg* prog, uint32_t eid, DiagBag* diags) {
-    SLC_UNUSED uint32_t at_11294 = eid;
+    SLC_UNUSED uint32_t at_11304 = eid;
     while (true) {
-        SLC_UNUSED ExprNode ex_11295 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(at_11294)));
-        SLC_UNUSED TyKind bk_11296 = ((TyKind)0);
-        if ((ex_11295.lhsId) == (NO_ID)) {
-            bk_11296 = TyKind_Error;
+        SLC_UNUSED ExprNode ex_11305 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(at_11304)));
+        SLC_UNUSED TyKind bk_11306 = ((TyKind)0);
+        if ((ex_11305.lhsId) == (NO_ID)) {
+            bk_11306 = TyKind_Error;
         } else {
-            bk_11296 = TypeArena__kindOf((&prog->types), (*slc_list_List_u32_at_const((&prog->exprTypes), (size_t)(ex_11295.lhsId))));
+            bk_11306 = TypeArena__kindOf((&prog->types), (*slc_list_List_u32_at_const((&prog->exprTypes), (size_t)(ex_11305.lhsId))));
         }
-        SLC_UNUSED ExprKind __sc_11297 = ex_11295.kind;
-        switch (__sc_11297) {
+        SLC_UNUSED ExprKind __sc_11307 = ex_11305.kind;
+        switch (__sc_11307) {
         case ExprKind_Ident:
         case ExprKind_SelfRef:
         {
-            goto __brk_11298;
+            goto __brk_11308;
             break;
         }
         case ExprKind_Unary:
         {
-            if ((((ex_11295.uOp) != (UnaryOp_Deref)) || ((bk_11296) != (TyKind_Own)))) {
+            if ((((ex_11305.uOp) != (UnaryOp_Deref)) || ((bk_11306) != (TyKind_Own)))) {
                 return;
             }
             break;
         }
         case ExprKind_Field:
         {
-            SLC_UNUSED ResKind rk_11299 = (*slc_list_List_ExprRes_at_const((&prog->exprRes), (size_t)(at_11294))).kind;
-            if ((((bk_11296) == (TyKind_View)) || ((((((rk_11299) != (ResKind_Field)) && ((rk_11299) != (ResKind_BitField)))) && ((rk_11299) != (ResKind_None)))))) {
+            SLC_UNUSED ResKind rk_11309 = (*slc_list_List_ExprRes_at_const((&prog->exprRes), (size_t)(at_11304))).kind;
+            if ((((bk_11306) == (TyKind_View)) || ((((((rk_11309) != (ResKind_Field)) && ((rk_11309) != (ResKind_BitField)))) && ((rk_11309) != (ResKind_None)))))) {
                 return;
             }
             break;
@@ -43768,7 +43809,7 @@ static SLC_UNUSED void BorrowChecker__needMut(BorrowChecker* self, const Ast* as
         case ExprKind_Index:
         case ExprKind_SliceRange:
         {
-            if ((((bk_11296) == (TyKind_Ptr)) || ((bk_11296) == (TyKind_Slice)))) {
+            if ((((bk_11306) == (TyKind_Ptr)) || ((bk_11306) == (TyKind_Slice)))) {
                 return;
             }
             break;
@@ -43782,70 +43823,70 @@ static SLC_UNUSED void BorrowChecker__needMut(BorrowChecker* self, const Ast* as
             break;
         }
         }
-        at_11294 = ex_11295.lhsId;
-        if (0) { __brk_11298: break; }
+        at_11304 = ex_11305.lhsId;
+        if (0) { __brk_11308: break; }
     }
-    SLC_UNUSED ExprNode ex_11300 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(at_11294)));
-    SLC_UNUSED slc_string name_11301 = ((slc_string){0});
-    if ((ex_11300.kind) == (ExprKind_SelfRef)) {
-        name_11301 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"self", .len = 4ULL }));
+    SLC_UNUSED ExprNode ex_11310 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(at_11304)));
+    SLC_UNUSED slc_string name_11311 = ((slc_string){0});
+    if ((ex_11310.kind) == (ExprKind_SelfRef)) {
+        name_11311 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"self", .len = 4ULL }));
     } else {
-        name_11301 = slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&ast->strs), (size_t)(ex_11300.textId))));
+        name_11311 = slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&ast->strs), (size_t)(ex_11310.textId))));
     }
-    if (((slc_str_eq(slc_string_as_str((&name_11301)), CASCADE_TARGET)) || (((*slc_list_List_ExprRes_at_const((&prog->exprRes), (size_t)(at_11294))).kind) == (ResKind_Const)))) {
-        slc_drop_String(&name_11301);
+    if (((slc_str_eq(slc_string_as_str((&name_11311)), CASCADE_TARGET)) || (((*slc_list_List_ExprRes_at_const((&prog->exprRes), (size_t)(at_11304))).kind) == (ResKind_Const)))) {
+        slc_drop_String(&name_11311);
         return;
     }
-    SLC_UNUSED size_t i_11302 = ({ __auto_type __op_11303 = self; size_t __tr_11306 = BorrowChecker__lookup(__op_11303, ({ __auto_type __op_11304 = self; uint32_t __tr_11305 = BorrowChecker__intern(__op_11304, slc_string_from_str(slc_string_as_str((&name_11301)))); __tr_11305; })); __tr_11306; });
-    SLC_UNUSED bool isParam_11307 = false;
-    if ((i_11302) < (slc_list_List_BorrowVar_len((&self->vars)))) {
-        if ((((*slc_list_List_BorrowVar_at_const((&self->vars), (size_t)(i_11302))).isMut) || ((TypeArena__kindOf((&prog->types), (*slc_list_List_BorrowVar_at_const((&self->vars), (size_t)(i_11302))).typeId)) == (TyKind_View)))) {
-            slc_drop_String(&name_11301);
+    SLC_UNUSED size_t i_11312 = ({ __auto_type __op_11313 = self; size_t __tr_11316 = BorrowChecker__lookup(__op_11313, ({ __auto_type __op_11314 = self; uint32_t __tr_11315 = BorrowChecker__intern(__op_11314, slc_string_from_str(slc_string_as_str((&name_11311)))); __tr_11315; })); __tr_11316; });
+    SLC_UNUSED bool isParam_11317 = false;
+    if ((i_11312) < (slc_list_List_BorrowVar_len((&self->vars)))) {
+        if ((((*slc_list_List_BorrowVar_at_const((&self->vars), (size_t)(i_11312))).isMut) || ((TypeArena__kindOf((&prog->types), (*slc_list_List_BorrowVar_at_const((&self->vars), (size_t)(i_11312))).typeId)) == (TyKind_View)))) {
+            slc_drop_String(&name_11311);
             return;
         }
-        isParam_11307 = (i_11302) < (((size_t)((uint64_t)((*slc_list_List_FuncInfo_at_const((&prog->funcs), (size_t)(self->fid))).paramsLen) & 18446744073709551615ULL)));
+        isParam_11317 = (i_11312) < (((size_t)((uint64_t)((*slc_list_List_FuncInfo_at_const((&prog->funcs), (size_t)(self->fid))).paramsLen) & 18446744073709551615ULL)));
     } else {
-        SLC_UNUSED bool fixed_11308 = false;
+        SLC_UNUSED bool fixed_11318 = false;
         {
-            size_t __lo_11310 = (size_t)(((size_t)0ULL));
-            size_t __hi_11311 = (size_t)(slc_list_List_ClosureCap_len((&prog->closureCaps)));
-            for (size_t __cur_11312 = __lo_11310; __cur_11312 < __hi_11311; __cur_11312++) {
-                SLC_UNUSED size_t k_11309 = __cur_11312;
-                if (((((*slc_list_List_ClosureCap_at_const((&prog->closureCaps), (size_t)(k_11309))).fid) == (self->fid)) && (slc_str_eq(slc_string_as_str(slc_list_List_String_at_const((&prog->strs), (size_t)((*slc_list_List_ClosureCap_at_const((&prog->closureCaps), (size_t)(k_11309))).nameId))), slc_string_as_str((&name_11301)))))) {
-                    fixed_11308 = (!((*slc_list_List_ClosureCap_at_const((&prog->closureCaps), (size_t)(k_11309))).isMut));
+            size_t __lo_11320 = (size_t)(((size_t)0ULL));
+            size_t __hi_11321 = (size_t)(slc_list_List_ClosureCap_len((&prog->closureCaps)));
+            for (size_t __cur_11322 = __lo_11320; __cur_11322 < __hi_11321; __cur_11322++) {
+                SLC_UNUSED size_t k_11319 = __cur_11322;
+                if (((((*slc_list_List_ClosureCap_at_const((&prog->closureCaps), (size_t)(k_11319))).fid) == (self->fid)) && (slc_str_eq(slc_string_as_str(slc_list_List_String_at_const((&prog->strs), (size_t)((*slc_list_List_ClosureCap_at_const((&prog->closureCaps), (size_t)(k_11319))).nameId))), slc_string_as_str((&name_11311)))))) {
+                    fixed_11318 = (!((*slc_list_List_ClosureCap_at_const((&prog->closureCaps), (size_t)(k_11319))).isMut));
                 }
             }
         }
-        if ((!(fixed_11308))) {
-            slc_drop_String(&name_11301);
+        if ((!(fixed_11318))) {
+            slc_drop_String(&name_11311);
             return;
         }
     }
-    SLC_UNUSED slc_string msg_11313 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"cannot change `", .len = 15ULL }));
-    slc_string_push_str((&msg_11313), slc_string_as_str((&name_11301)));
-    slc_string_push_str((&msg_11313), ({
-    SLC_UNUSED slc_str __if_11314 = ((slc_str){0});
-    if (slc_str_eq(slc_string_as_str((&name_11301)), ((slc_str){ .ptr = (const uint8_t*)"self", .len = 4ULL }))) {
-        __if_11314 = ((slc_str){ .ptr = (const uint8_t*)"` in a method without `mut`; declare it with `mut fn`", .len = 53ULL });
-    } else if (isParam_11307) {
-        __if_11314 = ((slc_str){ .ptr = (const uint8_t*)"`, which is only read here; a parameter needs `mut` for this", .len = 60ULL });
+    SLC_UNUSED slc_string msg_11323 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"cannot change `", .len = 15ULL }));
+    slc_string_push_str((&msg_11323), slc_string_as_str((&name_11311)));
+    slc_string_push_str((&msg_11323), ({
+    SLC_UNUSED slc_str __if_11324 = ((slc_str){0});
+    if (slc_str_eq(slc_string_as_str((&name_11311)), ((slc_str){ .ptr = (const uint8_t*)"self", .len = 4ULL }))) {
+        __if_11324 = ((slc_str){ .ptr = (const uint8_t*)"` in a method without `mut`; declare it with `mut fn`", .len = 53ULL });
+    } else if (isParam_11317) {
+        __if_11324 = ((slc_str){ .ptr = (const uint8_t*)"`, which is only read here; a parameter needs `mut` for this", .len = 60ULL });
     } else {
-        __if_11314 = ((slc_str){ .ptr = (const uint8_t*)"`, which is not declared with `var`", .len = 35ULL });
+        __if_11324 = ((slc_str){ .ptr = (const uint8_t*)"`, which is not declared with `var`", .len = 35ULL });
     }
-    __if_11314;
+    __if_11324;
 }));
-    BorrowChecker__error(self, ((slc_str){ .ptr = (const uint8_t*)"E0303", .len = 5ULL }), (&(*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(eid))).sp), slc_take_String((&msg_11313)), diags);
-    slc_drop_String(&msg_11313);
-    slc_drop_String(&name_11301);
+    BorrowChecker__error(self, ((slc_str){ .ptr = (const uint8_t*)"E0303", .len = 5ULL }), (&(*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(eid))).sp), slc_take_String((&msg_11323)), diags);
+    slc_drop_String(&msg_11323);
+    slc_drop_String(&name_11311);
 }
 
 static SLC_UNUSED void BorrowChecker__consume(BorrowChecker* self, const Ast* ast, const CheckedProg* prog, uint32_t eid, const Place* p, DiagBag* diags) {
     if (((((p->ok) && (slc_fn_typeHas(ast, prog, (*slc_list_List_u32_at_const((&prog->exprTypes), (size_t)(eid))), TypeTrait_OwnsMemory, ((uint32_t)0ULL))))) && (BorrowChecker__isReadOnly(self, ast, prog, eid)))) {
-        SLC_UNUSED slc_string msg_11315 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"cannot move `", .len = 13ULL }));
-        ({ slc_string __rd_11316 = BorrowChecker__show(self, p->path); slc_string_push_str((&msg_11315), slc_string_as_str((&__rd_11316))); slc_drop_String(&__rd_11316); });
-        slc_string_push_str((&msg_11315), ((slc_str){ .ptr = (const uint8_t*)"`, which is only borrowed here; clone it, or take its owner with `move`", .len = 71ULL }));
-        BorrowChecker__error(self, ((slc_str){ .ptr = (const uint8_t*)"E0305", .len = 5ULL }), (&(*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(eid))).sp), slc_take_String((&msg_11315)), diags);
-        slc_drop_String(&msg_11315);
+        SLC_UNUSED slc_string msg_11325 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"cannot move `", .len = 13ULL }));
+        ({ slc_string __rd_11326 = BorrowChecker__show(self, p->path); slc_string_push_str((&msg_11325), slc_string_as_str((&__rd_11326))); slc_drop_String(&__rd_11326); });
+        slc_string_push_str((&msg_11325), ((slc_str){ .ptr = (const uint8_t*)"`, which is only borrowed here; clone it, or take its owner with `move`", .len = 71ULL }));
+        BorrowChecker__error(self, ((slc_str){ .ptr = (const uint8_t*)"E0305", .len = 5ULL }), (&(*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(eid))).sp), slc_take_String((&msg_11325)), diags);
+        slc_drop_String(&msg_11325);
     }
     if (slc_fn_typeHas(ast, prog, (*slc_list_List_u32_at_const((&prog->exprTypes), (size_t)(eid))), TypeTrait_MovesOnUse, ((uint32_t)0ULL))) {
         BorrowChecker__markMoved(self, p, (&(*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(eid))).sp));
@@ -43858,61 +43899,61 @@ static SLC_UNUSED bool BorrowChecker__accessOverlaps(const BorrowChecker* self, 
 
 static SLC_UNUSED void BorrowChecker__checkAccess(BorrowChecker* self, const slc_list_List_Access* accs, const Span* sp, DiagBag* diags) {
     {
-        size_t __lo_11318 = (size_t)(((size_t)0ULL));
-        size_t __hi_11319 = (size_t)(slc_list_List_Access_len(accs));
-        for (size_t __cur_11320 = __lo_11318; __cur_11320 < __hi_11319; __cur_11320++) {
-            SLC_UNUSED size_t i_11317 = __cur_11320;
+        size_t __lo_11328 = (size_t)(((size_t)0ULL));
+        size_t __hi_11329 = (size_t)(slc_list_List_Access_len(accs));
+        for (size_t __cur_11330 = __lo_11328; __cur_11330 < __hi_11329; __cur_11330++) {
+            SLC_UNUSED size_t i_11327 = __cur_11330;
             {
-                size_t __lo_11322 = (size_t)(((size_t)0ULL));
-                size_t __hi_11323 = (size_t)(slc_list_List_BorrowAccess_len((&self->borrowAccs)));
-                for (size_t __cur_11324 = __lo_11322; __cur_11324 < __hi_11323; __cur_11324++) {
-                    SLC_UNUSED size_t j_11321 = __cur_11324;
-                    SLC_UNUSED BorrowAccess b_11325 = (*slc_list_List_BorrowAccess_at_const((&self->borrowAccs), (size_t)(j_11321)));
-                    if ((((((!((*slc_list_List_Access_at_const(accs, (size_t)(i_11317))).write))) && ((!(b_11325.acc.write))))) || ((!(BorrowChecker__accessOverlaps(self, slc_list_List_Access_at_const(accs, (size_t)(i_11317)), (&b_11325.acc))))))) {
+                size_t __lo_11332 = (size_t)(((size_t)0ULL));
+                size_t __hi_11333 = (size_t)(slc_list_List_BorrowAccess_len((&self->borrowAccs)));
+                for (size_t __cur_11334 = __lo_11332; __cur_11334 < __hi_11333; __cur_11334++) {
+                    SLC_UNUSED size_t j_11331 = __cur_11334;
+                    SLC_UNUSED BorrowAccess b_11335 = (*slc_list_List_BorrowAccess_at_const((&self->borrowAccs), (size_t)(j_11331)));
+                    if ((((((!((*slc_list_List_Access_at_const(accs, (size_t)(i_11327))).write))) && ((!(b_11335.acc.write))))) || ((!(BorrowChecker__accessOverlaps(self, slc_list_List_Access_at_const(accs, (size_t)(i_11327)), (&b_11335.acc))))))) {
                         continue;
                     }
-                    SLC_UNUSED slc_string msg_11326 = slc_string_from_str(({
-    SLC_UNUSED slc_str __if_11327 = ((slc_str){0});
-    if ((*slc_list_List_Access_at_const(accs, (size_t)(i_11317))).write) {
-        __if_11327 = ((slc_str){ .ptr = (const uint8_t*)"cannot change `", .len = 15ULL });
+                    SLC_UNUSED slc_string msg_11336 = slc_string_from_str(({
+    SLC_UNUSED slc_str __if_11337 = ((slc_str){0});
+    if ((*slc_list_List_Access_at_const(accs, (size_t)(i_11327))).write) {
+        __if_11337 = ((slc_str){ .ptr = (const uint8_t*)"cannot change `", .len = 15ULL });
     } else {
-        __if_11327 = ((slc_str){ .ptr = (const uint8_t*)"cannot read `", .len = 13ULL });
+        __if_11337 = ((slc_str){ .ptr = (const uint8_t*)"cannot read `", .len = 13ULL });
     }
-    __if_11327;
+    __if_11337;
 }));
-                    ({ slc_string __rd_11328 = BorrowChecker__show(self, (*slc_list_List_Access_at_const(accs, (size_t)(i_11317))).path); slc_string_push_str((&msg_11326), slc_string_as_str((&__rd_11328))); slc_drop_String(&__rd_11328); });
-                    slc_string_push_str((&msg_11326), ({
-    SLC_UNUSED slc_str __if_11329 = ((slc_str){0});
-    if (b_11325.acc.write) {
-        __if_11329 = ((slc_str){ .ptr = (const uint8_t*)"` while the mutable borrow", .len = 26ULL });
+                    ({ slc_string __rd_11338 = BorrowChecker__show(self, (*slc_list_List_Access_at_const(accs, (size_t)(i_11327))).path); slc_string_push_str((&msg_11336), slc_string_as_str((&__rd_11338))); slc_drop_String(&__rd_11338); });
+                    slc_string_push_str((&msg_11336), ({
+    SLC_UNUSED slc_str __if_11339 = ((slc_str){0});
+    if (b_11335.acc.write) {
+        __if_11339 = ((slc_str){ .ptr = (const uint8_t*)"` while the mutable borrow", .len = 26ULL });
     } else {
-        __if_11329 = ((slc_str){ .ptr = (const uint8_t*)"` while the borrow", .len = 18ULL });
+        __if_11339 = ((slc_str){ .ptr = (const uint8_t*)"` while the borrow", .len = 18ULL });
     }
-    __if_11329;
+    __if_11339;
 }));
                     {
-                        size_t __lo_11331 = (size_t)(((size_t)0ULL));
-                        size_t __hi_11332 = (size_t)(slc_list_List_Borrow_len((&self->borrows)));
-                        for (size_t __cur_11333 = __lo_11331; __cur_11333 < __hi_11332; __cur_11333++) {
-                            SLC_UNUSED size_t k_11330 = __cur_11333;
-                            if (((*slc_list_List_Borrow_at_const((&self->borrows), (size_t)(k_11330))).id) != (b_11325.borrow)) {
+                        size_t __lo_11341 = (size_t)(((size_t)0ULL));
+                        size_t __hi_11342 = (size_t)(slc_list_List_Borrow_len((&self->borrows)));
+                        for (size_t __cur_11343 = __lo_11341; __cur_11343 < __hi_11342; __cur_11343++) {
+                            SLC_UNUSED size_t k_11340 = __cur_11343;
+                            if (((*slc_list_List_Borrow_at_const((&self->borrows), (size_t)(k_11340))).id) != (b_11335.borrow)) {
                                 continue;
                             }
-                            SLC_UNUSED size_t vi_11334 = BorrowChecker__varIndex(self, (*slc_list_List_Borrow_at_const((&self->borrows), (size_t)(k_11330))).varId);
-                            if ((vi_11334) < (slc_list_List_BorrowVar_len((&self->vars)))) {
-                                slc_string_push_str((&msg_11326), ((slc_str){ .ptr = (const uint8_t*)" `", .len = 2ULL }));
-                                slc_string_push_str((&msg_11326), slc_string_as_str(slc_list_List_String_at_const((&self->strs), (size_t)((*slc_list_List_BorrowVar_at_const((&self->vars), (size_t)(vi_11334))).name))));
-                                slc_string_push_byte((&msg_11326), (uint8_t)(((uint8_t)96U)));
+                            SLC_UNUSED size_t vi_11344 = BorrowChecker__varIndex(self, (*slc_list_List_Borrow_at_const((&self->borrows), (size_t)(k_11340))).varId);
+                            if ((vi_11344) < (slc_list_List_BorrowVar_len((&self->vars)))) {
+                                slc_string_push_str((&msg_11336), ((slc_str){ .ptr = (const uint8_t*)" `", .len = 2ULL }));
+                                slc_string_push_str((&msg_11336), slc_string_as_str(slc_list_List_String_at_const((&self->strs), (size_t)((*slc_list_List_BorrowVar_at_const((&self->vars), (size_t)(vi_11344))).name))));
+                                slc_string_push_byte((&msg_11336), (uint8_t)(((uint8_t)96U)));
                             }
                         }
                     }
-                    slc_string_push_str((&msg_11326), ((slc_str){ .ptr = (const uint8_t*)" of `", .len = 5ULL }));
-                    ({ slc_string __rd_11335 = BorrowChecker__show(self, b_11325.acc.path); slc_string_push_str((&msg_11326), slc_string_as_str((&__rd_11335))); slc_drop_String(&__rd_11335); });
-                    slc_string_push_str((&msg_11326), ((slc_str){ .ptr = (const uint8_t*)"` is still in use", .len = 17ULL }));
-                    BorrowChecker__error(self, ((slc_str){ .ptr = (const uint8_t*)"E0302", .len = 5ULL }), sp, slc_take_String((&msg_11326)), diags);
-                    slc_drop_String(&msg_11326);
+                    slc_string_push_str((&msg_11336), ((slc_str){ .ptr = (const uint8_t*)" of `", .len = 5ULL }));
+                    ({ slc_string __rd_11345 = BorrowChecker__show(self, b_11335.acc.path); slc_string_push_str((&msg_11336), slc_string_as_str((&__rd_11345))); slc_drop_String(&__rd_11345); });
+                    slc_string_push_str((&msg_11336), ((slc_str){ .ptr = (const uint8_t*)"` is still in use", .len = 17ULL }));
+                    BorrowChecker__error(self, ((slc_str){ .ptr = (const uint8_t*)"E0302", .len = 5ULL }), sp, slc_take_String((&msg_11336)), diags);
+                    slc_drop_String(&msg_11336);
                     return;
-                    slc_drop_String(&msg_11326);
+                    slc_drop_String(&msg_11336);
                 }
             }
         }
@@ -43923,90 +43964,90 @@ static SLC_UNUSED void BorrowChecker__checkPlaceAccess(BorrowChecker* self, cons
     if ((!(p->ok))) {
         return;
     }
-    SLC_UNUSED slc_list_List_Access accs_11336 = slc_list_List_Access_new();
-    slc_list_List_Access_push((&accs_11336), ((Access){ .varId = p->varId, .path = p->path, .write = write }));
-    BorrowChecker__checkAccess(self, (&accs_11336), sp, diags);
-    slc_drop_List_Access(&accs_11336);
+    SLC_UNUSED slc_list_List_Access accs_11346 = slc_list_List_Access_new();
+    slc_list_List_Access_push((&accs_11346), ((Access){ .varId = p->varId, .path = p->path, .write = write }));
+    BorrowChecker__checkAccess(self, (&accs_11346), sp, diags);
+    slc_drop_List_Access(&accs_11346);
 }
 
 static SLC_UNUSED void BorrowChecker__viewAccesses(BorrowChecker* self, const CheckedProg* prog, const Place* p, uint32_t vid, bool write, uint32_t depth, slc_list_List_Access* out) {
     if ((((vid) == (NO_ID)) || ((depth) > (((uint32_t)16ULL))))) {
         return;
     }
-    SLC_UNUSED ViewInfo vw_11338 = (*slc_list_List_ViewInfo_at_const((&prog->views), (size_t)(vid)));
+    SLC_UNUSED ViewInfo vw_11348 = (*slc_list_List_ViewInfo_at_const((&prog->views), (size_t)(vid)));
     {
-        uint32_t __lo_11340 = (uint32_t)(((uint32_t)0ULL));
-        uint32_t __hi_11341 = (uint32_t)(vw_11338.fieldsLen);
-        for (uint32_t __cur_11342 = __lo_11340; __cur_11342 < __hi_11341; __cur_11342++) {
-            SLC_UNUSED uint32_t i_11339 = __cur_11342;
-            SLC_UNUSED ViewFieldInfo vf_11343 = (*slc_list_List_ViewFieldInfo_at_const((&prog->viewFields), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(vw_11338.fieldsStart) + (uint64_t)(i_11339)) & 4294967295ULL))) & 18446744073709551615ULL)))));
-            SLC_UNUSED Place fp_11344 = (*p);
-            fp_11344.path = BorrowChecker__subPath(self, p->path, slc_list_List_String_at_const((&prog->strs), (size_t)(vf_11343.nameId)));
-            SLC_UNUSED bool w_11345 = ((write) && (vf_11343.isMut));
-            if ((vf_11343.subViewId) != (NO_ID)) {
-                BorrowChecker__viewAccesses(self, prog, (&fp_11344), vf_11343.subViewId, w_11345, ((uint32_t)(((uint64_t)(depth) + (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL)), out);
+        uint32_t __lo_11350 = (uint32_t)(((uint32_t)0ULL));
+        uint32_t __hi_11351 = (uint32_t)(vw_11348.fieldsLen);
+        for (uint32_t __cur_11352 = __lo_11350; __cur_11352 < __hi_11351; __cur_11352++) {
+            SLC_UNUSED uint32_t i_11349 = __cur_11352;
+            SLC_UNUSED ViewFieldInfo vf_11353 = (*slc_list_List_ViewFieldInfo_at_const((&prog->viewFields), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(vw_11348.fieldsStart) + (uint64_t)(i_11349)) & 4294967295ULL))) & 18446744073709551615ULL)))));
+            SLC_UNUSED Place fp_11354 = (*p);
+            fp_11354.path = BorrowChecker__subPath(self, p->path, slc_list_List_String_at_const((&prog->strs), (size_t)(vf_11353.nameId)));
+            SLC_UNUSED bool w_11355 = ((write) && (vf_11353.isMut));
+            if ((vf_11353.subViewId) != (NO_ID)) {
+                BorrowChecker__viewAccesses(self, prog, (&fp_11354), vf_11353.subViewId, w_11355, ((uint32_t)(((uint64_t)(depth) + (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL)), out);
             } else {
-                slc_list_List_Access_push(out, ((Access){ .varId = fp_11344.varId, .path = fp_11344.path, .write = w_11345 }));
+                slc_list_List_Access_push(out, ((Access){ .varId = fp_11354.varId, .path = fp_11354.path, .write = w_11355 }));
             }
         }
     }
 }
 
 static SLC_UNUSED void BorrowChecker__addBorrow(BorrowChecker* self, uint32_t varId, uint32_t frame, uint32_t lastUse, const Span* sp, const slc_list_List_Access* accs) {
-    SLC_UNUSED uint32_t id_11347 = self->nextBorrow;
+    SLC_UNUSED uint32_t id_11357 = self->nextBorrow;
     self->nextBorrow = ((uint32_t)(((uint64_t)(self->nextBorrow) + (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL));
-    slc_list_List_Borrow_push((&self->borrows), ((Borrow){ .id = id_11347, .varId = varId, .frame = frame, .lastUse = lastUse, .sp = (*sp) }));
+    slc_list_List_Borrow_push((&self->borrows), ((Borrow){ .id = id_11357, .varId = varId, .frame = frame, .lastUse = lastUse, .sp = (*sp) }));
     {
-        size_t __lo_11350 = (size_t)(((size_t)0ULL));
-        size_t __hi_11351 = (size_t)(slc_list_List_Access_len(accs));
-        for (size_t __cur_11352 = __lo_11350; __cur_11352 < __hi_11351; __cur_11352++) {
-            SLC_UNUSED size_t i_11349 = __cur_11352;
-            slc_list_List_BorrowAccess_push((&self->borrowAccs), ((BorrowAccess){ .borrow = id_11347, .acc = (*slc_list_List_Access_at_const(accs, (size_t)(i_11349))) }));
+        size_t __lo_11360 = (size_t)(((size_t)0ULL));
+        size_t __hi_11361 = (size_t)(slc_list_List_Access_len(accs));
+        for (size_t __cur_11362 = __lo_11360; __cur_11362 < __hi_11361; __cur_11362++) {
+            SLC_UNUSED size_t i_11359 = __cur_11362;
+            slc_list_List_BorrowAccess_push((&self->borrowAccs), ((BorrowAccess){ .borrow = id_11357, .acc = (*slc_list_List_Access_at_const(accs, (size_t)(i_11359))) }));
         }
     }
 }
 
 static SLC_UNUSED void BorrowChecker__removeBorrowAccs(BorrowChecker* self, uint32_t id) {
-    SLC_UNUSED slc_list_List_BorrowAccess kept_11354 = slc_list_List_BorrowAccess_new();
+    SLC_UNUSED slc_list_List_BorrowAccess kept_11364 = slc_list_List_BorrowAccess_new();
     {
-        size_t __lo_11356 = (size_t)(((size_t)0ULL));
-        size_t __hi_11357 = (size_t)(slc_list_List_BorrowAccess_len((&self->borrowAccs)));
-        for (size_t __cur_11358 = __lo_11356; __cur_11358 < __hi_11357; __cur_11358++) {
-            SLC_UNUSED size_t i_11355 = __cur_11358;
-            if (((*slc_list_List_BorrowAccess_at_const((&self->borrowAccs), (size_t)(i_11355))).borrow) != (id)) {
-                slc_list_List_BorrowAccess_push((&kept_11354), (*slc_list_List_BorrowAccess_at_const((&self->borrowAccs), (size_t)(i_11355))));
+        size_t __lo_11366 = (size_t)(((size_t)0ULL));
+        size_t __hi_11367 = (size_t)(slc_list_List_BorrowAccess_len((&self->borrowAccs)));
+        for (size_t __cur_11368 = __lo_11366; __cur_11368 < __hi_11367; __cur_11368++) {
+            SLC_UNUSED size_t i_11365 = __cur_11368;
+            if (((*slc_list_List_BorrowAccess_at_const((&self->borrowAccs), (size_t)(i_11365))).borrow) != (id)) {
+                slc_list_List_BorrowAccess_push((&kept_11364), (*slc_list_List_BorrowAccess_at_const((&self->borrowAccs), (size_t)(i_11365))));
             }
         }
     }
-    slc_list_List_BorrowAccess __mv_11359 = ((slc_list_List_BorrowAccess){0});
-    __mv_11359 = slc_take_List_BorrowAccess((&kept_11354));
-    slc_list_List_BorrowAccess* __slot_11360 = (&self->borrowAccs);
-    slc_drop_List_BorrowAccess(__slot_11360);
-    *__slot_11360 = __mv_11359;
-    slc_drop_List_BorrowAccess(&kept_11354);
+    slc_list_List_BorrowAccess __mv_11369 = ((slc_list_List_BorrowAccess){0});
+    __mv_11369 = slc_take_List_BorrowAccess((&kept_11364));
+    slc_list_List_BorrowAccess* __slot_11370 = (&self->borrowAccs);
+    slc_drop_List_BorrowAccess(__slot_11370);
+    *__slot_11370 = __mv_11369;
+    slc_drop_List_BorrowAccess(&kept_11364);
 }
 
 static SLC_UNUSED void BorrowChecker__expireBorrows(BorrowChecker* self, uint32_t idx) {
-    SLC_UNUSED slc_list_List_Borrow kept_11361 = slc_list_List_Borrow_new();
+    SLC_UNUSED slc_list_List_Borrow kept_11371 = slc_list_List_Borrow_new();
     {
-        size_t __lo_11363 = (size_t)(((size_t)0ULL));
-        size_t __hi_11364 = (size_t)(slc_list_List_Borrow_len((&self->borrows)));
-        for (size_t __cur_11365 = __lo_11363; __cur_11365 < __hi_11364; __cur_11365++) {
-            SLC_UNUSED size_t i_11362 = __cur_11365;
-            SLC_UNUSED Borrow b_11366 = (*slc_list_List_Borrow_at_const((&self->borrows), (size_t)(i_11362)));
-            if ((((b_11366.frame) == (self->frame)) && ((b_11366.lastUse) <= (idx)))) {
-                BorrowChecker__removeBorrowAccs(self, b_11366.id);
+        size_t __lo_11373 = (size_t)(((size_t)0ULL));
+        size_t __hi_11374 = (size_t)(slc_list_List_Borrow_len((&self->borrows)));
+        for (size_t __cur_11375 = __lo_11373; __cur_11375 < __hi_11374; __cur_11375++) {
+            SLC_UNUSED size_t i_11372 = __cur_11375;
+            SLC_UNUSED Borrow b_11376 = (*slc_list_List_Borrow_at_const((&self->borrows), (size_t)(i_11372)));
+            if ((((b_11376.frame) == (self->frame)) && ((b_11376.lastUse) <= (idx)))) {
+                BorrowChecker__removeBorrowAccs(self, b_11376.id);
             } else {
-                slc_list_List_Borrow_push((&kept_11361), b_11366);
+                slc_list_List_Borrow_push((&kept_11371), b_11376);
             }
         }
     }
-    slc_list_List_Borrow __mv_11367 = ((slc_list_List_Borrow){0});
-    __mv_11367 = slc_take_List_Borrow((&kept_11361));
-    slc_list_List_Borrow* __slot_11368 = (&self->borrows);
-    slc_drop_List_Borrow(__slot_11368);
-    *__slot_11368 = __mv_11367;
-    slc_drop_List_Borrow(&kept_11361);
+    slc_list_List_Borrow __mv_11377 = ((slc_list_List_Borrow){0});
+    __mv_11377 = slc_take_List_Borrow((&kept_11371));
+    slc_list_List_Borrow* __slot_11378 = (&self->borrows);
+    slc_drop_List_Borrow(__slot_11378);
+    *__slot_11378 = __mv_11377;
+    slc_drop_List_Borrow(&kept_11371);
 }
 
 static SLC_UNUSED void BorrowChecker__pushFrame(BorrowChecker* self) {
@@ -44022,110 +44063,110 @@ static SLC_UNUSED bool BorrowChecker__localBorrow(BorrowChecker* self, const Ast
     if ((eid) == (NO_ID)) {
         return false;
     }
-    SLC_UNUSED ExprNode ex_11369 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(eid)));
-    SLC_UNUSED ExprRes er_11370 = (*slc_list_List_ExprRes_at_const((&prog->exprRes), (size_t)(eid)));
-    SLC_UNUSED uint32_t t_11371 = (*slc_list_List_u32_at_const((&prog->exprTypes), (size_t)(eid)));
-    SLC_UNUSED bool isMut_11372 = (*slc_list_List_TypeInfo_at_const((&prog->types.infos), (size_t)(t_11371))).isMut;
-    SLC_UNUSED ExprKind __sc_11373 = ex_11369.kind;
-    switch (__sc_11373) {
+    SLC_UNUSED ExprNode ex_11379 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(eid)));
+    SLC_UNUSED ExprRes er_11380 = (*slc_list_List_ExprRes_at_const((&prog->exprRes), (size_t)(eid)));
+    SLC_UNUSED uint32_t t_11381 = (*slc_list_List_u32_at_const((&prog->exprTypes), (size_t)(eid)));
+    SLC_UNUSED bool isMut_11382 = (*slc_list_List_TypeInfo_at_const((&prog->types.infos), (size_t)(t_11381))).isMut;
+    SLC_UNUSED ExprKind __sc_11383 = ex_11379.kind;
+    switch (__sc_11383) {
     case ExprKind_Unary:
     {
-        if ((ex_11369.uOp) == (UnaryOp_Move)) {
-            return BorrowChecker__localBorrow(self, ast, prog, ex_11369.lhsId, out);
+        if ((ex_11379.uOp) == (UnaryOp_Move)) {
+            return BorrowChecker__localBorrow(self, ast, prog, ex_11379.lhsId, out);
         }
-        if ((((ex_11369.uOp) != (UnaryOp_Addr)) && ((ex_11369.uOp) != (UnaryOp_AddrMut)))) {
+        if ((((ex_11379.uOp) != (UnaryOp_Addr)) && ((ex_11379.uOp) != (UnaryOp_AddrMut)))) {
             return false;
         }
-        SLC_UNUSED Place p_11374 = BorrowChecker__place(self, ast, prog, ex_11369.lhsId);
-        if (p_11374.ok) {
-            slc_list_List_Access_push(out, ((Access){ .varId = p_11374.varId, .path = p_11374.path, .write = (ex_11369.uOp) == (UnaryOp_AddrMut) }));
+        SLC_UNUSED Place p_11384 = BorrowChecker__place(self, ast, prog, ex_11379.lhsId);
+        if (p_11384.ok) {
+            slc_list_List_Access_push(out, ((Access){ .varId = p_11384.varId, .path = p_11384.path, .write = (ex_11379.uOp) == (UnaryOp_AddrMut) }));
         }
-        return p_11374.ok;
+        return p_11384.ok;
         SLC_UNREACHABLE();
     }
     case ExprKind_SliceRange:
     {
-        SLC_UNUSED Place p_11376 = BorrowChecker__place(self, ast, prog, eid);
-        if (p_11376.ok) {
-            slc_list_List_Access_push(out, ((Access){ .varId = p_11376.varId, .path = p_11376.path, .write = isMut_11372 }));
+        SLC_UNUSED Place p_11386 = BorrowChecker__place(self, ast, prog, eid);
+        if (p_11386.ok) {
+            slc_list_List_Access_push(out, ((Access){ .varId = p_11386.varId, .path = p_11386.path, .write = isMut_11382 }));
         }
-        return p_11376.ok;
+        return p_11386.ok;
         SLC_UNREACHABLE();
     }
     case ExprKind_Ident:
     {
-        SLC_UNUSED Place p_11378 = BorrowChecker__place(self, ast, prog, eid);
-        if ((((!(p_11378.ok))) || ((p_11378.varId) == (NO_ID)))) {
+        SLC_UNUSED Place p_11388 = BorrowChecker__place(self, ast, prog, eid);
+        if ((((!(p_11388.ok))) || ((p_11388.varId) == (NO_ID)))) {
             return false;
         }
-        SLC_UNUSED bool found_11379 = false;
+        SLC_UNUSED bool found_11389 = false;
         {
-            size_t __lo_11381 = (size_t)(((size_t)0ULL));
-            size_t __hi_11382 = (size_t)(slc_list_List_Borrow_len((&self->borrows)));
-            for (size_t __cur_11383 = __lo_11381; __cur_11383 < __hi_11382; __cur_11383++) {
-                SLC_UNUSED size_t i_11380 = __cur_11383;
-                if (((*slc_list_List_Borrow_at_const((&self->borrows), (size_t)(i_11380))).varId) != (p_11378.varId)) {
+            size_t __lo_11391 = (size_t)(((size_t)0ULL));
+            size_t __hi_11392 = (size_t)(slc_list_List_Borrow_len((&self->borrows)));
+            for (size_t __cur_11393 = __lo_11391; __cur_11393 < __hi_11392; __cur_11393++) {
+                SLC_UNUSED size_t i_11390 = __cur_11393;
+                if (((*slc_list_List_Borrow_at_const((&self->borrows), (size_t)(i_11390))).varId) != (p_11388.varId)) {
                     continue;
                 }
-                found_11379 = true;
+                found_11389 = true;
                 {
-                    size_t __lo_11385 = (size_t)(((size_t)0ULL));
-                    size_t __hi_11386 = (size_t)(slc_list_List_BorrowAccess_len((&self->borrowAccs)));
-                    for (size_t __cur_11387 = __lo_11385; __cur_11387 < __hi_11386; __cur_11387++) {
-                        SLC_UNUSED size_t j_11384 = __cur_11387;
-                        if (((*slc_list_List_BorrowAccess_at_const((&self->borrowAccs), (size_t)(j_11384))).borrow) == ((*slc_list_List_Borrow_at_const((&self->borrows), (size_t)(i_11380))).id)) {
-                            slc_list_List_Access_push(out, (*slc_list_List_BorrowAccess_at_const((&self->borrowAccs), (size_t)(j_11384))).acc);
+                    size_t __lo_11395 = (size_t)(((size_t)0ULL));
+                    size_t __hi_11396 = (size_t)(slc_list_List_BorrowAccess_len((&self->borrowAccs)));
+                    for (size_t __cur_11397 = __lo_11395; __cur_11397 < __hi_11396; __cur_11397++) {
+                        SLC_UNUSED size_t j_11394 = __cur_11397;
+                        if (((*slc_list_List_BorrowAccess_at_const((&self->borrowAccs), (size_t)(j_11394))).borrow) == ((*slc_list_List_Borrow_at_const((&self->borrows), (size_t)(i_11390))).id)) {
+                            slc_list_List_Access_push(out, (*slc_list_List_BorrowAccess_at_const((&self->borrowAccs), (size_t)(j_11394))).acc);
                         }
                     }
                 }
             }
         }
-        return found_11379;
+        return found_11389;
         SLC_UNREACHABLE();
     }
     case ExprKind_Call:
     case ExprKind_MethodCall:
     case ExprKind_Field:
     {
-        if ((((er_11370.kind) == (ResKind_Field)) || ((er_11370.kind) == (ResKind_BitField)))) {
+        if ((((er_11380.kind) == (ResKind_Field)) || ((er_11380.kind) == (ResKind_BitField)))) {
             return false;
         }
-        if ((!(slc_fn_typeIsSecondClass(prog, t_11371, ((uint32_t)0ULL))))) {
+        if ((!(slc_fn_typeIsSecondClass(prog, t_11381, ((uint32_t)0ULL))))) {
             return false;
         }
-        SLC_UNUSED slc_list_List_CallPart parts_11388 = slc_list_List_CallPart_new();
-        BorrowChecker__callParts(self, ast, prog, eid, (&parts_11388));
-        SLC_UNUSED uint32_t src_11389 = NO_ID;
-        SLC_UNUSED bool write_11390 = isMut_11372;
+        SLC_UNUSED slc_list_List_CallPart parts_11398 = slc_list_List_CallPart_new();
+        BorrowChecker__callParts(self, ast, prog, eid, (&parts_11398));
+        SLC_UNUSED uint32_t src_11399 = NO_ID;
+        SLC_UNUSED bool write_11400 = isMut_11382;
         {
-            size_t __lo_11392 = (size_t)(((size_t)0ULL));
-            size_t __hi_11393 = (size_t)(slc_list_List_CallPart_len((&parts_11388)));
-            for (size_t __cur_11394 = __lo_11392; __cur_11394 < __hi_11393; __cur_11394++) {
-                SLC_UNUSED size_t i_11391 = __cur_11394;
-                SLC_UNUSED uint32_t at_11395 = (*slc_list_List_u32_at_const((&prog->exprTypes), (size_t)((*slc_list_List_CallPart_at_const((&parts_11388), (size_t)(i_11391))).eid)));
-                if ((((((((*slc_list_List_CallPart_at_const((&parts_11388), (size_t)(i_11391))).isRecv) || (((*slc_list_List_CallPart_at_const((&parts_11388), (size_t)(i_11391))).mode) == (ParamMode_Mut)))) || (slc_fn_typeIsSecondClass(prog, at_11395, ((uint32_t)0ULL))))) || (slc_fn_typeHas(ast, prog, at_11395, TypeTrait_MovesOnUse, ((uint32_t)0ULL))))) {
-                    src_11389 = (*slc_list_List_CallPart_at_const((&parts_11388), (size_t)(i_11391))).eid;
-                    if ((((*slc_list_List_CallPart_at_const((&parts_11388), (size_t)(i_11391))).isRecv) && (((*slc_list_List_CallPart_at_const((&parts_11388), (size_t)(i_11391))).mode) == (ParamMode_Mut)))) {
-                        write_11390 = true;
+            size_t __lo_11402 = (size_t)(((size_t)0ULL));
+            size_t __hi_11403 = (size_t)(slc_list_List_CallPart_len((&parts_11398)));
+            for (size_t __cur_11404 = __lo_11402; __cur_11404 < __hi_11403; __cur_11404++) {
+                SLC_UNUSED size_t i_11401 = __cur_11404;
+                SLC_UNUSED uint32_t at_11405 = (*slc_list_List_u32_at_const((&prog->exprTypes), (size_t)((*slc_list_List_CallPart_at_const((&parts_11398), (size_t)(i_11401))).eid)));
+                if ((((((((*slc_list_List_CallPart_at_const((&parts_11398), (size_t)(i_11401))).isRecv) || (((*slc_list_List_CallPart_at_const((&parts_11398), (size_t)(i_11401))).mode) == (ParamMode_Mut)))) || (slc_fn_typeIsSecondClass(prog, at_11405, ((uint32_t)0ULL))))) || (slc_fn_typeHas(ast, prog, at_11405, TypeTrait_MovesOnUse, ((uint32_t)0ULL))))) {
+                    src_11399 = (*slc_list_List_CallPart_at_const((&parts_11398), (size_t)(i_11401))).eid;
+                    if ((((*slc_list_List_CallPart_at_const((&parts_11398), (size_t)(i_11401))).isRecv) && (((*slc_list_List_CallPart_at_const((&parts_11398), (size_t)(i_11401))).mode) == (ParamMode_Mut)))) {
+                        write_11400 = true;
                     }
                     break;
                 }
             }
         }
-        SLC_UNUSED Place p_11396 = BorrowChecker__place(self, ast, prog, src_11389);
-        if ((!(p_11396.ok))) {
-            bool __ret_11397 = false;
-            slc_drop_List_CallPart(&parts_11388);
-            return __ret_11397;
+        SLC_UNUSED Place p_11406 = BorrowChecker__place(self, ast, prog, src_11399);
+        if ((!(p_11406.ok))) {
+            bool __ret_11407 = false;
+            slc_drop_List_CallPart(&parts_11398);
+            return __ret_11407;
         }
-        if ((TypeArena__kindOf((&prog->types), t_11371)) == (TyKind_View)) {
-            BorrowChecker__viewAccesses(self, prog, (&p_11396), (*slc_list_List_TypeInfo_at_const((&prog->types.infos), (size_t)(t_11371))).declId, true, ((uint32_t)0ULL), out);
+        if ((TypeArena__kindOf((&prog->types), t_11381)) == (TyKind_View)) {
+            BorrowChecker__viewAccesses(self, prog, (&p_11406), (*slc_list_List_TypeInfo_at_const((&prog->types.infos), (size_t)(t_11381))).declId, true, ((uint32_t)0ULL), out);
         } else {
-            slc_list_List_Access_push(out, ((Access){ .varId = p_11396.varId, .path = p_11396.path, .write = ((write_11390) || ((((er_11370.kind) == (ResKind_CopyOp)) && ((er_11370.targetId) == (((uint32_t)4ULL)))))) }));
+            slc_list_List_Access_push(out, ((Access){ .varId = p_11406.varId, .path = p_11406.path, .write = ((write_11400) || ((((er_11380.kind) == (ResKind_CopyOp)) && ((er_11380.targetId) == (((uint32_t)4ULL)))))) }));
         }
-        bool __ret_11399 = true;
-        slc_drop_List_CallPart(&parts_11388);
-        return __ret_11399;
+        bool __ret_11409 = true;
+        slc_drop_List_CallPart(&parts_11398);
+        return __ret_11409;
         SLC_UNREACHABLE();
     }
     default: {
@@ -44139,23 +44180,23 @@ static SLC_UNUSED bool BorrowChecker__escapes(BorrowChecker* self, const Ast* as
     if ((((eid) == (NO_ID)) || ((((size_t)((uint64_t)(eid) & 18446744073709551615ULL))) >= (slc_list_List_ExprNode_len((&ast->exprs)))))) {
         return false;
     }
-    SLC_UNUSED ExprNode ex_11400 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(eid)));
-    SLC_UNUSED ExprRes er_11401 = (*slc_list_List_ExprRes_at_const((&prog->exprRes), (size_t)(eid)));
-    SLC_UNUSED ExprKind __sc_11402 = ex_11400.kind;
-    switch (__sc_11402) {
+    SLC_UNUSED ExprNode ex_11410 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(eid)));
+    SLC_UNUSED ExprRes er_11411 = (*slc_list_List_ExprRes_at_const((&prog->exprRes), (size_t)(eid)));
+    SLC_UNUSED ExprKind __sc_11412 = ex_11410.kind;
+    switch (__sc_11412) {
     case ExprKind_Unary:
     {
-        SLC_UNUSED UnaryOp __sc_11403 = ex_11400.uOp;
-        switch (__sc_11403) {
+        SLC_UNUSED UnaryOp __sc_11413 = ex_11410.uOp;
+        switch (__sc_11413) {
         case UnaryOp_Move:
         {
-            return BorrowChecker__escapes(self, ast, prog, ex_11400.lhsId);
+            return BorrowChecker__escapes(self, ast, prog, ex_11410.lhsId);
             SLC_UNREACHABLE();
         }
         case UnaryOp_Addr:
         case UnaryOp_AddrMut:
         {
-            return ((BorrowChecker__isLocalAddress(self, ast, prog, ex_11400.lhsId)) || (BorrowChecker__addressTainted(self, ast, prog, ex_11400.lhsId)));
+            return ((BorrowChecker__isLocalAddress(self, ast, prog, ex_11410.lhsId)) || (BorrowChecker__addressTainted(self, ast, prog, ex_11410.lhsId)));
             SLC_UNREACHABLE();
         }
         default: {
@@ -44167,20 +44208,20 @@ static SLC_UNUSED bool BorrowChecker__escapes(BorrowChecker* self, const Ast* as
     }
     case ExprKind_SliceRange:
     {
-        SLC_UNUSED Place p_11404 = BorrowChecker__place(self, ast, prog, ex_11400.lhsId);
-        if ((((((!(p_11404.ok))) || ((!(p_11404.direct))))) || ((p_11404.varId) == (NO_ID)))) {
-            return BorrowChecker__addressTainted(self, ast, prog, ex_11400.lhsId);
+        SLC_UNUSED Place p_11414 = BorrowChecker__place(self, ast, prog, ex_11410.lhsId);
+        if ((((((!(p_11414.ok))) || ((!(p_11414.direct))))) || ((p_11414.varId) == (NO_ID)))) {
+            return BorrowChecker__addressTainted(self, ast, prog, ex_11410.lhsId);
         }
-        if (BorrowChecker__taintOf(self, p_11404.varId)) {
+        if (BorrowChecker__taintOf(self, p_11414.varId)) {
             return true;
         }
-        return (((TypeArena__kindOf((&prog->types), (*slc_list_List_u32_at_const((&prog->exprTypes), (size_t)(ex_11400.lhsId))))) == (TyKind_Array)) && (BorrowChecker__isOwnedHere(self, (&p_11404), prog)));
+        return (((TypeArena__kindOf((&prog->types), (*slc_list_List_u32_at_const((&prog->exprTypes), (size_t)(ex_11410.lhsId))))) == (TyKind_Array)) && (BorrowChecker__isOwnedHere(self, (&p_11414), prog)));
         SLC_UNREACHABLE();
     }
     case ExprKind_Ident:
     {
-        SLC_UNUSED Place p_11405 = BorrowChecker__place(self, ast, prog, eid);
-        return ((((p_11405.ok) && ((p_11405.varId) != (NO_ID)))) && (BorrowChecker__taintOf(self, p_11405.varId)));
+        SLC_UNUSED Place p_11415 = BorrowChecker__place(self, ast, prog, eid);
+        return ((((p_11415.ok) && ((p_11415.varId) != (NO_ID)))) && (BorrowChecker__taintOf(self, p_11415.varId)));
         SLC_UNREACHABLE();
     }
     case ExprKind_TupleIndex:
@@ -44188,42 +44229,42 @@ static SLC_UNUSED bool BorrowChecker__escapes(BorrowChecker* self, const Ast* as
     case ExprKind_Bitcast:
     case ExprKind_Cascade:
     {
-        return BorrowChecker__escapes(self, ast, prog, ex_11400.lhsId);
+        return BorrowChecker__escapes(self, ast, prog, ex_11410.lhsId);
         SLC_UNREACHABLE();
     }
     case ExprKind_Call:
     case ExprKind_MethodCall:
     case ExprKind_Field:
     {
-        if ((er_11401.kind) == (ResKind_Field)) {
-            return BorrowChecker__escapes(self, ast, prog, ex_11400.lhsId);
+        if ((er_11411.kind) == (ResKind_Field)) {
+            return BorrowChecker__escapes(self, ast, prog, ex_11410.lhsId);
         }
-        SLC_UNUSED bool ofRecv_11406 = (((((((er_11401.kind) == (ResKind_ListOp)) && ((er_11401.targetId) == (((uint32_t)7ULL))))) || ((((er_11401.kind) == (ResKind_StringOp)) && ((er_11401.targetId) == (((uint32_t)14ULL))))))) || ((((er_11401.kind) == (ResKind_CopyOp)) && ((((((er_11401.targetId) == (((uint32_t)3ULL))) || ((er_11401.targetId) == (((uint32_t)4ULL))))) || ((er_11401.targetId) == (((uint32_t)6ULL))))))));
-        if ((!(ofRecv_11406))) {
+        SLC_UNUSED bool ofRecv_11416 = (((((((er_11411.kind) == (ResKind_ListOp)) && ((er_11411.targetId) == (((uint32_t)7ULL))))) || ((((er_11411.kind) == (ResKind_StringOp)) && ((er_11411.targetId) == (((uint32_t)14ULL))))))) || ((((er_11411.kind) == (ResKind_CopyOp)) && ((((((er_11411.targetId) == (((uint32_t)3ULL))) || ((er_11411.targetId) == (((uint32_t)4ULL))))) || ((er_11411.targetId) == (((uint32_t)6ULL))))))));
+        if ((!(ofRecv_11416))) {
             return false;
         }
-        SLC_UNUSED Place p_11407 = BorrowChecker__place(self, ast, prog, ex_11400.lhsId);
-        if (BorrowChecker__addressTainted(self, ast, prog, ex_11400.lhsId)) {
+        SLC_UNUSED Place p_11417 = BorrowChecker__place(self, ast, prog, ex_11410.lhsId);
+        if (BorrowChecker__addressTainted(self, ast, prog, ex_11410.lhsId)) {
             return true;
         }
-        if ((((((!(p_11407.ok))) || ((!(p_11407.direct))))) || ((p_11407.varId) == (NO_ID)))) {
+        if ((((((!(p_11417.ok))) || ((!(p_11417.direct))))) || ((p_11417.varId) == (NO_ID)))) {
             return false;
         }
-        if (BorrowChecker__taintOf(self, p_11407.varId)) {
+        if (BorrowChecker__taintOf(self, p_11417.varId)) {
             return true;
         }
-        return (((TypeArena__kindOf((&prog->types), (*slc_list_List_u32_at_const((&prog->exprTypes), (size_t)(ex_11400.lhsId))))) != (TyKind_Slice)) && (BorrowChecker__isOwnedHere(self, (&p_11407), prog)));
+        return (((TypeArena__kindOf((&prog->types), (*slc_list_List_u32_at_const((&prog->exprTypes), (size_t)(ex_11410.lhsId))))) != (TyKind_Slice)) && (BorrowChecker__isOwnedHere(self, (&p_11417), prog)));
         SLC_UNREACHABLE();
     }
     case ExprKind_TupleLit:
     case ExprKind_ArrayLit:
     {
         {
-            uint32_t __lo_11409 = (uint32_t)(((uint32_t)0ULL));
-            uint32_t __hi_11410 = (uint32_t)(ex_11400.itemsLen);
-            for (uint32_t __cur_11411 = __lo_11409; __cur_11411 < __hi_11410; __cur_11411++) {
-                SLC_UNUSED uint32_t i_11408 = __cur_11411;
-                if (BorrowChecker__escapes(self, ast, prog, (*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(ex_11400.itemsStart) + (uint64_t)(i_11408)) & 4294967295ULL))) & 18446744073709551615ULL))))))) {
+            uint32_t __lo_11419 = (uint32_t)(((uint32_t)0ULL));
+            uint32_t __hi_11420 = (uint32_t)(ex_11410.itemsLen);
+            for (uint32_t __cur_11421 = __lo_11419; __cur_11421 < __hi_11420; __cur_11421++) {
+                SLC_UNUSED uint32_t i_11418 = __cur_11421;
+                if (BorrowChecker__escapes(self, ast, prog, (*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(ex_11410.itemsStart) + (uint64_t)(i_11418)) & 4294967295ULL))) & 18446744073709551615ULL))))))) {
                     return true;
                 }
             }
@@ -44233,32 +44274,32 @@ static SLC_UNUSED bool BorrowChecker__escapes(BorrowChecker* self, const Ast* as
     }
     case ExprKind_Coalesce:
     {
-        return ((BorrowChecker__escapes(self, ast, prog, ex_11400.lhsId)) || (BorrowChecker__escapes(self, ast, prog, ex_11400.rhsId)));
+        return ((BorrowChecker__escapes(self, ast, prog, ex_11410.lhsId)) || (BorrowChecker__escapes(self, ast, prog, ex_11410.rhsId)));
         SLC_UNREACHABLE();
     }
     case ExprKind_Unsafe:
     {
-        return BorrowChecker__escapes(self, ast, prog, ex_11400.lhsId);
+        return BorrowChecker__escapes(self, ast, prog, ex_11410.lhsId);
         SLC_UNREACHABLE();
     }
     case ExprKind_Block:
     {
-        return BorrowChecker__escapes(self, ast, prog, ex_11400.rhsId);
+        return BorrowChecker__escapes(self, ast, prog, ex_11410.rhsId);
         SLC_UNREACHABLE();
     }
     case ExprKind_If:
     {
-        return ((BorrowChecker__escapes(self, ast, prog, ex_11400.rhsId)) || (BorrowChecker__escapes(self, ast, prog, ex_11400.extraId)));
+        return ((BorrowChecker__escapes(self, ast, prog, ex_11410.rhsId)) || (BorrowChecker__escapes(self, ast, prog, ex_11410.extraId)));
         SLC_UNREACHABLE();
     }
     case ExprKind_Switch:
     {
         {
-            uint32_t __lo_11413 = (uint32_t)(((uint32_t)0ULL));
-            uint32_t __hi_11414 = (uint32_t)(ex_11400.itemsLen);
-            for (uint32_t __cur_11415 = __lo_11413; __cur_11415 < __hi_11414; __cur_11415++) {
-                SLC_UNUSED uint32_t i_11412 = __cur_11415;
-                if (BorrowChecker__escapes(self, ast, prog, (*slc_list_List_SwitchArmNode_at_const((&ast->arms), (size_t)((*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(ex_11400.itemsStart) + (uint64_t)(i_11412)) & 4294967295ULL))) & 18446744073709551615ULL)))))))).bodyId)) {
+            uint32_t __lo_11423 = (uint32_t)(((uint32_t)0ULL));
+            uint32_t __hi_11424 = (uint32_t)(ex_11410.itemsLen);
+            for (uint32_t __cur_11425 = __lo_11423; __cur_11425 < __hi_11424; __cur_11425++) {
+                SLC_UNUSED uint32_t i_11422 = __cur_11425;
+                if (BorrowChecker__escapes(self, ast, prog, (*slc_list_List_SwitchArmNode_at_const((&ast->arms), (size_t)((*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(ex_11410.itemsStart) + (uint64_t)(i_11422)) & 4294967295ULL))) & 18446744073709551615ULL)))))))).bodyId)) {
                     return true;
                 }
             }
@@ -44274,42 +44315,42 @@ static SLC_UNUSED bool BorrowChecker__escapes(BorrowChecker* self, const Ast* as
 }
 
 static SLC_UNUSED bool BorrowChecker__isOwnedHere(const BorrowChecker* self, const Place* p, const CheckedProg* prog) {
-    SLC_UNUSED size_t i_11416 = BorrowChecker__varIndex(self, p->varId);
-    if ((i_11416) == (slc_list_List_BorrowVar_len((&self->vars)))) {
+    SLC_UNUSED size_t i_11426 = BorrowChecker__varIndex(self, p->varId);
+    if ((i_11426) == (slc_list_List_BorrowVar_len((&self->vars)))) {
         return false;
     }
-    SLC_UNUSED BorrowVar v_11417 = (*slc_list_List_BorrowVar_at_const((&self->vars), (size_t)(i_11416)));
-    if (((v_11417.isSelf) && ((v_11417.mode) != (ParamMode_Move)))) {
+    SLC_UNUSED BorrowVar v_11427 = (*slc_list_List_BorrowVar_at_const((&self->vars), (size_t)(i_11426)));
+    if (((v_11427.isSelf) && ((v_11427.mode) != (ParamMode_Move)))) {
         return false;
     }
-    SLC_UNUSED TyKind k_11418 = TypeArena__kindOf((&prog->types), v_11417.typeId);
-    return (((((k_11418) != (TyKind_Slice)) && ((k_11418) != (TyKind_View)))) && ((((!(v_11417.isParam))) || ((v_11417.mode) == (ParamMode_Move)))));
+    SLC_UNUSED TyKind k_11428 = TypeArena__kindOf((&prog->types), v_11427.typeId);
+    return (((((k_11428) != (TyKind_Slice)) && ((k_11428) != (TyKind_View)))) && ((((!(v_11427.isParam))) || ((v_11427.mode) == (ParamMode_Move)))));
 }
 
 static SLC_UNUSED bool BorrowChecker__isLocalAddress(BorrowChecker* self, const Ast* ast, const CheckedProg* prog, uint32_t eid) {
-    SLC_UNUSED ExprNode ex_11419 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(eid)));
-    SLC_UNUSED ExprKind __sc_11420 = ex_11419.kind;
-    switch (__sc_11420) {
+    SLC_UNUSED ExprNode ex_11429 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(eid)));
+    SLC_UNUSED ExprKind __sc_11430 = ex_11429.kind;
+    switch (__sc_11430) {
     case ExprKind_Ident:
     {
-        SLC_UNUSED Place p_11421 = BorrowChecker__place(self, ast, prog, eid);
-        SLC_UNUSED size_t i_11422 = BorrowChecker__varIndex(self, p_11421.varId);
-        return ((((p_11421.ok) && ((i_11422) < (slc_list_List_BorrowVar_len((&self->vars)))))) && (((BorrowChecker__isOwnedHere(self, (&p_11421), prog)) || ((((((*slc_list_List_BorrowVar_at_const((&self->vars), (size_t)(i_11422))).isParam) && (((*slc_list_List_BorrowVar_at_const((&self->vars), (size_t)(i_11422))).mode) == (ParamMode_Read)))) && (slc_fn_typeIsScalar(prog, (*slc_list_List_BorrowVar_at_const((&self->vars), (size_t)(i_11422))).typeId)))))));
+        SLC_UNUSED Place p_11431 = BorrowChecker__place(self, ast, prog, eid);
+        SLC_UNUSED size_t i_11432 = BorrowChecker__varIndex(self, p_11431.varId);
+        return ((((p_11431.ok) && ((i_11432) < (slc_list_List_BorrowVar_len((&self->vars)))))) && (((BorrowChecker__isOwnedHere(self, (&p_11431), prog)) || ((((((*slc_list_List_BorrowVar_at_const((&self->vars), (size_t)(i_11432))).isParam) && (((*slc_list_List_BorrowVar_at_const((&self->vars), (size_t)(i_11432))).mode) == (ParamMode_Read)))) && (slc_fn_typeIsScalar(prog, (*slc_list_List_BorrowVar_at_const((&self->vars), (size_t)(i_11432))).typeId)))))));
         SLC_UNREACHABLE();
     }
     case ExprKind_Field:
     {
-        return (((TypeArena__kindOf((&prog->types), (*slc_list_List_u32_at_const((&prog->exprTypes), (size_t)(ex_11419.lhsId))))) != (TyKind_View)) && (BorrowChecker__isLocalAddress(self, ast, prog, ex_11419.lhsId)));
+        return (((TypeArena__kindOf((&prog->types), (*slc_list_List_u32_at_const((&prog->exprTypes), (size_t)(ex_11429.lhsId))))) != (TyKind_View)) && (BorrowChecker__isLocalAddress(self, ast, prog, ex_11429.lhsId)));
         SLC_UNREACHABLE();
     }
     case ExprKind_TupleIndex:
     {
-        return BorrowChecker__isLocalAddress(self, ast, prog, ex_11419.lhsId);
+        return BorrowChecker__isLocalAddress(self, ast, prog, ex_11429.lhsId);
         SLC_UNREACHABLE();
     }
     case ExprKind_Index:
     {
-        return (((TypeArena__kindOf((&prog->types), (*slc_list_List_u32_at_const((&prog->exprTypes), (size_t)(ex_11419.lhsId))))) == (TyKind_Array)) && (BorrowChecker__isLocalAddress(self, ast, prog, ex_11419.lhsId)));
+        return (((TypeArena__kindOf((&prog->types), (*slc_list_List_u32_at_const((&prog->exprTypes), (size_t)(ex_11429.lhsId))))) == (TyKind_Array)) && (BorrowChecker__isLocalAddress(self, ast, prog, ex_11429.lhsId)));
         SLC_UNREACHABLE();
     }
     default: {
@@ -44320,31 +44361,31 @@ static SLC_UNUSED bool BorrowChecker__isLocalAddress(BorrowChecker* self, const 
 }
 
 static SLC_UNUSED bool BorrowChecker__addressTainted(BorrowChecker* self, const Ast* ast, const CheckedProg* prog, uint32_t eid) {
-    SLC_UNUSED ExprNode ex_11423 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(eid)));
-    SLC_UNUSED ExprKind __sc_11424 = ex_11423.kind;
-    switch (__sc_11424) {
+    SLC_UNUSED ExprNode ex_11433 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(eid)));
+    SLC_UNUSED ExprKind __sc_11434 = ex_11433.kind;
+    switch (__sc_11434) {
     case ExprKind_Unary:
     {
-        return (((ex_11423.uOp) == (UnaryOp_Deref)) && (BorrowChecker__escapes(self, ast, prog, ex_11423.lhsId)));
+        return (((ex_11433.uOp) == (UnaryOp_Deref)) && (BorrowChecker__escapes(self, ast, prog, ex_11433.lhsId)));
         SLC_UNREACHABLE();
     }
     case ExprKind_PtrField:
     {
-        return BorrowChecker__escapes(self, ast, prog, ex_11423.lhsId);
+        return BorrowChecker__escapes(self, ast, prog, ex_11433.lhsId);
         SLC_UNREACHABLE();
     }
     case ExprKind_Field:
     case ExprKind_TupleIndex:
     {
-        return BorrowChecker__addressTainted(self, ast, prog, ex_11423.lhsId);
+        return BorrowChecker__addressTainted(self, ast, prog, ex_11433.lhsId);
         SLC_UNREACHABLE();
     }
     case ExprKind_Index:
     {
-        if ((TypeArena__kindOf((&prog->types), (*slc_list_List_u32_at_const((&prog->exprTypes), (size_t)(ex_11423.lhsId))))) == (TyKind_Ptr)) {
-            return BorrowChecker__escapes(self, ast, prog, ex_11423.lhsId);
+        if ((TypeArena__kindOf((&prog->types), (*slc_list_List_u32_at_const((&prog->exprTypes), (size_t)(ex_11433.lhsId))))) == (TyKind_Ptr)) {
+            return BorrowChecker__escapes(self, ast, prog, ex_11433.lhsId);
         } else {
-            return BorrowChecker__addressTainted(self, ast, prog, ex_11423.lhsId);
+            return BorrowChecker__addressTainted(self, ast, prog, ex_11433.lhsId);
         }
         SLC_UNREACHABLE();
     }
@@ -44356,195 +44397,195 @@ static SLC_UNUSED bool BorrowChecker__addressTainted(BorrowChecker* self, const 
 }
 
 static SLC_UNUSED void BorrowChecker__callParts(const BorrowChecker* self, const Ast* ast, const CheckedProg* prog, uint32_t eid, slc_list_List_CallPart* out) {
-    SLC_UNUSED ExprNode ex_11425 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(eid)));
-    SLC_UNUSED ExprRes er_11426 = (*slc_list_List_ExprRes_at_const((&prog->exprRes), (size_t)(eid)));
-    SLC_UNUSED bool isMember_11427 = (((ex_11425.kind) == (ExprKind_MethodCall)) || ((ex_11425.kind) == (ExprKind_Field)));
-    SLC_UNUSED bool hasRecv_11428 = isMember_11427;
-    SLC_UNUSED uint32_t fid_11429 = NO_ID;
-    SLC_UNUSED uint32_t fnType_11430 = NO_ID;
-    SLC_UNUSED bool takesValues_11431 = false;
-    SLC_UNUSED bool recvMut_11432 = false;
-    SLC_UNUSED ResKind __sc_11433 = er_11426.kind;
-    switch (__sc_11433) {
+    SLC_UNUSED ExprNode ex_11435 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(eid)));
+    SLC_UNUSED ExprRes er_11436 = (*slc_list_List_ExprRes_at_const((&prog->exprRes), (size_t)(eid)));
+    SLC_UNUSED bool isMember_11437 = (((ex_11435.kind) == (ExprKind_MethodCall)) || ((ex_11435.kind) == (ExprKind_Field)));
+    SLC_UNUSED bool hasRecv_11438 = isMember_11437;
+    SLC_UNUSED uint32_t fid_11439 = NO_ID;
+    SLC_UNUSED uint32_t fnType_11440 = NO_ID;
+    SLC_UNUSED bool takesValues_11441 = false;
+    SLC_UNUSED bool recvMut_11442 = false;
+    SLC_UNUSED ResKind __sc_11443 = er_11436.kind;
+    switch (__sc_11443) {
     case ResKind_Func:
     {
-        fid_11429 = er_11426.targetId;
-        hasRecv_11428 = ((isMember_11427) && (er_11426.isUfcs));
+        fid_11439 = er_11436.targetId;
+        hasRecv_11438 = ((isMember_11437) && (er_11436.isUfcs));
         break;
     }
     case ResKind_Method:
     {
-        fid_11429 = er_11426.targetId;
+        fid_11439 = er_11436.targetId;
         break;
     }
     case ResKind_IndirectCall:
     {
-        fnType_11430 = er_11426.targetId;
-        hasRecv_11428 = false;
+        fnType_11440 = er_11436.targetId;
+        hasRecv_11438 = false;
         break;
     }
     case ResKind_EnumCtor:
     case ResKind_EnumLit:
     {
-        hasRecv_11428 = false;
-        takesValues_11431 = true;
+        hasRecv_11438 = false;
+        takesValues_11441 = true;
         break;
     }
     case ResKind_OsOp:
     {
-        hasRecv_11428 = false;
+        hasRecv_11438 = false;
         break;
     }
     case ResKind_RuntimeOp:
     {
-        hasRecv_11428 = ((isMember_11427) && (er_11426.isUfcs));
+        hasRecv_11438 = ((isMember_11437) && (er_11436.isUfcs));
         break;
     }
     case ResKind_MathOp:
     {
-        hasRecv_11428 = ((isMember_11427) && (er_11426.isUfcs));
-        takesValues_11431 = (er_11426.targetId) == (((uint32_t)42ULL));
+        hasRecv_11438 = ((isMember_11437) && (er_11436.isUfcs));
+        takesValues_11441 = (er_11436.targetId) == (((uint32_t)42ULL));
         break;
     }
     case ResKind_ListOp:
     {
-        recvMut_11432 = (((((er_11426.targetId) == (((uint32_t)2ULL))) || ((er_11426.targetId) == (((uint32_t)3ULL))))) || ((er_11426.targetId) == (((uint32_t)6ULL))));
-        takesValues_11431 = (er_11426.targetId) == (((uint32_t)2ULL));
+        recvMut_11442 = (((((er_11436.targetId) == (((uint32_t)2ULL))) || ((er_11436.targetId) == (((uint32_t)3ULL))))) || ((er_11436.targetId) == (((uint32_t)6ULL))));
+        takesValues_11441 = (er_11436.targetId) == (((uint32_t)2ULL));
         break;
     }
     case ResKind_MapOp:
     {
-        recvMut_11432 = (((((er_11426.targetId) == (((uint32_t)1ULL))) || ((er_11426.targetId) == (((uint32_t)4ULL))))) || ((er_11426.targetId) == (((uint32_t)6ULL))));
-        takesValues_11431 = (er_11426.targetId) == (((uint32_t)1ULL));
+        recvMut_11442 = (((((er_11436.targetId) == (((uint32_t)1ULL))) || ((er_11436.targetId) == (((uint32_t)4ULL))))) || ((er_11436.targetId) == (((uint32_t)6ULL))));
+        takesValues_11441 = (er_11436.targetId) == (((uint32_t)1ULL));
         break;
     }
     case ResKind_StringOp:
     {
-        recvMut_11432 = (((((er_11426.targetId) >= (((uint32_t)5ULL))) && ((er_11426.targetId) <= (((uint32_t)10ULL))))) || ((er_11426.targetId) == (((uint32_t)18ULL))));
+        recvMut_11442 = (((((er_11436.targetId) >= (((uint32_t)5ULL))) && ((er_11436.targetId) <= (((uint32_t)10ULL))))) || ((er_11436.targetId) == (((uint32_t)18ULL))));
         break;
     }
     case ResKind_EndianMemOp:
     {
-        recvMut_11432 = (er_11426.targetId) >= (((uint32_t)4ULL));
+        recvMut_11442 = (er_11436.targetId) >= (((uint32_t)4ULL));
         break;
     }
     case ResKind_StateOp:
     {
-        recvMut_11432 = (er_11426.auxId) == (((uint32_t)2ULL));
-        hasRecv_11428 = (er_11426.auxId) != (((uint32_t)0ULL));
+        recvMut_11442 = (er_11436.auxId) == (((uint32_t)2ULL));
+        hasRecv_11438 = (er_11436.auxId) != (((uint32_t)0ULL));
         break;
     }
     case ResKind_CopyOp:
     {
-        hasRecv_11428 = (er_11426.targetId) != (((uint32_t)7ULL));
-        recvMut_11432 = (((((((((er_11426.targetId) == (((uint32_t)1ULL))) || ((er_11426.targetId) == (((uint32_t)2ULL))))) || ((er_11426.targetId) == (((uint32_t)4ULL))))) || ((er_11426.targetId) == (((uint32_t)5ULL))))) || ((((er_11426.targetId) == (((uint32_t)6ULL))) && ((*slc_list_List_TypeInfo_at_const((&prog->types.infos), (size_t)((*slc_list_List_u32_at_const((&prog->exprTypes), (size_t)(eid)))))).isMut))));
+        hasRecv_11438 = (er_11436.targetId) != (((uint32_t)7ULL));
+        recvMut_11442 = (((((((((er_11436.targetId) == (((uint32_t)1ULL))) || ((er_11436.targetId) == (((uint32_t)2ULL))))) || ((er_11436.targetId) == (((uint32_t)4ULL))))) || ((er_11436.targetId) == (((uint32_t)5ULL))))) || ((((er_11436.targetId) == (((uint32_t)6ULL))) && ((*slc_list_List_TypeInfo_at_const((&prog->types.infos), (size_t)((*slc_list_List_u32_at_const((&prog->exprTypes), (size_t)(eid)))))).isMut))));
         break;
     }
     default: {
         break;
     }
     }
-    if ((((ex_11425.kind) == (ExprKind_TypeAssoc)) || ((ex_11425.kind) == (ExprKind_EnumShorthand)))) {
-        hasRecv_11428 = false;
+    if ((((ex_11435.kind) == (ExprKind_TypeAssoc)) || ((ex_11435.kind) == (ExprKind_EnumShorthand)))) {
+        hasRecv_11438 = false;
     }
-    if (((((((((((((isMember_11427) && ((!(hasRecv_11428))))) && ((er_11426.kind) != (ResKind_IndirectCall)))) && (((*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(ex_11425.lhsId))).kind) == (ExprKind_Ident)))) && (((*slc_list_List_ExprRes_at_const((&prog->exprRes), (size_t)(ex_11425.lhsId))).kind) == (ResKind_Local)))) && ((fid_11429) == (NO_ID)))) && ((er_11426.kind) == (ResKind_MathOp)))) {
-        hasRecv_11428 = true;
+    if (((((((((((((isMember_11437) && ((!(hasRecv_11438))))) && ((er_11436.kind) != (ResKind_IndirectCall)))) && (((*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(ex_11435.lhsId))).kind) == (ExprKind_Ident)))) && (((*slc_list_List_ExprRes_at_const((&prog->exprRes), (size_t)(ex_11435.lhsId))).kind) == (ResKind_Local)))) && ((fid_11439) == (NO_ID)))) && ((er_11436.kind) == (ResKind_MathOp)))) {
+        hasRecv_11438 = true;
     }
-    if (hasRecv_11428) {
-        SLC_UNUSED ParamMode mode_11434 = ((ParamMode)0);
-        if (recvMut_11432) {
-            mode_11434 = ParamMode_Mut;
+    if (hasRecv_11438) {
+        SLC_UNUSED ParamMode mode_11444 = ((ParamMode)0);
+        if (recvMut_11442) {
+            mode_11444 = ParamMode_Mut;
         } else {
-            mode_11434 = ParamMode_Read;
+            mode_11444 = ParamMode_Read;
         }
-        SLC_UNUSED uint32_t viewId_11435 = NO_ID;
-        if ((((fid_11429) != (NO_ID)) && (((*slc_list_List_FuncInfo_at_const((&prog->funcs), (size_t)(fid_11429))).paramsLen) > (((uint32_t)0ULL))))) {
-            SLC_UNUSED ResolvedParam pr_11436 = (*slc_list_List_ResolvedParam_at_const((&prog->funcParams), (size_t)((*slc_list_List_FuncInfo_at_const((&prog->funcs), (size_t)(fid_11429))).paramsStart)));
-            mode_11434 = pr_11436.mode;
-            viewId_11435 = slc_fn_viewOf(prog, pr_11436.typeId, (*slc_list_List_u32_at_const((&prog->exprTypes), (size_t)(ex_11425.lhsId))));
+        SLC_UNUSED uint32_t viewId_11445 = NO_ID;
+        if ((((fid_11439) != (NO_ID)) && (((*slc_list_List_FuncInfo_at_const((&prog->funcs), (size_t)(fid_11439))).paramsLen) > (((uint32_t)0ULL))))) {
+            SLC_UNUSED ResolvedParam pr_11446 = (*slc_list_List_ResolvedParam_at_const((&prog->funcParams), (size_t)((*slc_list_List_FuncInfo_at_const((&prog->funcs), (size_t)(fid_11439))).paramsStart)));
+            mode_11444 = pr_11446.mode;
+            viewId_11445 = slc_fn_viewOf(prog, pr_11446.typeId, (*slc_list_List_u32_at_const((&prog->exprTypes), (size_t)(ex_11435.lhsId))));
         }
-        slc_list_List_CallPart_push(out, ((CallPart){ .eid = ex_11425.lhsId, .mode = mode_11434, .viewId = viewId_11435, .isRecv = true }));
+        slc_list_List_CallPart_push(out, ((CallPart){ .eid = ex_11435.lhsId, .mode = mode_11444, .viewId = viewId_11445, .isRecv = true }));
     }
-    if ((((ex_11425.kind) == (ExprKind_Field)) || ((ex_11425.kind) == (ExprKind_Ident)))) {
+    if ((((ex_11435.kind) == (ExprKind_Field)) || ((ex_11435.kind) == (ExprKind_Ident)))) {
         return;
     }
     {
-        uint32_t __lo_11439 = (uint32_t)(((uint32_t)0ULL));
-        uint32_t __hi_11440 = (uint32_t)(ex_11425.itemsLen);
-        for (uint32_t __cur_11441 = __lo_11439; __cur_11441 < __hi_11440; __cur_11441++) {
-            SLC_UNUSED uint32_t i_11438 = __cur_11441;
-            SLC_UNUSED CallArgNode ca_11442 = (*slc_list_List_CallArgNode_at_const((&ast->callArgs), (size_t)((*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(ex_11425.itemsStart) + (uint64_t)(i_11438)) & 4294967295ULL))) & 18446744073709551615ULL))))))));
-            SLC_UNUSED ParamMode mode_11443 = ca_11442.mode;
-            SLC_UNUSED uint32_t viewId_11444 = NO_ID;
-            if ((fid_11429) != (NO_ID)) {
-                SLC_UNUSED uint32_t k_11445 = ((uint32_t)(((uint64_t)(i_11438) + (uint64_t)(({
-    SLC_UNUSED uint32_t __if_11446 = ((uint32_t)0);
-    if (hasRecv_11428) {
-        __if_11446 = ((uint32_t)((uint64_t)(((uint64_t)1ULL)) & 4294967295ULL));
+        uint32_t __lo_11449 = (uint32_t)(((uint32_t)0ULL));
+        uint32_t __hi_11450 = (uint32_t)(ex_11435.itemsLen);
+        for (uint32_t __cur_11451 = __lo_11449; __cur_11451 < __hi_11450; __cur_11451++) {
+            SLC_UNUSED uint32_t i_11448 = __cur_11451;
+            SLC_UNUSED CallArgNode ca_11452 = (*slc_list_List_CallArgNode_at_const((&ast->callArgs), (size_t)((*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(ex_11435.itemsStart) + (uint64_t)(i_11448)) & 4294967295ULL))) & 18446744073709551615ULL))))))));
+            SLC_UNUSED ParamMode mode_11453 = ca_11452.mode;
+            SLC_UNUSED uint32_t viewId_11454 = NO_ID;
+            if ((fid_11439) != (NO_ID)) {
+                SLC_UNUSED uint32_t k_11455 = ((uint32_t)(((uint64_t)(i_11448) + (uint64_t)(({
+    SLC_UNUSED uint32_t __if_11456 = ((uint32_t)0);
+    if (hasRecv_11438) {
+        __if_11456 = ((uint32_t)((uint64_t)(((uint64_t)1ULL)) & 4294967295ULL));
     } else {
-        __if_11446 = ((uint32_t)0ULL);
+        __if_11456 = ((uint32_t)0ULL);
     }
-    __if_11446;
+    __if_11456;
 }))) & 4294967295ULL));
-                if ((k_11445) < ((*slc_list_List_FuncInfo_at_const((&prog->funcs), (size_t)(fid_11429))).paramsLen)) {
-                    SLC_UNUSED ResolvedParam pr_11447 = (*slc_list_List_ResolvedParam_at_const((&prog->funcParams), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)((*slc_list_List_FuncInfo_at_const((&prog->funcs), (size_t)(fid_11429))).paramsStart) + (uint64_t)(k_11445)) & 4294967295ULL))) & 18446744073709551615ULL)))));
-                    if ((mode_11443) != (ParamMode_Move)) {
-                        mode_11443 = pr_11447.mode;
+                if ((k_11455) < ((*slc_list_List_FuncInfo_at_const((&prog->funcs), (size_t)(fid_11439))).paramsLen)) {
+                    SLC_UNUSED ResolvedParam pr_11457 = (*slc_list_List_ResolvedParam_at_const((&prog->funcParams), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)((*slc_list_List_FuncInfo_at_const((&prog->funcs), (size_t)(fid_11439))).paramsStart) + (uint64_t)(k_11455)) & 4294967295ULL))) & 18446744073709551615ULL)))));
+                    if ((mode_11453) != (ParamMode_Move)) {
+                        mode_11453 = pr_11457.mode;
                     }
-                    viewId_11444 = slc_fn_viewOf(prog, pr_11447.typeId, (*slc_list_List_u32_at_const((&prog->exprTypes), (size_t)(ca_11442.exprId))));
+                    viewId_11454 = slc_fn_viewOf(prog, pr_11457.typeId, (*slc_list_List_u32_at_const((&prog->exprTypes), (size_t)(ca_11452.exprId))));
                 }
-            } else if ((fnType_11430) != (NO_ID)) {
-                SLC_UNUSED TypeInfo fi_11448 = (*slc_list_List_TypeInfo_at_const((&prog->types.infos), (size_t)(fnType_11430)));
-                if ((((((uint32_t)(((uint64_t)(i_11438) * (uint64_t)(((uint32_t)2ULL))) & 4294967295ULL))) < (fi_11448.elemsLen)) && ((mode_11443) != (ParamMode_Move)))) {
-                    SLC_UNUSED uint32_t m_11449 = (*slc_list_List_u32_at_const((&prog->types.elemPool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(fi_11448.elemsStart) + (uint64_t)(((uint32_t)(((uint64_t)(i_11438) * (uint64_t)(((uint32_t)2ULL))) & 4294967295ULL)))) & 4294967295ULL))) & 18446744073709551615ULL)))));
-                    if ((m_11449) == (((uint32_t)1ULL))) {
-                        mode_11443 = ParamMode_Mut;
-                    } else if ((m_11449) == (((uint32_t)2ULL))) {
-                        mode_11443 = ParamMode_Move;
+            } else if ((fnType_11440) != (NO_ID)) {
+                SLC_UNUSED TypeInfo fi_11458 = (*slc_list_List_TypeInfo_at_const((&prog->types.infos), (size_t)(fnType_11440)));
+                if ((((((uint32_t)(((uint64_t)(i_11448) * (uint64_t)(((uint32_t)2ULL))) & 4294967295ULL))) < (fi_11458.elemsLen)) && ((mode_11453) != (ParamMode_Move)))) {
+                    SLC_UNUSED uint32_t m_11459 = (*slc_list_List_u32_at_const((&prog->types.elemPool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(fi_11458.elemsStart) + (uint64_t)(((uint32_t)(((uint64_t)(i_11448) * (uint64_t)(((uint32_t)2ULL))) & 4294967295ULL)))) & 4294967295ULL))) & 18446744073709551615ULL)))));
+                    if ((m_11459) == (((uint32_t)1ULL))) {
+                        mode_11453 = ParamMode_Mut;
+                    } else if ((m_11459) == (((uint32_t)2ULL))) {
+                        mode_11453 = ParamMode_Move;
                     } else {
-                        mode_11443 = ParamMode_Read;
+                        mode_11453 = ParamMode_Read;
                     }
                 }
-            } else if (((takesValues_11431) && (slc_fn_typeHas(ast, prog, (*slc_list_List_u32_at_const((&prog->exprTypes), (size_t)(ca_11442.exprId))), TypeTrait_MovesOnUse, ((uint32_t)0ULL))))) {
-                mode_11443 = ParamMode_Move;
+            } else if (((takesValues_11441) && (slc_fn_typeHas(ast, prog, (*slc_list_List_u32_at_const((&prog->exprTypes), (size_t)(ca_11452.exprId))), TypeTrait_MovesOnUse, ((uint32_t)0ULL))))) {
+                mode_11453 = ParamMode_Move;
             }
-            if (((((*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(ca_11442.exprId))).kind) == (ExprKind_Unary)) && (((*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(ca_11442.exprId))).uOp) == (UnaryOp_Move)))) {
-                mode_11443 = ParamMode_Move;
+            if (((((*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(ca_11452.exprId))).kind) == (ExprKind_Unary)) && (((*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(ca_11452.exprId))).uOp) == (UnaryOp_Move)))) {
+                mode_11453 = ParamMode_Move;
             }
-            slc_list_List_CallPart_push(out, ((CallPart){ .eid = ca_11442.exprId, .mode = mode_11443, .viewId = viewId_11444, .isRecv = false }));
+            slc_list_List_CallPart_push(out, ((CallPart){ .eid = ca_11452.exprId, .mode = mode_11453, .viewId = viewId_11454, .isRecv = false }));
         }
     }
 }
 
 static SLC_UNUSED void BorrowChecker__checkArg(BorrowChecker* self, const Ast* ast, const CheckedProg* prog, uint32_t eid, DiagBag* diags) {
-    SLC_UNUSED ExprNode ex_11451 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(eid)));
-    SLC_UNUSED ExprKind __sc_11452 = ex_11451.kind;
-    switch (__sc_11452) {
+    SLC_UNUSED ExprNode ex_11461 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(eid)));
+    SLC_UNUSED ExprKind __sc_11462 = ex_11461.kind;
+    switch (__sc_11462) {
     case ExprKind_Unary:
     {
-        SLC_UNUSED UnaryOp __sc_11453 = ex_11451.uOp;
-        switch (__sc_11453) {
+        SLC_UNUSED UnaryOp __sc_11463 = ex_11461.uOp;
+        switch (__sc_11463) {
         case UnaryOp_Move:
         {
-            BorrowChecker__checkArg(self, ast, prog, ex_11451.lhsId, diags);
+            BorrowChecker__checkArg(self, ast, prog, ex_11461.lhsId, diags);
             break;
         }
         case UnaryOp_Addr:
         case UnaryOp_AddrMut:
         {
-            if ((ex_11451.uOp) == (UnaryOp_AddrMut)) {
-                BorrowChecker__needMut(self, ast, prog, ex_11451.lhsId, diags);
+            if ((ex_11461.uOp) == (UnaryOp_AddrMut)) {
+                BorrowChecker__needMut(self, ast, prog, ex_11461.lhsId, diags);
             }
-            BorrowChecker__checkPlaceParts(self, ast, prog, ex_11451.lhsId, diags);
-            SLC_UNUSED Place p_11454 = BorrowChecker__place(self, ast, prog, ex_11451.lhsId);
-            BorrowChecker__checkNotMoved(self, (&p_11454), (&ex_11451.sp), false, diags);
+            BorrowChecker__checkPlaceParts(self, ast, prog, ex_11461.lhsId, diags);
+            SLC_UNUSED Place p_11464 = BorrowChecker__place(self, ast, prog, ex_11461.lhsId);
+            BorrowChecker__checkNotMoved(self, (&p_11464), (&ex_11461.sp), false, diags);
             break;
         }
         case UnaryOp_Deref:
         {
             BorrowChecker__checkPlaceParts(self, ast, prog, eid, diags);
-            SLC_UNUSED Place p_11455 = BorrowChecker__place(self, ast, prog, eid);
-            BorrowChecker__checkNotMoved(self, (&p_11455), (&ex_11451.sp), false, diags);
+            SLC_UNUSED Place p_11465 = BorrowChecker__place(self, ast, prog, eid);
+            BorrowChecker__checkNotMoved(self, (&p_11465), (&ex_11461.sp), false, diags);
             break;
         }
         default: {
@@ -44557,16 +44598,16 @@ static SLC_UNUSED void BorrowChecker__checkArg(BorrowChecker* self, const Ast* a
     case ExprKind_Closure:
     {
         {
-            size_t __lo_11457 = (size_t)(((size_t)0ULL));
-            size_t __hi_11458 = (size_t)(slc_list_List_ClosureCap_len((&prog->closureCaps)));
-            for (size_t __cur_11459 = __lo_11457; __cur_11459 < __hi_11458; __cur_11459++) {
-                SLC_UNUSED size_t i_11456 = __cur_11459;
-                SLC_UNUSED ClosureCap cap_11460 = (*slc_list_List_ClosureCap_at_const((&prog->closureCaps), (size_t)(i_11456)));
-                if ((cap_11460.fid) != ((*slc_list_List_ExprRes_at_const((&prog->exprRes), (size_t)(eid))).targetId)) {
+            size_t __lo_11467 = (size_t)(((size_t)0ULL));
+            size_t __hi_11468 = (size_t)(slc_list_List_ClosureCap_len((&prog->closureCaps)));
+            for (size_t __cur_11469 = __lo_11467; __cur_11469 < __hi_11468; __cur_11469++) {
+                SLC_UNUSED size_t i_11466 = __cur_11469;
+                SLC_UNUSED ClosureCap cap_11470 = (*slc_list_List_ClosureCap_at_const((&prog->closureCaps), (size_t)(i_11466)));
+                if ((cap_11470.fid) != ((*slc_list_List_ExprRes_at_const((&prog->exprRes), (size_t)(eid))).targetId)) {
                     continue;
                 }
-                SLC_UNUSED Place p_11461 = BorrowChecker__capturePlace(self, prog, cap_11460.nameId);
-                BorrowChecker__checkNotMoved(self, (&p_11461), (&ex_11451.sp), false, diags);
+                SLC_UNUSED Place p_11471 = BorrowChecker__capturePlace(self, prog, cap_11470.nameId);
+                BorrowChecker__checkNotMoved(self, (&p_11471), (&ex_11461.sp), false, diags);
             }
         }
         break;
@@ -44579,13 +44620,13 @@ static SLC_UNUSED void BorrowChecker__checkArg(BorrowChecker* self, const Ast* a
     case ExprKind_PtrField:
     case ExprKind_SliceRange:
     {
-        SLC_UNUSED Place p_11462 = BorrowChecker__place(self, ast, prog, eid);
-        if ((!(p_11462.ok))) {
+        SLC_UNUSED Place p_11472 = BorrowChecker__place(self, ast, prog, eid);
+        if ((!(p_11472.ok))) {
             BorrowChecker__check(self, ast, prog, eid, false, diags);
             return;
         }
         BorrowChecker__checkPlaceParts(self, ast, prog, eid, diags);
-        BorrowChecker__checkNotMoved(self, (&p_11462), (&ex_11451.sp), false, diags);
+        BorrowChecker__checkNotMoved(self, (&p_11472), (&ex_11461.sp), false, diags);
         break;
     }
     default: {
@@ -44596,181 +44637,181 @@ static SLC_UNUSED void BorrowChecker__checkArg(BorrowChecker* self, const Ast* a
 }
 
 static SLC_UNUSED Place BorrowChecker__capturePlace(BorrowChecker* self, const CheckedProg* prog, uint32_t nameId) {
-    SLC_UNUSED uint32_t name_11463 = ({ __auto_type __op_11464 = self; uint32_t __tr_11465 = BorrowChecker__intern(__op_11464, slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&prog->strs), (size_t)(nameId))))); __tr_11465; });
-    SLC_UNUSED size_t i_11466 = BorrowChecker__lookup(self, name_11463);
-    if ((i_11466) == (slc_list_List_BorrowVar_len((&self->vars)))) {
+    SLC_UNUSED uint32_t name_11473 = ({ __auto_type __op_11474 = self; uint32_t __tr_11475 = BorrowChecker__intern(__op_11474, slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&prog->strs), (size_t)(nameId))))); __tr_11475; });
+    SLC_UNUSED size_t i_11476 = BorrowChecker__lookup(self, name_11473);
+    if ((i_11476) == (slc_list_List_BorrowVar_len((&self->vars)))) {
         return slc_fn_noPlace();
     }
-    return ((Place){ .ok = true, .direct = true, .varId = (*slc_list_List_BorrowVar_at_const((&self->vars), (size_t)(i_11466))).id, .path = name_11463 });
+    return ((Place){ .ok = true, .direct = true, .varId = (*slc_list_List_BorrowVar_at_const((&self->vars), (size_t)(i_11476))).id, .path = name_11473 });
 }
 
 static SLC_UNUSED void BorrowChecker__argAccesses(BorrowChecker* self, const Ast* ast, const CheckedProg* prog, const CallPart* part, slc_list_List_Access* out) {
-    SLC_UNUSED ExprNode ex_11468 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(part->eid)));
-    if ((ex_11468.kind) == (ExprKind_Closure)) {
+    SLC_UNUSED ExprNode ex_11478 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(part->eid)));
+    if ((ex_11478.kind) == (ExprKind_Closure)) {
         {
-            size_t __lo_11470 = (size_t)(((size_t)0ULL));
-            size_t __hi_11471 = (size_t)(slc_list_List_ClosureCap_len((&prog->closureCaps)));
-            for (size_t __cur_11472 = __lo_11470; __cur_11472 < __hi_11471; __cur_11472++) {
-                SLC_UNUSED size_t i_11469 = __cur_11472;
-                SLC_UNUSED ClosureCap cap_11473 = (*slc_list_List_ClosureCap_at_const((&prog->closureCaps), (size_t)(i_11469)));
-                if ((cap_11473.fid) != ((*slc_list_List_ExprRes_at_const((&prog->exprRes), (size_t)(part->eid))).targetId)) {
+            size_t __lo_11480 = (size_t)(((size_t)0ULL));
+            size_t __hi_11481 = (size_t)(slc_list_List_ClosureCap_len((&prog->closureCaps)));
+            for (size_t __cur_11482 = __lo_11480; __cur_11482 < __hi_11481; __cur_11482++) {
+                SLC_UNUSED size_t i_11479 = __cur_11482;
+                SLC_UNUSED ClosureCap cap_11483 = (*slc_list_List_ClosureCap_at_const((&prog->closureCaps), (size_t)(i_11479)));
+                if ((cap_11483.fid) != ((*slc_list_List_ExprRes_at_const((&prog->exprRes), (size_t)(part->eid))).targetId)) {
                     continue;
                 }
-                SLC_UNUSED Place p_11474 = BorrowChecker__capturePlace(self, prog, cap_11473.nameId);
-                if (p_11474.ok) {
-                    slc_list_List_Access_push(out, ((Access){ .varId = p_11474.varId, .path = p_11474.path, .write = slc_fn_exprChangesVar(ast, ex_11468.lhsId, slc_list_List_String_at_const((&prog->strs), (size_t)(cap_11473.nameId))) }));
+                SLC_UNUSED Place p_11484 = BorrowChecker__capturePlace(self, prog, cap_11483.nameId);
+                if (p_11484.ok) {
+                    slc_list_List_Access_push(out, ((Access){ .varId = p_11484.varId, .path = p_11484.path, .write = slc_fn_exprChangesVar(ast, ex_11478.lhsId, slc_list_List_String_at_const((&prog->strs), (size_t)(cap_11483.nameId))) }));
                 }
             }
         }
         return;
     }
-    SLC_UNUSED uint32_t eid_11476 = part->eid;
-    SLC_UNUSED bool write_11477 = (part->mode) != (ParamMode_Read);
-    if ((((ex_11468.kind) == (ExprKind_Unary)) && ((((ex_11468.uOp) == (UnaryOp_Addr)) || ((ex_11468.uOp) == (UnaryOp_AddrMut)))))) {
-        eid_11476 = ex_11468.lhsId;
-        write_11477 = (ex_11468.uOp) == (UnaryOp_AddrMut);
-    } else if ((((ex_11468.kind) == (ExprKind_SliceRange)) && ((*slc_list_List_TypeInfo_at_const((&prog->types.infos), (size_t)((*slc_list_List_u32_at_const((&prog->exprTypes), (size_t)(eid_11476)))))).isMut))) {
-        write_11477 = true;
+    SLC_UNUSED uint32_t eid_11486 = part->eid;
+    SLC_UNUSED bool write_11487 = (part->mode) != (ParamMode_Read);
+    if ((((ex_11478.kind) == (ExprKind_Unary)) && ((((ex_11478.uOp) == (UnaryOp_Addr)) || ((ex_11478.uOp) == (UnaryOp_AddrMut)))))) {
+        eid_11486 = ex_11478.lhsId;
+        write_11487 = (ex_11478.uOp) == (UnaryOp_AddrMut);
+    } else if ((((ex_11478.kind) == (ExprKind_SliceRange)) && ((*slc_list_List_TypeInfo_at_const((&prog->types.infos), (size_t)((*slc_list_List_u32_at_const((&prog->exprTypes), (size_t)(eid_11486)))))).isMut))) {
+        write_11487 = true;
     }
-    SLC_UNUSED Place p_11478 = BorrowChecker__place(self, ast, prog, eid_11476);
-    if ((!(p_11478.ok))) {
+    SLC_UNUSED Place p_11488 = BorrowChecker__place(self, ast, prog, eid_11486);
+    if ((!(p_11488.ok))) {
         return;
     }
     if ((part->viewId) != (NO_ID)) {
-        BorrowChecker__viewAccesses(self, prog, (&p_11478), part->viewId, (part->mode) != (ParamMode_Read), ((uint32_t)0ULL), out);
+        BorrowChecker__viewAccesses(self, prog, (&p_11488), part->viewId, (part->mode) != (ParamMode_Read), ((uint32_t)0ULL), out);
     } else {
-        slc_list_List_Access_push(out, ((Access){ .varId = p_11478.varId, .path = p_11478.path, .write = write_11477 }));
+        slc_list_List_Access_push(out, ((Access){ .varId = p_11488.varId, .path = p_11488.path, .write = write_11487 }));
     }
 }
 
 static SLC_UNUSED void BorrowChecker__checkCall(BorrowChecker* self, const Ast* ast, const CheckedProg* prog, uint32_t eid, bool isSpawn, DiagBag* diags) {
-    SLC_UNUSED ExprNode ex_11480 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(eid)));
-    SLC_UNUSED ExprRes er_11481 = (*slc_list_List_ExprRes_at_const((&prog->exprRes), (size_t)(eid)));
-    if ((((((er_11481.kind) == (ResKind_Func)) || ((er_11481.kind) == (ResKind_Method)))) && ((((size_t)((uint64_t)(er_11481.targetId) & 18446744073709551615ULL))) < (slc_list_List_FuncInfo_len((&prog->funcs)))))) {
-        SLC_UNUSED FuncInfo fi_11482 = (*slc_list_List_FuncInfo_at_const((&prog->funcs), (size_t)(er_11481.targetId)));
-        if (fi_11482.isExtern) {
-            BorrowChecker__needUnsafe(self, (&ex_11480.sp), ((slc_str){ .ptr = (const uint8_t*)"calling an `extern` function requires an `unsafe` block or `unsafe fn`", .len = 70ULL }), diags);
+    SLC_UNUSED ExprNode ex_11490 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(eid)));
+    SLC_UNUSED ExprRes er_11491 = (*slc_list_List_ExprRes_at_const((&prog->exprRes), (size_t)(eid)));
+    if ((((((er_11491.kind) == (ResKind_Func)) || ((er_11491.kind) == (ResKind_Method)))) && ((((size_t)((uint64_t)(er_11491.targetId) & 18446744073709551615ULL))) < (slc_list_List_FuncInfo_len((&prog->funcs)))))) {
+        SLC_UNUSED FuncInfo fi_11492 = (*slc_list_List_FuncInfo_at_const((&prog->funcs), (size_t)(er_11491.targetId)));
+        if (fi_11492.isExtern) {
+            BorrowChecker__needUnsafe(self, (&ex_11490.sp), ((slc_str){ .ptr = (const uint8_t*)"calling an `extern` function requires an `unsafe` block or `unsafe fn`", .len = 70ULL }), diags);
         }
-        if (fi_11482.isUnsafe) {
-            BorrowChecker__needUnsafe(self, (&ex_11480.sp), ((slc_str){ .ptr = (const uint8_t*)"calling an `unsafe fn` requires an `unsafe` block or `unsafe fn`", .len = 64ULL }), diags);
+        if (fi_11492.isUnsafe) {
+            BorrowChecker__needUnsafe(self, (&ex_11490.sp), ((slc_str){ .ptr = (const uint8_t*)"calling an `unsafe fn` requires an `unsafe` block or `unsafe fn`", .len = 64ULL }), diags);
         }
     }
-    if ((((er_11481.kind) == (ResKind_CopyOp)) && ((er_11481.targetId) == (((uint32_t)7ULL))))) {
-        BorrowChecker__needUnsafe(self, (&ex_11480.sp), ((slc_str){ .ptr = (const uint8_t*)"`sliceFromRaw` requires an `unsafe` block or `unsafe fn`", .len = 56ULL }), diags);
+    if ((((er_11491.kind) == (ResKind_CopyOp)) && ((er_11491.targetId) == (((uint32_t)7ULL))))) {
+        BorrowChecker__needUnsafe(self, (&ex_11490.sp), ((slc_str){ .ptr = (const uint8_t*)"`sliceFromRaw` requires an `unsafe` block or `unsafe fn`", .len = 56ULL }), diags);
     }
-    if ((er_11481.kind) == (ResKind_IndirectCall)) {
-        BorrowChecker__check(self, ast, prog, ex_11480.lhsId, false, diags);
+    if ((er_11491.kind) == (ResKind_IndirectCall)) {
+        BorrowChecker__check(self, ast, prog, ex_11490.lhsId, false, diags);
     }
-    SLC_UNUSED slc_list_List_CallPart parts_11483 = slc_list_List_CallPart_new();
-    BorrowChecker__callParts(self, ast, prog, eid, (&parts_11483));
-    SLC_UNUSED slc_list_List_Access accs_11484 = slc_list_List_Access_new();
-    SLC_UNUSED slc_list_List_usize ends_11485 = slc_list_List_usize_new();
+    SLC_UNUSED slc_list_List_CallPart parts_11493 = slc_list_List_CallPart_new();
+    BorrowChecker__callParts(self, ast, prog, eid, (&parts_11493));
+    SLC_UNUSED slc_list_List_Access accs_11494 = slc_list_List_Access_new();
+    SLC_UNUSED slc_list_List_usize ends_11495 = slc_list_List_usize_new();
     {
-        size_t __lo_11487 = (size_t)(((size_t)0ULL));
-        size_t __hi_11488 = (size_t)(slc_list_List_CallPart_len((&parts_11483)));
-        for (size_t __cur_11489 = __lo_11487; __cur_11489 < __hi_11488; __cur_11489++) {
-            SLC_UNUSED size_t i_11486 = __cur_11489;
-            SLC_UNUSED ExprNode at_11490 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)((*slc_list_List_CallPart_at_const((&parts_11483), (size_t)(i_11486))).eid)));
-            SLC_UNUSED bool isMutSlice_11491 = (((at_11490.kind) == (ExprKind_SliceRange)) && ((*slc_list_List_TypeInfo_at_const((&prog->types.infos), (size_t)((*slc_list_List_u32_at_const((&prog->exprTypes), (size_t)((*slc_list_List_CallPart_at_const((&parts_11483), (size_t)(i_11486))).eid)))))).isMut));
-            SLC_UNUSED bool isBuiltin_11492 = (((((er_11481.kind) != (ResKind_Func)) && ((er_11481.kind) != (ResKind_Method)))) && ((er_11481.kind) != (ResKind_IndirectCall)));
-            SLC_UNUSED bool through_11493 = (((((*slc_list_List_CallPart_at_const((&parts_11483), (size_t)(i_11486))).isRecv) || (isBuiltin_11492))) && ((TypeArena__kindOf((&prog->types), (*slc_list_List_u32_at_const((&prog->exprTypes), (size_t)((*slc_list_List_CallPart_at_const((&parts_11483), (size_t)(i_11486))).eid))))) == (TyKind_Slice)));
-            if (((isMutSlice_11491) || (((((*slc_list_List_CallPart_at_const((&parts_11483), (size_t)(i_11486))).mode) == (ParamMode_Mut)) && ((!(through_11493))))))) {
-                BorrowChecker__needMut(self, ast, prog, (*slc_list_List_CallPart_at_const((&parts_11483), (size_t)(i_11486))).eid, diags);
+        size_t __lo_11497 = (size_t)(((size_t)0ULL));
+        size_t __hi_11498 = (size_t)(slc_list_List_CallPart_len((&parts_11493)));
+        for (size_t __cur_11499 = __lo_11497; __cur_11499 < __hi_11498; __cur_11499++) {
+            SLC_UNUSED size_t i_11496 = __cur_11499;
+            SLC_UNUSED ExprNode at_11500 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)((*slc_list_List_CallPart_at_const((&parts_11493), (size_t)(i_11496))).eid)));
+            SLC_UNUSED bool isMutSlice_11501 = (((at_11500.kind) == (ExprKind_SliceRange)) && ((*slc_list_List_TypeInfo_at_const((&prog->types.infos), (size_t)((*slc_list_List_u32_at_const((&prog->exprTypes), (size_t)((*slc_list_List_CallPart_at_const((&parts_11493), (size_t)(i_11496))).eid)))))).isMut));
+            SLC_UNUSED bool isBuiltin_11502 = (((((er_11491.kind) != (ResKind_Func)) && ((er_11491.kind) != (ResKind_Method)))) && ((er_11491.kind) != (ResKind_IndirectCall)));
+            SLC_UNUSED bool through_11503 = (((((*slc_list_List_CallPart_at_const((&parts_11493), (size_t)(i_11496))).isRecv) || (isBuiltin_11502))) && ((TypeArena__kindOf((&prog->types), (*slc_list_List_u32_at_const((&prog->exprTypes), (size_t)((*slc_list_List_CallPart_at_const((&parts_11493), (size_t)(i_11496))).eid))))) == (TyKind_Slice)));
+            if (((isMutSlice_11501) || (((((*slc_list_List_CallPart_at_const((&parts_11493), (size_t)(i_11496))).mode) == (ParamMode_Mut)) && ((!(through_11503))))))) {
+                BorrowChecker__needMut(self, ast, prog, (*slc_list_List_CallPart_at_const((&parts_11493), (size_t)(i_11496))).eid, diags);
             }
-            BorrowChecker__checkArg(self, ast, prog, (*slc_list_List_CallPart_at_const((&parts_11483), (size_t)(i_11486))).eid, diags);
-            BorrowChecker__argAccesses(self, ast, prog, slc_list_List_CallPart_at_const((&parts_11483), (size_t)(i_11486)), (&accs_11484));
-            slc_list_List_usize_push((&ends_11485), slc_list_List_Access_len((&accs_11484)));
+            BorrowChecker__checkArg(self, ast, prog, (*slc_list_List_CallPart_at_const((&parts_11493), (size_t)(i_11496))).eid, diags);
+            BorrowChecker__argAccesses(self, ast, prog, slc_list_List_CallPart_at_const((&parts_11493), (size_t)(i_11496)), (&accs_11494));
+            slc_list_List_usize_push((&ends_11495), slc_list_List_Access_len((&accs_11494)));
         }
     }
-    BorrowChecker__checkPartConflicts(self, ast, prog, (&parts_11483), (&accs_11484), (&ends_11485), diags);
-    SLC_UNUSED size_t from_11494 = ((size_t)0ULL);
+    BorrowChecker__checkPartConflicts(self, ast, prog, (&parts_11493), (&accs_11494), (&ends_11495), diags);
+    SLC_UNUSED size_t from_11504 = ((size_t)0ULL);
     {
-        size_t __lo_11496 = (size_t)(((size_t)0ULL));
-        size_t __hi_11497 = (size_t)(slc_list_List_CallPart_len((&parts_11483)));
-        for (size_t __cur_11498 = __lo_11496; __cur_11498 < __hi_11497; __cur_11498++) {
-            SLC_UNUSED size_t i_11495 = __cur_11498;
-            SLC_UNUSED slc_list_List_Access own_11499 = slc_list_List_Access_new();
+        size_t __lo_11506 = (size_t)(((size_t)0ULL));
+        size_t __hi_11507 = (size_t)(slc_list_List_CallPart_len((&parts_11493)));
+        for (size_t __cur_11508 = __lo_11506; __cur_11508 < __hi_11507; __cur_11508++) {
+            SLC_UNUSED size_t i_11505 = __cur_11508;
+            SLC_UNUSED slc_list_List_Access own_11509 = slc_list_List_Access_new();
             {
-                size_t __lo_11501 = (size_t)(from_11494);
-                size_t __hi_11502 = (size_t)((*slc_list_List_usize_at_const((&ends_11485), (size_t)(i_11495))));
-                for (size_t __cur_11503 = __lo_11501; __cur_11503 < __hi_11502; __cur_11503++) {
-                    SLC_UNUSED size_t j_11500 = __cur_11503;
-                    slc_list_List_Access_push((&own_11499), (*slc_list_List_Access_at_const((&accs_11484), (size_t)(j_11500))));
+                size_t __lo_11511 = (size_t)(from_11504);
+                size_t __hi_11512 = (size_t)((*slc_list_List_usize_at_const((&ends_11495), (size_t)(i_11505))));
+                for (size_t __cur_11513 = __lo_11511; __cur_11513 < __hi_11512; __cur_11513++) {
+                    SLC_UNUSED size_t j_11510 = __cur_11513;
+                    slc_list_List_Access_push((&own_11509), (*slc_list_List_Access_at_const((&accs_11494), (size_t)(j_11510))));
                 }
             }
-            BorrowChecker__checkAccess(self, (&own_11499), (&(*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)((*slc_list_List_CallPart_at_const((&parts_11483), (size_t)(i_11495))).eid))).sp), diags);
-            from_11494 = (*slc_list_List_usize_at_const((&ends_11485), (size_t)(i_11495)));
-            slc_drop_List_Access(&own_11499);
+            BorrowChecker__checkAccess(self, (&own_11509), (&(*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)((*slc_list_List_CallPart_at_const((&parts_11493), (size_t)(i_11505))).eid))).sp), diags);
+            from_11504 = (*slc_list_List_usize_at_const((&ends_11495), (size_t)(i_11505)));
+            slc_drop_List_Access(&own_11509);
         }
     }
-    if (((((isSpawn) && (self->inThreadScope))) && ((slc_list_List_Access_len((&accs_11484))) > (((size_t)0ULL))))) {
-        BorrowChecker__addBorrow(self, NO_ID, self->scopeFrame, BC_FOREVER, (&ex_11480.sp), (&accs_11484));
+    if (((((isSpawn) && (self->inThreadScope))) && ((slc_list_List_Access_len((&accs_11494))) > (((size_t)0ULL))))) {
+        BorrowChecker__addBorrow(self, NO_ID, self->scopeFrame, BC_FOREVER, (&ex_11490.sp), (&accs_11494));
     }
     {
-        size_t __lo_11505 = (size_t)(((size_t)0ULL));
-        size_t __hi_11506 = (size_t)(slc_list_List_CallPart_len((&parts_11483)));
-        for (size_t __cur_11507 = __lo_11505; __cur_11507 < __hi_11506; __cur_11507++) {
-            SLC_UNUSED size_t i_11504 = __cur_11507;
-            if (((*slc_list_List_CallPart_at_const((&parts_11483), (size_t)(i_11504))).mode) != (ParamMode_Move)) {
+        size_t __lo_11515 = (size_t)(((size_t)0ULL));
+        size_t __hi_11516 = (size_t)(slc_list_List_CallPart_len((&parts_11493)));
+        for (size_t __cur_11517 = __lo_11515; __cur_11517 < __hi_11516; __cur_11517++) {
+            SLC_UNUSED size_t i_11514 = __cur_11517;
+            if (((*slc_list_List_CallPart_at_const((&parts_11493), (size_t)(i_11514))).mode) != (ParamMode_Move)) {
                 continue;
             }
-            SLC_UNUSED Place p_11508 = BorrowChecker__place(self, ast, prog, (*slc_list_List_CallPart_at_const((&parts_11483), (size_t)(i_11504))).eid);
-            BorrowChecker__consume(self, ast, prog, (*slc_list_List_CallPart_at_const((&parts_11483), (size_t)(i_11504))).eid, (&p_11508), diags);
+            SLC_UNUSED Place p_11518 = BorrowChecker__place(self, ast, prog, (*slc_list_List_CallPart_at_const((&parts_11493), (size_t)(i_11514))).eid);
+            BorrowChecker__consume(self, ast, prog, (*slc_list_List_CallPart_at_const((&parts_11493), (size_t)(i_11514))).eid, (&p_11518), diags);
         }
     }
     if (CheckedProg__isExitCall(prog, eid)) {
         self->diverged = true;
     }
-    slc_drop_List_usize(&ends_11485);
-    slc_drop_List_Access(&accs_11484);
-    slc_drop_List_CallPart(&parts_11483);
+    slc_drop_List_usize(&ends_11495);
+    slc_drop_List_Access(&accs_11494);
+    slc_drop_List_CallPart(&parts_11493);
 }
 
 static SLC_UNUSED void BorrowChecker__checkPartConflicts(BorrowChecker* self, const Ast* ast, const CheckedProg* prog, const slc_list_List_CallPart* parts, const slc_list_List_Access* accs, const slc_list_List_usize* ends, DiagBag* diags) {
     {
-        size_t __lo_11510 = (size_t)(((size_t)1ULL));
-        size_t __hi_11511 = (size_t)(slc_list_List_CallPart_len(parts));
-        for (size_t __cur_11512 = __lo_11510; __cur_11512 < __hi_11511; __cur_11512++) {
-            SLC_UNUSED size_t b_11509 = __cur_11512;
+        size_t __lo_11520 = (size_t)(((size_t)1ULL));
+        size_t __hi_11521 = (size_t)(slc_list_List_CallPart_len(parts));
+        for (size_t __cur_11522 = __lo_11520; __cur_11522 < __hi_11521; __cur_11522++) {
+            SLC_UNUSED size_t b_11519 = __cur_11522;
             {
-                size_t __lo_11514 = (size_t)(((size_t)0ULL));
-                size_t __hi_11515 = (size_t)(b_11509);
-                for (size_t __cur_11516 = __lo_11514; __cur_11516 < __hi_11515; __cur_11516++) {
-                    SLC_UNUSED size_t a_11513 = __cur_11516;
-                    SLC_UNUSED bool copied_11517 = (((((((*slc_list_List_CallPart_at_const(parts, (size_t)(a_11513))).isRecv) && (((*slc_list_List_CallPart_at_const(parts, (size_t)(b_11509))).mode) == (ParamMode_Read)))) && (slc_fn_typeIsScalar(prog, (*slc_list_List_u32_at_const((&prog->exprTypes), (size_t)((*slc_list_List_CallPart_at_const(parts, (size_t)(b_11509))).eid))))))) && (((*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)((*slc_list_List_CallPart_at_const(parts, (size_t)(b_11509))).eid))).kind) != (ExprKind_Closure)));
-                    SLC_UNUSED bool hit_11518 = false;
+                size_t __lo_11524 = (size_t)(((size_t)0ULL));
+                size_t __hi_11525 = (size_t)(b_11519);
+                for (size_t __cur_11526 = __lo_11524; __cur_11526 < __hi_11525; __cur_11526++) {
+                    SLC_UNUSED size_t a_11523 = __cur_11526;
+                    SLC_UNUSED bool copied_11527 = (((((((*slc_list_List_CallPart_at_const(parts, (size_t)(a_11523))).isRecv) && (((*slc_list_List_CallPart_at_const(parts, (size_t)(b_11519))).mode) == (ParamMode_Read)))) && (slc_fn_typeIsScalar(prog, (*slc_list_List_u32_at_const((&prog->exprTypes), (size_t)((*slc_list_List_CallPart_at_const(parts, (size_t)(b_11519))).eid))))))) && (((*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)((*slc_list_List_CallPart_at_const(parts, (size_t)(b_11519))).eid))).kind) != (ExprKind_Closure)));
+                    SLC_UNUSED bool hit_11528 = false;
                     {
-                        size_t __lo_11521 = (size_t)(({
-    SLC_UNUSED size_t __if_11520 = ((size_t)0);
-    if ((a_11513) == (((size_t)0ULL))) {
-        __if_11520 = ((size_t)((uint64_t)(((uint64_t)0ULL)) & 18446744073709551615ULL));
+                        size_t __lo_11531 = (size_t)(({
+    SLC_UNUSED size_t __if_11530 = ((size_t)0);
+    if ((a_11523) == (((size_t)0ULL))) {
+        __if_11530 = ((size_t)((uint64_t)(((uint64_t)0ULL)) & 18446744073709551615ULL));
     } else {
-        __if_11520 = (*slc_list_List_usize_at_const(ends, (size_t)(((size_t)(((uint64_t)(a_11513) - (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL)))));
+        __if_11530 = (*slc_list_List_usize_at_const(ends, (size_t)(((size_t)(((uint64_t)(a_11523) - (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL)))));
     }
-    __if_11520;
+    __if_11530;
 }));
-                        size_t __hi_11522 = (size_t)((*slc_list_List_usize_at_const(ends, (size_t)(a_11513))));
-                        for (size_t __cur_11523 = __lo_11521; __cur_11523 < __hi_11522; __cur_11523++) {
-                            SLC_UNUSED size_t i_11519 = __cur_11523;
+                        size_t __hi_11532 = (size_t)((*slc_list_List_usize_at_const(ends, (size_t)(a_11523))));
+                        for (size_t __cur_11533 = __lo_11531; __cur_11533 < __hi_11532; __cur_11533++) {
+                            SLC_UNUSED size_t i_11529 = __cur_11533;
                             {
-                                size_t __lo_11525 = (size_t)((*slc_list_List_usize_at_const(ends, (size_t)(((size_t)(((uint64_t)(b_11509) - (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL))))));
-                                size_t __hi_11526 = (size_t)((*slc_list_List_usize_at_const(ends, (size_t)(b_11509))));
-                                for (size_t __cur_11527 = __lo_11525; __cur_11527 < __hi_11526; __cur_11527++) {
-                                    SLC_UNUSED size_t j_11524 = __cur_11527;
-                                    if (((((hit_11518) || ((!((((*slc_list_List_Access_at_const(accs, (size_t)(i_11519))).write) || ((*slc_list_List_Access_at_const(accs, (size_t)(j_11524))).write))))))) || (((copied_11517) && ((!((*slc_list_List_Access_at_const(accs, (size_t)(j_11524))).write))))))) {
+                                size_t __lo_11535 = (size_t)((*slc_list_List_usize_at_const(ends, (size_t)(((size_t)(((uint64_t)(b_11519) - (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL))))));
+                                size_t __hi_11536 = (size_t)((*slc_list_List_usize_at_const(ends, (size_t)(b_11519))));
+                                for (size_t __cur_11537 = __lo_11535; __cur_11537 < __hi_11536; __cur_11537++) {
+                                    SLC_UNUSED size_t j_11534 = __cur_11537;
+                                    if (((((hit_11528) || ((!((((*slc_list_List_Access_at_const(accs, (size_t)(i_11529))).write) || ((*slc_list_List_Access_at_const(accs, (size_t)(j_11534))).write))))))) || (((copied_11527) && ((!((*slc_list_List_Access_at_const(accs, (size_t)(j_11534))).write))))))) {
                                         continue;
                                     }
-                                    if ((!(BorrowChecker__accessOverlaps(self, slc_list_List_Access_at_const(accs, (size_t)(i_11519)), slc_list_List_Access_at_const(accs, (size_t)(j_11524)))))) {
+                                    if ((!(BorrowChecker__accessOverlaps(self, slc_list_List_Access_at_const(accs, (size_t)(i_11529)), slc_list_List_Access_at_const(accs, (size_t)(j_11534)))))) {
                                         continue;
                                     }
-                                    hit_11518 = true;
-                                    SLC_UNUSED slc_string msg_11528 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"conflicting borrows in one call: `", .len = 34ULL }));
-                                    ({ slc_string __rd_11529 = BorrowChecker__show(self, (*slc_list_List_Access_at_const(accs, (size_t)(i_11519))).path); slc_string_push_str((&msg_11528), slc_string_as_str((&__rd_11529))); slc_drop_String(&__rd_11529); });
-                                    slc_string_push_str((&msg_11528), ((slc_str){ .ptr = (const uint8_t*)"` overlaps with `", .len = 17ULL }));
-                                    ({ slc_string __rd_11530 = BorrowChecker__show(self, (*slc_list_List_Access_at_const(accs, (size_t)(j_11524))).path); slc_string_push_str((&msg_11528), slc_string_as_str((&__rd_11530))); slc_drop_String(&__rd_11530); });
-                                    slc_string_push_str((&msg_11528), ((slc_str){ .ptr = (const uint8_t*)"`, and the call can change it", .len = 29ULL }));
-                                    BorrowChecker__error(self, ((slc_str){ .ptr = (const uint8_t*)"E0302", .len = 5ULL }), (&(*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)((*slc_list_List_CallPart_at_const(parts, (size_t)(b_11509))).eid))).sp), slc_take_String((&msg_11528)), diags);
-                                    slc_drop_String(&msg_11528);
+                                    hit_11528 = true;
+                                    SLC_UNUSED slc_string msg_11538 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"conflicting borrows in one call: `", .len = 34ULL }));
+                                    ({ slc_string __rd_11539 = BorrowChecker__show(self, (*slc_list_List_Access_at_const(accs, (size_t)(i_11529))).path); slc_string_push_str((&msg_11538), slc_string_as_str((&__rd_11539))); slc_drop_String(&__rd_11539); });
+                                    slc_string_push_str((&msg_11538), ((slc_str){ .ptr = (const uint8_t*)"` overlaps with `", .len = 17ULL }));
+                                    ({ slc_string __rd_11540 = BorrowChecker__show(self, (*slc_list_List_Access_at_const(accs, (size_t)(j_11534))).path); slc_string_push_str((&msg_11538), slc_string_as_str((&__rd_11540))); slc_drop_String(&__rd_11540); });
+                                    slc_string_push_str((&msg_11538), ((slc_str){ .ptr = (const uint8_t*)"`, and the call can change it", .len = 29ULL }));
+                                    BorrowChecker__error(self, ((slc_str){ .ptr = (const uint8_t*)"E0302", .len = 5ULL }), (&(*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)((*slc_list_List_CallPart_at_const(parts, (size_t)(b_11519))).eid))).sp), slc_take_String((&msg_11538)), diags);
+                                    slc_drop_String(&msg_11538);
                                 }
                             }
                         }
@@ -44782,67 +44823,67 @@ static SLC_UNUSED void BorrowChecker__checkPartConflicts(BorrowChecker* self, co
 }
 
 static SLC_UNUSED void BorrowChecker__checkSpawn(BorrowChecker* self, const Ast* ast, const CheckedProg* prog, uint32_t eid, DiagBag* diags) {
-    SLC_UNUSED ExprKind kind_11531 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(eid))).kind;
-    if ((((kind_11531) != (ExprKind_Call)) && ((kind_11531) != (ExprKind_MethodCall)))) {
+    SLC_UNUSED ExprKind kind_11541 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(eid))).kind;
+    if ((((kind_11541) != (ExprKind_Call)) && ((kind_11541) != (ExprKind_MethodCall)))) {
         BorrowChecker__check(self, ast, prog, eid, false, diags);
         return;
     }
-    SLC_UNUSED slc_list_List_CallPart parts_11532 = slc_list_List_CallPart_new();
-    BorrowChecker__callParts(self, ast, prog, eid, (&parts_11532));
+    SLC_UNUSED slc_list_List_CallPart parts_11542 = slc_list_List_CallPart_new();
+    BorrowChecker__callParts(self, ast, prog, eid, (&parts_11542));
     {
-        size_t __lo_11534 = (size_t)(((size_t)0ULL));
-        size_t __hi_11535 = (size_t)(slc_list_List_CallPart_len((&parts_11532)));
-        for (size_t __cur_11536 = __lo_11534; __cur_11536 < __hi_11535; __cur_11536++) {
-            SLC_UNUSED size_t i_11533 = __cur_11536;
-            SLC_UNUSED Span sp_11537 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)((*slc_list_List_CallPart_at_const((&parts_11532), (size_t)(i_11533))).eid))).sp;
-            SLC_UNUSED uint32_t at_11538 = (*slc_list_List_u32_at_const((&prog->exprTypes), (size_t)((*slc_list_List_CallPart_at_const((&parts_11532), (size_t)(i_11533))).eid)));
-            SLC_UNUSED TyKind ak_11539 = TypeArena__kindOf((&prog->types), at_11538);
-            if ((((ak_11539) == (TyKind_Ptr)) && ((!((*slc_list_List_CallPart_at_const((&parts_11532), (size_t)(i_11533))).isRecv))))) {
+        size_t __lo_11544 = (size_t)(((size_t)0ULL));
+        size_t __hi_11545 = (size_t)(slc_list_List_CallPart_len((&parts_11542)));
+        for (size_t __cur_11546 = __lo_11544; __cur_11546 < __hi_11545; __cur_11546++) {
+            SLC_UNUSED size_t i_11543 = __cur_11546;
+            SLC_UNUSED Span sp_11547 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)((*slc_list_List_CallPart_at_const((&parts_11542), (size_t)(i_11543))).eid))).sp;
+            SLC_UNUSED uint32_t at_11548 = (*slc_list_List_u32_at_const((&prog->exprTypes), (size_t)((*slc_list_List_CallPart_at_const((&parts_11542), (size_t)(i_11543))).eid)));
+            SLC_UNUSED TyKind ak_11549 = TypeArena__kindOf((&prog->types), at_11548);
+            if ((((ak_11549) == (TyKind_Ptr)) && ((!((*slc_list_List_CallPart_at_const((&parts_11542), (size_t)(i_11543))).isRecv))))) {
                 if ((!(self->inUnsafe))) {
-                    BorrowChecker__errorStr(self, ((slc_str){ .ptr = (const uint8_t*)"E0313", .len = 5ULL }), (&sp_11537), ((slc_str){ .ptr = (const uint8_t*)"cannot pass raw pointer to `spawn`", .len = 34ULL }), diags);
+                    BorrowChecker__errorStr(self, ((slc_str){ .ptr = (const uint8_t*)"E0313", .len = 5ULL }), (&sp_11547), ((slc_str){ .ptr = (const uint8_t*)"cannot pass raw pointer to `spawn`", .len = 34ULL }), diags);
                 }
-            } else if ((slc_fn_sendProblem(ast, prog, at_11538, true, ((uint32_t)0ULL))) != (SendProblem_None)) {
-                ({ __auto_type __op_11540 = slc_fn_sendProblem(ast, prog, at_11538, true, ((uint32_t)0ULL)); slc_fn_sendError(__op_11540, (&sp_11537), diags); });
+            } else if ((slc_fn_sendProblem(ast, prog, at_11548, true, ((uint32_t)0ULL))) != (SendProblem_None)) {
+                ({ __auto_type __op_11550 = slc_fn_sendProblem(ast, prog, at_11548, true, ((uint32_t)0ULL)); slc_fn_sendError(__op_11550, (&sp_11547), diags); });
             } else if (self->inThreadScope) {
                 continue;
-            } else if (slc_fn_typeIsSecondClass(prog, at_11538, ((uint32_t)0ULL))) {
-                BorrowChecker__errorStr(self, ((slc_str){ .ptr = (const uint8_t*)"E0310", .len = 5ULL }), (&sp_11537), ((slc_str){ .ptr = (const uint8_t*)"cannot send borrowed slice to `spawn` outside `thread.scope`", .len = 60ULL }), diags);
-            } else if (((*slc_list_List_CallPart_at_const((&parts_11532), (size_t)(i_11533))).mode) == (ParamMode_Mut)) {
-                BorrowChecker__errorStr(self, ((slc_str){ .ptr = (const uint8_t*)"E0311", .len = 5ULL }), (&sp_11537), ((slc_str){ .ptr = (const uint8_t*)"a thread cannot borrow with `mut`; pass the value with `move`", .len = 61ULL }), diags);
-            } else if (((((*slc_list_List_CallPart_at_const((&parts_11532), (size_t)(i_11533))).mode) == (ParamMode_Read)) && (slc_fn_typeHas(ast, prog, at_11538, TypeTrait_MovesOnUse, ((uint32_t)0ULL))))) {
-                BorrowChecker__errorStr(self, ((slc_str){ .ptr = (const uint8_t*)"E0311", .len = 5ULL }), (&sp_11537), ((slc_str){ .ptr = (const uint8_t*)"owned value passed to `spawn` must be moved with `move`", .len = 55ULL }), diags);
+            } else if (slc_fn_typeIsSecondClass(prog, at_11548, ((uint32_t)0ULL))) {
+                BorrowChecker__errorStr(self, ((slc_str){ .ptr = (const uint8_t*)"E0310", .len = 5ULL }), (&sp_11547), ((slc_str){ .ptr = (const uint8_t*)"cannot send borrowed slice to `spawn` outside `thread.scope`", .len = 60ULL }), diags);
+            } else if (((*slc_list_List_CallPart_at_const((&parts_11542), (size_t)(i_11543))).mode) == (ParamMode_Mut)) {
+                BorrowChecker__errorStr(self, ((slc_str){ .ptr = (const uint8_t*)"E0311", .len = 5ULL }), (&sp_11547), ((slc_str){ .ptr = (const uint8_t*)"a thread cannot borrow with `mut`; pass the value with `move`", .len = 61ULL }), diags);
+            } else if (((((*slc_list_List_CallPart_at_const((&parts_11542), (size_t)(i_11543))).mode) == (ParamMode_Read)) && (slc_fn_typeHas(ast, prog, at_11548, TypeTrait_MovesOnUse, ((uint32_t)0ULL))))) {
+                BorrowChecker__errorStr(self, ((slc_str){ .ptr = (const uint8_t*)"E0311", .len = 5ULL }), (&sp_11547), ((slc_str){ .ptr = (const uint8_t*)"owned value passed to `spawn` must be moved with `move`", .len = 55ULL }), diags);
             }
         }
     }
     BorrowChecker__checkCall(self, ast, prog, eid, true, diags);
-    slc_drop_List_CallPart(&parts_11532);
+    slc_drop_List_CallPart(&parts_11542);
 }
 
 static SLC_UNUSED void BorrowChecker__checkPlaceParts(BorrowChecker* self, const Ast* ast, const CheckedProg* prog, uint32_t eid, DiagBag* diags) {
     if ((eid) == (NO_ID)) {
         return;
     }
-    SLC_UNUSED ExprNode ex_11541 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(eid)));
-    SLC_UNUSED ExprRes er_11542 = (*slc_list_List_ExprRes_at_const((&prog->exprRes), (size_t)(eid)));
-    SLC_UNUSED ExprKind __sc_11543 = ex_11541.kind;
-    switch (__sc_11543) {
+    SLC_UNUSED ExprNode ex_11551 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(eid)));
+    SLC_UNUSED ExprRes er_11552 = (*slc_list_List_ExprRes_at_const((&prog->exprRes), (size_t)(eid)));
+    SLC_UNUSED ExprKind __sc_11553 = ex_11551.kind;
+    switch (__sc_11553) {
     case ExprKind_Ident:
     case ExprKind_SelfRef:
     {
-        if ((er_11542.kind) == (ResKind_Func)) {
+        if ((er_11552.kind) == (ResKind_Func)) {
             BorrowChecker__check(self, ast, prog, eid, false, diags);
         }
         break;
     }
     case ExprKind_TupleIndex:
     {
-        BorrowChecker__checkPlaceParts(self, ast, prog, ex_11541.lhsId, diags);
+        BorrowChecker__checkPlaceParts(self, ast, prog, ex_11551.lhsId, diags);
         break;
     }
     case ExprKind_Field:
     {
-        if ((((er_11542.kind) == (ResKind_Field)) || ((er_11542.kind) == (ResKind_BitField)))) {
-            BorrowChecker__checkPlaceParts(self, ast, prog, ex_11541.lhsId, diags);
+        if ((((er_11552.kind) == (ResKind_Field)) || ((er_11552.kind) == (ResKind_BitField)))) {
+            BorrowChecker__checkPlaceParts(self, ast, prog, ex_11551.lhsId, diags);
         } else {
             BorrowChecker__check(self, ast, prog, eid, false, diags);
         }
@@ -44850,33 +44891,33 @@ static SLC_UNUSED void BorrowChecker__checkPlaceParts(BorrowChecker* self, const
     }
     case ExprKind_PtrField:
     {
-        BorrowChecker__needUnsafe(self, (&ex_11541.sp), ((slc_str){ .ptr = (const uint8_t*)"raw pointer field access `->` requires an `unsafe` block or `unsafe fn`", .len = 71ULL }), diags);
-        BorrowChecker__check(self, ast, prog, ex_11541.lhsId, false, diags);
+        BorrowChecker__needUnsafe(self, (&ex_11551.sp), ((slc_str){ .ptr = (const uint8_t*)"raw pointer field access `->` requires an `unsafe` block or `unsafe fn`", .len = 71ULL }), diags);
+        BorrowChecker__check(self, ast, prog, ex_11551.lhsId, false, diags);
         break;
     }
     case ExprKind_Index:
     case ExprKind_SliceRange:
     {
-        if ((TypeArena__kindOf((&prog->types), (*slc_list_List_u32_at_const((&prog->exprTypes), (size_t)(ex_11541.lhsId))))) == (TyKind_Ptr)) {
-            BorrowChecker__needUnsafe(self, (&ex_11541.sp), ((slc_str){ .ptr = (const uint8_t*)"raw pointer indexing requires an `unsafe` block or `unsafe fn`", .len = 62ULL }), diags);
+        if ((TypeArena__kindOf((&prog->types), (*slc_list_List_u32_at_const((&prog->exprTypes), (size_t)(ex_11551.lhsId))))) == (TyKind_Ptr)) {
+            BorrowChecker__needUnsafe(self, (&ex_11551.sp), ((slc_str){ .ptr = (const uint8_t*)"raw pointer indexing requires an `unsafe` block or `unsafe fn`", .len = 62ULL }), diags);
         }
-        if ((ex_11541.kind) == (ExprKind_SliceRange)) {
-            BorrowChecker__check(self, ast, prog, ex_11541.extraId, false, diags);
+        if ((ex_11551.kind) == (ExprKind_SliceRange)) {
+            BorrowChecker__check(self, ast, prog, ex_11551.extraId, false, diags);
         }
-        BorrowChecker__check(self, ast, prog, ex_11541.rhsId, false, diags);
-        BorrowChecker__checkPlaceParts(self, ast, prog, ex_11541.lhsId, diags);
+        BorrowChecker__check(self, ast, prog, ex_11551.rhsId, false, diags);
+        BorrowChecker__checkPlaceParts(self, ast, prog, ex_11551.lhsId, diags);
         break;
     }
     case ExprKind_Unary:
     {
-        if ((ex_11541.uOp) == (UnaryOp_Deref)) {
-            if ((TypeArena__kindOf((&prog->types), (*slc_list_List_u32_at_const((&prog->exprTypes), (size_t)(ex_11541.lhsId))))) == (TyKind_Ptr)) {
-                BorrowChecker__needUnsafe(self, (&ex_11541.sp), ((slc_str){ .ptr = (const uint8_t*)"dereferencing a raw pointer requires an `unsafe` block or `unsafe fn`", .len = 69ULL }), diags);
-                BorrowChecker__check(self, ast, prog, ex_11541.lhsId, false, diags);
+        if ((ex_11551.uOp) == (UnaryOp_Deref)) {
+            if ((TypeArena__kindOf((&prog->types), (*slc_list_List_u32_at_const((&prog->exprTypes), (size_t)(ex_11551.lhsId))))) == (TyKind_Ptr)) {
+                BorrowChecker__needUnsafe(self, (&ex_11551.sp), ((slc_str){ .ptr = (const uint8_t*)"dereferencing a raw pointer requires an `unsafe` block or `unsafe fn`", .len = 69ULL }), diags);
+                BorrowChecker__check(self, ast, prog, ex_11551.lhsId, false, diags);
                 return;
             }
         }
-        BorrowChecker__checkPlaceParts(self, ast, prog, ex_11541.lhsId, diags);
+        BorrowChecker__checkPlaceParts(self, ast, prog, ex_11551.lhsId, diags);
         break;
     }
     default: {
@@ -44890,13 +44931,13 @@ static SLC_UNUSED void BorrowChecker__check(BorrowChecker* self, const Ast* ast,
     if ((((eid) == (NO_ID)) || ((((size_t)((uint64_t)(eid) & 18446744073709551615ULL))) >= (slc_list_List_ExprNode_len((&ast->exprs)))))) {
         return;
     }
-    SLC_UNUSED ExprNode ex_11544 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(eid)));
-    SLC_UNUSED ExprRes er_11545 = (*slc_list_List_ExprRes_at_const((&prog->exprRes), (size_t)(eid)));
-    SLC_UNUSED ExprKind __sc_11546 = ex_11544.kind;
-    switch (__sc_11546) {
+    SLC_UNUSED ExprNode ex_11554 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(eid)));
+    SLC_UNUSED ExprRes er_11555 = (*slc_list_List_ExprRes_at_const((&prog->exprRes), (size_t)(eid)));
+    SLC_UNUSED ExprKind __sc_11556 = ex_11554.kind;
+    switch (__sc_11556) {
     case ExprKind_Ident:
     {
-        if ((er_11545.kind) == (ResKind_Func)) {
+        if ((er_11555.kind) == (ResKind_Func)) {
             BorrowChecker__checkCall(self, ast, prog, eid, false, diags);
         } else {
             BorrowChecker__checkPlace(self, ast, prog, eid, consumed, diags);
@@ -44909,7 +44950,7 @@ static SLC_UNUSED void BorrowChecker__check(BorrowChecker* self, const Ast* ast,
     case ExprKind_PtrField:
     case ExprKind_SliceRange:
     {
-        if ((((ex_11544.kind) == (ExprKind_SliceRange)) && ((*slc_list_List_TypeInfo_at_const((&prog->types.infos), (size_t)((*slc_list_List_u32_at_const((&prog->exprTypes), (size_t)(eid)))))).isMut))) {
+        if ((((ex_11554.kind) == (ExprKind_SliceRange)) && ((*slc_list_List_TypeInfo_at_const((&prog->types.infos), (size_t)((*slc_list_List_u32_at_const((&prog->exprTypes), (size_t)(eid)))))).isMut))) {
             BorrowChecker__needMut(self, ast, prog, eid, diags);
         }
         BorrowChecker__checkPlace(self, ast, prog, eid, consumed, diags);
@@ -44917,8 +44958,8 @@ static SLC_UNUSED void BorrowChecker__check(BorrowChecker* self, const Ast* ast,
     }
     case ExprKind_Field:
     {
-        SLC_UNUSED ResKind __sc_11547 = er_11545.kind;
-        switch (__sc_11547) {
+        SLC_UNUSED ResKind __sc_11557 = er_11555.kind;
+        switch (__sc_11557) {
         case ResKind_Field:
         case ResKind_BitField:
         {
@@ -44934,7 +44975,7 @@ static SLC_UNUSED void BorrowChecker__check(BorrowChecker* self, const Ast* ast,
         case ResKind_SliceLen:
         case ResKind_Convert:
         {
-            BorrowChecker__check(self, ast, prog, ex_11544.lhsId, false, diags);
+            BorrowChecker__check(self, ast, prog, ex_11554.lhsId, false, diags);
             break;
         }
         default: {
@@ -44946,11 +44987,11 @@ static SLC_UNUSED void BorrowChecker__check(BorrowChecker* self, const Ast* ast,
     }
     case ExprKind_Unary:
     {
-        SLC_UNUSED UnaryOp __sc_11548 = ex_11544.uOp;
-        switch (__sc_11548) {
+        SLC_UNUSED UnaryOp __sc_11558 = ex_11554.uOp;
+        switch (__sc_11558) {
         case UnaryOp_Move:
         {
-            BorrowChecker__check(self, ast, prog, ex_11544.lhsId, true, diags);
+            BorrowChecker__check(self, ast, prog, ex_11554.lhsId, true, diags);
             break;
         }
         case UnaryOp_Deref:
@@ -44961,17 +45002,17 @@ static SLC_UNUSED void BorrowChecker__check(BorrowChecker* self, const Ast* ast,
         case UnaryOp_Addr:
         case UnaryOp_AddrMut:
         {
-            if ((ex_11544.uOp) == (UnaryOp_AddrMut)) {
-                BorrowChecker__needMut(self, ast, prog, ex_11544.lhsId, diags);
+            if ((ex_11554.uOp) == (UnaryOp_AddrMut)) {
+                BorrowChecker__needMut(self, ast, prog, ex_11554.lhsId, diags);
             }
-            BorrowChecker__checkPlaceParts(self, ast, prog, ex_11544.lhsId, diags);
-            SLC_UNUSED Place p_11549 = BorrowChecker__place(self, ast, prog, ex_11544.lhsId);
-            BorrowChecker__checkNotMoved(self, (&p_11549), (&ex_11544.sp), false, diags);
-            BorrowChecker__checkPlaceAccess(self, (&p_11549), (ex_11544.uOp) == (UnaryOp_AddrMut), (&ex_11544.sp), diags);
+            BorrowChecker__checkPlaceParts(self, ast, prog, ex_11554.lhsId, diags);
+            SLC_UNUSED Place p_11559 = BorrowChecker__place(self, ast, prog, ex_11554.lhsId);
+            BorrowChecker__checkNotMoved(self, (&p_11559), (&ex_11554.sp), false, diags);
+            BorrowChecker__checkPlaceAccess(self, (&p_11559), (ex_11554.uOp) == (UnaryOp_AddrMut), (&ex_11554.sp), diags);
             break;
         }
         default: {
-            BorrowChecker__check(self, ast, prog, ex_11544.lhsId, false, diags);
+            BorrowChecker__check(self, ast, prog, ex_11554.lhsId, false, diags);
             break;
         }
         }
@@ -44980,28 +45021,28 @@ static SLC_UNUSED void BorrowChecker__check(BorrowChecker* self, const Ast* ast,
     case ExprKind_Binary:
     case ExprKind_Range:
     {
-        BorrowChecker__check(self, ast, prog, ex_11544.lhsId, false, diags);
-        BorrowChecker__check(self, ast, prog, ex_11544.rhsId, false, diags);
+        BorrowChecker__check(self, ast, prog, ex_11554.lhsId, false, diags);
+        BorrowChecker__check(self, ast, prog, ex_11554.rhsId, false, diags);
         break;
     }
     case ExprKind_Coalesce:
     {
-        ({ __auto_type __op_11550 = self; __auto_type __op_11551 = ast; __auto_type __op_11552 = prog; __auto_type __op_11553 = ex_11544.lhsId; __auto_type __op_11554 = ((consumed) || (slc_fn_typeHas(ast, prog, (*slc_list_List_u32_at_const((&prog->exprTypes), (size_t)(ex_11544.lhsId))), TypeTrait_OwnsMemory, ((uint32_t)0ULL)))); BorrowChecker__check(__op_11550, __op_11551, __op_11552, __op_11553, __op_11554, diags); });
-        SLC_UNUSED slc_list_List_FlowEntry left_11555 = slc_fn_copyFlow((&self->flow));
-        SLC_UNUSED bool diverged_11556 = self->diverged;
+        ({ __auto_type __op_11560 = self; __auto_type __op_11561 = ast; __auto_type __op_11562 = prog; __auto_type __op_11563 = ex_11554.lhsId; __auto_type __op_11564 = ((consumed) || (slc_fn_typeHas(ast, prog, (*slc_list_List_u32_at_const((&prog->exprTypes), (size_t)(ex_11554.lhsId))), TypeTrait_OwnsMemory, ((uint32_t)0ULL)))); BorrowChecker__check(__op_11560, __op_11561, __op_11562, __op_11563, __op_11564, diags); });
+        SLC_UNUSED slc_list_List_FlowEntry left_11565 = slc_fn_copyFlow((&self->flow));
+        SLC_UNUSED bool diverged_11566 = self->diverged;
         self->diverged = false;
-        BorrowChecker__check(self, ast, prog, ex_11544.rhsId, consumed, diags);
-        slc_list_List_FlowEntry __mv_11557 = ((slc_list_List_FlowEntry){0});
+        BorrowChecker__check(self, ast, prog, ex_11554.rhsId, consumed, diags);
+        slc_list_List_FlowEntry __mv_11567 = ((slc_list_List_FlowEntry){0});
         if (self->diverged) {
-            __mv_11557 = slc_fn_copyFlow((&left_11555));
+            __mv_11567 = slc_fn_copyFlow((&left_11565));
         } else {
-            __mv_11557 = slc_fn_mergeFlow((&left_11555), (&self->flow));
+            __mv_11567 = slc_fn_mergeFlow((&left_11565), (&self->flow));
         }
-        slc_list_List_FlowEntry* __slot_11558 = (&self->flow);
-        slc_drop_List_FlowEntry(__slot_11558);
-        *__slot_11558 = __mv_11557;
-        self->diverged = diverged_11556;
-        slc_drop_List_FlowEntry(&left_11555);
+        slc_list_List_FlowEntry* __slot_11568 = (&self->flow);
+        slc_drop_List_FlowEntry(__slot_11568);
+        *__slot_11568 = __mv_11567;
+        self->diverged = diverged_11566;
+        slc_drop_List_FlowEntry(&left_11565);
         break;
     }
     case ExprKind_Call:
@@ -45015,42 +45056,42 @@ static SLC_UNUSED void BorrowChecker__check(BorrowChecker* self, const Ast* ast,
     case ExprKind_Bitcast:
     case ExprKind_IsTest:
     {
-        BorrowChecker__check(self, ast, prog, ex_11544.lhsId, false, diags);
+        BorrowChecker__check(self, ast, prog, ex_11554.lhsId, false, diags);
         break;
     }
     case ExprKind_Try:
     {
-        BorrowChecker__check(self, ast, prog, ex_11544.lhsId, true, diags);
-        BorrowChecker__checkLinearConsumed(self, ((uint32_t)0ULL), ((uint32_t)0ULL), (&ex_11544.sp), ((slc_str){ .ptr = (const uint8_t*)"leaving the function with `?`", .len = 29ULL }), diags);
+        BorrowChecker__check(self, ast, prog, ex_11554.lhsId, true, diags);
+        BorrowChecker__checkLinearConsumed(self, ((uint32_t)0ULL), ((uint32_t)0ULL), (&ex_11554.sp), ((slc_str){ .ptr = (const uint8_t*)"leaving the function with `?`", .len = 29ULL }), diags);
         break;
     }
     case ExprKind_ReturnExpr:
     {
-        BorrowChecker__checkReturned(self, ast, prog, ex_11544.lhsId, diags);
-        BorrowChecker__checkLinearConsumed(self, ((uint32_t)0ULL), ((uint32_t)0ULL), (&ex_11544.sp), ((slc_str){ .ptr = (const uint8_t*)"returning", .len = 9ULL }), diags);
+        BorrowChecker__checkReturned(self, ast, prog, ex_11554.lhsId, diags);
+        BorrowChecker__checkLinearConsumed(self, ((uint32_t)0ULL), ((uint32_t)0ULL), (&ex_11554.sp), ((slc_str){ .ptr = (const uint8_t*)"returning", .len = 9ULL }), diags);
         self->diverged = true;
         break;
     }
     case ExprKind_BreakExpr:
     {
-        BorrowChecker__leaveLoop(self, true, (&ex_11544.sp), diags);
+        BorrowChecker__leaveLoop(self, true, (&ex_11554.sp), diags);
         break;
     }
     case ExprKind_ContinueExpr:
     {
-        BorrowChecker__leaveLoop(self, false, (&ex_11544.sp), diags);
+        BorrowChecker__leaveLoop(self, false, (&ex_11554.sp), diags);
         break;
     }
     case ExprKind_FString:
     {
         {
-            uint32_t __lo_11560 = (uint32_t)(((uint32_t)0ULL));
-            uint32_t __hi_11561 = (uint32_t)(ex_11544.itemsLen);
-            for (uint32_t __cur_11562 = __lo_11560; __cur_11562 < __hi_11561; __cur_11562++) {
-                SLC_UNUSED uint32_t i_11559 = __cur_11562;
-                SLC_UNUSED FStringPartNode part_11563 = (*slc_list_List_FStringPartNode_at_const((&ast->fstringParts), (size_t)((*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(ex_11544.itemsStart) + (uint64_t)(i_11559)) & 4294967295ULL))) & 18446744073709551615ULL))))))));
-                if (part_11563.isExpr) {
-                    BorrowChecker__check(self, ast, prog, part_11563.exprId, false, diags);
+            uint32_t __lo_11570 = (uint32_t)(((uint32_t)0ULL));
+            uint32_t __hi_11571 = (uint32_t)(ex_11554.itemsLen);
+            for (uint32_t __cur_11572 = __lo_11570; __cur_11572 < __hi_11571; __cur_11572++) {
+                SLC_UNUSED uint32_t i_11569 = __cur_11572;
+                SLC_UNUSED FStringPartNode part_11573 = (*slc_list_List_FStringPartNode_at_const((&ast->fstringParts), (size_t)((*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(ex_11554.itemsStart) + (uint64_t)(i_11569)) & 4294967295ULL))) & 18446744073709551615ULL))))))));
+                if (part_11573.isExpr) {
+                    BorrowChecker__check(self, ast, prog, part_11573.exprId, false, diags);
                 }
             }
         }
@@ -45059,11 +45100,11 @@ static SLC_UNUSED void BorrowChecker__check(BorrowChecker* self, const Ast* ast,
     case ExprKind_StructLit:
     {
         {
-            uint32_t __lo_11565 = (uint32_t)(((uint32_t)0ULL));
-            uint32_t __hi_11566 = (uint32_t)(ex_11544.itemsLen);
-            for (uint32_t __cur_11567 = __lo_11565; __cur_11567 < __hi_11566; __cur_11567++) {
-                SLC_UNUSED uint32_t i_11564 = __cur_11567;
-                BorrowChecker__check(self, ast, prog, (*slc_list_List_StructInitNode_at_const((&ast->structInits), (size_t)((*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(ex_11544.itemsStart) + (uint64_t)(i_11564)) & 4294967295ULL))) & 18446744073709551615ULL)))))))).exprId, true, diags);
+            uint32_t __lo_11575 = (uint32_t)(((uint32_t)0ULL));
+            uint32_t __hi_11576 = (uint32_t)(ex_11554.itemsLen);
+            for (uint32_t __cur_11577 = __lo_11575; __cur_11577 < __hi_11576; __cur_11577++) {
+                SLC_UNUSED uint32_t i_11574 = __cur_11577;
+                BorrowChecker__check(self, ast, prog, (*slc_list_List_StructInitNode_at_const((&ast->structInits), (size_t)((*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(ex_11554.itemsStart) + (uint64_t)(i_11574)) & 4294967295ULL))) & 18446744073709551615ULL)))))))).exprId, true, diags);
             }
         }
         break;
@@ -45071,15 +45112,15 @@ static SLC_UNUSED void BorrowChecker__check(BorrowChecker* self, const Ast* ast,
     case ExprKind_ArrayLit:
     case ExprKind_TupleLit:
     {
-        if ((((((ex_11544.kind) == (ExprKind_ArrayLit)) && ((ex_11544.extraId) != (NO_ID)))) && (slc_fn_typeHas(ast, prog, (*slc_list_List_TypeInfo_at_const((&prog->types.infos), (size_t)((*slc_list_List_u32_at_const((&prog->exprTypes), (size_t)(eid)))))).elem, TypeTrait_NoCopy, ((uint32_t)0ULL))))) {
-            BorrowChecker__errorStr(self, ((slc_str){ .ptr = (const uint8_t*)"E0201", .len = 5ULL }), (&ex_11544.sp), ((slc_str){ .ptr = (const uint8_t*)"`[value; length]` copies the value, but its type cannot be copied", .len = 65ULL }), diags);
+        if ((((((ex_11554.kind) == (ExprKind_ArrayLit)) && ((ex_11554.extraId) != (NO_ID)))) && (slc_fn_typeHas(ast, prog, (*slc_list_List_TypeInfo_at_const((&prog->types.infos), (size_t)((*slc_list_List_u32_at_const((&prog->exprTypes), (size_t)(eid)))))).elem, TypeTrait_NoCopy, ((uint32_t)0ULL))))) {
+            BorrowChecker__errorStr(self, ((slc_str){ .ptr = (const uint8_t*)"E0201", .len = 5ULL }), (&ex_11554.sp), ((slc_str){ .ptr = (const uint8_t*)"`[value; length]` copies the value, but its type cannot be copied", .len = 65ULL }), diags);
         }
         {
-            uint32_t __lo_11569 = (uint32_t)(((uint32_t)0ULL));
-            uint32_t __hi_11570 = (uint32_t)(ex_11544.itemsLen);
-            for (uint32_t __cur_11571 = __lo_11569; __cur_11571 < __hi_11570; __cur_11571++) {
-                SLC_UNUSED uint32_t i_11568 = __cur_11571;
-                BorrowChecker__check(self, ast, prog, (*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(ex_11544.itemsStart) + (uint64_t)(i_11568)) & 4294967295ULL))) & 18446744073709551615ULL))))), true, diags);
+            uint32_t __lo_11579 = (uint32_t)(((uint32_t)0ULL));
+            uint32_t __hi_11580 = (uint32_t)(ex_11554.itemsLen);
+            for (uint32_t __cur_11581 = __lo_11579; __cur_11581 < __hi_11580; __cur_11581++) {
+                SLC_UNUSED uint32_t i_11578 = __cur_11581;
+                BorrowChecker__check(self, ast, prog, (*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(ex_11554.itemsStart) + (uint64_t)(i_11578)) & 4294967295ULL))) & 18446744073709551615ULL))))), true, diags);
             }
         }
         break;
@@ -45091,64 +45132,64 @@ static SLC_UNUSED void BorrowChecker__check(BorrowChecker* self, const Ast* ast,
     }
     case ExprKind_Unsafe:
     {
-        SLC_UNUSED bool prev_11572 = self->inUnsafe;
+        SLC_UNUSED bool prev_11582 = self->inUnsafe;
         self->inUnsafe = true;
-        BorrowChecker__check(self, ast, prog, ex_11544.lhsId, consumed, diags);
-        self->inUnsafe = prev_11572;
+        BorrowChecker__check(self, ast, prog, ex_11554.lhsId, consumed, diags);
+        self->inUnsafe = prev_11582;
         break;
     }
     case ExprKind_If:
     {
-        BorrowChecker__check(self, ast, prog, ex_11544.lhsId, false, diags);
-        SLC_UNUSED slc_list_List_FlowEntry base_11573 = slc_fn_copyFlow((&self->flow));
+        BorrowChecker__check(self, ast, prog, ex_11554.lhsId, false, diags);
+        SLC_UNUSED slc_list_List_FlowEntry base_11583 = slc_fn_copyFlow((&self->flow));
         self->diverged = false;
-        BorrowChecker__check(self, ast, prog, ex_11544.rhsId, consumed, diags);
-        SLC_UNUSED slc_list_List_FlowEntry thenFlow_11574 = slc_fn_copyFlow((&self->flow));
-        SLC_UNUSED bool thenDiv_11575 = self->diverged;
-        slc_list_List_FlowEntry __mv_11576 = ((slc_list_List_FlowEntry){0});
-        __mv_11576 = slc_fn_copyFlow((&base_11573));
-        slc_list_List_FlowEntry* __slot_11577 = (&self->flow);
-        slc_drop_List_FlowEntry(__slot_11577);
-        *__slot_11577 = __mv_11576;
+        BorrowChecker__check(self, ast, prog, ex_11554.rhsId, consumed, diags);
+        SLC_UNUSED slc_list_List_FlowEntry thenFlow_11584 = slc_fn_copyFlow((&self->flow));
+        SLC_UNUSED bool thenDiv_11585 = self->diverged;
+        slc_list_List_FlowEntry __mv_11586 = ((slc_list_List_FlowEntry){0});
+        __mv_11586 = slc_fn_copyFlow((&base_11583));
+        slc_list_List_FlowEntry* __slot_11587 = (&self->flow);
+        slc_drop_List_FlowEntry(__slot_11587);
+        *__slot_11587 = __mv_11586;
         self->diverged = false;
-        BorrowChecker__check(self, ast, prog, ex_11544.extraId, consumed, diags);
+        BorrowChecker__check(self, ast, prog, ex_11554.extraId, consumed, diags);
         if (self->diverged) {
-            slc_list_List_FlowEntry __mv_11578 = ((slc_list_List_FlowEntry){0});
-            __mv_11578 = slc_fn_copyFlow((&thenFlow_11574));
-            slc_list_List_FlowEntry* __slot_11579 = (&self->flow);
-            slc_drop_List_FlowEntry(__slot_11579);
-            *__slot_11579 = __mv_11578;
-            self->diverged = thenDiv_11575;
-        } else if ((!(thenDiv_11575))) {
-            slc_list_List_FlowEntry __mv_11580 = ((slc_list_List_FlowEntry){0});
-            __mv_11580 = slc_fn_mergeFlow((&thenFlow_11574), (&self->flow));
-            slc_list_List_FlowEntry* __slot_11581 = (&self->flow);
-            slc_drop_List_FlowEntry(__slot_11581);
-            *__slot_11581 = __mv_11580;
+            slc_list_List_FlowEntry __mv_11588 = ((slc_list_List_FlowEntry){0});
+            __mv_11588 = slc_fn_copyFlow((&thenFlow_11584));
+            slc_list_List_FlowEntry* __slot_11589 = (&self->flow);
+            slc_drop_List_FlowEntry(__slot_11589);
+            *__slot_11589 = __mv_11588;
+            self->diverged = thenDiv_11585;
+        } else if ((!(thenDiv_11585))) {
+            slc_list_List_FlowEntry __mv_11590 = ((slc_list_List_FlowEntry){0});
+            __mv_11590 = slc_fn_mergeFlow((&thenFlow_11584), (&self->flow));
+            slc_list_List_FlowEntry* __slot_11591 = (&self->flow);
+            slc_drop_List_FlowEntry(__slot_11591);
+            *__slot_11591 = __mv_11590;
         }
-        slc_drop_List_FlowEntry(&thenFlow_11574);
-        slc_drop_List_FlowEntry(&base_11573);
+        slc_drop_List_FlowEntry(&thenFlow_11584);
+        slc_drop_List_FlowEntry(&base_11583);
         break;
     }
     case ExprKind_Switch:
     {
-        BorrowChecker__checkSwitch(self, ast, prog, (&ex_11544), consumed, diags);
+        BorrowChecker__checkSwitch(self, ast, prog, (&ex_11554), consumed, diags);
         break;
     }
     case ExprKind_Cascade:
     {
-        BorrowChecker__checkCascade(self, ast, prog, (&ex_11544), consumed, diags);
+        BorrowChecker__checkCascade(self, ast, prog, (&ex_11554), consumed, diags);
         break;
     }
     case ExprKind_Closure:
     {
         {
-            size_t __lo_11583 = (size_t)(((size_t)0ULL));
-            size_t __hi_11584 = (size_t)(slc_list_List_ClosureCap_len((&prog->closureCaps)));
-            for (size_t __cur_11585 = __lo_11583; __cur_11585 < __hi_11584; __cur_11585++) {
-                SLC_UNUSED size_t i_11582 = __cur_11585;
-                if (((*slc_list_List_ClosureCap_at_const((&prog->closureCaps), (size_t)(i_11582))).fid) == (er_11545.targetId)) {
-                    BorrowChecker__errorStr(self, ((slc_str){ .ptr = (const uint8_t*)"E0301", .len = 5ULL }), (&ex_11544.sp), ((slc_str){ .ptr = (const uint8_t*)"capturing closure cannot escape its defining scope", .len = 50ULL }), diags);
+            size_t __lo_11593 = (size_t)(((size_t)0ULL));
+            size_t __hi_11594 = (size_t)(slc_list_List_ClosureCap_len((&prog->closureCaps)));
+            for (size_t __cur_11595 = __lo_11593; __cur_11595 < __hi_11594; __cur_11595++) {
+                SLC_UNUSED size_t i_11592 = __cur_11595;
+                if (((*slc_list_List_ClosureCap_at_const((&prog->closureCaps), (size_t)(i_11592))).fid) == (er_11555.targetId)) {
+                    BorrowChecker__errorStr(self, ((slc_str){ .ptr = (const uint8_t*)"E0301", .len = 5ULL }), (&ex_11554.sp), ((slc_str){ .ptr = (const uint8_t*)"capturing closure cannot escape its defining scope", .len = 50ULL }), diags);
                     break;
                 }
             }
@@ -45157,34 +45198,34 @@ static SLC_UNUSED void BorrowChecker__check(BorrowChecker* self, const Ast* ast,
     }
     case ExprKind_Spawn:
     {
-        BorrowChecker__checkSpawn(self, ast, prog, ex_11544.lhsId, diags);
+        BorrowChecker__checkSpawn(self, ast, prog, ex_11554.lhsId, diags);
         break;
     }
     case ExprKind_ThreadScope:
     {
-        SLC_UNUSED bool prevIn_11586 = self->inThreadScope;
-        SLC_UNUSED uint32_t prevFrame_11587 = self->scopeFrame;
+        SLC_UNUSED bool prevIn_11596 = self->inThreadScope;
+        SLC_UNUSED uint32_t prevFrame_11597 = self->scopeFrame;
         BorrowChecker__pushFrame(self);
         self->inThreadScope = true;
         self->scopeFrame = self->frame;
-        BorrowChecker__check(self, ast, prog, ex_11544.lhsId, consumed, diags);
-        self->inThreadScope = prevIn_11586;
-        self->scopeFrame = prevFrame_11587;
+        BorrowChecker__check(self, ast, prog, ex_11554.lhsId, consumed, diags);
+        self->inThreadScope = prevIn_11596;
+        self->scopeFrame = prevFrame_11597;
         BorrowChecker__popFrame(self);
         if (slc_fn_isThreadHandle(prog, (*slc_list_List_u32_at_const((&prog->exprTypes), (size_t)(eid))))) {
-            BorrowChecker__errorStr(self, ((slc_str){ .ptr = (const uint8_t*)"E0310", .len = 5ULL }), (&ex_11544.sp), ((slc_str){ .ptr = (const uint8_t*)"thread handle cannot escape `thread.scope`", .len = 42ULL }), diags);
+            BorrowChecker__errorStr(self, ((slc_str){ .ptr = (const uint8_t*)"E0310", .len = 5ULL }), (&ex_11554.sp), ((slc_str){ .ptr = (const uint8_t*)"thread handle cannot escape `thread.scope`", .len = 42ULL }), diags);
         }
         break;
     }
     case ExprKind_Asm:
     {
-        BorrowChecker__needUnsafe(self, (&ex_11544.sp), ((slc_str){ .ptr = (const uint8_t*)"inline `asm(...)` requires an `unsafe` block or `unsafe fn`", .len = 59ULL }), diags);
+        BorrowChecker__needUnsafe(self, (&ex_11554.sp), ((slc_str){ .ptr = (const uint8_t*)"inline `asm(...)` requires an `unsafe` block or `unsafe fn`", .len = 59ULL }), diags);
         {
-            uint32_t __lo_11589 = (uint32_t)(((uint32_t)0ULL));
-            uint32_t __hi_11590 = (uint32_t)(ex_11544.itemsLen);
-            for (uint32_t __cur_11591 = __lo_11589; __cur_11591 < __hi_11590; __cur_11591++) {
-                SLC_UNUSED uint32_t i_11588 = __cur_11591;
-                BorrowChecker__check(self, ast, prog, (*slc_list_List_AsmOpNode_at_const((&ast->asmOps), (size_t)((*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(ex_11544.itemsStart) + (uint64_t)(i_11588)) & 4294967295ULL))) & 18446744073709551615ULL)))))))).exprId, false, diags);
+            uint32_t __lo_11599 = (uint32_t)(((uint32_t)0ULL));
+            uint32_t __hi_11600 = (uint32_t)(ex_11554.itemsLen);
+            for (uint32_t __cur_11601 = __lo_11599; __cur_11601 < __hi_11600; __cur_11601++) {
+                SLC_UNUSED uint32_t i_11598 = __cur_11601;
+                BorrowChecker__check(self, ast, prog, (*slc_list_List_AsmOpNode_at_const((&ast->asmOps), (size_t)((*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(ex_11554.itemsStart) + (uint64_t)(i_11598)) & 4294967295ULL))) & 18446744073709551615ULL)))))))).exprId, false, diags);
             }
         }
         break;
@@ -45196,16 +45237,16 @@ static SLC_UNUSED void BorrowChecker__check(BorrowChecker* self, const Ast* ast,
 }
 
 static SLC_UNUSED void BorrowChecker__checkPlace(BorrowChecker* self, const Ast* ast, const CheckedProg* prog, uint32_t eid, bool consumed, DiagBag* diags) {
-    SLC_UNUSED ExprNode ex_11592 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(eid)));
+    SLC_UNUSED ExprNode ex_11602 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(eid)));
     BorrowChecker__checkPlaceParts(self, ast, prog, eid, diags);
-    SLC_UNUSED Place p_11593 = BorrowChecker__place(self, ast, prog, eid);
-    if ((!(p_11593.ok))) {
+    SLC_UNUSED Place p_11603 = BorrowChecker__place(self, ast, prog, eid);
+    if ((!(p_11603.ok))) {
         return;
     }
-    BorrowChecker__checkNotMoved(self, (&p_11593), (&ex_11592.sp), false, diags);
-    BorrowChecker__checkPlaceAccess(self, (&p_11593), (((ex_11592.kind) == (ExprKind_SliceRange)) && ((*slc_list_List_TypeInfo_at_const((&prog->types.infos), (size_t)((*slc_list_List_u32_at_const((&prog->exprTypes), (size_t)(eid)))))).isMut)), (&ex_11592.sp), diags);
+    BorrowChecker__checkNotMoved(self, (&p_11603), (&ex_11602.sp), false, diags);
+    BorrowChecker__checkPlaceAccess(self, (&p_11603), (((ex_11602.kind) == (ExprKind_SliceRange)) && ((*slc_list_List_TypeInfo_at_const((&prog->types.infos), (size_t)((*slc_list_List_u32_at_const((&prog->exprTypes), (size_t)(eid)))))).isMut)), (&ex_11602.sp), diags);
     if (consumed) {
-        BorrowChecker__consume(self, ast, prog, eid, (&p_11593), diags);
+        BorrowChecker__consume(self, ast, prog, eid, (&p_11603), diags);
     }
 }
 
@@ -45227,99 +45268,99 @@ static SLC_UNUSED void BorrowChecker__checkResultBorrow(BorrowChecker* self, con
 }
 
 static SLC_UNUSED void BorrowChecker__checkSwitch(BorrowChecker* self, const Ast* ast, const CheckedProg* prog, const ExprNode* ex, bool consumed, DiagBag* diags) {
-    SLC_UNUSED bool owned_11594 = false;
-    SLC_UNUSED bool complete_11595 = (!(ex->tagless));
+    SLC_UNUSED bool owned_11604 = false;
+    SLC_UNUSED bool complete_11605 = (!(ex->tagless));
     if ((!(ex->tagless))) {
         BorrowChecker__check(self, ast, prog, ex->lhsId, false, diags);
-        SLC_UNUSED ExprNode sex_11596 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(ex->lhsId)));
-        SLC_UNUSED Place sp_11597 = BorrowChecker__place(self, ast, prog, ex->lhsId);
-        owned_11594 = (((((!(sp_11597.ok))) || ((!(sp_11597.direct))))) || ((((sex_11596.kind) == (ExprKind_Unary)) && ((sex_11596.uOp) == (UnaryOp_Move)))));
-        SLC_UNUSED TyKind sk_11598 = TypeArena__kindOf((&prog->types), (*slc_list_List_u32_at_const((&prog->exprTypes), (size_t)(ex->lhsId))));
-        if ((((((sk_11598) != (TyKind_Enum)) && ((sk_11598) != (TyKind_Union)))) && ((sk_11598) != (TyKind_Option)))) {
-            complete_11595 = false;
+        SLC_UNUSED ExprNode sex_11606 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(ex->lhsId)));
+        SLC_UNUSED Place sp_11607 = BorrowChecker__place(self, ast, prog, ex->lhsId);
+        owned_11604 = (((((!(sp_11607.ok))) || ((!(sp_11607.direct))))) || ((((sex_11606.kind) == (ExprKind_Unary)) && ((sex_11606.uOp) == (UnaryOp_Move)))));
+        SLC_UNUSED TyKind sk_11608 = TypeArena__kindOf((&prog->types), (*slc_list_List_u32_at_const((&prog->exprTypes), (size_t)(ex->lhsId))));
+        if ((((((sk_11608) != (TyKind_Enum)) && ((sk_11608) != (TyKind_Union)))) && ((sk_11608) != (TyKind_Option)))) {
+            complete_11605 = false;
         }
     }
-    SLC_UNUSED slc_list_List_FlowEntry before_11599 = slc_fn_copyFlow((&self->flow));
-    SLC_UNUSED slc_list_List_FlowEntry after_11600 = slc_list_List_FlowEntry_new();
-    SLC_UNUSED bool anyLive_11601 = false;
+    SLC_UNUSED slc_list_List_FlowEntry before_11609 = slc_fn_copyFlow((&self->flow));
+    SLC_UNUSED slc_list_List_FlowEntry after_11610 = slc_list_List_FlowEntry_new();
+    SLC_UNUSED bool anyLive_11611 = false;
     {
-        uint32_t __lo_11603 = (uint32_t)(((uint32_t)0ULL));
-        uint32_t __hi_11604 = (uint32_t)(ex->itemsLen);
-        for (uint32_t __cur_11605 = __lo_11603; __cur_11605 < __hi_11604; __cur_11605++) {
-            SLC_UNUSED uint32_t i_11602 = __cur_11605;
-            SLC_UNUSED SwitchArmNode arm_11606 = (*slc_list_List_SwitchArmNode_at_const((&ast->arms), (size_t)((*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(ex->itemsStart) + (uint64_t)(i_11602)) & 4294967295ULL))) & 18446744073709551615ULL))))))));
-            if (arm_11606.isDefault) {
-                complete_11595 = true;
+        uint32_t __lo_11613 = (uint32_t)(((uint32_t)0ULL));
+        uint32_t __hi_11614 = (uint32_t)(ex->itemsLen);
+        for (uint32_t __cur_11615 = __lo_11613; __cur_11615 < __hi_11614; __cur_11615++) {
+            SLC_UNUSED uint32_t i_11612 = __cur_11615;
+            SLC_UNUSED SwitchArmNode arm_11616 = (*slc_list_List_SwitchArmNode_at_const((&ast->arms), (size_t)((*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(ex->itemsStart) + (uint64_t)(i_11612)) & 4294967295ULL))) & 18446744073709551615ULL))))))));
+            if (arm_11616.isDefault) {
+                complete_11605 = true;
             }
-            slc_list_List_FlowEntry __mv_11607 = ((slc_list_List_FlowEntry){0});
-            __mv_11607 = slc_fn_copyFlow((&before_11599));
-            slc_list_List_FlowEntry* __slot_11608 = (&self->flow);
-            slc_drop_List_FlowEntry(__slot_11608);
-            *__slot_11608 = __mv_11607;
+            slc_list_List_FlowEntry __mv_11617 = ((slc_list_List_FlowEntry){0});
+            __mv_11617 = slc_fn_copyFlow((&before_11609));
+            slc_list_List_FlowEntry* __slot_11618 = (&self->flow);
+            slc_drop_List_FlowEntry(__slot_11618);
+            *__slot_11618 = __mv_11617;
             self->diverged = false;
             BorrowChecker__pushScope(self);
             {
-                uint32_t __lo_11610 = (uint32_t)(((uint32_t)0ULL));
-                uint32_t __hi_11611 = (uint32_t)(arm_11606.itemsLen);
-                for (uint32_t __cur_11612 = __lo_11610; __cur_11612 < __hi_11611; __cur_11612++) {
-                    SLC_UNUSED uint32_t j_11609 = __cur_11612;
-                    SLC_UNUSED uint32_t cid_11613 = (*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(arm_11606.itemsStart) + (uint64_t)(j_11609)) & 4294967295ULL))) & 18446744073709551615ULL)))));
-                    SLC_UNUSED CaseItemNode ci_11614 = (*slc_list_List_CaseItemNode_at_const((&ast->caseItems), (size_t)(cid_11613)));
-                    SLC_UNUSED CaseRes cr_11615 = (*slc_list_List_CaseRes_at_const((&prog->caseRes), (size_t)(cid_11613)));
-                    SLC_UNUSED CaseItemKind __sc_11616 = ci_11614.kind;
-                    switch (__sc_11616) {
+                uint32_t __lo_11620 = (uint32_t)(((uint32_t)0ULL));
+                uint32_t __hi_11621 = (uint32_t)(arm_11616.itemsLen);
+                for (uint32_t __cur_11622 = __lo_11620; __cur_11622 < __hi_11621; __cur_11622++) {
+                    SLC_UNUSED uint32_t j_11619 = __cur_11622;
+                    SLC_UNUSED uint32_t cid_11623 = (*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(arm_11616.itemsStart) + (uint64_t)(j_11619)) & 4294967295ULL))) & 18446744073709551615ULL)))));
+                    SLC_UNUSED CaseItemNode ci_11624 = (*slc_list_List_CaseItemNode_at_const((&ast->caseItems), (size_t)(cid_11623)));
+                    SLC_UNUSED CaseRes cr_11625 = (*slc_list_List_CaseRes_at_const((&prog->caseRes), (size_t)(cid_11623)));
+                    SLC_UNUSED CaseItemKind __sc_11626 = ci_11624.kind;
+                    switch (__sc_11626) {
                     case CaseItemKind_Wildcard:
                     {
-                        complete_11595 = true;
+                        complete_11605 = true;
                         break;
                     }
                     case CaseItemKind_Cond:
                     {
-                        BorrowChecker__check(self, ast, prog, ci_11614.exprId, false, diags);
-                        slc_list_List_FlowEntry __mv_11617 = ((slc_list_List_FlowEntry){0});
-                        __mv_11617 = slc_fn_copyFlow((&self->flow));
-                        slc_list_List_FlowEntry* __slot_11618 = (&before_11599);
-                        slc_drop_List_FlowEntry(__slot_11618);
-                        *__slot_11618 = __mv_11617;
+                        BorrowChecker__check(self, ast, prog, ci_11624.exprId, false, diags);
+                        slc_list_List_FlowEntry __mv_11627 = ((slc_list_List_FlowEntry){0});
+                        __mv_11627 = slc_fn_copyFlow((&self->flow));
+                        slc_list_List_FlowEntry* __slot_11628 = (&before_11609);
+                        slc_drop_List_FlowEntry(__slot_11628);
+                        *__slot_11628 = __mv_11627;
                         break;
                     }
                     case CaseItemKind_TypePat:
                     {
-                        if ((((ci_11614.textId) != (NO_ID)) && ((cr_11615.bindsLen) == (((uint32_t)1ULL))))) {
-                            SLC_UNUSED uint32_t t_11619 = (*slc_list_List_u32_at_const((&prog->u32Pool), (size_t)(cr_11615.bindsStart)));
-                            SLC_UNUSED uint32_t __discard_11620 = ({ __auto_type __op_11621 = self; __auto_type __op_11622 = ast; __auto_type __op_11623 = prog; __auto_type __op_11624 = slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&ast->strs), (size_t)(ci_11614.textId)))); __auto_type __op_11625 = t_11619; __auto_type __op_11626 = ((owned_11594) && (slc_fn_typeHas(ast, prog, t_11619, TypeTrait_OwnsMemory, ((uint32_t)0ULL)))); uint32_t __tr_11627 = BorrowChecker__define(__op_11621, __op_11622, __op_11623, __op_11624, __op_11625, (&ci_11614.sp), __op_11626, false, (!(owned_11594)), ParamMode_Read); __tr_11627; });
+                        if ((((ci_11624.textId) != (NO_ID)) && ((cr_11625.bindsLen) == (((uint32_t)1ULL))))) {
+                            SLC_UNUSED uint32_t t_11629 = (*slc_list_List_u32_at_const((&prog->u32Pool), (size_t)(cr_11625.bindsStart)));
+                            SLC_UNUSED uint32_t __discard_11630 = ({ __auto_type __op_11631 = self; __auto_type __op_11632 = ast; __auto_type __op_11633 = prog; __auto_type __op_11634 = slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&ast->strs), (size_t)(ci_11624.textId)))); __auto_type __op_11635 = t_11629; __auto_type __op_11636 = ((owned_11604) && (slc_fn_typeHas(ast, prog, t_11629, TypeTrait_OwnsMemory, ((uint32_t)0ULL)))); uint32_t __tr_11637 = BorrowChecker__define(__op_11631, __op_11632, __op_11633, __op_11634, __op_11635, (&ci_11624.sp), __op_11636, false, (!(owned_11604)), ParamMode_Read); __tr_11637; });
                         }
                         break;
                     }
                     case CaseItemKind_EnumPat:
                     {
                         {
-                            uint32_t __lo_11629 = (uint32_t)(((uint32_t)0ULL));
-                            uint32_t __hi_11630 = (uint32_t)(ci_11614.segsLen);
-                            for (uint32_t __cur_11631 = __lo_11629; __cur_11631 < __hi_11630; __cur_11631++) {
-                                SLC_UNUSED uint32_t k_11628 = __cur_11631;
-                                SLC_UNUSED slc_string name_11632 = slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&ast->strs), (size_t)((*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(ci_11614.segsStart) + (uint64_t)(k_11628)) & 4294967295ULL))) & 18446744073709551615ULL)))))))));
-                                if (((slc_str_eq(slc_string_as_str((&name_11632)), ((slc_str){ .ptr = (const uint8_t*)"_", .len = 1ULL }))) || ((k_11628) >= (cr_11615.bindsLen)))) {
-                                    slc_drop_String(&name_11632);
+                            uint32_t __lo_11639 = (uint32_t)(((uint32_t)0ULL));
+                            uint32_t __hi_11640 = (uint32_t)(ci_11624.segsLen);
+                            for (uint32_t __cur_11641 = __lo_11639; __cur_11641 < __hi_11640; __cur_11641++) {
+                                SLC_UNUSED uint32_t k_11638 = __cur_11641;
+                                SLC_UNUSED slc_string name_11642 = slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&ast->strs), (size_t)((*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(ci_11624.segsStart) + (uint64_t)(k_11638)) & 4294967295ULL))) & 18446744073709551615ULL)))))))));
+                                if (((slc_str_eq(slc_string_as_str((&name_11642)), ((slc_str){ .ptr = (const uint8_t*)"_", .len = 1ULL }))) || ((k_11638) >= (cr_11625.bindsLen)))) {
+                                    slc_drop_String(&name_11642);
                                     continue;
                                 }
-                                SLC_UNUSED uint32_t __discard_11633 = BorrowChecker__define(self, ast, prog, slc_take_String((&name_11632)), (*slc_list_List_u32_at_const((&prog->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(cr_11615.bindsStart) + (uint64_t)(k_11628)) & 4294967295ULL))) & 18446744073709551615ULL))))), (&ci_11614.sp), false, false, (!(owned_11594)), ParamMode_Read);
-                                slc_drop_String(&name_11632);
+                                SLC_UNUSED uint32_t __discard_11643 = BorrowChecker__define(self, ast, prog, slc_take_String((&name_11642)), (*slc_list_List_u32_at_const((&prog->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(cr_11625.bindsStart) + (uint64_t)(k_11638)) & 4294967295ULL))) & 18446744073709551615ULL))))), (&ci_11624.sp), false, false, (!(owned_11604)), ParamMode_Read);
+                                slc_drop_String(&name_11642);
                             }
                         }
                         break;
                     }
                     case CaseItemKind_BitPat:
                     {
-                        complete_11595 = true;
+                        complete_11605 = true;
                         {
-                            uint32_t __lo_11635 = (uint32_t)(((uint32_t)0ULL));
-                            uint32_t __hi_11636 = (uint32_t)(ci_11614.segsLen);
-                            for (uint32_t __cur_11637 = __lo_11635; __cur_11637 < __hi_11636; __cur_11637++) {
-                                SLC_UNUSED uint32_t k_11634 = __cur_11637;
-                                SLC_UNUSED BitSegNode bs_11638 = (*slc_list_List_BitSegNode_at_const((&ast->bitSegs), (size_t)((*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(ci_11614.segsStart) + (uint64_t)(k_11634)) & 4294967295ULL))) & 18446744073709551615ULL))))))));
-                                if ((bs_11638.kind) == (BitSegKind_Bind)) {
-                                    SLC_UNUSED uint32_t __discard_11639 = ({ __auto_type __op_11640 = self; __auto_type __op_11641 = ast; __auto_type __op_11642 = prog; __auto_type __op_11643 = slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&ast->strs), (size_t)(bs_11638.textId)))); __auto_type __op_11644 = TY_U64; uint32_t __tr_11645 = BorrowChecker__define(__op_11640, __op_11641, __op_11642, __op_11643, __op_11644, (&ci_11614.sp), false, false, false, ParamMode_Read); __tr_11645; });
+                            uint32_t __lo_11645 = (uint32_t)(((uint32_t)0ULL));
+                            uint32_t __hi_11646 = (uint32_t)(ci_11624.segsLen);
+                            for (uint32_t __cur_11647 = __lo_11645; __cur_11647 < __hi_11646; __cur_11647++) {
+                                SLC_UNUSED uint32_t k_11644 = __cur_11647;
+                                SLC_UNUSED BitSegNode bs_11648 = (*slc_list_List_BitSegNode_at_const((&ast->bitSegs), (size_t)((*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(ci_11624.segsStart) + (uint64_t)(k_11644)) & 4294967295ULL))) & 18446744073709551615ULL))))))));
+                                if ((bs_11648.kind) == (BitSegKind_Bind)) {
+                                    SLC_UNUSED uint32_t __discard_11649 = ({ __auto_type __op_11650 = self; __auto_type __op_11651 = ast; __auto_type __op_11652 = prog; __auto_type __op_11653 = slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&ast->strs), (size_t)(bs_11648.textId)))); __auto_type __op_11654 = TY_U64; uint32_t __tr_11655 = BorrowChecker__define(__op_11650, __op_11651, __op_11652, __op_11653, __op_11654, (&ci_11624.sp), false, false, false, ParamMode_Read); __tr_11655; });
                                 }
                             }
                         }
@@ -45331,67 +45372,67 @@ static SLC_UNUSED void BorrowChecker__checkSwitch(BorrowChecker* self, const Ast
                     }
                 }
             }
-            BorrowChecker__check(self, ast, prog, arm_11606.bodyId, consumed, diags);
-            SLC_UNUSED bool div_11646 = self->diverged;
+            BorrowChecker__check(self, ast, prog, arm_11616.bodyId, consumed, diags);
+            SLC_UNUSED bool div_11656 = self->diverged;
             BorrowChecker__popScope(self, diags);
-            if ((!(div_11646))) {
-                slc_list_List_FlowEntry __mv_11647 = ((slc_list_List_FlowEntry){0});
-                if (anyLive_11601) {
-                    __mv_11647 = slc_fn_mergeFlow((&after_11600), (&self->flow));
+            if ((!(div_11656))) {
+                slc_list_List_FlowEntry __mv_11657 = ((slc_list_List_FlowEntry){0});
+                if (anyLive_11611) {
+                    __mv_11657 = slc_fn_mergeFlow((&after_11610), (&self->flow));
                 } else {
-                    __mv_11647 = slc_fn_copyFlow((&self->flow));
+                    __mv_11657 = slc_fn_copyFlow((&self->flow));
                 }
-                slc_list_List_FlowEntry* __slot_11648 = (&after_11600);
-                slc_drop_List_FlowEntry(__slot_11648);
-                *__slot_11648 = __mv_11647;
-                anyLive_11601 = true;
+                slc_list_List_FlowEntry* __slot_11658 = (&after_11610);
+                slc_drop_List_FlowEntry(__slot_11658);
+                *__slot_11658 = __mv_11657;
+                anyLive_11611 = true;
             }
         }
     }
-    if ((!(complete_11595))) {
-        slc_list_List_FlowEntry __mv_11649 = ((slc_list_List_FlowEntry){0});
-        if (anyLive_11601) {
-            __mv_11649 = slc_fn_mergeFlow((&after_11600), (&before_11599));
+    if ((!(complete_11605))) {
+        slc_list_List_FlowEntry __mv_11659 = ((slc_list_List_FlowEntry){0});
+        if (anyLive_11611) {
+            __mv_11659 = slc_fn_mergeFlow((&after_11610), (&before_11609));
         } else {
-            __mv_11649 = slc_fn_copyFlow((&before_11599));
+            __mv_11659 = slc_fn_copyFlow((&before_11609));
         }
-        slc_list_List_FlowEntry* __slot_11650 = (&after_11600);
-        slc_drop_List_FlowEntry(__slot_11650);
-        *__slot_11650 = __mv_11649;
-        anyLive_11601 = true;
+        slc_list_List_FlowEntry* __slot_11660 = (&after_11610);
+        slc_drop_List_FlowEntry(__slot_11660);
+        *__slot_11660 = __mv_11659;
+        anyLive_11611 = true;
     }
-    slc_list_List_FlowEntry __mv_11651 = ((slc_list_List_FlowEntry){0});
-    __mv_11651 = slc_take_List_FlowEntry((&after_11600));
-    slc_list_List_FlowEntry* __slot_11652 = (&self->flow);
-    slc_drop_List_FlowEntry(__slot_11652);
-    *__slot_11652 = __mv_11651;
-    self->diverged = (!(anyLive_11601));
-    slc_drop_List_FlowEntry(&after_11600);
-    slc_drop_List_FlowEntry(&before_11599);
+    slc_list_List_FlowEntry __mv_11661 = ((slc_list_List_FlowEntry){0});
+    __mv_11661 = slc_take_List_FlowEntry((&after_11610));
+    slc_list_List_FlowEntry* __slot_11662 = (&self->flow);
+    slc_drop_List_FlowEntry(__slot_11662);
+    *__slot_11662 = __mv_11661;
+    self->diverged = (!(anyLive_11611));
+    slc_drop_List_FlowEntry(&after_11610);
+    slc_drop_List_FlowEntry(&before_11609);
 }
 
 static SLC_UNUSED void BorrowChecker__checkCascade(BorrowChecker* self, const Ast* ast, const CheckedProg* prog, const ExprNode* ex, bool consumed, DiagBag* diags) {
-    SLC_UNUSED Place target_11653 = BorrowChecker__place(self, ast, prog, ex->lhsId);
+    SLC_UNUSED Place target_11663 = BorrowChecker__place(self, ast, prog, ex->lhsId);
     BorrowChecker__needMut(self, ast, prog, ex->lhsId, diags);
-    BorrowChecker__check(self, ast, prog, ex->lhsId, (((!(target_11653.ok))) && (consumed)), diags);
-    slc_list_List_Place_push((&self->cascadeTargets), target_11653);
+    BorrowChecker__check(self, ast, prog, ex->lhsId, (((!(target_11663.ok))) && (consumed)), diags);
+    slc_list_List_Place_push((&self->cascadeTargets), target_11663);
     {
-        uint32_t __lo_11655 = (uint32_t)(((uint32_t)0ULL));
-        uint32_t __hi_11656 = (uint32_t)(ex->itemsLen);
-        for (uint32_t __cur_11657 = __lo_11655; __cur_11657 < __hi_11656; __cur_11657++) {
-            SLC_UNUSED uint32_t i_11654 = __cur_11657;
-            SLC_UNUSED CascadeStepNode st_11658 = (*slc_list_List_CascadeStepNode_at_const((&ast->cascadeSteps), (size_t)((*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(ex->itemsStart) + (uint64_t)(i_11654)) & 4294967295ULL))) & 18446744073709551615ULL))))))));
-            if ((st_11658.kind) == (CascadeStepKind_Assign)) {
-                BorrowChecker__check(self, ast, prog, st_11658.rhsId, true, diags);
-                BorrowChecker__checkAssignedPlace(self, ast, prog, st_11658.exprId, (st_11658.assignOp) == (AssignOp_Eq), diags);
+        uint32_t __lo_11665 = (uint32_t)(((uint32_t)0ULL));
+        uint32_t __hi_11666 = (uint32_t)(ex->itemsLen);
+        for (uint32_t __cur_11667 = __lo_11665; __cur_11667 < __hi_11666; __cur_11667++) {
+            SLC_UNUSED uint32_t i_11664 = __cur_11667;
+            SLC_UNUSED CascadeStepNode st_11668 = (*slc_list_List_CascadeStepNode_at_const((&ast->cascadeSteps), (size_t)((*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(ex->itemsStart) + (uint64_t)(i_11664)) & 4294967295ULL))) & 18446744073709551615ULL))))))));
+            if ((st_11668.kind) == (CascadeStepKind_Assign)) {
+                BorrowChecker__check(self, ast, prog, st_11668.rhsId, true, diags);
+                BorrowChecker__checkAssignedPlace(self, ast, prog, st_11668.exprId, (st_11668.assignOp) == (AssignOp_Eq), diags);
             } else {
-                BorrowChecker__check(self, ast, prog, st_11658.exprId, false, diags);
+                BorrowChecker__check(self, ast, prog, st_11668.exprId, false, diags);
             }
         }
     }
-    SLC_UNUSED slc_opt_Opt_Place __discard_11659 = slc_list_List_Place_pop((&self->cascadeTargets));
-    if (((target_11653.ok) && (consumed))) {
-        BorrowChecker__consume(self, ast, prog, ex->lhsId, (&target_11653), diags);
+    SLC_UNUSED slc_opt_Opt_Place __discard_11669 = slc_list_List_Place_pop((&self->cascadeTargets));
+    if (((target_11663.ok) && (consumed))) {
+        BorrowChecker__consume(self, ast, prog, ex->lhsId, (&target_11663), diags);
     }
 }
 
@@ -45399,29 +45440,29 @@ static SLC_UNUSED void BorrowChecker__checkBlock(BorrowChecker* self, const Ast*
     if ((eid) == (NO_ID)) {
         return;
     }
-    SLC_UNUSED ExprNode blk_11660 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(eid)));
-    if ((blk_11660.kind) != (ExprKind_Block)) {
+    SLC_UNUSED ExprNode blk_11670 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(eid)));
+    if ((blk_11670.kind) != (ExprKind_Block)) {
         BorrowChecker__check(self, ast, prog, eid, consumed, diags);
         return;
     }
     BorrowChecker__pushScope(self);
     BorrowChecker__pushFrame(self);
     {
-        uint32_t __lo_11662 = (uint32_t)(((uint32_t)0ULL));
-        uint32_t __hi_11663 = (uint32_t)(blk_11660.itemsLen);
-        for (uint32_t __cur_11664 = __lo_11662; __cur_11664 < __hi_11663; __cur_11664++) {
-            SLC_UNUSED uint32_t i_11661 = __cur_11664;
+        uint32_t __lo_11672 = (uint32_t)(((uint32_t)0ULL));
+        uint32_t __hi_11673 = (uint32_t)(blk_11670.itemsLen);
+        for (uint32_t __cur_11674 = __lo_11672; __cur_11674 < __hi_11673; __cur_11674++) {
+            SLC_UNUSED uint32_t i_11671 = __cur_11674;
             if (self->diverged) {
                 break;
             }
-            BorrowChecker__checkStmt(self, ast, prog, eid, i_11661, (*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(blk_11660.itemsStart) + (uint64_t)(i_11661)) & 4294967295ULL))) & 18446744073709551615ULL))))), diags);
-            BorrowChecker__expireBorrows(self, i_11661);
+            BorrowChecker__checkStmt(self, ast, prog, eid, i_11671, (*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(blk_11670.itemsStart) + (uint64_t)(i_11671)) & 4294967295ULL))) & 18446744073709551615ULL))))), diags);
+            BorrowChecker__expireBorrows(self, i_11671);
         }
     }
-    if ((((!(self->diverged))) && ((blk_11660.rhsId) != (NO_ID)))) {
-        BorrowChecker__check(self, ast, prog, blk_11660.rhsId, consumed, diags);
+    if ((((!(self->diverged))) && ((blk_11670.rhsId) != (NO_ID)))) {
+        BorrowChecker__check(self, ast, prog, blk_11670.rhsId, consumed, diags);
         if ((((slc_list_List_u32_len((&self->scopeMarks))) == (((size_t)2ULL))) && ((!(self->diverged))))) {
-            BorrowChecker__checkResultBorrow(self, ast, prog, blk_11660.rhsId, diags);
+            BorrowChecker__checkResultBorrow(self, ast, prog, blk_11670.rhsId, diags);
         }
     }
     BorrowChecker__popFrame(self);
@@ -45432,50 +45473,50 @@ static SLC_UNUSED uint32_t BorrowChecker__lastUse(const BorrowChecker* self, con
     if ((blk) == (NO_ID)) {
         return BC_FOREVER;
     }
-    SLC_UNUSED ExprNode b_11665 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(blk)));
-    SLC_UNUSED uint32_t last_11666 = idx;
+    SLC_UNUSED ExprNode b_11675 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(blk)));
+    SLC_UNUSED uint32_t last_11676 = idx;
     {
-        uint32_t __lo_11668 = (uint32_t)(((uint32_t)(((uint64_t)(idx) + (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL)));
-        uint32_t __hi_11669 = (uint32_t)(b_11665.itemsLen);
-        for (uint32_t __cur_11670 = __lo_11668; __cur_11670 < __hi_11669; __cur_11670++) {
-            SLC_UNUSED uint32_t j_11667 = __cur_11670;
-            SLC_UNUSED uint32_t sid_11671 = (*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(b_11665.itemsStart) + (uint64_t)(j_11667)) & 4294967295ULL))) & 18446744073709551615ULL)))));
-            if (slc_fn_stmtNamesVar(ast, sid_11671, name)) {
-                last_11666 = j_11667;
+        uint32_t __lo_11678 = (uint32_t)(((uint32_t)(((uint64_t)(idx) + (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL)));
+        uint32_t __hi_11679 = (uint32_t)(b_11675.itemsLen);
+        for (uint32_t __cur_11680 = __lo_11678; __cur_11680 < __hi_11679; __cur_11680++) {
+            SLC_UNUSED uint32_t j_11677 = __cur_11680;
+            SLC_UNUSED uint32_t sid_11681 = (*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(b_11675.itemsStart) + (uint64_t)(j_11677)) & 4294967295ULL))) & 18446744073709551615ULL)))));
+            if (slc_fn_stmtNamesVar(ast, sid_11681, name)) {
+                last_11676 = j_11677;
             }
-            SLC_UNUSED StmtNode s_11672 = (*slc_list_List_StmtNode_at_const((&ast->stmts), (size_t)(sid_11671)));
-            if ((((((((s_11672.kind) == (StmtKind_Let)) || ((s_11672.kind) == (StmtKind_Var)))) && ((s_11672.name) != (NO_ID)))) && (slc_str_eq(slc_string_as_str(slc_list_List_String_at_const((&ast->strs), (size_t)(s_11672.name))), slc_string_as_str(name))))) {
-                return last_11666;
+            SLC_UNUSED StmtNode s_11682 = (*slc_list_List_StmtNode_at_const((&ast->stmts), (size_t)(sid_11681)));
+            if ((((((((s_11682.kind) == (StmtKind_Let)) || ((s_11682.kind) == (StmtKind_Var)))) && ((s_11682.name) != (NO_ID)))) && (slc_str_eq(slc_string_as_str(slc_list_List_String_at_const((&ast->strs), (size_t)(s_11682.name))), slc_string_as_str(name))))) {
+                return last_11676;
             }
         }
     }
-    if (slc_fn_astExprUsesIdent(ast, b_11665.rhsId, name)) {
-        last_11666 = b_11665.itemsLen;
+    if (slc_fn_astExprUsesIdent(ast, b_11675.rhsId, name)) {
+        last_11676 = b_11675.itemsLen;
     }
-    return last_11666;
+    return last_11676;
 }
 
 static SLC_UNUSED void BorrowChecker__defineLocal(BorrowChecker* self, const Ast* ast, const CheckedProg* prog, uint32_t blk, uint32_t idx, const slc_string* name, uint32_t tid, uint32_t init, const Span* sp, bool isMut, bool tainted, const slc_list_List_Access* accs, DiagBag* diags) {
-    SLC_UNUSED bool isLinear_11673 = slc_fn_typeHas(ast, prog, tid, TypeTrait_Linear, ((uint32_t)0ULL));
+    SLC_UNUSED bool isLinear_11683 = slc_fn_typeHas(ast, prog, tid, TypeTrait_Linear, ((uint32_t)0ULL));
     if (((slc_str_eq(slc_string_as_str(name), ((slc_str){ .ptr = (const uint8_t*)"_", .len = 1ULL }))) || ((slc_str_len(slc_string_as_str(name))) == (((size_t)0ULL))))) {
-        if (isLinear_11673) {
+        if (isLinear_11683) {
             BorrowChecker__errorStr(self, ((slc_str){ .ptr = (const uint8_t*)"E0315", .len = 5ULL }), sp, ((slc_str){ .ptr = (const uint8_t*)"cannot discard `@linear` value", .len = 30ULL }), diags);
         }
         return;
     }
-    SLC_UNUSED bool owns_11674 = slc_fn_typeHas(ast, prog, tid, TypeTrait_OwnsMemory, ((uint32_t)0ULL));
-    SLC_UNUSED uint32_t v_11675 = ({ __auto_type __op_11676 = self; __auto_type __op_11677 = ast; __auto_type __op_11678 = prog; __auto_type __op_11679 = slc_string_from_str(slc_string_as_str(name)); __auto_type __op_11680 = tid; __auto_type __op_11681 = sp; uint32_t __tr_11682 = BorrowChecker__define(__op_11676, __op_11677, __op_11678, __op_11679, __op_11680, __op_11681, owns_11674, false, false, ParamMode_Move); __tr_11682; });
-    bool __val_11683 = false;
-    __val_11683 = isMut;
-    (*slc_list_List_BorrowVar_at_mut((&self->vars), (size_t)(((size_t)(((uint64_t)(slc_list_List_BorrowVar_len((&self->vars))) - (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL))))).isMut = __val_11683;
-    if ((((init) == (NO_ID)) && (((owns_11674) || (isLinear_11673))))) {
-        slc_list_List_FlowEntry_push((&self->flow), ((FlowEntry){ .varId = v_11675, .kind = FlowKind_Whole, .path = ((uint32_t)0ULL), .maybe = false, .certain = true, .sp = (*sp) }));
+    SLC_UNUSED bool owns_11684 = slc_fn_typeHas(ast, prog, tid, TypeTrait_OwnsMemory, ((uint32_t)0ULL));
+    SLC_UNUSED uint32_t v_11685 = ({ __auto_type __op_11686 = self; __auto_type __op_11687 = ast; __auto_type __op_11688 = prog; __auto_type __op_11689 = slc_string_from_str(slc_string_as_str(name)); __auto_type __op_11690 = tid; __auto_type __op_11691 = sp; uint32_t __tr_11692 = BorrowChecker__define(__op_11686, __op_11687, __op_11688, __op_11689, __op_11690, __op_11691, owns_11684, false, false, ParamMode_Move); __tr_11692; });
+    bool __val_11693 = false;
+    __val_11693 = isMut;
+    (*slc_list_List_BorrowVar_at_mut((&self->vars), (size_t)(((size_t)(((uint64_t)(slc_list_List_BorrowVar_len((&self->vars))) - (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL))))).isMut = __val_11693;
+    if ((((init) == (NO_ID)) && (((owns_11684) || (isLinear_11683))))) {
+        slc_list_List_FlowEntry_push((&self->flow), ((FlowEntry){ .varId = v_11685, .kind = FlowKind_Whole, .path = ((uint32_t)0ULL), .maybe = false, .certain = true, .sp = (*sp) }));
     }
-    BorrowChecker__setTaint(self, v_11675, tainted);
+    BorrowChecker__setTaint(self, v_11685, tainted);
     if ((slc_list_List_Access_len(accs)) > (((size_t)0ULL))) {
-        SLC_UNUSED uint32_t last_11685 = BorrowChecker__lastUse(self, ast, blk, idx, name);
-        if ((last_11685) > (idx)) {
-            BorrowChecker__addBorrow(self, v_11675, self->frame, last_11685, sp, accs);
+        SLC_UNUSED uint32_t last_11695 = BorrowChecker__lastUse(self, ast, blk, idx, name);
+        if ((last_11695) > (idx)) {
+            BorrowChecker__addBorrow(self, v_11685, self->frame, last_11695, sp, accs);
         }
     }
 }
@@ -45484,192 +45525,192 @@ static SLC_UNUSED void BorrowChecker__checkStmt(BorrowChecker* self, const Ast* 
     if ((((sid) == (NO_ID)) || ((((size_t)((uint64_t)(sid) & 18446744073709551615ULL))) >= (slc_list_List_StmtNode_len((&ast->stmts)))))) {
         return;
     }
-    SLC_UNUSED StmtNode s_11686 = (*slc_list_List_StmtNode_at_const((&ast->stmts), (size_t)(sid)));
-    SLC_UNUSED StmtKind __sc_11687 = s_11686.kind;
-    switch (__sc_11687) {
+    SLC_UNUSED StmtNode s_11696 = (*slc_list_List_StmtNode_at_const((&ast->stmts), (size_t)(sid)));
+    SLC_UNUSED StmtKind __sc_11697 = s_11696.kind;
+    switch (__sc_11697) {
     case StmtKind_Let:
     case StmtKind_Var:
     {
-        BorrowChecker__check(self, ast, prog, s_11686.rhsId, true, diags);
-        SLC_UNUSED slc_string name_11688 = ((slc_string){0});
-        if ((s_11686.name) != (NO_ID)) {
-            name_11688 = slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&ast->strs), (size_t)(s_11686.name))));
+        BorrowChecker__check(self, ast, prog, s_11696.rhsId, true, diags);
+        SLC_UNUSED slc_string name_11698 = ((slc_string){0});
+        if ((s_11696.name) != (NO_ID)) {
+            name_11698 = slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&ast->strs), (size_t)(s_11696.name))));
         } else {
-            name_11688 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"_", .len = 1ULL }));
+            name_11698 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"_", .len = 1ULL }));
         }
-        if ((((((s_11686.rhsId) != (NO_ID)) && (((*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(s_11686.rhsId))).kind) == (ExprKind_Spawn)))) && (slc_str_eq(slc_string_as_str((&name_11688)), ((slc_str){ .ptr = (const uint8_t*)"_", .len = 1ULL }))))) {
-            BorrowChecker__errorStr(self, ((slc_str){ .ptr = (const uint8_t*)"E0314", .len = 5ULL }), (&s_11686.sp), ((slc_str){ .ptr = (const uint8_t*)"`spawn` handle must be bound to a variable", .len = 42ULL }), diags);
+        if ((((((s_11696.rhsId) != (NO_ID)) && (((*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(s_11696.rhsId))).kind) == (ExprKind_Spawn)))) && (slc_str_eq(slc_string_as_str((&name_11698)), ((slc_str){ .ptr = (const uint8_t*)"_", .len = 1ULL }))))) {
+            BorrowChecker__errorStr(self, ((slc_str){ .ptr = (const uint8_t*)"E0314", .len = 5ULL }), (&s_11696.sp), ((slc_str){ .ptr = (const uint8_t*)"`spawn` handle must be bound to a variable", .len = 42ULL }), diags);
         }
-        SLC_UNUSED slc_list_List_Access accs_11689 = slc_list_List_Access_new();
-        SLC_UNUSED uint32_t tid_11690 = (*slc_list_List_u32_at_const((&prog->stmtTypes), (size_t)(sid)));
-        SLC_UNUSED bool __discard_11691 = BorrowChecker__valueBorrow(self, ast, prog, s_11686.rhsId, tid_11690, (&accs_11689));
-        SLC_UNUSED bool tainted_11692 = BorrowChecker__valueEscapes(self, ast, prog, s_11686.rhsId, tid_11690);
-        BorrowChecker__defineLocal(self, ast, prog, blk, idx, (&name_11688), tid_11690, s_11686.rhsId, (&s_11686.sp), s_11686.isMut, tainted_11692, (&accs_11689), diags);
-        slc_drop_List_Access(&accs_11689);
-        slc_drop_String(&name_11688);
+        SLC_UNUSED slc_list_List_Access accs_11699 = slc_list_List_Access_new();
+        SLC_UNUSED uint32_t tid_11700 = (*slc_list_List_u32_at_const((&prog->stmtTypes), (size_t)(sid)));
+        SLC_UNUSED bool __discard_11701 = BorrowChecker__valueBorrow(self, ast, prog, s_11696.rhsId, tid_11700, (&accs_11699));
+        SLC_UNUSED bool tainted_11702 = BorrowChecker__valueEscapes(self, ast, prog, s_11696.rhsId, tid_11700);
+        BorrowChecker__defineLocal(self, ast, prog, blk, idx, (&name_11698), tid_11700, s_11696.rhsId, (&s_11696.sp), s_11696.isMut, tainted_11702, (&accs_11699), diags);
+        slc_drop_List_Access(&accs_11699);
+        slc_drop_String(&name_11698);
         break;
     }
     case StmtKind_LetBits:
     {
-        BorrowChecker__check(self, ast, prog, s_11686.rhsId, false, diags);
-        SLC_UNUSED CaseItemNode ci_11693 = (*slc_list_List_CaseItemNode_at_const((&ast->caseItems), (size_t)(s_11686.lhsId)));
+        BorrowChecker__check(self, ast, prog, s_11696.rhsId, false, diags);
+        SLC_UNUSED CaseItemNode ci_11703 = (*slc_list_List_CaseItemNode_at_const((&ast->caseItems), (size_t)(s_11696.lhsId)));
         {
-            uint32_t __lo_11695 = (uint32_t)(((uint32_t)0ULL));
-            uint32_t __hi_11696 = (uint32_t)(ci_11693.segsLen);
-            for (uint32_t __cur_11697 = __lo_11695; __cur_11697 < __hi_11696; __cur_11697++) {
-                SLC_UNUSED uint32_t k_11694 = __cur_11697;
-                SLC_UNUSED BitSegNode seg_11698 = (*slc_list_List_BitSegNode_at_const((&ast->bitSegs), (size_t)((*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(ci_11693.segsStart) + (uint64_t)(k_11694)) & 4294967295ULL))) & 18446744073709551615ULL))))))));
-                if ((seg_11698.kind) != (BitSegKind_Bind)) {
+            uint32_t __lo_11705 = (uint32_t)(((uint32_t)0ULL));
+            uint32_t __hi_11706 = (uint32_t)(ci_11703.segsLen);
+            for (uint32_t __cur_11707 = __lo_11705; __cur_11707 < __hi_11706; __cur_11707++) {
+                SLC_UNUSED uint32_t k_11704 = __cur_11707;
+                SLC_UNUSED BitSegNode seg_11708 = (*slc_list_List_BitSegNode_at_const((&ast->bitSegs), (size_t)((*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(ci_11703.segsStart) + (uint64_t)(k_11704)) & 4294967295ULL))) & 18446744073709551615ULL))))))));
+                if ((seg_11708.kind) != (BitSegKind_Bind)) {
                     continue;
                 }
-                SLC_UNUSED uint32_t tid_11699 = (*slc_list_List_u32_at_const((&prog->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)((*slc_list_List_CaseRes_at_const((&prog->caseRes), (size_t)(s_11686.lhsId))).bindsStart) + (uint64_t)(k_11694)) & 4294967295ULL))) & 18446744073709551615ULL)))));
-                ({ __auto_type __op_11700 = self; __auto_type __op_11701 = ast; __auto_type __op_11702 = prog; __auto_type __op_11703 = blk; __auto_type __op_11704 = idx; __auto_type __op_11705 = slc_list_List_String_at_const((&ast->strs), (size_t)(seg_11698.textId)); __auto_type __op_11706 = tid_11699; __auto_type __op_11707 = s_11686.rhsId; __auto_type __op_11708 = s_11686.isMut; slc_list_List_Access __rd_11709 = slc_list_List_Access_new(); BorrowChecker__defineLocal(__op_11700, __op_11701, __op_11702, __op_11703, __op_11704, __op_11705, __op_11706, __op_11707, (&seg_11698.sp), __op_11708, false, (&__rd_11709), diags); slc_drop_List_Access(&__rd_11709); });
+                SLC_UNUSED uint32_t tid_11709 = (*slc_list_List_u32_at_const((&prog->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)((*slc_list_List_CaseRes_at_const((&prog->caseRes), (size_t)(s_11696.lhsId))).bindsStart) + (uint64_t)(k_11704)) & 4294967295ULL))) & 18446744073709551615ULL)))));
+                ({ __auto_type __op_11710 = self; __auto_type __op_11711 = ast; __auto_type __op_11712 = prog; __auto_type __op_11713 = blk; __auto_type __op_11714 = idx; __auto_type __op_11715 = slc_list_List_String_at_const((&ast->strs), (size_t)(seg_11708.textId)); __auto_type __op_11716 = tid_11709; __auto_type __op_11717 = s_11696.rhsId; __auto_type __op_11718 = s_11696.isMut; slc_list_List_Access __rd_11719 = slc_list_List_Access_new(); BorrowChecker__defineLocal(__op_11710, __op_11711, __op_11712, __op_11713, __op_11714, __op_11715, __op_11716, __op_11717, (&seg_11708.sp), __op_11718, false, (&__rd_11719), diags); slc_drop_List_Access(&__rd_11719); });
             }
         }
         break;
     }
     case StmtKind_LetTuple:
     {
-        BorrowChecker__check(self, ast, prog, s_11686.rhsId, true, diags);
-        SLC_UNUSED ExprNode rex_11710 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(s_11686.rhsId)));
-        SLC_UNUSED ExprRes er_11711 = (*slc_list_List_ExprRes_at_const((&prog->exprRes), (size_t)(s_11686.rhsId)));
+        BorrowChecker__check(self, ast, prog, s_11696.rhsId, true, diags);
+        SLC_UNUSED ExprNode rex_11720 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(s_11696.rhsId)));
+        SLC_UNUSED ExprRes er_11721 = (*slc_list_List_ExprRes_at_const((&prog->exprRes), (size_t)(s_11696.rhsId)));
         {
-            uint32_t __lo_11713 = (uint32_t)(((uint32_t)0ULL));
-            uint32_t __hi_11714 = (uint32_t)(s_11686.extraId);
-            for (uint32_t __cur_11715 = __lo_11713; __cur_11715 < __hi_11714; __cur_11715++) {
-                SLC_UNUSED uint32_t i_11712 = __cur_11715;
-                SLC_UNUSED slc_list_List_Access accs_11716 = slc_list_List_Access_new();
-                SLC_UNUSED bool tainted_11717 = false;
-                if ((((rex_11710.kind) == (ExprKind_TupleLit)) && ((i_11712) < (rex_11710.itemsLen)))) {
-                    SLC_UNUSED uint32_t el_11718 = (*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(rex_11710.itemsStart) + (uint64_t)(i_11712)) & 4294967295ULL))) & 18446744073709551615ULL)))));
-                    SLC_UNUSED bool __discard_11719 = BorrowChecker__localBorrow(self, ast, prog, el_11718, (&accs_11716));
-                    tainted_11717 = BorrowChecker__escapes(self, ast, prog, el_11718);
+            uint32_t __lo_11723 = (uint32_t)(((uint32_t)0ULL));
+            uint32_t __hi_11724 = (uint32_t)(s_11696.extraId);
+            for (uint32_t __cur_11725 = __lo_11723; __cur_11725 < __hi_11724; __cur_11725++) {
+                SLC_UNUSED uint32_t i_11722 = __cur_11725;
+                SLC_UNUSED slc_list_List_Access accs_11726 = slc_list_List_Access_new();
+                SLC_UNUSED bool tainted_11727 = false;
+                if ((((rex_11720.kind) == (ExprKind_TupleLit)) && ((i_11722) < (rex_11720.itemsLen)))) {
+                    SLC_UNUSED uint32_t el_11728 = (*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(rex_11720.itemsStart) + (uint64_t)(i_11722)) & 4294967295ULL))) & 18446744073709551615ULL)))));
+                    SLC_UNUSED bool __discard_11729 = BorrowChecker__localBorrow(self, ast, prog, el_11728, (&accs_11726));
+                    tainted_11727 = BorrowChecker__escapes(self, ast, prog, el_11728);
                 } else {
-                    tainted_11717 = BorrowChecker__escapes(self, ast, prog, s_11686.rhsId);
-                    SLC_UNUSED bool split_11720 = (((er_11711.kind) == (ResKind_CopyOp)) && ((((er_11711.targetId) == (((uint32_t)3ULL))) || ((er_11711.targetId) == (((uint32_t)4ULL))))));
-                    SLC_UNUSED Place p_11721 = ((Place){0});
-                    if (split_11720) {
-                        p_11721 = BorrowChecker__place(self, ast, prog, rex_11710.lhsId);
+                    tainted_11727 = BorrowChecker__escapes(self, ast, prog, s_11696.rhsId);
+                    SLC_UNUSED bool split_11730 = (((er_11721.kind) == (ResKind_CopyOp)) && ((((er_11721.targetId) == (((uint32_t)3ULL))) || ((er_11721.targetId) == (((uint32_t)4ULL))))));
+                    SLC_UNUSED Place p_11731 = ((Place){0});
+                    if (split_11730) {
+                        p_11731 = BorrowChecker__place(self, ast, prog, rex_11720.lhsId);
                     } else {
-                        p_11721 = slc_fn_noPlace();
+                        p_11731 = slc_fn_noPlace();
                     }
-                    if (p_11721.ok) {
-                        SLC_UNUSED uint32_t half_11722 = ({ __auto_type __op_11723 = self; __auto_type __op_11724 = p_11721.path; slc_string __rd_11725 = ({
-    SLC_UNUSED slc_string __if_11726 = ((slc_string){0});
-    if ((i_11712) == (((uint32_t)0ULL))) {
-        __if_11726 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"#low", .len = 4ULL }));
+                    if (p_11731.ok) {
+                        SLC_UNUSED uint32_t half_11732 = ({ __auto_type __op_11733 = self; __auto_type __op_11734 = p_11731.path; slc_string __rd_11735 = ({
+    SLC_UNUSED slc_string __if_11736 = ((slc_string){0});
+    if ((i_11722) == (((uint32_t)0ULL))) {
+        __if_11736 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"#low", .len = 4ULL }));
     } else {
-        __if_11726 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"#high", .len = 5ULL }));
+        __if_11736 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"#high", .len = 5ULL }));
     }
-    __if_11726;
-}); uint32_t __tr_11727 = BorrowChecker__subPath(__op_11723, __op_11724, (&__rd_11725)); slc_drop_String(&__rd_11725); __tr_11727; });
-                        slc_list_List_Access_push((&accs_11716), ((Access){ .varId = p_11721.varId, .path = half_11722, .write = (er_11711.targetId) == (((uint32_t)4ULL)) }));
-                    } else if ((!(split_11720))) {
-                        SLC_UNUSED bool __discard_11729 = BorrowChecker__localBorrow(self, ast, prog, s_11686.rhsId, (&accs_11716));
+    __if_11736;
+}); uint32_t __tr_11737 = BorrowChecker__subPath(__op_11733, __op_11734, (&__rd_11735)); slc_drop_String(&__rd_11735); __tr_11737; });
+                        slc_list_List_Access_push((&accs_11726), ((Access){ .varId = p_11731.varId, .path = half_11732, .write = (er_11721.targetId) == (((uint32_t)4ULL)) }));
+                    } else if ((!(split_11730))) {
+                        SLC_UNUSED bool __discard_11739 = BorrowChecker__localBorrow(self, ast, prog, s_11696.rhsId, (&accs_11726));
                     }
                 }
-                SLC_UNUSED uint32_t tid_11730 = (*slc_list_List_u32_at_const((&prog->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)((*slc_list_List_u32_at_const((&prog->stmtAux), (size_t)(sid)))) + (uint64_t)(i_11712)) & 4294967295ULL))) & 18446744073709551615ULL)))));
-                BorrowChecker__defineLocal(self, ast, prog, blk, idx, slc_list_List_String_at_const((&ast->strs), (size_t)((*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(s_11686.lhsId) + (uint64_t)(i_11712)) & 4294967295ULL))) & 18446744073709551615ULL))))))), tid_11730, s_11686.rhsId, (&s_11686.sp), s_11686.isMut, tainted_11717, (&accs_11716), diags);
-                slc_drop_List_Access(&accs_11716);
+                SLC_UNUSED uint32_t tid_11740 = (*slc_list_List_u32_at_const((&prog->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)((*slc_list_List_u32_at_const((&prog->stmtAux), (size_t)(sid)))) + (uint64_t)(i_11722)) & 4294967295ULL))) & 18446744073709551615ULL)))));
+                BorrowChecker__defineLocal(self, ast, prog, blk, idx, slc_list_List_String_at_const((&ast->strs), (size_t)((*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(s_11696.lhsId) + (uint64_t)(i_11722)) & 4294967295ULL))) & 18446744073709551615ULL))))))), tid_11740, s_11696.rhsId, (&s_11696.sp), s_11696.isMut, tainted_11727, (&accs_11726), diags);
+                slc_drop_List_Access(&accs_11726);
             }
         }
         break;
     }
     case StmtKind_Return:
     {
-        BorrowChecker__checkReturned(self, ast, prog, s_11686.rhsId, diags);
-        BorrowChecker__checkLinearConsumed(self, ((uint32_t)0ULL), ((uint32_t)0ULL), (&s_11686.sp), ((slc_str){ .ptr = (const uint8_t*)"returning", .len = 9ULL }), diags);
+        BorrowChecker__checkReturned(self, ast, prog, s_11696.rhsId, diags);
+        BorrowChecker__checkLinearConsumed(self, ((uint32_t)0ULL), ((uint32_t)0ULL), (&s_11696.sp), ((slc_str){ .ptr = (const uint8_t*)"returning", .len = 9ULL }), diags);
         self->diverged = true;
         break;
     }
     case StmtKind_Become:
     {
-        BorrowChecker__check(self, ast, prog, s_11686.rhsId, false, diags);
-        SLC_UNUSED slc_list_List_CallPart parts_11731 = slc_list_List_CallPart_new();
-        if ((s_11686.rhsId) != (NO_ID)) {
-            BorrowChecker__callParts(self, ast, prog, s_11686.rhsId, (&parts_11731));
+        BorrowChecker__check(self, ast, prog, s_11696.rhsId, false, diags);
+        SLC_UNUSED slc_list_List_CallPart parts_11741 = slc_list_List_CallPart_new();
+        if ((s_11696.rhsId) != (NO_ID)) {
+            BorrowChecker__callParts(self, ast, prog, s_11696.rhsId, (&parts_11741));
         }
         {
-            size_t __lo_11733 = (size_t)(((size_t)0ULL));
-            size_t __hi_11734 = (size_t)(slc_list_List_CallPart_len((&parts_11731)));
-            for (size_t __cur_11735 = __lo_11733; __cur_11735 < __hi_11734; __cur_11735++) {
-                SLC_UNUSED size_t i_11732 = __cur_11735;
-                if (BorrowChecker__escapes(self, ast, prog, (*slc_list_List_CallPart_at_const((&parts_11731), (size_t)(i_11732))).eid)) {
-                    BorrowChecker__errorStr(self, ((slc_str){ .ptr = (const uint8_t*)"E0306", .len = 5ULL }), (&(*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)((*slc_list_List_CallPart_at_const((&parts_11731), (size_t)(i_11732))).eid))).sp), ((slc_str){ .ptr = (const uint8_t*)"`become` cannot pass a pointer to a local variable, or a borrow of one", .len = 70ULL }), diags);
+            size_t __lo_11743 = (size_t)(((size_t)0ULL));
+            size_t __hi_11744 = (size_t)(slc_list_List_CallPart_len((&parts_11741)));
+            for (size_t __cur_11745 = __lo_11743; __cur_11745 < __hi_11744; __cur_11745++) {
+                SLC_UNUSED size_t i_11742 = __cur_11745;
+                if (BorrowChecker__escapes(self, ast, prog, (*slc_list_List_CallPart_at_const((&parts_11741), (size_t)(i_11742))).eid)) {
+                    BorrowChecker__errorStr(self, ((slc_str){ .ptr = (const uint8_t*)"E0306", .len = 5ULL }), (&(*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)((*slc_list_List_CallPart_at_const((&parts_11741), (size_t)(i_11742))).eid))).sp), ((slc_str){ .ptr = (const uint8_t*)"`become` cannot pass a pointer to a local variable, or a borrow of one", .len = 70ULL }), diags);
                 }
             }
         }
         {
-            size_t __lo_11737 = (size_t)(((size_t)0ULL));
-            size_t __hi_11738 = (size_t)(slc_list_List_BorrowVar_len((&self->vars)));
-            for (size_t __cur_11739 = __lo_11737; __cur_11739 < __hi_11738; __cur_11739++) {
-                SLC_UNUSED size_t i_11736 = __cur_11739;
-                SLC_UNUSED BorrowVar v_11740 = (*slc_list_List_BorrowVar_at_const((&self->vars), (size_t)(i_11736)));
-                if ((((!(v_11740.ownsDrop))) || (BorrowChecker__isGone(self, v_11740.id)))) {
+            size_t __lo_11747 = (size_t)(((size_t)0ULL));
+            size_t __hi_11748 = (size_t)(slc_list_List_BorrowVar_len((&self->vars)));
+            for (size_t __cur_11749 = __lo_11747; __cur_11749 < __hi_11748; __cur_11749++) {
+                SLC_UNUSED size_t i_11746 = __cur_11749;
+                SLC_UNUSED BorrowVar v_11750 = (*slc_list_List_BorrowVar_at_const((&self->vars), (size_t)(i_11746)));
+                if ((((!(v_11750.ownsDrop))) || (BorrowChecker__isGone(self, v_11750.id)))) {
                     continue;
                 }
-                SLC_UNUSED slc_string msg_11741 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"`become` discards the frame while `", .len = 35ULL }));
-                slc_string_push_str((&msg_11741), slc_string_as_str(slc_list_List_String_at_const((&self->strs), (size_t)(v_11740.name))));
-                slc_string_push_str((&msg_11741), ((slc_str){ .ptr = (const uint8_t*)"` may still own memory; `move` it before the call", .len = 49ULL }));
-                BorrowChecker__error(self, ((slc_str){ .ptr = (const uint8_t*)"E0306", .len = 5ULL }), (&s_11686.sp), slc_take_String((&msg_11741)), diags);
-                slc_drop_String(&msg_11741);
+                SLC_UNUSED slc_string msg_11751 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"`become` discards the frame while `", .len = 35ULL }));
+                slc_string_push_str((&msg_11751), slc_string_as_str(slc_list_List_String_at_const((&self->strs), (size_t)(v_11750.name))));
+                slc_string_push_str((&msg_11751), ((slc_str){ .ptr = (const uint8_t*)"` may still own memory; `move` it before the call", .len = 49ULL }));
+                BorrowChecker__error(self, ((slc_str){ .ptr = (const uint8_t*)"E0306", .len = 5ULL }), (&s_11696.sp), slc_take_String((&msg_11751)), diags);
+                slc_drop_String(&msg_11751);
             }
         }
         self->diverged = true;
-        slc_drop_List_CallPart(&parts_11731);
+        slc_drop_List_CallPart(&parts_11741);
         break;
     }
     case StmtKind_Break:
     {
-        BorrowChecker__leaveLoop(self, true, (&s_11686.sp), diags);
+        BorrowChecker__leaveLoop(self, true, (&s_11696.sp), diags);
         break;
     }
     case StmtKind_Continue:
     {
-        BorrowChecker__leaveLoop(self, false, (&s_11686.sp), diags);
+        BorrowChecker__leaveLoop(self, false, (&s_11696.sp), diags);
         break;
     }
     case StmtKind_Defer:
     {
-        BorrowChecker__checkBlock(self, ast, prog, s_11686.rhsId, false, diags);
+        BorrowChecker__checkBlock(self, ast, prog, s_11696.rhsId, false, diags);
         break;
     }
     case StmtKind_While:
     {
-        BorrowChecker__checkLoop(self, ast, prog, s_11686.lhsId, s_11686.rhsId, NO_ID, false, diags);
+        BorrowChecker__checkLoop(self, ast, prog, s_11696.lhsId, s_11696.rhsId, NO_ID, false, diags);
         break;
     }
     case StmtKind_ForIn:
     {
-        BorrowChecker__checkForIn(self, ast, prog, sid, (&s_11686), diags);
+        BorrowChecker__checkForIn(self, ast, prog, sid, (&s_11696), diags);
         break;
     }
     case StmtKind_ForClause:
     {
         BorrowChecker__pushScope(self);
         BorrowChecker__pushFrame(self);
-        BorrowChecker__checkStmt(self, ast, prog, NO_ID, ((uint32_t)0ULL), s_11686.lhsId, diags);
-        BorrowChecker__checkLoop(self, ast, prog, s_11686.rhsId, s_11686.auxStart, s_11686.extraId, false, diags);
+        BorrowChecker__checkStmt(self, ast, prog, NO_ID, ((uint32_t)0ULL), s_11696.lhsId, diags);
+        BorrowChecker__checkLoop(self, ast, prog, s_11696.rhsId, s_11696.auxStart, s_11696.extraId, false, diags);
         BorrowChecker__popFrame(self);
         BorrowChecker__popScope(self, diags);
         break;
     }
     case StmtKind_Assign:
     {
-        BorrowChecker__checkAssign(self, ast, prog, blk, idx, (&s_11686), diags);
+        BorrowChecker__checkAssign(self, ast, prog, blk, idx, (&s_11696), diags);
         break;
     }
     case StmtKind_Expr:
     {
-        BorrowChecker__check(self, ast, prog, s_11686.rhsId, false, diags);
-        if ((s_11686.rhsId) == (NO_ID)) {
+        BorrowChecker__check(self, ast, prog, s_11696.rhsId, false, diags);
+        if ((s_11696.rhsId) == (NO_ID)) {
             return;
         }
-        if (((*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(s_11686.rhsId))).kind) == (ExprKind_Spawn)) {
-            BorrowChecker__errorStr(self, ((slc_str){ .ptr = (const uint8_t*)"E0314", .len = 5ULL }), (&s_11686.sp), ((slc_str){ .ptr = (const uint8_t*)"`spawn` handle must be bound to a variable", .len = 42ULL }), diags);
+        if (((*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(s_11696.rhsId))).kind) == (ExprKind_Spawn)) {
+            BorrowChecker__errorStr(self, ((slc_str){ .ptr = (const uint8_t*)"E0314", .len = 5ULL }), (&s_11696.sp), ((slc_str){ .ptr = (const uint8_t*)"`spawn` handle must be bound to a variable", .len = 42ULL }), diags);
         }
-        if (slc_fn_typeHas(ast, prog, (*slc_list_List_u32_at_const((&prog->exprTypes), (size_t)(s_11686.rhsId))), TypeTrait_Linear, ((uint32_t)0ULL))) {
-            BorrowChecker__errorStr(self, ((slc_str){ .ptr = (const uint8_t*)"E0315", .len = 5ULL }), (&s_11686.sp), ((slc_str){ .ptr = (const uint8_t*)"cannot discard `@linear` value", .len = 30ULL }), diags);
+        if (slc_fn_typeHas(ast, prog, (*slc_list_List_u32_at_const((&prog->exprTypes), (size_t)(s_11696.rhsId))), TypeTrait_Linear, ((uint32_t)0ULL))) {
+            BorrowChecker__errorStr(self, ((slc_str){ .ptr = (const uint8_t*)"E0315", .len = 5ULL }), (&s_11696.sp), ((slc_str){ .ptr = (const uint8_t*)"cannot discard `@linear` value", .len = 30ULL }), diags);
         }
         break;
     }
@@ -45681,15 +45722,15 @@ static SLC_UNUSED bool BorrowChecker__valueBorrow(BorrowChecker* self, const Ast
     if ((eid) == (NO_ID)) {
         return false;
     }
-    SLC_UNUSED uint32_t vid_11742 = slc_fn_viewOf(prog, tid, (*slc_list_List_u32_at_const((&prog->exprTypes), (size_t)(eid))));
-    if ((vid_11742) == (NO_ID)) {
+    SLC_UNUSED uint32_t vid_11752 = slc_fn_viewOf(prog, tid, (*slc_list_List_u32_at_const((&prog->exprTypes), (size_t)(eid))));
+    if ((vid_11752) == (NO_ID)) {
         return BorrowChecker__localBorrow(self, ast, prog, eid, out);
     }
-    SLC_UNUSED Place p_11743 = BorrowChecker__place(self, ast, prog, eid);
-    if (p_11743.ok) {
-        BorrowChecker__viewAccesses(self, prog, (&p_11743), vid_11742, true, ((uint32_t)0ULL), out);
+    SLC_UNUSED Place p_11753 = BorrowChecker__place(self, ast, prog, eid);
+    if (p_11753.ok) {
+        BorrowChecker__viewAccesses(self, prog, (&p_11753), vid_11752, true, ((uint32_t)0ULL), out);
     }
-    return p_11743.ok;
+    return p_11753.ok;
 }
 
 static SLC_UNUSED bool BorrowChecker__valueEscapes(BorrowChecker* self, const Ast* ast, const CheckedProg* prog, uint32_t eid, uint32_t tid) {
@@ -45697,133 +45738,133 @@ static SLC_UNUSED bool BorrowChecker__valueEscapes(BorrowChecker* self, const As
         return false;
     }
     if ((slc_fn_viewOf(prog, tid, (*slc_list_List_u32_at_const((&prog->exprTypes), (size_t)(eid))))) != (NO_ID)) {
-        SLC_UNUSED Place p_11744 = BorrowChecker__place(self, ast, prog, eid);
-        return ((((p_11744.ok) && (p_11744.direct))) && (BorrowChecker__isOwnedHere(self, (&p_11744), prog)));
+        SLC_UNUSED Place p_11754 = BorrowChecker__place(self, ast, prog, eid);
+        return ((((p_11754.ok) && (p_11754.direct))) && (BorrowChecker__isOwnedHere(self, (&p_11754), prog)));
     }
     return BorrowChecker__escapes(self, ast, prog, eid);
 }
 
 static SLC_UNUSED void BorrowChecker__checkAssignedPlace(BorrowChecker* self, const Ast* ast, const CheckedProg* prog, uint32_t eid, bool refill, DiagBag* diags) {
     BorrowChecker__needMut(self, ast, prog, eid, diags);
-    SLC_UNUSED Span sp_11745 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(eid))).sp;
+    SLC_UNUSED Span sp_11755 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(eid))).sp;
     BorrowChecker__checkPlaceParts(self, ast, prog, eid, diags);
-    SLC_UNUSED Place p_11746 = BorrowChecker__place(self, ast, prog, eid);
-    if ((!(p_11746.ok))) {
+    SLC_UNUSED Place p_11756 = BorrowChecker__place(self, ast, prog, eid);
+    if ((!(p_11756.ok))) {
         return;
     }
-    BorrowChecker__checkNotMoved(self, (&p_11746), (&sp_11745), refill, diags);
-    BorrowChecker__checkPlaceAccess(self, (&p_11746), true, (&sp_11745), diags);
-    if ((((((!(refill))) || ((!(p_11746.direct))))) || ((p_11746.varId) == (NO_ID)))) {
+    BorrowChecker__checkNotMoved(self, (&p_11756), (&sp_11755), refill, diags);
+    BorrowChecker__checkPlaceAccess(self, (&p_11756), true, (&sp_11755), diags);
+    if ((((((!(refill))) || ((!(p_11756.direct))))) || ((p_11756.varId) == (NO_ID)))) {
         return;
     }
-    SLC_UNUSED bool moved_11747 = false;
-    SLC_UNUSED slc_list_List_FlowEntry kept_11748 = slc_list_List_FlowEntry_new();
+    SLC_UNUSED bool moved_11757 = false;
+    SLC_UNUSED slc_list_List_FlowEntry kept_11758 = slc_list_List_FlowEntry_new();
     {
-        size_t __lo_11750 = (size_t)(((size_t)0ULL));
-        size_t __hi_11751 = (size_t)(slc_list_List_FlowEntry_len((&self->flow)));
-        for (size_t __cur_11752 = __lo_11750; __cur_11752 < __hi_11751; __cur_11752++) {
-            SLC_UNUSED size_t i_11749 = __cur_11752;
-            SLC_UNUSED FlowEntry f_11753 = (*slc_list_List_FlowEntry_at_const((&self->flow), (size_t)(i_11749)));
-            if ((((((f_11753.varId) == (p_11746.varId)) && ((f_11753.kind) == (FlowKind_Part)))) && (slc_fn_pathsMatch(slc_list_List_String_at_const((&self->strs), (size_t)(p_11746.path)), slc_list_List_String_at_const((&self->strs), (size_t)(f_11753.path)), true)))) {
-                moved_11747 = true;
+        size_t __lo_11760 = (size_t)(((size_t)0ULL));
+        size_t __hi_11761 = (size_t)(slc_list_List_FlowEntry_len((&self->flow)));
+        for (size_t __cur_11762 = __lo_11760; __cur_11762 < __hi_11761; __cur_11762++) {
+            SLC_UNUSED size_t i_11759 = __cur_11762;
+            SLC_UNUSED FlowEntry f_11763 = (*slc_list_List_FlowEntry_at_const((&self->flow), (size_t)(i_11759)));
+            if ((((((f_11763.varId) == (p_11756.varId)) && ((f_11763.kind) == (FlowKind_Part)))) && (slc_fn_pathsMatch(slc_list_List_String_at_const((&self->strs), (size_t)(p_11756.path)), slc_list_List_String_at_const((&self->strs), (size_t)(f_11763.path)), true)))) {
+                moved_11757 = true;
             } else {
-                slc_list_List_FlowEntry_push((&kept_11748), f_11753);
+                slc_list_List_FlowEntry_push((&kept_11758), f_11763);
             }
         }
     }
-    slc_list_List_FlowEntry __mv_11754 = ((slc_list_List_FlowEntry){0});
-    __mv_11754 = slc_take_List_FlowEntry((&kept_11748));
-    slc_list_List_FlowEntry* __slot_11755 = (&self->flow);
-    slc_drop_List_FlowEntry(__slot_11755);
-    *__slot_11755 = __mv_11754;
-    if ((((!(moved_11747))) && (slc_fn_typeHas(ast, prog, (*slc_list_List_u32_at_const((&prog->exprTypes), (size_t)(eid))), TypeTrait_Linear, ((uint32_t)0ULL))))) {
-        BorrowChecker__errorStr(self, ((slc_str){ .ptr = (const uint8_t*)"E0315", .len = 5ULL }), (&sp_11745), ((slc_str){ .ptr = (const uint8_t*)"cannot overwrite a `@linear` value that is not consumed", .len = 55ULL }), diags);
+    slc_list_List_FlowEntry __mv_11764 = ((slc_list_List_FlowEntry){0});
+    __mv_11764 = slc_take_List_FlowEntry((&kept_11758));
+    slc_list_List_FlowEntry* __slot_11765 = (&self->flow);
+    slc_drop_List_FlowEntry(__slot_11765);
+    *__slot_11765 = __mv_11764;
+    if ((((!(moved_11757))) && (slc_fn_typeHas(ast, prog, (*slc_list_List_u32_at_const((&prog->exprTypes), (size_t)(eid))), TypeTrait_Linear, ((uint32_t)0ULL))))) {
+        BorrowChecker__errorStr(self, ((slc_str){ .ptr = (const uint8_t*)"E0315", .len = 5ULL }), (&sp_11755), ((slc_str){ .ptr = (const uint8_t*)"cannot overwrite a `@linear` value that is not consumed", .len = 55ULL }), diags);
     }
-    slc_drop_List_FlowEntry(&kept_11748);
+    slc_drop_List_FlowEntry(&kept_11758);
 }
 
 static SLC_UNUSED void BorrowChecker__checkAssign(BorrowChecker* self, const Ast* ast, const CheckedProg* prog, uint32_t blk, uint32_t idx, const StmtNode* s, DiagBag* diags) {
     BorrowChecker__check(self, ast, prog, s->rhsId, (s->assignOp) == (AssignOp_Eq), diags);
-    SLC_UNUSED Place p_11756 = BorrowChecker__place(self, ast, prog, s->lhsId);
-    if ((((((((((s->assignOp) != (AssignOp_Eq)) || ((!(p_11756.ok))))) || ((!(p_11756.direct))))) || ((p_11756.varId) == (NO_ID)))) || ((!(BorrowChecker__isRoot(self, (&p_11756))))))) {
+    SLC_UNUSED Place p_11766 = BorrowChecker__place(self, ast, prog, s->lhsId);
+    if ((((((((((s->assignOp) != (AssignOp_Eq)) || ((!(p_11766.ok))))) || ((!(p_11766.direct))))) || ((p_11766.varId) == (NO_ID)))) || ((!(BorrowChecker__isRoot(self, (&p_11766))))))) {
         BorrowChecker__checkAssignedPlace(self, ast, prog, s->lhsId, (s->assignOp) == (AssignOp_Eq), diags);
         return;
     }
     BorrowChecker__needMut(self, ast, prog, s->lhsId, diags);
-    BorrowChecker__checkPlaceAccess(self, (&p_11756), true, (&(*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(s->lhsId))).sp), diags);
-    SLC_UNUSED BorrowVar v_11757 = (*slc_list_List_BorrowVar_at_const((&self->vars), (size_t)(BorrowChecker__varIndex(self, p_11756.varId))));
-    if (((v_11757.isLinear) && ((!(BorrowChecker__isGone(self, v_11757.id)))))) {
+    BorrowChecker__checkPlaceAccess(self, (&p_11766), true, (&(*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(s->lhsId))).sp), diags);
+    SLC_UNUSED BorrowVar v_11767 = (*slc_list_List_BorrowVar_at_const((&self->vars), (size_t)(BorrowChecker__varIndex(self, p_11766.varId))));
+    if (((v_11767.isLinear) && ((!(BorrowChecker__isGone(self, v_11767.id)))))) {
         BorrowChecker__errorStr(self, ((slc_str){ .ptr = (const uint8_t*)"E0315", .len = 5ULL }), (&(*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(s->lhsId))).sp), ((slc_str){ .ptr = (const uint8_t*)"cannot overwrite a `@linear` value that is not consumed", .len = 55ULL }), diags);
     }
-    BorrowChecker__dropFlow(self, v_11757.id, FlowKind_Whole);
-    BorrowChecker__dropFlow(self, v_11757.id, FlowKind_Part);
-    SLC_UNUSED bool tainted_11758 = BorrowChecker__valueEscapes(self, ast, prog, s->rhsId, v_11757.typeId);
-    BorrowChecker__setTaint(self, v_11757.id, tainted_11758);
-    SLC_UNUSED slc_list_List_Access accs_11759 = slc_list_List_Access_new();
-    SLC_UNUSED bool isBorrow_11760 = BorrowChecker__valueBorrow(self, ast, prog, s->rhsId, v_11757.typeId, (&accs_11759));
-    SLC_UNUSED uint32_t last_11761 = BorrowChecker__lastUse(self, ast, blk, idx, slc_list_List_String_at_const((&self->strs), (size_t)(v_11757.name)));
+    BorrowChecker__dropFlow(self, v_11767.id, FlowKind_Whole);
+    BorrowChecker__dropFlow(self, v_11767.id, FlowKind_Part);
+    SLC_UNUSED bool tainted_11768 = BorrowChecker__valueEscapes(self, ast, prog, s->rhsId, v_11767.typeId);
+    BorrowChecker__setTaint(self, v_11767.id, tainted_11768);
+    SLC_UNUSED slc_list_List_Access accs_11769 = slc_list_List_Access_new();
+    SLC_UNUSED bool isBorrow_11770 = BorrowChecker__valueBorrow(self, ast, prog, s->rhsId, v_11767.typeId, (&accs_11769));
+    SLC_UNUSED uint32_t last_11771 = BorrowChecker__lastUse(self, ast, blk, idx, slc_list_List_String_at_const((&self->strs), (size_t)(v_11767.name)));
     {
-        size_t __lo_11763 = (size_t)(((size_t)0ULL));
-        size_t __hi_11764 = (size_t)(slc_list_List_Borrow_len((&self->borrows)));
-        for (size_t __cur_11765 = __lo_11763; __cur_11765 < __hi_11764; __cur_11765++) {
-            SLC_UNUSED size_t i_11762 = __cur_11765;
-            if (((*slc_list_List_Borrow_at_const((&self->borrows), (size_t)(i_11762))).varId) != (v_11757.id)) {
+        size_t __lo_11773 = (size_t)(((size_t)0ULL));
+        size_t __hi_11774 = (size_t)(slc_list_List_Borrow_len((&self->borrows)));
+        for (size_t __cur_11775 = __lo_11773; __cur_11775 < __hi_11774; __cur_11775++) {
+            SLC_UNUSED size_t i_11772 = __cur_11775;
+            if (((*slc_list_List_Borrow_at_const((&self->borrows), (size_t)(i_11772))).varId) != (v_11767.id)) {
                 continue;
             }
-            SLC_UNUSED uint32_t id_11766 = (*slc_list_List_Borrow_at_const((&self->borrows), (size_t)(i_11762))).id;
-            if (((*slc_list_List_Borrow_at_const((&self->borrows), (size_t)(i_11762))).frame) == (self->frame)) {
-                BorrowChecker__removeBorrowAccs(self, id_11766);
-                (*slc_list_List_Borrow_at_mut((&self->borrows), (size_t)(i_11762))).lastUse = last_11761;
+            SLC_UNUSED uint32_t id_11776 = (*slc_list_List_Borrow_at_const((&self->borrows), (size_t)(i_11772))).id;
+            if (((*slc_list_List_Borrow_at_const((&self->borrows), (size_t)(i_11772))).frame) == (self->frame)) {
+                BorrowChecker__removeBorrowAccs(self, id_11776);
+                (*slc_list_List_Borrow_at_mut((&self->borrows), (size_t)(i_11772))).lastUse = last_11771;
             }
             {
-                size_t __lo_11768 = (size_t)(((size_t)0ULL));
-                size_t __hi_11769 = (size_t)(slc_list_List_Access_len((&accs_11759)));
-                for (size_t __cur_11770 = __lo_11768; __cur_11770 < __hi_11769; __cur_11770++) {
-                    SLC_UNUSED size_t j_11767 = __cur_11770;
-                    slc_list_List_BorrowAccess_push((&self->borrowAccs), ((BorrowAccess){ .borrow = id_11766, .acc = (*slc_list_List_Access_at_const((&accs_11759), (size_t)(j_11767))) }));
+                size_t __lo_11778 = (size_t)(((size_t)0ULL));
+                size_t __hi_11779 = (size_t)(slc_list_List_Access_len((&accs_11769)));
+                for (size_t __cur_11780 = __lo_11778; __cur_11780 < __hi_11779; __cur_11780++) {
+                    SLC_UNUSED size_t j_11777 = __cur_11780;
+                    slc_list_List_BorrowAccess_push((&self->borrowAccs), ((BorrowAccess){ .borrow = id_11776, .acc = (*slc_list_List_Access_at_const((&accs_11769), (size_t)(j_11777))) }));
                 }
             }
-            slc_drop_List_Access(&accs_11759);
+            slc_drop_List_Access(&accs_11769);
             return;
         }
     }
-    if ((!(isBorrow_11760))) {
-        slc_drop_List_Access(&accs_11759);
+    if ((!(isBorrow_11770))) {
+        slc_drop_List_Access(&accs_11769);
         return;
     }
-    SLC_UNUSED bool outer_11772 = ((*slc_list_List_BorrowVar_at_const((&self->vars), (size_t)(BorrowChecker__varIndex(self, v_11757.id)))).id) < (BorrowChecker__firstVarOfScope(self));
-    if (outer_11772) {
-        ({ __auto_type __op_11773 = self; __auto_type __op_11774 = v_11757.id; __auto_type __op_11775 = BorrowChecker__frameOfVar(self, v_11757.id); __auto_type __op_11776 = BC_FOREVER; BorrowChecker__addBorrow(__op_11773, __op_11774, __op_11775, __op_11776, (&s->sp), (&accs_11759)); });
-    } else if ((last_11761) > (idx)) {
-        BorrowChecker__addBorrow(self, v_11757.id, self->frame, last_11761, (&s->sp), (&accs_11759));
+    SLC_UNUSED bool outer_11782 = ((*slc_list_List_BorrowVar_at_const((&self->vars), (size_t)(BorrowChecker__varIndex(self, v_11767.id)))).id) < (BorrowChecker__firstVarOfScope(self));
+    if (outer_11782) {
+        ({ __auto_type __op_11783 = self; __auto_type __op_11784 = v_11767.id; __auto_type __op_11785 = BorrowChecker__frameOfVar(self, v_11767.id); __auto_type __op_11786 = BC_FOREVER; BorrowChecker__addBorrow(__op_11783, __op_11784, __op_11785, __op_11786, (&s->sp), (&accs_11769)); });
+    } else if ((last_11771) > (idx)) {
+        BorrowChecker__addBorrow(self, v_11767.id, self->frame, last_11771, (&s->sp), (&accs_11769));
     }
-    slc_drop_List_Access(&accs_11759);
+    slc_drop_List_Access(&accs_11769);
 }
 
 static SLC_UNUSED uint32_t BorrowChecker__firstVarOfScope(const BorrowChecker* self) {
-    SLC_UNUSED size_t mark_11777 = ((size_t)((uint64_t)((*slc_list_List_u32_at_const((&self->scopeMarks), (size_t)(((size_t)(((uint64_t)(slc_list_List_u32_len((&self->scopeMarks))) - (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL)))))) & 18446744073709551615ULL));
-    if ((mark_11777) < (slc_list_List_BorrowVar_len((&self->vars)))) {
-        return (*slc_list_List_BorrowVar_at_const((&self->vars), (size_t)(mark_11777))).id;
+    SLC_UNUSED size_t mark_11787 = ((size_t)((uint64_t)((*slc_list_List_u32_at_const((&self->scopeMarks), (size_t)(((size_t)(((uint64_t)(slc_list_List_u32_len((&self->scopeMarks))) - (uint64_t)(((size_t)1ULL))) & 18446744073709551615ULL)))))) & 18446744073709551615ULL));
+    if ((mark_11787) < (slc_list_List_BorrowVar_len((&self->vars)))) {
+        return (*slc_list_List_BorrowVar_at_const((&self->vars), (size_t)(mark_11787))).id;
     } else {
         return self->nextVar;
     }
 }
 
 static SLC_UNUSED uint32_t BorrowChecker__frameOfVar(const BorrowChecker* self, uint32_t id) {
-    SLC_UNUSED uint32_t at_11778 = ((uint32_t)((uint64_t)(BorrowChecker__varIndex(self, id)) & 4294967295ULL));
-    SLC_UNUSED uint32_t inner_11779 = ((uint32_t)0ULL);
+    SLC_UNUSED uint32_t at_11788 = ((uint32_t)((uint64_t)(BorrowChecker__varIndex(self, id)) & 4294967295ULL));
+    SLC_UNUSED uint32_t inner_11789 = ((uint32_t)0ULL);
     {
-        size_t __lo_11781 = (size_t)(((size_t)0ULL));
-        size_t __hi_11782 = (size_t)(slc_list_List_u32_len((&self->scopeMarks)));
-        for (size_t __cur_11783 = __lo_11781; __cur_11783 < __hi_11782; __cur_11783++) {
-            SLC_UNUSED size_t i_11780 = __cur_11783;
-            if (((*slc_list_List_u32_at_const((&self->scopeMarks), (size_t)(i_11780)))) > (at_11778)) {
-                inner_11779 = ((uint32_t)(((uint64_t)(inner_11779) + (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL));
+        size_t __lo_11791 = (size_t)(((size_t)0ULL));
+        size_t __hi_11792 = (size_t)(slc_list_List_u32_len((&self->scopeMarks)));
+        for (size_t __cur_11793 = __lo_11791; __cur_11793 < __hi_11792; __cur_11793++) {
+            SLC_UNUSED size_t i_11790 = __cur_11793;
+            if (((*slc_list_List_u32_at_const((&self->scopeMarks), (size_t)(i_11790)))) > (at_11788)) {
+                inner_11789 = ((uint32_t)(((uint64_t)(inner_11789) + (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL));
             }
         }
     }
-    if ((inner_11779) < (self->frame)) {
-        return ((uint32_t)(((uint64_t)(self->frame) - (uint64_t)(inner_11779)) & 4294967295ULL));
+    if ((inner_11789) < (self->frame)) {
+        return ((uint32_t)(((uint64_t)(self->frame) - (uint64_t)(inner_11789)) & 4294967295ULL));
     } else {
         return ((uint32_t)1ULL);
     }
@@ -45834,11 +45875,11 @@ static SLC_UNUSED void BorrowChecker__leaveLoop(BorrowChecker* self, bool isBrea
         BorrowChecker__checkLinearConsumed(self, self->loopScope, ((uint32_t)0ULL), sp, ((slc_str){ .ptr = (const uint8_t*)"leaving the loop body", .len = 21ULL }), diags);
         slc_list_List_LoopExit_push((&self->loopExits), ((LoopExit){ .isBreak = isBreak, .start = slc_list_List_FlowEntry_len((&self->exitFlow)), .len = slc_list_List_FlowEntry_len((&self->flow)) }));
         {
-            size_t __lo_11786 = (size_t)(((size_t)0ULL));
-            size_t __hi_11787 = (size_t)(slc_list_List_FlowEntry_len((&self->flow)));
-            for (size_t __cur_11788 = __lo_11786; __cur_11788 < __hi_11787; __cur_11788++) {
-                SLC_UNUSED size_t i_11785 = __cur_11788;
-                slc_list_List_FlowEntry_push((&self->exitFlow), (*slc_list_List_FlowEntry_at_const((&self->flow), (size_t)(i_11785))));
+            size_t __lo_11796 = (size_t)(((size_t)0ULL));
+            size_t __hi_11797 = (size_t)(slc_list_List_FlowEntry_len((&self->flow)));
+            for (size_t __cur_11798 = __lo_11796; __cur_11798 < __hi_11797; __cur_11798++) {
+                SLC_UNUSED size_t i_11795 = __cur_11798;
+                slc_list_List_FlowEntry_push((&self->exitFlow), (*slc_list_List_FlowEntry_at_const((&self->flow), (size_t)(i_11795))));
             }
         }
     }
@@ -45846,146 +45887,146 @@ static SLC_UNUSED void BorrowChecker__leaveLoop(BorrowChecker* self, bool isBrea
 }
 
 static SLC_UNUSED void BorrowChecker__checkLoop(BorrowChecker* self, const Ast* ast, const CheckedProg* prog, uint32_t cond, uint32_t body, uint32_t post, bool overSeq, DiagBag* diags) {
-    SLC_UNUSED size_t mark_11789 = slc_list_List_LoopExit_len((&self->loopExits));
-    SLC_UNUSED size_t flowMark_11790 = slc_list_List_FlowEntry_len((&self->exitFlow));
-    SLC_UNUSED uint32_t prevScope_11791 = self->loopScope;
+    SLC_UNUSED size_t mark_11799 = slc_list_List_LoopExit_len((&self->loopExits));
+    SLC_UNUSED size_t flowMark_11800 = slc_list_List_FlowEntry_len((&self->exitFlow));
+    SLC_UNUSED uint32_t prevScope_11801 = self->loopScope;
     self->loopScope = ((uint32_t)((uint64_t)(slc_list_List_u32_len((&self->scopeMarks))) & 4294967295ULL));
     self->loopDepth = ((uint32_t)(((uint64_t)(self->loopDepth) + (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL));
-    SLC_UNUSED slc_list_List_FlowEntry after_11792 = slc_list_List_FlowEntry_new();
-    SLC_UNUSED bool ends_11793 = false;
+    SLC_UNUSED slc_list_List_FlowEntry after_11802 = slc_list_List_FlowEntry_new();
+    SLC_UNUSED bool ends_11803 = false;
     {
-        uint32_t __lo_11795 = (uint32_t)(((uint32_t)((uint64_t)(((uint64_t)0ULL)) & 4294967295ULL)));
-        uint32_t __hi_11796 = (uint32_t)(((uint32_t)2ULL));
-        for (uint32_t __cur_11797 = __lo_11795; __cur_11797 < __hi_11796; __cur_11797++) {
-            SLC_UNUSED uint32_t pass_11794 = __cur_11797;
-            SLC_UNUSED slc_list_List_FlowEntry entry_11798 = slc_fn_copyFlow((&self->flow));
+        uint32_t __lo_11805 = (uint32_t)(((uint32_t)((uint64_t)(((uint64_t)0ULL)) & 4294967295ULL)));
+        uint32_t __hi_11806 = (uint32_t)(((uint32_t)2ULL));
+        for (uint32_t __cur_11807 = __lo_11805; __cur_11807 < __hi_11806; __cur_11807++) {
+            SLC_UNUSED uint32_t pass_11804 = __cur_11807;
+            SLC_UNUSED slc_list_List_FlowEntry entry_11808 = slc_fn_copyFlow((&self->flow));
             self->diverged = false;
             BorrowChecker__check(self, ast, prog, cond, false, diags);
             if ((((cond) != (NO_ID)) || (overSeq))) {
-                slc_list_List_FlowEntry __mv_11799 = ((slc_list_List_FlowEntry){0});
-                if (ends_11793) {
-                    __mv_11799 = slc_fn_mergeFlow((&after_11792), (&self->flow));
+                slc_list_List_FlowEntry __mv_11809 = ((slc_list_List_FlowEntry){0});
+                if (ends_11803) {
+                    __mv_11809 = slc_fn_mergeFlow((&after_11802), (&self->flow));
                 } else {
-                    __mv_11799 = slc_fn_copyFlow((&self->flow));
+                    __mv_11809 = slc_fn_copyFlow((&self->flow));
                 }
-                slc_list_List_FlowEntry* __slot_11800 = (&after_11792);
-                slc_drop_List_FlowEntry(__slot_11800);
-                *__slot_11800 = __mv_11799;
-                ends_11793 = true;
+                slc_list_List_FlowEntry* __slot_11810 = (&after_11802);
+                slc_drop_List_FlowEntry(__slot_11810);
+                *__slot_11810 = __mv_11809;
+                ends_11803 = true;
             }
             BorrowChecker__checkBlock(self, ast, prog, body, false, diags);
-            SLC_UNUSED slc_list_List_FlowEntry back_11801 = slc_fn_copyFlow((&self->flow));
-            SLC_UNUSED bool goesBack_11802 = (!(self->diverged));
-            while ((slc_list_List_LoopExit_len((&self->loopExits))) > (mark_11789)) {
-                SLC_UNUSED LoopExit x_11803 = ({ slc_opt_Opt_LoopExit __co_11804 = slc_list_List_LoopExit_pop((&self->loopExits)); LoopExit __cr_11805 = ((LoopExit){0}); if (__co_11804.has) { __cr_11805 = __co_11804.val; } else { break;
-} __cr_11805; });
-                SLC_UNUSED slc_list_List_FlowEntry f_11806 = slc_list_List_FlowEntry_new();
+            SLC_UNUSED slc_list_List_FlowEntry back_11811 = slc_fn_copyFlow((&self->flow));
+            SLC_UNUSED bool goesBack_11812 = (!(self->diverged));
+            while ((slc_list_List_LoopExit_len((&self->loopExits))) > (mark_11799)) {
+                SLC_UNUSED LoopExit x_11813 = ({ slc_opt_Opt_LoopExit __co_11814 = slc_list_List_LoopExit_pop((&self->loopExits)); LoopExit __cr_11815 = ((LoopExit){0}); if (__co_11814.has) { __cr_11815 = __co_11814.val; } else { break;
+} __cr_11815; });
+                SLC_UNUSED slc_list_List_FlowEntry f_11816 = slc_list_List_FlowEntry_new();
                 {
-                    size_t __lo_11808 = (size_t)(x_11803.start);
-                    size_t __hi_11809 = (size_t)(((size_t)(((uint64_t)(x_11803.start) + (uint64_t)(x_11803.len)) & 18446744073709551615ULL)));
-                    for (size_t __cur_11810 = __lo_11808; __cur_11810 < __hi_11809; __cur_11810++) {
-                        SLC_UNUSED size_t i_11807 = __cur_11810;
-                        slc_list_List_FlowEntry_push((&f_11806), (*slc_list_List_FlowEntry_at_const((&self->exitFlow), (size_t)(i_11807))));
+                    size_t __lo_11818 = (size_t)(x_11813.start);
+                    size_t __hi_11819 = (size_t)(((size_t)(((uint64_t)(x_11813.start) + (uint64_t)(x_11813.len)) & 18446744073709551615ULL)));
+                    for (size_t __cur_11820 = __lo_11818; __cur_11820 < __hi_11819; __cur_11820++) {
+                        SLC_UNUSED size_t i_11817 = __cur_11820;
+                        slc_list_List_FlowEntry_push((&f_11816), (*slc_list_List_FlowEntry_at_const((&self->exitFlow), (size_t)(i_11817))));
                     }
                 }
-                if (x_11803.isBreak) {
-                    slc_list_List_FlowEntry __mv_11811 = ((slc_list_List_FlowEntry){0});
-                    if (ends_11793) {
-                        __mv_11811 = slc_fn_mergeFlow((&after_11792), (&f_11806));
+                if (x_11813.isBreak) {
+                    slc_list_List_FlowEntry __mv_11821 = ((slc_list_List_FlowEntry){0});
+                    if (ends_11803) {
+                        __mv_11821 = slc_fn_mergeFlow((&after_11802), (&f_11816));
                     } else {
-                        __mv_11811 = slc_fn_copyFlow((&f_11806));
+                        __mv_11821 = slc_fn_copyFlow((&f_11816));
                     }
-                    slc_list_List_FlowEntry* __slot_11812 = (&after_11792);
-                    slc_drop_List_FlowEntry(__slot_11812);
-                    *__slot_11812 = __mv_11811;
-                    ends_11793 = true;
+                    slc_list_List_FlowEntry* __slot_11822 = (&after_11802);
+                    slc_drop_List_FlowEntry(__slot_11822);
+                    *__slot_11822 = __mv_11821;
+                    ends_11803 = true;
                 } else {
-                    slc_list_List_FlowEntry __mv_11813 = ((slc_list_List_FlowEntry){0});
-                    if (goesBack_11802) {
-                        __mv_11813 = slc_fn_mergeFlow((&back_11801), (&f_11806));
+                    slc_list_List_FlowEntry __mv_11823 = ((slc_list_List_FlowEntry){0});
+                    if (goesBack_11812) {
+                        __mv_11823 = slc_fn_mergeFlow((&back_11811), (&f_11816));
                     } else {
-                        __mv_11813 = slc_fn_copyFlow((&f_11806));
+                        __mv_11823 = slc_fn_copyFlow((&f_11816));
                     }
-                    slc_list_List_FlowEntry* __slot_11814 = (&back_11801);
-                    slc_drop_List_FlowEntry(__slot_11814);
-                    *__slot_11814 = __mv_11813;
-                    goesBack_11802 = true;
+                    slc_list_List_FlowEntry* __slot_11824 = (&back_11811);
+                    slc_drop_List_FlowEntry(__slot_11824);
+                    *__slot_11824 = __mv_11823;
+                    goesBack_11812 = true;
                 }
-                slc_drop_List_FlowEntry(&f_11806);
+                slc_drop_List_FlowEntry(&f_11816);
             }
-            while ((slc_list_List_FlowEntry_len((&self->exitFlow))) > (flowMark_11790)) {
-                SLC_UNUSED slc_opt_Opt_FlowEntry __discard_11815 = slc_list_List_FlowEntry_pop((&self->exitFlow));
+            while ((slc_list_List_FlowEntry_len((&self->exitFlow))) > (flowMark_11800)) {
+                SLC_UNUSED slc_opt_Opt_FlowEntry __discard_11825 = slc_list_List_FlowEntry_pop((&self->exitFlow));
             }
-            if ((!(goesBack_11802))) {
-                slc_drop_List_FlowEntry(&back_11801);
-                slc_drop_List_FlowEntry(&entry_11798);
+            if ((!(goesBack_11812))) {
+                slc_drop_List_FlowEntry(&back_11811);
+                slc_drop_List_FlowEntry(&entry_11808);
                 break;
             }
-            slc_list_List_FlowEntry __mv_11816 = ((slc_list_List_FlowEntry){0});
-            __mv_11816 = slc_take_List_FlowEntry((&back_11801));
-            slc_list_List_FlowEntry* __slot_11817 = (&self->flow);
-            slc_drop_List_FlowEntry(__slot_11817);
-            *__slot_11817 = __mv_11816;
+            slc_list_List_FlowEntry __mv_11826 = ((slc_list_List_FlowEntry){0});
+            __mv_11826 = slc_take_List_FlowEntry((&back_11811));
+            slc_list_List_FlowEntry* __slot_11827 = (&self->flow);
+            slc_drop_List_FlowEntry(__slot_11827);
+            *__slot_11827 = __mv_11826;
             self->diverged = false;
             BorrowChecker__checkStmt(self, ast, prog, NO_ID, ((uint32_t)0ULL), post, diags);
-            SLC_UNUSED slc_list_List_FlowEntry next_11818 = slc_fn_mergeFlow((&entry_11798), (&self->flow));
-            if ((((pass_11794) == (((uint32_t)1ULL))) || (slc_fn_sameFlow((&entry_11798), (&next_11818))))) {
+            SLC_UNUSED slc_list_List_FlowEntry next_11828 = slc_fn_mergeFlow((&entry_11808), (&self->flow));
+            if ((((pass_11804) == (((uint32_t)1ULL))) || (slc_fn_sameFlow((&entry_11808), (&next_11828))))) {
                 if ((((cond) != (NO_ID)) || (overSeq))) {
-                    slc_list_List_FlowEntry __mv_11819 = ((slc_list_List_FlowEntry){0});
-                    __mv_11819 = slc_fn_mergeFlow((&after_11792), (&next_11818));
-                    slc_list_List_FlowEntry* __slot_11820 = (&after_11792);
-                    slc_drop_List_FlowEntry(__slot_11820);
-                    *__slot_11820 = __mv_11819;
+                    slc_list_List_FlowEntry __mv_11829 = ((slc_list_List_FlowEntry){0});
+                    __mv_11829 = slc_fn_mergeFlow((&after_11802), (&next_11828));
+                    slc_list_List_FlowEntry* __slot_11830 = (&after_11802);
+                    slc_drop_List_FlowEntry(__slot_11830);
+                    *__slot_11830 = __mv_11829;
                 }
-                slc_drop_List_FlowEntry(&next_11818);
-                slc_drop_List_FlowEntry(&back_11801);
-                slc_drop_List_FlowEntry(&entry_11798);
+                slc_drop_List_FlowEntry(&next_11828);
+                slc_drop_List_FlowEntry(&back_11811);
+                slc_drop_List_FlowEntry(&entry_11808);
                 break;
             }
-            slc_list_List_FlowEntry __mv_11821 = ((slc_list_List_FlowEntry){0});
-            __mv_11821 = slc_fn_copyFlow((&next_11818));
-            slc_list_List_FlowEntry* __slot_11822 = (&self->flow);
-            slc_drop_List_FlowEntry(__slot_11822);
-            *__slot_11822 = __mv_11821;
-            slc_drop_List_FlowEntry(&next_11818);
-            slc_drop_List_FlowEntry(&back_11801);
-            slc_drop_List_FlowEntry(&entry_11798);
+            slc_list_List_FlowEntry __mv_11831 = ((slc_list_List_FlowEntry){0});
+            __mv_11831 = slc_fn_copyFlow((&next_11828));
+            slc_list_List_FlowEntry* __slot_11832 = (&self->flow);
+            slc_drop_List_FlowEntry(__slot_11832);
+            *__slot_11832 = __mv_11831;
+            slc_drop_List_FlowEntry(&next_11828);
+            slc_drop_List_FlowEntry(&back_11811);
+            slc_drop_List_FlowEntry(&entry_11808);
         }
     }
     self->loopDepth = ((uint32_t)(((uint64_t)(self->loopDepth) - (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL));
-    self->loopScope = prevScope_11791;
-    slc_list_List_FlowEntry __mv_11823 = ((slc_list_List_FlowEntry){0});
-    __mv_11823 = slc_take_List_FlowEntry((&after_11792));
-    slc_list_List_FlowEntry* __slot_11824 = (&self->flow);
-    slc_drop_List_FlowEntry(__slot_11824);
-    *__slot_11824 = __mv_11823;
-    self->diverged = (!(ends_11793));
-    slc_drop_List_FlowEntry(&after_11792);
+    self->loopScope = prevScope_11801;
+    slc_list_List_FlowEntry __mv_11833 = ((slc_list_List_FlowEntry){0});
+    __mv_11833 = slc_take_List_FlowEntry((&after_11802));
+    slc_list_List_FlowEntry* __slot_11834 = (&self->flow);
+    slc_drop_List_FlowEntry(__slot_11834);
+    *__slot_11834 = __mv_11833;
+    self->diverged = (!(ends_11803));
+    slc_drop_List_FlowEntry(&after_11802);
 }
 
 static SLC_UNUSED void BorrowChecker__checkForIn(BorrowChecker* self, const Ast* ast, const CheckedProg* prog, uint32_t sid, const StmtNode* s, DiagBag* diags) {
     BorrowChecker__check(self, ast, prog, s->lhsId, false, diags);
     BorrowChecker__pushScope(self);
     BorrowChecker__pushFrame(self);
-    SLC_UNUSED ExprRes er_11825 = (*slc_list_List_ExprRes_at_const((&prog->exprRes), (size_t)(s->lhsId)));
-    SLC_UNUSED bool ofRecv_11826 = (((((er_11825.kind) == (ResKind_ListOp)) && ((er_11825.targetId) == (((uint32_t)7ULL))))) || ((((er_11825.kind) == (ResKind_StringOp)) && ((er_11825.targetId) == (((uint32_t)14ULL))))));
-    SLC_UNUSED Place p_11827 = ({ __auto_type __op_11828 = self; __auto_type __op_11829 = ast; __auto_type __op_11830 = prog; Place __tr_11832 = BorrowChecker__place(__op_11828, __op_11829, __op_11830, ({
-    SLC_UNUSED uint32_t __if_11831 = ((uint32_t)0);
-    if (ofRecv_11826) {
-        __if_11831 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(s->lhsId))).lhsId;
+    SLC_UNUSED ExprRes er_11835 = (*slc_list_List_ExprRes_at_const((&prog->exprRes), (size_t)(s->lhsId)));
+    SLC_UNUSED bool ofRecv_11836 = (((((er_11835.kind) == (ResKind_ListOp)) && ((er_11835.targetId) == (((uint32_t)7ULL))))) || ((((er_11835.kind) == (ResKind_StringOp)) && ((er_11835.targetId) == (((uint32_t)14ULL))))));
+    SLC_UNUSED Place p_11837 = ({ __auto_type __op_11838 = self; __auto_type __op_11839 = ast; __auto_type __op_11840 = prog; Place __tr_11842 = BorrowChecker__place(__op_11838, __op_11839, __op_11840, ({
+    SLC_UNUSED uint32_t __if_11841 = ((uint32_t)0);
+    if (ofRecv_11836) {
+        __if_11841 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(s->lhsId))).lhsId;
     } else {
-        __if_11831 = s->lhsId;
+        __if_11841 = s->lhsId;
     }
-    __if_11831;
-})); __tr_11832; });
-    if (p_11827.ok) {
-        BorrowChecker__addBorrowOf(self, (&p_11827), (&s->sp));
+    __if_11841;
+})); __tr_11842; });
+    if (p_11837.ok) {
+        BorrowChecker__addBorrowOf(self, (&p_11837), (&s->sp));
     }
     if ((s->keyName) != (NO_ID)) {
-        SLC_UNUSED uint32_t __discard_11833 = ({ __auto_type __op_11834 = self; __auto_type __op_11835 = ast; __auto_type __op_11836 = prog; __auto_type __op_11837 = slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&ast->strs), (size_t)(s->keyName)))); __auto_type __op_11838 = TY_USIZE; uint32_t __tr_11839 = BorrowChecker__define(__op_11834, __op_11835, __op_11836, __op_11837, __op_11838, (&s->sp), false, false, false, ParamMode_Read); __tr_11839; });
+        SLC_UNUSED uint32_t __discard_11843 = ({ __auto_type __op_11844 = self; __auto_type __op_11845 = ast; __auto_type __op_11846 = prog; __auto_type __op_11847 = slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&ast->strs), (size_t)(s->keyName)))); __auto_type __op_11848 = TY_USIZE; uint32_t __tr_11849 = BorrowChecker__define(__op_11844, __op_11845, __op_11846, __op_11847, __op_11848, (&s->sp), false, false, false, ParamMode_Read); __tr_11849; });
     }
     if ((s->name) != (NO_ID)) {
-        SLC_UNUSED uint32_t __discard_11840 = ({ __auto_type __op_11841 = self; __auto_type __op_11842 = ast; __auto_type __op_11843 = prog; __auto_type __op_11844 = slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&ast->strs), (size_t)(s->name)))); __auto_type __op_11845 = (*slc_list_List_u32_at_const((&prog->stmtTypes), (size_t)(sid))); uint32_t __tr_11846 = BorrowChecker__define(__op_11841, __op_11842, __op_11843, __op_11844, __op_11845, (&s->sp), false, false, true, ParamMode_Read); __tr_11846; });
+        SLC_UNUSED uint32_t __discard_11850 = ({ __auto_type __op_11851 = self; __auto_type __op_11852 = ast; __auto_type __op_11853 = prog; __auto_type __op_11854 = slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&ast->strs), (size_t)(s->name)))); __auto_type __op_11855 = (*slc_list_List_u32_at_const((&prog->stmtTypes), (size_t)(sid))); uint32_t __tr_11856 = BorrowChecker__define(__op_11851, __op_11852, __op_11853, __op_11854, __op_11855, (&s->sp), false, false, true, ParamMode_Read); __tr_11856; });
     }
     BorrowChecker__checkLoop(self, ast, prog, NO_ID, s->rhsId, NO_ID, true, diags);
     BorrowChecker__popFrame(self);
@@ -45993,10 +46034,10 @@ static SLC_UNUSED void BorrowChecker__checkForIn(BorrowChecker* self, const Ast*
 }
 
 static SLC_UNUSED void BorrowChecker__addBorrowOf(BorrowChecker* self, const Place* p, const Span* sp) {
-    SLC_UNUSED slc_list_List_Access accs_11847 = slc_list_List_Access_new();
-    slc_list_List_Access_push((&accs_11847), ((Access){ .varId = p->varId, .path = p->path, .write = false }));
-    BorrowChecker__addBorrow(self, NO_ID, self->frame, BC_FOREVER, sp, (&accs_11847));
-    slc_drop_List_Access(&accs_11847);
+    SLC_UNUSED slc_list_List_Access accs_11857 = slc_list_List_Access_new();
+    slc_list_List_Access_push((&accs_11857), ((Access){ .varId = p->varId, .path = p->path, .write = false }));
+    BorrowChecker__addBorrow(self, NO_ID, self->frame, BC_FOREVER, sp, (&accs_11857));
+    slc_drop_List_Access(&accs_11857);
 }
 
 static SLC_UNUSED uint32_t slc_fn_viewOf(const CheckedProg* prog, uint32_t to, uint32_t from) {
@@ -46007,29 +46048,29 @@ static SLC_UNUSED uint32_t slc_fn_viewOf(const CheckedProg* prog, uint32_t to, u
 }
 
 static SLC_UNUSED bool slc_fn_isThreadHandle(const CheckedProg* prog, uint32_t tid) {
-    SLC_UNUSED slc_string nm_11849 = TypeArena__mangleOf((&prog->types), tid);
-    bool __ret_11852 = ((slc_str_eq(slc_string_as_str((&nm_11849)), ((slc_str){ .ptr = (const uint8_t*)"thread__Handle", .len = 14ULL }))) || ((((slc_str_len(slc_string_as_str((&nm_11849)))) >= (((size_t)18ULL))) && (({ slc_string __rd_11850 = slc_string_from_slice_str(slc_string_as_str((&nm_11849)), (size_t)(((size_t)0ULL)), (size_t)(((size_t)18ULL))); bool __tr_11851 = slc_str_eq(slc_string_as_str((&__rd_11850)), ((slc_str){ .ptr = (const uint8_t*)"thread__JoinHandle", .len = 18ULL })); slc_drop_String(&__rd_11850); __tr_11851; })))));
-    slc_drop_String(&nm_11849);
-    return __ret_11852;
+    SLC_UNUSED slc_string nm_11859 = TypeArena__mangleOf((&prog->types), tid);
+    bool __ret_11862 = ((slc_str_eq(slc_string_as_str((&nm_11859)), ((slc_str){ .ptr = (const uint8_t*)"thread__Handle", .len = 14ULL }))) || ((((slc_str_len(slc_string_as_str((&nm_11859)))) >= (((size_t)18ULL))) && (({ slc_string __rd_11860 = slc_string_from_slice_str(slc_string_as_str((&nm_11859)), (size_t)(((size_t)0ULL)), (size_t)(((size_t)18ULL))); bool __tr_11861 = slc_str_eq(slc_string_as_str((&__rd_11860)), ((slc_str){ .ptr = (const uint8_t*)"thread__JoinHandle", .len = 18ULL })); slc_drop_String(&__rd_11860); __tr_11861; })))));
+    slc_drop_String(&nm_11859);
+    return __ret_11862;
 }
 
 static SLC_UNUSED void slc_fn_checkBorrowResult(const Ast* ast, const CheckedProg* prog, const FuncInfo* fi, DiagBag* diags) {
-    SLC_UNUSED uint32_t from_11853 = ((uint32_t)0ULL);
+    SLC_UNUSED uint32_t from_11863 = ((uint32_t)0ULL);
     {
-        uint32_t __lo_11855 = (uint32_t)(((uint32_t)0ULL));
-        uint32_t __hi_11856 = (uint32_t)(fi->paramsLen);
-        for (uint32_t __cur_11857 = __lo_11855; __cur_11857 < __hi_11856; __cur_11857++) {
-            SLC_UNUSED uint32_t i_11854 = __cur_11857;
-            SLC_UNUSED ResolvedParam p_11858 = (*slc_list_List_ResolvedParam_at_const((&prog->funcParams), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(fi->paramsStart) + (uint64_t)(i_11854)) & 4294967295ULL))) & 18446744073709551615ULL)))));
-            if (p_11858.isSelf) {
+        uint32_t __lo_11865 = (uint32_t)(((uint32_t)0ULL));
+        uint32_t __hi_11866 = (uint32_t)(fi->paramsLen);
+        for (uint32_t __cur_11867 = __lo_11865; __cur_11867 < __hi_11866; __cur_11867++) {
+            SLC_UNUSED uint32_t i_11864 = __cur_11867;
+            SLC_UNUSED ResolvedParam p_11868 = (*slc_list_List_ResolvedParam_at_const((&prog->funcParams), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(fi->paramsStart) + (uint64_t)(i_11864)) & 4294967295ULL))) & 18446744073709551615ULL)))));
+            if (p_11868.isSelf) {
                 return;
             }
-            if ((((((p_11858.mode) == (ParamMode_Mut)) || (slc_fn_typeIsSecondClass(prog, p_11858.typeId, ((uint32_t)0ULL))))) || (slc_fn_typeHas(ast, prog, p_11858.typeId, TypeTrait_MovesOnUse, ((uint32_t)0ULL))))) {
-                from_11853 = ((uint32_t)(((uint64_t)(from_11853) + (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL));
+            if ((((((p_11868.mode) == (ParamMode_Mut)) || (slc_fn_typeIsSecondClass(prog, p_11868.typeId, ((uint32_t)0ULL))))) || (slc_fn_typeHas(ast, prog, p_11868.typeId, TypeTrait_MovesOnUse, ((uint32_t)0ULL))))) {
+                from_11863 = ((uint32_t)(((uint64_t)(from_11863) + (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL));
             }
         }
     }
-    if ((((from_11853) > (((uint32_t)1ULL))) && ((fi->declId) != (NO_ID)))) {
+    if ((((from_11863) > (((uint32_t)1ULL))) && ((fi->declId) != (NO_ID)))) {
         DiagBag__errorStr(diags, ((slc_str){ .ptr = (const uint8_t*)"E0301", .len = 5ULL }), (&(*slc_list_List_DeclNode_at_const((&ast->decls), (size_t)(fi->declId))).sp), ((slc_str){ .ptr = (const uint8_t*)"a function that returns a borrow must be a method or borrow only one parameter", .len = 78ULL }));
     }
 }
@@ -46038,13 +46079,13 @@ static SLC_UNUSED SendProblem slc_fn_sendProblem(const Ast* ast, const CheckedPr
     if ((((((((tid) == (NO_ID)) || ((tid) == (TY_ERROR)))) || ((((size_t)((uint64_t)(tid) & 18446744073709551615ULL))) >= (slc_list_List_TypeInfo_len((&prog->types.infos)))))) || ((depth) > (((uint32_t)32ULL))))) {
         return SendProblem_None;
     }
-    SLC_UNUSED TypeInfo ti_11859 = (*slc_list_List_TypeInfo_at_const((&prog->types.infos), (size_t)(tid)));
-    SLC_UNUSED TyKind __sc_11860 = ti_11859.kind;
-    switch (__sc_11860) {
+    SLC_UNUSED TypeInfo ti_11869 = (*slc_list_List_TypeInfo_at_const((&prog->types.infos), (size_t)(tid)));
+    SLC_UNUSED TyKind __sc_11870 = ti_11869.kind;
+    switch (__sc_11870) {
     case TyKind_Slice:
     {
         if (allowBorrows) {
-            return slc_fn_sendProblem(ast, prog, ti_11859.elem, allowBorrows, ((uint32_t)(((uint64_t)(depth) + (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL)));
+            return slc_fn_sendProblem(ast, prog, ti_11869.elem, allowBorrows, ((uint32_t)(((uint64_t)(depth) + (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL)));
         } else {
             return SendProblem_Borrow;
         }
@@ -46053,7 +46094,7 @@ static SLC_UNUSED SendProblem slc_fn_sendProblem(const Ast* ast, const CheckedPr
     case TyKind_View:
     {
         if (allowBorrows) {
-            return slc_fn_sendProblem(ast, prog, (*slc_list_List_ViewInfo_at_const((&prog->views), (size_t)(ti_11859.declId))).targetTid, allowBorrows, ((uint32_t)(((uint64_t)(depth) + (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL)));
+            return slc_fn_sendProblem(ast, prog, (*slc_list_List_ViewInfo_at_const((&prog->views), (size_t)(ti_11869.declId))).targetTid, allowBorrows, ((uint32_t)(((uint64_t)(depth) + (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL)));
         } else {
             return SendProblem_Borrow;
         }
@@ -46069,16 +46110,16 @@ static SLC_UNUSED SendProblem slc_fn_sendProblem(const Ast* ast, const CheckedPr
     case TyKind_Array:
     case TyKind_Option:
     {
-        return slc_fn_sendProblem(ast, prog, ti_11859.elem, allowBorrows, ((uint32_t)(((uint64_t)(depth) + (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL)));
+        return slc_fn_sendProblem(ast, prog, ti_11869.elem, allowBorrows, ((uint32_t)(((uint64_t)(depth) + (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL)));
         SLC_UNREACHABLE();
     }
     case TyKind_Map:
     {
-        SLC_UNUSED SendProblem p_11861 = slc_fn_sendProblem(ast, prog, ti_11859.key, allowBorrows, ((uint32_t)(((uint64_t)(depth) + (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL)));
-        if ((p_11861) == (SendProblem_None)) {
-            return slc_fn_sendProblem(ast, prog, ti_11859.val, allowBorrows, ((uint32_t)(((uint64_t)(depth) + (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL)));
+        SLC_UNUSED SendProblem p_11871 = slc_fn_sendProblem(ast, prog, ti_11869.key, allowBorrows, ((uint32_t)(((uint64_t)(depth) + (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL)));
+        if ((p_11871) == (SendProblem_None)) {
+            return slc_fn_sendProblem(ast, prog, ti_11869.val, allowBorrows, ((uint32_t)(((uint64_t)(depth) + (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL)));
         } else {
-            return p_11861;
+            return p_11871;
         }
         SLC_UNREACHABLE();
     }
@@ -46086,13 +46127,13 @@ static SLC_UNUSED SendProblem slc_fn_sendProblem(const Ast* ast, const CheckedPr
     case TyKind_Union:
     {
         {
-            uint32_t __lo_11863 = (uint32_t)(((uint32_t)0ULL));
-            uint32_t __hi_11864 = (uint32_t)(ti_11859.elemsLen);
-            for (uint32_t __cur_11865 = __lo_11863; __cur_11865 < __hi_11864; __cur_11865++) {
-                SLC_UNUSED uint32_t i_11862 = __cur_11865;
-                SLC_UNUSED SendProblem p_11866 = slc_fn_sendProblem(ast, prog, (*slc_list_List_u32_at_const((&prog->types.elemPool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(ti_11859.elemsStart) + (uint64_t)(i_11862)) & 4294967295ULL))) & 18446744073709551615ULL))))), allowBorrows, ((uint32_t)(((uint64_t)(depth) + (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL)));
-                if ((p_11866) != (SendProblem_None)) {
-                    return p_11866;
+            uint32_t __lo_11873 = (uint32_t)(((uint32_t)0ULL));
+            uint32_t __hi_11874 = (uint32_t)(ti_11869.elemsLen);
+            for (uint32_t __cur_11875 = __lo_11873; __cur_11875 < __hi_11874; __cur_11875++) {
+                SLC_UNUSED uint32_t i_11872 = __cur_11875;
+                SLC_UNUSED SendProblem p_11876 = slc_fn_sendProblem(ast, prog, (*slc_list_List_u32_at_const((&prog->types.elemPool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(ti_11869.elemsStart) + (uint64_t)(i_11872)) & 4294967295ULL))) & 18446744073709551615ULL))))), allowBorrows, ((uint32_t)(((uint64_t)(depth) + (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL)));
+                if ((p_11876) != (SendProblem_None)) {
+                    return p_11876;
                 }
             }
         }
@@ -46101,21 +46142,21 @@ static SLC_UNUSED SendProblem slc_fn_sendProblem(const Ast* ast, const CheckedPr
     }
     case TyKind_Struct:
     {
-        if (slc_fn_structHasAttr(ast, prog, ti_11859.declId, ((slc_str){ .ptr = (const uint8_t*)"unsafeSend", .len = 10ULL }))) {
+        if (slc_fn_structHasAttr(ast, prog, ti_11869.declId, ((slc_str){ .ptr = (const uint8_t*)"unsafeSend", .len = 10ULL }))) {
             return SendProblem_None;
         }
-        if (slc_fn_structHasAttr(ast, prog, ti_11859.declId, ((slc_str){ .ptr = (const uint8_t*)"nonsend", .len = 7ULL }))) {
+        if (slc_fn_structHasAttr(ast, prog, ti_11869.declId, ((slc_str){ .ptr = (const uint8_t*)"nonsend", .len = 7ULL }))) {
             return SendProblem_OneThread;
         }
-        SLC_UNUSED StructInfo st_11867 = (*slc_list_List_StructInfo_at_const((&prog->structs), (size_t)(ti_11859.declId)));
+        SLC_UNUSED StructInfo st_11877 = (*slc_list_List_StructInfo_at_const((&prog->structs), (size_t)(ti_11869.declId)));
         {
-            uint32_t __lo_11869 = (uint32_t)(((uint32_t)0ULL));
-            uint32_t __hi_11870 = (uint32_t)(st_11867.fieldsLen);
-            for (uint32_t __cur_11871 = __lo_11869; __cur_11871 < __hi_11870; __cur_11871++) {
-                SLC_UNUSED uint32_t i_11868 = __cur_11871;
-                SLC_UNUSED SendProblem p_11872 = slc_fn_sendProblem(ast, prog, (*slc_list_List_ResolvedField_at_const((&prog->structFields), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(st_11867.fieldsStart) + (uint64_t)(i_11868)) & 4294967295ULL))) & 18446744073709551615ULL))))).typeId, allowBorrows, ((uint32_t)(((uint64_t)(depth) + (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL)));
-                if ((p_11872) != (SendProblem_None)) {
-                    return p_11872;
+            uint32_t __lo_11879 = (uint32_t)(((uint32_t)0ULL));
+            uint32_t __hi_11880 = (uint32_t)(st_11877.fieldsLen);
+            for (uint32_t __cur_11881 = __lo_11879; __cur_11881 < __hi_11880; __cur_11881++) {
+                SLC_UNUSED uint32_t i_11878 = __cur_11881;
+                SLC_UNUSED SendProblem p_11882 = slc_fn_sendProblem(ast, prog, (*slc_list_List_ResolvedField_at_const((&prog->structFields), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(st_11877.fieldsStart) + (uint64_t)(i_11878)) & 4294967295ULL))) & 18446744073709551615ULL))))).typeId, allowBorrows, ((uint32_t)(((uint64_t)(depth) + (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL)));
+                if ((p_11882) != (SendProblem_None)) {
+                    return p_11882;
                 }
             }
         }
@@ -46124,21 +46165,21 @@ static SLC_UNUSED SendProblem slc_fn_sendProblem(const Ast* ast, const CheckedPr
     }
     case TyKind_Enum:
     {
-        SLC_UNUSED EnumInfo en_11873 = (*slc_list_List_EnumInfo_at_const((&prog->enums), (size_t)(ti_11859.declId)));
+        SLC_UNUSED EnumInfo en_11883 = (*slc_list_List_EnumInfo_at_const((&prog->enums), (size_t)(ti_11869.declId)));
         {
-            uint32_t __lo_11875 = (uint32_t)(((uint32_t)0ULL));
-            uint32_t __hi_11876 = (uint32_t)(en_11873.variantsLen);
-            for (uint32_t __cur_11877 = __lo_11875; __cur_11877 < __hi_11876; __cur_11877++) {
-                SLC_UNUSED uint32_t i_11874 = __cur_11877;
-                SLC_UNUSED ResolvedVariant v_11878 = (*slc_list_List_ResolvedVariant_at_const((&prog->enumVariants), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(en_11873.variantsStart) + (uint64_t)(i_11874)) & 4294967295ULL))) & 18446744073709551615ULL)))));
+            uint32_t __lo_11885 = (uint32_t)(((uint32_t)0ULL));
+            uint32_t __hi_11886 = (uint32_t)(en_11883.variantsLen);
+            for (uint32_t __cur_11887 = __lo_11885; __cur_11887 < __hi_11886; __cur_11887++) {
+                SLC_UNUSED uint32_t i_11884 = __cur_11887;
+                SLC_UNUSED ResolvedVariant v_11888 = (*slc_list_List_ResolvedVariant_at_const((&prog->enumVariants), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(en_11883.variantsStart) + (uint64_t)(i_11884)) & 4294967295ULL))) & 18446744073709551615ULL)))));
                 {
-                    uint32_t __lo_11880 = (uint32_t)(((uint32_t)0ULL));
-                    uint32_t __hi_11881 = (uint32_t)(v_11878.payloadsLen);
-                    for (uint32_t __cur_11882 = __lo_11880; __cur_11882 < __hi_11881; __cur_11882++) {
-                        SLC_UNUSED uint32_t j_11879 = __cur_11882;
-                        SLC_UNUSED SendProblem p_11883 = slc_fn_sendProblem(ast, prog, (*slc_list_List_u32_at_const((&prog->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(v_11878.payloadsStart) + (uint64_t)(j_11879)) & 4294967295ULL))) & 18446744073709551615ULL))))), allowBorrows, ((uint32_t)(((uint64_t)(depth) + (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL)));
-                        if ((p_11883) != (SendProblem_None)) {
-                            return p_11883;
+                    uint32_t __lo_11890 = (uint32_t)(((uint32_t)0ULL));
+                    uint32_t __hi_11891 = (uint32_t)(v_11888.payloadsLen);
+                    for (uint32_t __cur_11892 = __lo_11890; __cur_11892 < __hi_11891; __cur_11892++) {
+                        SLC_UNUSED uint32_t j_11889 = __cur_11892;
+                        SLC_UNUSED SendProblem p_11893 = slc_fn_sendProblem(ast, prog, (*slc_list_List_u32_at_const((&prog->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(v_11888.payloadsStart) + (uint64_t)(j_11889)) & 4294967295ULL))) & 18446744073709551615ULL))))), allowBorrows, ((uint32_t)(((uint64_t)(depth) + (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL)));
+                        if ((p_11893) != (SendProblem_None)) {
+                            return p_11893;
                         }
                     }
                 }
@@ -46155,8 +46196,8 @@ static SLC_UNUSED SendProblem slc_fn_sendProblem(const Ast* ast, const CheckedPr
 }
 
 static SLC_UNUSED void slc_fn_sendError(SendProblem p, const Span* sp, DiagBag* diags) {
-    SLC_UNUSED SendProblem __sc_11884 = p;
-    switch (__sc_11884) {
+    SLC_UNUSED SendProblem __sc_11894 = p;
+    switch (__sc_11894) {
     case SendProblem_Pointer:
     {
         DiagBag__errorStr(diags, ((slc_str){ .ptr = (const uint8_t*)"E0313", .len = 5ULL }), sp, ((slc_str){ .ptr = (const uint8_t*)"a raw pointer cannot go to another thread; put it in a struct with `@unsafeSend`", .len = 80ULL }));
@@ -46175,73 +46216,73 @@ static SLC_UNUSED void slc_fn_sendError(SendProblem p, const Span* sp, DiagBag* 
 }
 
 static SLC_UNUSED Span slc_fn_typeNameSite(const Ast* ast, const CheckedProg* prog, uint32_t tid) {
-    SLC_UNUSED TypeInfo ti_11885 = (*slc_list_List_TypeInfo_at_const((&prog->types.infos), (size_t)(tid)));
-    SLC_UNUSED uint32_t did_11886 = NO_ID;
-    if ((ti_11885.kind) == (TyKind_Struct)) {
-        did_11886 = (*slc_list_List_StructInfo_at_const((&prog->structs), (size_t)(ti_11885.declId))).declId;
+    SLC_UNUSED TypeInfo ti_11895 = (*slc_list_List_TypeInfo_at_const((&prog->types.infos), (size_t)(tid)));
+    SLC_UNUSED uint32_t did_11896 = NO_ID;
+    if ((ti_11895.kind) == (TyKind_Struct)) {
+        did_11896 = (*slc_list_List_StructInfo_at_const((&prog->structs), (size_t)(ti_11895.declId))).declId;
     }
-    if ((ti_11885.kind) == (TyKind_Enum)) {
-        did_11886 = (*slc_list_List_EnumInfo_at_const((&prog->enums), (size_t)(ti_11885.declId))).declId;
+    if ((ti_11895.kind) == (TyKind_Enum)) {
+        did_11896 = (*slc_list_List_EnumInfo_at_const((&prog->enums), (size_t)(ti_11895.declId))).declId;
     }
-    if ((did_11886) == (NO_ID)) {
+    if ((did_11896) == (NO_ID)) {
         return slc_fn_makeSpan(((uint32_t)0ULL), ((uint32_t)0ULL), ((uint32_t)0ULL));
     } else {
-        return (*slc_list_List_DeclNode_at_const((&ast->decls), (size_t)(did_11886))).sp;
+        return (*slc_list_List_DeclNode_at_const((&ast->decls), (size_t)(did_11896))).sp;
     }
 }
 
 static SLC_UNUSED void slc_fn_checkBorrows(const Ast* ast, const CheckedProg* prog, DiagBag* diags) {
     {
-        size_t __lo_11888 = (size_t)(((size_t)0ULL));
-        size_t __hi_11889 = (size_t)(slc_list_List_StructInfo_len((&prog->structs)));
-        for (size_t __cur_11890 = __lo_11888; __cur_11890 < __hi_11889; __cur_11890++) {
-            SLC_UNUSED size_t si_11887 = __cur_11890;
-            SLC_UNUSED StructInfo st_11891 = (*slc_list_List_StructInfo_at_const((&prog->structs), (size_t)(si_11887)));
+        size_t __lo_11898 = (size_t)(((size_t)0ULL));
+        size_t __hi_11899 = (size_t)(slc_list_List_StructInfo_len((&prog->structs)));
+        for (size_t __cur_11900 = __lo_11898; __cur_11900 < __hi_11899; __cur_11900++) {
+            SLC_UNUSED size_t si_11897 = __cur_11900;
+            SLC_UNUSED StructInfo st_11901 = (*slc_list_List_StructInfo_at_const((&prog->structs), (size_t)(si_11897)));
             {
-                uint32_t __lo_11893 = (uint32_t)(((uint32_t)0ULL));
-                uint32_t __hi_11894 = (uint32_t)(st_11891.fieldsLen);
-                for (uint32_t __cur_11895 = __lo_11893; __cur_11895 < __hi_11894; __cur_11895++) {
-                    SLC_UNUSED uint32_t j_11892 = __cur_11895;
-                    SLC_UNUSED ResolvedField f_11896 = (*slc_list_List_ResolvedField_at_const((&prog->structFields), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(st_11891.fieldsStart) + (uint64_t)(j_11892)) & 4294967295ULL))) & 18446744073709551615ULL)))));
-                    if (slc_fn_typeIsSecondClass(prog, f_11896.typeId, ((uint32_t)0ULL))) {
-                        SLC_UNUSED Span sp_11897 = ((Span){0});
-                        if ((st_11891.declId) != (NO_ID)) {
-                            sp_11897 = (*slc_list_List_DeclNode_at_const((&ast->decls), (size_t)(st_11891.declId))).sp;
+                uint32_t __lo_11903 = (uint32_t)(((uint32_t)0ULL));
+                uint32_t __hi_11904 = (uint32_t)(st_11901.fieldsLen);
+                for (uint32_t __cur_11905 = __lo_11903; __cur_11905 < __hi_11904; __cur_11905++) {
+                    SLC_UNUSED uint32_t j_11902 = __cur_11905;
+                    SLC_UNUSED ResolvedField f_11906 = (*slc_list_List_ResolvedField_at_const((&prog->structFields), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(st_11901.fieldsStart) + (uint64_t)(j_11902)) & 4294967295ULL))) & 18446744073709551615ULL)))));
+                    if (slc_fn_typeIsSecondClass(prog, f_11906.typeId, ((uint32_t)0ULL))) {
+                        SLC_UNUSED Span sp_11907 = ((Span){0});
+                        if ((st_11901.declId) != (NO_ID)) {
+                            sp_11907 = (*slc_list_List_DeclNode_at_const((&ast->decls), (size_t)(st_11901.declId))).sp;
                         } else {
-                            sp_11897 = slc_fn_makeSpan(((uint32_t)0ULL), ((uint32_t)0ULL), ((uint32_t)0ULL));
+                            sp_11907 = slc_fn_makeSpan(((uint32_t)0ULL), ((uint32_t)0ULL), ((uint32_t)0ULL));
                         }
-                        DiagBag__errorStr(diags, ((slc_str){ .ptr = (const uint8_t*)"E0301", .len = 5ULL }), (&sp_11897), ((slc_str){ .ptr = (const uint8_t*)"second-class borrow type (`[]T` / `view`) cannot be stored in a `struct` field", .len = 78ULL }));
+                        DiagBag__errorStr(diags, ((slc_str){ .ptr = (const uint8_t*)"E0301", .len = 5ULL }), (&sp_11907), ((slc_str){ .ptr = (const uint8_t*)"second-class borrow type (`[]T` / `view`) cannot be stored in a `struct` field", .len = 78ULL }));
                     }
                 }
             }
         }
     }
     {
-        size_t __lo_11899 = (size_t)(((size_t)0ULL));
-        size_t __hi_11900 = (size_t)(slc_list_List_EnumInfo_len((&prog->enums)));
-        for (size_t __cur_11901 = __lo_11899; __cur_11901 < __hi_11900; __cur_11901++) {
-            SLC_UNUSED size_t ei_11898 = __cur_11901;
-            SLC_UNUSED EnumInfo en_11902 = (*slc_list_List_EnumInfo_at_const((&prog->enums), (size_t)(ei_11898)));
+        size_t __lo_11909 = (size_t)(((size_t)0ULL));
+        size_t __hi_11910 = (size_t)(slc_list_List_EnumInfo_len((&prog->enums)));
+        for (size_t __cur_11911 = __lo_11909; __cur_11911 < __hi_11910; __cur_11911++) {
+            SLC_UNUSED size_t ei_11908 = __cur_11911;
+            SLC_UNUSED EnumInfo en_11912 = (*slc_list_List_EnumInfo_at_const((&prog->enums), (size_t)(ei_11908)));
             {
-                uint32_t __lo_11904 = (uint32_t)(((uint32_t)0ULL));
-                uint32_t __hi_11905 = (uint32_t)(en_11902.variantsLen);
-                for (uint32_t __cur_11906 = __lo_11904; __cur_11906 < __hi_11905; __cur_11906++) {
-                    SLC_UNUSED uint32_t j_11903 = __cur_11906;
-                    SLC_UNUSED ResolvedVariant v_11907 = (*slc_list_List_ResolvedVariant_at_const((&prog->enumVariants), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(en_11902.variantsStart) + (uint64_t)(j_11903)) & 4294967295ULL))) & 18446744073709551615ULL)))));
+                uint32_t __lo_11914 = (uint32_t)(((uint32_t)0ULL));
+                uint32_t __hi_11915 = (uint32_t)(en_11912.variantsLen);
+                for (uint32_t __cur_11916 = __lo_11914; __cur_11916 < __hi_11915; __cur_11916++) {
+                    SLC_UNUSED uint32_t j_11913 = __cur_11916;
+                    SLC_UNUSED ResolvedVariant v_11917 = (*slc_list_List_ResolvedVariant_at_const((&prog->enumVariants), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(en_11912.variantsStart) + (uint64_t)(j_11913)) & 4294967295ULL))) & 18446744073709551615ULL)))));
                     {
-                        uint32_t __lo_11909 = (uint32_t)(((uint32_t)0ULL));
-                        uint32_t __hi_11910 = (uint32_t)(v_11907.payloadsLen);
-                        for (uint32_t __cur_11911 = __lo_11909; __cur_11911 < __hi_11910; __cur_11911++) {
-                            SLC_UNUSED uint32_t k_11908 = __cur_11911;
-                            SLC_UNUSED uint32_t pt_11912 = (*slc_list_List_u32_at_const((&prog->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(v_11907.payloadsStart) + (uint64_t)(k_11908)) & 4294967295ULL))) & 18446744073709551615ULL)))));
-                            if (slc_fn_typeIsSecondClass(prog, pt_11912, ((uint32_t)0ULL))) {
-                                SLC_UNUSED Span sp_11913 = ((Span){0});
-                                if ((en_11902.declId) != (NO_ID)) {
-                                    sp_11913 = (*slc_list_List_DeclNode_at_const((&ast->decls), (size_t)(en_11902.declId))).sp;
+                        uint32_t __lo_11919 = (uint32_t)(((uint32_t)0ULL));
+                        uint32_t __hi_11920 = (uint32_t)(v_11917.payloadsLen);
+                        for (uint32_t __cur_11921 = __lo_11919; __cur_11921 < __hi_11920; __cur_11921++) {
+                            SLC_UNUSED uint32_t k_11918 = __cur_11921;
+                            SLC_UNUSED uint32_t pt_11922 = (*slc_list_List_u32_at_const((&prog->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(v_11917.payloadsStart) + (uint64_t)(k_11918)) & 4294967295ULL))) & 18446744073709551615ULL)))));
+                            if (slc_fn_typeIsSecondClass(prog, pt_11922, ((uint32_t)0ULL))) {
+                                SLC_UNUSED Span sp_11923 = ((Span){0});
+                                if ((en_11912.declId) != (NO_ID)) {
+                                    sp_11923 = (*slc_list_List_DeclNode_at_const((&ast->decls), (size_t)(en_11912.declId))).sp;
                                 } else {
-                                    sp_11913 = slc_fn_makeSpan(((uint32_t)0ULL), ((uint32_t)0ULL), ((uint32_t)0ULL));
+                                    sp_11923 = slc_fn_makeSpan(((uint32_t)0ULL), ((uint32_t)0ULL), ((uint32_t)0ULL));
                                 }
-                                DiagBag__errorStr(diags, ((slc_str){ .ptr = (const uint8_t*)"E0301", .len = 5ULL }), (&sp_11913), ((slc_str){ .ptr = (const uint8_t*)"second-class borrow type (`[]T` / `view`) cannot be stored in an `enum` payload", .len = 79ULL }));
+                                DiagBag__errorStr(diags, ((slc_str){ .ptr = (const uint8_t*)"E0301", .len = 5ULL }), (&sp_11923), ((slc_str){ .ptr = (const uint8_t*)"second-class borrow type (`[]T` / `view`) cannot be stored in an `enum` payload", .len = 79ULL }));
                             }
                         }
                     }
@@ -46250,76 +46291,76 @@ static SLC_UNUSED void slc_fn_checkBorrows(const Ast* ast, const CheckedProg* pr
         }
     }
     {
-        size_t __lo_11915 = (size_t)(((size_t)0ULL));
-        size_t __hi_11916 = (size_t)(slc_list_List_StructInfo_len((&prog->structs)));
-        for (size_t __cur_11917 = __lo_11915; __cur_11917 < __hi_11916; __cur_11917++) {
-            SLC_UNUSED size_t si_11914 = __cur_11917;
-            SLC_UNUSED StructInfo st_11918 = (*slc_list_List_StructInfo_at_const((&prog->structs), (size_t)(si_11914)));
-            if ((st_11918.argsLen) != (((uint32_t)1ULL))) {
+        size_t __lo_11925 = (size_t)(((size_t)0ULL));
+        size_t __hi_11926 = (size_t)(slc_list_List_StructInfo_len((&prog->structs)));
+        for (size_t __cur_11927 = __lo_11925; __cur_11927 < __hi_11926; __cur_11927++) {
+            SLC_UNUSED size_t si_11924 = __cur_11927;
+            SLC_UNUSED StructInfo st_11928 = (*slc_list_List_StructInfo_at_const((&prog->structs), (size_t)(si_11924)));
+            if ((st_11928.argsLen) != (((uint32_t)1ULL))) {
                 continue;
             }
-            SLC_UNUSED slc_string name_11919 = slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&prog->strs), (size_t)(st_11918.nameId))));
-            SLC_UNUSED bool isResult_11920 = slc_fn_startsWithStr((&name_11919), ((slc_str){ .ptr = (const uint8_t*)"thread__JoinHandle__", .len = 20ULL }));
-            if ((((((!(isResult_11920))) && ((!(slc_fn_startsWithStr((&name_11919), ((slc_str){ .ptr = (const uint8_t*)"thread__Pipe__", .len = 14ULL }))))))) && ((!(slc_fn_startsWithStr((&name_11919), ((slc_str){ .ptr = (const uint8_t*)"thread__Latch__", .len = 15ULL }))))))) {
-                slc_drop_String(&name_11919);
+            SLC_UNUSED slc_string name_11929 = slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&prog->strs), (size_t)(st_11928.nameId))));
+            SLC_UNUSED bool isResult_11930 = slc_fn_startsWithStr((&name_11929), ((slc_str){ .ptr = (const uint8_t*)"thread__JoinHandle__", .len = 20ULL }));
+            if ((((((!(isResult_11930))) && ((!(slc_fn_startsWithStr((&name_11929), ((slc_str){ .ptr = (const uint8_t*)"thread__Pipe__", .len = 14ULL }))))))) && ((!(slc_fn_startsWithStr((&name_11929), ((slc_str){ .ptr = (const uint8_t*)"thread__Latch__", .len = 15ULL }))))))) {
+                slc_drop_String(&name_11929);
                 continue;
             }
-            SLC_UNUSED uint32_t msgT_11921 = ((uint32_t)((uint64_t)((*slc_list_List_u64_at_const((&prog->structArgs), (size_t)(st_11918.argsStart)))) & 4294967295ULL));
-            SLC_UNUSED Span sp_11922 = slc_fn_typeNameSite(ast, prog, msgT_11921);
-            SLC_UNUSED SendProblem problem_11923 = slc_fn_sendProblem(ast, prog, msgT_11921, false, ((uint32_t)0ULL));
-            if ((problem_11923) != (SendProblem_None)) {
-                slc_fn_sendError(problem_11923, (&sp_11922), diags);
-            } else if ((((!(isResult_11920))) && (((((slc_fn_typeHas(ast, prog, msgT_11921, TypeTrait_OwnsMemory, ((uint32_t)0ULL))) || (slc_fn_typeHas(ast, prog, msgT_11921, TypeTrait_Linear, ((uint32_t)0ULL))))) || ((TypeArena__kindOf((&prog->types), msgT_11921)) == (TyKind_Str)))))) {
-                ({ __auto_type __op_11924 = diags; DiagBag__error(__op_11924, ((slc_str){ .ptr = (const uint8_t*)"E0310", .len = 5ULL }), (&sp_11922), ({ slc_string __rd_11925 = TypeArena__mangleOf((&prog->types), msgT_11921); slc_string __tr_11926 = slc_fn_quote1(((slc_str){ .ptr = (const uint8_t*)"`", .len = 1ULL }), (&__rd_11925), ((slc_str){ .ptr = (const uint8_t*)"` is not plain data, which is what a `Pipe` or a `Latch` takes", .len = 62ULL })); slc_drop_String(&__rd_11925); __tr_11926; })); });
+            SLC_UNUSED uint32_t msgT_11931 = ((uint32_t)((uint64_t)((*slc_list_List_u64_at_const((&prog->structArgs), (size_t)(st_11928.argsStart)))) & 4294967295ULL));
+            SLC_UNUSED Span sp_11932 = slc_fn_typeNameSite(ast, prog, msgT_11931);
+            SLC_UNUSED SendProblem problem_11933 = slc_fn_sendProblem(ast, prog, msgT_11931, false, ((uint32_t)0ULL));
+            if ((problem_11933) != (SendProblem_None)) {
+                slc_fn_sendError(problem_11933, (&sp_11932), diags);
+            } else if ((((!(isResult_11930))) && (((((slc_fn_typeHas(ast, prog, msgT_11931, TypeTrait_OwnsMemory, ((uint32_t)0ULL))) || (slc_fn_typeHas(ast, prog, msgT_11931, TypeTrait_Linear, ((uint32_t)0ULL))))) || ((TypeArena__kindOf((&prog->types), msgT_11931)) == (TyKind_Str)))))) {
+                ({ __auto_type __op_11934 = diags; DiagBag__error(__op_11934, ((slc_str){ .ptr = (const uint8_t*)"E0310", .len = 5ULL }), (&sp_11932), ({ slc_string __rd_11935 = TypeArena__mangleOf((&prog->types), msgT_11931); slc_string __tr_11936 = slc_fn_quote1(((slc_str){ .ptr = (const uint8_t*)"`", .len = 1ULL }), (&__rd_11935), ((slc_str){ .ptr = (const uint8_t*)"` is not plain data, which is what a `Pipe` or a `Latch` takes", .len = 62ULL })); slc_drop_String(&__rd_11935); __tr_11936; })); });
             }
-            slc_drop_String(&name_11919);
+            slc_drop_String(&name_11929);
         }
     }
     {
-        size_t __lo_11928 = (size_t)(((size_t)0ULL));
-        size_t __hi_11929 = (size_t)(slc_list_List_FuncInfo_len((&prog->funcs)));
-        for (size_t __cur_11930 = __lo_11928; __cur_11930 < __hi_11929; __cur_11930++) {
-            SLC_UNUSED size_t fi_11927 = __cur_11930;
-            SLC_UNUSED FuncInfo info_11931 = (*slc_list_List_FuncInfo_at_const((&prog->funcs), (size_t)(fi_11927)));
-            if ((info_11931.bodyId) == (NO_ID)) {
+        size_t __lo_11938 = (size_t)(((size_t)0ULL));
+        size_t __hi_11939 = (size_t)(slc_list_List_FuncInfo_len((&prog->funcs)));
+        for (size_t __cur_11940 = __lo_11938; __cur_11940 < __hi_11939; __cur_11940++) {
+            SLC_UNUSED size_t fi_11937 = __cur_11940;
+            SLC_UNUSED FuncInfo info_11941 = (*slc_list_List_FuncInfo_at_const((&prog->funcs), (size_t)(fi_11937)));
+            if ((info_11941.bodyId) == (NO_ID)) {
                 continue;
             }
-            SLC_UNUSED bool secondClass_11932 = slc_fn_typeIsSecondClass(prog, info_11931.retType, ((uint32_t)0ULL));
-            if (secondClass_11932) {
-                slc_fn_checkBorrowResult(ast, prog, (&info_11931), diags);
+            SLC_UNUSED bool secondClass_11942 = slc_fn_typeIsSecondClass(prog, info_11941.retType, ((uint32_t)0ULL));
+            if (secondClass_11942) {
+                slc_fn_checkBorrowResult(ast, prog, (&info_11941), diags);
             }
-            SLC_UNUSED BorrowChecker bc_11933 = ((BorrowChecker){ .fid = ((uint32_t)((uint64_t)(fi_11927) & 4294967295ULL)), .retSecondClass = secondClass_11932, .inUnsafe = info_11931.isUnsafe, .inThreadScope = false, .scopeFrame = ((uint32_t)0ULL), .diverged = false, .strs = slc_list_List_String_new(), .strIds = slc_map_Map_String_u32_new(), .vars = slc_list_List_BorrowVar_new(), .scopeMarks = slc_list_List_u32_new(), .nextVar = ((uint32_t)1ULL), .flow = slc_list_List_FlowEntry_new(), .borrows = slc_list_List_Borrow_new(), .borrowAccs = slc_list_List_BorrowAccess_new(), .nextBorrow = ((uint32_t)1ULL), .frame = ((uint32_t)0ULL), .loopDepth = ((uint32_t)0ULL), .loopScope = ((uint32_t)0ULL), .loopExits = slc_list_List_LoopExit_new(), .exitFlow = slc_list_List_FlowEntry_new(), .cascadeTargets = slc_list_List_Place_new(), .seen = slc_map_Map_String_u32_new() });
-            SLC_UNUSED uint32_t __discard_11935 = BorrowChecker__intern((&bc_11933), slc_string_new());
-            BorrowChecker__pushScope((&bc_11933));
+            SLC_UNUSED BorrowChecker bc_11943 = ((BorrowChecker){ .fid = ((uint32_t)((uint64_t)(fi_11937) & 4294967295ULL)), .retSecondClass = secondClass_11942, .inUnsafe = info_11941.isUnsafe, .inThreadScope = false, .scopeFrame = ((uint32_t)0ULL), .diverged = false, .strs = slc_list_List_String_new(), .strIds = slc_map_Map_String_u32_new(), .vars = slc_list_List_BorrowVar_new(), .scopeMarks = slc_list_List_u32_new(), .nextVar = ((uint32_t)1ULL), .flow = slc_list_List_FlowEntry_new(), .borrows = slc_list_List_Borrow_new(), .borrowAccs = slc_list_List_BorrowAccess_new(), .nextBorrow = ((uint32_t)1ULL), .frame = ((uint32_t)0ULL), .loopDepth = ((uint32_t)0ULL), .loopScope = ((uint32_t)0ULL), .loopExits = slc_list_List_LoopExit_new(), .exitFlow = slc_list_List_FlowEntry_new(), .cascadeTargets = slc_list_List_Place_new(), .seen = slc_map_Map_String_u32_new() });
+            SLC_UNUSED uint32_t __discard_11945 = BorrowChecker__intern((&bc_11943), slc_string_new());
+            BorrowChecker__pushScope((&bc_11943));
             {
-                uint32_t __lo_11937 = (uint32_t)(((uint32_t)0ULL));
-                uint32_t __hi_11938 = (uint32_t)(info_11931.paramsLen);
-                for (uint32_t __cur_11939 = __lo_11937; __cur_11939 < __hi_11938; __cur_11939++) {
-                    SLC_UNUSED uint32_t i_11936 = __cur_11939;
-                    SLC_UNUSED ResolvedParam p_11940 = (*slc_list_List_ResolvedParam_at_const((&prog->funcParams), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(info_11931.paramsStart) + (uint64_t)(i_11936)) & 4294967295ULL))) & 18446744073709551615ULL)))));
-                    SLC_UNUSED Span sp_11941 = ((Span){0});
-                    if ((info_11931.declId) != (NO_ID)) {
-                        sp_11941 = (*slc_list_List_DeclNode_at_const((&ast->decls), (size_t)(info_11931.declId))).sp;
+                uint32_t __lo_11947 = (uint32_t)(((uint32_t)0ULL));
+                uint32_t __hi_11948 = (uint32_t)(info_11941.paramsLen);
+                for (uint32_t __cur_11949 = __lo_11947; __cur_11949 < __hi_11948; __cur_11949++) {
+                    SLC_UNUSED uint32_t i_11946 = __cur_11949;
+                    SLC_UNUSED ResolvedParam p_11950 = (*slc_list_List_ResolvedParam_at_const((&prog->funcParams), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(info_11941.paramsStart) + (uint64_t)(i_11946)) & 4294967295ULL))) & 18446744073709551615ULL)))));
+                    SLC_UNUSED Span sp_11951 = ((Span){0});
+                    if ((info_11941.declId) != (NO_ID)) {
+                        sp_11951 = (*slc_list_List_DeclNode_at_const((&ast->decls), (size_t)(info_11941.declId))).sp;
                     } else {
-                        sp_11941 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(info_11931.bodyId))).sp;
+                        sp_11951 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(info_11941.bodyId))).sp;
                     }
-                    SLC_UNUSED slc_string name_11942 = ((slc_string){0});
-                    if (p_11940.isSelf) {
-                        name_11942 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"self", .len = 4ULL }));
+                    SLC_UNUSED slc_string name_11952 = ((slc_string){0});
+                    if (p_11950.isSelf) {
+                        name_11952 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"self", .len = 4ULL }));
                     } else {
-                        name_11942 = slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&prog->strs), (size_t)(p_11940.nameId))));
+                        name_11952 = slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&prog->strs), (size_t)(p_11950.nameId))));
                     }
-                    SLC_UNUSED uint32_t __discard_11943 = ({ __auto_type __op_11944 = ast; __auto_type __op_11945 = prog; __auto_type __op_11946 = slc_take_String((&name_11942)); __auto_type __op_11947 = p_11940.typeId; __auto_type __op_11948 = (((p_11940.mode) == (ParamMode_Move)) && (slc_fn_typeHas(ast, prog, p_11940.typeId, TypeTrait_OwnsMemory, ((uint32_t)0ULL)))); __auto_type __op_11949 = p_11940.isSelf; uint32_t __tr_11950 = BorrowChecker__define((&bc_11933), __op_11944, __op_11945, __op_11946, __op_11947, (&sp_11941), __op_11948, __op_11949, true, p_11940.mode); __tr_11950; });
-                    slc_drop_String(&name_11942);
+                    SLC_UNUSED uint32_t __discard_11953 = ({ __auto_type __op_11954 = ast; __auto_type __op_11955 = prog; __auto_type __op_11956 = slc_take_String((&name_11952)); __auto_type __op_11957 = p_11950.typeId; __auto_type __op_11958 = (((p_11950.mode) == (ParamMode_Move)) && (slc_fn_typeHas(ast, prog, p_11950.typeId, TypeTrait_OwnsMemory, ((uint32_t)0ULL)))); __auto_type __op_11959 = p_11950.isSelf; uint32_t __tr_11960 = BorrowChecker__define((&bc_11943), __op_11954, __op_11955, __op_11956, __op_11957, (&sp_11951), __op_11958, __op_11959, true, p_11950.mode); __tr_11960; });
+                    slc_drop_String(&name_11952);
                 }
             }
-            if (((*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(info_11931.bodyId))).kind) == (ExprKind_Block)) {
-                BorrowChecker__checkBlock((&bc_11933), ast, prog, info_11931.bodyId, true, diags);
+            if (((*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(info_11941.bodyId))).kind) == (ExprKind_Block)) {
+                BorrowChecker__checkBlock((&bc_11943), ast, prog, info_11941.bodyId, true, diags);
             } else {
-                BorrowChecker__checkReturned((&bc_11933), ast, prog, info_11931.bodyId, diags);
+                BorrowChecker__checkReturned((&bc_11943), ast, prog, info_11941.bodyId, diags);
             }
-            BorrowChecker__popScope((&bc_11933), diags);
-            slc_drop_BorrowChecker(&bc_11933);
+            BorrowChecker__popScope((&bc_11943), diags);
+            slc_drop_BorrowChecker(&bc_11943);
         }
     }
 }
@@ -46328,15 +46369,15 @@ static SLC_UNUSED bool slc_fn_declHasAttrName(const Ast* ast, uint32_t did, slc_
     if ((((did) == (NO_ID)) || ((((size_t)((uint64_t)(did) & 18446744073709551615ULL))) >= (slc_list_List_DeclNode_len((&ast->decls)))))) {
         return false;
     }
-    SLC_UNUSED uint32_t s_11951 = (*slc_list_List_DeclNode_at_const((&ast->decls), (size_t)(did))).attrsStart;
-    SLC_UNUSED uint32_t n_11952 = (*slc_list_List_DeclNode_at_const((&ast->decls), (size_t)(did))).attrsLen;
+    SLC_UNUSED uint32_t s_11961 = (*slc_list_List_DeclNode_at_const((&ast->decls), (size_t)(did))).attrsStart;
+    SLC_UNUSED uint32_t n_11962 = (*slc_list_List_DeclNode_at_const((&ast->decls), (size_t)(did))).attrsLen;
     {
-        uint32_t __lo_11954 = (uint32_t)(((uint32_t)0ULL));
-        uint32_t __hi_11955 = (uint32_t)(n_11952);
-        for (uint32_t __cur_11956 = __lo_11954; __cur_11956 < __hi_11955; __cur_11956++) {
-            SLC_UNUSED uint32_t i_11953 = __cur_11956;
-            SLC_UNUSED AttrNode attr_11957 = (*slc_list_List_AttrNode_at_const((&ast->attrs), (size_t)((*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(s_11951) + (uint64_t)(i_11953)) & 4294967295ULL))) & 18446744073709551615ULL))))))));
-            if ((((attr_11957.name) != (NO_ID)) && (slc_str_eq(slc_string_as_str(slc_list_List_String_at_const((&ast->strs), (size_t)(attr_11957.name))), want)))) {
+        uint32_t __lo_11964 = (uint32_t)(((uint32_t)0ULL));
+        uint32_t __hi_11965 = (uint32_t)(n_11962);
+        for (uint32_t __cur_11966 = __lo_11964; __cur_11966 < __hi_11965; __cur_11966++) {
+            SLC_UNUSED uint32_t i_11963 = __cur_11966;
+            SLC_UNUSED AttrNode attr_11967 = (*slc_list_List_AttrNode_at_const((&ast->attrs), (size_t)((*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(s_11961) + (uint64_t)(i_11963)) & 4294967295ULL))) & 18446744073709551615ULL))))))));
+            if ((((attr_11967.name) != (NO_ID)) && (slc_str_eq(slc_string_as_str(slc_list_List_String_at_const((&ast->strs), (size_t)(attr_11967.name))), want)))) {
                 return true;
             }
         }
@@ -46348,19 +46389,19 @@ static SLC_UNUSED slc_string slc_fn_declAttrFirstArg(const Ast* ast, uint32_t di
     if ((((did) == (NO_ID)) || ((((size_t)((uint64_t)(did) & 18446744073709551615ULL))) >= (slc_list_List_DeclNode_len((&ast->decls)))))) {
         return slc_string_new();
     }
-    SLC_UNUSED uint32_t s_11958 = (*slc_list_List_DeclNode_at_const((&ast->decls), (size_t)(did))).attrsStart;
-    SLC_UNUSED uint32_t n_11959 = (*slc_list_List_DeclNode_at_const((&ast->decls), (size_t)(did))).attrsLen;
+    SLC_UNUSED uint32_t s_11968 = (*slc_list_List_DeclNode_at_const((&ast->decls), (size_t)(did))).attrsStart;
+    SLC_UNUSED uint32_t n_11969 = (*slc_list_List_DeclNode_at_const((&ast->decls), (size_t)(did))).attrsLen;
     {
-        uint32_t __lo_11961 = (uint32_t)(((uint32_t)0ULL));
-        uint32_t __hi_11962 = (uint32_t)(n_11959);
-        for (uint32_t __cur_11963 = __lo_11961; __cur_11963 < __hi_11962; __cur_11963++) {
-            SLC_UNUSED uint32_t i_11960 = __cur_11963;
-            SLC_UNUSED AttrNode attr_11964 = (*slc_list_List_AttrNode_at_const((&ast->attrs), (size_t)((*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(s_11958) + (uint64_t)(i_11960)) & 4294967295ULL))) & 18446744073709551615ULL))))))));
-            if ((((((attr_11964.name) != (NO_ID)) && (slc_str_eq(slc_string_as_str(slc_list_List_String_at_const((&ast->strs), (size_t)(attr_11964.name))), want)))) && ((attr_11964.argsLen) > (((uint32_t)0ULL))))) {
-                SLC_UNUSED uint32_t eid_11965 = (*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(attr_11964.argsStart)));
-                SLC_UNUSED ExprNode ex_11966 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(eid_11965)));
-                if ((ex_11966.textId) != (NO_ID)) {
-                    return slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&ast->strs), (size_t)(ex_11966.textId))));
+        uint32_t __lo_11971 = (uint32_t)(((uint32_t)0ULL));
+        uint32_t __hi_11972 = (uint32_t)(n_11969);
+        for (uint32_t __cur_11973 = __lo_11971; __cur_11973 < __hi_11972; __cur_11973++) {
+            SLC_UNUSED uint32_t i_11970 = __cur_11973;
+            SLC_UNUSED AttrNode attr_11974 = (*slc_list_List_AttrNode_at_const((&ast->attrs), (size_t)((*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(s_11968) + (uint64_t)(i_11970)) & 4294967295ULL))) & 18446744073709551615ULL))))))));
+            if ((((((attr_11974.name) != (NO_ID)) && (slc_str_eq(slc_string_as_str(slc_list_List_String_at_const((&ast->strs), (size_t)(attr_11974.name))), want)))) && ((attr_11974.argsLen) > (((uint32_t)0ULL))))) {
+                SLC_UNUSED uint32_t eid_11975 = (*slc_list_List_u32_at_const((&ast->u32Pool), (size_t)(attr_11974.argsStart)));
+                SLC_UNUSED ExprNode ex_11976 = (*slc_list_List_ExprNode_at_const((&ast->exprs), (size_t)(eid_11975)));
+                if ((ex_11976.textId) != (NO_ID)) {
+                    return slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&ast->strs), (size_t)(ex_11976.textId))));
                 }
             }
         }
@@ -46369,114 +46410,114 @@ static SLC_UNUSED slc_string slc_fn_declAttrFirstArg(const Ast* ast, uint32_t di
 }
 
 static SLC_UNUSED slc_string slc_fn_emitCHeader(const Ast* ast, const CheckedProg* prog) {
-    SLC_UNUSED slc_string out_11967 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"// Code generated by Silica bindgen. DO NOT EDIT.\n#pragma once\n\n#include <stdint.h>\n#include <stdbool.h>\n#include <stddef.h>\n\n#ifdef __cplusplus\nextern \"C\" {\n#endif\n", .len = 165ULL }));
+    SLC_UNUSED slc_string out_11977 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"// Code generated by Silica bindgen. DO NOT EDIT.\n#pragma once\n\n#include <stdint.h>\n#include <stdbool.h>\n#include <stddef.h>\n\n#ifdef __cplusplus\nextern \"C\" {\n#endif\n", .len = 165ULL }));
     {
-        size_t __lo_11969 = (size_t)(((size_t)0ULL));
-        size_t __hi_11970 = (size_t)(slc_list_List_StructInfo_len((&prog->structs)));
-        for (size_t __cur_11971 = __lo_11969; __cur_11971 < __hi_11970; __cur_11971++) {
-            SLC_UNUSED size_t si_11968 = __cur_11971;
-            SLC_UNUSED StructInfo st_11972 = (*slc_list_List_StructInfo_at_const((&prog->structs), (size_t)(si_11968)));
-            if ((!(slc_fn_declHasAttrName(ast, st_11972.declId, ((slc_str){ .ptr = (const uint8_t*)"repr", .len = 4ULL }))))) {
+        size_t __lo_11979 = (size_t)(((size_t)0ULL));
+        size_t __hi_11980 = (size_t)(slc_list_List_StructInfo_len((&prog->structs)));
+        for (size_t __cur_11981 = __lo_11979; __cur_11981 < __hi_11980; __cur_11981++) {
+            SLC_UNUSED size_t si_11978 = __cur_11981;
+            SLC_UNUSED StructInfo st_11982 = (*slc_list_List_StructInfo_at_const((&prog->structs), (size_t)(si_11978)));
+            if ((!(slc_fn_declHasAttrName(ast, st_11982.declId, ((slc_str){ .ptr = (const uint8_t*)"repr", .len = 4ULL }))))) {
                 continue;
             }
-            SLC_UNUSED slc_string sname_11973 = slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&prog->strs), (size_t)(st_11972.nameId))));
-            slc_string_push_byte((&out_11967), (uint8_t)(((uint8_t)10U)));
-            if ((st_11972.fieldsLen) == (((uint32_t)0ULL))) {
-                slc_string_push_str((&out_11967), ((slc_str){ .ptr = (const uint8_t*)"typedef struct ", .len = 15ULL }));
-                ({ slc_string __rd_11974 = slc_string_from_str(slc_string_as_str((&sname_11973))); slc_string_push_str((&out_11967), slc_string_as_str((&__rd_11974))); slc_drop_String(&__rd_11974); });
-                slc_string_push_byte((&out_11967), (uint8_t)(((uint8_t)32U)));
-                slc_string_push_str((&out_11967), slc_string_as_str((&sname_11973)));
-                slc_string_push_str((&out_11967), ((slc_str){ .ptr = (const uint8_t*)";\n", .len = 2ULL }));
-                slc_drop_String(&sname_11973);
+            SLC_UNUSED slc_string sname_11983 = slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&prog->strs), (size_t)(st_11982.nameId))));
+            slc_string_push_byte((&out_11977), (uint8_t)(((uint8_t)10U)));
+            if ((st_11982.fieldsLen) == (((uint32_t)0ULL))) {
+                slc_string_push_str((&out_11977), ((slc_str){ .ptr = (const uint8_t*)"typedef struct ", .len = 15ULL }));
+                ({ slc_string __rd_11984 = slc_string_from_str(slc_string_as_str((&sname_11983))); slc_string_push_str((&out_11977), slc_string_as_str((&__rd_11984))); slc_drop_String(&__rd_11984); });
+                slc_string_push_byte((&out_11977), (uint8_t)(((uint8_t)32U)));
+                slc_string_push_str((&out_11977), slc_string_as_str((&sname_11983)));
+                slc_string_push_str((&out_11977), ((slc_str){ .ptr = (const uint8_t*)";\n", .len = 2ULL }));
+                slc_drop_String(&sname_11983);
                 continue;
             }
-            slc_string_push_str((&out_11967), ((slc_str){ .ptr = (const uint8_t*)"typedef struct ", .len = 15ULL }));
-            ({ slc_string __rd_11975 = slc_string_from_str(slc_string_as_str((&sname_11973))); slc_string_push_str((&out_11967), slc_string_as_str((&__rd_11975))); slc_drop_String(&__rd_11975); });
-            slc_string_push_str((&out_11967), ((slc_str){ .ptr = (const uint8_t*)" {\n", .len = 3ULL }));
+            slc_string_push_str((&out_11977), ((slc_str){ .ptr = (const uint8_t*)"typedef struct ", .len = 15ULL }));
+            ({ slc_string __rd_11985 = slc_string_from_str(slc_string_as_str((&sname_11983))); slc_string_push_str((&out_11977), slc_string_as_str((&__rd_11985))); slc_drop_String(&__rd_11985); });
+            slc_string_push_str((&out_11977), ((slc_str){ .ptr = (const uint8_t*)" {\n", .len = 3ULL }));
             {
-                uint32_t __lo_11977 = (uint32_t)(((uint32_t)0ULL));
-                uint32_t __hi_11978 = (uint32_t)(st_11972.fieldsLen);
-                for (uint32_t __cur_11979 = __lo_11977; __cur_11979 < __hi_11978; __cur_11979++) {
-                    SLC_UNUSED uint32_t j_11976 = __cur_11979;
-                    SLC_UNUSED ResolvedField f_11980 = (*slc_list_List_ResolvedField_at_const((&prog->structFields), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(st_11972.fieldsStart) + (uint64_t)(j_11976)) & 4294967295ULL))) & 18446744073709551615ULL)))));
-                    slc_string_push_str((&out_11967), ((slc_str){ .ptr = (const uint8_t*)"    ", .len = 4ULL }));
-                    ({ slc_string __rd_11981 = ({ __auto_type __op_11982 = prog; __auto_type __op_11983 = f_11980.typeId; slc_string __rd_11984 = slc_fn_cIdent(slc_list_List_String_at_const((&prog->strs), (size_t)(f_11980.nameId))); slc_string __tr_11985 = slc_fn_cDeclStr(__op_11982, __op_11983, (&__rd_11984)); slc_drop_String(&__rd_11984); __tr_11985; }); slc_string_push_str((&out_11967), slc_string_as_str((&__rd_11981))); slc_drop_String(&__rd_11981); });
-                    slc_string_push_str((&out_11967), ((slc_str){ .ptr = (const uint8_t*)";\n", .len = 2ULL }));
+                uint32_t __lo_11987 = (uint32_t)(((uint32_t)0ULL));
+                uint32_t __hi_11988 = (uint32_t)(st_11982.fieldsLen);
+                for (uint32_t __cur_11989 = __lo_11987; __cur_11989 < __hi_11988; __cur_11989++) {
+                    SLC_UNUSED uint32_t j_11986 = __cur_11989;
+                    SLC_UNUSED ResolvedField f_11990 = (*slc_list_List_ResolvedField_at_const((&prog->structFields), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(st_11982.fieldsStart) + (uint64_t)(j_11986)) & 4294967295ULL))) & 18446744073709551615ULL)))));
+                    slc_string_push_str((&out_11977), ((slc_str){ .ptr = (const uint8_t*)"    ", .len = 4ULL }));
+                    ({ slc_string __rd_11991 = ({ __auto_type __op_11992 = prog; __auto_type __op_11993 = f_11990.typeId; slc_string __rd_11994 = slc_fn_cIdent(slc_list_List_String_at_const((&prog->strs), (size_t)(f_11990.nameId))); slc_string __tr_11995 = slc_fn_cDeclStr(__op_11992, __op_11993, (&__rd_11994)); slc_drop_String(&__rd_11994); __tr_11995; }); slc_string_push_str((&out_11977), slc_string_as_str((&__rd_11991))); slc_drop_String(&__rd_11991); });
+                    slc_string_push_str((&out_11977), ((slc_str){ .ptr = (const uint8_t*)";\n", .len = 2ULL }));
                 }
             }
-            slc_string_push_str((&out_11967), ((slc_str){ .ptr = (const uint8_t*)"} ", .len = 2ULL }));
-            slc_string_push_str((&out_11967), slc_string_as_str((&sname_11973)));
-            slc_string_push_str((&out_11967), ((slc_str){ .ptr = (const uint8_t*)";\n", .len = 2ULL }));
-            slc_drop_String(&sname_11973);
+            slc_string_push_str((&out_11977), ((slc_str){ .ptr = (const uint8_t*)"} ", .len = 2ULL }));
+            slc_string_push_str((&out_11977), slc_string_as_str((&sname_11983)));
+            slc_string_push_str((&out_11977), ((slc_str){ .ptr = (const uint8_t*)";\n", .len = 2ULL }));
+            slc_drop_String(&sname_11983);
         }
     }
-    SLC_UNUSED bool anyFn_11986 = false;
+    SLC_UNUSED bool anyFn_11996 = false;
     {
-        size_t __lo_11988 = (size_t)(((size_t)0ULL));
-        size_t __hi_11989 = (size_t)(slc_list_List_FuncInfo_len((&prog->funcs)));
-        for (size_t __cur_11990 = __lo_11988; __cur_11990 < __hi_11989; __cur_11990++) {
-            SLC_UNUSED size_t fi_11987 = __cur_11990;
-            SLC_UNUSED FuncInfo fnInfo_11991 = (*slc_list_List_FuncInfo_at_const((&prog->funcs), (size_t)(fi_11987)));
-            if ((((!(fnInfo_11991.isExport))) && ((!(fnInfo_11991.isExportWasm))))) {
+        size_t __lo_11998 = (size_t)(((size_t)0ULL));
+        size_t __hi_11999 = (size_t)(slc_list_List_FuncInfo_len((&prog->funcs)));
+        for (size_t __cur_12000 = __lo_11998; __cur_12000 < __hi_11999; __cur_12000++) {
+            SLC_UNUSED size_t fi_11997 = __cur_12000;
+            SLC_UNUSED FuncInfo fnInfo_12001 = (*slc_list_List_FuncInfo_at_const((&prog->funcs), (size_t)(fi_11997)));
+            if ((((!(fnInfo_12001.isExport))) && ((!(fnInfo_12001.isExportWasm))))) {
                 continue;
             }
-            if ((!(anyFn_11986))) {
-                slc_string_push_byte((&out_11967), (uint8_t)(((uint8_t)10U)));
-                anyFn_11986 = true;
+            if ((!(anyFn_11996))) {
+                slc_string_push_byte((&out_11977), (uint8_t)(((uint8_t)10U)));
+                anyFn_11996 = true;
             }
-            ({ slc_string __rd_11992 = slc_fn_cTypeStr(prog, fnInfo_11991.retType); slc_string_push_str((&out_11967), slc_string_as_str((&__rd_11992))); slc_drop_String(&__rd_11992); });
-            slc_string_push_byte((&out_11967), (uint8_t)(((uint8_t)32U)));
-            slc_string_push_str((&out_11967), slc_string_as_str(slc_list_List_String_at_const((&prog->strs), (size_t)(fnInfo_11991.nameId))));
-            slc_string_push_byte((&out_11967), (uint8_t)(((uint8_t)40U)));
-            if ((fnInfo_11991.paramsLen) == (((uint32_t)0ULL))) {
-                slc_string_push_str((&out_11967), ((slc_str){ .ptr = (const uint8_t*)"void", .len = 4ULL }));
+            ({ slc_string __rd_12002 = slc_fn_cTypeStr(prog, fnInfo_12001.retType); slc_string_push_str((&out_11977), slc_string_as_str((&__rd_12002))); slc_drop_String(&__rd_12002); });
+            slc_string_push_byte((&out_11977), (uint8_t)(((uint8_t)32U)));
+            slc_string_push_str((&out_11977), slc_string_as_str(slc_list_List_String_at_const((&prog->strs), (size_t)(fnInfo_12001.nameId))));
+            slc_string_push_byte((&out_11977), (uint8_t)(((uint8_t)40U)));
+            if ((fnInfo_12001.paramsLen) == (((uint32_t)0ULL))) {
+                slc_string_push_str((&out_11977), ((slc_str){ .ptr = (const uint8_t*)"void", .len = 4ULL }));
             } else {
                 {
-                    uint32_t __lo_11994 = (uint32_t)(((uint32_t)0ULL));
-                    uint32_t __hi_11995 = (uint32_t)(fnInfo_11991.paramsLen);
-                    for (uint32_t __cur_11996 = __lo_11994; __cur_11996 < __hi_11995; __cur_11996++) {
-                        SLC_UNUSED uint32_t j_11993 = __cur_11996;
-                        if ((j_11993) > (((uint32_t)0ULL))) {
-                            slc_string_push_str((&out_11967), ((slc_str){ .ptr = (const uint8_t*)", ", .len = 2ULL }));
+                    uint32_t __lo_12004 = (uint32_t)(((uint32_t)0ULL));
+                    uint32_t __hi_12005 = (uint32_t)(fnInfo_12001.paramsLen);
+                    for (uint32_t __cur_12006 = __lo_12004; __cur_12006 < __hi_12005; __cur_12006++) {
+                        SLC_UNUSED uint32_t j_12003 = __cur_12006;
+                        if ((j_12003) > (((uint32_t)0ULL))) {
+                            slc_string_push_str((&out_11977), ((slc_str){ .ptr = (const uint8_t*)", ", .len = 2ULL }));
                         }
-                        SLC_UNUSED ResolvedParam p_11997 = (*slc_list_List_ResolvedParam_at_const((&prog->funcParams), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(fnInfo_11991.paramsStart) + (uint64_t)(j_11993)) & 4294967295ULL))) & 18446744073709551615ULL)))));
-                        SLC_UNUSED slc_string pname_11998 = slc_fn_cIdent(slc_list_List_String_at_const((&prog->strs), (size_t)(p_11997.nameId)));
-                        if ((p_11997.mode) == (ParamMode_Mut)) {
-                            ({ slc_string __rd_11999 = slc_fn_cTypeStr(prog, p_11997.typeId); slc_string_push_str((&out_11967), slc_string_as_str((&__rd_11999))); slc_drop_String(&__rd_11999); });
-                            slc_string_push_str((&out_11967), ((slc_str){ .ptr = (const uint8_t*)"* ", .len = 2ULL }));
-                            slc_string_push_str((&out_11967), slc_string_as_str((&pname_11998)));
+                        SLC_UNUSED ResolvedParam p_12007 = (*slc_list_List_ResolvedParam_at_const((&prog->funcParams), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(fnInfo_12001.paramsStart) + (uint64_t)(j_12003)) & 4294967295ULL))) & 18446744073709551615ULL)))));
+                        SLC_UNUSED slc_string pname_12008 = slc_fn_cIdent(slc_list_List_String_at_const((&prog->strs), (size_t)(p_12007.nameId)));
+                        if ((p_12007.mode) == (ParamMode_Mut)) {
+                            ({ slc_string __rd_12009 = slc_fn_cTypeStr(prog, p_12007.typeId); slc_string_push_str((&out_11977), slc_string_as_str((&__rd_12009))); slc_drop_String(&__rd_12009); });
+                            slc_string_push_str((&out_11977), ((slc_str){ .ptr = (const uint8_t*)"* ", .len = 2ULL }));
+                            slc_string_push_str((&out_11977), slc_string_as_str((&pname_12008)));
                         } else {
-                            ({ slc_string __rd_12000 = slc_fn_cDeclStr(prog, p_11997.typeId, (&pname_11998)); slc_string_push_str((&out_11967), slc_string_as_str((&__rd_12000))); slc_drop_String(&__rd_12000); });
+                            ({ slc_string __rd_12010 = slc_fn_cDeclStr(prog, p_12007.typeId, (&pname_12008)); slc_string_push_str((&out_11977), slc_string_as_str((&__rd_12010))); slc_drop_String(&__rd_12010); });
                         }
-                        slc_drop_String(&pname_11998);
+                        slc_drop_String(&pname_12008);
                     }
                 }
             }
-            slc_string_push_str((&out_11967), ((slc_str){ .ptr = (const uint8_t*)");\n", .len = 3ULL }));
+            slc_string_push_str((&out_11977), ((slc_str){ .ptr = (const uint8_t*)");\n", .len = 3ULL }));
         }
     }
-    slc_string_push_str((&out_11967), ((slc_str){ .ptr = (const uint8_t*)"\n#ifdef __cplusplus\n}\n#endif\n", .len = 29ULL }));
-    slc_string __ret_12001 = slc_take_String((&out_11967));
-    slc_drop_String(&out_11967);
-    return __ret_12001;
+    slc_string_push_str((&out_11977), ((slc_str){ .ptr = (const uint8_t*)"\n#ifdef __cplusplus\n}\n#endif\n", .len = 29ULL }));
+    slc_string __ret_12011 = slc_take_String((&out_11977));
+    slc_drop_String(&out_11977);
+    return __ret_12011;
 }
 
 static SLC_UNUSED slc_string slc_fn_dartNativeType(const CheckedProg* prog, uint32_t tid, bool isMut) {
     if (isMut) {
-        SLC_UNUSED slc_string s_12002 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"ffi.Pointer<", .len = 12ULL }));
-        ({ slc_string __rd_12003 = slc_fn_dartNativeType(prog, tid, false); slc_string_push_str((&s_12002), slc_string_as_str((&__rd_12003))); slc_drop_String(&__rd_12003); });
-        slc_string_push_byte((&s_12002), (uint8_t)(((uint8_t)62U)));
-        slc_string __ret_12004 = slc_take_String((&s_12002));
-        slc_drop_String(&s_12002);
-        return __ret_12004;
-        slc_drop_String(&s_12002);
+        SLC_UNUSED slc_string s_12012 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"ffi.Pointer<", .len = 12ULL }));
+        ({ slc_string __rd_12013 = slc_fn_dartNativeType(prog, tid, false); slc_string_push_str((&s_12012), slc_string_as_str((&__rd_12013))); slc_drop_String(&__rd_12013); });
+        slc_string_push_byte((&s_12012), (uint8_t)(((uint8_t)62U)));
+        slc_string __ret_12014 = slc_take_String((&s_12012));
+        slc_drop_String(&s_12012);
+        return __ret_12014;
+        slc_drop_String(&s_12012);
     }
     if ((((tid) == (NO_ID)) || ((((size_t)((uint64_t)(tid) & 18446744073709551615ULL))) >= (slc_list_List_TypeInfo_len((&prog->types.infos)))))) {
         return slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"ffi.Void", .len = 8ULL }));
     }
-    SLC_UNUSED TypeInfo ti_12005 = (*slc_list_List_TypeInfo_at_const((&prog->types.infos), (size_t)(tid)));
-    SLC_UNUSED TyKind __sc_12006 = ti_12005.kind;
-    switch (__sc_12006) {
+    SLC_UNUSED TypeInfo ti_12015 = (*slc_list_List_TypeInfo_at_const((&prog->types.infos), (size_t)(tid)));
+    SLC_UNUSED TyKind __sc_12016 = ti_12015.kind;
+    switch (__sc_12016) {
     case TyKind_Void:
     {
         return slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"ffi.Void", .len = 8ULL }));
@@ -46489,28 +46530,28 @@ static SLC_UNUSED slc_string slc_fn_dartNativeType(const CheckedProg* prog, uint
     }
     case TyKind_Int:
     {
-        if (ti_12005.isUsize) {
-            if (ti_12005.isSigned) {
+        if (ti_12015.isUsize) {
+            if (ti_12015.isSigned) {
                 return slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"ffi.IntPtr", .len = 10ULL }));
             } else {
                 return slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"ffi.Size", .len = 8ULL }));
             }
-        } else if (ti_12005.isSigned) {
-            if ((ti_12005.width) <= (((uint8_t)8ULL))) {
+        } else if (ti_12015.isSigned) {
+            if ((ti_12015.width) <= (((uint8_t)8ULL))) {
                 return slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"ffi.Int8", .len = 8ULL }));
-            } else if ((ti_12005.width) <= (((uint8_t)16ULL))) {
+            } else if ((ti_12015.width) <= (((uint8_t)16ULL))) {
                 return slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"ffi.Int16", .len = 9ULL }));
-            } else if ((ti_12005.width) <= (((uint8_t)32ULL))) {
+            } else if ((ti_12015.width) <= (((uint8_t)32ULL))) {
                 return slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"ffi.Int32", .len = 9ULL }));
             } else {
                 return slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"ffi.Int64", .len = 9ULL }));
             }
         } else {
-            if ((ti_12005.width) <= (((uint8_t)8ULL))) {
+            if ((ti_12015.width) <= (((uint8_t)8ULL))) {
                 return slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"ffi.Uint8", .len = 9ULL }));
-            } else if ((ti_12005.width) <= (((uint8_t)16ULL))) {
+            } else if ((ti_12015.width) <= (((uint8_t)16ULL))) {
                 return slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"ffi.Uint16", .len = 10ULL }));
-            } else if ((ti_12005.width) <= (((uint8_t)32ULL))) {
+            } else if ((ti_12015.width) <= (((uint8_t)32ULL))) {
                 return slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"ffi.Uint32", .len = 10ULL }));
             } else {
                 return slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"ffi.Uint64", .len = 10ULL }));
@@ -46520,7 +46561,7 @@ static SLC_UNUSED slc_string slc_fn_dartNativeType(const CheckedProg* prog, uint
     }
     case TyKind_Float:
     {
-        if ((ti_12005.width) <= (((uint8_t)32ULL))) {
+        if ((ti_12015.width) <= (((uint8_t)32ULL))) {
             return slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"ffi.Float", .len = 9ULL }));
         } else {
             return slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"ffi.Double", .len = 10ULL }));
@@ -46530,17 +46571,17 @@ static SLC_UNUSED slc_string slc_fn_dartNativeType(const CheckedProg* prog, uint
     case TyKind_Ptr:
     case TyKind_Own:
     {
-        SLC_UNUSED slc_string s_12007 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"ffi.Pointer<", .len = 12ULL }));
-        ({ slc_string __rd_12008 = slc_fn_dartNativeType(prog, ti_12005.elem, false); slc_string_push_str((&s_12007), slc_string_as_str((&__rd_12008))); slc_drop_String(&__rd_12008); });
-        slc_string_push_byte((&s_12007), (uint8_t)(((uint8_t)62U)));
-        slc_string __ret_12009 = slc_take_String((&s_12007));
-        slc_drop_String(&s_12007);
-        return __ret_12009;
+        SLC_UNUSED slc_string s_12017 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"ffi.Pointer<", .len = 12ULL }));
+        ({ slc_string __rd_12018 = slc_fn_dartNativeType(prog, ti_12015.elem, false); slc_string_push_str((&s_12017), slc_string_as_str((&__rd_12018))); slc_drop_String(&__rd_12018); });
+        slc_string_push_byte((&s_12017), (uint8_t)(((uint8_t)62U)));
+        slc_string __ret_12019 = slc_take_String((&s_12017));
+        slc_drop_String(&s_12017);
+        return __ret_12019;
         SLC_UNREACHABLE();
     }
     case TyKind_Struct:
     {
-        return slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&prog->strs), (size_t)((*slc_list_List_StructInfo_at_const((&prog->structs), (size_t)(ti_12005.declId))).nameId))));
+        return slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&prog->strs), (size_t)((*slc_list_List_StructInfo_at_const((&prog->structs), (size_t)(ti_12015.declId))).nameId))));
         SLC_UNREACHABLE();
     }
     default: {
@@ -46557,9 +46598,9 @@ static SLC_UNUSED slc_string slc_fn_dartValueType(const CheckedProg* prog, uint3
     if ((((tid) == (NO_ID)) || ((((size_t)((uint64_t)(tid) & 18446744073709551615ULL))) >= (slc_list_List_TypeInfo_len((&prog->types.infos)))))) {
         return slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"void", .len = 4ULL }));
     }
-    SLC_UNUSED TypeInfo ti_12010 = (*slc_list_List_TypeInfo_at_const((&prog->types.infos), (size_t)(tid)));
-    SLC_UNUSED TyKind __sc_12011 = ti_12010.kind;
-    switch (__sc_12011) {
+    SLC_UNUSED TypeInfo ti_12020 = (*slc_list_List_TypeInfo_at_const((&prog->types.infos), (size_t)(tid)));
+    SLC_UNUSED TyKind __sc_12021 = ti_12020.kind;
+    switch (__sc_12021) {
     case TyKind_Void:
     {
         return slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"void", .len = 4ULL }));
@@ -46588,7 +46629,7 @@ static SLC_UNUSED slc_string slc_fn_dartValueType(const CheckedProg* prog, uint3
     }
     case TyKind_Struct:
     {
-        return slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&prog->strs), (size_t)((*slc_list_List_StructInfo_at_const((&prog->structs), (size_t)(ti_12010.declId))).nameId))));
+        return slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&prog->strs), (size_t)((*slc_list_List_StructInfo_at_const((&prog->structs), (size_t)(ti_12020.declId))).nameId))));
         SLC_UNREACHABLE();
     }
     default: {
@@ -46599,111 +46640,111 @@ static SLC_UNUSED slc_string slc_fn_dartValueType(const CheckedProg* prog, uint3
 }
 
 static SLC_UNUSED slc_string slc_fn_emitDartFfi(const Ast* ast, const CheckedProg* prog) {
-    SLC_UNUSED slc_string out_12012 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"// Code generated by Silica bindgen. DO NOT EDIT.\nimport 'dart:ffi' as ffi;\n\n", .len = 77ULL }));
+    SLC_UNUSED slc_string out_12022 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"// Code generated by Silica bindgen. DO NOT EDIT.\nimport 'dart:ffi' as ffi;\n\n", .len = 77ULL }));
     {
-        size_t __lo_12014 = (size_t)(((size_t)0ULL));
-        size_t __hi_12015 = (size_t)(slc_list_List_StructInfo_len((&prog->structs)));
-        for (size_t __cur_12016 = __lo_12014; __cur_12016 < __hi_12015; __cur_12016++) {
-            SLC_UNUSED size_t si_12013 = __cur_12016;
-            SLC_UNUSED StructInfo st_12017 = (*slc_list_List_StructInfo_at_const((&prog->structs), (size_t)(si_12013)));
-            if ((!(slc_fn_declHasAttrName(ast, st_12017.declId, ((slc_str){ .ptr = (const uint8_t*)"repr", .len = 4ULL }))))) {
+        size_t __lo_12024 = (size_t)(((size_t)0ULL));
+        size_t __hi_12025 = (size_t)(slc_list_List_StructInfo_len((&prog->structs)));
+        for (size_t __cur_12026 = __lo_12024; __cur_12026 < __hi_12025; __cur_12026++) {
+            SLC_UNUSED size_t si_12023 = __cur_12026;
+            SLC_UNUSED StructInfo st_12027 = (*slc_list_List_StructInfo_at_const((&prog->structs), (size_t)(si_12023)));
+            if ((!(slc_fn_declHasAttrName(ast, st_12027.declId, ((slc_str){ .ptr = (const uint8_t*)"repr", .len = 4ULL }))))) {
                 continue;
             }
-            SLC_UNUSED slc_string sname_12018 = slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&prog->strs), (size_t)(st_12017.nameId))));
-            slc_string_push_str((&out_12012), ((slc_str){ .ptr = (const uint8_t*)"final class ", .len = 12ULL }));
-            slc_string_push_str((&out_12012), slc_string_as_str((&sname_12018)));
-            slc_string_push_str((&out_12012), ((slc_str){ .ptr = (const uint8_t*)" extends ffi.Struct {\n", .len = 22ULL }));
+            SLC_UNUSED slc_string sname_12028 = slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&prog->strs), (size_t)(st_12027.nameId))));
+            slc_string_push_str((&out_12022), ((slc_str){ .ptr = (const uint8_t*)"final class ", .len = 12ULL }));
+            slc_string_push_str((&out_12022), slc_string_as_str((&sname_12028)));
+            slc_string_push_str((&out_12022), ((slc_str){ .ptr = (const uint8_t*)" extends ffi.Struct {\n", .len = 22ULL }));
             {
-                uint32_t __lo_12020 = (uint32_t)(((uint32_t)0ULL));
-                uint32_t __hi_12021 = (uint32_t)(st_12017.fieldsLen);
-                for (uint32_t __cur_12022 = __lo_12020; __cur_12022 < __hi_12021; __cur_12022++) {
-                    SLC_UNUSED uint32_t j_12019 = __cur_12022;
-                    SLC_UNUSED ResolvedField f_12023 = (*slc_list_List_ResolvedField_at_const((&prog->structFields), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(st_12017.fieldsStart) + (uint64_t)(j_12019)) & 4294967295ULL))) & 18446744073709551615ULL)))));
-                    SLC_UNUSED slc_string nt_12024 = slc_fn_dartNativeType(prog, f_12023.typeId, false);
-                    SLC_UNUSED slc_string dt_12025 = slc_fn_dartValueType(prog, f_12023.typeId, false);
-                    if ((((((TypeArena__kindOf((&prog->types), f_12023.typeId)) == (TyKind_Int)) || ((TypeArena__kindOf((&prog->types), f_12023.typeId)) == (TyKind_Float)))) || ((TypeArena__kindOf((&prog->types), f_12023.typeId)) == (TyKind_Bool)))) {
-                        slc_string_push_str((&out_12012), ((slc_str){ .ptr = (const uint8_t*)"  @", .len = 3ULL }));
-                        slc_string_push_str((&out_12012), slc_string_as_str((&nt_12024)));
-                        slc_string_push_str((&out_12012), ((slc_str){ .ptr = (const uint8_t*)"()\n", .len = 3ULL }));
+                uint32_t __lo_12030 = (uint32_t)(((uint32_t)0ULL));
+                uint32_t __hi_12031 = (uint32_t)(st_12027.fieldsLen);
+                for (uint32_t __cur_12032 = __lo_12030; __cur_12032 < __hi_12031; __cur_12032++) {
+                    SLC_UNUSED uint32_t j_12029 = __cur_12032;
+                    SLC_UNUSED ResolvedField f_12033 = (*slc_list_List_ResolvedField_at_const((&prog->structFields), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(st_12027.fieldsStart) + (uint64_t)(j_12029)) & 4294967295ULL))) & 18446744073709551615ULL)))));
+                    SLC_UNUSED slc_string nt_12034 = slc_fn_dartNativeType(prog, f_12033.typeId, false);
+                    SLC_UNUSED slc_string dt_12035 = slc_fn_dartValueType(prog, f_12033.typeId, false);
+                    if ((((((TypeArena__kindOf((&prog->types), f_12033.typeId)) == (TyKind_Int)) || ((TypeArena__kindOf((&prog->types), f_12033.typeId)) == (TyKind_Float)))) || ((TypeArena__kindOf((&prog->types), f_12033.typeId)) == (TyKind_Bool)))) {
+                        slc_string_push_str((&out_12022), ((slc_str){ .ptr = (const uint8_t*)"  @", .len = 3ULL }));
+                        slc_string_push_str((&out_12022), slc_string_as_str((&nt_12034)));
+                        slc_string_push_str((&out_12022), ((slc_str){ .ptr = (const uint8_t*)"()\n", .len = 3ULL }));
                     }
-                    slc_string_push_str((&out_12012), ((slc_str){ .ptr = (const uint8_t*)"  external ", .len = 11ULL }));
-                    slc_string_push_str((&out_12012), slc_string_as_str((&dt_12025)));
-                    slc_string_push_byte((&out_12012), (uint8_t)(((uint8_t)32U)));
-                    slc_string_push_str((&out_12012), slc_string_as_str(slc_list_List_String_at_const((&prog->strs), (size_t)(f_12023.nameId))));
-                    slc_string_push_str((&out_12012), ((slc_str){ .ptr = (const uint8_t*)";\n", .len = 2ULL }));
-                    slc_drop_String(&dt_12025);
-                    slc_drop_String(&nt_12024);
+                    slc_string_push_str((&out_12022), ((slc_str){ .ptr = (const uint8_t*)"  external ", .len = 11ULL }));
+                    slc_string_push_str((&out_12022), slc_string_as_str((&dt_12035)));
+                    slc_string_push_byte((&out_12022), (uint8_t)(((uint8_t)32U)));
+                    slc_string_push_str((&out_12022), slc_string_as_str(slc_list_List_String_at_const((&prog->strs), (size_t)(f_12033.nameId))));
+                    slc_string_push_str((&out_12022), ((slc_str){ .ptr = (const uint8_t*)";\n", .len = 2ULL }));
+                    slc_drop_String(&dt_12035);
+                    slc_drop_String(&nt_12034);
                 }
             }
-            slc_string_push_str((&out_12012), ((slc_str){ .ptr = (const uint8_t*)"}\n\n", .len = 3ULL }));
-            slc_drop_String(&sname_12018);
+            slc_string_push_str((&out_12022), ((slc_str){ .ptr = (const uint8_t*)"}\n\n", .len = 3ULL }));
+            slc_drop_String(&sname_12028);
         }
     }
     {
-        size_t __lo_12027 = (size_t)(((size_t)0ULL));
-        size_t __hi_12028 = (size_t)(slc_list_List_FuncInfo_len((&prog->funcs)));
-        for (size_t __cur_12029 = __lo_12027; __cur_12029 < __hi_12028; __cur_12029++) {
-            SLC_UNUSED size_t fi_12026 = __cur_12029;
-            SLC_UNUSED FuncInfo fnInfo_12030 = (*slc_list_List_FuncInfo_at_const((&prog->funcs), (size_t)(fi_12026)));
-            if ((((!(fnInfo_12030.isExport))) && ((!(fnInfo_12030.isExportWasm))))) {
+        size_t __lo_12037 = (size_t)(((size_t)0ULL));
+        size_t __hi_12038 = (size_t)(slc_list_List_FuncInfo_len((&prog->funcs)));
+        for (size_t __cur_12039 = __lo_12037; __cur_12039 < __hi_12038; __cur_12039++) {
+            SLC_UNUSED size_t fi_12036 = __cur_12039;
+            SLC_UNUSED FuncInfo fnInfo_12040 = (*slc_list_List_FuncInfo_at_const((&prog->funcs), (size_t)(fi_12036)));
+            if ((((!(fnInfo_12040.isExport))) && ((!(fnInfo_12040.isExportWasm))))) {
                 continue;
             }
-            SLC_UNUSED slc_string fname_12031 = slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&prog->strs), (size_t)(fnInfo_12030.nameId))));
-            slc_string_push_str((&out_12012), ((slc_str){ .ptr = (const uint8_t*)"@ffi.Native<", .len = 12ULL }));
-            ({ slc_string __rd_12032 = slc_fn_dartNativeType(prog, fnInfo_12030.retType, false); slc_string_push_str((&out_12012), slc_string_as_str((&__rd_12032))); slc_drop_String(&__rd_12032); });
-            slc_string_push_str((&out_12012), ((slc_str){ .ptr = (const uint8_t*)" Function(", .len = 10ULL }));
+            SLC_UNUSED slc_string fname_12041 = slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&prog->strs), (size_t)(fnInfo_12040.nameId))));
+            slc_string_push_str((&out_12022), ((slc_str){ .ptr = (const uint8_t*)"@ffi.Native<", .len = 12ULL }));
+            ({ slc_string __rd_12042 = slc_fn_dartNativeType(prog, fnInfo_12040.retType, false); slc_string_push_str((&out_12022), slc_string_as_str((&__rd_12042))); slc_drop_String(&__rd_12042); });
+            slc_string_push_str((&out_12022), ((slc_str){ .ptr = (const uint8_t*)" Function(", .len = 10ULL }));
             {
-                uint32_t __lo_12034 = (uint32_t)(((uint32_t)0ULL));
-                uint32_t __hi_12035 = (uint32_t)(fnInfo_12030.paramsLen);
-                for (uint32_t __cur_12036 = __lo_12034; __cur_12036 < __hi_12035; __cur_12036++) {
-                    SLC_UNUSED uint32_t j_12033 = __cur_12036;
-                    if ((j_12033) > (((uint32_t)0ULL))) {
-                        slc_string_push_str((&out_12012), ((slc_str){ .ptr = (const uint8_t*)", ", .len = 2ULL }));
+                uint32_t __lo_12044 = (uint32_t)(((uint32_t)0ULL));
+                uint32_t __hi_12045 = (uint32_t)(fnInfo_12040.paramsLen);
+                for (uint32_t __cur_12046 = __lo_12044; __cur_12046 < __hi_12045; __cur_12046++) {
+                    SLC_UNUSED uint32_t j_12043 = __cur_12046;
+                    if ((j_12043) > (((uint32_t)0ULL))) {
+                        slc_string_push_str((&out_12022), ((slc_str){ .ptr = (const uint8_t*)", ", .len = 2ULL }));
                     }
-                    SLC_UNUSED ResolvedParam p_12037 = (*slc_list_List_ResolvedParam_at_const((&prog->funcParams), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(fnInfo_12030.paramsStart) + (uint64_t)(j_12033)) & 4294967295ULL))) & 18446744073709551615ULL)))));
-                    ({ slc_string __rd_12038 = slc_fn_dartNativeType(prog, p_12037.typeId, (p_12037.mode) == (ParamMode_Mut)); slc_string_push_str((&out_12012), slc_string_as_str((&__rd_12038))); slc_drop_String(&__rd_12038); });
+                    SLC_UNUSED ResolvedParam p_12047 = (*slc_list_List_ResolvedParam_at_const((&prog->funcParams), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(fnInfo_12040.paramsStart) + (uint64_t)(j_12043)) & 4294967295ULL))) & 18446744073709551615ULL)))));
+                    ({ slc_string __rd_12048 = slc_fn_dartNativeType(prog, p_12047.typeId, (p_12047.mode) == (ParamMode_Mut)); slc_string_push_str((&out_12022), slc_string_as_str((&__rd_12048))); slc_drop_String(&__rd_12048); });
                 }
             }
-            slc_string_push_str((&out_12012), ((slc_str){ .ptr = (const uint8_t*)")>(symbol: '", .len = 12ULL }));
-            ({ slc_string __rd_12039 = slc_string_from_str(slc_string_as_str((&fname_12031))); slc_string_push_str((&out_12012), slc_string_as_str((&__rd_12039))); slc_drop_String(&__rd_12039); });
-            slc_string_push_str((&out_12012), ((slc_str){ .ptr = (const uint8_t*)"')\nexternal ", .len = 12ULL }));
-            ({ slc_string __rd_12040 = slc_fn_dartValueType(prog, fnInfo_12030.retType, false); slc_string_push_str((&out_12012), slc_string_as_str((&__rd_12040))); slc_drop_String(&__rd_12040); });
-            slc_string_push_byte((&out_12012), (uint8_t)(((uint8_t)32U)));
-            slc_string_push_str((&out_12012), slc_string_as_str((&fname_12031)));
-            slc_string_push_byte((&out_12012), (uint8_t)(((uint8_t)40U)));
+            slc_string_push_str((&out_12022), ((slc_str){ .ptr = (const uint8_t*)")>(symbol: '", .len = 12ULL }));
+            ({ slc_string __rd_12049 = slc_string_from_str(slc_string_as_str((&fname_12041))); slc_string_push_str((&out_12022), slc_string_as_str((&__rd_12049))); slc_drop_String(&__rd_12049); });
+            slc_string_push_str((&out_12022), ((slc_str){ .ptr = (const uint8_t*)"')\nexternal ", .len = 12ULL }));
+            ({ slc_string __rd_12050 = slc_fn_dartValueType(prog, fnInfo_12040.retType, false); slc_string_push_str((&out_12022), slc_string_as_str((&__rd_12050))); slc_drop_String(&__rd_12050); });
+            slc_string_push_byte((&out_12022), (uint8_t)(((uint8_t)32U)));
+            slc_string_push_str((&out_12022), slc_string_as_str((&fname_12041)));
+            slc_string_push_byte((&out_12022), (uint8_t)(((uint8_t)40U)));
             {
-                uint32_t __lo_12042 = (uint32_t)(((uint32_t)0ULL));
-                uint32_t __hi_12043 = (uint32_t)(fnInfo_12030.paramsLen);
-                for (uint32_t __cur_12044 = __lo_12042; __cur_12044 < __hi_12043; __cur_12044++) {
-                    SLC_UNUSED uint32_t j_12041 = __cur_12044;
-                    if ((j_12041) > (((uint32_t)0ULL))) {
-                        slc_string_push_str((&out_12012), ((slc_str){ .ptr = (const uint8_t*)", ", .len = 2ULL }));
+                uint32_t __lo_12052 = (uint32_t)(((uint32_t)0ULL));
+                uint32_t __hi_12053 = (uint32_t)(fnInfo_12040.paramsLen);
+                for (uint32_t __cur_12054 = __lo_12052; __cur_12054 < __hi_12053; __cur_12054++) {
+                    SLC_UNUSED uint32_t j_12051 = __cur_12054;
+                    if ((j_12051) > (((uint32_t)0ULL))) {
+                        slc_string_push_str((&out_12022), ((slc_str){ .ptr = (const uint8_t*)", ", .len = 2ULL }));
                     }
-                    SLC_UNUSED ResolvedParam p_12045 = (*slc_list_List_ResolvedParam_at_const((&prog->funcParams), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(fnInfo_12030.paramsStart) + (uint64_t)(j_12041)) & 4294967295ULL))) & 18446744073709551615ULL)))));
-                    ({ slc_string __rd_12046 = slc_fn_dartValueType(prog, p_12045.typeId, (p_12045.mode) == (ParamMode_Mut)); slc_string_push_str((&out_12012), slc_string_as_str((&__rd_12046))); slc_drop_String(&__rd_12046); });
-                    slc_string_push_byte((&out_12012), (uint8_t)(((uint8_t)32U)));
-                    slc_string_push_str((&out_12012), slc_string_as_str(slc_list_List_String_at_const((&prog->strs), (size_t)(p_12045.nameId))));
+                    SLC_UNUSED ResolvedParam p_12055 = (*slc_list_List_ResolvedParam_at_const((&prog->funcParams), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(fnInfo_12040.paramsStart) + (uint64_t)(j_12051)) & 4294967295ULL))) & 18446744073709551615ULL)))));
+                    ({ slc_string __rd_12056 = slc_fn_dartValueType(prog, p_12055.typeId, (p_12055.mode) == (ParamMode_Mut)); slc_string_push_str((&out_12022), slc_string_as_str((&__rd_12056))); slc_drop_String(&__rd_12056); });
+                    slc_string_push_byte((&out_12022), (uint8_t)(((uint8_t)32U)));
+                    slc_string_push_str((&out_12022), slc_string_as_str(slc_list_List_String_at_const((&prog->strs), (size_t)(p_12055.nameId))));
                 }
             }
-            slc_string_push_str((&out_12012), ((slc_str){ .ptr = (const uint8_t*)");\n\n", .len = 4ULL }));
-            slc_drop_String(&fname_12031);
+            slc_string_push_str((&out_12022), ((slc_str){ .ptr = (const uint8_t*)");\n\n", .len = 4ULL }));
+            slc_drop_String(&fname_12041);
         }
     }
-    slc_string __ret_12047 = slc_take_String((&out_12012));
-    slc_drop_String(&out_12012);
-    return __ret_12047;
+    slc_string __ret_12057 = slc_take_String((&out_12022));
+    slc_drop_String(&out_12022);
+    return __ret_12057;
 }
 
 static SLC_UNUSED slc_string slc_fn_wgslTypeStr(const CheckedProg* prog, uint32_t tid) {
     if ((((tid) == (NO_ID)) || ((((size_t)((uint64_t)(tid) & 18446744073709551615ULL))) >= (slc_list_List_TypeInfo_len((&prog->types.infos)))))) {
         return slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"u32", .len = 3ULL }));
     }
-    SLC_UNUSED TypeInfo ti_12048 = (*slc_list_List_TypeInfo_at_const((&prog->types.infos), (size_t)(tid)));
-    SLC_UNUSED TyKind __sc_12049 = ti_12048.kind;
-    switch (__sc_12049) {
+    SLC_UNUSED TypeInfo ti_12058 = (*slc_list_List_TypeInfo_at_const((&prog->types.infos), (size_t)(tid)));
+    SLC_UNUSED TyKind __sc_12059 = ti_12058.kind;
+    switch (__sc_12059) {
     case TyKind_Int:
     {
-        if (ti_12048.isSigned) {
+        if (ti_12058.isSigned) {
             return slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"i32", .len = 3ULL }));
         } else {
             return slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"u32", .len = 3ULL }));
@@ -46722,19 +46763,19 @@ static SLC_UNUSED slc_string slc_fn_wgslTypeStr(const CheckedProg* prog, uint32_
     }
     case TyKind_Struct:
     {
-        return slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&prog->strs), (size_t)((*slc_list_List_StructInfo_at_const((&prog->structs), (size_t)(ti_12048.declId))).nameId))));
+        return slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&prog->strs), (size_t)((*slc_list_List_StructInfo_at_const((&prog->structs), (size_t)(ti_12058.declId))).nameId))));
         SLC_UNREACHABLE();
     }
     case TyKind_Array:
     {
-        SLC_UNUSED slc_string s_12050 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"array<", .len = 6ULL }));
-        ({ slc_string __rd_12051 = slc_fn_wgslTypeStr(prog, ti_12048.elem); slc_string_push_str((&s_12050), slc_string_as_str((&__rd_12051))); slc_drop_String(&__rd_12051); });
-        slc_string_push_str((&s_12050), ((slc_str){ .ptr = (const uint8_t*)", ", .len = 2ULL }));
-        slc_string_push_u64((&s_12050), (uint64_t)(ti_12048.arrLen));
-        slc_string_push_byte((&s_12050), (uint8_t)(((uint8_t)62U)));
-        slc_string __ret_12052 = slc_take_String((&s_12050));
-        slc_drop_String(&s_12050);
-        return __ret_12052;
+        SLC_UNUSED slc_string s_12060 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"array<", .len = 6ULL }));
+        ({ slc_string __rd_12061 = slc_fn_wgslTypeStr(prog, ti_12058.elem); slc_string_push_str((&s_12060), slc_string_as_str((&__rd_12061))); slc_drop_String(&__rd_12061); });
+        slc_string_push_str((&s_12060), ((slc_str){ .ptr = (const uint8_t*)", ", .len = 2ULL }));
+        slc_string_push_u64((&s_12060), (uint64_t)(ti_12058.arrLen));
+        slc_string_push_byte((&s_12060), (uint8_t)(((uint8_t)62U)));
+        slc_string __ret_12062 = slc_take_String((&s_12060));
+        slc_drop_String(&s_12060);
+        return __ret_12062;
         SLC_UNREACHABLE();
     }
     default: {
@@ -46745,129 +46786,129 @@ static SLC_UNUSED slc_string slc_fn_wgslTypeStr(const CheckedProg* prog, uint32_
 }
 
 static SLC_UNUSED slc_string slc_fn_emitWgsl(const Ast* ast, const CheckedProg* prog) {
-    SLC_UNUSED slc_string out_12053 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"// Code generated by `slc bindgen --wgsl`.\n\n", .len = 44ULL }));
+    SLC_UNUSED slc_string out_12063 = slc_string_from_str(((slc_str){ .ptr = (const uint8_t*)"// Code generated by `slc bindgen --wgsl`.\n\n", .len = 44ULL }));
     {
-        size_t __lo_12055 = (size_t)(((size_t)0ULL));
-        size_t __hi_12056 = (size_t)(slc_list_List_BitStructInfo_len((&prog->bitstructs)));
-        for (size_t __cur_12057 = __lo_12055; __cur_12057 < __hi_12056; __cur_12057++) {
-            SLC_UNUSED size_t bi_12054 = __cur_12057;
-            SLC_UNUSED BitStructInfo bs_12058 = (*slc_list_List_BitStructInfo_at_const((&prog->bitstructs), (size_t)(bi_12054)));
-            if ((bs_12058.width) != (((uint8_t)32ULL))) {
+        size_t __lo_12065 = (size_t)(((size_t)0ULL));
+        size_t __hi_12066 = (size_t)(slc_list_List_BitStructInfo_len((&prog->bitstructs)));
+        for (size_t __cur_12067 = __lo_12065; __cur_12067 < __hi_12066; __cur_12067++) {
+            SLC_UNUSED size_t bi_12064 = __cur_12067;
+            SLC_UNUSED BitStructInfo bs_12068 = (*slc_list_List_BitStructInfo_at_const((&prog->bitstructs), (size_t)(bi_12064)));
+            if ((bs_12068.width) != (((uint8_t)32ULL))) {
                 continue;
             }
-            SLC_UNUSED slc_string bname_12059 = slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&prog->strs), (size_t)(bs_12058.nameId))));
-            slc_string_push_str((&out_12053), ((slc_str){ .ptr = (const uint8_t*)"// bitstruct ", .len = 13ULL }));
-            ({ slc_string __rd_12060 = slc_string_from_str(slc_string_as_str((&bname_12059))); slc_string_push_str((&out_12053), slc_string_as_str((&__rd_12060))); slc_drop_String(&__rd_12060); });
-            slc_string_push_str((&out_12053), ((slc_str){ .ptr = (const uint8_t*)" : u32\n", .len = 7ULL }));
+            SLC_UNUSED slc_string bname_12069 = slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&prog->strs), (size_t)(bs_12068.nameId))));
+            slc_string_push_str((&out_12063), ((slc_str){ .ptr = (const uint8_t*)"// bitstruct ", .len = 13ULL }));
+            ({ slc_string __rd_12070 = slc_string_from_str(slc_string_as_str((&bname_12069))); slc_string_push_str((&out_12063), slc_string_as_str((&__rd_12070))); slc_drop_String(&__rd_12070); });
+            slc_string_push_str((&out_12063), ((slc_str){ .ptr = (const uint8_t*)" : u32\n", .len = 7ULL }));
             {
-                uint32_t __lo_12062 = (uint32_t)(((uint32_t)0ULL));
-                uint32_t __hi_12063 = (uint32_t)(bs_12058.fieldsLen);
-                for (uint32_t __cur_12064 = __lo_12062; __cur_12064 < __hi_12063; __cur_12064++) {
-                    SLC_UNUSED uint32_t j_12061 = __cur_12064;
-                    SLC_UNUSED ResolvedBitField bf_12065 = (*slc_list_List_ResolvedBitField_at_const((&prog->bitFields), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(bs_12058.fieldsStart) + (uint64_t)(j_12061)) & 4294967295ULL))) & 18446744073709551615ULL)))));
-                    if (bf_12065.isWild) {
+                uint32_t __lo_12072 = (uint32_t)(((uint32_t)0ULL));
+                uint32_t __hi_12073 = (uint32_t)(bs_12068.fieldsLen);
+                for (uint32_t __cur_12074 = __lo_12072; __cur_12074 < __hi_12073; __cur_12074++) {
+                    SLC_UNUSED uint32_t j_12071 = __cur_12074;
+                    SLC_UNUSED ResolvedBitField bf_12075 = (*slc_list_List_ResolvedBitField_at_const((&prog->bitFields), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(bs_12068.fieldsStart) + (uint64_t)(j_12071)) & 4294967295ULL))) & 18446744073709551615ULL)))));
+                    if (bf_12075.isWild) {
                         continue;
                     }
-                    SLC_UNUSED uint64_t mask_12066 = slc_fn_fullMaskU64(bf_12065.width);
-                    slc_string_push_str((&out_12053), ((slc_str){ .ptr = (const uint8_t*)"fn ", .len = 3ULL }));
-                    ({ slc_string __rd_12067 = slc_string_from_str(slc_string_as_str((&bname_12059))); slc_string_push_str((&out_12053), slc_string_as_str((&__rd_12067))); slc_drop_String(&__rd_12067); });
-                    slc_string_push_str((&out_12053), ((slc_str){ .ptr = (const uint8_t*)"_get_", .len = 5ULL }));
-                    slc_string_push_str((&out_12053), slc_string_as_str(slc_list_List_String_at_const((&prog->strs), (size_t)(bf_12065.nameId))));
-                    slc_string_push_str((&out_12053), ((slc_str){ .ptr = (const uint8_t*)"(raw: u32) -> u32 { return (raw >> ", .len = 35ULL }));
-                    slc_string_push_u64((&out_12053), (uint64_t)(((uint64_t)((uint64_t)(bf_12065.lsb) & 18446744073709551615ULL))));
-                    slc_string_push_str((&out_12053), ((slc_str){ .ptr = (const uint8_t*)"u) & ", .len = 5ULL }));
-                    slc_string_push_u64((&out_12053), (uint64_t)(mask_12066));
-                    slc_string_push_str((&out_12053), ((slc_str){ .ptr = (const uint8_t*)"u; }\n", .len = 5ULL }));
+                    SLC_UNUSED uint64_t mask_12076 = slc_fn_fullMaskU64(bf_12075.width);
+                    slc_string_push_str((&out_12063), ((slc_str){ .ptr = (const uint8_t*)"fn ", .len = 3ULL }));
+                    ({ slc_string __rd_12077 = slc_string_from_str(slc_string_as_str((&bname_12069))); slc_string_push_str((&out_12063), slc_string_as_str((&__rd_12077))); slc_drop_String(&__rd_12077); });
+                    slc_string_push_str((&out_12063), ((slc_str){ .ptr = (const uint8_t*)"_get_", .len = 5ULL }));
+                    slc_string_push_str((&out_12063), slc_string_as_str(slc_list_List_String_at_const((&prog->strs), (size_t)(bf_12075.nameId))));
+                    slc_string_push_str((&out_12063), ((slc_str){ .ptr = (const uint8_t*)"(raw: u32) -> u32 { return (raw >> ", .len = 35ULL }));
+                    slc_string_push_u64((&out_12063), (uint64_t)(((uint64_t)((uint64_t)(bf_12075.lsb) & 18446744073709551615ULL))));
+                    slc_string_push_str((&out_12063), ((slc_str){ .ptr = (const uint8_t*)"u) & ", .len = 5ULL }));
+                    slc_string_push_u64((&out_12063), (uint64_t)(mask_12076));
+                    slc_string_push_str((&out_12063), ((slc_str){ .ptr = (const uint8_t*)"u; }\n", .len = 5ULL }));
                 }
             }
-            slc_string_push_byte((&out_12053), (uint8_t)(((uint8_t)10U)));
-            slc_drop_String(&bname_12059);
+            slc_string_push_byte((&out_12063), (uint8_t)(((uint8_t)10U)));
+            slc_drop_String(&bname_12069);
         }
     }
     {
-        size_t __lo_12069 = (size_t)(((size_t)0ULL));
-        size_t __hi_12070 = (size_t)(slc_list_List_StructInfo_len((&prog->structs)));
-        for (size_t __cur_12071 = __lo_12069; __cur_12071 < __hi_12070; __cur_12071++) {
-            SLC_UNUSED size_t si_12068 = __cur_12071;
-            SLC_UNUSED StructInfo st_12072 = (*slc_list_List_StructInfo_at_const((&prog->structs), (size_t)(si_12068)));
-            SLC_UNUSED slc_string layout_12073 = slc_fn_declAttrFirstArg(ast, st_12072.declId, ((slc_str){ .ptr = (const uint8_t*)"gpuLayout", .len = 9ULL }));
-            if ((slc_str_len(slc_string_as_str((&layout_12073)))) == (((size_t)0ULL))) {
-                slc_drop_String(&layout_12073);
+        size_t __lo_12079 = (size_t)(((size_t)0ULL));
+        size_t __hi_12080 = (size_t)(slc_list_List_StructInfo_len((&prog->structs)));
+        for (size_t __cur_12081 = __lo_12079; __cur_12081 < __hi_12080; __cur_12081++) {
+            SLC_UNUSED size_t si_12078 = __cur_12081;
+            SLC_UNUSED StructInfo st_12082 = (*slc_list_List_StructInfo_at_const((&prog->structs), (size_t)(si_12078)));
+            SLC_UNUSED slc_string layout_12083 = slc_fn_declAttrFirstArg(ast, st_12082.declId, ((slc_str){ .ptr = (const uint8_t*)"gpuLayout", .len = 9ULL }));
+            if ((slc_str_len(slc_string_as_str((&layout_12083)))) == (((size_t)0ULL))) {
+                slc_drop_String(&layout_12083);
                 continue;
             }
-            slc_string_push_str((&out_12053), ((slc_str){ .ptr = (const uint8_t*)"// @gpuLayout(", .len = 14ULL }));
-            slc_string_push_str((&out_12053), slc_string_as_str((&layout_12073)));
-            slc_string_push_str((&out_12053), ((slc_str){ .ptr = (const uint8_t*)")\nstruct ", .len = 9ULL }));
-            slc_string_push_str((&out_12053), slc_string_as_str(slc_list_List_String_at_const((&prog->strs), (size_t)(st_12072.nameId))));
-            slc_string_push_str((&out_12053), ((slc_str){ .ptr = (const uint8_t*)" {\n", .len = 3ULL }));
+            slc_string_push_str((&out_12063), ((slc_str){ .ptr = (const uint8_t*)"// @gpuLayout(", .len = 14ULL }));
+            slc_string_push_str((&out_12063), slc_string_as_str((&layout_12083)));
+            slc_string_push_str((&out_12063), ((slc_str){ .ptr = (const uint8_t*)")\nstruct ", .len = 9ULL }));
+            slc_string_push_str((&out_12063), slc_string_as_str(slc_list_List_String_at_const((&prog->strs), (size_t)(st_12082.nameId))));
+            slc_string_push_str((&out_12063), ((slc_str){ .ptr = (const uint8_t*)" {\n", .len = 3ULL }));
             {
-                uint32_t __lo_12075 = (uint32_t)(((uint32_t)0ULL));
-                uint32_t __hi_12076 = (uint32_t)(st_12072.fieldsLen);
-                for (uint32_t __cur_12077 = __lo_12075; __cur_12077 < __hi_12076; __cur_12077++) {
-                    SLC_UNUSED uint32_t j_12074 = __cur_12077;
-                    SLC_UNUSED ResolvedField f_12078 = (*slc_list_List_ResolvedField_at_const((&prog->structFields), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(st_12072.fieldsStart) + (uint64_t)(j_12074)) & 4294967295ULL))) & 18446744073709551615ULL)))));
-                    slc_string_push_str((&out_12053), ((slc_str){ .ptr = (const uint8_t*)"    ", .len = 4ULL }));
-                    slc_string_push_str((&out_12053), slc_string_as_str(slc_list_List_String_at_const((&prog->strs), (size_t)(f_12078.nameId))));
-                    slc_string_push_str((&out_12053), ((slc_str){ .ptr = (const uint8_t*)": ", .len = 2ULL }));
-                    ({ slc_string __rd_12079 = slc_fn_wgslTypeStr(prog, f_12078.typeId); slc_string_push_str((&out_12053), slc_string_as_str((&__rd_12079))); slc_drop_String(&__rd_12079); });
-                    slc_string_push_str((&out_12053), ((slc_str){ .ptr = (const uint8_t*)",\n", .len = 2ULL }));
+                uint32_t __lo_12085 = (uint32_t)(((uint32_t)0ULL));
+                uint32_t __hi_12086 = (uint32_t)(st_12082.fieldsLen);
+                for (uint32_t __cur_12087 = __lo_12085; __cur_12087 < __hi_12086; __cur_12087++) {
+                    SLC_UNUSED uint32_t j_12084 = __cur_12087;
+                    SLC_UNUSED ResolvedField f_12088 = (*slc_list_List_ResolvedField_at_const((&prog->structFields), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(st_12082.fieldsStart) + (uint64_t)(j_12084)) & 4294967295ULL))) & 18446744073709551615ULL)))));
+                    slc_string_push_str((&out_12063), ((slc_str){ .ptr = (const uint8_t*)"    ", .len = 4ULL }));
+                    slc_string_push_str((&out_12063), slc_string_as_str(slc_list_List_String_at_const((&prog->strs), (size_t)(f_12088.nameId))));
+                    slc_string_push_str((&out_12063), ((slc_str){ .ptr = (const uint8_t*)": ", .len = 2ULL }));
+                    ({ slc_string __rd_12089 = slc_fn_wgslTypeStr(prog, f_12088.typeId); slc_string_push_str((&out_12063), slc_string_as_str((&__rd_12089))); slc_drop_String(&__rd_12089); });
+                    slc_string_push_str((&out_12063), ((slc_str){ .ptr = (const uint8_t*)",\n", .len = 2ULL }));
                 }
             }
-            slc_string_push_str((&out_12053), ((slc_str){ .ptr = (const uint8_t*)"}\n\n", .len = 3ULL }));
-            slc_drop_String(&layout_12073);
+            slc_string_push_str((&out_12063), ((slc_str){ .ptr = (const uint8_t*)"}\n\n", .len = 3ULL }));
+            slc_drop_String(&layout_12083);
         }
     }
-    slc_string __ret_12080 = slc_take_String((&out_12053));
-    slc_drop_String(&out_12053);
-    return __ret_12080;
+    slc_string __ret_12090 = slc_take_String((&out_12063));
+    slc_drop_String(&out_12063);
+    return __ret_12090;
 }
 
 static SLC_UNUSED uint32_t slc_fn_bitSegWidth(const Ast* ast, const BitSegNode* seg) {
-    SLC_UNUSED uint32_t w_12081 = ((uint32_t)0ULL);
+    SLC_UNUSED uint32_t w_12091 = ((uint32_t)0ULL);
     if ((seg->kind) == (BitSegKind_Raw)) {
-        SLC_UNUSED slc_string txt_12082 = slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&ast->strs), (size_t)(seg->textId))));
+        SLC_UNUSED slc_string txt_12092 = slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&ast->strs), (size_t)(seg->textId))));
         {
-            size_t __lo_12084 = (size_t)(((size_t)0ULL));
-            size_t __hi_12085 = (size_t)(slc_str_len(slc_string_as_str((&txt_12082))));
-            for (size_t __cur_12086 = __lo_12084; __cur_12086 < __hi_12085; __cur_12086++) {
-                SLC_UNUSED size_t k_12083 = __cur_12086;
-                if ((slc_str_byte_at(slc_string_as_str((&txt_12082)), (size_t)(k_12083))) != (((uint8_t)95U))) {
-                    w_12081 = ((uint32_t)(((uint64_t)(w_12081) + (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL));
+            size_t __lo_12094 = (size_t)(((size_t)0ULL));
+            size_t __hi_12095 = (size_t)(slc_str_len(slc_string_as_str((&txt_12092))));
+            for (size_t __cur_12096 = __lo_12094; __cur_12096 < __hi_12095; __cur_12096++) {
+                SLC_UNUSED size_t k_12093 = __cur_12096;
+                if ((slc_str_byte_at(slc_string_as_str((&txt_12092)), (size_t)(k_12093))) != (((uint8_t)95U))) {
+                    w_12091 = ((uint32_t)(((uint64_t)(w_12091) + (uint64_t)(((uint32_t)1ULL))) & 4294967295ULL));
                 }
             }
         }
-        uint32_t __ret_12087 = w_12081;
-        slc_drop_String(&txt_12082);
-        return __ret_12087;
-        slc_drop_String(&txt_12082);
+        uint32_t __ret_12097 = w_12091;
+        slc_drop_String(&txt_12092);
+        return __ret_12097;
+        slc_drop_String(&txt_12092);
     }
     if ((seg->typeId) == (NO_ID)) {
         return seg->width;
     }
-    SLC_UNUSED TypeNode tn_12088 = (*slc_list_List_TypeNode_at_const((&ast->types), (size_t)(seg->typeId)));
-    if ((((tn_12088.kind) != (TypeKind_Named)) || ((tn_12088.name) == (NO_ID)))) {
+    SLC_UNUSED TypeNode tn_12098 = (*slc_list_List_TypeNode_at_const((&ast->types), (size_t)(seg->typeId)));
+    if ((((tn_12098.kind) != (TypeKind_Named)) || ((tn_12098.name) == (NO_ID)))) {
         return ((uint32_t)0ULL);
     }
-    SLC_UNUSED slc_string name_12089 = slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&ast->strs), (size_t)(tn_12088.name))));
-    if ((((slc_str_len(slc_string_as_str((&name_12089)))) < (((size_t)2ULL))) || ((((slc_str_byte_at(slc_string_as_str((&name_12089)), (size_t)(((size_t)0ULL)))) != (((uint8_t)117U))) && ((slc_str_byte_at(slc_string_as_str((&name_12089)), (size_t)(((size_t)0ULL)))) != (((uint8_t)105U))))))) {
-        uint32_t __ret_12090 = ((uint32_t)0ULL);
-        slc_drop_String(&name_12089);
-        return __ret_12090;
+    SLC_UNUSED slc_string name_12099 = slc_string_from_str(slc_string_as_str(slc_list_List_String_at_const((&ast->strs), (size_t)(tn_12098.name))));
+    if ((((slc_str_len(slc_string_as_str((&name_12099)))) < (((size_t)2ULL))) || ((((slc_str_byte_at(slc_string_as_str((&name_12099)), (size_t)(((size_t)0ULL)))) != (((uint8_t)117U))) && ((slc_str_byte_at(slc_string_as_str((&name_12099)), (size_t)(((size_t)0ULL)))) != (((uint8_t)105U))))))) {
+        uint32_t __ret_12100 = ((uint32_t)0ULL);
+        slc_drop_String(&name_12099);
+        return __ret_12100;
     }
     {
-        size_t __lo_12092 = (size_t)(((size_t)1ULL));
-        size_t __hi_12093 = (size_t)(slc_str_len(slc_string_as_str((&name_12089))));
-        for (size_t __cur_12094 = __lo_12092; __cur_12094 < __hi_12093; __cur_12094++) {
-            SLC_UNUSED size_t k_12091 = __cur_12094;
-            SLC_UNUSED uint8_t c_12095 = slc_str_byte_at(slc_string_as_str((&name_12089)), (size_t)(k_12091));
-            if ((((c_12095) >= (((uint8_t)48U))) && ((c_12095) <= (((uint8_t)57U))))) {
-                w_12081 = ((uint32_t)(((uint64_t)(((uint32_t)(((uint64_t)(w_12081) * (uint64_t)(((uint32_t)10ULL))) & 4294967295ULL))) + (uint64_t)(((uint32_t)((uint64_t)(((uint8_t)(((uint64_t)(c_12095) - (uint64_t)(((uint8_t)48U))) & 255ULL))) & 4294967295ULL)))) & 4294967295ULL));
+        size_t __lo_12102 = (size_t)(((size_t)1ULL));
+        size_t __hi_12103 = (size_t)(slc_str_len(slc_string_as_str((&name_12099))));
+        for (size_t __cur_12104 = __lo_12102; __cur_12104 < __hi_12103; __cur_12104++) {
+            SLC_UNUSED size_t k_12101 = __cur_12104;
+            SLC_UNUSED uint8_t c_12105 = slc_str_byte_at(slc_string_as_str((&name_12099)), (size_t)(k_12101));
+            if ((((c_12105) >= (((uint8_t)48U))) && ((c_12105) <= (((uint8_t)57U))))) {
+                w_12091 = ((uint32_t)(((uint64_t)(((uint32_t)(((uint64_t)(w_12091) * (uint64_t)(((uint32_t)10ULL))) & 4294967295ULL))) + (uint64_t)(((uint32_t)((uint64_t)(((uint8_t)(((uint64_t)(c_12105) - (uint64_t)(((uint8_t)48U))) & 255ULL))) & 4294967295ULL)))) & 4294967295ULL));
             }
         }
     }
-    uint32_t __ret_12096 = w_12081;
-    slc_drop_String(&name_12089);
-    return __ret_12096;
+    uint32_t __ret_12106 = w_12091;
+    slc_drop_String(&name_12099);
+    return __ret_12106;
 }
 
 static SLC_UNUSED Ast slc_fn_newAst(void) {
@@ -46875,153 +46916,153 @@ static SLC_UNUSED Ast slc_fn_newAst(void) {
 }
 
 static SLC_UNUSED uint32_t Ast__internStr(Ast* self, slc_string s) {
-    SLC_UNUSED uint32_t id_12098 = ((uint32_t)((uint64_t)(slc_list_List_String_len((&self->strs))) & 4294967295ULL));
+    SLC_UNUSED uint32_t id_12108 = ((uint32_t)((uint64_t)(slc_list_List_String_len((&self->strs))) & 4294967295ULL));
     slc_list_List_String_push((&self->strs), slc_take_String((&s)));
-    uint32_t __ret_12099 = id_12098;
+    uint32_t __ret_12109 = id_12108;
     slc_drop_String(&s);
-    return __ret_12099;
+    return __ret_12109;
 }
 
 static SLC_UNUSED uint32_t Ast__pushU32(Ast* self, uint32_t v) {
-    SLC_UNUSED uint32_t id_12100 = ((uint32_t)((uint64_t)(slc_list_List_u32_len((&self->u32Pool))) & 4294967295ULL));
+    SLC_UNUSED uint32_t id_12110 = ((uint32_t)((uint64_t)(slc_list_List_u32_len((&self->u32Pool))) & 4294967295ULL));
     slc_list_List_u32_push((&self->u32Pool), v);
-    return id_12100;
-}
-
-static SLC_UNUSED slc_tup_Tup_u32_u32 Ast__commitU32s(Ast* self, const slc_list_List_u32* items) {
-    SLC_UNUSED uint32_t start_12101 = ((uint32_t)((uint64_t)(slc_list_List_u32_len((&self->u32Pool))) & 4294967295ULL));
-    {
-        size_t __lo_12103 = (size_t)(((size_t)0ULL));
-        size_t __hi_12104 = (size_t)(slc_list_List_u32_len(items));
-        for (size_t __cur_12105 = __lo_12103; __cur_12105 < __hi_12104; __cur_12105++) {
-            SLC_UNUSED size_t i_12102 = __cur_12105;
-            slc_list_List_u32_push((&self->u32Pool), (*slc_list_List_u32_at_const(items, (size_t)(i_12102))));
-        }
-    }
-    return ((slc_tup_Tup_u32_u32){ ._0 = start_12101, ._1 = ((uint32_t)((uint64_t)(slc_list_List_u32_len(items)) & 4294967295ULL)) });
-}
-
-static SLC_UNUSED uint32_t Ast__addFile(Ast* self, const AstFile* f) {
-    SLC_UNUSED uint32_t id_12107 = ((uint32_t)((uint64_t)(slc_list_List_AstFile_len((&self->files))) & 4294967295ULL));
-    slc_list_List_AstFile_push((&self->files), (*f));
-    return id_12107;
-}
-
-static SLC_UNUSED uint32_t Ast__addAttr(Ast* self, const AttrNode* a) {
-    SLC_UNUSED uint32_t id_12108 = ((uint32_t)((uint64_t)(slc_list_List_AttrNode_len((&self->attrs))) & 4294967295ULL));
-    slc_list_List_AttrNode_push((&self->attrs), (*a));
-    return id_12108;
-}
-
-static SLC_UNUSED uint32_t Ast__addFstringPart(Ast* self, const FStringPartNode* p) {
-    SLC_UNUSED uint32_t id_12109 = ((uint32_t)((uint64_t)(slc_list_List_FStringPartNode_len((&self->fstringParts))) & 4294967295ULL));
-    slc_list_List_FStringPartNode_push((&self->fstringParts), (*p));
-    return id_12109;
-}
-
-static SLC_UNUSED uint32_t Ast__addDecl(Ast* self, const DeclNode* d) {
-    SLC_UNUSED uint32_t id_12110 = ((uint32_t)((uint64_t)(slc_list_List_DeclNode_len((&self->decls))) & 4294967295ULL));
-    slc_list_List_DeclNode_push((&self->decls), (*d));
     return id_12110;
 }
 
-static SLC_UNUSED uint32_t Ast__addField(Ast* self, const FieldNode* f) {
-    SLC_UNUSED uint32_t id_12111 = ((uint32_t)((uint64_t)(slc_list_List_FieldNode_len((&self->fields))) & 4294967295ULL));
-    slc_list_List_FieldNode_push((&self->fields), (*f));
-    return id_12111;
+static SLC_UNUSED slc_tup_Tup_u32_u32 Ast__commitU32s(Ast* self, const slc_list_List_u32* items) {
+    SLC_UNUSED uint32_t start_12111 = ((uint32_t)((uint64_t)(slc_list_List_u32_len((&self->u32Pool))) & 4294967295ULL));
+    {
+        size_t __lo_12113 = (size_t)(((size_t)0ULL));
+        size_t __hi_12114 = (size_t)(slc_list_List_u32_len(items));
+        for (size_t __cur_12115 = __lo_12113; __cur_12115 < __hi_12114; __cur_12115++) {
+            SLC_UNUSED size_t i_12112 = __cur_12115;
+            slc_list_List_u32_push((&self->u32Pool), (*slc_list_List_u32_at_const(items, (size_t)(i_12112))));
+        }
+    }
+    return ((slc_tup_Tup_u32_u32){ ._0 = start_12111, ._1 = ((uint32_t)((uint64_t)(slc_list_List_u32_len(items)) & 4294967295ULL)) });
 }
 
-static SLC_UNUSED uint32_t Ast__addVariant(Ast* self, const VariantNode* v) {
-    SLC_UNUSED uint32_t id_12112 = ((uint32_t)((uint64_t)(slc_list_List_VariantNode_len((&self->variants))) & 4294967295ULL));
-    slc_list_List_VariantNode_push((&self->variants), (*v));
-    return id_12112;
-}
-
-static SLC_UNUSED uint32_t Ast__addBitField(Ast* self, const BitFieldNode* bf) {
-    SLC_UNUSED uint32_t id_12113 = ((uint32_t)((uint64_t)(slc_list_List_BitFieldNode_len((&self->bitFields))) & 4294967295ULL));
-    slc_list_List_BitFieldNode_push((&self->bitFields), (*bf));
-    return id_12113;
-}
-
-static SLC_UNUSED uint32_t Ast__addViewField(Ast* self, const ViewFieldNode* vf) {
-    SLC_UNUSED uint32_t id_12114 = ((uint32_t)((uint64_t)(slc_list_List_ViewFieldNode_len((&self->viewFields))) & 4294967295ULL));
-    slc_list_List_ViewFieldNode_push((&self->viewFields), (*vf));
-    return id_12114;
-}
-
-static SLC_UNUSED uint32_t Ast__addParam(Ast* self, const ParamNode* p) {
-    SLC_UNUSED uint32_t id_12115 = ((uint32_t)((uint64_t)(slc_list_List_ParamNode_len((&self->params))) & 4294967295ULL));
-    slc_list_List_ParamNode_push((&self->params), (*p));
-    return id_12115;
-}
-
-static SLC_UNUSED uint32_t Ast__addType(Ast* self, const TypeNode* t) {
-    SLC_UNUSED uint32_t id_12116 = ((uint32_t)((uint64_t)(slc_list_List_TypeNode_len((&self->types))) & 4294967295ULL));
-    slc_list_List_TypeNode_push((&self->types), (*t));
-    return id_12116;
-}
-
-static SLC_UNUSED uint32_t Ast__addStmt(Ast* self, const StmtNode* s) {
-    SLC_UNUSED uint32_t id_12117 = ((uint32_t)((uint64_t)(slc_list_List_StmtNode_len((&self->stmts))) & 4294967295ULL));
-    slc_list_List_StmtNode_push((&self->stmts), (*s));
+static SLC_UNUSED uint32_t Ast__addFile(Ast* self, const AstFile* f) {
+    SLC_UNUSED uint32_t id_12117 = ((uint32_t)((uint64_t)(slc_list_List_AstFile_len((&self->files))) & 4294967295ULL));
+    slc_list_List_AstFile_push((&self->files), (*f));
     return id_12117;
 }
 
-static SLC_UNUSED uint32_t Ast__addExpr(Ast* self, const ExprNode* e) {
-    SLC_UNUSED uint32_t id_12118 = ((uint32_t)((uint64_t)(slc_list_List_ExprNode_len((&self->exprs))) & 4294967295ULL));
-    slc_list_List_ExprNode_push((&self->exprs), (*e));
+static SLC_UNUSED uint32_t Ast__addAttr(Ast* self, const AttrNode* a) {
+    SLC_UNUSED uint32_t id_12118 = ((uint32_t)((uint64_t)(slc_list_List_AttrNode_len((&self->attrs))) & 4294967295ULL));
+    slc_list_List_AttrNode_push((&self->attrs), (*a));
     return id_12118;
 }
 
-static SLC_UNUSED uint32_t Ast__addCallArg(Ast* self, const CallArgNode* a) {
-    SLC_UNUSED uint32_t id_12119 = ((uint32_t)((uint64_t)(slc_list_List_CallArgNode_len((&self->callArgs))) & 4294967295ULL));
-    slc_list_List_CallArgNode_push((&self->callArgs), (*a));
+static SLC_UNUSED uint32_t Ast__addFstringPart(Ast* self, const FStringPartNode* p) {
+    SLC_UNUSED uint32_t id_12119 = ((uint32_t)((uint64_t)(slc_list_List_FStringPartNode_len((&self->fstringParts))) & 4294967295ULL));
+    slc_list_List_FStringPartNode_push((&self->fstringParts), (*p));
     return id_12119;
 }
 
-static SLC_UNUSED uint32_t Ast__addStructInit(Ast* self, const StructInitNode* si) {
-    SLC_UNUSED uint32_t id_12120 = ((uint32_t)((uint64_t)(slc_list_List_StructInitNode_len((&self->structInits))) & 4294967295ULL));
-    slc_list_List_StructInitNode_push((&self->structInits), (*si));
+static SLC_UNUSED uint32_t Ast__addDecl(Ast* self, const DeclNode* d) {
+    SLC_UNUSED uint32_t id_12120 = ((uint32_t)((uint64_t)(slc_list_List_DeclNode_len((&self->decls))) & 4294967295ULL));
+    slc_list_List_DeclNode_push((&self->decls), (*d));
     return id_12120;
 }
 
-static SLC_UNUSED uint32_t Ast__addArm(Ast* self, const SwitchArmNode* arm) {
-    SLC_UNUSED uint32_t id_12121 = ((uint32_t)((uint64_t)(slc_list_List_SwitchArmNode_len((&self->arms))) & 4294967295ULL));
-    slc_list_List_SwitchArmNode_push((&self->arms), (*arm));
+static SLC_UNUSED uint32_t Ast__addField(Ast* self, const FieldNode* f) {
+    SLC_UNUSED uint32_t id_12121 = ((uint32_t)((uint64_t)(slc_list_List_FieldNode_len((&self->fields))) & 4294967295ULL));
+    slc_list_List_FieldNode_push((&self->fields), (*f));
     return id_12121;
 }
 
-static SLC_UNUSED uint32_t Ast__addCaseItem(Ast* self, const CaseItemNode* item) {
-    SLC_UNUSED uint32_t id_12122 = ((uint32_t)((uint64_t)(slc_list_List_CaseItemNode_len((&self->caseItems))) & 4294967295ULL));
-    slc_list_List_CaseItemNode_push((&self->caseItems), (*item));
+static SLC_UNUSED uint32_t Ast__addVariant(Ast* self, const VariantNode* v) {
+    SLC_UNUSED uint32_t id_12122 = ((uint32_t)((uint64_t)(slc_list_List_VariantNode_len((&self->variants))) & 4294967295ULL));
+    slc_list_List_VariantNode_push((&self->variants), (*v));
     return id_12122;
 }
 
-static SLC_UNUSED uint32_t Ast__addBitSeg(Ast* self, const BitSegNode* seg) {
-    SLC_UNUSED uint32_t id_12123 = ((uint32_t)((uint64_t)(slc_list_List_BitSegNode_len((&self->bitSegs))) & 4294967295ULL));
-    slc_list_List_BitSegNode_push((&self->bitSegs), (*seg));
+static SLC_UNUSED uint32_t Ast__addBitField(Ast* self, const BitFieldNode* bf) {
+    SLC_UNUSED uint32_t id_12123 = ((uint32_t)((uint64_t)(slc_list_List_BitFieldNode_len((&self->bitFields))) & 4294967295ULL));
+    slc_list_List_BitFieldNode_push((&self->bitFields), (*bf));
     return id_12123;
 }
 
-static SLC_UNUSED uint32_t Ast__addCascadeStep(Ast* self, const CascadeStepNode* st) {
-    SLC_UNUSED uint32_t id_12124 = ((uint32_t)((uint64_t)(slc_list_List_CascadeStepNode_len((&self->cascadeSteps))) & 4294967295ULL));
-    slc_list_List_CascadeStepNode_push((&self->cascadeSteps), (*st));
+static SLC_UNUSED uint32_t Ast__addViewField(Ast* self, const ViewFieldNode* vf) {
+    SLC_UNUSED uint32_t id_12124 = ((uint32_t)((uint64_t)(slc_list_List_ViewFieldNode_len((&self->viewFields))) & 4294967295ULL));
+    slc_list_List_ViewFieldNode_push((&self->viewFields), (*vf));
     return id_12124;
 }
 
-static SLC_UNUSED uint32_t Ast__addAsmOp(Ast* self, const AsmOpNode* op) {
-    SLC_UNUSED uint32_t id_12125 = ((uint32_t)((uint64_t)(slc_list_List_AsmOpNode_len((&self->asmOps))) & 4294967295ULL));
-    slc_list_List_AsmOpNode_push((&self->asmOps), (*op));
+static SLC_UNUSED uint32_t Ast__addParam(Ast* self, const ParamNode* p) {
+    SLC_UNUSED uint32_t id_12125 = ((uint32_t)((uint64_t)(slc_list_List_ParamNode_len((&self->params))) & 4294967295ULL));
+    slc_list_List_ParamNode_push((&self->params), (*p));
     return id_12125;
+}
+
+static SLC_UNUSED uint32_t Ast__addType(Ast* self, const TypeNode* t) {
+    SLC_UNUSED uint32_t id_12126 = ((uint32_t)((uint64_t)(slc_list_List_TypeNode_len((&self->types))) & 4294967295ULL));
+    slc_list_List_TypeNode_push((&self->types), (*t));
+    return id_12126;
+}
+
+static SLC_UNUSED uint32_t Ast__addStmt(Ast* self, const StmtNode* s) {
+    SLC_UNUSED uint32_t id_12127 = ((uint32_t)((uint64_t)(slc_list_List_StmtNode_len((&self->stmts))) & 4294967295ULL));
+    slc_list_List_StmtNode_push((&self->stmts), (*s));
+    return id_12127;
+}
+
+static SLC_UNUSED uint32_t Ast__addExpr(Ast* self, const ExprNode* e) {
+    SLC_UNUSED uint32_t id_12128 = ((uint32_t)((uint64_t)(slc_list_List_ExprNode_len((&self->exprs))) & 4294967295ULL));
+    slc_list_List_ExprNode_push((&self->exprs), (*e));
+    return id_12128;
+}
+
+static SLC_UNUSED uint32_t Ast__addCallArg(Ast* self, const CallArgNode* a) {
+    SLC_UNUSED uint32_t id_12129 = ((uint32_t)((uint64_t)(slc_list_List_CallArgNode_len((&self->callArgs))) & 4294967295ULL));
+    slc_list_List_CallArgNode_push((&self->callArgs), (*a));
+    return id_12129;
+}
+
+static SLC_UNUSED uint32_t Ast__addStructInit(Ast* self, const StructInitNode* si) {
+    SLC_UNUSED uint32_t id_12130 = ((uint32_t)((uint64_t)(slc_list_List_StructInitNode_len((&self->structInits))) & 4294967295ULL));
+    slc_list_List_StructInitNode_push((&self->structInits), (*si));
+    return id_12130;
+}
+
+static SLC_UNUSED uint32_t Ast__addArm(Ast* self, const SwitchArmNode* arm) {
+    SLC_UNUSED uint32_t id_12131 = ((uint32_t)((uint64_t)(slc_list_List_SwitchArmNode_len((&self->arms))) & 4294967295ULL));
+    slc_list_List_SwitchArmNode_push((&self->arms), (*arm));
+    return id_12131;
+}
+
+static SLC_UNUSED uint32_t Ast__addCaseItem(Ast* self, const CaseItemNode* item) {
+    SLC_UNUSED uint32_t id_12132 = ((uint32_t)((uint64_t)(slc_list_List_CaseItemNode_len((&self->caseItems))) & 4294967295ULL));
+    slc_list_List_CaseItemNode_push((&self->caseItems), (*item));
+    return id_12132;
+}
+
+static SLC_UNUSED uint32_t Ast__addBitSeg(Ast* self, const BitSegNode* seg) {
+    SLC_UNUSED uint32_t id_12133 = ((uint32_t)((uint64_t)(slc_list_List_BitSegNode_len((&self->bitSegs))) & 4294967295ULL));
+    slc_list_List_BitSegNode_push((&self->bitSegs), (*seg));
+    return id_12133;
+}
+
+static SLC_UNUSED uint32_t Ast__addCascadeStep(Ast* self, const CascadeStepNode* st) {
+    SLC_UNUSED uint32_t id_12134 = ((uint32_t)((uint64_t)(slc_list_List_CascadeStepNode_len((&self->cascadeSteps))) & 4294967295ULL));
+    slc_list_List_CascadeStepNode_push((&self->cascadeSteps), (*st));
+    return id_12134;
+}
+
+static SLC_UNUSED uint32_t Ast__addAsmOp(Ast* self, const AsmOpNode* op) {
+    SLC_UNUSED uint32_t id_12135 = ((uint32_t)((uint64_t)(slc_list_List_AsmOpNode_len((&self->asmOps))) & 4294967295ULL));
+    slc_list_List_AsmOpNode_push((&self->asmOps), (*op));
+    return id_12135;
 }
 
 static SLC_UNUSED uint32_t Ast__cloneStmt(Ast* self, uint32_t sid) {
     if ((((sid) == (NO_ID)) || ((((size_t)((uint64_t)(sid) & 18446744073709551615ULL))) >= (slc_list_List_StmtNode_len((&self->stmts)))))) {
         return NO_ID;
     }
-    SLC_UNUSED StmtNode s_12126 = (*slc_list_List_StmtNode_at_const((&self->stmts), (size_t)(sid)));
-    SLC_UNUSED StmtKind __sc_12127 = s_12126.kind;
-    switch (__sc_12127) {
+    SLC_UNUSED StmtNode s_12136 = (*slc_list_List_StmtNode_at_const((&self->stmts), (size_t)(sid)));
+    SLC_UNUSED StmtKind __sc_12137 = s_12136.kind;
+    switch (__sc_12137) {
     case StmtKind_Let:
     case StmtKind_Var:
     case StmtKind_Return:
@@ -47029,45 +47070,45 @@ static SLC_UNUSED uint32_t Ast__cloneStmt(Ast* self, uint32_t sid) {
     case StmtKind_Defer:
     case StmtKind_Expr:
     {
-        s_12126.rhsId = Ast__cloneExpr(self, s_12126.rhsId);
+        s_12136.rhsId = Ast__cloneExpr(self, s_12136.rhsId);
         break;
     }
     case StmtKind_LetTuple:
     case StmtKind_LetBits:
     {
-        s_12126.rhsId = Ast__cloneExpr(self, s_12126.rhsId);
+        s_12136.rhsId = Ast__cloneExpr(self, s_12136.rhsId);
         break;
     }
     case StmtKind_Assign:
     case StmtKind_While:
     case StmtKind_ForIn:
     {
-        s_12126.lhsId = Ast__cloneExpr(self, s_12126.lhsId);
-        s_12126.rhsId = Ast__cloneExpr(self, s_12126.rhsId);
+        s_12136.lhsId = Ast__cloneExpr(self, s_12136.lhsId);
+        s_12136.rhsId = Ast__cloneExpr(self, s_12136.rhsId);
         break;
     }
     case StmtKind_ForClause:
     {
-        s_12126.lhsId = Ast__cloneStmt(self, s_12126.lhsId);
-        s_12126.rhsId = Ast__cloneExpr(self, s_12126.rhsId);
-        s_12126.extraId = Ast__cloneStmt(self, s_12126.extraId);
-        s_12126.auxStart = Ast__cloneExpr(self, s_12126.auxStart);
+        s_12136.lhsId = Ast__cloneStmt(self, s_12136.lhsId);
+        s_12136.rhsId = Ast__cloneExpr(self, s_12136.rhsId);
+        s_12136.extraId = Ast__cloneStmt(self, s_12136.extraId);
+        s_12136.auxStart = Ast__cloneExpr(self, s_12136.auxStart);
         break;
     }
     default: {
         break;
     }
     }
-    return Ast__addStmt(self, (&s_12126));
+    return Ast__addStmt(self, (&s_12136));
 }
 
 static SLC_UNUSED uint32_t Ast__cloneExpr(Ast* self, uint32_t eid) {
     if ((((eid) == (NO_ID)) || ((((size_t)((uint64_t)(eid) & 18446744073709551615ULL))) >= (slc_list_List_ExprNode_len((&self->exprs)))))) {
         return NO_ID;
     }
-    SLC_UNUSED ExprNode e_12128 = (*slc_list_List_ExprNode_at_const((&self->exprs), (size_t)(eid)));
-    SLC_UNUSED ExprKind __sc_12129 = e_12128.kind;
-    switch (__sc_12129) {
+    SLC_UNUSED ExprNode e_12138 = (*slc_list_List_ExprNode_at_const((&self->exprs), (size_t)(eid)));
+    SLC_UNUSED ExprKind __sc_12139 = e_12138.kind;
+    switch (__sc_12139) {
     case ExprKind_Unary:
     case ExprKind_Field:
     case ExprKind_PtrField:
@@ -47078,43 +47119,43 @@ static SLC_UNUSED uint32_t Ast__cloneExpr(Ast* self, uint32_t eid) {
     case ExprKind_Try:
     case ExprKind_ReturnExpr:
     {
-        e_12128.lhsId = Ast__cloneExpr(self, e_12128.lhsId);
+        e_12138.lhsId = Ast__cloneExpr(self, e_12138.lhsId);
         break;
     }
     case ExprKind_Binary:
     case ExprKind_Coalesce:
     case ExprKind_Range:
     {
-        e_12128.lhsId = Ast__cloneExpr(self, e_12128.lhsId);
-        e_12128.rhsId = Ast__cloneExpr(self, e_12128.rhsId);
+        e_12138.lhsId = Ast__cloneExpr(self, e_12138.lhsId);
+        e_12138.rhsId = Ast__cloneExpr(self, e_12138.rhsId);
         break;
     }
     case ExprKind_Index:
     {
-        e_12128.lhsId = Ast__cloneExpr(self, e_12128.lhsId);
-        e_12128.rhsId = Ast__cloneExpr(self, e_12128.rhsId);
-        if ((e_12128.itemsLen) > (((uint32_t)0ULL))) {
-            SLC_UNUSED slc_list_List_u32 nis_12130 = slc_list_List_u32_new();
+        e_12138.lhsId = Ast__cloneExpr(self, e_12138.lhsId);
+        e_12138.rhsId = Ast__cloneExpr(self, e_12138.rhsId);
+        if ((e_12138.itemsLen) > (((uint32_t)0ULL))) {
+            SLC_UNUSED slc_list_List_u32 nis_12140 = slc_list_List_u32_new();
             {
-                uint32_t __lo_12132 = (uint32_t)(((uint32_t)0ULL));
-                uint32_t __hi_12133 = (uint32_t)(e_12128.itemsLen);
-                for (uint32_t __cur_12134 = __lo_12132; __cur_12134 < __hi_12133; __cur_12134++) {
-                    SLC_UNUSED uint32_t i_12131 = __cur_12134;
-                    slc_list_List_u32_push((&nis_12130), Ast__cloneExpr(self, (*slc_list_List_u32_at_const((&self->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(e_12128.itemsStart) + (uint64_t)(i_12131)) & 4294967295ULL))) & 18446744073709551615ULL)))))));
+                uint32_t __lo_12142 = (uint32_t)(((uint32_t)0ULL));
+                uint32_t __hi_12143 = (uint32_t)(e_12138.itemsLen);
+                for (uint32_t __cur_12144 = __lo_12142; __cur_12144 < __hi_12143; __cur_12144++) {
+                    SLC_UNUSED uint32_t i_12141 = __cur_12144;
+                    slc_list_List_u32_push((&nis_12140), Ast__cloneExpr(self, (*slc_list_List_u32_at_const((&self->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(e_12138.itemsStart) + (uint64_t)(i_12141)) & 4294967295ULL))) & 18446744073709551615ULL)))))));
                 }
             }
-            SLC_UNUSED slc_tup_Tup_u32_u32 sl_12135 = Ast__commitU32s(self, (&nis_12130));
-            e_12128.itemsStart = (sl_12135)._0;
-            e_12128.itemsLen = (sl_12135)._1;
-            slc_drop_List_u32(&nis_12130);
+            SLC_UNUSED slc_tup_Tup_u32_u32 sl_12145 = Ast__commitU32s(self, (&nis_12140));
+            e_12138.itemsStart = (sl_12145)._0;
+            e_12138.itemsLen = (sl_12145)._1;
+            slc_drop_List_u32(&nis_12140);
         }
         break;
     }
     case ExprKind_SliceRange:
     {
-        e_12128.lhsId = Ast__cloneExpr(self, e_12128.lhsId);
-        e_12128.extraId = Ast__cloneExpr(self, e_12128.extraId);
-        e_12128.rhsId = Ast__cloneExpr(self, e_12128.rhsId);
+        e_12138.lhsId = Ast__cloneExpr(self, e_12138.lhsId);
+        e_12138.extraId = Ast__cloneExpr(self, e_12138.extraId);
+        e_12138.rhsId = Ast__cloneExpr(self, e_12138.rhsId);
         break;
     }
     case ExprKind_Call:
@@ -47122,177 +47163,177 @@ static SLC_UNUSED uint32_t Ast__cloneExpr(Ast* self, uint32_t eid) {
     case ExprKind_TypeAssoc:
     case ExprKind_EnumShorthand:
     {
-        e_12128.lhsId = Ast__cloneExpr(self, e_12128.lhsId);
-        if ((e_12128.itemsLen) > (((uint32_t)0ULL))) {
-            SLC_UNUSED slc_list_List_u32 ncas_12136 = slc_list_List_u32_new();
+        e_12138.lhsId = Ast__cloneExpr(self, e_12138.lhsId);
+        if ((e_12138.itemsLen) > (((uint32_t)0ULL))) {
+            SLC_UNUSED slc_list_List_u32 ncas_12146 = slc_list_List_u32_new();
             {
-                uint32_t __lo_12138 = (uint32_t)(((uint32_t)0ULL));
-                uint32_t __hi_12139 = (uint32_t)(e_12128.itemsLen);
-                for (uint32_t __cur_12140 = __lo_12138; __cur_12140 < __hi_12139; __cur_12140++) {
-                    SLC_UNUSED uint32_t i_12137 = __cur_12140;
-                    SLC_UNUSED CallArgNode ca_12141 = (*slc_list_List_CallArgNode_at_const((&self->callArgs), (size_t)((*slc_list_List_u32_at_const((&self->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(e_12128.itemsStart) + (uint64_t)(i_12137)) & 4294967295ULL))) & 18446744073709551615ULL))))))));
-                    ca_12141.exprId = Ast__cloneExpr(self, ca_12141.exprId);
-                    slc_list_List_u32_push((&ncas_12136), Ast__addCallArg(self, (&ca_12141)));
+                uint32_t __lo_12148 = (uint32_t)(((uint32_t)0ULL));
+                uint32_t __hi_12149 = (uint32_t)(e_12138.itemsLen);
+                for (uint32_t __cur_12150 = __lo_12148; __cur_12150 < __hi_12149; __cur_12150++) {
+                    SLC_UNUSED uint32_t i_12147 = __cur_12150;
+                    SLC_UNUSED CallArgNode ca_12151 = (*slc_list_List_CallArgNode_at_const((&self->callArgs), (size_t)((*slc_list_List_u32_at_const((&self->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(e_12138.itemsStart) + (uint64_t)(i_12147)) & 4294967295ULL))) & 18446744073709551615ULL))))))));
+                    ca_12151.exprId = Ast__cloneExpr(self, ca_12151.exprId);
+                    slc_list_List_u32_push((&ncas_12146), Ast__addCallArg(self, (&ca_12151)));
                 }
             }
-            SLC_UNUSED slc_tup_Tup_u32_u32 sl_12142 = Ast__commitU32s(self, (&ncas_12136));
-            e_12128.itemsStart = (sl_12142)._0;
-            e_12128.itemsLen = (sl_12142)._1;
-            slc_drop_List_u32(&ncas_12136);
+            SLC_UNUSED slc_tup_Tup_u32_u32 sl_12152 = Ast__commitU32s(self, (&ncas_12146));
+            e_12138.itemsStart = (sl_12152)._0;
+            e_12138.itemsLen = (sl_12152)._1;
+            slc_drop_List_u32(&ncas_12146);
         }
         break;
     }
     case ExprKind_StructLit:
     {
-        if ((e_12128.itemsLen) > (((uint32_t)0ULL))) {
-            SLC_UNUSED slc_list_List_u32 nsis_12143 = slc_list_List_u32_new();
+        if ((e_12138.itemsLen) > (((uint32_t)0ULL))) {
+            SLC_UNUSED slc_list_List_u32 nsis_12153 = slc_list_List_u32_new();
             {
-                uint32_t __lo_12145 = (uint32_t)(((uint32_t)0ULL));
-                uint32_t __hi_12146 = (uint32_t)(e_12128.itemsLen);
-                for (uint32_t __cur_12147 = __lo_12145; __cur_12147 < __hi_12146; __cur_12147++) {
-                    SLC_UNUSED uint32_t i_12144 = __cur_12147;
-                    SLC_UNUSED StructInitNode si_12148 = (*slc_list_List_StructInitNode_at_const((&self->structInits), (size_t)((*slc_list_List_u32_at_const((&self->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(e_12128.itemsStart) + (uint64_t)(i_12144)) & 4294967295ULL))) & 18446744073709551615ULL))))))));
-                    si_12148.exprId = Ast__cloneExpr(self, si_12148.exprId);
-                    slc_list_List_u32_push((&nsis_12143), Ast__addStructInit(self, (&si_12148)));
+                uint32_t __lo_12155 = (uint32_t)(((uint32_t)0ULL));
+                uint32_t __hi_12156 = (uint32_t)(e_12138.itemsLen);
+                for (uint32_t __cur_12157 = __lo_12155; __cur_12157 < __hi_12156; __cur_12157++) {
+                    SLC_UNUSED uint32_t i_12154 = __cur_12157;
+                    SLC_UNUSED StructInitNode si_12158 = (*slc_list_List_StructInitNode_at_const((&self->structInits), (size_t)((*slc_list_List_u32_at_const((&self->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(e_12138.itemsStart) + (uint64_t)(i_12154)) & 4294967295ULL))) & 18446744073709551615ULL))))))));
+                    si_12158.exprId = Ast__cloneExpr(self, si_12158.exprId);
+                    slc_list_List_u32_push((&nsis_12153), Ast__addStructInit(self, (&si_12158)));
                 }
             }
-            SLC_UNUSED slc_tup_Tup_u32_u32 sl_12149 = Ast__commitU32s(self, (&nsis_12143));
-            e_12128.itemsStart = (sl_12149)._0;
-            e_12128.itemsLen = (sl_12149)._1;
-            slc_drop_List_u32(&nsis_12143);
+            SLC_UNUSED slc_tup_Tup_u32_u32 sl_12159 = Ast__commitU32s(self, (&nsis_12153));
+            e_12138.itemsStart = (sl_12159)._0;
+            e_12138.itemsLen = (sl_12159)._1;
+            slc_drop_List_u32(&nsis_12153);
         }
         break;
     }
     case ExprKind_ArrayLit:
     case ExprKind_TupleLit:
     {
-        e_12128.extraId = Ast__cloneExpr(self, e_12128.extraId);
-        if ((e_12128.itemsLen) > (((uint32_t)0ULL))) {
-            SLC_UNUSED slc_list_List_u32 nes_12150 = slc_list_List_u32_new();
+        e_12138.extraId = Ast__cloneExpr(self, e_12138.extraId);
+        if ((e_12138.itemsLen) > (((uint32_t)0ULL))) {
+            SLC_UNUSED slc_list_List_u32 nes_12160 = slc_list_List_u32_new();
             {
-                uint32_t __lo_12152 = (uint32_t)(((uint32_t)0ULL));
-                uint32_t __hi_12153 = (uint32_t)(e_12128.itemsLen);
-                for (uint32_t __cur_12154 = __lo_12152; __cur_12154 < __hi_12153; __cur_12154++) {
-                    SLC_UNUSED uint32_t i_12151 = __cur_12154;
-                    slc_list_List_u32_push((&nes_12150), Ast__cloneExpr(self, (*slc_list_List_u32_at_const((&self->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(e_12128.itemsStart) + (uint64_t)(i_12151)) & 4294967295ULL))) & 18446744073709551615ULL)))))));
+                uint32_t __lo_12162 = (uint32_t)(((uint32_t)0ULL));
+                uint32_t __hi_12163 = (uint32_t)(e_12138.itemsLen);
+                for (uint32_t __cur_12164 = __lo_12162; __cur_12164 < __hi_12163; __cur_12164++) {
+                    SLC_UNUSED uint32_t i_12161 = __cur_12164;
+                    slc_list_List_u32_push((&nes_12160), Ast__cloneExpr(self, (*slc_list_List_u32_at_const((&self->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(e_12138.itemsStart) + (uint64_t)(i_12161)) & 4294967295ULL))) & 18446744073709551615ULL)))))));
                 }
             }
-            SLC_UNUSED slc_tup_Tup_u32_u32 sl_12155 = Ast__commitU32s(self, (&nes_12150));
-            e_12128.itemsStart = (sl_12155)._0;
-            e_12128.itemsLen = (sl_12155)._1;
-            slc_drop_List_u32(&nes_12150);
+            SLC_UNUSED slc_tup_Tup_u32_u32 sl_12165 = Ast__commitU32s(self, (&nes_12160));
+            e_12138.itemsStart = (sl_12165)._0;
+            e_12138.itemsLen = (sl_12165)._1;
+            slc_drop_List_u32(&nes_12160);
         }
         break;
     }
     case ExprKind_Block:
     {
-        if ((e_12128.itemsLen) > (((uint32_t)0ULL))) {
-            SLC_UNUSED slc_list_List_u32 nss_12156 = slc_list_List_u32_new();
+        if ((e_12138.itemsLen) > (((uint32_t)0ULL))) {
+            SLC_UNUSED slc_list_List_u32 nss_12166 = slc_list_List_u32_new();
             {
-                uint32_t __lo_12158 = (uint32_t)(((uint32_t)0ULL));
-                uint32_t __hi_12159 = (uint32_t)(e_12128.itemsLen);
-                for (uint32_t __cur_12160 = __lo_12158; __cur_12160 < __hi_12159; __cur_12160++) {
-                    SLC_UNUSED uint32_t i_12157 = __cur_12160;
-                    slc_list_List_u32_push((&nss_12156), Ast__cloneStmt(self, (*slc_list_List_u32_at_const((&self->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(e_12128.itemsStart) + (uint64_t)(i_12157)) & 4294967295ULL))) & 18446744073709551615ULL)))))));
+                uint32_t __lo_12168 = (uint32_t)(((uint32_t)0ULL));
+                uint32_t __hi_12169 = (uint32_t)(e_12138.itemsLen);
+                for (uint32_t __cur_12170 = __lo_12168; __cur_12170 < __hi_12169; __cur_12170++) {
+                    SLC_UNUSED uint32_t i_12167 = __cur_12170;
+                    slc_list_List_u32_push((&nss_12166), Ast__cloneStmt(self, (*slc_list_List_u32_at_const((&self->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(e_12138.itemsStart) + (uint64_t)(i_12167)) & 4294967295ULL))) & 18446744073709551615ULL)))))));
                 }
             }
-            SLC_UNUSED slc_tup_Tup_u32_u32 sl_12161 = Ast__commitU32s(self, (&nss_12156));
-            e_12128.itemsStart = (sl_12161)._0;
-            e_12128.itemsLen = (sl_12161)._1;
-            slc_drop_List_u32(&nss_12156);
+            SLC_UNUSED slc_tup_Tup_u32_u32 sl_12171 = Ast__commitU32s(self, (&nss_12166));
+            e_12138.itemsStart = (sl_12171)._0;
+            e_12138.itemsLen = (sl_12171)._1;
+            slc_drop_List_u32(&nss_12166);
         }
-        e_12128.rhsId = Ast__cloneExpr(self, e_12128.rhsId);
+        e_12138.rhsId = Ast__cloneExpr(self, e_12138.rhsId);
         break;
     }
     case ExprKind_If:
     {
-        e_12128.lhsId = Ast__cloneExpr(self, e_12128.lhsId);
-        e_12128.rhsId = Ast__cloneExpr(self, e_12128.rhsId);
-        e_12128.extraId = Ast__cloneExpr(self, e_12128.extraId);
+        e_12138.lhsId = Ast__cloneExpr(self, e_12138.lhsId);
+        e_12138.rhsId = Ast__cloneExpr(self, e_12138.rhsId);
+        e_12138.extraId = Ast__cloneExpr(self, e_12138.extraId);
         break;
     }
     case ExprKind_Switch:
     {
-        e_12128.lhsId = Ast__cloneExpr(self, e_12128.lhsId);
-        if ((e_12128.itemsLen) > (((uint32_t)0ULL))) {
-            SLC_UNUSED slc_list_List_u32 narms_12162 = slc_list_List_u32_new();
+        e_12138.lhsId = Ast__cloneExpr(self, e_12138.lhsId);
+        if ((e_12138.itemsLen) > (((uint32_t)0ULL))) {
+            SLC_UNUSED slc_list_List_u32 narms_12172 = slc_list_List_u32_new();
             {
-                uint32_t __lo_12164 = (uint32_t)(((uint32_t)0ULL));
-                uint32_t __hi_12165 = (uint32_t)(e_12128.itemsLen);
-                for (uint32_t __cur_12166 = __lo_12164; __cur_12166 < __hi_12165; __cur_12166++) {
-                    SLC_UNUSED uint32_t i_12163 = __cur_12166;
-                    SLC_UNUSED SwitchArmNode arm_12167 = (*slc_list_List_SwitchArmNode_at_const((&self->arms), (size_t)((*slc_list_List_u32_at_const((&self->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(e_12128.itemsStart) + (uint64_t)(i_12163)) & 4294967295ULL))) & 18446744073709551615ULL))))))));
-                    SLC_UNUSED slc_list_List_u32 ncis_12168 = slc_list_List_u32_new();
+                uint32_t __lo_12174 = (uint32_t)(((uint32_t)0ULL));
+                uint32_t __hi_12175 = (uint32_t)(e_12138.itemsLen);
+                for (uint32_t __cur_12176 = __lo_12174; __cur_12176 < __hi_12175; __cur_12176++) {
+                    SLC_UNUSED uint32_t i_12173 = __cur_12176;
+                    SLC_UNUSED SwitchArmNode arm_12177 = (*slc_list_List_SwitchArmNode_at_const((&self->arms), (size_t)((*slc_list_List_u32_at_const((&self->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(e_12138.itemsStart) + (uint64_t)(i_12173)) & 4294967295ULL))) & 18446744073709551615ULL))))))));
+                    SLC_UNUSED slc_list_List_u32 ncis_12178 = slc_list_List_u32_new();
                     {
-                        uint32_t __lo_12170 = (uint32_t)(((uint32_t)0ULL));
-                        uint32_t __hi_12171 = (uint32_t)(arm_12167.itemsLen);
-                        for (uint32_t __cur_12172 = __lo_12170; __cur_12172 < __hi_12171; __cur_12172++) {
-                            SLC_UNUSED uint32_t j_12169 = __cur_12172;
-                            SLC_UNUSED CaseItemNode ci_12173 = (*slc_list_List_CaseItemNode_at_const((&self->caseItems), (size_t)((*slc_list_List_u32_at_const((&self->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(arm_12167.itemsStart) + (uint64_t)(j_12169)) & 4294967295ULL))) & 18446744073709551615ULL))))))));
-                            if ((ci_12173.kind) == (CaseItemKind_Cond)) {
-                                ci_12173.exprId = Ast__cloneExpr(self, ci_12173.exprId);
+                        uint32_t __lo_12180 = (uint32_t)(((uint32_t)0ULL));
+                        uint32_t __hi_12181 = (uint32_t)(arm_12177.itemsLen);
+                        for (uint32_t __cur_12182 = __lo_12180; __cur_12182 < __hi_12181; __cur_12182++) {
+                            SLC_UNUSED uint32_t j_12179 = __cur_12182;
+                            SLC_UNUSED CaseItemNode ci_12183 = (*slc_list_List_CaseItemNode_at_const((&self->caseItems), (size_t)((*slc_list_List_u32_at_const((&self->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(arm_12177.itemsStart) + (uint64_t)(j_12179)) & 4294967295ULL))) & 18446744073709551615ULL))))))));
+                            if ((ci_12183.kind) == (CaseItemKind_Cond)) {
+                                ci_12183.exprId = Ast__cloneExpr(self, ci_12183.exprId);
                             }
-                            slc_list_List_u32_push((&ncis_12168), Ast__addCaseItem(self, (&ci_12173)));
+                            slc_list_List_u32_push((&ncis_12178), Ast__addCaseItem(self, (&ci_12183)));
                         }
                     }
-                    SLC_UNUSED slc_tup_Tup_u32_u32 csl_12174 = Ast__commitU32s(self, (&ncis_12168));
-                    arm_12167.itemsStart = (csl_12174)._0;
-                    arm_12167.itemsLen = (csl_12174)._1;
-                    arm_12167.bodyId = Ast__cloneExpr(self, arm_12167.bodyId);
-                    slc_list_List_u32_push((&narms_12162), Ast__addArm(self, (&arm_12167)));
-                    slc_drop_List_u32(&ncis_12168);
+                    SLC_UNUSED slc_tup_Tup_u32_u32 csl_12184 = Ast__commitU32s(self, (&ncis_12178));
+                    arm_12177.itemsStart = (csl_12184)._0;
+                    arm_12177.itemsLen = (csl_12184)._1;
+                    arm_12177.bodyId = Ast__cloneExpr(self, arm_12177.bodyId);
+                    slc_list_List_u32_push((&narms_12172), Ast__addArm(self, (&arm_12177)));
+                    slc_drop_List_u32(&ncis_12178);
                 }
             }
-            SLC_UNUSED slc_tup_Tup_u32_u32 asl_12175 = Ast__commitU32s(self, (&narms_12162));
-            e_12128.itemsStart = (asl_12175)._0;
-            e_12128.itemsLen = (asl_12175)._1;
-            slc_drop_List_u32(&narms_12162);
+            SLC_UNUSED slc_tup_Tup_u32_u32 asl_12185 = Ast__commitU32s(self, (&narms_12172));
+            e_12138.itemsStart = (asl_12185)._0;
+            e_12138.itemsLen = (asl_12185)._1;
+            slc_drop_List_u32(&narms_12172);
         }
         break;
     }
     case ExprKind_Cascade:
     {
-        e_12128.lhsId = Ast__cloneExpr(self, e_12128.lhsId);
-        if ((e_12128.itemsLen) > (((uint32_t)0ULL))) {
-            SLC_UNUSED slc_list_List_u32 nsteps_12176 = slc_list_List_u32_new();
+        e_12138.lhsId = Ast__cloneExpr(self, e_12138.lhsId);
+        if ((e_12138.itemsLen) > (((uint32_t)0ULL))) {
+            SLC_UNUSED slc_list_List_u32 nsteps_12186 = slc_list_List_u32_new();
             {
-                uint32_t __lo_12178 = (uint32_t)(((uint32_t)0ULL));
-                uint32_t __hi_12179 = (uint32_t)(e_12128.itemsLen);
-                for (uint32_t __cur_12180 = __lo_12178; __cur_12180 < __hi_12179; __cur_12180++) {
-                    SLC_UNUSED uint32_t i_12177 = __cur_12180;
-                    SLC_UNUSED CascadeStepNode st_12181 = (*slc_list_List_CascadeStepNode_at_const((&self->cascadeSteps), (size_t)((*slc_list_List_u32_at_const((&self->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(e_12128.itemsStart) + (uint64_t)(i_12177)) & 4294967295ULL))) & 18446744073709551615ULL))))))));
-                    st_12181.exprId = Ast__cloneExpr(self, st_12181.exprId);
-                    st_12181.rhsId = Ast__cloneExpr(self, st_12181.rhsId);
-                    slc_list_List_u32_push((&nsteps_12176), Ast__addCascadeStep(self, (&st_12181)));
+                uint32_t __lo_12188 = (uint32_t)(((uint32_t)0ULL));
+                uint32_t __hi_12189 = (uint32_t)(e_12138.itemsLen);
+                for (uint32_t __cur_12190 = __lo_12188; __cur_12190 < __hi_12189; __cur_12190++) {
+                    SLC_UNUSED uint32_t i_12187 = __cur_12190;
+                    SLC_UNUSED CascadeStepNode st_12191 = (*slc_list_List_CascadeStepNode_at_const((&self->cascadeSteps), (size_t)((*slc_list_List_u32_at_const((&self->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(e_12138.itemsStart) + (uint64_t)(i_12187)) & 4294967295ULL))) & 18446744073709551615ULL))))))));
+                    st_12191.exprId = Ast__cloneExpr(self, st_12191.exprId);
+                    st_12191.rhsId = Ast__cloneExpr(self, st_12191.rhsId);
+                    slc_list_List_u32_push((&nsteps_12186), Ast__addCascadeStep(self, (&st_12191)));
                 }
             }
-            SLC_UNUSED slc_tup_Tup_u32_u32 sl_12182 = Ast__commitU32s(self, (&nsteps_12176));
-            e_12128.itemsStart = (sl_12182)._0;
-            e_12128.itemsLen = (sl_12182)._1;
-            slc_drop_List_u32(&nsteps_12176);
+            SLC_UNUSED slc_tup_Tup_u32_u32 sl_12192 = Ast__commitU32s(self, (&nsteps_12186));
+            e_12138.itemsStart = (sl_12192)._0;
+            e_12138.itemsLen = (sl_12192)._1;
+            slc_drop_List_u32(&nsteps_12186);
         }
         break;
     }
     case ExprKind_FString:
     {
-        if ((e_12128.itemsLen) > (((uint32_t)0ULL))) {
-            SLC_UNUSED slc_list_List_u32 nps_12183 = slc_list_List_u32_new();
+        if ((e_12138.itemsLen) > (((uint32_t)0ULL))) {
+            SLC_UNUSED slc_list_List_u32 nps_12193 = slc_list_List_u32_new();
             {
-                uint32_t __lo_12185 = (uint32_t)(((uint32_t)0ULL));
-                uint32_t __hi_12186 = (uint32_t)(e_12128.itemsLen);
-                for (uint32_t __cur_12187 = __lo_12185; __cur_12187 < __hi_12186; __cur_12187++) {
-                    SLC_UNUSED uint32_t i_12184 = __cur_12187;
-                    SLC_UNUSED FStringPartNode p_12188 = (*slc_list_List_FStringPartNode_at_const((&self->fstringParts), (size_t)((*slc_list_List_u32_at_const((&self->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(e_12128.itemsStart) + (uint64_t)(i_12184)) & 4294967295ULL))) & 18446744073709551615ULL))))))));
-                    if (p_12188.isExpr) {
-                        p_12188.exprId = Ast__cloneExpr(self, p_12188.exprId);
+                uint32_t __lo_12195 = (uint32_t)(((uint32_t)0ULL));
+                uint32_t __hi_12196 = (uint32_t)(e_12138.itemsLen);
+                for (uint32_t __cur_12197 = __lo_12195; __cur_12197 < __hi_12196; __cur_12197++) {
+                    SLC_UNUSED uint32_t i_12194 = __cur_12197;
+                    SLC_UNUSED FStringPartNode p_12198 = (*slc_list_List_FStringPartNode_at_const((&self->fstringParts), (size_t)((*slc_list_List_u32_at_const((&self->u32Pool), (size_t)(((size_t)((uint64_t)(((uint32_t)(((uint64_t)(e_12138.itemsStart) + (uint64_t)(i_12194)) & 4294967295ULL))) & 18446744073709551615ULL))))))));
+                    if (p_12198.isExpr) {
+                        p_12198.exprId = Ast__cloneExpr(self, p_12198.exprId);
                     }
-                    slc_list_List_u32_push((&nps_12183), Ast__addFstringPart(self, (&p_12188)));
+                    slc_list_List_u32_push((&nps_12193), Ast__addFstringPart(self, (&p_12198)));
                 }
             }
-            SLC_UNUSED slc_tup_Tup_u32_u32 sl_12189 = Ast__commitU32s(self, (&nps_12183));
-            e_12128.itemsStart = (sl_12189)._0;
-            e_12128.itemsLen = (sl_12189)._1;
-            slc_drop_List_u32(&nps_12183);
+            SLC_UNUSED slc_tup_Tup_u32_u32 sl_12199 = Ast__commitU32s(self, (&nps_12193));
+            e_12138.itemsStart = (sl_12199)._0;
+            e_12138.itemsLen = (sl_12199)._1;
+            slc_drop_List_u32(&nps_12193);
         }
         break;
     }
@@ -47300,14 +47341,14 @@ static SLC_UNUSED uint32_t Ast__cloneExpr(Ast* self, uint32_t eid) {
     case ExprKind_Spawn:
     case ExprKind_ThreadScope:
     {
-        e_12128.lhsId = Ast__cloneExpr(self, e_12128.lhsId);
+        e_12138.lhsId = Ast__cloneExpr(self, e_12138.lhsId);
         break;
     }
     default: {
         break;
     }
     }
-    return Ast__addExpr(self, (&e_12128));
+    return Ast__addExpr(self, (&e_12138));
 }
 
 #if !defined(SLC_SHARED_LIB) && !defined(SLC_WASM_REACTOR)

@@ -1,0 +1,56 @@
+package main
+
+struct Bus {
+    ram [16]u8
+    io u64
+}
+
+impl Bus {
+    fn port(size u32) u64 = 0x1122334455667788 + size.u64
+
+    fn read[T](a u32) T {
+        if a >= 16 { return self.port(sizeOf(T).u32).T }
+        unsafe { *bitcast(*const T, &self.ram[a]) }
+    }
+
+    mut fn write[T](a u32, v T) {
+        if a >= 16 {
+            io = v.u64
+            return
+        }
+        unsafe { *bitcast(*mut T, &mut self.ram[a]) = v }
+    }
+}
+
+struct Pair[T] {
+    a T
+    b T
+}
+
+impl Pair[T] {
+    fn sum(more u32) T = self.a + self.b + more.T
+}
+
+fn sign[T](x i64) i64 = T(x).i64
+fn scale[T](x u32) T = T(x) * T(2)
+fn narrow[A, B](x A) B = x.B
+
+pub fn main() {
+    var b = Bus{ram: [0; 16], io: 0}
+    b.write[u32](4, 0x89abcdef)
+    b.write(20, 7.u16)
+    assertEq(b.io, 7)
+    assertEq(b.read[u8](4), 0xef)
+    assertEq(b.read[u64](0), 0x89abcdef00000000)
+    assertEq(b.read[u16](32), 0x778a)
+    assertEq(b.read[u64](32), 0x1122334455667790)
+    assertEq(sign[i8](200), -56)
+    assertEq(sign[u8](-1), 255)
+    assertEq(scale[f32](3) == 6.0, true)
+    assertEq(scale[u8](200), 144)
+    assertEq(narrow[u32, i16](0xffff), -1)
+    assertEq(narrow[u32, u32be](1).native, 1)
+    let p Pair[u8] = Pair{a: 1, b: 2}
+    assertEq(p.sum(0x1fe), 1)
+    os.println("ok")
+}

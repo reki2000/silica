@@ -5041,18 +5041,23 @@ impl CheckerState {
                         return vt
                     }
                 }
-                if isNumericConvName(name) && ex.itemsLen == 1 {
-                    let dst = self.prog.types.resolveBuiltinName(name)
+                let conv = self.convName(name)
+                if !isNumericConvName(conv) && self.typeSubst.has(name) {
+                    self.err(mut diags, ex.sp, move quote3("cannot convert to `", name, "`, which is `", conv, "` here"))
+                    return TY_ERROR
+                }
+                if isNumericConvName(conv) && ex.itemsLen == 1 {
+                    let dst = self.prog.types.resolveBuiltinName(conv)
                     let aid = ast.callArgs[ast.u32Pool[ex.itemsStart]].exprId
                     var srcT = self.checkExpr(mut ast, aid, NO_ID, mut diags)
                     if self.prog.types.isUntyped(srcT) {
                         srcT = self.materializeUntyped(mut ast, aid)
                     }
-                    if srcT != TY_ERROR && !self.isConvertible(srcT, name) {
+                    if srcT != TY_ERROR && !self.isConvertible(srcT, conv) {
                         var msg = String.from("cannot convert value of type `")
                         msg.pushString(self.prog.types.mangleOf(srcT))
                         msg.pushStr("` to `")
-                        msg.pushString(name)
+                        msg.pushString(conv)
                         msg.pushByte('`')
                         self.err(mut diags, ex.sp, move msg)
                         return TY_ERROR
@@ -6072,6 +6077,11 @@ impl CheckerState {
         TY_ERROR
     }
 
+    // Gives the type that a conversion `x.name` or `name(x)` means, which can be a type parameter.
+    fn convName(name String) String {
+        if self.typeSubst.get(name) { t u32 => self.prog.types.mangleOf(t), none => name.clone }
+    }
+
     // Reports whether a value of type `t` converts to the numeric type `to`. A `bool` and an enum
     // without payloads convert to integers.
     fn isConvertible(t u32, to String) bool {
@@ -6608,8 +6618,13 @@ impl CheckerState {
             }
         }
         // 2. Postfix numeric type conversion
-        if isNumericConvName(field) && self.isConvertible(tt, field) {
-            let dst = self.prog.types.resolveBuiltinName(field)
+        let conv = self.convName(field)
+        if !isNumericConvName(conv) && self.typeSubst.has(field) {
+            self.err(mut diags, ex.sp, move quote3("cannot convert to `", field, "`, which is `", conv, "` here"))
+            return TY_ERROR
+        }
+        if isNumericConvName(conv) && self.isConvertible(tt, conv) {
+            let dst = self.prog.types.resolveBuiltinName(conv)
             if dst != NO_ID {
                 var srcT = tt
                 if self.prog.types.isUntyped(srcT) {
