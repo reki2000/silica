@@ -2,7 +2,7 @@ package main
 
 import std.thread
 
-fn sum_slice(xs []u32) u32 {
+fn sumSlice(xs []u32) u32 {
     var acc u32 = 0
     for v in xs {
         acc += v
@@ -10,7 +10,7 @@ fn sum_slice(xs []u32) u32 {
     acc
 }
 
-fn fill_slice(dst mut []u32, base u32) {
+fn fillSlice(dst mut []u32, base u32) {
     for i in 0..<dst.len {
         dst[i] = base + i.u32
     }
@@ -37,7 +37,7 @@ impl Names {
     }
 }
 
-fn size_of(names Names, extra u64) u64 = names.size() + extra
+fn sizeOfValue(names Names, extra u64) u64 = names.size() + extra
 
 pub fn main() {
     // the threads read a value that they do not own
@@ -46,7 +46,7 @@ pub fn main() {
     names.all.push("de".toString)
     thread.scope {
         let h1 = spawn names.size()
-        let h2 = spawn size_of(names, 10)
+        let h2 = spawn sizeOfValue(names, 10)
         h1.join().assertEq(5)
         h2.join().assertEq(15)
     }
@@ -57,8 +57,8 @@ pub fn main() {
     var s1 u32 = 0
     var s2 u32 = 0
     thread.scope {
-        let h1 = spawn sum_slice(data[0..<3])
-        let h2 = spawn sum_slice(data[3..<6])
+        let h1 = spawn sumSlice(data[0..<3])
+        let h2 = spawn sumSlice(data[3..<6])
         s1 = h1.join()
         s2 = h2.join()
     }
@@ -68,8 +68,8 @@ pub fn main() {
     var buf [8]u32
     let (left, right) = buf.splitAtMut(4)
     thread.scope {
-        let h1 = spawn fill_slice(left, 10)
-        let h2 = spawn fill_slice(right, 100)
+        let h1 = spawn fillSlice(left, 10)
+        let h2 = spawn fillSlice(right, 100)
         h1.join()
         h2.join()
     }

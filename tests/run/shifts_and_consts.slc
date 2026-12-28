@@ -11,24 +11,24 @@ struct Pair {
 }
 
 @inline(always)
-fn fast_sh(mut x u32, amt u8) u32 {
+fn fastSh(mut x u32, amt u8) u32 {
     x <<= amt
     x >>= 1
     x
 }
 
 @inline(never)
-fn slow_sh(mut x i32) i32 {
+fn slowSh(mut x i32) i32 {
     x >>= 33
     x
 }
 
 pub fn main() {
     var a u32 = 3
-    a = fast_sh(mut a, 2)
+    a = fastSh(mut a, 2)
     assertEq(a.u64, 6)
     var s i32 = -16
-    s = slow_sh(mut s)
+    s = slowSh(mut s)
     assertTrue(s == -8)
     assertEq(offsetOf(Pair, vals).u64, 4)
     assertEq(sizeOf(Pair).u64, 20)

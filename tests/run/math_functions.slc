@@ -16,7 +16,7 @@ struct Wide {
     data [LARGE]u8
 }
 
-fn test_consts() {
+fn testConsts() {
     assertTrue(near(HALF, 0.7071067812))
     assertTrue(near(ROOT.pow(2.0), 2.0))
     assertTrue(near(SINE.f64, 1.0))
@@ -43,7 +43,7 @@ fn next(mut n i32) i32 {
     n
 }
 
-fn test_integers() {
+fn testIntegers() {
     let a i32 = -5
     let b u64 = 0xFFFFFFFFFFFFFFFF
     assertEq(a.min(3), -5)
@@ -102,7 +102,7 @@ fn main() {
     assertTrue(math.min(y, 0.25) == 0.25 && math.max(0.25, y) == 0.5)
     assertTrue(nan.min(1.0) == 1.0 && nan.max(1.0) == 1.0)
     assertTrue(x.min(nan).isNaN && x.max(nan).isNaN)
-    test_consts()
-    test_integers()
+    testConsts()
+    testIntegers()
     os.println("MATH_FUNCTIONS_OK")
 }

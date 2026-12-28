@@ -2,20 +2,20 @@ package main
 
 error Fail { Boom }
 
-fn push_event(mut log List[u32], ev u32) {
+fn pushEvent(mut log List[u32], ev u32) {
     log.push(ev)
 }
 
-fn run_with_early_try(mut log List[u32], should_fail bool) u32 | Fail {
-    defer push_event(mut log, 100)
+fn runWithEarlyTry(mut log List[u32], shouldFail bool) u32 | Fail {
+    defer pushEvent(mut log, 100)
     let tmp = String.from("heap-resource")
     defer {
-        push_event(mut log, 200)
-        push_event(mut log, tmp.len.u32)
+        pushEvent(mut log, 200)
+        pushEvent(mut log, tmp.len.u32)
     }
-    let res u32 | Fail = if should_fail { Fail.Boom } else { 7 }
+    let res u32 | Fail = if shouldFail { Fail.Boom } else { 7 }
     let v = res?
-    push_event(mut log, v)
+    pushEvent(mut log, v)
     v
 }
 
@@ -24,13 +24,13 @@ pub fn main() {
 
     // 1. Nested block-scoped LIFO order
     {
-        defer push_event(mut log, 1)
+        defer pushEvent(mut log, 1)
         {
-            defer push_event(mut log, 2)
-            push_event(mut log, 0)
+            defer pushEvent(mut log, 2)
+            pushEvent(mut log, 0)
         }
-        defer push_event(mut log, 3)
-        push_event(mut log, 4)
+        defer pushEvent(mut log, 3)
+        pushEvent(mut log, 4)
     }
     // Expected: 0, 2, 4, 3, 1
     assertEq(log.len.u64, 5)
@@ -46,10 +46,10 @@ pub fn main() {
     for i < 4 {
         let cur = i
         i += 1
-        defer push_event(mut llog, cur + 10)
+        defer pushEvent(mut llog, cur + 10)
         if cur == 1 { continue }
         if cur == 2 { break }
-        push_event(mut llog, cur)
+        pushEvent(mut llog, cur)
     }
     // Iter 0: 0, 10; Iter 1 (continue): 11; Iter 2 (break): 12
     assertEq(llog.len.u64, 4)
@@ -60,7 +60,7 @@ pub fn main() {
 
     // 3. Early return via ? executes defers in LIFO order before dropping earlier locals
     var elog = List[u32].new
-    let r = run_with_early_try(mut elog, true)
+    let r = runWithEarlyTry(mut elog, true)
     assertTrue(r is Fail)
     // Expected: 200, 13 (len of "heap-resource"), 100
     assertEq(elog.len.u64, 3)

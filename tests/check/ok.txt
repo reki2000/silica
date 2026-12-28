@@ -53,7 +53,7 @@ bitstruct Flags : u8 {
     c u1
     _ u4 = 0
 }
-pub fn make_flags() u8 {
+pub fn makeFlags() u8 {
     let f = Flags{z: 1, n: 0, h: 1, c: 0}
     let e = Flags{}
     return f.raw | e.raw
@@ -152,8 +152,8 @@ pub fn f(a f32, b f32, c f32, d f32) f32 {
     let _ = m.any
     let _ = m.all
     let _ = m.bitmask
-    let iv = chosen.to_i32x4
-    let _p = iv.pack_u16_sat(iv)
+    let iv = chosen.toI32x4
+    let _p = iv.packU16Sat(iv)
     let _w = iv.widenLo
     let _fd = f64x2(1.0, 2.0)
     chosen[0]
@@ -164,10 +164,10 @@ struct Cpu {
     pc u32
 }
 impl Cpu {
-    mut fn set_pc(pc u32) {
+    mut fn setPc(pc u32) {
         self.pc = pc
     }
-    fn read_local() u32 {
+    fn readLocal() u32 {
         let pc u32 = 5
         pc + self.pc
     }
@@ -204,18 +204,18 @@ view OuterRO of Root {
     leaf as InnerRO
 }
 
-fn take_mut(mut v OuterMut, mut x u8) {}
-fn take_mut_in_leaf(mut v OuterMut, x u8) {}
-fn take_two_read_views(v1 OuterMut, v2 OuterMut) {}
-fn take_two_ro_views(mut v1 OuterRO, mut v2 OuterRO) {}
+fn takeMut(mut v OuterMut, mut x u8) {}
+fn takeMutInLeaf(mut v OuterMut, x u8) {}
+fn takeTwoReadViews(v1 OuterMut, v2 OuterMut) {}
+fn takeTwoRoViews(mut v1 OuterRO, mut v2 OuterRO) {}
 
-pub fn ok_disjoint() {
+pub fn okDisjoint() {
     var r = Root{leaf: Leaf{a: 1, b: 2, c: 3}, extra: 4}
-    take_mut(mut r, mut r.extra)
-    take_mut(mut r, mut r.leaf.c)
-    take_mut_in_leaf(mut r, r.leaf.b)
-    take_two_read_views(r, r)
-    take_two_ro_views(mut r, mut r)
+    takeMut(mut r, mut r.extra)
+    takeMut(mut r, mut r.leaf.c)
+    takeMutInLeaf(mut r, r.leaf.b)
+    takeTwoReadViews(r, r)
+    takeTwoRoViews(mut r, mut r)
 }
 === ptr_field_view_disjoint_and_conflict
 package a
@@ -234,16 +234,16 @@ view CpuBus of GameBoy {
 }
 
 impl Cpu {
-    mut fn step_one(mut bus CpuBus) {}
+    mut fn stepOne(mut bus CpuBus) {}
 }
 
 impl Ppu {
     mut fn tick(mut bus CpuBus) {}
 }
 
-pub fn ok_ptr(gb *mut GameBoy) {
+pub fn okPtr(gb *mut GameBoy) {
     unsafe {
-        gb->cpu.step_one(mut *gb)
+        gb->cpu.stepOne(mut *gb)
     }
 }
 === list_map_and_string_ownership_4
@@ -390,11 +390,11 @@ pub fn test(cond bool, move x Own[u64]) {
 === local_borrow_nll_and_call_conflicts_2
 package a
 struct Ppu { mode u8 }
-fn use_ptr(p *const Ppu) {}
-pub fn ok_after_last_use() {
+fn usePtr(p *const Ppu) {}
+pub fn okAfterLastUse() {
     var ppu = Ppu{mode: 0}
     let r = &ppu
-    use_ptr(r)
+    usePtr(r)
     ppu.mode = 1
 }
 === union_borrowck_2
@@ -435,7 +435,7 @@ bitstruct Flags : u32 {
 }
 
 @repr(c)
-@gpu_layout(storage)
+@gpuLayout(storage)
 pub struct Vertex {
     rgba [4]f32
     idx [4]u32
@@ -445,7 +445,7 @@ pub struct Vertex {
 }
 
 @repr(c)
-@gpu_layout(uniform)
+@gpuLayout(uniform)
 pub struct Params {
     count u32
     _pad0 u32

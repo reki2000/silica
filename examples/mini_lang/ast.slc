@@ -11,7 +11,7 @@ struct Arena {
     exprs List[Expr]
 }
 
-pub fn new_arena() Arena = Arena{exprs: List[Expr].new}
+pub fn newArena() Arena = Arena{exprs: List[Expr].new}
 
 impl Arena {
     mut fn add(move e Expr) u32 {
@@ -33,7 +33,7 @@ impl Arena {
         }
     }
 
-    fn emit_c(id u32, mut out String) {
+    fn emitC(id u32, mut out String) {
         if self.exprs[id] {
         Expr.IntLit(v) => {
             out.pushU64(v)
@@ -43,16 +43,16 @@ impl Arena {
                 out.pushString(name)
         Expr.Add(l, r) => {
             out.pushByte(40) // '('
-            self.emit_c(l, mut out)
+            self.emitC(l, mut out)
             out.pushStr(" + ")
-            self.emit_c(r, mut out)
+            self.emitC(r, mut out)
             out.pushByte(41) // ')'
         }
         Expr.Mul(l, r) => {
             out.pushByte(40) // '('
-            self.emit_c(l, mut out)
+            self.emitC(l, mut out)
             out.pushStr(" * ")
-            self.emit_c(r, mut out)
+            self.emitC(r, mut out)
             out.pushByte(41) // ')'
         }
         }

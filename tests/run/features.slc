@@ -43,7 +43,7 @@ fn swap[T](mut a T, mut b T) {
     b = tmp
 }
 
-fn double_u32(x u32) u32 = x * 2
+fn doubleU32(x u32) u32 = x * 2
 
 fn classify(x u32) u32 =
     if {
@@ -52,9 +52,9 @@ fn classify(x u32) u32 =
     _ => 3
     }
 
-fn sign_ext_rel(rel u8, pc u16) u16 = (pc.i16 + rel.i8.i16).u16
+fn signExtRel(rel u8, pc u16) u16 = (pc.i16 + rel.i8.i16).u16
 
-fn make_opt(flag bool) u32 | None {
+fn makeOpt(flag bool) u32 | None {
     if flag {
         77
     } else {
@@ -62,7 +62,7 @@ fn make_opt(flag bool) u32 | None {
     }
 }
 
-fn make_str_opt(flag bool) String | None {
+fn makeStrOpt(flag bool) String | None {
     if flag {
         String.from("owned")
     } else {
@@ -70,9 +70,9 @@ fn make_str_opt(flag bool) String | None {
     }
 }
 
-fn make_pair(a u32, b u32) (u32, u32) = (a + 1, b + 2)
+fn makePair(a u32, b u32) (u32, u32) = (a + 1, b + 2)
 
-fn make_node(tag u32, s Str) Node = Node{tag: tag, label: String.from(s)}
+fn makeNode(tag u32, s Str) Node = Node{tag: tag, label: String.from(s)}
 
 pub fn main() {
     // 1. bitstruct auto-pack, fixed = 0 normalization, signed bitfield extraction
@@ -153,10 +153,10 @@ pub fn main() {
     let sh u8 = 1 << 8
     assertEq(sh.u64, 1)
     let neg u8 = 0xFE
-    assertEq(sign_ext_rel(neg, 100).u64, 98)
+    assertEq(signExtRel(neg, 100).u64, 98)
 
     // 6. Function pointer (&fn), raw pointer ->, and tagless switch
-    let _fp = &double_u32
+    let _fp = &doubleU32
     var nd = Node{tag: 7, label: String.from("ptr")}
     unsafe {
         let p = &mut nd
@@ -173,20 +173,20 @@ pub fn main() {
     assertEq(classify(25).u64, 3)
 
     // 7. SIMD u8x16 splat, load, store, swizzleDyn
-    let lut_arr [16]u8 = [10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120, 130, 140, 150, 160]
-    let idx_arr [16]u8 = [3, 0, 15, 0x80, 1, 2, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]
-    let lut = u8x16.load(lut_arr)
-    let idx = u8x16.load(idx_arr)
+    let lutArr [16]u8 = [10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120, 130, 140, 150, 160]
+    let idxArr [16]u8 = [3, 0, 15, 0x80, 1, 2, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]
+    let lut = u8x16.load(lutArr)
+    let idx = u8x16.load(idxArr)
     let swz = lut.swizzleDyn(idx)
-    var out_arr [16]u8 = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
-    swz.store(mut out_arr)
-    assertEq(out_arr[0].u64, 40)
-    assertEq(out_arr[1].u64, 10)
-    assertEq(out_arr[2].u64, 160)
-    assertEq(out_arr[3].u64, 0)
+    var outArr [16]u8 = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    swz.store(mut outArr)
+    assertEq(outArr[0].u64, 40)
+    assertEq(outArr[1].u64, 10)
+    assertEq(outArr[2].u64, 160)
+    assertEq(outArr[3].u64, 0)
     let masked = swz & u8x16.splat(0x0F)
-    masked.store(mut out_arr)
-    assertEq(out_arr[0].u64, 40 & 0x0F)
+    masked.store(mut outArr)
+    assertEq(outArr[0].u64, 40 & 0x0F)
 
     // 8. const, for loops (..<, ..=, collection, 3-clause), else-if
     var sum u32 = BASE_OFFSET
@@ -195,28 +195,28 @@ pub fn main() {
     }
     assertEq(sum.u64, 0x100 + 100)
 
-    var inc_sum u8 = 0
+    var incSum u8 = 0
     for k in 253..=255 {
-        inc_sum += 1
+        incSum += 1
     }
-    assertEq(inc_sum.u64, 3)
+    assertEq(incSum.u64, 3)
 
-    var coll_sum u32 = 0
+    var collSum u32 = 0
     for i, v in TABLE {
-        coll_sum += v + i.u32
+        collSum += v + i.u32
     }
-    assertEq(coll_sum.u64, 106)
+    assertEq(collSum.u64, 106)
 
-    var c_sum u32 = 0
+    var cSum u32 = 0
     for var j u32 = 0; j < 5; j += 1 {
         if j == 2 {
             continue
         } else if j == 4 {
             break
         }
-        c_sum += j
+        cSum += j
     }
-    assertEq(c_sum.u64, 4)
+    assertEq(cSum.u64, 4)
 
     // 9. math.* (f32 and f64)
     let f1 f32 = 9.0
@@ -231,37 +231,37 @@ pub fn main() {
 
     // 10. Unaligned endian read/write on [N]u8 and List[u8]
     var buf [8]u8 = [0, 0, 0, 0, 0, 0, 0, 0]
-    buf.write_u16le(1, 0x1234)
-    assertEq(buf.read_u16le(1).u64, 0x1234)
-    assertEq(buf.read_u16be(1).u64, 0x3412)
-    buf.write_u32be(3, 0xAABBCCDD)
-    assertEq(buf.read_u32be(3).u64, 0xAABBCCDD)
-    assertEq(buf.read_u32le(3).u64, 0xDDCCBBAA)
+    buf.writeU16le(1, 0x1234)
+    assertEq(buf.readU16le(1).u64, 0x1234)
+    assertEq(buf.readU16be(1).u64, 0x3412)
+    buf.writeU32be(3, 0xAABBCCDD)
+    assertEq(buf.readU32be(3).u64, 0xAABBCCDD)
+    assertEq(buf.readU32le(3).u64, 0xDDCCBBAA)
 
     var bvec = List[u8].new
     for _i in 0..<8 {
         bvec.push(0)
     }
-    bvec.write_u16le(1, 0x5678)
-    assertEq(bvec.read_u16le(1).u64, 0x5678)
-    assertEq(bvec.read_u16be(1).u64, 0x7856)
-    bvec.write_u32le(2, 0xCAFEBABE)
-    assertEq(bvec.read_u32le(2).u64, 0xCAFEBABE)
-    assertEq(bvec.read_u32be(2).u64, 0xBEBAFECA)
+    bvec.writeU16le(1, 0x5678)
+    assertEq(bvec.readU16le(1).u64, 0x5678)
+    assertEq(bvec.readU16be(1).u64, 0x7856)
+    bvec.writeU32le(2, 0xCAFEBABE)
+    assertEq(bvec.readU32le(2).u64, 0xCAFEBABE)
+    assertEq(bvec.readU32be(2).u64, 0xBEBAFECA)
 
     // 11. Tuples, Optionals, ??, narrowing
-    let (pa, pb) = make_pair(10, 20)
+    let (pa, pb) = makePair(10, 20)
     assertEq(pa.u64, 11)
     assertEq(pb.u64, 22)
-    let tup = make_pair(3, 4)
+    let tup = makePair(3, 4)
     assertEq(tup.0.u64, 4)
     assertEq(tup.1.u64, 6)
 
-    assertTrue(make_opt(true) != none)
-    assertTrue(make_opt(false) == none)
-    assertEq((make_opt(true) ?? os.exit(1)).u64, 77)
-    assertEq((make_opt(false) ?? 55).u64, 55)
-    let s = make_str_opt(true)
+    assertTrue(makeOpt(true) != none)
+    assertTrue(makeOpt(false) == none)
+    assertEq((makeOpt(true) ?? os.exit(1)).u64, 77)
+    assertEq((makeOpt(false) ?? 55).u64, 55)
+    let s = makeStrOpt(true)
     if s != none {
         assertTrue(s == "owned")
     } else {
@@ -298,11 +298,11 @@ pub fn main() {
     items.push(String.from("beta"))
     assertEq(items.len.u64, 2)
     assertTrue(items[0] == "alpha")
-    var str_sum usize = 0
+    var strSum usize = 0
     for item in items {
-        str_sum += item.len
+        strSum += item.len
     }
-    assertEq(str_sum.u64, 9)
+    assertEq(strSum.u64, 9)
     let popped = items.pop()
     if popped != none {
         assertTrue(popped == "beta")
@@ -328,8 +328,8 @@ pub fn main() {
     assertTrue(gs != "bye")
 
     var nodes = List[Node].new
-    nodes.push(make_node(1, "one"))
-    nodes.push(make_node(2, "two"))
+    nodes.push(makeNode(1, "one"))
+    nodes.push(makeNode(2, "two"))
     nodes.clear()
 
     // 15. os.execArgs safe POSIX spawn

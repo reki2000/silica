@@ -10,7 +10,7 @@ struct OpenFile {
     uri String
 }
 
-fn open_text(open List[OpenFile], path String) String | None {
+fn openText(open List[OpenFile], path String) String | None {
     for i in 0..<open.len {
         if open[i].path == path { return open[i].text.clone }
     }
@@ -38,24 +38,24 @@ struct LspState {
 
 // ---- messages ----
 
-pub fn run_lsp() {
+pub fn runLsp() {
     var st = LspState{
-        root: String.new, open: List[OpenFile].new, marked: List[String].new, an: empty_analysis(), fresh: false, stop: false,
+        root: String.new, open: List[OpenFile].new, marked: List[String].new, an: emptyAnalysis(), fresh: false, stop: false,
     }
     for {
-        let body = read_message() ?? break
-        let (msg, ok) = parse_json(body)
+        let body = readMessage() ?? break
+        let (msg, ok) = parseJson(body)
         if !ok {
-            send_failure("null".toString, "-32700", "the message is not JSON")
+            sendFailure("null".toString, "-32700", "the message is not JSON")
             continue
         }
-        let method = msg.text_of(msg.get(0, "method"))
+        let method = msg.textOf(msg.get(0, "method"))
         if method == "exit" { os.exit(if st.stop { 0 } else { 1 }) }
         st.handle(msg, method)
     }
 }
 
-fn read_message() String | None {
+fn readMessage() String | None {
     var size usize = 0
     for {
         let line = os.readLine()?
@@ -74,7 +74,7 @@ fn read_message() String | None {
         if !same { continue }
         size = 0
         for i in name.len..<line.len {
-            if is_digit(line.byteAt(i)) { size = size * 10 + (line.byteAt(i) - '0').usize }
+            if isDigit(line.byteAt(i)) { size = size * 10 + (line.byteAt(i) - '0').usize }
         }
     }
     os.readBytes(size)
@@ -89,7 +89,7 @@ fn send(body String) {
     os.flush()
 }
 
-fn send_result(id String, result String) {
+fn sendResult(id String, result String) {
     var out = String.from("{\"jsonrpc\":\"2.0\",\"id\":")
     out.pushString(id)
     out.pushStr(",\"result\":")
@@ -98,13 +98,13 @@ fn send_result(id String, result String) {
     send(out)
 }
 
-fn send_failure(id String, code Str, msg Str) {
+fn sendFailure(id String, code Str, msg Str) {
     var out = String.from("{\"jsonrpc\":\"2.0\",\"id\":")
     out.pushString(id)
     out.pushStr(",\"error\":{\"code\":")
     out.pushStr(code)
     out.pushStr(",\"message\":")
-    push_json_str(mut out, msg.toString)
+    pushJsonStr(mut out, msg.toString)
     out.pushStr("}}")
     send(out)
 }
@@ -112,56 +112,56 @@ fn send_failure(id String, code Str, msg Str) {
 impl LspState {
     mut fn handle(msg Json, method String) {
         let params = msg.get(0, "params")
-        let id_node = msg.get(0, "id")
-        if id_node == NO_ID {
+        let idNode = msg.get(0, "id")
+        if idNode == NO_ID {
             self.notice(msg, params, method)
             return
         }
         var id = String.new
-        if msg.nodes[id_node].kind == JsonKind.Str {
-            push_json_str(mut id, msg.nodes[id_node].text)
+        if msg.nodes[idNode].kind == JsonKind.Str {
+            pushJsonStr(mut id, msg.nodes[idNode].text)
         } else {
-            id.pushI64(msg.nodes[id_node].num)
+            id.pushI64(msg.nodes[idNode].num)
         }
         if method.isEmpty { return } // the answer to a request, and this server sends none
         if method == "initialize" {
-            self.root = uri_to_path(msg.text_of(msg.get(params, "rootUri")))
+            self.root = uriToPath(msg.textOf(msg.get(params, "rootUri")))
             var r = String.from("{\"capabilities\":{\"textDocumentSync\":{\"openClose\":true,\"change\":1,\"save\":true},")
             r.pushStr("\"hoverProvider\":true,\"definitionProvider\":true,\"documentSymbolProvider\":true,")
             r.pushStr("\"documentFormattingProvider\":true,\"completionProvider\":{\"triggerCharacters\":[\".\",\">\"]}},")
             r.pushStr("\"serverInfo\":{\"name\":\"slc\",\"version\":\"")
             r.pushStr(slc_version())
             r.pushStr("\"}}")
-            send_result(id, r)
+            sendResult(id, r)
             return
         }
         if method == "shutdown" {
             self.stop = true
-            send_result(id, "null".toString)
+            sendResult(id, "null".toString)
             return
         }
-        let path = uri_to_path(msg.text_of(msg.get(msg.get(params, "textDocument"), "uri")))
+        let path = uriToPath(msg.textOf(msg.get(msg.get(params, "textDocument"), "uri")))
         let pos = msg.get(params, "position")
-        let line = msg.u32_of(msg.get(pos, "line"))
-        let col = msg.u32_of(msg.get(pos, "character"))
-        let known = self.open_index(path) != NO_ID
+        let line = msg.u32Of(msg.get(pos, "line"))
+        let col = msg.u32Of(msg.get(pos, "character"))
+        let known = self.openIndex(path) != NO_ID
         if {
-            method == "textDocument/hover" => send_result(id, if known { self.hover(path, line, col) } else { "null".toString })
-            method == "textDocument/definition" => send_result(id, if known { self.definition(path, line, col) } else { "null".toString })
-            method == "textDocument/documentSymbol" => send_result(id, if known { self.symbols(path) } else { "[]".toString })
-            method == "textDocument/completion" => send_result(id, if known { self.completion(path, line, col) } else { "[]".toString })
-            method == "textDocument/formatting" => send_result(id, if known { self.formatting(path) } else { "null".toString })
-            _ => send_failure(id, "-32601", "the server does not know this method")
+            method == "textDocument/hover" => sendResult(id, if known { self.hover(path, line, col) } else { "null".toString })
+            method == "textDocument/definition" => sendResult(id, if known { self.definition(path, line, col) } else { "null".toString })
+            method == "textDocument/documentSymbol" => sendResult(id, if known { self.symbols(path) } else { "[]".toString })
+            method == "textDocument/completion" => sendResult(id, if known { self.completion(path, line, col) } else { "[]".toString })
+            method == "textDocument/formatting" => sendResult(id, if known { self.formatting(path) } else { "null".toString })
+            _ => sendFailure(id, "-32601", "the server does not know this method")
         }
     }
 
     mut fn notice(msg Json, params u32, method String) {
         let doc = msg.get(params, "textDocument")
-        let uri = msg.text_of(msg.get(doc, "uri"))
-        let path = uri_to_path(uri)
+        let uri = msg.textOf(msg.get(doc, "uri"))
+        let path = uriToPath(uri)
         if {
             method == "textDocument/didOpen" => {
-                let text = msg.text_of(msg.get(doc, "text"))
+                let text = msg.textOf(msg.get(doc, "text"))
                 self.close(path)
                 self.open.push(OpenFile{path: move path.clone, text: move text, uri: move uri})
                 self.recheck(path)
@@ -171,13 +171,13 @@ impl LspState {
                 var at = msg.get(params, "contentChanges")
                 if at != NO_ID { at = msg.nodes[at].first }
                 for at != NO_ID && msg.nodes[at].next != NO_ID { at = msg.nodes[at].next }
-                let i = self.open_index(path)
+                let i = self.openIndex(path)
                 if at == NO_ID || i == NO_ID { return }
-                self.open[i].text = msg.text_of(msg.get(at, "text"))
+                self.open[i].text = msg.textOf(msg.get(at, "text"))
                 self.recheck(path)
             }
             method == "textDocument/didSave" => {
-                if self.open_index(path) != NO_ID { self.recheck(path) }
+                if self.openIndex(path) != NO_ID { self.recheck(path) }
             }
             method == "textDocument/didClose" => {
                 self.close(path)
@@ -189,7 +189,7 @@ impl LspState {
         }
     }
 
-    fn open_index(path String) u32 {
+    fn openIndex(path String) u32 {
         for i in 0..<self.open.len {
             if self.open[i].path == path { return i.u32 }
         }
@@ -222,9 +222,9 @@ impl LspState {
         var uris = List[String].new
         var lists = List[String].new
         for i in 0..<self.an.diags.items.len {
-            let of = self.an.diags.items[i].sp.file_id
+            let of = self.an.diags.items[i].sp.fileId
             let file = if of == NO_ID { path.clone } else { self.an.sm.files[of].path.clone }
-            let uri = self.uri_of(file)
+            let uri = self.uriOf(file)
             var at = uris.len
             for k in 0..<uris.len {
                 if uris[k] == uri { at = k }
@@ -234,12 +234,12 @@ impl LspState {
                 lists.push(String.new)
             }
             if !lists[at].isEmpty { lists[at].pushByte(',') }
-            lists[at].pushString(diag_json(self.an.sm, self.an.diags.items[i]))
+            lists[at].pushString(diagJson(self.an.sm, self.an.diags.items[i]))
         }
 
         // the files that had diagnostics before, and the changed one, may have none now
         var clear = List[String].new
-        clear.push(self.uri_of(path))
+        clear.push(self.uriOf(path))
         var i usize = 0
         for i + 1 < self.marked.len {
             if self.marked[i + 1] == self.an.key { clear.push(self.marked[i].clone) }
@@ -262,45 +262,45 @@ impl LspState {
     }
 
     // Makes `an` the check of the package of `path`, and gives the file id, or NO_ID.
-    mut fn use_file(path String) u32 {
+    mut fn useFile(path String) u32 {
         if self.fresh {
             for i in 0..<self.an.files.len {
-                if self.an.files[i] == path { return file_id_of(self.an.sm, path) }
+                if self.an.files[i] == path { return fileIdOf(self.an.sm, path) }
             }
         }
         self.an = analyze(path, self.open)
         self.fresh = true
-        file_id_of(self.an.sm, path)
+        fileIdOf(self.an.sm, path)
     }
 
-    // The editor may write a URI in another way than `path_to_uri`.
-    fn uri_of(path String) String {
-        let i = self.open_index(path)
+    // The editor may write a URI in another way than `pathToUri`.
+    fn uriOf(path String) String {
+        let i = self.openIndex(path)
         if i != NO_ID { return self.open[i].uri.clone }
         // the standard library may be found in the current directory
-        let is_absolute = path.len > 1 && (is_separator(path.byteAt(0)) || path.byteAt(1) == ':')
-        path_to_uri(if is_absolute || self.root.isEmpty { path.clone } else { join_path(self.root, path) })
+        let isAbsolute = path.len > 1 && (isSeparator(path.byteAt(0)) || path.byteAt(1) == ':')
+        pathToUri(if isAbsolute || self.root.isEmpty { path.clone } else { joinPath(self.root, path) })
     }
 }
 
 fn publish(uri String, list String) {
     var out = String.from("{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/publishDiagnostics\",\"params\":{\"uri\":")
-    push_json_str(mut out, uri)
+    pushJsonStr(mut out, uri)
     out.pushStr(",\"diagnostics\":")
     out.pushString(list)
     out.pushStr("}}")
     send(out)
 }
 
-fn diag_json(sm SourceMap, d Diag) String {
+fn diagJson(sm SourceMap, d Diag) String {
     var sp = d.sp
-    if sp.file_id == NO_ID { sp = make_span(0, 0, 0) }
+    if sp.fileId == NO_ID { sp = makeSpan(0, 0, 0) }
     var out = String.from("{\"range\":")
-    push_range(mut out, sm, sp)
-    out.pushStr(if d.is_warn { ",\"severity\":2,\"source\":\"slc\",\"code\":" } else { ",\"severity\":1,\"source\":\"slc\",\"code\":" })
-    push_json_str(mut out, d.code)
+    pushRange(mut out, sm, sp)
+    out.pushStr(if d.isWarn { ",\"severity\":2,\"source\":\"slc\",\"code\":" } else { ",\"severity\":1,\"source\":\"slc\",\"code\":" })
+    pushJsonStr(mut out, d.code)
     out.pushStr(",\"message\":")
-    push_json_str(mut out, d.msg)
+    pushJsonStr(mut out, d.msg)
     out.pushByte('}')
     out
 }
@@ -308,10 +308,10 @@ fn diag_json(sm SourceMap, d Diag) String {
 // ---- positions ----
 
 // The protocol counts lines from 0, and columns in UTF-16 units.
-fn push_pos(mut out String, sm SourceMap, fid u32, offset u32) {
-    let line = sm.line_col(fid, offset).0 - 1
+fn pushPos(mut out String, sm SourceMap, fid u32, offset u32) {
+    let line = sm.lineCol(fid, offset).0 - 1
     var col u32 = 0
-    for i in sm.files[fid].line_starts[line]..<offset {
+    for i in sm.files[fid].lineStarts[line]..<offset {
         if i.usize >= sm.files[fid].src.len { break }
         let c = sm.files[fid].src.byteAt(i.usize)
         if (c & 0xC0) != 0x80 { col += if c >= 0xF0 { 2 } else { 1 } }
@@ -323,15 +323,15 @@ fn push_pos(mut out String, sm SourceMap, fid u32, offset u32) {
     out.pushByte('}')
 }
 
-fn push_range(mut out String, sm SourceMap, sp Span) {
+fn pushRange(mut out String, sm SourceMap, sp Span) {
     out.pushStr("{\"start\":")
-    push_pos(mut out, sm, sp.file_id, sp.start)
+    pushPos(mut out, sm, sp.fileId, sp.start)
     out.pushStr(",\"end\":")
-    push_pos(mut out, sm, sp.file_id, if sp.end > sp.start { sp.end } else { sp.start })
+    pushPos(mut out, sm, sp.fileId, if sp.end > sp.start { sp.end } else { sp.start })
     out.pushByte('}')
 }
 
-fn offset_at(src String, line u32, col u32) usize {
+fn offsetAt(src String, line u32, col u32) usize {
     var at usize = 0
     var left = line
     for left > 0 && at < src.len {
@@ -340,22 +340,22 @@ fn offset_at(src String, line u32, col u32) usize {
     }
     var units = col
     for units > 0 && at < src.len && src.byteAt(at) != '\n' {
-        let w = utf8_char_width(src.byteAt(at))
+        let w = utf8CharWidth(src.byteAt(at))
         units -= if w == 4 && units >= 2 { 2 } else { 1 }
         at += w
     }
     if at > src.len { src.len } else { at }
 }
 
-fn uri_to_path(uri String) String {
+fn uriToPath(uri String) String {
     var out = String.new
     let scheme = "file://"
-    let is_file = starts_with_str(uri, scheme)
-    var i usize = if is_file { scheme.len } else { 0 }
+    let isFile = startsWithStr(uri, scheme)
+    var i usize = if isFile { scheme.len } else { 0 }
     for i < uri.len {
         let c = uri.byteAt(i)
-        if c == '%' && i + 2 < uri.len && is_hex_digit(uri.byteAt(i + 1)) && is_hex_digit(uri.byteAt(i + 2)) {
-            out.pushByte((hex_value(uri.byteAt(i + 1)) * 16 + hex_value(uri.byteAt(i + 2))).u8)
+        if c == '%' && i + 2 < uri.len && isHexDigit(uri.byteAt(i + 1)) && isHexDigit(uri.byteAt(i + 2)) {
+            out.pushByte((hexValue(uri.byteAt(i + 1)) * 16 + hexValue(uri.byteAt(i + 2))).u8)
             i += 3
         } else {
             out.pushByte(c)
@@ -363,11 +363,11 @@ fn uri_to_path(uri String) String {
         }
     }
     // `/c:/dir` of Windows
-    if is_file && out.len > 2 && out.byteAt(0) == '/' && out.byteAt(2) == ':' { return slice_after(out, 1) }
+    if isFile && out.len > 2 && out.byteAt(0) == '/' && out.byteAt(2) == ':' { return sliceAfter(out, 1) }
     out
 }
 
-fn path_to_uri(path String) String {
+fn pathToUri(path String) String {
     let digits = "0123456789ABCDEF"
     var out = String.from("file://")
     if path.len > 0 && path.byteAt(0) != '/' { out.pushByte('/') }
@@ -375,7 +375,7 @@ fn path_to_uri(path String) String {
         let c = path.byteAt(i)
         if {
             c == '\\' => out.pushByte('/')
-            is_ident_cont(c) || c == '/' || c == '.' || c == '-' || c == '~' => out.pushByte(c)
+            isIdentCont(c) || c == '/' || c == '.' || c == '-' || c == '~' => out.pushByte(c)
             _ => {
                 out.pushByte('%')
                 out.pushByte(digits.byteAt((c >> 4).usize))
@@ -386,7 +386,7 @@ fn path_to_uri(path String) String {
     out
 }
 
-fn file_id_of(sm SourceMap, path String) u32 {
+fn fileIdOf(sm SourceMap, path String) u32 {
     for i in 0..<sm.files.len {
         if sm.files[i].path == path { return i.u32 }
     }
@@ -395,45 +395,45 @@ fn file_id_of(sm SourceMap, path String) u32 {
 
 // ---- the check of a package ----
 
-fn empty_analysis() Analysis {
-    let sm = new_source_map()
-    var ast = new_ast()
-    var diags = new_diag_bag()
-    let prog = check_files(sm, mut ast, mut diags)
-    Analysis{key: String.new, files: List[String].new, sm: move sm, ast: move ast, prog: move prog, diags: new_diag_bag()}
+fn emptyAnalysis() Analysis {
+    let sm = newSourceMap()
+    var ast = newAst()
+    var diags = newDiagBag()
+    let prog = checkFiles(sm, mut ast, mut diags)
+    Analysis{key: String.new, files: List[String].new, sm: move sm, ast: move ast, prog: move prog, diags: newDiagBag()}
 }
 
 struct FileHead {
     pkg String
-    has_main bool
-    first_import String
+    hasMain bool
+    firstImport String
 }
 
-fn head_of(text String) FileHead {
-    var sm = new_source_map()
-    let fid = sm.add_file(move String.new, move text.clone)
+fn headOf(text String) FileHead {
+    var sm = newSourceMap()
+    let fid = sm.addFile(move String.new, move text.clone)
     var toks = List[Token].new
-    var diags = new_diag_bag()
-    tokenize_file(fid, text, mut toks, mut diags)
-    var h = FileHead{pkg: String.new, has_main: false, first_import: String.new}
+    var diags = newDiagBag()
+    tokenizeFile(fid, text, mut toks, mut diags)
+    var h = FileHead{pkg: String.new, hasMain: false, firstImport: String.new}
     var depth u32 = 0
     for i in 0..<toks.len {
         if i + 1 >= toks.len { break }
         if toks[i].kind {
             TokKind.LBrace => depth += 1
             TokKind.RBrace => if depth > 0 { depth -= 1 }
-            TokKind.Package => if h.pkg.isEmpty { h.pkg = tok_text(sm, toks[i + 1]) }
-            TokKind.Fn => if depth == 0 && tok_text(sm, toks[i + 1]) == "main" { h.has_main = true }
+            TokKind.Package => if h.pkg.isEmpty { h.pkg = tokText(sm, toks[i + 1]) }
+            TokKind.Fn => if depth == 0 && tokText(sm, toks[i + 1]) == "main" { h.hasMain = true }
             TokKind.Import => {
-                if !h.first_import.isEmpty || depth > 0 { continue }
-                var imp = tok_text(sm, toks[i + 1])
+                if !h.firstImport.isEmpty || depth > 0 { continue }
+                var imp = tokText(sm, toks[i + 1])
                 var k = i + 2
                 for k + 1 < toks.len && toks[k].kind == TokKind.Dot {
                     imp.pushByte('.')
-                    imp.pushString(tok_text(sm, toks[k + 1]))
+                    imp.pushString(tokText(sm, toks[k + 1]))
                     k += 2
                 }
-                if !starts_with_str(imp, "std.") { h.first_import = move imp }
+                if !startsWithStr(imp, "std.") { h.firstImport = move imp }
             }
             _ => {}
         }
@@ -443,23 +443,23 @@ fn head_of(text String) FileHead {
 
 // Finds the files that are compiled together with `path`: those of its directory with the same
 // package name. A directory with several `main` functions has programs of one file.
-fn package_files(path String, open List[OpenFile]) (List[String], String) {
+fn packageFiles(path String, open List[OpenFile]) (List[String], String) {
     var files = List[String].new
-    let own = head_of(open_text(open, path) ?? os.readFile(path) ?? String.new)
-    let dir = dir_of(path)
+    let own = headOf(openText(open, path) ?? os.readFile(path) ?? String.new)
+    let dir = dirOf(path)
     var mains u32 = 0
-    var first_import = own.first_import.clone
+    var firstImport = own.firstImport.clone
     var found = false
     if os.listDir(dir) {
         names List[String] => {
             for i in 0..<names.len {
-                if !ends_with_slc(names[i]) { continue }
-                let p = join_path(dir, names[i])
-                let text = open_text(open, p) ?? os.readFile(p) ?? continue
-                let h = head_of(text)
+                if !endsWithSlc(names[i]) { continue }
+                let p = joinPath(dir, names[i])
+                let text = openText(open, p) ?? os.readFile(p) ?? continue
+                let h = headOf(text)
                 if h.pkg != own.pkg { continue }
-                if h.has_main { mains += 1 }
-                if first_import.isEmpty { first_import = h.first_import.clone }
+                if h.hasMain { mains += 1 }
+                if firstImport.isEmpty { firstImport = h.firstImport.clone }
                 if p == path { found = true }
                 files.push(move p)
             }
@@ -469,18 +469,18 @@ fn package_files(path String, open List[OpenFile]) (List[String], String) {
     if mains > 1 || !found {
         files = List[String].new
         files.push(path.clone)
-        first_import = own.first_import.clone
+        firstImport = own.firstImport.clone
     }
-    (files, first_import)
+    (files, firstImport)
 }
 
 // The imports of a package are relative to the directory of the program, which may be a parent.
-fn import_root(dir String, first_import String) String {
-    if first_import.isEmpty { return dir.clone }
+fn importRoot(dir String, firstImport String) String {
+    if firstImport.isEmpty { return dir.clone }
     var at = dir.clone
     for _i in 0..<16 {
-        if os.isDir(import_dir(at, first_import)) { return at }
-        let up = dir_of(at)
+        if os.isDir(importDir(at, firstImport)) { return at }
+        let up = dirOf(at)
         if up == at || up == "." { break }
         at = move up
     }
@@ -488,25 +488,25 @@ fn import_root(dir String, first_import String) String {
 }
 
 fn analyze(path String, open List[OpenFile]) Analysis {
-    var sm = new_source_map()
-    var ast = new_ast()
-    var diags = new_diag_bag()
-    let (files, first_import) = package_files(path, open)
+    var sm = newSourceMap()
+    var ast = newAst()
+    var diags = newDiagBag()
+    let (files, firstImport) = packageFiles(path, open)
     for i in 0..<files.len {
-        let _ = load_file(files[i], open, mut sm, mut ast, mut diags)
+        let _ = loadFile(files[i], open, mut sm, mut ast, mut diags)
     }
-    load_imports(import_root(dir_of(path), first_import), open, mut sm, mut ast, mut diags)
+    loadImports(importRoot(dirOf(path), firstImport), open, mut sm, mut ast, mut diags)
     // a declaration that has an error may have no name, and the checker needs one
-    let nameless = ast.intern_str(move String.new)
+    let nameless = ast.internStr(move String.new)
     for i in 0..<ast.decls.len {
         if ast.decls[i].kind == DeclKind.Impl || ast.decls[i].kind == DeclKind.ExternBlock { continue }
         if ast.decls[i].name == NO_ID { ast.decls[i].name = nameless }
-        if ast.decls[i].kind == DeclKind.View && ast.decls[i].target_name == NO_ID { ast.decls[i].target_name = nameless }
+        if ast.decls[i].kind == DeclKind.View && ast.decls[i].targetName == NO_ID { ast.decls[i].targetName = nameless }
     }
     // the types help also in a file with a syntax error, but the errors of its check would mislead
-    var rest = new_diag_bag()
-    let prog = check_files(sm, mut ast, mut rest)
-    if !diags.has_errors { diags = move rest }
-    let key = if files.len > 1 { dir_of(path) } else { path.clone }
+    var rest = newDiagBag()
+    let prog = checkFiles(sm, mut ast, mut rest)
+    if !diags.hasErrors { diags = move rest }
+    let key = if files.len > 1 { dirOf(path) } else { path.clone }
     Analysis{key: move key, files: move files, sm: move sm, ast: move ast, prog: move prog, diags: move diags}
 }

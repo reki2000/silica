@@ -3,7 +3,7 @@ package main
 // An array argument at each place of a call, and a function pointer that goes through a data
 // pointer.
 
-pub fn on_done(v u32) u32 = v + 1
+pub fn onDone(v u32) u32 = v + 1
 
 struct S {
     sum u32
@@ -19,7 +19,7 @@ pub fn main() {
     s.outer(2)
     s.sum.u64.assertEq(2)
     unsafe {
-        let p = bitcast(*const u8, &on_done)
+        let p = bitcast(*const u8, &onDone)
         let f = bitcast(fn(u32) u32, p)
         f(1).u64.assertEq(2)
     }

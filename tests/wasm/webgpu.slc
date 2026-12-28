@@ -3,7 +3,7 @@ package webgpu
 import std.gpu
 
 @repr(c)
-@gpu_layout(uniform)
+@gpuLayout(uniform)
 struct Params {
     width u32
     height u32
@@ -25,18 +25,18 @@ struct Host {
     readback gpu.ReadbackRing[u32]
     tex gpu.Texture
     ks gpu.KernelSet
-    from_buffer gpu.Surface
-    from_texture gpu.Surface
+    fromBuffer gpu.Surface
+    fromTexture gpu.Surface
     ticket gpu.ReadTicket[u32]
 }
 
 // The host page keeps this value in 16 bytes of `slc_alloc` that it fills with 0.
 struct App {
-    hosts List[Host] // one host, or none before `app_init` and after `app_close`
+    hosts List[Host] // one host, or none before `appInit` and after `appClose`
 }
 
 @export(wasm)
-pub fn app_init(app *mut App) bool {
+pub fn appInit(app *mut App) bool {
     let host = create() ?? return false
     unsafe { app->hosts.push(move host) }
     true
@@ -52,11 +52,11 @@ fn create() Host | None {
     let binds = [gpu.bindRW(0, pixels), gpu.bindRingRO(1, ring), gpu.bindDynParam(2, params), gpu.bindStorageTex(3, tex)]
     let entries = ["fill"]
     var ks = dev.kernelSet(SHADER, entries[..<], binds[..<], "fill") ?? return none
-    var from_buffer = dev.surfaceFromCanvas("#buffer") ?? return none
-    var from_texture = dev.surfaceFromCanvas("#texture") ?? return none
+    var fromBuffer = dev.surfaceFromCanvas("#buffer") ?? return none
+    var fromTexture = dev.surfaceFromCanvas("#texture") ?? return none
     Host{
         dev: move dev, pixels: move pixels, ring: move ring, params: move params, readback: move readback, tex: move tex, ks: move ks,
-        from_buffer: move from_buffer, from_texture: move from_texture, ticket: gpu.ReadTicket[u32].make(0, 0, 0),
+        fromBuffer: move fromBuffer, fromTexture: move fromTexture, ticket: gpu.ReadTicket[u32].make(0, 0, 0),
     }
 }
 
@@ -77,8 +77,8 @@ impl Host {
             pass.end()
         }
         self.ticket = enc.copyToReadback(self.pixels, WIDTH.usize, 64, mut self.readback)
-        enc.presentBuffer(self.pixels, 0, WIDTH, HEIGHT, WIDTH, mut self.from_buffer, gpu.PresentConfig.pixelPerfect())
-        enc.presentTexture(self.tex, mut self.from_texture, gpu.PresentConfig.smooth())
+        enc.presentBuffer(self.pixels, 0, WIDTH, HEIGHT, WIDTH, mut self.fromBuffer, gpu.PresentConfig.pixelPerfect())
+        enc.presentTexture(self.tex, mut self.fromTexture, gpu.PresentConfig.smooth())
         let _ = self.dev.submit(move enc)
     }
 
@@ -91,10 +91,10 @@ impl Host {
 }
 
 @export(wasm)
-pub fn app_frame(app *mut App, add u32) { unsafe { app->hosts[0].frame(add) } }
+pub fn appFrame(app *mut App, add u32) { unsafe { app->hosts[0].frame(add) } }
 
 @export(wasm)
-pub fn app_result(app *mut App) u32 = unsafe { app->hosts[0].result() }
+pub fn appResult(app *mut App) u32 = unsafe { app->hosts[0].result() }
 
 @export(wasm)
-pub fn app_close(app *mut App) { unsafe { app->hosts.clear() } }
+pub fn appClose(app *mut App) { unsafe { app->hosts.clear() } }

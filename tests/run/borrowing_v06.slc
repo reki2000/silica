@@ -7,7 +7,7 @@ struct Ticket {
     code u32
 }
 
-fn open_ticket(code u32) Ticket = Ticket{code: code}
+fn openTicket(code u32) Ticket = Ticket{code: code}
 
 impl Ticket {
     move fn redeem() u32 = self.code * 2
@@ -20,7 +20,7 @@ struct Pair {
     second String
 }
 
-fn take_string(move s String) usize = s.len
+fn takeString(move s String) usize = s.len
 
 // --- 3. Single-self borrow return (slice & view) ---
 
@@ -36,30 +36,30 @@ view CpuBus of Machine {
 }
 
 impl CpuBus {
-    mut fn write_ram(i usize, v u8) {
+    mut fn writeRam(i usize, v u8) {
         self.ram[i] = v
     }
 }
 
 impl Machine {
-    fn ram_window(lo usize, hi usize) []u8 = self.ram[lo..<hi]
+    fn ramWindow(lo usize, hi usize) []u8 = self.ram[lo..<hi]
 
-    mut fn ram_window_mut(lo usize, hi usize) mut []u8 = self.ram[lo..<hi]
+    mut fn ramWindowMut(lo usize, hi usize) mut []u8 = self.ram[lo..<hi]
 
-    mut fn cpu_bus() CpuBus = self
+    mut fn cpuBus() CpuBus = self
 }
 
 // --- 4. Second-class closures ---
 
-fn apply_u32(x u32, f fn(u32) u32) u32 = f(x)
+fn applyU32(x u32, f fn(u32) u32) u32 = f(x)
 
-fn for_each_u32(xs []u32, f fn(u32)) {
+fn forEachU32(xs []u32, f fn(u32)) {
     for v in xs {
         f(v)
     }
 }
 
-fn repeat_n(n u32, f fn()) {
+fn repeatN(n u32, f fn()) {
     for _ in 0..<n {
         f()
     }
@@ -67,7 +67,7 @@ fn repeat_n(n u32, f fn()) {
 
 // --- 5. Disjoint splitAtMut helper ---
 
-fn fill_both(a mut []u32, b mut []u32) {
+fn fillBoth(a mut []u32, b mut []u32) {
     for i in 0..<a.len {
         a[i] = 10 + i.u32
     }
@@ -78,12 +78,12 @@ fn fill_both(a mut []u32, b mut []u32) {
 
 pub fn main() {
     // 1. @linear consumption
-    let t = open_ticket(21)
+    let t = openTicket(21)
     t.redeem().u64.assertEq(42)
 
     // 2. Partial move & refill
     var p = Pair{first: String.from("alpha"), second: String.from("beta")}
-    take_string(move p.first).u64.assertEq(5)
+    takeString(move p.first).u64.assertEq(5)
     // p.second is still usable while p.first is moved
     p.second.len.u64.assertEq(4)
     // Refill p.first and use whole struct again
@@ -93,7 +93,7 @@ pub fn main() {
     // 3. splitAt / splitAtMut + NLL last-use release + swapAt
     var nums [6]u32 = [1, 2, 3, 4, 5, 6]
     let (left, right) = nums.splitAtMut(2)
-    fill_both(left, right)
+    fillBoth(left, right)
     // After last use of left/right, NLL releases nums immediately
     nums[0].u64.assertEq(10)
     nums[1].u64.assertEq(11)
@@ -112,12 +112,12 @@ pub fn main() {
 
     // 4. Endian reinterpret views (C4)
     var raw [8]u8 = [0x34, 0x12, 0x78, 0x56, 0x00, 0x00, 0x00, 0x00]
-    let w16 = raw.as_u16le
+    let w16 = raw.asU16le
     w16.len.u64.assertEq(4)
     w16[0].native.u64.assertEq(0x1234)
     w16[1].native.u64.assertEq(0x5678)
-    // NLL releases w16 before mutating via as_u32be_mut
-    let w32m = raw.as_u32be_mut()
+    // NLL releases w16 before mutating via asU32beMut
+    let w32m = raw.asU32beMut()
     w32m[1] = 0xDEADBEEF.u32be
     raw[4].u64.assertEq(0xDE)
     raw[5].u64.assertEq(0xAD)
@@ -126,14 +126,14 @@ pub fn main() {
 
     // 5. Single-self borrow return (slice + view)
     var m = Machine{cpu: 1, ram: [1, 2, 3, 4, 5, 6, 7, 8], ppu: 0}
-    let win = m.ram_window(2, 5)
+    let win = m.ramWindow(2, 5)
     (win[0].u64 + win[2].u64).assertEq(8)
-    let mwin = m.ram_window_mut(0, 2)
+    let mwin = m.ramWindowMut(0, 2)
     mwin[1] = 99
     m.ram[1].u64.assertEq(99)
 
-    let bus = m.cpu_bus()
-    bus.write_ram(0, 77)
+    let bus = m.cpuBus()
+    bus.writeRam(0, 77)
     // m.cpu is disjoint from CpuBus (ram + ppu), so mutating m.cpu while bus is live works!
     m.cpu += 4
     bus.ppu = 12
@@ -143,20 +143,20 @@ pub fn main() {
 
     // 6. Non-capturing & second-class capturing closures
     let dbl fn(u32) u32 = | x u32 | x * 2
-    apply_u32(7, dbl).u64.assertEq(14)
+    applyU32(7, dbl).u64.assertEq(14)
 
     let offset u32 = 100
-    apply_u32(23, | x | x + offset).u64.assertEq(123)
+    applyU32(23, | x | x + offset).u64.assertEq(123)
 
     var total u32 = 0
-    for_each_u32(nums[0..<6], | x | {
+    forEachU32(nums[0..<6], | x | {
         total += x
     })
     // nums = [23, 11, 20, 21, 22, 10] => sum = 107
     total.u64.assertEq(107)
 
     var ticks u32 = 0
-    repeat_n(4, || {
+    repeatN(4, || {
         ticks += 3
     })
     ticks.u64.assertEq(12)

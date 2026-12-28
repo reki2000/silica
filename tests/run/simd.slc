@@ -14,18 +14,18 @@ pub fn main() {
 
     // Comparisons, select, min/max/clamp, mask reductions
     let thr = f32x4.splat(3.0)
-    let ge_m = fv.ge(thr)
-    let lt_m = fv.lt(thr)
-    assertTrue(ge_m.any)
-    assertTrue(!ge_m.all)
-    assertEq(ge_m.bitmask.u64, 0b1100)
-    assertEq(lt_m.bitmask.u64, 0b0011)
+    let geM = fv.ge(thr)
+    let ltM = fv.lt(thr)
+    assertTrue(geM.any)
+    assertTrue(!geM.all)
+    assertEq(geM.bitmask.u64, 0b1100)
+    assertEq(ltM.bitmask.u64, 0b0011)
     assertTrue(fv.eq(fv).all)
     assertTrue(!fv.ne(fv).any)
     assertEq(fv.le(thr).bitmask.u64, 0b0011)
     assertEq(fv.gt(thr).bitmask.u64, 0b1100)
 
-    let sel = ge_m.select(fv, f32x4.splat(-1.0))
+    let sel = geM.select(fv, f32x4.splat(-1.0))
     assertTrue(sel[0] == -1.0 && sel[1] == -1.0 && sel[2] == 5.0 && sel[3] == 10.0)
 
     let cl = fv.clamp(f32x4.splat(0.0), f32x4.splat(6.0))
@@ -40,24 +40,24 @@ pub fn main() {
     assertEq(ia[1].i64.u64, 5)
     assertEq(ia[2].i64.u64, 0)
     assertEq(ia[3].i64.u64, 7)
-    assertTrue(cl.to_i32x4[2] == 5 && cl.to_u32x4[3] == 6)
-    let fconv = i32x4(1, 2, 3, 4).to_f32x4
+    assertTrue(cl.toI32x4[2] == 5 && cl.toU32x4[3] == 6)
+    let fconv = i32x4(1, 2, 3, 4).toF32x4
     assertTrue(fconv[3] == 4.0)
-    let f64c = i64x2(-3, 9).to_f64x2
+    let f64c = i64x2(-3, 9).toF64x2
     assertTrue(f64c[0] == -3.0 && f64c[1] == 9.0)
 
     // Saturating pack
-    let pu16 = i32x4(-10, 100, 70000, 65535).pack_u16_sat(i32x4(0, 1, 2, 3))
+    let pu16 = i32x4(-10, 100, 70000, 65535).packU16Sat(i32x4(0, 1, 2, 3))
     assertEq(pu16[0].u64, 0)
     assertEq(pu16[1].u64, 100)
     assertEq(pu16[2].u64, 65535)
-    let pi16 = i32x4(-40000, 40000, -1, 1).pack_i16_sat(i32x4(0, 0, 0, 0))
+    let pi16 = i32x4(-40000, 40000, -1, 1).packI16Sat(i32x4(0, 0, 0, 0))
     assertTrue(pi16[0] == -32768 && pi16[1] == 32767)
-    let pu8 = i16x8(-5, 0, 128, 300, 255, 1, 2, 3).pack_u8_sat(i16x8.splat(42))
+    let pu8 = i16x8(-5, 0, 128, 300, 255, 1, 2, 3).packU8Sat(i16x8.splat(42))
     assertEq(pu8[0].u64, 0)
     assertEq(pu8[3].u64, 255)
     assertEq(pu8[8].u64, 42)
-    let pi8 = i16x8(-200, 200, 0, 1, -1, 127, -128, 5).pack_i8_sat(i16x8.splat(0))
+    let pi8 = i16x8(-200, 200, 0, 1, -1, 127, -128, 5).packI8Sat(i16x8.splat(0))
     assertTrue(pi8[0] == -128 && pi8[1] == 127)
 
     // Widening

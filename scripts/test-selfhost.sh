@@ -311,11 +311,11 @@ echo "[8/13] Stage 1 expanded features"
 cat >"$TMPDIR/export_test.slc" <<'EOF'
 package main
 @export(c)
-pub fn add_exported(a u32, b u32) u32 = a + b
+pub fn addExported(a u32, b u32) u32 = a + b
 pub fn main() {}
 EOF
 if "$SLC" build --emit-c "$TMPDIR/export_test.slc" -o "$TMPDIR/export_test.c" >/dev/null 2>"$TMPDIR/err.txt" &&
-    grep -q 'SLC_EXPORT uint32_t add_exported(' "$TMPDIR/export_test.c"; then
+    grep -q 'SLC_EXPORT uint32_t addExported(' "$TMPDIR/export_test.c"; then
     pass
 else
     fail "@export(c) linkage: $(cat "$TMPDIR/err.txt" "$TMPDIR/export_test.c" 2>/dev/null || true)"
@@ -348,7 +348,7 @@ fn pair(n u32) [2]u32 = [n, n + 1]
 fn replace(mut d Device) u32 { d.read = &mul; d.base }
 fn maybe(x u32) u32 | None = if x == 0 { none } else { x * 10 }
 
-fn early_ret(x u32, mut log List[u32]) u32 {
+fn earlyRet(x u32, mut log List[u32]) u32 {
     defer log.push(1)
     let v = maybe(x) ?? return 99
     defer { log.push(2) }
@@ -359,16 +359,16 @@ pub fn main() {
     DOUBLED.len.u64.assertEq(4)
     INFERRED.len.u64.assertEq(5)
     MAT[2][1].u64.assertEq(6)
-    let local_inf [_]u16 = [7, 8, 9]
-    local_inf[2].u64.assertEq(9)
+    let localInf [_]u16 = [7, 8, 9]
+    localInf[2].u64.assertEq(9)
     sizeOf(Pair).u64.assertEq(16)
     offsetOf(Pair, b).u64.assertEq(8)
 
     var log = List[u32].new
-    early_ret(0, mut log).u64.assertEq(99)
+    earlyRet(0, mut log).u64.assertEq(99)
     log.len.u64.assertEq(1)
     log.clear()
-    early_ret(3, mut log).u64.assertEq(31)
+    earlyRet(3, mut log).u64.assertEq(31)
     log.len.u64.assertEq(2)
     log[0].u64.assertEq(2)
     log[1].u64.assertEq(1)
@@ -393,17 +393,17 @@ pub fn main() {
     two(5)[1].u64.assertEq(6)
     assertTrue(f == &add)
 
-    let fn_n u32 = 42
-    let fn_neg i32 = -7
-    let fn_pi f64 = 3.14159
-    let fn_name = String.from("slc")
-    assertTrue(f"n={fn_n}" == "n=42")
-    assertTrue(f"{fn_n:04x}" == "002a")
-    assertTrue(f"{fn_n:X}" == "2A")
+    let fnN u32 = 42
+    let fnNeg i32 = -7
+    let fnPi f64 = 3.14159
+    let fnName = String.from("slc")
+    assertTrue(f"n={fnN}" == "n=42")
+    assertTrue(f"{fnN:04x}" == "002a")
+    assertTrue(f"{fnN:X}" == "2A")
     assertTrue(f"{5:04b}" == "0101")
-    assertTrue(f"{fn_neg:04}" == "-007")
-    assertTrue(f"{fn_pi:.2}" == "3.14")
-    assertTrue(f"{fn_name:>5}" == "  slc")
+    assertTrue(f"{fnNeg:04}" == "-007")
+    assertTrue(f"{fnPi:.2}" == "3.14")
+    assertTrue(f"{fnName:>5}" == "  slc")
     assertTrue(f"{{ok}}" == "{ok}")
 }
 EOF
@@ -415,52 +415,52 @@ package main
 error IoErr { NotFound, Denied }
 error ParseErr { BadInt }
 
-fn read_num(x u32) u32 | IoErr {
+fn readNum(x u32) u32 | IoErr {
     if x == 0 { return IoErr.NotFound }
     if x == 1 { return IoErr.Denied }
     x * 10
 }
 
-fn parse_and_double(x u32) u32 | IoErr | ParseErr {
-    let v = read_num(x)?
+fn parseAndDouble(x u32) u32 | IoErr | ParseErr {
+    let v = readNum(x)?
     if v == 20 { return ParseErr.BadInt }
     v * 2
 }
 
-fn opt_chain(x u32) u32 | None {
+fn optChain(x u32) u32 | None {
     let opt u32 | None = if x == 0 { none } else { x }
     let v = opt?
     v + 5
 }
 
 pub fn main() {
-    let r0 = read_num(0)
+    let r0 = readNum(0)
     assertTrue(r0 is IoErr)
     assertTrue(r0 is Error)
     assertTrue(r0 is not u32)
-    let r2 = read_num(2)
+    let r2 = readNum(2)
     assertTrue(r2 is u32)
     assertTrue(r2 is not Error)
-    let p0 = parse_and_double(0)
+    let p0 = parseAndDouble(0)
     assertTrue(p0 is IoErr)
-    let p2 = parse_and_double(2)
+    let p2 = parseAndDouble(2)
     assertTrue(p2 is ParseErr)
-    let p3 = parse_and_double(3)
+    let p3 = parseAndDouble(3)
     var got u32 = 0
     if p3 {
     v u32 => got = v
     e Error => got = 999
     }
     got.u64.assertEq(60)
-    var err_hit u32 = 0
+    var errHit u32 = 0
     if p2 {
-    v u32 => err_hit = v
-    e Error => err_hit = 77
+    v u32 => errHit = v
+    e Error => errHit = 77
     }
-    err_hit.u64.assertEq(77)
-    assertTrue(opt_chain(0) is None)
-    assertTrue(opt_chain(4) is u32)
-    let ov = opt_chain(4) ?? 0
+    errHit.u64.assertEq(77)
+    assertTrue(optChain(0) is None)
+    assertTrue(optChain(4) is u32)
+    let ov = optChain(4) ?? 0
     ov.u64.assertEq(9)
 }
 EOF
@@ -522,8 +522,8 @@ pub fn main() {
     g.cells[0].u64.assertEq(9)
     g.cells[LAST].u64.assertEq(11)
     shapes.sum(g).u64.assertEq(30)
-    let local_g = Grid{size: 7}
-    local_g.size.u64.assertEq(7)
+    let localG = Grid{size: 7}
+    localG.size.u64.assertEq(7)
     scale(3).u64.assertEq(300)
     describe(true).u64.assertEq(1)
     describe(false).u64.assertEq(5)
@@ -560,7 +560,7 @@ fn texel[PSM u32](x u32) u32 {
     _ => 0
     }
 }
-fn apply_u32(v u32, f fn(u32) u32) u32 = f(v)
+fn applyU32(v u32, f fn(u32) u32) u32 = f(v)
 fn run0(f fn() u32) u32 = f()
 fn mutate(mut p Point, f fn(mut Point)) { f(mut p) }
 
@@ -580,8 +580,8 @@ pub fn main() {
     r.cap.u64.assertEq(4)
 
     let dbl fn(u32) u32 = | x u32 | x * 2
-    apply_u32(7, dbl).u64.assertEq(14)
-    apply_u32(10, | x | x + 5).u64.assertEq(15)
+    applyU32(7, dbl).u64.assertEq(14)
+    applyU32(10, | x | x + 5).u64.assertEq(15)
     run0(|| 42).u64.assertEq(42)
     var p = Point{x: 1, y: 2}
     mutate(mut p, | mut q | { q.x += 10 })
@@ -750,7 +750,7 @@ done
 cat >"$TMPDIR/bind_src.slc" <<'EOF'
 package demo
 @repr(c)
-@gpu_layout(storage)
+@gpuLayout(storage)
 pub struct Pixel {
     r u32
     g u32

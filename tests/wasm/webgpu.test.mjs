@@ -80,15 +80,15 @@ if (process.argv[3]) {
   mem = app.memory;
   const at = app.slc_alloc(16);
   new Uint8Array(mem.buffer, at, 16).fill(0);
-  assert.equal(app.app_init(at), 1);
+  assert.equal(app.appInit(at), 1);
   assert.equal(calls.find((c) => c[0] === 'layout')[1].length, 4);
-  for (let i = 0; i < 5; i++) app.app_frame(at, i);
+  for (let i = 0; i < 5; i++) app.appFrame(at, i);
   assert.equal(count('submit'), 5);
   assert.deepEqual(calls.find((c) => c[0] === 'setBindGroup'), ['setBindGroup', 5, 256]);
   assert.deepEqual(calls.find((c) => c[0] === 'dispatch'), ['dispatch', 8, 6, 1]);
   assert.deepEqual(calls.find((c) => c[0] === 'viewport'), ['viewport', 36, 0, 128, 96, 0, 1]);
   await settle();
-  assert.equal(app.app_result(at) >>> 0, 0xABABABAB);
-  app.app_close(at);
+  assert.equal(app.appResult(at) >>> 0, 0xABABABAB);
+  app.appClose(at);
 }
 console.log('WEBGPU_HOST_OK');

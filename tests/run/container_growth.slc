@@ -8,7 +8,7 @@ fn key(len usize, seed usize) String {
     s
 }
 
-fn test_lists() {
+fn testLists() {
     var outer = List[List[u64]].new
     for i in 0..<100 {
         var inner = List[u64].new
@@ -24,7 +24,7 @@ fn test_lists() {
     for i in 0..<100 { assertTrue(names[i] == f"n{i}") }
 }
 
-fn test_string_keys() {
+fn testStringKeys() {
     var m = Map[String, usize].new
     for len in 0..<40 {
         for seed in 0..<(if len == 0 { 1 } else { 26 }) { m.set(move key(len, seed), len * 100 + seed) }
@@ -37,7 +37,7 @@ fn test_string_keys() {
     assertTrue(!m.has("A"))
 }
 
-fn test_int_keys() {
+fn testIntKeys() {
     // keys that differ only in the high bits, only in the low bits, or by a large step
     for shift in 0..<54 {
         var m = Map[u64, u64].new
@@ -53,7 +53,7 @@ fn test_int_keys() {
     assertEq(neg.get(-99) ?? 0, 99)
 }
 
-fn test_ranges() {
+fn testRanges() {
     var n = 0
     let top u8 = 255
     for i in 250..<top { if i == 252 { continue }
@@ -84,7 +84,7 @@ fn make() List[u32] {
     l
 }
 
-fn test_clone() {
+fn testClone() {
     let a = make()
     var b = a.clone
     b.push(7)
@@ -122,10 +122,10 @@ fn test_clone() {
 }
 
 fn main() {
-    test_lists()
-    test_string_keys()
-    test_int_keys()
-    test_ranges()
-    test_clone()
+    testLists()
+    testStringKeys()
+    testIntKeys()
+    testRanges()
+    testClone()
     os.println("CONTAINER_GROWTH_OK")
 }

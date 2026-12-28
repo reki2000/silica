@@ -36,9 +36,9 @@ impl Json {
         NO_ID
     }
 
-    fn text_of(at u32) String = if at == NO_ID { String.new } else { self.nodes[at].text.clone }
+    fn textOf(at u32) String = if at == NO_ID { String.new } else { self.nodes[at].text.clone }
 
-    fn u32_of(at u32) u32 = if at == NO_ID || self.nodes[at].num < 0 { 0 } else { self.nodes[at].num.u32 }
+    fn u32Of(at u32) u32 = if at == NO_ID || self.nodes[at].num < 0 { 0 } else { self.nodes[at].num.u32 }
 }
 
 struct JsonReader {
@@ -48,7 +48,7 @@ struct JsonReader {
     out Json
 }
 
-pub fn parse_json(src String) (Json, bool) {
+pub fn parseJson(src String) (Json, bool) {
     var r = JsonReader{pos: 0, ok: true, depth: 0, out: Json{nodes: List[JsonNode].new}}
     let _ = r.value(src)
     let ok = r.ok
@@ -58,7 +58,7 @@ pub fn parse_json(src String) (Json, bool) {
 impl JsonReader {
     fn peek(src String) u8 = if self.pos < src.len { src.byteAt(self.pos) } else { 0 }
 
-    mut fn skip_space(src String) {
+    mut fn skipSpace(src String) {
         for self.pos < src.len {
             let c = src.byteAt(self.pos)
             if c != ' ' && c != '\n' && c != '\t' && c != '\r' { return }
@@ -67,7 +67,7 @@ impl JsonReader {
     }
 
     mut fn take(src String, c u8) bool {
-        self.skip_space(src)
+        self.skipSpace(src)
         if self.peek(src) != c { return false }
         self.pos += 1
         true
@@ -89,7 +89,7 @@ impl JsonReader {
     }
 
     mut fn value(src String) u32 {
-        self.skip_space(src)
+        self.skipSpace(src)
         let c = self.peek(src)
         if {
             c == '{' || c == '[' => self.list(src, c)
@@ -118,9 +118,9 @@ impl JsonReader {
 
     // Reads an array or an object, whose first bracket is `open`.
     mut fn list(src String, open u8) u32 {
-        let is_obj = open == '{'
-        let close u8 = if is_obj { '}' } else { ']' }
-        let at = self.add(if is_obj { JsonKind.Obj } else { JsonKind.Arr })
+        let isObj = open == '{'
+        let close u8 = if isObj { '}' } else { ']' }
+        let at = self.add(if isObj { JsonKind.Obj } else { JsonKind.Arr })
         self.pos += 1
         self.depth += 1
         if self.depth > 256 { self.ok = false }
@@ -128,8 +128,8 @@ impl JsonReader {
         if self.ok && !self.take(src, close) {
             for {
                 var key = String.new
-                if is_obj {
-                    self.skip_space(src)
+                if isObj {
+                    self.skipSpace(src)
                     if self.peek(src) != '"' { self.ok = false }
                     key = self.string(src)
                     if !self.take(src, ':') { self.ok = false }
@@ -155,14 +155,14 @@ impl JsonReader {
         let neg = self.peek(src) == '-'
         if neg { self.pos += 1 }
         var n i64 = 0
-        for is_digit(self.peek(src)) {
+        for isDigit(self.peek(src)) {
             n = n * 10 + (self.peek(src) - '0').i64
             self.pos += 1
         }
         // the fraction and the exponent have no use here
         for {
             let c = self.peek(src)
-            if !is_digit(c) && c != '.' && c != 'e' && c != 'E' && c != '+' && c != '-' { break }
+            if !isDigit(c) && c != '.' && c != 'e' && c != 'E' && c != '+' && c != '-' { break }
             self.pos += 1
         }
         if self.pos == start { self.ok = false }
@@ -174,11 +174,11 @@ impl JsonReader {
         var v u32 = 0
         for _i in 0..<4 {
             let c = self.peek(src)
-            if !is_hex_digit(c) {
+            if !isHexDigit(c) {
                 self.ok = false
                 return 0
             }
-            v = v * 16 + hex_value(c)
+            v = v * 16 + hexValue(c)
             self.pos += 1
         }
         v
@@ -210,7 +210,7 @@ impl JsonReader {
                         let low = self.hex4(src)
                         cp = 0x10000 + ((cp - 0xD800) << 10) + ((low - 0xDC00) & 0x3FF)
                     }
-                    push_utf8(mut s, cp)
+                    pushUtf8(mut s, cp)
                 }
                 _ => s.pushByte(e)
             }
@@ -220,9 +220,9 @@ impl JsonReader {
     }
 }
 
-fn hex_value(c u8) u32 = if { c <= '9' => (c - '0').u32, c <= 'F' => (c - 'A' + 10).u32, _ => (c - 'a' + 10).u32 }
+fn hexValue(c u8) u32 = if { c <= '9' => (c - '0').u32, c <= 'F' => (c - 'A' + 10).u32, _ => (c - 'a' + 10).u32 }
 
-fn push_utf8(mut out String, cp u32) {
+fn pushUtf8(mut out String, cp u32) {
     if {
         cp < 0x80 => out.pushByte(cp.u8)
         cp < 0x800 => {
@@ -243,7 +243,7 @@ fn push_utf8(mut out String, cp u32) {
     }
 }
 
-pub fn push_json_str(mut out String, s String) {
+pub fn pushJsonStr(mut out String, s String) {
     let digits = "0123456789abcdef"
     out.pushByte('"')
     for i in 0..<s.len {

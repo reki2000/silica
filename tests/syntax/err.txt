@@ -109,7 +109,7 @@ package a
 enum Color { red }
 === lowercase_error_name
 package a
-error io_err { Failed }
+error ioErr { Failed }
 === lowercase_bitstruct_name
 package a
 bitstruct flags : u8 { a u8 }

@@ -8,7 +8,7 @@ fn gpu__TextureUsage_get_renderTarget(raw: u32) -> u32 { return (raw >> 28u) & 1
 fn gpu__TextureUsage_get_copySrc(raw: u32) -> u32 { return (raw >> 27u) & 1u; }
 fn gpu__TextureUsage_get_copyDst(raw: u32) -> u32 { return (raw >> 26u) & 1u; }
 
-// @gpu_layout(storage)
+// @gpuLayout(storage)
 struct Particle {
     x: f32,
     y: f32,
@@ -16,7 +16,7 @@ struct Particle {
     vy: f32,
 }
 
-// @gpu_layout(uniform)
+// @gpuLayout(uniform)
 struct FrameParams {
     width: u32,
     height: u32,

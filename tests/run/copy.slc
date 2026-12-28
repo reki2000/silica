@@ -13,7 +13,7 @@ impl State {
         self.n += 1
     }
     // The argument is read before the call, so it may be a part of the receiver.
-    mut fn move_to(value u64, i u32) {
+    mut fn moveTo(value u64, i u32) {
         self.regs[1] = 0
         self.n = 9
         self.regs[i] = value
@@ -56,7 +56,7 @@ fn take(move s Regs) u64 {
 }
 
 // A clone as an argument does not see a write to the original.
-fn values_of_their_own() {
+fn valuesOfTheirOwn() {
     var s = Regs{a: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]}
     let c = s.a.clone
     mix(s.a[0..<16], c.clone).assertEq(1)
@@ -70,7 +70,7 @@ fn values_of_their_own() {
 }
 
 pub fn main() {
-    values_of_their_own()
+    valuesOfTheirOwn()
     var s State
     s.regs[1] = 7
     s.save()
@@ -78,9 +78,9 @@ pub fn main() {
     s.regs[1].assertEq(8)
 
     s.n = 2
-    s.move_to(s.regs[1], s.n)
+    s.moveTo(s.regs[1], s.n)
     s.regs[2].assertEq(8)
-    s.move_to(s.regs[2], 1)
+    s.moveTo(s.regs[2], 1)
     s.regs[1].assertEq(8)
 
     // A clone of a struct and of an array are values of their own.

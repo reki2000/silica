@@ -19,7 +19,7 @@ Compact, self-contained reference for writing idiomatic, compiler-clean Silica (
 6. **No lifetimes, no implicit copies of owned types**: Owned containers (`String`, `List[T]`, `Map[K,V]`, `Own[T]`, `@noncopy`) require explicit `move` or `.clone`. Pass mutable args with `mut` at BOTH declaration and call site: `step(mut cpu)`.
 7. **Built-ins and stdlib use `camelCase`**: `sizeOf(T)`, `offsetOf(S, f)`, `assertEq(a, b)`, `s.pushStr("hi")`, `os.readFile(p)`.
 8. **String literals are single-line** (use `\n` for newlines). Decimals cannot have leading zeros (`0o10` for octal).
-9. **No `@` in expressions**: `@repr(c)`, `@export(flutter)`, `@state`, `@linear`, `@noncopy`, `@gpu_layout(uniform)`, `@interp`, `@drop(fn)` are declaration attributes only.
+9. **No `@` in expressions**: `@repr(c)`, `@export(flutter)`, `@state`, `@linear`, `@noncopy`, `@gpuLayout(uniform)`, `@interp`, `@drop(fn)` are declaration attributes only.
 
 ## 1. File Structure & Declarations
 
@@ -116,20 +116,20 @@ for { if done { break } }             // infinite
 - **Modes**: default is read-only borrow; `mut` is exclusive mutable borrow; `move` transfers ownership (source becomes uninitialized, `E0301` if reused).
 - **Disjoint `view`**: `view CpuBus of Pocket8 { mut ram }` lets `pm.cpu.step(mut pm)` borrow `pm.cpu` and `pm.ram` simultaneously without `E0302`. Overlapping views trigger `E0302`.
 - **`@linear`**: Value must be explicitly consumed (`move` into a consuming fn); dropping at scope exit is a compile error (`E0315`).
-- **`@state`**: Validates deterministic POD/array/nested-`@state` layout (`E0201`) and auto-generates `state_size`, `save_state`, `load_state` (`StateErr`).
+- **`@state`**: Validates deterministic POD/array/nested-`@state` layout (`E0201`) and auto-generates `stateSize`, `saveState`, `loadState` (`StateErr`).
 - **`@drop(cFn)`**: Runs `cFn` on value drop for wrapping C handles.
 
 ## 5. Built-in Functions & Stdlib (`camelCase`)
 
 - **Core**: `sizeOf(T)`, `offsetOf(S, field)`, `bitcast(T, expr)`, `sliceFromRaw(ptr, len)` (in `unsafe`), `assertTrue(b)`, `assertEq(a, b)`, `debugAssert(b)`, `debugAssertEq(a, b)`, `printU64(n)`, `printI64(n)`, `printHex(n)`.
 - **Numeric / Bits**: `x.abs`, `x.sqrt`, `x.clamp(lo, hi)`, `x.min(y)`, `x.max(y)`, `x.sin`, `x.exp`, `x.log`, `x.pow(y)`, `y.atan2(x)` and so on (floats, also `math.sin(x)`; `min`/`max` also integers), `math.pi`, `x.bit(n)`, `bits.concat(hi, lo)` (for ALU flags, `import std.alu`: `alu.addU8`/`alu.subU8`..`alu.addI64`/`alu.subI64`).
-- **Slices / Copies**: `s.len`, `s.splitAt(i)`, `s.splitAtMut(i)`, `s.swapAt(i, j)`, `dst.copyFrom(src)`, `s.copyWithin(dst, src, n)`, `bytes.as_u16le`..`as_u64be_mut`.
+- **Slices / Copies**: `s.len`, `s.splitAt(i)`, `s.splitAtMut(i)`, `s.swapAt(i, j)`, `dst.copyFrom(src)`, `s.copyWithin(dst, src, n)`, `bytes.asU16le`..`asU64beMut`.
 - **`String`**: `String.new`, `String.from(s)`, `.len`, `.isEmpty`, `.byteAt(i)`, `.asBytes`, `.pushByte(b)`, `.pushStr(s)`, `.pushString(s)`, `.pushU64(n)`, `.clone`.
 - **`List[T]`**: `List[T].new`, `.len`, `.isEmpty`, `.push(v)`, `.pop()`, `.asSlice`, `.clone`.
 - **`Map[K, V]`**: `Map[K, V].new`, `.len`, `.get(k)` (`V | None`), `.set(k, v)`, `.has(k)`, `.remove(k)`.
 - **`os.*`**: `os.println(s)`, `os.eprintln(s)`, `os.readFile(p)`, `os.readLine()` (`String | None`), `os.readBytes(n)` (`String | None`), `os.flush()`, `os.writeFile(p, s)`, `os.args()`, `os.isDir(p)`, `os.exit(code)`.
 - **`std.thread`**: `spawn`, `thread.scope(|s| { ... })`, `Pipe[T]` (`send`, `recv`, `trySend`, `tryRecv`, `close`), `Latch[T]`.
-- **FFI / GPU**: `extern "C" { fn ... }`, `@repr(c)`, `@gpu_layout(storage | uniform)`, `@export(c | flutter | wasm)`, `unsafe { ... }`.
+- **FFI / GPU**: `extern "C" { fn ... }`, `@repr(c)`, `@gpuLayout(storage | uniform)`, `@export(c | flutter | wasm)`, `unsafe { ... }`.
 
 ## 6. CLI & Verification Workflow
 
@@ -153,4 +153,4 @@ for { if done { break } }             // infinite
 - `E0315`: `@linear` value dropped without being consumed.
 - `E0401`/`E0409`: Non-exhaustive `if` arms or unreachable arm — add `_ =>` or cover all variants/bit patterns.
 - `E0412`: Newline started with `-`, `*`, or `&` parsed as new statement — move operator to end of previous line.
-- `E0501`: `@gpu_layout` alignment/padding mismatch with WGSL `std430`/`uniform`.
+- `E0501`: `@gpuLayout` alignment/padding mismatch with WGSL `std430`/`uniform`.
