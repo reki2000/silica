@@ -472,6 +472,28 @@ fn load_single_target(target String, mut sm SourceMap, mut ast Ast, mut diags Di
     }
 }
 
+fn find_stdlib_dir(sub Str) String {
+    var d1 = String.from("stdlib/")
+    d1.pushStr(sub)
+    if os.isDir(d1) { return d1 }
+    if os.argc > 0 {
+        let exe_dir = dir_of(os.argv(0))
+        let parent = dir_of(exe_dir)
+        var d2 = join_path(parent, String.from("stdlib"))
+        d2.pushByte('/')
+        d2.pushStr(sub)
+        if os.isDir(d2) { return d2 }
+        var d3 = join_path(exe_dir, String.from("stdlib"))
+        d3.pushByte('/')
+        d3.pushStr(sub)
+        if os.isDir(d3) { return d3 }
+    }
+    var d4 = String.from("../stdlib/")
+    d4.pushStr(sub)
+    if os.isDir(d4) { return d4 }
+    d1
+}
+
 fn load_and_parse(target String, mut sm SourceMap, mut ast Ast, mut diags DiagBag) {
     load_single_target(target, mut sm, mut ast, mut diags)
     let root_dir = dir_of(target)
@@ -487,8 +509,15 @@ fn load_and_parse(target String, mut sm SourceMap, mut ast Ast, mut diags DiagBa
                 continue
             }
             loaded.set(move imp.clone, 1)
-            let rel = import_to_rel_path(imp)
-            let pkg_dir = join_path(root_dir, rel)
+            var pkg_dir = String.new
+            if imp == "std.thread" {
+                pkg_dir = find_stdlib_dir("thread")
+            } else if imp == "std.gpu" {
+                pkg_dir = find_stdlib_dir("gpu")
+            } else {
+                let rel = import_to_rel_path(imp)
+                pkg_dir = join_path(root_dir, rel)
+            }
             if !os.isDir(pkg_dir) {
                 var msg = String.from("imported package `")
                 msg.pushString(imp)
@@ -634,6 +663,7 @@ fn compile_c_with_clang(c_src String, out_path String, shared bool, emit_asm boo
     args.push(move out_path.clone)
     if !emit_asm && !is_wasm && !is_wasi {
         args.push(move String.from("-lm"))
+        args.push(move String.from("-pthread"))
     }
     let rc = os.execArgs(args)
     let _ = os.removeFile(tmp_c)

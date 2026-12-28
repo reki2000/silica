@@ -2753,16 +2753,17 @@ impl ParserState {
             }
             if tok_eq_str(sm, cur, "spawn") && self.peek(toks, 1).kind == TokKind.Ident && !self.peek(toks, 1).after_nl {
                 self.advance(toks)
-                self.unsupported(mut diags, start, "`spawn` is")
-                return self.parse_postfix(sm, toks, mut ast, mut diags, allow_struct_lit)
+                let call_id = self.parse_postfix(sm, toks, mut ast, mut diags, allow_struct_lit)
+                var ex = mk_empty_expr(ExprKind.Spawn, self.span_from(toks, start))
+                ex.lhs_id = call_id
+                return ast.add_expr(ex)
             }
             if tok_eq_str(sm, cur, "thread") && self.peek(toks, 1).kind == TokKind.Dot && !self.peek(toks, 1).after_nl && self.peek(toks, 2).kind == TokKind.Ident && tok_eq_str(sm, self.peek(toks, 2), "scope") && self.peek(toks, 3).kind == TokKind.LBrace && !self.peek(toks, 3).after_nl {
                 self.advance(toks)
                 self.advance(toks)
                 self.advance(toks)
-                self.unsupported(mut diags, start, "`thread.scope` is")
                 let body = self.parse_block(sm, toks, mut ast, mut diags)
-                var ex = mk_empty_expr(ExprKind.Block, self.span_from(toks, start))
+                var ex = mk_empty_expr(ExprKind.ThreadScope, self.span_from(toks, start))
                 ex.lhs_id = body
                 return ast.add_expr(ex)
             }

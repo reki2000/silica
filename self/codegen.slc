@@ -41,6 +41,8 @@ struct Codegen {
     has_main bool
     main_code bool // `main` returns the exit code
     cur_ret u32
+    spawn_id u32
+    spawn_defs String
 
     drop_flags List[u8] // indexed by TypeId: 0=false, 1=true
     type_seen List[u8]  // indexed by TypeId: 0=unseen, 1=visiting, 2=emitted
@@ -79,6 +81,11 @@ fn is_c_keyword(s String) bool {
 }
 
 fn is_std_libc_name(s String) bool {
+    if (s.len >= 11 && String.fromSlice(s, 0, 11) == "slc_thread_") ||
+        (s.len >= 9 && String.fromSlice(s, 0, 9) == "slc_pipe_") ||
+        (s.len >= 10 && String.fromSlice(s, 0, 10) == "slc_latch_") {
+        return true
+    }
     if {
     s == "calloc" || s == "malloc" || s == "realloc" || s == "free" => true
     s == "memcpy" || s == "memset" || s == "memmove" || s == "memcmp" => true
@@ -553,6 +560,14 @@ impl Codegen {
         }
         ExprKind.TupleIndex => {
             return self.is_owned_local_lvalue(ast, prog, ast.exprs[eid].lhs_id)
+        }
+        ExprKind.SelfRef => {
+            let sr = self.lookup_self
+            if sr.1 {
+                let slot = self.locals[sr.0]
+                return slot.is_owned && !slot.is_ptr_param
+            }
+            false
         }
         ExprKind.Ident => {
             let rk = prog.expr_res[eid].kind
@@ -1573,6 +1588,11 @@ impl Codegen {
                 out.pushStr("    memset(p, 0, sizeof(*p));\n")
             }
             TyKind.Struct => {
+                if prog.structs[ti.decl_id].drop_fn_id != NO_ID {
+                    out.pushStr("    ")
+                    out.pushString(prog.strs[prog.structs[ti.decl_id].drop_fn_id])
+                    out.pushStr("((void*)p);\n")
+                }
                 let fs = prog.structs[ti.decl_id].fields_start
                 let fl = prog.structs[ti.decl_id].fields_len
                 for j in 0..<fl {
@@ -4316,6 +4336,14 @@ impl Codegen {
     }
 
     mut fn emit_copy_op(ast Ast, prog CheckedProg, eid u32, op u32, recv_id u32, args_start u32) String {
+        if op == 7 {
+            let sl_tid = prog.expr_res[eid].aux_id
+            let ptr_s = self.emit_expr(ast, prog, ast.call_args[ast.u32_pool[args_start]].expr_id)
+            let len_s = self.emit_expr(ast, prog, ast.call_args[ast.u32_pool[(args_start + 1).usize]].expr_id)
+            var s = String.from("(("); s.pushString(c_type_str(prog, sl_tid))
+            s.pushStr("){ .ptr = ("); s.pushString(ptr_s); s.pushStr("), .len = (size_t)("); s.pushString(len_s); s.pushStr(") })")
+            return s
+        }
         let rti = prog.types.infos[prog.expr_types[recv_id]]
         if op == 0 {
             // an array gives its address, and the place that takes the value copies it
@@ -5747,6 +5775,7 @@ impl Codegen {
             ResKind.RuntimeOp => {
                 self.emit_runtime_op(ast, prog, er.target_id, NO_ID, a_start, a_len, ast.exprs[eid].sp)
             }
+            ResKind.CopyOp => self.emit_copy_op(ast, prog, eid, er.target_id, NO_ID, a_start)
             ResKind.Convert => {
                 let aid = ast.call_args[ast.u32_pool[a_start]].expr_id
                 self.emit_convert(ast, prog, er.target_id, er.aux_id, aid)
@@ -6214,6 +6243,15 @@ impl Codegen {
             }
             s.pushStr("})"); s
         }
+        ExprKind.Spawn => {
+            self.emit_spawn(ast, prog, eid)
+        }
+        ExprKind.ThreadScope => {
+            var s = String.from("({ ")
+            self.emit_scoped_block(ast, prog, ast.exprs[eid].lhs_id, String.new, false, true, mut s, 0)
+            s.pushStr(" })")
+            s
+        }
         ExprKind.Closure => {
             let cfid = er.target_id
             var has_caps = false
@@ -6256,6 +6294,93 @@ impl Codegen {
         }
     }
 
+    mut fn emit_spawn(ast Ast, prog CheckedProg, eid u32) String {
+        self.spawn_id += 1
+        var sname = String.from("slc_spawn_")
+        sname.pushU64(self.spawn_id.u64)
+        let block = self.next_temp("spawn")
+        let call_id = ast.exprs[eid].lhs_id
+        let cex = ast.exprs[call_id]
+        let cer = prog.expr_res[call_id]
+        let fid = cer.target_id
+        let fi = prog.funcs[fid]
+        let is_method = cex.kind == ExprKind.MethodCall && cer.kind == ResKind.Method
+        var fields = String.new
+        var passed = String.new
+        var fill = String.new
+        var p_idx u32 = 0
+        if is_method {
+            let p = prog.func_params[(fi.params_start + p_idx).usize]
+            let pti = prog.types.infos[p.type_id]
+            let fname = String.from("a0")
+            if p.mode == ParamMode.Mut && pti.kind != TyKind.View && pti.kind != TyKind.Slice {
+                fields.pushString(c_type_str(prog, p.type_id)); fields.pushStr("* a0; ")
+                fill.pushString(block); fill.pushStr("->a0 = "); fill.pushString(self.emit_addr_impl(ast, prog, cex.lhs_id, true)); fill.pushStr("; ")
+                passed.pushStr("b->a0")
+            } else {
+                fields.pushString(self.c_val_decl(prog, p.type_id, fname)); fields.pushStr("; ")
+                fill.pushString(block); fill.pushStr("->a0 = ")
+                if p.mode == ParamMode.Move && self.needs_drop(p.type_id) && (ast.exprs[cex.lhs_id].kind == ExprKind.Ident || ast.exprs[cex.lhs_id].kind == ExprKind.SelfRef || ast.exprs[cex.lhs_id].kind == ExprKind.Field) {
+                    fill.pushString(take_fn_name(prog, p.type_id)); fill.pushByte('(')
+                    fill.pushString(self.emit_addr_impl(ast, prog, cex.lhs_id, true)); fill.pushByte(')')
+                } else {
+                    fill.pushString(self.emit_init_val(ast, prog, p.type_id, cex.lhs_id))
+                }
+                fill.pushStr("; ")
+                if p.mode == ParamMode.Read && pass_by_ref_read(prog, p.type_id) { passed.pushStr("&b->a0") } else { passed.pushStr("b->a0") }
+            }
+            p_idx += 1
+        }
+        for i in 0..<cex.items_len {
+            let aid = ast.call_args[ast.u32_pool[(cex.items_start + i).usize]].expr_id
+            let p = prog.func_params[(fi.params_start + p_idx).usize]
+            let pti = prog.types.infos[p.type_id]
+            var fname = String.from("a"); fname.pushU64(p_idx.u64)
+            if p_idx > 0 { passed.pushStr(", ") }
+            if p.mode == ParamMode.Mut && pti.kind != TyKind.View && pti.kind != TyKind.Slice {
+                fields.pushString(c_type_str(prog, p.type_id)); fields.pushStr("* "); fields.pushString(fname.clone); fields.pushStr("; ")
+                fill.pushString(block); fill.pushStr("->"); fill.pushString(fname.clone); fill.pushStr(" = ")
+                fill.pushString(self.emit_addr_impl(ast, prog, aid, true)); fill.pushStr("; ")
+                passed.pushStr("b->"); passed.pushString(fname)
+            } else if p.mode == ParamMode.Read && pass_by_ref_read(prog, p.type_id) && pti.kind != TyKind.View && pti.kind != TyKind.Slice {
+                fields.pushStr("const "); fields.pushString(c_type_str(prog, p.type_id)); fields.pushStr("* "); fields.pushString(fname.clone); fields.pushStr("; ")
+                fill.pushString(block); fill.pushStr("->"); fill.pushString(fname.clone); fill.pushStr(" = ")
+                fill.pushString(self.emit_addr_impl(ast, prog, aid, false)); fill.pushStr("; ")
+                passed.pushStr("b->"); passed.pushString(fname)
+            } else {
+                fields.pushString(self.c_val_decl(prog, p.type_id, fname.clone)); fields.pushStr("; ")
+                fill.pushString(block); fill.pushStr("->"); fill.pushString(fname.clone); fill.pushStr(" = ")
+                fill.pushString(self.emit_init_val(ast, prog, p.type_id, aid)); fill.pushStr("; ")
+                passed.pushStr("b->"); passed.pushString(fname)
+            }
+            p_idx += 1
+        }
+        let ret_t = fi.ret_type
+        let has_ret = ret_t != TY_VOID
+        self.spawn_defs.pushStr("typedef struct { slc_thread t; "); self.spawn_defs.pushString(fields)
+        if has_ret { self.spawn_defs.pushString(self.c_val_decl(prog, ret_t, String.from("r"))); self.spawn_defs.pushStr("; ") }
+        self.spawn_defs.pushStr("} "); self.spawn_defs.pushString(sname.clone); self.spawn_defs.pushStr(";\n")
+        self.spawn_defs.pushStr("static void "); self.spawn_defs.pushString(sname.clone); self.spawn_defs.pushStr("_body(void* p) {\n    ")
+        self.spawn_defs.pushString(sname.clone); self.spawn_defs.pushStr("* b = ("); self.spawn_defs.pushString(sname.clone); self.spawn_defs.pushStr("*)p; (void)b;\n    ")
+        if has_ret { self.spawn_defs.pushStr("b->r = ") }
+        self.spawn_defs.pushString(fn_c_name(prog, fid)); self.spawn_defs.pushByte('('); self.spawn_defs.pushString(passed); self.spawn_defs.pushStr(");\n}\n")
+        var set = String.new
+        set.pushString(block); set.pushStr("->t.body = "); set.pushString(sname.clone); set.pushStr("_body; ")
+        if has_ret {
+            set.pushString(block); set.pushStr("->t.result = &"); set.pushString(block); set.pushStr("->r; ")
+            if self.needs_drop(ret_t) {
+                self.spawn_defs.pushStr("static void "); self.spawn_defs.pushString(sname.clone); self.spawn_defs.pushStr("_drop(void* p) { ")
+                self.spawn_defs.pushString(drop_fn_name(prog, ret_t)); self.spawn_defs.pushStr("(("); self.spawn_defs.pushString(c_type_str(prog, ret_t)); self.spawn_defs.pushStr("*)p); }\n")
+                set.pushString(block); set.pushStr("->t.drop_result = "); set.pushString(sname.clone); set.pushStr("_drop; ")
+            }
+        }
+        var res = String.from("({ "); res.pushString(sname.clone); res.pushStr("* "); res.pushString(block.clone)
+        res.pushStr(" = ("); res.pushString(sname.clone); res.pushStr("*)slc_thread_alloc(sizeof("); res.pushString(sname); res.pushStr(")); ")
+        res.pushString(fill); res.pushString(set)
+        res.pushByte('('); res.pushString(c_type_str(prog, prog.expr_types[eid])); res.pushStr("){ .h = slc_thread_start(&"); res.pushString(block); res.pushStr("->t) }; })")
+        res
+    }
+
     fn emit_main_wrapper(mut out String) {
         if !self.has_main {
             return
@@ -6282,6 +6407,8 @@ pub fn emit_c_opts(sm SourceMap, ast Ast, mut prog CheckedProg, portable bool, d
         has_main: false,
         main_code: false,
         cur_ret: TY_VOID,
+        spawn_id: 0,
+        spawn_defs: String.new,
         drop_flags: List[u8].new,
         type_seen: List[u8].new,
         slice_tids: List[u32].new,
@@ -6314,14 +6441,32 @@ pub fn emit_c_opts(sm SourceMap, ast Ast, mut prog CheckedProg, portable bool, d
     var defs = move out
     out = String.new
     cg.emit_drop_take_forward_decls(prog, mut out)
+    if prog.uses_threads {
+        out.pushStr("static inline SLC_UNUSED void slc_thread_drop(void* p);\n")
+        out.pushStr("static inline SLC_UNUSED void slc_pipe_drop_sender(void* p);\n")
+        out.pushStr("static inline SLC_UNUSED void slc_pipe_drop_receiver(void* p);\n")
+        out.pushStr("static inline SLC_UNUSED void slc_latch_drop_sender(void* p);\n")
+        out.pushStr("static inline SLC_UNUSED void slc_latch_drop_receiver(void* p);\n\n")
+    }
     cg.emit_string_runtime(prog, mut out)
     cg.emit_drop_take_defs(prog, mut out)
     cg.emit_opt_list_map_helpers(prog, mut out)
     cg.emit_os_runtime(prog, mut out)
+    if prog.uses_threads {
+        let rt_dir = find_stdlib_dir("thread")
+        var rt_path = join_path(rt_dir, String.from("runtime.c"))
+        if os.readFile(rt_path) {
+        rt_src String => out.pushString(rt_src)
+        none => {}
+        }
+    }
     cg.emit_state_helpers(ast, prog, mut out)
     cg.emit_func_forward_decls(prog, mut out)
     cg.emit_consts(ast, prog, mut out)
-    cg.emit_funcs(ast, prog, mut out)
+    var funcs_out = String.new
+    cg.emit_funcs(ast, prog, mut funcs_out)
+    out.pushString(cg.spawn_defs)
+    out.pushString(funcs_out)
     cg.emit_main_wrapper(mut out)
     for i in 0..<cg.val_tids.len {
         let tid = cg.val_tids[i]

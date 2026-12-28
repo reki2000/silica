@@ -162,7 +162,7 @@ check_portable_and_modes() {
     fi
 }
 
-for src in arrays.slc array_values.slc borrowing_v06.slc cascade.slc evaluation_order.slc loop_exits.slc copy.slc v06_issues.slc; do
+for src in arrays.slc array_values.slc borrowing_v06.slc cascade.slc evaluation_order.slc loop_exits.slc copy.slc v06_issues.slc threads.slc thread_scope.slc thread_device.slc; do
     check_portable_and_modes "$ROOT_DIR/tests/run/$src"
 done
 check_portable_and_modes "$ROOT_DIR/tests/run/packages/app"
@@ -674,11 +674,6 @@ fi
 echo "[10/10] UI fixtures & examples"
 for f in "$ROOT_DIR"/tests/ui/*.slc; do
     base="$(basename "$f" .slc)"
-    case "$base" in
-        e0302_pipe_data|e0302_scope_overlap|e0310_*|e0311_*|e0313_*|e0314_*)
-            continue
-            ;;
-    esac
     want="$(sed -E 's/^e([0-9]{4}).*/E\1/' <<<"$base")"
     out="$("$SLC" check "$f" 2>&1 || true)"
     if grep -q "\[$want\]" <<<"$out"; then

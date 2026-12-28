@@ -69,6 +69,8 @@ enum ExprKind {
     BreakExpr
     ContinueExpr
     Closure
+    Spawn
+    ThreadScope
     EnumShorthand // `.Variant`: text_id, has_parens, items
     TypeArg       // a type inside brackets: extra_id
 }
@@ -706,7 +708,7 @@ impl Ast {
                 e.items_len = sl.1
             }
         }
-        ExprKind.Closure =>
+        ExprKind.Closure | ExprKind.Spawn | ExprKind.ThreadScope =>
                 e.lhs_id = self.clone_expr(e.lhs_id)
         _ => {}
         }

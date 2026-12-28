@@ -229,11 +229,17 @@ fn closure_captures_outer(ast Ast, eid u32, outer Map[String, u32]) bool {
 
 struct BorrowChecker {
     in_unsafe bool
+    in_thread_scope bool
     moved Map[String, u32]
     moved_keys List[String]
     locals Map[String, u32] // local var name -> 1 (is_local, not self)
     linear_names List[String]
     linear_spans List[Span]
+    scope_borrow_paths List[String]
+    scope_borrow_muts List[bool]
+    pipe_data_rx List[String]
+    pipe_data_var List[String]
+    pipe_data_invalid Map[String, u32] // data_var -> 1
 }
 
 impl BorrowChecker {
@@ -262,6 +268,8 @@ impl BorrowChecker {
                     msg.pushString(nm)
                     msg.pushByte('`')
                     diags.error("E0305", ex.sp, move msg)
+                } else if self.pipe_data_invalid.has(nm) {
+                    diags.error_str("E0302", ex.sp, "cannot use `pipe.data` slice after calling `recv()` on the same receiver")
                 }
             }
         }
@@ -439,6 +447,66 @@ impl BorrowChecker {
                     }
                 }
             }
+            // Check pipe.recv() invalidating live pipe.data slice (E0302)
+            let mname = ast.strs[ex.text_id].clone
+            if mname == "recv" || mname == "tryRecv" {
+                let rpr = place_root_path(ast, prog, ex.lhs_id)
+                if rpr.1 {
+                    for pi in 0..<self.pipe_data_rx.len {
+                        if self.pipe_data_rx[pi] == rpr.0 {
+                            self.pipe_data_invalid.set(move self.pipe_data_var[pi].clone, 1)
+                        }
+                    }
+                }
+            }
+        }
+        ExprKind.Spawn => {
+            let cex = ast.exprs[ex.lhs_id]
+            self.check_expr_bc(ast, prog, ex.lhs_id, mut diags)
+            if cex.kind == ExprKind.Call || cex.kind == ExprKind.MethodCall {
+                for i in 0..<cex.items_len {
+                    let ca = ast.call_args[ast.u32_pool[(cex.items_start + i).usize]]
+                    let at = prog.expr_types[ca.expr_id]
+                    let ak = prog.types.kind_of(at)
+                    if ak == TyKind.Ptr {
+                        diags.error_str("E0313", ca.sp, "cannot pass raw pointer to `spawn`")
+                    } else if ak == TyKind.Slice {
+                        if !self.in_thread_scope {
+                            diags.error_str("E0310", ca.sp, "cannot send borrowed slice to `spawn` outside `thread.scope`")
+                        } else {
+                            let spr = place_root_path(ast, prog, ca.expr_id)
+                            let is_mut = prog.types.infos[at].is_mut
+                            if spr.1 {
+                                for j in 0..<self.scope_borrow_paths.len {
+                                    if (is_mut || self.scope_borrow_muts[j]) && paths_overlap(spr.0, self.scope_borrow_paths[j]) {
+                                        diags.error_str("E0302", ca.sp, "overlapping slice borrows across `spawn` calls in `thread.scope`")
+                                    }
+                                }
+                                self.scope_borrow_paths.push(move spr.0)
+                                self.scope_borrow_muts.push(is_mut)
+                            }
+                        }
+                    } else if (ak == TyKind.String || ak == TyKind.List || ak == TyKind.Map || ak == TyKind.Own) && ca.mode != ParamMode.Move {
+                        diags.error_str("E0311", ca.sp, "owned value passed to `spawn` must be moved with `move`")
+                    }
+                }
+            }
+        }
+        ExprKind.ThreadScope => {
+            let prev_in = self.in_thread_scope
+            let saved_len = self.scope_borrow_paths.len
+            self.in_thread_scope = true
+            self.check_block_bc(ast, prog, ex.lhs_id, mut diags)
+            self.in_thread_scope = prev_in
+            for self.scope_borrow_paths.len > saved_len {
+                let _ = self.scope_borrow_paths.pop()
+                let _ = self.scope_borrow_muts.pop()
+            }
+            let rt = prog.expr_types[eid]
+            let rnm = prog.types.mangle_of(rt)
+            if rnm == "thread__Handle" || (rnm.len >= 18 && String.fromSlice(rnm, 0, 18) == "thread__JoinHandle") {
+                diags.error_str("E0310", ex.sp, "thread handle cannot escape `thread.scope`")
+            }
         }
         ExprKind.ArrayLit | ExprKind.TupleLit => {
             for i in 0..<ex.items_len {
@@ -517,8 +585,21 @@ impl BorrowChecker {
         StmtKind.Let | StmtKind.Var => {
             if s.rhs_id != NO_ID {
                 self.check_expr_bc(ast, prog, s.rhs_id, mut diags)
+                if ast.exprs[s.rhs_id].kind == ExprKind.Spawn && (s.name == NO_ID || ast.strs[s.name] == "_") {
+                    diags.error_str("E0314", s.sp, "`spawn` handle must be bound to a variable")
+                }
                 if ast.exprs[s.rhs_id].kind == ExprKind.Closure && closure_captures_outer(ast, s.rhs_id, self.locals) {
                     diags.error_str("E0301", ast.exprs[s.rhs_id].sp, "capturing closure cannot escape its defining scope")
+                }
+                if s.name != NO_ID && ast.strs[s.name] != "_" {
+                    let rex = ast.exprs[s.rhs_id]
+                    if (rex.kind == ExprKind.Field || rex.kind == ExprKind.MethodCall) && rex.text_id != NO_ID && ast.strs[rex.text_id] == "data" {
+                        let rpr = place_root_path(ast, prog, rex.lhs_id)
+                        if rpr.1 {
+                            self.pipe_data_rx.push(move rpr.0)
+                            self.pipe_data_var.push(move ast.strs[s.name].clone)
+                        }
+                    }
                 }
                 if type_is_linear(ast, prog, prog.expr_types[s.rhs_id]) {
                     let rpr = place_root_path(ast, prog, s.rhs_id)
@@ -567,8 +648,21 @@ impl BorrowChecker {
         StmtKind.Return => {
             if s.rhs_id != NO_ID {
                 self.check_expr_bc(ast, prog, s.rhs_id, mut diags)
+                if ast.exprs[s.rhs_id].kind == ExprKind.Spawn && (s.name == NO_ID || ast.strs[s.name] == "_") {
+                    diags.error_str("E0314", s.sp, "`spawn` handle must be bound to a variable")
+                }
                 if ast.exprs[s.rhs_id].kind == ExprKind.Closure && closure_captures_outer(ast, s.rhs_id, self.locals) {
                     diags.error_str("E0301", ast.exprs[s.rhs_id].sp, "capturing closure cannot escape its defining scope")
+                }
+                if s.name != NO_ID && ast.strs[s.name] != "_" {
+                    let rex = ast.exprs[s.rhs_id]
+                    if (rex.kind == ExprKind.Field || rex.kind == ExprKind.MethodCall) && rex.text_id != NO_ID && ast.strs[rex.text_id] == "data" {
+                        let rpr = place_root_path(ast, prog, rex.lhs_id)
+                        if rpr.1 {
+                            self.pipe_data_rx.push(move rpr.0)
+                            self.pipe_data_var.push(move ast.strs[s.name].clone)
+                        }
+                    }
                 }
                 if type_is_linear(ast, prog, prog.expr_types[s.rhs_id]) {
                     let rpr = place_root_path(ast, prog, s.rhs_id)
@@ -613,6 +707,9 @@ impl BorrowChecker {
         }
         StmtKind.Expr => {
             self.check_expr_bc(ast, prog, s.rhs_id, mut diags)
+            if s.rhs_id != NO_ID && ast.exprs[s.rhs_id].kind == ExprKind.Spawn {
+                diags.error_str("E0314", s.sp, "`spawn` handle must be bound to a variable")
+            }
             if s.rhs_id != NO_ID && type_is_linear(ast, prog, prog.expr_types[s.rhs_id]) {
                 diags.error_str("E0315", s.sp, "cannot discard `@linear` value")
             }
@@ -663,6 +760,20 @@ pub fn check_borrows(ast Ast, prog CheckedProg, mut diags DiagBag) {
         }
     }
 
+    // 1b. E0310: reject non-POD / owned message types in `thread.Pipe[T]` / `thread.Latch[T]`
+    for si in 0..<prog.structs.len {
+        let snm = prog.strs[prog.structs[si].name_id].clone
+        var msg_t = String.new
+        if snm.len > 14 && String.fromSlice(snm, 0, 14) == "thread__Pipe__" {
+            msg_t = String.fromSlice(snm, 14, snm.len)
+        } else if snm.len > 15 && String.fromSlice(snm, 0, 15) == "thread__Latch__" {
+            msg_t = String.fromSlice(snm, 15, snm.len)
+        }
+        if msg_t.len > 0 && (msg_t == "String" || msg_t == "Str" || (msg_t.len >= 4 && String.fromSlice(msg_t, 0, 4) == "List") || (msg_t.len >= 3 && String.fromSlice(msg_t, 0, 3) == "Map") || (msg_t.len >= 3 && String.fromSlice(msg_t, 0, 3) == "Own") || (msg_t.len >= 5 && String.fromSlice(msg_t, 0, 5) == "Slice")) {
+            diags.error_str("E0310", make_span(0, 0, 0), "message type for `Pipe`/`Latch` cannot contain owned heap or borrowed values")
+        }
+    }
+
     // 2. Per-function borrow, move, become, and unsafe checks.
     for fi in 0..<prog.funcs.len {
         let fn_info = prog.funcs[fi]
@@ -670,11 +781,17 @@ pub fn check_borrows(ast Ast, prog CheckedProg, mut diags DiagBag) {
         let fn_unsafe = fn_info.decl_id != NO_ID && ast.decls[fn_info.decl_id].is_unsafe
         var bc = BorrowChecker{
             in_unsafe: fn_unsafe,
+            in_thread_scope: false,
             moved: Map[String, u32].new,
             moved_keys: List[String].new,
             locals: Map[String, u32].new,
             linear_names: List[String].new,
             linear_spans: List[Span].new,
+            scope_borrow_paths: List[String].new,
+            scope_borrow_muts: List[bool].new,
+            pipe_data_rx: List[String].new,
+            pipe_data_var: List[String].new,
+            pipe_data_invalid: Map[String, u32].new,
         }
         bc.check_block_bc(ast, prog, fn_info.body_id, mut diags)
         for li in 0..<bc.linear_names.len {

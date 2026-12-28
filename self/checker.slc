@@ -11,6 +11,7 @@ struct StructInfo {
     type_id u32
     fields_start u32
     fields_len u32
+    drop_fn_id u32
 }
 
 struct ResolvedVariant {
@@ -193,6 +194,8 @@ struct CheckedProg {
     case_res List[CaseRes]
     state_err_tid u32
     closure_caps List[ClosureCap]
+    uses_threads bool
+    uses_gpu bool
 }
 
 impl CheckedProg {
@@ -279,6 +282,9 @@ impl CheckedProg {
         }
         TyKind.Struct => {
             if ti.decl_id != NO_ID && ti.decl_id.usize < self.structs.len {
+                if self.structs[ti.decl_id].drop_fn_id != NO_ID {
+                    res = true
+                }
                 let fs = self.structs[ti.decl_id].fields_start
                 let fl = self.structs[ti.decl_id].fields_len
                 for i in 0..<fl {
@@ -737,6 +743,8 @@ fn new_checked_prog(mut ast Ast) CheckedProg {
         case_res: move case_res,
         state_err_tid: NO_ID,
         closure_caps: List[ClosureCap].new,
+        uses_threads: false,
+        uses_gpu: false,
     }
 }
 
@@ -820,6 +828,8 @@ impl CheckerState {
         self.cur_imports.clear()
         for j in 0..<af.imports_len {
             let imp = ast.strs[ast.u32_pool[(af.imports_start + j).usize]].clone
+            if imp == "std.thread" { self.prog.uses_threads = true }
+            if imp == "std.gpu" { self.prog.uses_gpu = true }
             var start usize = 0
             for k in 0..<imp.len {
                 if imp.byteAt(k) == '.' { start = k + 1 }
@@ -1063,7 +1073,8 @@ impl CheckerState {
         let sid = self.prog.structs.len.u32
         let tid = self.prog.types.make_struct(sid, mname.clone)
         let nid = self.prog.intern_str(move mname.clone)
-        self.prog.structs.push(StructInfo{name_id: nid, decl_id: did, type_id: tid, fields_start: 0, fields_len: 0})
+        let dfid = self.decl_drop_fn(ast, did)
+        self.prog.structs.push(StructInfo{name_id: nid, decl_id: did, type_id: tid, fields_start: 0, fields_len: 0, drop_fn_id: dfid})
         self.mono_structs.set(move mname.clone, sid)
 
         // Save outer substitution maps
@@ -1632,8 +1643,11 @@ impl CheckerState {
             self.prog.pkg_name = ast.strs[ast.files[0].pkg_name].clone
             self.has_pkg = true
         }
-        for fi in 0..<ast.files.len {
-            let af = ast.files[fi]
+        // Register consts, fns, externs, impls (dependencies first: reverse file order)
+        var fi_rev = ast.files.len
+        for fi_rev > 0 {
+            fi_rev -= 1
+            let af = ast.files[fi_rev]
             self.set_file_ctx(mut ast, af)
             for di in 0..<af.decls_len {
                 let did = ast.u32_pool[(af.decls_start + di).usize]
@@ -1649,7 +1663,8 @@ impl CheckerState {
                             let sid = self.prog.structs.len.u32
                             let tid = self.prog.types.make_struct(sid, cname.clone)
                             let nid = self.prog.intern_str(move cname)
-                            self.prog.structs.push(StructInfo{name_id: nid, decl_id: did, type_id: tid, fields_start: 0, fields_len: 0})
+                            let dfid = self.decl_drop_fn(ast, did)
+                            self.prog.structs.push(StructInfo{name_id: nid, decl_id: did, type_id: tid, fields_start: 0, fields_len: 0, drop_fn_id: dfid})
                             self.prog.struct_map.set(move key, sid)
                         }
                     }
@@ -1943,8 +1958,11 @@ impl CheckerState {
         }
 
         // Consts, free fns, extern fns, impl methods
-        for fi in 0..<ast.files.len {
-            let af = ast.files[fi]
+        // Register consts, fns, externs, impls (dependencies first: reverse file order)
+        var fi_rev = ast.files.len
+        for fi_rev > 0 {
+            fi_rev -= 1
+            let af = ast.files[fi_rev]
             self.set_file_ctx(mut ast, af)
             for di in 0..<af.decls_len {
                 let did = ast.u32_pool[(af.decls_start + di).usize]
@@ -2077,10 +2095,12 @@ impl CheckerState {
                                         }
                                     }
                                 }
-                                if synth_tps.len > 0 {
-                                    let sl = ast.commit_u32s(synth_tps)
-                                    ast.decls[mdid].tparams_start = sl.0
-                                    ast.decls[mdid].tparams_len = sl.1
+                                if synth_tps.len > 0 || ast.decls[mdid].tparams_len > 0 {
+                                    if synth_tps.len > 0 {
+                                        let sl = ast.commit_u32s(synth_tps)
+                                        ast.decls[mdid].tparams_start = sl.0
+                                        ast.decls[mdid].tparams_len = sl.1
+                                    }
                                     var gmkey = omangle.clone
                                     gmkey.pushByte('.')
                                     gmkey.pushString(ast.strs[ast.decls[mdid].name])
@@ -2113,7 +2133,7 @@ impl CheckerState {
         if is_method && owner_tid != NO_ID {
             self.type_subst.set(move String.from("Self"), owner_tid)
         }
-        let pstart = self.prog.func_params.len.u32
+        var local_params = List[ResolvedParam].new
         for i in 0..<d_items_len {
             let pid = ast.u32_pool[(d_items_start + i).usize]
             let pn = ast.params[pid]
@@ -2124,7 +2144,7 @@ impl CheckerState {
                 ptid = self.resolve_type(mut ast, pn.type_id, mut diags)
             }
             let pnid = self.prog.intern_str(move ast.strs[pn.name].clone)
-            self.prog.func_params.push(ResolvedParam{
+            local_params.push(ResolvedParam{
                 name_id: pnid,
                 type_id: ptid,
                 mode: pn.mode,
@@ -2134,6 +2154,10 @@ impl CheckerState {
         var ret_tid = TY_VOID
         if d_type_id != NO_ID {
             ret_tid = self.resolve_type(mut ast, d_type_id, mut diags)
+        }
+        let pstart = self.prog.func_params.len.u32
+        for i in 0..<local_params.len {
+            self.prog.func_params.push(local_params[i])
         }
         if is_method && owner_tid != NO_ID {
             if saved_self_opt {
@@ -2559,6 +2583,21 @@ impl CheckerState {
                 self.pop_scope()
             }
         }
+    }
+
+    mut fn decl_drop_fn(ast Ast, did u32) u32 {
+        if did == NO_ID || did.usize >= ast.decls.len { return NO_ID }
+        let d = ast.decls[did]
+        for i in 0..<d.attrs_len {
+            let a = ast.attrs[ast.u32_pool[(d.attrs_start + i).usize]]
+            if a.name != NO_ID && ast.strs[a.name].eqStr("drop") && a.args_len >= 1 {
+                let aex = ast.exprs[ast.u32_pool[a.args_start]]
+                if aex.kind == ExprKind.Ident && aex.text_id != NO_ID {
+                    return self.prog.intern_str(move ast.strs[aex.text_id].clone)
+                }
+            }
+        }
+        NO_ID
     }
 
     fn decl_has_attr(ast Ast, did u32, name Str) bool {
@@ -3400,6 +3439,34 @@ impl CheckerState {
             self.prog.expr_res[eid] = mk_expr_res(ResKind.Diverge, 0, 0, false)
             res = if expected != NO_ID { expected } else { TY_VOID }
         }
+        ExprKind.Spawn => {
+            self.prog.uses_threads = true
+            let ct = self.check_expr(mut ast, ex.lhs_id, NO_ID, mut diags)
+            if ct == TY_ERROR {
+                res = TY_ERROR
+            } else if ct == TY_VOID {
+                let hkey = self.pkg_key(String.from("thread"), String.from("Handle"))
+                if self.prog.struct_map.get(hkey) {
+                sid u32 => res = self.prog.structs[sid].type_id
+                none => res = TY_VOID
+                }
+            } else {
+                let jkey = self.pkg_key(String.from("thread"), String.from("JoinHandle"))
+                if self.generic_structs.get(jkey) {
+                gdid u32 => {
+                    var targs = List[u32].new
+                    targs.push(ct)
+                    var cargs = List[u64].new
+                    res = self.instantiate_struct(mut ast, gdid, targs, cargs, ex.sp, mut diags)
+                }
+                none => res = TY_ERROR
+                }
+            }
+        }
+        ExprKind.ThreadScope => {
+            self.prog.uses_threads = true
+            res = self.check_block(mut ast, ex.lhs_id, expected, mut diags)
+        }
         ExprKind.Closure => {
             let has_exp_fn = expected != NO_ID && expected != TY_ERROR && self.prog.types.kind_of(expected) == TyKind.FnPtr
             var exp_ret = NO_ID
@@ -3812,6 +3879,19 @@ impl CheckerState {
                 let rt = runtime_op_code(name)
                 if rt.1 {
                     return self.check_runtime_call(mut ast, eid, rt.0, NO_ID, ex.items_start, ex.items_len, ex.sp, mut diags)
+                }
+                if name == "sliceFromRaw" && ex.items_len == 2 {
+                    let a0 = ast.call_args[ast.u32_pool[ex.items_start]].expr_id
+                    let a1 = ast.call_args[ast.u32_pool[(ex.items_start + 1).usize]].expr_id
+                    let pt = self.check_expr(mut ast, a0, NO_ID, mut diags)
+                    let _ = self.check_expr(mut ast, a1, TY_USIZE, mut diags)
+                    if pt != TY_ERROR && self.prog.types.kind_of(pt) == TyKind.Ptr {
+                        let pti = self.prog.types.infos[pt]
+                        let sl_t = self.prog.types.make_slice(pti.elem, pti.is_mut)
+                        self.prog.expr_res[eid] = mk_expr_res(ResKind.CopyOp, 7, sl_t, false)
+                        return sl_t
+                    }
+                    return TY_ERROR
                 }
                 if is_numeric_conv_name(name) && ex.items_len == 1 {
                     let dst = self.prog.types.resolve_builtin_name(name)
@@ -4230,7 +4310,7 @@ impl CheckerState {
                 self.prog.struct_fields.push(ResolvedField{name_id: self.prog.intern_str(move String.from("h")), type_id: u1_t})
                 self.prog.struct_fields.push(ResolvedField{name_id: self.prog.intern_str(move String.from("c")), type_id: u1_t})
                 self.prog.struct_fields.push(ResolvedField{name_id: self.prog.intern_str(move String.from("v")), type_id: u1_t})
-                self.prog.structs.push(StructInfo{name_id: nid, decl_id: NO_ID, type_id: atid, fields_start: fstart, fields_len: 5})
+                self.prog.structs.push(StructInfo{name_id: nid, decl_id: NO_ID, type_id: atid, fields_start: fstart, fields_len: 5, drop_fn_id: NO_ID})
                 self.prog.struct_map.set(move aname, sid)
             }
             }
