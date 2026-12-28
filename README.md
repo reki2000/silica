@@ -59,20 +59,20 @@ impl Sm83 {
         let op = bus.read8(pc)
         pc += 1
         if op {
-        bits(00, dst u3, 110) => {
-            let imm = bus.read8(pc)
-            pc += 1
-            bus.write8(dst.u16, imm)
-            8
-        }
-        bits(10_000, src u3) => {
-            let v = bus.read8(src.u16)
-            let r = alu.addU8(a, v, 0)
-            a = r.val
-            f ..z = r.z ..n = 0 ..h = r.h ..c = r.c
-            4
-        }
-        _ => 4
+            bits(00, dst u3, 110) => {
+                let imm = bus.read8(pc)
+                pc += 1
+                bus.write8(dst.u16, imm)
+                8
+            }
+            bits(10_000, src u3) => {
+                let v = bus.read8(src.u16)
+                let r = alu.addU8(a, v, 0)
+                a = r.val
+                f ..z = r.z ..n = 0 ..h = r.h ..c = r.c
+                4
+            }
+            _ => 4
         }
     }
 }

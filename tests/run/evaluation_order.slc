@@ -87,8 +87,8 @@ fn main() {
     var m = Map[u32, u32].new
     m.set(next(mut c), next(mut c))
     if m.get(1) {
-    v u32 => check(v, 2)
-    none => check(0, 1)
+        v u32 => check(v, 2)
+        none => check(0, 1)
     }
     c.n = 0
     let x = unsafe { ldexp(next(mut c).f64, next(mut c).i32) }

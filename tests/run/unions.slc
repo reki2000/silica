@@ -7,10 +7,10 @@ fn text(s Str) String = String.from(s)
 
 fn load(kind u32) String | IoErr | ParseErr | None {
     if {
-    kind == 0 => text("a value that is long enough for the heap")
-    kind == 1 => IoErr{code: 5, msg: text("a message that is long enough for the heap")}
-    kind == 2 => ParseErr{line: 7}
-    _ => none
+        kind == 0 => text("a value that is long enough for the heap")
+        kind == 1 => IoErr{code: 5, msg: text("a message that is long enough for the heap")}
+        kind == 2 => ParseErr{line: 7}
+        _ => none
     }
 }
 
@@ -26,7 +26,7 @@ fn errorCode(kind u32) u32 {
     if r is IoErr || r is ParseErr {
         let e IoErr | ParseErr = move r
         return if e { IoErr => e.code
-        ParseErr => e.line }
+            ParseErr => e.line }
     }
     0
 }
@@ -47,11 +47,11 @@ fn textOnly(kind u32) String | None {
 fn byArm(kind u32) IoErr | ParseErr | None {
     let r = load(kind)
     if move r {
-    s String => { assertTrue(s.len > 9)
-        none }
-    none => none
-    e IoErr => e
-    p ParseErr => p
+        s String => { assertTrue(s.len > 9)
+            none }
+        none => none
+        e IoErr => e
+        p ParseErr => p
     }
 }
 

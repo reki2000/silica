@@ -92,23 +92,23 @@ pub fn main() {
     let r2 = loadChained(false, true)
     assertTrue(r2 is Error)
     if r2 {
-    v u64 => assertTrue(false)
-    e Error =>
-        assertTrue(e is IoErr)
+        v u64 => assertTrue(false)
+        e Error =>
+            assertTrue(e is IoErr)
     }
 
     let r3 = loadChained(true, false)
     assertTrue(r3 is Error)
     if r3 {
-    v u64 => assertTrue(false)
-    e Error =>
-        if e {
-        IoErr => assertTrue(false)
-        pe ParseErr =>
-            if pe {
-            ParseErr.BadLine(line) => assertEq(line.u64, 7)
+        v u64 => assertTrue(false)
+        e Error =>
+            if e {
+                IoErr => assertTrue(false)
+                pe ParseErr =>
+                    if pe {
+                        ParseErr.BadLine(line) => assertEq(line.u64, 7)
+                    }
             }
-        }
     }
 
     // 2. Explicit wrapping via flow narrowing

@@ -196,9 +196,9 @@ The arm form is chosen when `{` immediately follows `if` (tagless), or when the 
 
 `slc fmt <file.slc | dir>...` rewrites files in place. It has no options, so there is one format:
 
-- Four spaces for each level. Branch arms and `_ =>` align with their `if`. A continued line has one more level.
+- Four spaces for each level. Branch arms and `_ =>` are one level deeper than their `if`. A continued line has one more level.
 - One space around binary operators, none inside brackets, and at most one blank line in a row.
-- Trailing comments on neighbouring lines align.
+- Trailing `//` comments on neighbouring lines align.
 - Line breaks stay where the author put them, and a `;` at the end of a line goes away unless it discards a value.
 
 A file with a syntax error stays unchanged, and the command exits with an error.

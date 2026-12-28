@@ -26,14 +26,14 @@ fn deviceMain(move rx thread.PipeReceiver[ToDevice], move tx thread.PipeSender[F
     for {
         let m = pipe.recv() ?? break
         if m {
-        .Data => {
-            for b in pipe.data { sum = sum * 31 + b.u64 }
-        }
-        .Write(r, v) => {
-            sum = sum * 31 + r.u64 + v.u64
-            if r == 7 { out.send(.Interrupt(v, sum)) }
-        }
-        .Mark(n) => out.send(.Reached(n))
+            .Data => {
+                for b in pipe.data { sum = sum * 31 + b.u64 }
+            }
+            .Write(r, v) => {
+                sum = sum * 31 + r.u64 + v.u64
+                if r == 7 { out.send(.Interrupt(v, sum)) }
+            }
+            .Mark(n) => out.send(.Reached(n))
         }
         var b Big
         b.a[19] = sum
@@ -62,8 +62,8 @@ pub fn main() {
             for {
                 let e = fromDevice.recv() ?? break
                 if e {
-                .Interrupt(k, t) => ints += k.u64 ^ t
-                .Reached(n) => if n == i.u64 { break }
+                    .Interrupt(k, t) => ints += k.u64 ^ t
+                    .Reached(n) => if n == i.u64 { break }
                 }
             }
         }

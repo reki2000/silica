@@ -247,9 +247,9 @@ impl Bus for CpuBus {
 
   fn texel[PSM u32](x u32) u32 {
       if PSM {
-      PSMCT32 => x * 4
-      PSMT8 => x
-      _ => 0
+          PSMCT32 => x * 4
+          PSMT8 => x
+          _ => 0
       }
   }
 
@@ -292,10 +292,10 @@ impl Bus for CpuBus {
   - `bits(...)` patterns check total width (`E0401`), unreachable/shadowed arms (`E0409`), and exhaustiveness (`E0410`):
     ```silica
     if op {
-    bits(00, dst u3, 110) => ...
-    bits(01, dst u3, src u3) => ...
-    bits(10_000, src u3) => ...
-    bits(11, _ u6) => ...
+        bits(00, dst u3, 110) => ...
+        bits(01, dst u3, src u3) => ...
+        bits(10_000, src u3) => ...
+        bits(11, _ u6) => ...
     }
     ```
 
@@ -355,8 +355,8 @@ fn deviceMain(move rx thread.PipeReceiver[ToDevice], move tx thread.PipeSender[F
     for {
         let m = pipe.recv() ?? break      // waits; `none` when the sender is gone
         if m {
-        .Data => feed(pipe.data)       // the bytes that came with the message
-        .Mark(n) => out.send(.Reached(n))
+            .Data => feed(pipe.data)       // the bytes that came with the message
+            .Mark(n) => out.send(.Reached(n))
         }
     }
 }

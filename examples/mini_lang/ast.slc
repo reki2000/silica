@@ -22,39 +22,39 @@ impl Arena {
 
     fn eval(id u32, env Map[String, u64]) u64 {
         if self.exprs[id] {
-        Expr.IntLit(v) =>
+            Expr.IntLit(v) =>
                 v
-        Expr.Var(name) =>
+            Expr.Var(name) =>
                 env.get(name) ?? 0
-        Expr.Add(l, r) =>
+            Expr.Add(l, r) =>
                 self.eval(l, env) + self.eval(r, env)
-        Expr.Mul(l, r) =>
+            Expr.Mul(l, r) =>
                 self.eval(l, env) * self.eval(r, env)
         }
     }
 
     fn emitC(id u32, mut out String) {
         if self.exprs[id] {
-        Expr.IntLit(v) => {
-            out.pushU64(v)
-            out.pushStr("ULL")
-        }
-        Expr.Var(name) =>
+            Expr.IntLit(v) => {
+                out.pushU64(v)
+                out.pushStr("ULL")
+            }
+            Expr.Var(name) =>
                 out.pushString(name)
-        Expr.Add(l, r) => {
-            out.pushByte(40) // '('
-            self.emitC(l, mut out)
-            out.pushStr(" + ")
-            self.emitC(r, mut out)
-            out.pushByte(41) // ')'
-        }
-        Expr.Mul(l, r) => {
-            out.pushByte(40) // '('
-            self.emitC(l, mut out)
-            out.pushStr(" * ")
-            self.emitC(r, mut out)
-            out.pushByte(41) // ')'
-        }
+            Expr.Add(l, r) => {
+                out.pushByte(40) // '('
+                self.emitC(l, mut out)
+                out.pushStr(" + ")
+                self.emitC(r, mut out)
+                out.pushByte(41) // ')'
+            }
+            Expr.Mul(l, r) => {
+                out.pushByte(40) // '('
+                self.emitC(l, mut out)
+                out.pushStr(" * ")
+                self.emitC(r, mut out)
+                out.pushByte(41) // ')'
+            }
         }
     }
 }

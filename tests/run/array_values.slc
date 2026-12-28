@@ -74,8 +74,8 @@ fn testPop() {
     var l = List[[3]u32].new
     l.push([1, 2, 3])
     if l.pop() {
-    x [3]u32 => x[1].u64.assertEq(2)
-    none => 0.u64.assertEq(1)
+        x [3]u32 => x[1].u64.assertEq(2)
+        none => 0.u64.assertEq(1)
     }
     l.len.u64.assertEq(0)
 }
@@ -94,8 +94,8 @@ fn optF(n u32) [2]u32 | None {
 }
 fn testOpt() {
     if optF(3) {
-    x [2]u32 => x[0].u64.assertEq(3)
-    none => 0.u64.assertEq(1)
+        x [2]u32 => x[0].u64.assertEq(3)
+        none => 0.u64.assertEq(1)
     }
 }
 
@@ -104,8 +104,8 @@ fn testMap() {
     var m = Map[u32, [2]u32].new
     m.set(1, [5, 6])
     if m.get(1) {
-    x [2]u32 => x[1].u64.assertEq(6)
-    none => 0.u64.assertEq(1)
+        x [2]u32 => x[1].u64.assertEq(6)
+        none => 0.u64.assertEq(1)
     }
 }
 
@@ -127,8 +127,8 @@ enum EnumE {
 fn testEnum() {
     let e = EnumE.A([1, 2])
     if e {
-    .A(x) => x[1].u64.assertEq(2)
-    .B => 0.u64.assertEq(1)
+        .A(x) => x[1].u64.assertEq(2)
+        .B => 0.u64.assertEq(1)
     }
 }
 
@@ -223,8 +223,8 @@ fn testOwned() {
     m.set(1, ownedPair("m"))
     m.set(1, ownedPair("mm"))
     if m.remove(1) {
-    p [2]String => p[0].len.u64.assertEq(2)
-    none => 0.u64.assertEq(1)
+        p [2]String => p[0].len.u64.assertEq(2)
+        none => 0.u64.assertEq(1)
     }
     m.set(2, ownedPair("left"))
 }

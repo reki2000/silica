@@ -8,11 +8,11 @@ fn isOctDigit(c u8) bool = c >= '0' && c <= '7'
 
 fn utf8CharWidth(b u8) usize {
     if {
-    (b & 0x80) == 0 => 1
-    (b & 0xE0) == 0xC0 => 2
-    (b & 0xF0) == 0xE0 => 3
-    (b & 0xF8) == 0xF0 => 4
-    _ => 1
+        (b & 0x80) == 0 => 1
+        (b & 0xE0) == 0xC0 => 2
+        (b & 0xF0) == 0xE0 => 3
+        (b & 0xF8) == 0xF0 => 4
+        _ => 1
     }
 }
 
@@ -286,36 +286,36 @@ impl LexerState {
         for self.pos < self.len {
             let c = self.at(src)
             if {
-            c == '\n' || c == '\r' =>
+                c == '\n' || c == '\r' =>
                     break
-            depth == 0 && c == '"' => {
-                self.pos += 1
-                return self.makeTok(TokKind.FStringLit, start, afterNl)
-            }
-            depth == 0 && c == '\\' => {
-                let _ = self.scanEscape(src, mut diags)
-            }
-            depth == 0 && (self.has2(src, '{', '{') || self.has2(src, '}', '}')) =>
+                depth == 0 && c == '"' => {
+                    self.pos += 1
+                    return self.makeTok(TokKind.FStringLit, start, afterNl)
+                }
+                depth == 0 && c == '\\' => {
+                    let _ = self.scanEscape(src, mut diags)
+                }
+                depth == 0 && (self.has2(src, '{', '{') || self.has2(src, '}', '}')) =>
                     self.pos += 2
-            depth > 0 && c == '"' => {
-                let _ = self.scanString(src, mut diags, false)
-            }
-            depth > 0 && c == '\'' => {
-                let _ = self.scanChar(src, mut diags, false)
-            }
-            c == '{' => {
-                depth += 1
-                self.pos += 1
-            }
-            c == '}' && depth > 0 => {
-                depth -= 1
-                self.pos += 1
-            }
-            c == '}' => {
-                self.pos += 1
-                self.err(mut diags, start, "unmatched `}` in f-string literal")
-            }
-            _ =>
+                depth > 0 && c == '"' => {
+                    let _ = self.scanString(src, mut diags, false)
+                }
+                depth > 0 && c == '\'' => {
+                    let _ = self.scanChar(src, mut diags, false)
+                }
+                c == '{' => {
+                    depth += 1
+                    self.pos += 1
+                }
+                c == '}' && depth > 0 => {
+                    depth -= 1
+                    self.pos += 1
+                }
+                c == '}' => {
+                    self.pos += 1
+                    self.err(mut diags, start, "unmatched `}` in f-string literal")
+                }
+                _ =>
                     self.scanUtf8Step(src)
             }
         }
@@ -368,51 +368,51 @@ impl LexerState {
         let start = self.pos
         let c = self.at(src)
         if {
-        c == '(' => {
-            self.pos += 1
-            self.makeTok(TokKind.LParen, start, afterNl)
-        }
-        c == ')' => {
-            self.pos += 1
-            self.makeTok(TokKind.RParen, start, afterNl)
-        }
-        c == '{' => {
-            self.pos += 1
-            self.makeTok(TokKind.LBrace, start, afterNl)
-        }
-        c == '}' => {
-            self.pos += 1
-            self.makeTok(TokKind.RBrace, start, afterNl)
-        }
-        c == '[' => {
-            self.pos += 1
-            self.makeTok(TokKind.LBracket, start, afterNl)
-        }
-        c == ']' => {
-            self.pos += 1
-            self.makeTok(TokKind.RBracket, start, afterNl)
-        }
-        c == ',' => {
-            self.pos += 1
-            self.makeTok(TokKind.Comma, start, afterNl)
-        }
-        c == ':' => {
-            self.pos += 1
-            self.makeTok(TokKind.Colon, start, afterNl)
-        }
-        c == ';' => {
-            self.pos += 1
-            self.makeTok(TokKind.Semicolon, start, afterNl)
-        }
-        c == '@' => {
-            self.pos += 1
-            self.makeTok(TokKind.At, start, afterNl)
-        }
-        c == '~' => {
-            self.pos += 1
-            self.makeTok(TokKind.Tilde, start, afterNl)
-        }
-        c == '?' =>
+            c == '(' => {
+                self.pos += 1
+                self.makeTok(TokKind.LParen, start, afterNl)
+            }
+            c == ')' => {
+                self.pos += 1
+                self.makeTok(TokKind.RParen, start, afterNl)
+            }
+            c == '{' => {
+                self.pos += 1
+                self.makeTok(TokKind.LBrace, start, afterNl)
+            }
+            c == '}' => {
+                self.pos += 1
+                self.makeTok(TokKind.RBrace, start, afterNl)
+            }
+            c == '[' => {
+                self.pos += 1
+                self.makeTok(TokKind.LBracket, start, afterNl)
+            }
+            c == ']' => {
+                self.pos += 1
+                self.makeTok(TokKind.RBracket, start, afterNl)
+            }
+            c == ',' => {
+                self.pos += 1
+                self.makeTok(TokKind.Comma, start, afterNl)
+            }
+            c == ':' => {
+                self.pos += 1
+                self.makeTok(TokKind.Colon, start, afterNl)
+            }
+            c == ';' => {
+                self.pos += 1
+                self.makeTok(TokKind.Semicolon, start, afterNl)
+            }
+            c == '@' => {
+                self.pos += 1
+                self.makeTok(TokKind.At, start, afterNl)
+            }
+            c == '~' => {
+                self.pos += 1
+                self.makeTok(TokKind.Tilde, start, afterNl)
+            }
+            c == '?' =>
                 if self.has2(src, '?', '?') {
                     self.pos += 2
                     self.makeTok(TokKind.QuestionQuestion, start, afterNl)
@@ -420,7 +420,7 @@ impl LexerState {
                     self.pos += 1
                     self.makeTok(TokKind.Question, start, afterNl)
                 }
-        c == '.' =>
+            c == '.' =>
                 if self.has3(src, '.', '.', '=') {
                     self.pos += 3
                     self.makeTok(TokKind.DotDotEq, start, afterNl)
@@ -434,7 +434,7 @@ impl LexerState {
                     self.pos += 1
                     self.makeTok(TokKind.Dot, start, afterNl)
                 }
-        c == '=' =>
+            c == '=' =>
                 if self.has2(src, '=', '=') {
                     self.pos += 2
                     self.makeTok(TokKind.EqEq, start, afterNl)
@@ -445,7 +445,7 @@ impl LexerState {
                     self.pos += 1
                     self.makeTok(TokKind.Eq, start, afterNl)
                 }
-        c == '+' =>
+            c == '+' =>
                 if self.has2(src, '+', '=') {
                     self.pos += 2
                     self.makeTok(TokKind.PlusEq, start, afterNl)
@@ -453,7 +453,7 @@ impl LexerState {
                     self.pos += 1
                     self.makeTok(TokKind.Plus, start, afterNl)
                 }
-        c == '-' =>
+            c == '-' =>
                 if self.has2(src, '-', '=') {
                     self.pos += 2
                     self.makeTok(TokKind.MinusEq, start, afterNl)
@@ -464,19 +464,19 @@ impl LexerState {
                     self.pos += 1
                     self.makeTok(TokKind.Minus, start, afterNl)
                 }
-        c == '*' => {
-            self.pos += 1
-            self.makeTok(TokKind.Star, start, afterNl)
-        }
-        c == '/' => {
-            self.pos += 1
-            self.makeTok(TokKind.Slash, start, afterNl)
-        }
-        c == '%' => {
-            self.pos += 1
-            self.makeTok(TokKind.Percent, start, afterNl)
-        }
-        c == '<' =>
+            c == '*' => {
+                self.pos += 1
+                self.makeTok(TokKind.Star, start, afterNl)
+            }
+            c == '/' => {
+                self.pos += 1
+                self.makeTok(TokKind.Slash, start, afterNl)
+            }
+            c == '%' => {
+                self.pos += 1
+                self.makeTok(TokKind.Percent, start, afterNl)
+            }
+            c == '<' =>
                 if self.has3(src, '<', '<', '=') {
                     self.pos += 3
                     self.makeTok(TokKind.ShlEq, start, afterNl)
@@ -490,7 +490,7 @@ impl LexerState {
                     self.pos += 1
                     self.makeTok(TokKind.LT, start, afterNl)
                 }
-        c == '>' =>
+            c == '>' =>
                 if self.has3(src, '>', '>', '=') {
                     self.pos += 3
                     self.makeTok(TokKind.ShrEq, start, afterNl)
@@ -504,7 +504,7 @@ impl LexerState {
                     self.pos += 1
                     self.makeTok(TokKind.GT, start, afterNl)
                 }
-        c == '&' =>
+            c == '&' =>
                 if self.has2(src, '&', '&') {
                     self.pos += 2
                     self.makeTok(TokKind.AndAnd, start, afterNl)
@@ -515,7 +515,7 @@ impl LexerState {
                     self.pos += 1
                     self.makeTok(TokKind.Amp, start, afterNl)
                 }
-        c == '|' =>
+            c == '|' =>
                 if self.has2(src, '|', '|') {
                     self.pos += 2
                     self.makeTok(TokKind.OrOr, start, afterNl)
@@ -526,7 +526,7 @@ impl LexerState {
                     self.pos += 1
                     self.makeTok(TokKind.Pipe, start, afterNl)
                 }
-        c == '^' =>
+            c == '^' =>
                 if self.has2(src, '^', '=') {
                     self.pos += 2
                     self.makeTok(TokKind.CaretEq, start, afterNl)
@@ -534,7 +534,7 @@ impl LexerState {
                     self.pos += 1
                     self.makeTok(TokKind.Caret, start, afterNl)
                 }
-        c == '!' =>
+            c == '!' =>
                 if self.has2(src, '!', '=') {
                     self.pos += 2
                     self.makeTok(TokKind.BangEq, start, afterNl)
@@ -542,14 +542,14 @@ impl LexerState {
                     self.pos += 1
                     self.makeTok(TokKind.Bang, start, afterNl)
                 }
-        _ => {
-            self.scanUtf8Step(src)
-            var msg = String.from("unexpected character '")
-            msg.pushString(String.fromSlice(src, start, self.pos))
-            msg.pushByte('\'')
-            diags.error("E0101", makeSpan(self.fileId, start.u32, self.pos.u32), move msg)
-            self.makeTok(TokKind.Invalid, start, afterNl)
-        }
+            _ => {
+                self.scanUtf8Step(src)
+                var msg = String.from("unexpected character '")
+                msg.pushString(String.fromSlice(src, start, self.pos))
+                msg.pushByte('\'')
+                diags.error("E0101", makeSpan(self.fileId, start.u32, self.pos.u32), move msg)
+                self.makeTok(TokKind.Invalid, start, afterNl)
+            }
         }
     }
 }

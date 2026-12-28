@@ -92,9 +92,9 @@ fn zero[T]() List[T] {
 
 fn texel[PSM u32](x u32) u32 {
     if PSM {
-    PSMCT32 => x * 4
-    PSMT8 => x
-    _ => 0
+        PSMCT32 => x * 4
+        PSMT8 => x
+        _ => 0
     }
 }
 
@@ -108,17 +108,17 @@ fn sum[N usize](a [N]u32) u32 {
 
 fn area(s Shape) u32 {
     if s {
-    .Circle(r) => r * r * 3
-    .Rect(w, h) => w * h
-    .Dot => 0
+        .Circle(r) => r * r * 3
+        .Rect(w, h) => w * h
+        .Dot => 0
     }
 }
 
 fn next(c Color) Color {
     if c {
-    .Red => .Green
-    .Green => .Blue
-    .Blue => .Red
+        .Red => .Green
+        .Green => .Blue
+        .Blue => .Red
     }
 }
 
@@ -132,18 +132,18 @@ fn load(ok bool) u32 | IoErr {
 
 fn classify(b u8) u32 {
     if b {
-    'a'..='z' | 'A'..='Z' | '_' => 1
-    '0'..<':' => 2
-    FAST => 3
-    _ => 0
+        'a'..='z' | 'A'..='Z' | '_' => 1
+        '0'..<':' => 2
+        FAST => 3
+        _ => 0
     }
 }
 
 fn below(x u32) u32 {
     if x {
-    0..<LIMIT => 1
-    LIMIT => 2
-    _ => 3
+        0..<LIMIT => 1
+        LIMIT => 2
+        _ => 3
     }
 }
 
@@ -174,22 +174,22 @@ pub fn main() {
     printU64((classify('q') * 1000 + classify('5') * 100 + classify(' ') * 10 + classify('_')).u64)
     printU64((below(2) * 100 + below(3) * 10 + below(4)).u64)
     let sum2 = 1
-        + 2
-        + 3
+    + 2
+    + 3
     let both = sum2 == 6
-        && true
-        || false
+    && true
+    || false
     if both {
         printU64(66)
     }
     var cnt = Counter{n: 0}
     cnt.inc()
     cnt
-        ..inc()
-        ..n += 5
+    ..inc()
+    ..n += 5
     printU64(cnt.get.u64)
     let fresh = Counter{n: 1}
-        ..inc()
+    ..inc()
     printU64(fresh.n.u64)
     let tab = [Row{x: 3}, Row{x: 4}]
     let IDX usize = 1

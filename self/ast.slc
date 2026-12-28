@@ -549,21 +549,21 @@ impl Ast {
         }
         var s = self.stmts[sid]
         if s.kind {
-        StmtKind.Let | StmtKind.Var | StmtKind.Return | StmtKind.Become | StmtKind.Defer | StmtKind.Expr =>
+            StmtKind.Let | StmtKind.Var | StmtKind.Return | StmtKind.Become | StmtKind.Defer | StmtKind.Expr =>
                 s.rhsId = self.cloneExpr(s.rhsId)
-        StmtKind.LetTuple =>
+            StmtKind.LetTuple =>
                 s.rhsId = self.cloneExpr(s.rhsId)
-        StmtKind.Assign | StmtKind.While | StmtKind.ForIn => {
-            s.lhsId = self.cloneExpr(s.lhsId)
-            s.rhsId = self.cloneExpr(s.rhsId)
-        }
-        StmtKind.ForClause => {
-            s.lhsId = self.cloneStmt(s.lhsId)
-            s.rhsId = self.cloneExpr(s.rhsId)
-            s.extraId = self.cloneStmt(s.extraId)
-            s.auxStart = self.cloneExpr(s.auxStart)
-        }
-        _ => {}
+            StmtKind.Assign | StmtKind.While | StmtKind.ForIn => {
+                s.lhsId = self.cloneExpr(s.lhsId)
+                s.rhsId = self.cloneExpr(s.rhsId)
+            }
+            StmtKind.ForClause => {
+                s.lhsId = self.cloneStmt(s.lhsId)
+                s.rhsId = self.cloneExpr(s.rhsId)
+                s.extraId = self.cloneStmt(s.extraId)
+                s.auxStart = self.cloneExpr(s.auxStart)
+            }
+            _ => {}
         }
         self.addStmt(s)
     }
@@ -574,144 +574,144 @@ impl Ast {
         }
         var e = self.exprs[eid]
         if e.kind {
-        ExprKind.Unary | ExprKind.Field | ExprKind.PtrField | ExprKind.TupleIndex | ExprKind.Unsafe | ExprKind.Bitcast | ExprKind.IsTest | ExprKind.Try | ExprKind.ReturnExpr =>
+            ExprKind.Unary | ExprKind.Field | ExprKind.PtrField | ExprKind.TupleIndex | ExprKind.Unsafe | ExprKind.Bitcast | ExprKind.IsTest | ExprKind.Try | ExprKind.ReturnExpr =>
                 e.lhsId = self.cloneExpr(e.lhsId)
-        ExprKind.Binary | ExprKind.Coalesce | ExprKind.Range => {
-            e.lhsId = self.cloneExpr(e.lhsId)
-            e.rhsId = self.cloneExpr(e.rhsId)
-        }
-        ExprKind.Index => {
-            e.lhsId = self.cloneExpr(e.lhsId)
-            e.rhsId = self.cloneExpr(e.rhsId)
-            if e.itemsLen > 0 {
-                var nis = List[u32].new
-                for i in 0..<e.itemsLen {
-                    nis.push(self.cloneExpr(self.u32Pool[(e.itemsStart + i).usize]))
-                }
-                let sl = self.commitU32s(nis)
-                e.itemsStart = sl.0
-                e.itemsLen = sl.1
+            ExprKind.Binary | ExprKind.Coalesce | ExprKind.Range => {
+                e.lhsId = self.cloneExpr(e.lhsId)
+                e.rhsId = self.cloneExpr(e.rhsId)
             }
-        }
-        ExprKind.SliceRange => {
-            e.lhsId = self.cloneExpr(e.lhsId)
-            e.extraId = self.cloneExpr(e.extraId)
-            e.rhsId = self.cloneExpr(e.rhsId)
-        }
-        ExprKind.Call | ExprKind.MethodCall | ExprKind.TypeAssoc | ExprKind.EnumShorthand => {
-            e.lhsId = self.cloneExpr(e.lhsId)
-            if e.itemsLen > 0 {
-                var ncas = List[u32].new
-                for i in 0..<e.itemsLen {
-                    var ca = self.callArgs[self.u32Pool[(e.itemsStart + i).usize]]
-                    ca.exprId = self.cloneExpr(ca.exprId)
-                    ncas.push(self.addCallArg(ca))
+            ExprKind.Index => {
+                e.lhsId = self.cloneExpr(e.lhsId)
+                e.rhsId = self.cloneExpr(e.rhsId)
+                if e.itemsLen > 0 {
+                    var nis = List[u32].new
+                    for i in 0..<e.itemsLen {
+                        nis.push(self.cloneExpr(self.u32Pool[(e.itemsStart + i).usize]))
+                    }
+                    let sl = self.commitU32s(nis)
+                    e.itemsStart = sl.0
+                    e.itemsLen = sl.1
                 }
-                let sl = self.commitU32s(ncas)
-                e.itemsStart = sl.0
-                e.itemsLen = sl.1
             }
-        }
-        ExprKind.StructLit => {
-            if e.itemsLen > 0 {
-                var nsis = List[u32].new
-                for i in 0..<e.itemsLen {
-                    var si = self.structInits[self.u32Pool[(e.itemsStart + i).usize]]
-                    si.exprId = self.cloneExpr(si.exprId)
-                    nsis.push(self.addStructInit(si))
+            ExprKind.SliceRange => {
+                e.lhsId = self.cloneExpr(e.lhsId)
+                e.extraId = self.cloneExpr(e.extraId)
+                e.rhsId = self.cloneExpr(e.rhsId)
+            }
+            ExprKind.Call | ExprKind.MethodCall | ExprKind.TypeAssoc | ExprKind.EnumShorthand => {
+                e.lhsId = self.cloneExpr(e.lhsId)
+                if e.itemsLen > 0 {
+                    var ncas = List[u32].new
+                    for i in 0..<e.itemsLen {
+                        var ca = self.callArgs[self.u32Pool[(e.itemsStart + i).usize]]
+                        ca.exprId = self.cloneExpr(ca.exprId)
+                        ncas.push(self.addCallArg(ca))
+                    }
+                    let sl = self.commitU32s(ncas)
+                    e.itemsStart = sl.0
+                    e.itemsLen = sl.1
                 }
-                let sl = self.commitU32s(nsis)
-                e.itemsStart = sl.0
-                e.itemsLen = sl.1
             }
-        }
-        ExprKind.ArrayLit | ExprKind.TupleLit => {
-            e.extraId = self.cloneExpr(e.extraId)
-            if e.itemsLen > 0 {
-                var nes = List[u32].new
-                for i in 0..<e.itemsLen {
-                    nes.push(self.cloneExpr(self.u32Pool[(e.itemsStart + i).usize]))
+            ExprKind.StructLit => {
+                if e.itemsLen > 0 {
+                    var nsis = List[u32].new
+                    for i in 0..<e.itemsLen {
+                        var si = self.structInits[self.u32Pool[(e.itemsStart + i).usize]]
+                        si.exprId = self.cloneExpr(si.exprId)
+                        nsis.push(self.addStructInit(si))
+                    }
+                    let sl = self.commitU32s(nsis)
+                    e.itemsStart = sl.0
+                    e.itemsLen = sl.1
                 }
-                let sl = self.commitU32s(nes)
-                e.itemsStart = sl.0
-                e.itemsLen = sl.1
             }
-        }
-        ExprKind.Block => {
-            if e.itemsLen > 0 {
-                var nss = List[u32].new
-                for i in 0..<e.itemsLen {
-                    nss.push(self.cloneStmt(self.u32Pool[(e.itemsStart + i).usize]))
+            ExprKind.ArrayLit | ExprKind.TupleLit => {
+                e.extraId = self.cloneExpr(e.extraId)
+                if e.itemsLen > 0 {
+                    var nes = List[u32].new
+                    for i in 0..<e.itemsLen {
+                        nes.push(self.cloneExpr(self.u32Pool[(e.itemsStart + i).usize]))
+                    }
+                    let sl = self.commitU32s(nes)
+                    e.itemsStart = sl.0
+                    e.itemsLen = sl.1
                 }
-                let sl = self.commitU32s(nss)
-                e.itemsStart = sl.0
-                e.itemsLen = sl.1
             }
-            e.rhsId = self.cloneExpr(e.rhsId)
-        }
-        ExprKind.If => {
-            e.lhsId = self.cloneExpr(e.lhsId)
-            e.rhsId = self.cloneExpr(e.rhsId)
-            e.extraId = self.cloneExpr(e.extraId)
-        }
-        ExprKind.Switch => {
-            e.lhsId = self.cloneExpr(e.lhsId)
-            if e.itemsLen > 0 {
-                var narms = List[u32].new
-                for i in 0..<e.itemsLen {
-                    var arm = self.arms[self.u32Pool[(e.itemsStart + i).usize]]
-                    var ncis = List[u32].new
-                    for j in 0..<arm.itemsLen {
-                        var ci = self.caseItems[self.u32Pool[(arm.itemsStart + j).usize]]
-                        if ci.kind == CaseItemKind.Cond {
-                            ci.exprId = self.cloneExpr(ci.exprId)
+            ExprKind.Block => {
+                if e.itemsLen > 0 {
+                    var nss = List[u32].new
+                    for i in 0..<e.itemsLen {
+                        nss.push(self.cloneStmt(self.u32Pool[(e.itemsStart + i).usize]))
+                    }
+                    let sl = self.commitU32s(nss)
+                    e.itemsStart = sl.0
+                    e.itemsLen = sl.1
+                }
+                e.rhsId = self.cloneExpr(e.rhsId)
+            }
+            ExprKind.If => {
+                e.lhsId = self.cloneExpr(e.lhsId)
+                e.rhsId = self.cloneExpr(e.rhsId)
+                e.extraId = self.cloneExpr(e.extraId)
+            }
+            ExprKind.Switch => {
+                e.lhsId = self.cloneExpr(e.lhsId)
+                if e.itemsLen > 0 {
+                    var narms = List[u32].new
+                    for i in 0..<e.itemsLen {
+                        var arm = self.arms[self.u32Pool[(e.itemsStart + i).usize]]
+                        var ncis = List[u32].new
+                        for j in 0..<arm.itemsLen {
+                            var ci = self.caseItems[self.u32Pool[(arm.itemsStart + j).usize]]
+                            if ci.kind == CaseItemKind.Cond {
+                                ci.exprId = self.cloneExpr(ci.exprId)
+                            }
+                            ncis.push(self.addCaseItem(ci))
                         }
-                        ncis.push(self.addCaseItem(ci))
+                        let csl = self.commitU32s(ncis)
+                        arm.itemsStart = csl.0
+                        arm.itemsLen = csl.1
+                        arm.bodyId = self.cloneExpr(arm.bodyId)
+                        narms.push(self.addArm(arm))
                     }
-                    let csl = self.commitU32s(ncis)
-                    arm.itemsStart = csl.0
-                    arm.itemsLen = csl.1
-                    arm.bodyId = self.cloneExpr(arm.bodyId)
-                    narms.push(self.addArm(arm))
+                    let asl = self.commitU32s(narms)
+                    e.itemsStart = asl.0
+                    e.itemsLen = asl.1
                 }
-                let asl = self.commitU32s(narms)
-                e.itemsStart = asl.0
-                e.itemsLen = asl.1
             }
-        }
-        ExprKind.Cascade => {
-            e.lhsId = self.cloneExpr(e.lhsId)
-            if e.itemsLen > 0 {
-                var nsteps = List[u32].new
-                for i in 0..<e.itemsLen {
-                    var st = self.cascadeSteps[self.u32Pool[(e.itemsStart + i).usize]]
-                    st.exprId = self.cloneExpr(st.exprId)
-                    st.rhsId = self.cloneExpr(st.rhsId)
-                    nsteps.push(self.addCascadeStep(st))
-                }
-                let sl = self.commitU32s(nsteps)
-                e.itemsStart = sl.0
-                e.itemsLen = sl.1
-            }
-        }
-        ExprKind.FString => {
-            if e.itemsLen > 0 {
-                var nps = List[u32].new
-                for i in 0..<e.itemsLen {
-                    var p = self.fstringParts[self.u32Pool[(e.itemsStart + i).usize]]
-                    if p.isExpr {
-                        p.exprId = self.cloneExpr(p.exprId)
-                    }
-                    nps.push(self.addFstringPart(p))
-                }
-                let sl = self.commitU32s(nps)
-                e.itemsStart = sl.0
-                e.itemsLen = sl.1
-            }
-        }
-        ExprKind.Closure | ExprKind.Spawn | ExprKind.ThreadScope =>
+            ExprKind.Cascade => {
                 e.lhsId = self.cloneExpr(e.lhsId)
-        _ => {}
+                if e.itemsLen > 0 {
+                    var nsteps = List[u32].new
+                    for i in 0..<e.itemsLen {
+                        var st = self.cascadeSteps[self.u32Pool[(e.itemsStart + i).usize]]
+                        st.exprId = self.cloneExpr(st.exprId)
+                        st.rhsId = self.cloneExpr(st.rhsId)
+                        nsteps.push(self.addCascadeStep(st))
+                    }
+                    let sl = self.commitU32s(nsteps)
+                    e.itemsStart = sl.0
+                    e.itemsLen = sl.1
+                }
+            }
+            ExprKind.FString => {
+                if e.itemsLen > 0 {
+                    var nps = List[u32].new
+                    for i in 0..<e.itemsLen {
+                        var p = self.fstringParts[self.u32Pool[(e.itemsStart + i).usize]]
+                        if p.isExpr {
+                            p.exprId = self.cloneExpr(p.exprId)
+                        }
+                        nps.push(self.addFstringPart(p))
+                    }
+                    let sl = self.commitU32s(nps)
+                    e.itemsStart = sl.0
+                    e.itemsLen = sl.1
+                }
+            }
+            ExprKind.Closure | ExprKind.Spawn | ExprKind.ThreadScope =>
+                e.lhsId = self.cloneExpr(e.lhsId)
+            _ => {}
         }
         self.addExpr(e)
     }

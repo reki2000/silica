@@ -11,9 +11,9 @@ pub enum Shape {
 impl Shape {
     pub fn area() u32 {
         if self {
-        Shape.Square(side) => side * side
-        Shape.Rect(p) => p.first * p.second
-        .Empty => 0
+            Shape.Square(side) => side * side
+            Shape.Rect(p) => p.first * p.second
+            .Empty => 0
         }
     }
 }
