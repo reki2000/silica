@@ -114,15 +114,12 @@ slc --version
 | :--- | :--- |
 | [`examples/sm83/`](examples/sm83/) | `Pocket8` (SM83 8-bit handheld) CPU core with `bitstruct`, `view`, `bits(...)`, `aluAdd`, `@export(flutter)`, and Dart FFI host ([`dart_host/`](examples/sm83/dart_host/)) |
 | [`examples/mandelbulb_flutter/`](examples/mandelbulb_flutter/) | 3D Mandelbulb raymarching animation computed on GPU (WGSL compute shader) and displayed in Flutter via `@export(flutter)` external `Texture` |
-| [`examples/mini_psp/`](examples/mini_psp/) | Multi-file Allegrex/VFPU subset using split `impl`, tuples, optionals, `bit(n)`, unaligned endian ops, and `math.*` |
 | [`examples/mini_lang/`](examples/mini_lang/) | Multi-file mini language lexer/AST/evaluator using tagged `enum`s, `List[T]`, `Map[K, V]`, and `String` |
-| [`examples/interp/threaded.slc`](examples/interp/threaded.slc) | Direct-threaded bytecode interpreter using `@interp` and `become` tail calls |
-| [`examples/gpu_compute/`](examples/gpu_compute/) | `std.gpu` compute demo with `@gpu_layout`, `DirtyPages`, `Ring`/`ParamRing`/`ReadbackRing`, and `bindgen --wgsl` |
+| [`examples/jit_vm/`](examples/jit_vm/) | Bytecode-to-IR peephole JIT compiler (instruction fusion & immediate folding) with `@interp` / `become` tail-call dispatch |
 
 ```sh
 ./bin/slc run examples/mini_lang
-./bin/slc run examples/mini_psp
-./bin/slc run examples/interp/threaded.slc
+./bin/slc run examples/jit_vm
 ./bin/slc run examples/sm83/sm83.slc
 ```
 
