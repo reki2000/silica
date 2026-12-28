@@ -795,6 +795,12 @@ fn build_target() {
         os.eprintln(" has not")
         os.exit(1)
     }
+    if prog.uses_fma && triple.len > 0 && triple != "wasm32-wasi" {
+        os.eprint("error: `fma` needs a C library, which ")
+        os.eprint(triple)
+        os.eprintln(" has not")
+        os.exit(1)
+    }
     let c_src = emit_c_opts(sm, ast, mut prog, portable, debug, triple)
     if emit_c_flag {
         if !os.writeFile(out_path, c_src) {

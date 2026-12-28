@@ -378,6 +378,11 @@ fn check_values(ast Ast, prog CheckedProg, mut diags DiagBag) {
     for i in 0..<prog.consts.len {
         let c = find_call(ast, prog, prog.consts[i].val_expr)
         if c != NO_ID { diags.error("E0201", ast.exprs[c].sp, move String.from("a constant cannot call a function")) }
+        let k = prog.types.kind_of(prog.consts[i].type_id)
+        if k != TyKind.Int && k != TyKind.Float && k != TyKind.Bool {
+            let m = const_code_at(ast, prog, prog.consts[i].val_expr, 0)
+            if m != NO_ID { diags.error("E0201", ast.exprs[m].sp, move String.from("only a constant that is one number can use this function, not an element of an array")) }
+        }
     }
     var negated = Map[u32, u32].new
     for i in 0..<ast.exprs.len {

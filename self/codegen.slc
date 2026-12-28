@@ -50,6 +50,8 @@ struct Codegen {
     type_seen List[u8]  // indexed by TypeId: 0=unseen, 1=visiting, 2=emitted
     slice_tids List[u32]
     list_tids List[u32]
+    in_const bool // the value of a constant is emitted, outside of a function
+    used_math u32 // one bit for each function of `math_fn_name`, from 50
     clone_tids List[u32] // lists with a `_clone` helper, each after the list of its elements
     map_tids List[u32]
     drop_tids List[u32]
@@ -293,6 +295,31 @@ fn sanitize_mangle(m String) String {
 
 fn type_mangle_str(prog CheckedProg, tid u32) String {
     sanitize_mangle(prog.types.mangle_of(tid))
+}
+
+// Returns the name in the C library of a `MathOp` from 50 to 68.
+fn math_fn_name(op u32) Str {
+    if op {
+    50 => "sin"
+    51 => "cos"
+    52 => "tan"
+    53 => "asin"
+    54 => "acos"
+    55 => "atan"
+    56 => "exp"
+    57 => "exp2"
+    58 => "log"
+    59 => "log2"
+    60 => "log10"
+    61 => "cbrt"
+    62 => "atan2"
+    63 => "pow"
+    64 => "hypot"
+    65 => "copysign"
+    66 => "min"
+    67 => "max"
+    _ => "fma"
+    }
 }
 
 fn slice_cname(prog CheckedProg, tid u32) String {
@@ -916,6 +943,9 @@ impl Codegen {
                     let _ = prog.types.make_option(ls)
                 }
             }
+            ResKind.MathOp => {
+                if er.target_id >= 50 && prog.types.kind_of(er.aux_id) == TyKind.Float { self.used_math |= 1.u32 << (er.target_id - 50) }
+            }
             ResKind.ListOp => {
                 let ltid = er.aux_id
                 if ltid != NO_ID && ltid.usize < prog.types.infos.len {
@@ -1131,6 +1161,7 @@ impl Codegen {
         out.pushStr("static inline SLC_UNUSED void slc_assert_eq(uint64_t got, uint64_t want) { if (SLC_UNLIKELY(got != want)) slc_assert_eq_fail(got, want); }\n")
         out.pushStr("static inline SLC_UNUSED void slc_assert_true(bool cond) { if (SLC_UNLIKELY(!cond)) slc_assert_true_fail(); }\n")
         out.pushStr("static inline SLC_UNUSED int64_t slc_sx(uint64_t val, unsigned bits) { if (bits == 0 || bits >= 64) return (int64_t)val; uint64_t mask = (1ULL << bits) - 1ULL; uint64_t v = val & mask; uint64_t sign = 1ULL << (bits - 1); return (int64_t)((v ^ sign) - sign); }\n")
+        self.emit_math_fns(mut out)
         out.pushStr("static inline SLC_UNUSED float slc_clamp_f32(float x, float lo, float hi) { return x < lo ? lo : (x > hi ? hi : x); }\n")
         out.pushStr("static inline SLC_UNUSED double slc_clamp_f64(double x, double lo, double hi) { return x < lo ? lo : (x > hi ? hi : x); }\n")
         out.pushStr("static inline SLC_UNUSED void slc_bounds_check(size_t off, size_t width, size_t len) { if (SLC_UNLIKELY(off > len || width > len - off)) slc_bounds_fail(off, width, len); }\n")
@@ -2309,6 +2340,15 @@ impl Codegen {
         self.emit_init_val(ast, prog, tid, eid)
     }
 
+    // Reports whether the constant is a function in C.
+    fn is_code_const(ast Ast, prog CheckedProg, cid u32) bool = !prog.consts[cid].has_int && const_code_at(ast, prog, prog.consts[cid].val_expr, 0) != NO_ID
+
+    fn emit_const_ref(ast Ast, prog CheckedProg, cid u32) String {
+        var s = c_ident(prog.strs[prog.consts[cid].name_id])
+        if self.is_code_const(ast, prog, cid) { s.pushStr("()") }
+        s
+    }
+
     // Emits each constant after those that its value uses.
     mut fn emit_consts(ast Ast, prog CheckedProg, mut out String) {
         var done = List[bool].new
@@ -2326,7 +2366,19 @@ impl Codegen {
         for i in 0..<used.len { self.emit_const_at(ast, prog, used[i], mut done, mut out) }
         let cti = prog.types.infos[cinfo.type_id]
         let is_scalar = cti.kind == TyKind.Int || cti.kind == TyKind.Float || cti.kind == TyKind.Bool || cti.kind == TyKind.Enum
-        let init = if cinfo.has_int { self.const_int_str(prog, cinfo) } else { self.emit_const_init(ast, prog, cinfo.val_expr, cinfo.type_id) }
+        if self.is_code_const(ast, prog, cid) {
+            // C has no constant expression for the value, so each use computes it, which clang does ahead
+            out.pushStr("static inline SLC_UNUSED ")
+            out.pushString(c_type_str(prog, cinfo.type_id)); out.pushByte(' '); out.pushString(c_ident(prog.strs[cinfo.name_id]))
+            out.pushStr("(void) { return "); out.pushString(self.emit_init_val(ast, prog, cinfo.type_id, cinfo.val_expr)); out.pushStr("; }\n")
+            return
+        }
+        let init = if cinfo.has_int { self.const_int_str(prog, cinfo) } else {
+            self.in_const = true
+            let v = self.emit_const_init(ast, prog, cinfo.val_expr, cinfo.type_id)
+            self.in_const = false
+            v
+        }
         out.pushStr(if !self.portable && is_scalar { "SLC_UNUSED static SLC_CONSTEXPR " } else { "SLC_UNUSED static const " })
         out.pushString(c_decl_str(prog, cinfo.type_id, c_ident(prog.strs[cinfo.name_id])))
         out.pushStr(" = ")
@@ -4621,6 +4673,11 @@ impl Codegen {
                 r.pushByte(')')
                 return r
             }
+            if er.kind == ResKind.Const && self.is_code_const(ast, prog, er.target_id) {
+                var r = String.from("(&("); r.pushString(c_type_str(prog, prog.consts[er.target_id].type_id)); r.pushStr("){ ")
+                r.pushString(self.emit_const_ref(ast, prog, er.target_id)); r.pushStr(" })")
+                return r
+            }
             let nm = if er.kind == ResKind.Const { prog.strs[prog.consts[er.target_id].name_id].clone } else { ast.strs[ast.exprs[eid].text_id].clone }
             let lr = self.lookup_local(nm)
             if lr.1 && er.kind != ResKind.Const {
@@ -5443,6 +5500,55 @@ impl Codegen {
         }
     }
 
+    // Emits a name for each mathematical function that the program uses. The names are those of the C
+    // library, so that clang can compute, combine and inline the calls. A module without a C library
+    // imports the functions from `math`, which is the object `Math` of JavaScript.
+    fn emit_math_fns(mut out String) {
+        var js = String.new // for modules without a C library
+        var c = String.new
+        var pow_done = false
+        for op in 50.u32..<69 {
+            if (self.used_math >> (op - 50)) & 1 == 0 { continue }
+            let name = math_fn_name(op)
+            if op == 66 || op == 67 {
+                // like the instructions `minss` and `maxss`: the second value when one is NaN
+                let cmp = if op == 66 { "<" } else { ">" }
+                for is_f32 in [false, true] {
+                    let t = if is_f32 { "float" } else { "double" }
+                    out.pushStr("static inline SLC_UNUSED "); out.pushStr(t); out.pushStr(" slc_m_"); out.pushStr(name)
+                    if is_f32 { out.pushByte('f') }
+                    out.pushByte('('); out.pushStr(t); out.pushStr(" a, "); out.pushStr(t); out.pushStr(" b) { return a "); out.pushStr(cmp); out.pushStr(" b ? a : b; }\n")
+                }
+                continue
+            }
+            for suffix in ["", "f"] {
+                c.pushStr("#define slc_m_"); c.pushStr(name); c.pushStr(suffix); c.pushByte(' '); c.pushStr(name); c.pushStr(suffix); c.pushByte('\n')
+            }
+            if op == 68 { continue } // `slc` refuses it for these targets
+            if op == 65 {
+                js.pushStr("#define slc_m_copysign __builtin_copysign\n#define slc_m_copysignf __builtin_copysignf\n")
+                continue
+            }
+            let two = op >= 62
+            if op == 57 || op == 63 {
+                if !pow_done {
+                    pow_done = true
+                    // C has `pow(1, y) == 1` and `pow(-1, inf) == 1`, JavaScript gives NaN
+                    js.pushStr("__attribute__((import_module(\"math\"), import_name(\"pow\"))) extern double slc_js_pow(double, double);\nstatic inline SLC_UNUSED double slc_m_pow(double x, double y) { return x == 1.0 || (x == -1.0 && __builtin_isinf(y)) ? 1.0 : slc_js_pow(x, y); }\n")
+                    js.pushStr("static inline SLC_UNUSED float slc_m_powf(float x, float y) { return (float)slc_m_pow(x, y); }\n")
+                }
+                if op == 57 { js.pushStr("static inline SLC_UNUSED double slc_m_exp2(double x) { return slc_js_pow(2.0, x); }\nstatic inline SLC_UNUSED float slc_m_exp2f(float x) { return (float)slc_js_pow(2.0, x); }\n") }
+                continue
+            }
+            js.pushStr("__attribute__((import_module(\"math\"), import_name(\""); js.pushStr(name); js.pushStr("\"))) extern double slc_m_"); js.pushStr(name)
+            js.pushStr(if two { "(double, double);\n" } else { "(double);\n" })
+            js.pushStr("static inline SLC_UNUSED float slc_m_"); js.pushStr(name); js.pushStr(if two { "f(float x, float y) { return (float)slc_m_" } else { "f(float x) { return (float)slc_m_" })
+            js.pushStr(name); js.pushStr(if two { "(x, y); }\n" } else { "(x); }\n" })
+        }
+        if c.isEmpty { return }
+        out.pushStr("#ifdef SLC_WASM_FREESTANDING\n"); out.pushString(js); out.pushStr("#else\n"); out.pushString(c); out.pushStr("#endif\n")
+    }
+
     mut fn emit_math_op(eid u32, ast Ast, prog CheckedProg, op u32, ft u32, recv_id u32, args_start u32, args_len u32) String {
         if op == 42 {
             // `Own[T].new(v)`
@@ -5466,6 +5572,21 @@ impl Codegen {
         let is_f32 = ft == TY_F32
         let a0 = if recv_id != NO_ID { recv_id } else { ast.call_args[ast.u32_pool[args_start]].expr_id }
         let s0 = self.emit_expr(ast, prog, a0)
+        if (op == 66 || op == 67) && prog.types.kind_of(ft) == TyKind.Int {
+            let s1 = self.emit_expr(ast, prog, ast.call_args[ast.u32_pool[(args_start + (if recv_id != NO_ID { 0.u32 } else { 1 })).usize]].expr_id)
+            let ct = c_type_str(prog, ft)
+            if self.in_const {
+                // no temporaries: the operands of a constant have no effects
+                var s = String.from("(("); s.pushString(ct); s.pushStr(")(("); s.pushString(s0); s.pushStr(if op == 66 { ") < (" } else { ") > (" }); s.pushString(s1)
+                s.pushStr(") ? ("); s.pushString(s0); s.pushStr(") : ("); s.pushString(s1); s.pushStr(")))")
+                return s
+            }
+            let t = self.next_temp("mm")
+            var s = String.from("({ "); s.pushString(ct); s.pushByte(' '); s.pushString(t); s.pushStr("_a = "); s.pushString(s0); s.pushStr("; ")
+            s.pushString(ct); s.pushByte(' '); s.pushString(t); s.pushStr("_b = "); s.pushString(s1); s.pushStr("; ("); s.pushString(ct); s.pushStr(")(")
+            s.pushString(t); s.pushStr(if op == 66 { "_a < " } else { "_a > " }); s.pushString(t); s.pushStr("_b ? "); s.pushString(t); s.pushStr("_a : "); s.pushString(t); s.pushStr("_b); })")
+            return s
+        }
         if op {
         0 => {
             var s = if is_f32 { String.from("sqrtf(") } else { String.from("sqrt(") }; s.pushString(s0); s.pushByte(')'); s
@@ -5532,6 +5653,17 @@ impl Codegen {
                 s1 = self.emit_expr(ast, prog, ast.call_args[ast.u32_pool[ai]].expr_id)
             }
             self.emit_bit_op(prog, op, ft, s0, s1)
+        }
+        50 | 51 | 52 | 53 | 54 | 55 | 56 | 57 | 58 | 59 | 60 | 61 | 62 | 63 | 64 | 65 | 66 | 67 | 68 => {
+            var s = String.from("slc_m_")
+            s.pushStr(math_fn_name(op))
+            if is_f32 { s.pushByte('f') }
+            s.pushByte('('); s.pushString(s0)
+            for i in (if recv_id != NO_ID { 0.u32 } else { 1 })..<args_len {
+                s.pushStr(", "); s.pushString(self.emit_expr(ast, prog, ast.call_args[ast.u32_pool[(args_start + i).usize]].expr_id))
+            }
+            s.pushByte(')')
+            s
         }
         _ => {
             let a1 = if recv_id != NO_ID { ast.call_args[ast.u32_pool[args_start]].expr_id } else { ast.call_args[ast.u32_pool[(args_start + 1).usize]].expr_id }
@@ -6048,7 +6180,7 @@ impl Codegen {
         }
         ExprKind.Ident => {
             if er.kind == ResKind.Const {
-                return c_ident(prog.strs[prog.consts[er.target_id].name_id].clone)
+                return self.emit_const_ref(ast, prog, er.target_id)
             }
             if er.kind == ResKind.Func {
                 var s = fn_c_name(prog, er.target_id); s.pushStr("()"); return s
@@ -6335,7 +6467,7 @@ impl Codegen {
                 if er.target_id == 0 { String.from("slc_os_argc()") } else { String.from("slc_os_pid()") }
             }
             ResKind.Const => {
-                c_ident(prog.strs[prog.consts[er.target_id].name_id].clone)
+                self.emit_const_ref(ast, prog, er.target_id)
             }
             ResKind.EnumCtor | ResKind.EnumLit => self.emit_enum_value(ast, prog, eid)
             ResKind.Convert => {
@@ -6899,6 +7031,8 @@ pub fn emit_c_opts(sm SourceMap, ast Ast, mut prog CheckedProg, portable bool, d
         type_seen: List[u8].new,
         slice_tids: List[u32].new,
         list_tids: List[u32].new,
+        in_const: false,
+        used_math: 0,
         clone_tids: List[u32].new,
         map_tids: List[u32].new,
         drop_tids: List[u32].new,
