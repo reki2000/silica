@@ -107,7 +107,7 @@ slc build --shared examples/sm83/sm83.slc -o libsm83.so
 slc build --emit-c --portable-c self -o bootstrap/slc_boot.c
 
 # Build a WebAssembly + WebGPU module and its .webgpu.mjs host bridge
-slc build --target=wasm32-webgpu examples/gpu_compute -o dist/app.wasm
+slc build --target=wasm32-webgpu tests/wasm/webgpu.slc -o dist/app.wasm
 ```
 
 ---
@@ -133,7 +133,7 @@ slc run <file.slc | dir> [options] [-- args...]
 
 ```sh
 slc run examples/mini_lang
-slc run --debug examples/mini_psp
+slc run --debug examples/mini_lang
 slc run my_tool.slc -- --input data.bin
 ```
 
@@ -175,7 +175,7 @@ slc bindgen [--c | --dart | --wgsl] [-o <out>] <file.slc | dir>
 ```sh
 slc bindgen --c examples/sm83/sm83.slc -o sm83.h
 slc bindgen --dart examples/sm83/sm83.slc -o sm83_bindings.dart
-slc bindgen --wgsl examples/mandelbulb_flutter/mandelbulb.slc
+slc bindgen --wgsl examples/boids_flutter/boids.slc
 ```
 
 ---
