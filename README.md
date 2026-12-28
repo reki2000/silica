@@ -96,6 +96,12 @@ make test-selfhost-debug  # Run the full suite with ASan/UBSan + bounds checks
 
 > Note: Building target programs via `slc build` / `slc run` invokes `/usr/bin/clang -std=c23` (Clang 18 or later).
 
+## Install
+
+The [releases](https://github.com/reki2000/silica/releases) have the compiler for Linux, macOS and Windows, and the VS Code extension. [`editors/vscode`](editors/vscode/README.md) describes the extension.
+
+To release version `X.Y.Z`, set it in `self/version.slc` and `editors/vscode/package.json`, regenerate the bootstrap, and merge the change into `main`. CI then runs the tests, publishes the release, and makes the tag `vX.Y.Z`.
+
 ## CLI Overview
 
 ```sh
