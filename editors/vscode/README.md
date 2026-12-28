@@ -11,7 +11,11 @@ Highlighting works alone. The other features need the compiler `slc` v0.7 or lat
 
 The compiler checks the package of the open file: all files in its directory with the same `package` name, and the packages that they import. In a directory where several files have a `main` function, each file is a program of its own.
 
-## Install from the repository
+## Install
+
+Download the `.vsix` file and the compiler from the [releases](https://github.com/reki2000/silica/releases). Install the extension with "Install from VSIX..." in the Extensions view, or with `code --install-extension <file>`.
+
+To build the extension from the repository:
 
 ```sh
 cd editors/vscode

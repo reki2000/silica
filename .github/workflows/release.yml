@@ -1,0 +1,159 @@
+name: Release
+
+# A push to `main` with a version that has no tag yet publishes the compiler and the VS Code
+# extension, and makes the tag `vX.Y.Z`. A pull request that changes the version, the extension or
+# this workflow builds the same files and publishes nothing.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths: [".github/release-notes.md", ".github/workflows/release.yml", "self/version.slc", "editors/vscode/**"]
+
+permissions:
+  contents: read
+
+# Releases run one after the other. A second push finds the tag of the first one.
+concurrency:
+  group: release-${{ github.ref }}
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      build: ${{ steps.version.outputs.build }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: version
+        name: Compare the versions of the compiler and the extension, and look for the tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="$(sed -n 's/.*slc_version() Str = "v\(.*\)"/\1/p' self/version.slc)"
+          extension="$(jq -r .version editors/vscode/package.json)"
+          if [ -z "$version" ] || [ "$version" != "$extension" ]; then
+            echo "::error::the compiler is $version, but the extension is $extension"
+            exit 1
+          fi
+          tags="$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v$version" --jq '.[].ref')"
+          build=true
+          if [ "$GITHUB_EVENT_NAME" = push ] && grep -qxF "refs/tags/v$version" <<<"$tags"; then
+            echo "v$version is released already."
+            build=false
+          fi
+          echo "version=$version" >>"$GITHUB_OUTPUT"
+          echo "build=$build" >>"$GITHUB_OUTPUT"
+
+  test:
+    needs: version
+    if: github.event_name == 'push' && needs.version.outputs.build == 'true'
+    uses: ./.github/workflows/ci.yml
+
+  compiler:
+    needs: version
+    if: needs.version.outputs.build == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: linux-x64, os: ubuntu-22.04, cc: gcc -static }
+          - { target: linux-arm64, os: ubuntu-22.04-arm, cc: gcc -static }
+          - { target: macos-arm64, os: macos-15, cc: clang -arch arm64 -mmacosx-version-min=11.0 }
+          - { target: macos-x64, os: macos-15, cc: clang -arch x86_64 -mmacosx-version-min=11.0 }
+          - { target: windows-x64, os: windows-2022, cc: clang --target=x86_64-pc-windows-msvc }
+          - { target: windows-arm64, os: windows-11-arm, cc: clang --target=aarch64-pc-windows-msvc }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      NAME: silica-${{ needs.version.outputs.version }}-${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          mkdir -p "dist/$NAME"
+          cp -R stdlib LICENSE README.md "dist/$NAME/"
+          if [ "$RUNNER_OS" = Windows ]; then
+            ${{ matrix.cc }} -std=gnu11 -O2 -w bootstrap/slc_boot.c -o "dist/$NAME/slc.exe" -Xlinker /STACK:16777216
+          else
+            ${{ matrix.cc }} -std=gnu11 -O2 -w bootstrap/slc_boot.c -lm -o "dist/$NAME/slc"
+          fi
+      - name: Pack
+        working-directory: dist
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then
+            7z a "$NAME.zip" "$NAME" >/dev/null
+          else
+            tar -czf "$NAME.tar.gz" "$NAME"
+          fi
+      - name: Check a program with the packed compiler
+        run: |
+          mkdir -p "$RUNNER_TEMP/try"
+          cp tests/run/threads.slc "$RUNNER_TEMP/try/"
+          cd "$RUNNER_TEMP/try"
+          if [ "$RUNNER_OS" = Windows ]; then
+            7z x "$GITHUB_WORKSPACE/dist/$NAME.zip" >/dev/null
+          else
+            tar -xzf "$GITHUB_WORKSPACE/dist/$NAME.tar.gz"
+          fi
+          "./$NAME/slc" --version | tee version.txt
+          grep -qF "v${{ needs.version.outputs.version }}" version.txt
+          "./$NAME/slc" check threads.slc
+          body='{"jsonrpc":"2.0","id":1,"method":"shutdown"}'
+          exit='{"jsonrpc":"2.0","method":"exit"}'
+          printf 'Content-Length: %d\r\n\r\n%s' "${#body}" "$body" "${#exit}" "$exit" | "./$NAME/slc" lsp | grep -qF '"id":1,"result":null'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.target }}
+          path: |
+            dist/*.tar.gz
+            dist/*.zip
+          if-no-files-found: error
+
+  extension:
+    needs: version
+    if: needs.version.outputs.build == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - working-directory: editors/vscode
+        run: |
+          npm ci
+          npm test
+          npx vsce package
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vscode
+          path: editors/vscode/*.vsix
+          if-no-files-found: error
+
+  publish:
+    if: github.event_name == 'push'
+    needs: [version, test, compiler, extension]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: v${{ needs.version.outputs.version }}
+        run: |
+          (cd dist && sha256sum -- * >SHA256SUMS)
+          sed 's/@VERSION@/${{ needs.version.outputs.version }}/g' .github/release-notes.md >notes.md
+          # a run that failed here before may have left a draft
+          if [ "$(gh release view "$TAG" --json isDraft --jq .isDraft || true)" = true ]; then
+            gh release delete "$TAG" --yes
+          fi
+          # the tag appears when the release is published, with all of its files
+          gh release create "$TAG" dist/* --target "$GITHUB_SHA" --draft --title "Silica $TAG" --notes-file notes.md --generate-notes
+          gh release edit "$TAG" --draft=false
