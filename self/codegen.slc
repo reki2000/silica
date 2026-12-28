@@ -188,6 +188,86 @@ fn container_bits_of(ti TypeInfo) u8 {
     }
 }
 
+const VEC_TYPEDEFS [10]Str = [
+    "typedef uint8_t slc_u8x16 __attribute__((vector_size(16)));\n",
+    "typedef uint16_t slc_u16x8 __attribute__((vector_size(16)));\n",
+    "typedef uint32_t slc_u32x4 __attribute__((vector_size(16)));\n",
+    "typedef uint64_t slc_u64x2 __attribute__((vector_size(16)));\n",
+    "typedef int8_t slc_i8x16 __attribute__((vector_size(16)));\n",
+    "typedef int16_t slc_i16x8 __attribute__((vector_size(16)));\n",
+    "typedef int32_t slc_i32x4 __attribute__((vector_size(16)));\n",
+    "typedef int64_t slc_i64x2 __attribute__((vector_size(16)));\n",
+    "typedef float slc_f32x4 __attribute__((vector_size(16)));\n",
+    "typedef double slc_f64x2 __attribute__((vector_size(16)));\n",
+]
+
+// Emits a binary operator on SIMD vectors of type `tid`. The right side of a shift may be a scalar.
+fn emit_vec_binary(prog CheckedProg, op BinOp, tid u32, ls String, rs String, right_vec bool) String {
+    let ei = prog.types.infos[prog.types.infos[tid].elem]
+    let ct = c_type_str(prog, tid)
+    let is_float = ei.kind == TyKind.Float
+    // integers wrap, so the operation is on unsigned lanes where the sign makes no difference
+    var u = ct.clone
+    if !is_float && op != BinOp.Shr && op != BinOp.Div && op != BinOp.Mod {
+        u = String.from("slc_u"); u.pushString(String.fromSlice(ct, 5, ct.len))
+    }
+    let sym = if op {
+    BinOp.Add => "+"
+    BinOp.Sub => "-"
+    BinOp.Mul => "*"
+    BinOp.Div => "/"
+    BinOp.Mod => "%"
+    BinOp.BitAnd => "&"
+    BinOp.BitOr => "|"
+    BinOp.BitXor => "^"
+    BinOp.Shl => "<<"
+    _ => ">>"
+    }
+    var s = String.from("(("); s.pushString(ct); s.pushStr(")(("); s.pushString(u); s.pushStr(")("); s.pushString(ls); s.pushStr(") "); s.pushStr(sym); s.pushByte(' ')
+    if op == BinOp.Shl || op == BinOp.Shr {
+        // the count is taken modulo the width of a lane
+        if right_vec { s.pushStr("(("); s.pushString(u); s.pushStr(")("); s.pushString(rs); s.pushStr(") & ") } else { s.pushStr("((int)("); s.pushString(rs); s.pushStr(") & ") }
+        s.pushU64((ei.width - 1).u64); s.pushStr(")))")
+    } else {
+        s.pushByte('('); s.pushString(u); s.pushStr(")("); s.pushString(rs); s.pushStr(")))")
+    }
+    s
+}
+
+// Adds the constants that an initializer uses.
+fn collect_consts(ast Ast, prog CheckedProg, eid u32, mut out List[u32]) {
+    if eid == NO_ID || eid.usize >= ast.exprs.len { return }
+    let ex = ast.exprs[eid]
+    if prog.expr_res[eid].kind == ResKind.Const {
+        out.push(prog.expr_res[eid].target_id)
+        return
+    }
+    if ex.kind {
+    ExprKind.IntLit | ExprKind.FloatLit | ExprKind.StringLit | ExprKind.CharLit | ExprKind.BoolLit | ExprKind.NoneLit | ExprKind.Ident => {}
+    ExprKind.ArrayLit | ExprKind.TupleLit => {
+        for i in 0..<ex.items_len { collect_consts(ast, prog, ast.u32_pool[(ex.items_start + i).usize], mut out) }
+    }
+    ExprKind.StructLit => {
+        for i in 0..<ex.items_len { collect_consts(ast, prog, ast.struct_inits[ast.u32_pool[(ex.items_start + i).usize]].expr_id, mut out) }
+    }
+    ExprKind.Call | ExprKind.MethodCall => {
+        collect_consts(ast, prog, ex.lhs_id, mut out)
+        for i in 0..<ex.items_len { collect_consts(ast, prog, ast.call_args[ast.u32_pool[(ex.items_start + i).usize]].expr_id, mut out) }
+    }
+    ExprKind.Binary | ExprKind.Index => {
+        collect_consts(ast, prog, ex.lhs_id, mut out)
+        collect_consts(ast, prog, ex.rhs_id, mut out)
+    }
+    ExprKind.If | ExprKind.Block => {
+        if ex.kind == ExprKind.If { collect_consts(ast, prog, ex.lhs_id, mut out) }
+        collect_consts(ast, prog, ex.rhs_id, mut out)
+        if ex.kind == ExprKind.If { collect_consts(ast, prog, ex.extra_id, mut out) }
+    }
+    ExprKind.Unary | ExprKind.Field | ExprKind.Bitcast | ExprKind.Unsafe => collect_consts(ast, prog, ex.lhs_id, mut out)
+    _ => {}
+    }
+}
+
 fn full_mask_u64(w u8) u64 {
     if w == 0 || w >= 64 {
         return 0xFFFFFFFFFFFFFFFF
@@ -417,6 +497,12 @@ fn c_zero_init(prog CheckedProg, tid u32) String {
         if ti.width == 32 { String.from("0.0f") } else { String.from("0.0") }
     }
     TyKind.Ptr | TyKind.Own | TyKind.FnPtr => String.from("NULL")
+    TyKind.Vec => {
+        var s = String.from("((")
+        s.pushString(c_type_str(prog, tid))
+        s.pushStr("){ 0 })")
+        s
+    }
     TyKind.Enum => {
         if ti.decl_id != NO_ID && !prog.enums[ti.decl_id].has_payloads {
             var s = String.from("((")
@@ -994,7 +1080,7 @@ impl Codegen {
             out.pushStr("typedef uint16_t slc_u16le; typedef uint16_t slc_u16be;\n")
             out.pushStr("typedef uint32_t slc_u32le; typedef uint32_t slc_u32be;\n")
             out.pushStr("typedef uint64_t slc_u64le; typedef uint64_t slc_u64be;\n")
-            out.pushStr("typedef struct { uint8_t v[16]; } slc_u8x16;\n")
+            for t in VEC_TYPEDEFS { out.pushStr(t) }
             out.pushStr("typedef struct { uint8_t* ptr; size_t len; size_t cap; } slc_string;\n\n")
             out.pushStr("static inline SLC_UNUSED void slc_print_u64(uint64_t v) { char b[32]; size_t n = slc_fmt_u64(b, v); b[n++] = '\\n'; slc_wasm_write_stdout((const uint8_t*)b, n); }\n")
             out.pushStr("static inline SLC_UNUSED void slc_print_i64(int64_t v) { char b[32]; size_t n = slc_fmt_i64(b, v); b[n++] = '\\n'; slc_wasm_write_stdout((const uint8_t*)b, n); }\n")
@@ -1038,7 +1124,7 @@ impl Codegen {
             out.pushStr("typedef uint16_t slc_u16le; typedef uint16_t slc_u16be;\n")
             out.pushStr("typedef uint32_t slc_u32le; typedef uint32_t slc_u32be;\n")
             out.pushStr("typedef uint64_t slc_u64le; typedef uint64_t slc_u64be;\n")
-            out.pushStr("typedef struct { uint8_t v[16]; } slc_u8x16;\n")
+            for t in VEC_TYPEDEFS { out.pushStr(t) }
             out.pushStr("typedef struct { uint8_t* ptr; size_t len; size_t cap; } slc_string;\n\n")
             out.pushStr("static inline SLC_UNUSED void slc_print_u64(uint64_t v) { printf(\"%llu\\n\", (unsigned long long)v); }\n")
             out.pushStr("static inline SLC_UNUSED void slc_print_i64(int64_t v) { printf(\"%lld\\n\", (long long)v); }\n")
@@ -2134,6 +2220,10 @@ impl Codegen {
         if eid == NO_ID || eid.usize >= ast.exprs.len {
             return c_zero_init(prog, tid)
         }
+        let er = prog.expr_res[eid]
+        if er.kind == ResKind.Const && prog.consts[er.target_id].has_int {
+            return self.const_int_str(prog, prog.consts[er.target_id])
+        }
         let k = ast.exprs[eid].kind
         if k == ExprKind.ArrayLit {
             var s = String.from("{ ")
@@ -2150,55 +2240,41 @@ impl Codegen {
         self.emit_init_val(ast, prog, tid, eid)
     }
 
+    // Emits each constant after those that its value uses.
     mut fn emit_consts(ast Ast, prog CheckedProg, mut out String) {
-        // Emit imported packages' consts before the main package's consts so dependencies come first.
-        var pass u32 = 0
-        for pass < 2 {
-            var ci usize = prog.consts.len
-            if pass == 0 {
-                // Reverse order for imported packages (deepest dependency first)
-                for ci > 0 {
-                    ci -= 1
-                    let cinfo = prog.consts[ci]
-                    let is_main = ast.files.len == 0 || ast.decls[cinfo.decl_id].sp.file_id == ast.files[0].file_id ||
-                        (ast.files[0].pkg_name != NO_ID && prog.strs[cinfo.name_id].len > 0 && !str_contains_dunder(prog.strs[cinfo.name_id]))
-                    if is_main { continue }
-                    let init = self.emit_const_init(ast, prog, cinfo.val_expr, cinfo.type_id)
-                    let cti = prog.types.infos[cinfo.type_id]
-                    let is_scalar = cti.kind == TyKind.Int || cti.kind == TyKind.Float || cti.kind == TyKind.Bool || cti.kind == TyKind.Enum
-                    if !self.portable && is_scalar {
-                        out.pushStr("SLC_UNUSED static constexpr ")
-                    } else {
-                        out.pushStr("SLC_UNUSED static const ")
-                    }
-                    out.pushString(c_decl_str(prog, cinfo.type_id, c_ident(prog.strs[cinfo.name_id])))
-                    out.pushStr(" = ")
-                    out.pushString(init)
-                    out.pushStr(";\n")
-                }
-            } else {
-                for j in 0..<prog.consts.len {
-                    let cinfo = prog.consts[j]
-                    let is_main = ast.files.len == 0 || ast.decls[cinfo.decl_id].sp.file_id == ast.files[0].file_id ||
-                        (ast.files[0].pkg_name != NO_ID && prog.strs[cinfo.name_id].len > 0 && !str_contains_dunder(prog.strs[cinfo.name_id]))
-                    if !is_main { continue }
-                    let init = self.emit_const_init(ast, prog, cinfo.val_expr, cinfo.type_id)
-                    let cti = prog.types.infos[cinfo.type_id]
-                    let is_scalar = cti.kind == TyKind.Int || cti.kind == TyKind.Float || cti.kind == TyKind.Bool || cti.kind == TyKind.Enum
-                    if !self.portable && is_scalar {
-                        out.pushStr("SLC_UNUSED static constexpr ")
-                    } else {
-                        out.pushStr("SLC_UNUSED static const ")
-                    }
-                    out.pushString(c_decl_str(prog, cinfo.type_id, c_ident(prog.strs[cinfo.name_id])))
-                    out.pushStr(" = ")
-                    out.pushString(init)
-                    out.pushStr(";\n")
-                }
-            }
-            pass += 1
-        }
+        var done = List[bool].new
+        for _i in 0..<prog.consts.len { done.push(false) }
+        for i in 0..<prog.consts.len { self.emit_const_at(ast, prog, i.u32, mut done, mut out) }
         out.pushByte('\n')
+    }
+
+    mut fn emit_const_at(ast Ast, prog CheckedProg, cid u32, mut done List[bool], mut out String) {
+        if done[cid] { return }
+        done[cid] = true
+        let cinfo = prog.consts[cid]
+        var used = List[u32].new
+        collect_consts(ast, prog, cinfo.val_expr, mut used)
+        for i in 0..<used.len { self.emit_const_at(ast, prog, used[i], mut done, mut out) }
+        let cti = prog.types.infos[cinfo.type_id]
+        let is_scalar = cti.kind == TyKind.Int || cti.kind == TyKind.Float || cti.kind == TyKind.Bool || cti.kind == TyKind.Enum
+        let init = if cinfo.has_int { self.const_int_str(prog, cinfo) } else { self.emit_const_init(ast, prog, cinfo.val_expr, cinfo.type_id) }
+        out.pushStr(if !self.portable && is_scalar { "SLC_UNUSED static constexpr " } else { "SLC_UNUSED static const " })
+        out.pushString(c_decl_str(prog, cinfo.type_id, c_ident(prog.strs[cinfo.name_id])))
+        out.pushStr(" = ")
+        out.pushString(init)
+        out.pushStr(";\n")
+    }
+
+    // The value of an integer constant, which is a constant expression in each version of C.
+    fn const_int_str(prog CheckedProg, c ConstInfo) String {
+        let ti = prog.types.infos[c.type_id]
+        var s = String.from("(("); s.pushString(c_type_str(prog, c.type_id)); s.pushByte(')')
+        if ti.is_signed && (c.int_val >> 63) == 1 {
+            s.pushStr("(-"); s.pushU64(0 - c.int_val - 1); s.pushStr("LL - 1))")
+        } else {
+            s.pushU64(c.int_val); s.pushStr("ULL)")
+        }
+        s
     }
 
     mut fn format_func_sig(prog CheckedProg, fidx u32) String {
@@ -2380,7 +2456,7 @@ fn emit_state_read_val(prog CheckedProg, tid u32, expr String, ret_ty String, de
     if ti.kind {
     TyKind.Bool => {
         out.pushStr("    if (buf.ptr[off] > 1U) return ("); out.pushString(ret_ty)
-        out.pushStr("){ .tag = 1U, .u = { .m1 = StateErr_InvalidTag } };\n    ")
+        out.pushStr("){ .tag = 0U, .u = { .m0 = StateErr_InvalidTag } };\n    ")
         out.pushString(expr); out.pushStr(" = (buf.ptr[off++] != 0U);\n")
     }
     TyKind.Int | TyKind.Endian => {
@@ -2420,7 +2496,7 @@ fn emit_state_read_val(prog CheckedProg, tid u32, expr String, ret_ty String, de
         let en = prog.enums[ti.decl_id]
         out.pushStr("    { uint32_t _t = 0; for (size_t _b = 0; _b < 4; _b++) _t |= ((uint32_t)buf.ptr[off++]) << (_b * 8U);\n")
         out.pushStr("      if (_t >= "); out.pushU64(en.variants_len.u64); out.pushStr("U) return ("); out.pushString(ret_ty)
-        out.pushStr("){ .tag = 1U, .u = { .m1 = StateErr_InvalidTag } };\n")
+        out.pushStr("){ .tag = 0U, .u = { .m0 = StateErr_InvalidTag } };\n")
         if !en.has_payloads {
             out.pushStr("      "); out.pushString(expr); out.pushStr(" = ("); out.pushString(c_type_str(prog, tid)); out.pushStr(")_t; }\n")
         } else {
@@ -2457,14 +2533,14 @@ fn codegen_decl_has_state(ast Ast, did u32) bool {
 impl Codegen {
     mut fn emit_state_helpers(ast Ast, prog CheckedProg, mut out String) {
         if prog.state_err_tid == NO_ID { return }
-        // Find union type `usize | StateErr` in prog.types
+        // Find the union `usize | StateErr`, whose members are in the order of their names
         var ret_tid u32 = NO_ID
         for tid in 0..<prog.types.infos.len {
             let ti = prog.types.infos[tid]
             if ti.kind == TyKind.Union && ti.elems_len == 2 {
                 let m0 = prog.types.elem_pool[ti.elems_start]
                 let m1 = prog.types.elem_pool[(ti.elems_start + 1).usize]
-                if m0 == TY_USIZE && m1 == prog.state_err_tid {
+                if m0 == prog.state_err_tid && m1 == TY_USIZE {
                     ret_tid = tid.u32
                     break
                 }
@@ -2492,19 +2568,19 @@ impl Codegen {
             out.pushStr("(const "); out.pushString(ct); out.pushStr("* self, uint8_t* _bptr, size_t _blen) {\n")
             out.pushStr("    struct { uint8_t* ptr; size_t len; } buf = { _bptr, _blen };\n")
             out.pushStr("    if (buf.len < "); out.pushU64(wsz); out.pushStr("ULL) return ("); out.pushString(ret_ty)
-            out.pushStr("){ .tag = 1U, .u = { .m1 = StateErr_BufferTooSmall } };\n")
+            out.pushStr("){ .tag = 0U, .u = { .m0 = StateErr_BufferTooSmall } };\n")
             out.pushStr("    size_t off = 0;\n")
             emit_state_write_val(prog, st_tid, String.from("(*self)"), 0, mut out)
-            out.pushStr("    return ("); out.pushString(ret_ty); out.pushStr("){ .tag = 0U, .u = { .m0 = off } };\n}\n\n")
+            out.pushStr("    return ("); out.pushString(ret_ty); out.pushStr("){ .tag = 1U, .u = { .m1 = off } };\n}\n\n")
             // load_state
             out.pushStr("static "); out.pushString(ret_ty); out.pushStr(" slc_state_load_"); out.pushString(m)
             out.pushStr("("); out.pushString(ct); out.pushStr("* self, const uint8_t* _bptr, size_t _blen) {\n")
             out.pushStr("    struct { const uint8_t* ptr; size_t len; } buf = { _bptr, _blen };\n")
             out.pushStr("    if (buf.len < "); out.pushU64(wsz); out.pushStr("ULL) return ("); out.pushString(ret_ty)
-            out.pushStr("){ .tag = 1U, .u = { .m1 = StateErr_BufferTooSmall } };\n")
+            out.pushStr("){ .tag = 0U, .u = { .m0 = StateErr_BufferTooSmall } };\n")
             out.pushStr("    "); out.pushString(ct); out.pushStr(" tmp = {0};\n    size_t off = 0;\n")
             emit_state_read_val(prog, st_tid, String.from("tmp"), ret_ty, 0, mut out)
-            out.pushStr("    *self = tmp;\n    return ("); out.pushString(ret_ty); out.pushStr("){ .tag = 0U, .u = { .m0 = off } };\n}\n\n")
+            out.pushStr("    *self = tmp;\n    return ("); out.pushString(ret_ty); out.pushStr("){ .tag = 1U, .u = { .m1 = off } };\n}\n\n")
         }
     }
 
@@ -4132,18 +4208,7 @@ impl Codegen {
                 var s = String.from("(("); s.pushString(ls); s.pushStr(") "); s.pushStr(sym); s.pushStr(" ("); s.pushString(rs); s.pushStr("))"); return s
             }
             if rti.kind == TyKind.Vec {
-                let sym = if op {
-                BinOp.BitAnd => "&"
-                BinOp.BitOr => "|"
-                BinOp.BitXor => "^"
-                BinOp.Add => "+"
-                BinOp.Sub => "-"
-                _ => "&"
-                }
-                var s = String.from("({ slc_u8x16 _vl = "); s.pushString(ls); s.pushStr(", _vr = "); s.pushString(rs)
-                s.pushStr(", _vo; for (int _i = 0; _i < 16; _i++) _vo.v[_i] = (uint8_t)(_vl.v[_i] "); s.pushStr(sym)
-                s.pushStr(" _vr.v[_i]); _vo; })")
-                return s
+                return emit_vec_binary(prog, op, res_tid, ls, rs, prog.types.kind_of(rt) == TyKind.Vec)
             }
             let w = if rti.width > 0 { rti.width } else { 64 }
             let mask = full_mask_u64(w)
@@ -4426,9 +4491,19 @@ impl Codegen {
         }
         if k {
         ExprKind.Ident => {
-            let nm = ast.strs[ast.exprs[eid].text_id].clone
+            let er = prog.expr_res[eid]
+            if er.kind == ResKind.Local && er.target_id >= 2 {
+                // the member of a narrowed union, not the union
+                let v = self.emit_expr(ast, prog, eid)
+                if self.is_array(prog, prog.expr_types[eid]) { return v }
+                var r = String.from("(&")
+                r.pushString(v)
+                r.pushByte(')')
+                return r
+            }
+            let nm = if er.kind == ResKind.Const { prog.strs[prog.consts[er.target_id].name_id].clone } else { ast.strs[ast.exprs[eid].text_id].clone }
             let lr = self.lookup_local(nm)
-            if lr.1 {
+            if lr.1 && er.kind != ResKind.Const {
                 let slot = self.locals[lr.0]
                 if slot.is_ptr_param || slot.is_arr_ptr {
                     return self.strs[slot.c_name_id].clone
@@ -5237,7 +5312,26 @@ impl Codegen {
         }
     }
 
-    mut fn emit_math_op(ast Ast, prog CheckedProg, op u32, ft u32, recv_id u32, args_start u32, args_len u32) String {
+    mut fn emit_math_op(eid u32, ast Ast, prog CheckedProg, op u32, ft u32, recv_id u32, args_start u32, args_len u32) String {
+        if op == 42 {
+            // `Own[T].new(v)`
+            let aid = ast.call_args[ast.u32_pool[args_start]].expr_id
+            let elem = prog.types.infos[ft].elem
+            let v = self.next_temp("own")
+            var s = String.from("({ ")
+            if self.is_array(prog, elem) {
+                self.emit_array_decl(ast, prog, elem, v.clone, aid, mut s, 0)
+            } else {
+                s.pushString(c_decl_str(prog, elem, v.clone)); s.pushStr(" = "); s.pushString(self.emit_init_val(ast, prog, elem, aid)); s.pushStr("; ")
+            }
+            var p = v.clone; p.pushStr("_p")
+            s.pushString(c_decl_str(prog, ft, p.clone)); s.pushStr(" = malloc(sizeof("); s.pushString(v); s.pushStr(")); if (SLC_UNLIKELY(!"); s.pushString(p); s.pushStr(")) slc_oom_fail(); memcpy("); s.pushString(p)
+            s.pushStr(", &"); s.pushString(v); s.pushStr(", sizeof("); s.pushString(v); s.pushStr(")); "); s.pushString(p); s.pushStr("; })")
+            return s
+        }
+        if op == 23 || op == 24 || op == 40 || op == 41 {
+            return self.emit_vec_op(eid, ast, prog, op, ft, recv_id, args_start, args_len)
+        }
         let is_f32 = ft == TY_F32
         let a0 = if recv_id != NO_ID { recv_id } else { ast.call_args[ast.u32_pool[args_start]].expr_id }
         let s0 = self.emit_expr(ast, prog, a0)
@@ -5291,15 +5385,13 @@ impl Codegen {
             }
             s
         }
-        23 => {
-            var s = String.from("({ slc_u8x16 _v; memcpy(_v.v, "); s.pushString(self.emit_addr_impl(ast, prog, a0, false)); s.pushStr(", 16); _v; })"); s
-        }
-        24 => {
-            var s = String.from("({ slc_u8x16 _v; uint8_t _b = (uint8_t)("); s.pushString(s0); s.pushStr("); for (int _i = 0; _i < 16; _i++) _v.v[_i] = _b; _v; })"); s
-        }
-        25 => {
-            let dst_id = ast.call_args[ast.u32_pool[args_start]].expr_id
-            var s = String.from("({ slc_u8x16 _v = "); s.pushString(s0); s.pushStr("; memcpy("); s.pushString(self.emit_addr_impl(ast, prog, dst_id, true)); s.pushStr(", _v.v, 16); })"); s
+        30 | 31 | 32 | 33 | 34 | 35 | 36 | 37 | 38 => {
+            var s1 = String.new
+            if op < 34 || op > 36 {
+                let ai = if recv_id != NO_ID { args_start } else { args_start + 1 }
+                s1 = self.emit_expr(ast, prog, ast.call_args[ast.u32_pool[ai]].expr_id)
+            }
+            self.emit_bit_op(prog, op, ft, s0, s1)
         }
         _ => {
             let a1 = if recv_id != NO_ID { ast.call_args[ast.u32_pool[args_start]].expr_id } else { ast.call_args[ast.u32_pool[(args_start + 1).usize]].expr_id }
@@ -5309,6 +5401,191 @@ impl Codegen {
             s
         }
         }
+    }
+
+    // Emits an operation on SIMD vectors, which are vector types of C. `rt` is the type of the
+    // vector that it makes or gives.
+    mut fn emit_vec_op(eid u32, ast Ast, prog CheckedProg, op u32, rt u32, recv_id u32, args_start u32, args_len u32) String {
+        let rct = c_type_str(prog, rt)
+        var s = String.from("({ ")
+        if op == 41 {
+            s.pushString(rct); s.pushStr(" _r = { ")
+            for i in 0..<args_len {
+                if i > 0 { s.pushStr(", ") }
+                s.pushString(self.emit_expr(ast, prog, ast.call_args[ast.u32_pool[(args_start + i).usize]].expr_id))
+            }
+            s.pushStr(" }; _r; })")
+            return s
+        }
+        if op == 23 || op == 24 {
+            let aid = ast.call_args[ast.u32_pool[args_start]].expr_id
+            if op == 23 {
+                let p = self.emit_seq_ptr(ast, prog, aid, false)
+                s.pushString(rct); s.pushStr(" _r; memcpy(&_r, "); s.pushString(p); s.pushStr(", 16); _r; })")
+                return s
+            }
+            let v = self.emit_expr(ast, prog, aid)
+            let et = c_type_str(prog, prog.types.infos[rt].elem)
+            s.pushString(et); s.pushStr(" _s = "); s.pushString(v); s.pushStr("; "); s.pushString(rct); s.pushStr(" _r = { ")
+            for i in 0..<prog.types.infos[rt].arr_len {
+                if i > 0 { s.pushStr(", ") }
+                s.pushStr("_s")
+            }
+            s.pushStr(" }; _r; })")
+            return s
+        }
+        let vt = prog.expr_types[recv_id]
+        let vi = prog.types.infos[vt]
+        let ei = prog.types.infos[vi.elem]
+        let vct = c_type_str(prog, vt)
+        let name = ast.strs[ast.exprs[eid].text_id].clone
+        // the unsigned and the signed vector with the same lanes
+        let lanes = if ei.width {
+        8 => "8x16"
+        16 => "16x8"
+        32 => "32x4"
+        _ => "64x2"
+        }
+        var u = String.from("slc_u"); u.pushStr(lanes)
+        var m = String.from("slc_i"); m.pushStr(lanes)
+        var n = String.new; n.pushU64(vi.arr_len)
+        s.pushString(vct); s.pushStr(" _a = "); s.pushString(self.emit_expr(ast, prog, recv_id)); s.pushStr("; ")
+        if name == "store" {
+            let p = self.emit_seq_ptr(ast, prog, ast.call_args[ast.u32_pool[args_start]].expr_id, true)
+            s.pushStr("memcpy("); s.pushString(p); s.pushStr(", &_a, 16); })")
+            return s
+        }
+        for i in 0..<args_len {
+            let aid = ast.call_args[ast.u32_pool[(args_start + i).usize]].expr_id
+            s.pushString(c_type_str(prog, prog.expr_types[aid]))
+            s.pushStr(if i == 0 { " _b = " } else { " _c = " })
+            s.pushString(self.emit_expr(ast, prog, aid)); s.pushStr("; ")
+        }
+        if {
+        name == "eq" || name == "ne" || name == "lt" || name == "le" || name == "gt" || name == "ge" => {
+            let sym = if {
+            name == "eq" => "=="
+            name == "ne" => "!="
+            name == "lt" => "<"
+            name == "le" => "<="
+            name == "gt" => ">"
+            _ => ">="
+            }
+            s.pushByte('('); s.pushString(m); s.pushStr(")(_a "); s.pushStr(sym); s.pushStr(" _b); })")
+        }
+        name == "min" || name == "max" || name == "clamp" || name == "select" => {
+            if name == "select" {
+                s.pushString(u); s.pushStr(" _m = ("); s.pushString(u); s.pushStr(")_a; ")
+                s.pushByte('('); s.pushString(rct); s.pushStr(")((_m & ("); s.pushString(u); s.pushStr(")_b) | (~_m & ("); s.pushString(u); s.pushStr(")_c)); })")
+                return s
+            }
+            // picks `_a` where it compares true, and `_b` where not
+            s.pushString(u); s.pushStr(" _m = ("); s.pushString(u); s.pushStr(if name == "min" { ")(_a < _b); " } else { ")(_a > _b); " })
+            s.pushStr("_a = ("); s.pushString(vct); s.pushStr(")((_m & ("); s.pushString(u); s.pushStr(")_a) | (~_m & ("); s.pushString(u); s.pushStr(")_b)); ")
+            if name == "clamp" {
+                s.pushStr("_m = ("); s.pushString(u); s.pushStr(")(_a < _c); _a = ("); s.pushString(vct); s.pushStr(")((_m & ("); s.pushString(u); s.pushStr(")_a) | (~_m & ("); s.pushString(u); s.pushStr(")_c)); ")
+            }
+            s.pushStr("_a; })")
+        }
+        name == "abs" => {
+            if ei.kind == TyKind.Float {
+                s.pushStr("_a = ("); s.pushString(vct); s.pushStr(")((("); s.pushString(u); s.pushStr(")_a << 1U) >> 1U); _a; })")
+            } else {
+                s.pushString(u); s.pushStr(" _m = ("); s.pushString(u); s.pushStr(")(_a < 0); ("); s.pushString(vct); s.pushStr(")((("); s.pushString(u); s.pushStr(")_a ^ _m) - _m); })")
+            }
+        }
+        name == "any" => { s.pushStr("bool _r = false; for (int _i = 0; _i < "); s.pushString(n); s.pushStr("; _i++) _r |= _a[_i] != 0; _r; })") }
+        name == "all" => { s.pushStr("bool _r = true; for (int _i = 0; _i < "); s.pushString(n); s.pushStr("; _i++) _r &= _a[_i] != 0; _r; })") }
+        name == "bitmask" => {
+            s.pushStr("uint32_t _r = 0; for (int _i = 0; _i < "); s.pushString(n); s.pushStr("; _i++) _r |= (uint32_t)((("); s.pushString(u); s.pushStr(")_a)[_i] >> "); s.pushU64((ei.width - 1).u64); s.pushStr("U) << _i; _r; })")
+        }
+        name == "swizzleDyn" => {
+            s.pushString(vct); s.pushStr(" _r; for (int _i = 0; _i < "); s.pushString(n)
+            if ei.width == 8 && !ei.is_signed {
+                s.pushStr("; _i++) _r[_i] = ((uint8_t)_b[_i] & 0x80U) ? 0 : _a[(uint8_t)_b[_i] & 0x0FU]; _r; })")
+            } else {
+                s.pushStr("; _i++) _r[_i] = (uint64_t)_b[_i] >= "); s.pushString(n); s.pushStr("ULL ? 0 : _a[(uint64_t)_b[_i] % "); s.pushString(n); s.pushStr("U]; _r; })")
+            }
+        }
+        name == "widenLo" || name == "widenHi" => {
+            s.pushString(rct); s.pushStr(" _r; for (int _i = 0; _i < "); s.pushU64(vi.arr_len / 2); s.pushStr("; _i++) _r[_i] = _a[_i")
+            if name == "widenHi" { s.pushStr(" + "); s.pushU64(vi.arr_len / 2) }
+            s.pushStr("]; _r; })")
+        }
+        name.byteAt(0) == 'p' => {
+            // `pack_*_sat`
+            let ri = prog.types.infos[prog.types.infos[rt].elem]
+            let hi = full_mask_u64(ri.width) >> (if ri.is_signed { 1.u64 } else { 0 })
+            s.pushString(rct); s.pushStr(" _r; for (int _i = 0; _i < "); s.pushU64(vi.arr_len * 2)
+            s.pushStr("; _i++) { int64_t _x = _i < "); s.pushString(n); s.pushStr(" ? _a[_i % "); s.pushString(n); s.pushStr("] : _b[_i % "); s.pushString(n)
+            s.pushStr("]; int64_t _l = "); if ri.is_signed { s.pushStr("-"); s.pushU64(hi + 1) } else { s.pushByte('0') }
+            s.pushStr(", _h = "); s.pushU64(hi); s.pushStr("; _r[_i] = _x < _l ? _l : _x > _h ? _h : _x; } _r; })")
+        }
+        _ => { s.pushStr("__builtin_convertvector(_a, "); s.pushString(rct); s.pushStr("); })") }
+        }
+        s
+    }
+
+    // Emits the address of the first element of an array or a slice.
+    mut fn emit_seq_ptr(ast Ast, prog CheckedProg, eid u32, mutable bool) String {
+        if prog.types.infos[prog.expr_types[eid]].kind != TyKind.Slice {
+            return self.emit_addr_impl(ast, prog, eid, mutable)
+        }
+        var s = String.from("(")
+        s.pushString(self.emit_expr(ast, prog, eid))
+        s.pushStr(").ptr")
+        s
+    }
+
+    // Emits a bit helper on the C operands `x` and `y` of the integer type `tid`.
+    fn emit_bit_op(prog CheckedProg, op u32, tid u32, x String, y String) String {
+        let ti = prog.types.infos[tid]
+        let w u32 = if ti.width > 0 { ti.width.u32 } else { 64 }
+        let ct = c_type_str(prog, tid)
+        var mask = String.new
+        mask.pushU64(full_mask_u64(w.u8))
+        mask.pushStr("ULL")
+        var s = String.from("({ uint64_t _x = (uint64_t)(")
+        s.pushString(x)
+        s.pushStr(") & "); s.pushString(mask); s.pushStr("; ")
+        if op {
+        34 => { s.pushStr("_x == 0 ? "); s.pushU64(w.u64); s.pushStr("U : (uint32_t)(__builtin_clzll(_x) - "); s.pushU64((64 - w).u64); s.pushStr("); })"); return s }
+        35 => { s.pushStr("(uint32_t)__builtin_popcountll(_x); })"); return s }
+        36 => {
+            s.pushStr("uint64_t _r = 0; for (unsigned _i = 0; _i < "); s.pushU64(w.u64)
+            s.pushStr("U; _i++) { _r = (_r << 1U) | (_x & 1ULL); _x >>= 1U; } ")
+        }
+        30 | 31 => {
+            s.pushStr("unsigned _k = (unsigned)((uint64_t)("); s.pushString(y); s.pushStr(") % "); s.pushU64(w.u64)
+            s.pushStr("ULL); uint64_t _r = _k == 0 ? _x : (((_x ")
+            s.pushStr(if op == 30 { "<<" } else { ">>" })
+            s.pushStr(" _k) | (_x ")
+            s.pushStr(if op == 30 { ">>" } else { "<<" })
+            s.pushStr(" ("); s.pushU64(w.u64); s.pushStr("U - _k))) & "); s.pushString(mask); s.pushStr("); ")
+        }
+        32 => { s.pushStr("uint64_t _r = ((_x << 1U) | ((uint64_t)("); s.pushString(y); s.pushStr(") & 1ULL)) & "); s.pushString(mask); s.pushStr("; ") }
+        33 => { s.pushStr("uint64_t _r = (_x >> 1U) | (((uint64_t)("); s.pushString(y); s.pushStr(") & 1ULL) << "); s.pushU64((w - 1).u64); s.pushStr("U); ") }
+        _ => {
+            let is_add = op == 37
+            if ti.is_signed {
+                // the limits of the type, and the sum in 64 bits, whose overflow has the sign of `_b`
+                s.pushStr("int64_t _a = slc_sx(_x, "); s.pushU64(w.u64); s.pushStr("U), _b = slc_sx((uint64_t)("); s.pushString(y)
+                s.pushStr("), "); s.pushU64(w.u64); s.pushStr("U), _s = 0, _hi = (int64_t)"); s.pushU64(full_mask_u64(w.u8) >> 1); s.pushStr("ULL, _lo = -_hi - 1; if (")
+                s.pushStr(if is_add { "__builtin_add_overflow(_a, _b, &_s)) _s = _b < 0 ? _lo : _hi; " } else { "__builtin_sub_overflow(_a, _b, &_s)) _s = _b < 0 ? _hi : _lo; " })
+                s.pushStr("if (_s > _hi) _s = _hi; if (_s < _lo) _s = _lo; ("); s.pushString(ct); s.pushStr(")_s; })")
+                return s
+            }
+            s.pushStr("uint64_t _y = (uint64_t)("); s.pushString(y); s.pushStr(") & "); s.pushString(mask); s.pushStr("; ")
+            if is_add {
+                s.pushStr("uint64_t _r = _x + _y; if (_r < _x || _r > "); s.pushString(mask); s.pushStr(") _r = "); s.pushString(mask); s.pushStr("; ")
+            } else {
+                s.pushStr("uint64_t _r = _x > _y ? _x - _y : 0; ")
+            }
+        }
+        }
+        s.pushByte('('); s.pushString(ct); s.pushByte(')')
+        if ti.is_signed { s.pushStr("slc_sx(_r, "); s.pushU64(w.u64); s.pushStr("U); })") } else { s.pushStr("_r; })") }
+        s
     }
 
     mut fn emit_endian_mem_op(ast Ast, prog CheckedProg, op u32, recv_id u32, args_start u32, args_len u32) String {
@@ -5387,6 +5664,14 @@ impl Codegen {
                 var s = String.from("(("); s.pushString(dt); s.pushStr(")slc_sx((uint64_t)("); s.pushString(sv); s.pushStr(") & "); s.pushU64(dmask); s.pushStr("ULL, "); s.pushU64(dw.u64); s.pushStr("U))"); return s
             }
             var s = String.from("(("); s.pushString(dt); s.pushStr(")((uint64_t)("); s.pushString(sv); s.pushStr(") & "); s.pushU64(dmask); s.pushStr("ULL))"); return s
+        }
+        if (sti.kind == TyKind.Bool || sti.kind == TyKind.Enum) && dti.kind == TyKind.Int && !dti.is_usize && dti.width < 64 {
+            var s = String.from("(("); s.pushString(dt); s.pushByte(')')
+            if dti.is_signed { s.pushStr("slc_sx(") }
+            s.pushStr("((uint64_t)("); s.pushString(sv); s.pushStr(") & "); s.pushU64(full_mask_u64(dti.width)); s.pushStr("ULL)")
+            if dti.is_signed { s.pushStr(", "); s.pushU64(dti.width.u64); s.pushStr("U)") }
+            s.pushByte(')')
+            return s
         }
         var s = String.from("(("); s.pushString(dt); s.pushStr(")("); s.pushString(sv); s.pushStr("))"); s
     }
@@ -5670,6 +5955,9 @@ impl Codegen {
                 var s = String.from("(!("); s.pushString(ov); s.pushStr("))"); s
             }
             UnaryOp.BitNot => {
+                if prog.types.infos[tid].kind == TyKind.Vec {
+                    var s = String.from("(~("); s.pushString(ov); s.pushStr("))"); return s
+                }
                 let w = if prog.types.infos[tid].width > 0 { prog.types.infos[tid].width } else { 64 }
                 var s = String.from("(("); s.pushString(c_type_str(prog, tid)); s.pushStr(")((~(uint64_t)("); s.pushString(ov); s.pushStr(")) & "); s.pushU64(full_mask_u64(w)); s.pushStr("ULL))"); s
             }
@@ -5713,8 +6001,13 @@ impl Codegen {
                 var decls = String.new
                 var temps = List[TempDrop].new
                 var test = String.from(if bop == BinOp.Eq { "(!(" } else { "((" })
+                let ut = if l_none { rt } else { lt }
                 test.pushString(self.emit_ptr_for_read(ast, prog, if l_none { rid } else { lid }, mut decls, mut temps))
-                test.pushStr(")->has)")
+                if prog.types.kind_of(ut) == TyKind.Union {
+                    test.pushStr(")->tag != "); test.pushU64((prog.types.infos[ut].elems_len - 1).u64); test.pushStr("U)")
+                } else {
+                    test.pushStr(")->has)")
+                }
                 return self.wrap_temps_with_decls(TY_BOOL, prog, decls, test, temps)
             }
             let ls = self.emit_expr(ast, prog, lid)
@@ -5745,8 +6038,15 @@ impl Codegen {
                 s.pushStr("} "); s.pushString(rv); s.pushStr("; }).v")
                 return s
             }
-            s.pushString(c_decl_str(prog, tid, rv.clone)); s.pushStr(" = "); s.pushString(c_zero_init(prog, tid)); s.pushStr("; if ("); s.pushString(ov); s.pushStr(".has) { ")
-            if self.needs_drop(tid) {
+            s.pushString(c_decl_str(prog, tid, rv.clone)); s.pushStr(" = "); s.pushString(c_zero_init(prog, tid)); s.pushStr("; if ("); s.pushString(ov)
+            if prog.types.kind_of(opt_t) == TyKind.Union {
+                // the members have the same places in the union without `None`
+                s.pushStr(".tag != "); s.pushU64((prog.types.infos[opt_t].elems_len - 1).u64); s.pushStr("U) { ")
+                s.pushString(rv); s.pushStr(".tag = "); s.pushString(ov); s.pushStr(".tag; memcpy(&"); s.pushString(rv); s.pushStr(".u, &"); s.pushString(ov); s.pushStr(".u, sizeof("); s.pushString(rv)
+                s.pushStr(".u)); memset(&"); s.pushString(ov); s.pushStr(", 0, sizeof("); s.pushString(ov); s.pushStr(")); ")
+            } else { s.pushStr(".has) { ") }
+            if prog.types.kind_of(opt_t) == TyKind.Union {
+            } else if self.needs_drop(tid) {
                 s.pushString(rv); s.pushStr(" = "); s.pushString(take_fn_name(prog, tid)); s.pushStr("(&"); s.pushString(ov); s.pushStr(".val); ")
             } else {
                 s.pushString(rv); s.pushStr(" = "); s.pushString(ov); s.pushStr(".val; ")
@@ -5783,11 +6083,12 @@ impl Codegen {
             ResKind.Func => {
                 self.emit_call_to_func(ast, prog, er.target_id, NO_ID, a_start, a_len)
             }
+            ResKind.MathOp => self.emit_math_op(eid, ast, prog, er.target_id, er.aux_id, NO_ID, a_start, a_len)
             ResKind.IndirectCall => {
                 let cs = self.emit_expr(ast, prog, ast.exprs[eid].lhs_id)
                 self.emit_indirect_call(ast, prog, er.target_id, cs, a_start, a_len)
             }
-            _ => String.from("0")
+            _ => String.from("SLC_NOT_SUPPORTED")
             }
         }
         ExprKind.MethodCall => {
@@ -5805,7 +6106,7 @@ impl Codegen {
             ResKind.OsOp => self.emit_os_op(ast, prog, eid, er.target_id, a_start, a_len)
             ResKind.MathOp => {
                 let r_id = if er.is_ufcs { recv_id } else { NO_ID }
-                self.emit_math_op(ast, prog, er.target_id, er.aux_id, r_id, a_start, a_len)
+                self.emit_math_op(eid, ast, prog, er.target_id, er.aux_id, r_id, a_start, a_len)
             }
             ResKind.EnumCtor | ResKind.EnumLit => self.emit_enum_value(ast, prog, eid)
             ResKind.Method => {
@@ -5853,18 +6154,23 @@ impl Codegen {
                     s
                 }
             }
-            _ => String.from("0")
+            _ => String.from("SLC_NOT_SUPPORTED")
             }
         }
         ExprKind.TypeAssoc => {
             let a_start = ast.exprs[eid].items_start
             let a_len = ast.exprs[eid].items_len
             if er.kind {
+            ResKind.Func => self.emit_call_to_func(ast, prog, er.target_id, NO_ID, a_start, a_len)
             ResKind.ListOp => self.emit_list_op(ast, prog, er.target_id, er.aux_id, NO_ID, a_start, a_len)
             ResKind.MapOp => self.emit_map_op(ast, prog, eid, er.target_id, er.aux_id, NO_ID, a_start, a_len)
             ResKind.StringOp => self.emit_string_op(ast, prog, eid, er.target_id, NO_ID, a_start, a_len)
-            ResKind.MathOp => self.emit_math_op(ast, prog, er.target_id, er.aux_id, NO_ID, a_start, a_len)
-            _ => String.from("0")
+            ResKind.MathOp => self.emit_math_op(eid, ast, prog, er.target_id, er.aux_id, NO_ID, a_start, a_len)
+            ResKind.Convert => {
+                let aid = ast.call_args[ast.u32_pool[a_start]].expr_id
+                self.emit_convert(ast, prog, er.target_id, er.aux_id, aid)
+            }
+            _ => String.from("SLC_NOT_SUPPORTED")
             }
         }
         ExprKind.Field => {
@@ -5887,7 +6193,7 @@ impl Codegen {
             ResKind.ListOp => self.emit_list_op(ast, prog, er.target_id, er.aux_id, recv_id, 0, 0)
             ResKind.CopyOp => self.emit_copy_op(ast, prog, eid, er.target_id, recv_id, 0)
             ResKind.MapOp => self.emit_map_op(ast, prog, eid, er.target_id, er.aux_id, recv_id, 0, 0)
-            ResKind.MathOp => self.emit_math_op(ast, prog, er.target_id, er.aux_id, recv_id, 0, 0)
+            ResKind.MathOp => self.emit_math_op(eid, ast, prog, er.target_id, er.aux_id, recv_id, 0, 0)
             ResKind.RuntimeOp => self.emit_runtime_op(ast, prog, er.target_id, recv_id, 0, 0, ast.exprs[eid].sp)
             ResKind.SliceLen => {
                 let rti = prog.types.infos[er.aux_id]
