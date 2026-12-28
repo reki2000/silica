@@ -10,7 +10,7 @@ Compact, self-contained reference for writing idiomatic, compiler-clean Silica (
    if { x < 0 => -1, x > 0 => 1, _ => 0 }
    ```
    `else` is ONLY for boolean `if cond { ... } else { ... }`. Never write `case` or `else:`.
-2. **Parameter & type order is Go-style (`name Type`)**: `fn add(a u32, b u32) u32 = a + b`.
+2. **Parameter & type order is `name Type`**: `fn add(a u32, b u32) u32 = a + b`.
 3. **Naming is parser-enforced (`E0101`)**:
    - `struct`, `enum`, `error`, `bitstruct`, `view`, `interface`, enum/error variants, and generic type params (`[T]`) **MUST start with uppercase ASCII (`A`–`Z`)**.
    - `package` and every `import` segment **MUST be strict `snake_case`** (`a-z`, `0-9`, `_`, no trailing `_`, no `__`).

@@ -1,6 +1,6 @@
 # Silica
 
-**Silica** (`.slc`, CLI `slc`) is a statically typed, memory-safe systems and emulator programming language with Go-like simplicity, deterministic C23 and portable-C code generation, first-class Flutter/Dart FFI integration, and a zero-Go self-hosted compiler.
+**Silica** (`.slc`, CLI `slc`) is a statically typed, memory-safe systems and emulator programming language with clean, minimal syntax, deterministic C23 and portable-C code generation, first-class Flutter/Dart FFI integration, and a self-hosted C-bootstrapped compiler.
 
 ## Key Features
 
@@ -9,7 +9,7 @@
 - **Disjoint `view` borrowing** — Split a composite struct (e.g. `Pocket8`) into non-overlapping subsystem `view`s (`view CpuBus of Pocket8`) with compile-time exclusivity checking, alongside second-class slices (`splitAtMut`, `swapAt`, `.as_u16le`..`.as_u64be_mut`).
 - **Low-boilerplate syntax** — Unified `if` branching (`pat => expr`, `cond => expr`, `_ => expr`), flattened `T | E` + `None` unions with flow-sensitive narrowing and `?` / `??`, `[T, N usize]` generics, optional semicolons, implicit `self.` access, `()` omission on reads, f-strings, and `..` cascades.
 - **Structured concurrency & FFI** — `std.thread` (`spawn`, `thread.scope`, `Pipe[T]`, `Latch[T]`), explicit `unsafe` blocks for raw pointers / `extern "C"` / `asm(...)`, `@export(flutter)` / `slc bindgen` (C, Dart/Flutter, WGSL), and `wasm32` / `std.gpu` targets.
-- **Zero-Go self-hosting** — The self-hosted compiler in [`self/`](self/) reaches a byte-for-byte fixed point (`slc1 == slc2`) and bootstraps from [`bootstrap/slc_boot.c`](bootstrap/slc_boot.c) using Clang or GCC alone.
+- **Self-hosted compiler** — The self-hosted compiler in [`self/`](self/) reaches a byte-for-byte fixed point (`slc1 == slc2`) and bootstraps from [`bootstrap/slc_boot.c`](bootstrap/slc_boot.c) using Clang or GCC alone.
 
 ## Example
 
@@ -80,7 +80,7 @@ pub fn tick(mut pm Pocket8) u32 = pm.cpu.step(mut pm)
 
 ## Quick Start
 
-Requires `clang` (or `gcc` for bootstrapping) and `make` — **zero Go dependencies**:
+Requires `clang` (or `gcc` for bootstrapping) and `make`:
 
 ```sh
 make build                # Bootstraps and produces bin/slc
@@ -131,10 +131,10 @@ slc --version
 - [LLM Coding Guide](docs/LLM_GUIDE.md) — Compact (~3.5k-token) reference for AI agents writing idiomatic Silica code.
 - [Language Guide](docs/LANGUAGE.md) — Complete reference for Silica syntax, types, control flow, ownership, low-level features, and diagnostics.
 - [Grammar](docs/GRAMMAR.md) — The complete EBNF, line rules, and the format of `slc fmt`.
-- [Compiler Architecture](docs/ARCHITECTURE.md) — Two-stage compiler design, flat-arena IR, C23 / `--portable-c` backend, zero-Go bootstrap, and Flutter FFI workflow.
+- [Compiler Architecture](docs/ARCHITECTURE.md) — Self-hosted compiler design, flat-arena IR, C23 / `--portable-c` backend, C bootstrap, and Flutter FFI workflow.
 - [Compiler Contracts (Stage 0)](docs/CONTRACTS.md) — Shared specification, error codes, and v0.3 extensions.
 - [Self-Hosting Contracts (Stage 1)](docs/SELF_HOST_CONTRACTS.md) — Module map, arena conventions, determinism rules, and public APIs for `self/`.
-- [Concurrency Specification](docs/CONCURRENCY.md) — Design specification for Go-channel-like safe structured concurrency. `spawn`, `thread.scope`, `Pipe[T]` and `Latch[T]` of `std.thread` are implemented.
+- [Concurrency Specification](docs/CONCURRENCY.md) — Design specification for channel-based safe structured concurrency. `spawn`, `thread.scope`, `Pipe[T]` and `Latch[T]` of `std.thread` are implemented.
 - [GPU & WebGPU Standard Library](docs/GPU_STDLIB.md) — Design specification for `std.gpu` compute and rendering (including Wasm WebGPU).
 - [Language Proposals](docs/PROPOSALS.md) — Future language and toolchain proposals.
 
