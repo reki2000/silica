@@ -14,7 +14,7 @@ Silica の並行処理機構は、Go の CSP（チャネル通信と `select` �
 
 - **山括弧 `<...>` および矢印演算子 `<-` の完全排除**: ジェネリック型はすべて角括弧（`Chan[T]`, `Sender[T]`, `Receiver[T]`, `JoinHandle[T]`）を用い、送受信はメソッド構文と 0 引数呼び出し括弧省略（`tx.send(...)`, `rx.recv`）で表現する。
 - **`@` は宣言属性のみ**: `@unsafe_send`, `@nonsend`, `@export(flutter)`, `@repr(c)` など宣言にのみ付与し、式中に `@` は一切導入しない。
-- **最小限のコロン `:`**: 束縛・引数・構造体フィールドに `:` は用いない。`select` でも既存の分岐 `if` と同じく `case ...:` および `else:` のアーム終端にのみ `:` を使用する。
+- **最小限のコロン `:`**: 束縛・引数・構造体フィールドに `:` は用いない。`select` でも既存の分岐 `if` と同じく `arm =>` および `_ =>` のアーム区切りを使用する。
 - **パーサ側 ASI（セミコロン省略）との無曖昧な共存**: 改行による文終端・先頭 `.` / `..` による行継続・改行先頭 `(` の新規文開始規則と一切衝突しない LL(1) / Pratt 文法を維持する。
 - **ライフタイム注釈ゼロでのデータ競合防止**: `'a` や `'static` のような注釈を導入せず、型構造から自動導出される `Send` / `Sync` 性質、明示的 `move` によるゼロコピー所有権移転、および `scope` ブロックにおける字句スコープ包摂検査と `view` 排他検査（`E0302`）のみでスレッド安全性を静的に保証する。
 - **決定論的 C23 / `--portable-c` コード生成**: `Map` バケット非反復規則と挿入順 `List` 走査を厳守し、並行機能未使用時（`self/` コンパイラ自身のビルドを含む）にはスレッドランタイム出力をゼロに保つことで、`slc1 == slc2` バイト単位固定点と Zero-Go ブートストラップ（`bootstrap/slc_boot.c`）を維持する。
@@ -30,7 +30,7 @@ Go では `chan<- T`, `<-chan T`, `ch <- v`, `v := <-ch` の 4 箇所に `<-` �
 1. **視覚的ノイズの排除と `<` 比較演算子との非干渉**: Silica は `<...>` を文法から排除している。`<-` を導入すると `a <- b` と `a < -b` の字句的紛らわしさが生じるが、`tx.send(v)` と `rx.recv` には記号の曖昧さが一切ない。
 2. **Silica の `move` 引数モードとの完全な統一**: Silica では所有権移転を呼び出し側で `list.push(move item)` のように明示する。メソッド構文 `tx.send(move frame)` は既存の関数・メソッド呼び出しの引数モード規則と完全に一致し、新しい演算子優先順位や特殊構文を必要としない。
 3. **0 引数呼び出し括弧省略による Go 以上の簡潔さ**: Silica では 0 引数メソッドの `()` を省略できるため、受信は `let msg = rx.recv`、クローズは `tx.close`、複製は `tx.clone`、タスク待機は `h.join` と記述でき、`<-rx` よりも自然言語に近い高い可読性を実現する。
-4. **`T | None` 型との自然な統合**: `rx.recv` が `T | None`（オープン中の受信で `T` の値、クローズ済みかつ空で `none`）を返すことで、`if v != none { ... }` による絞り込み、`rx.recv ?? fallback`、`if rx.recv { case v T: ... case none: ... }` といった Silica 既存のオプショナルイディオムがそのまま機能する。
+4. **`T | None` 型との自然な統合**: `rx.recv` が `T | None`（オープン中の受信で `T` の値、クローズ済みかつ空で `none`）を返すことで、`if v != none { ... }` による絞り込み、`rx.recv ?? fallback`、`if rx.recv { v T => ... none => ... }` といった Silica 既存のオプショナルイディオムがそのまま機能する。
 
 ### 1.2 なぜ単一 `Chan[T]` ハンドルではなく `(Sender[T], Receiver[T])` 分離 + `.clone`（MPMC）なのか
 
@@ -287,44 +287,44 @@ pub fn render_parallel(mut canvas Canvas) {
 
 ### 4.1 構文と評価モデル
 
-`select` は複数のチャネル送受信操作（および任意のタイムアウトまたは非ブロッキング `else:`）を同時に待ち受け、準備完了となったアームを **1 つだけ**実行する。Silica の分岐 `if` と完全に統一された `case ...:` 構文をとり、**文としても値を返す式としても**使用できる。
+`select` は複数のチャネル送受信操作（および任意のタイムアウトまたは非ブロッキング `_ =>`）を同時に待ち受け、準備完了となったアームを **1 つだけ**実行する。Silica の分岐 `if` と完全に統一された `arm =>` 構文をとり、**文としても値を返す式としても**使用できる。
 
 ```silica
 select {
-case frame = frame_rx.recv:
+frame = frame_rx.recv => {
     if frame != none {
         present(move frame)
     } else {
         running = false
     }
-case ok = stats_tx.send(cur_stats):
+}
+ok = stats_tx.send(cur_stats) => {
     if !ok {
         stats_enabled = false
     }
-case ctrl_rx.recv:
-    running = false
-case after_ms(16):
-    present_cached_frame()
+}
+ctrl_rx.recv => running = false
+after_ms(16) => present_cached_frame()
 }
 ```
 
 各アーム（`SelectArm`）は以下の 4 種類のいずれかをとる（アーム数 0 の空 `select {}` は永久デッドロックとなるためコンパイルエラー `E0315`）。
 
 1. **受信アーム**:
-   - 束縛あり: `case ident = rx_expr.recv:` — `rx_expr` は `Receiver[T]` 型。`ident` はそのアームのブロックスコープ内で **`T | None` 型**に不変束縛される（要素受信時は `T` の値、チャネルがクローズ済みかつ空なら `none`）。
-   - 束縛なし（破棄）: `case _ = rx_expr.recv:` または `case rx_expr.recv:` — 受信した `T | None` を即座に破棄（値があり `T` が `NeedsDrop` なら自動 `drop`）してアーム本体を実行する。`Chan[void]` による完了通知チャネルに最適。
-   - **閉じたチャネルの安全性**: Go では閉じたチャネルからゼロ値が返るため `ok` の確認漏れによる無限スピンバグが多発するが、Silica では `ident` が常に `T | None` 型となるため、`!= none` や `case` で絞り込まない限り `T` として誤用できない。
+   - 束縛あり: `ident = rx_expr.recv =>` — `rx_expr` は `Receiver[T]` 型。`ident` はそのアームのブロックスコープ内で **`T | None` 型**に不変束縛される（要素受信時は `T` の値、チャネルがクローズ済みかつ空なら `none`）。
+   - 束縛なし（破棄）: `_ = rx_expr.recv =>` または `rx_expr.recv =>` — 受信した `T | None` を即座に破棄（値があり `T` が `NeedsDrop` なら自動 `drop`）してアーム本体を実行する。`Chan[void]` による完了通知チャネルに最適。
+   - **閉じたチャネルの安全性**: Go では閉じたチャネルからゼロ値が返るため `ok` の確認漏れによる無限スピンバグが多発するが、Silica では `ident` が常に `T | None` 型となるため、`!= none` や分岐 `if` で絞り込まない限り `T` として誤用できない。
 2. **送信アーム**:
-   - 束縛あり: `case ok = tx_expr.send(val_expr):` — `tx_expr` は `Sender[T]` 型。`ok` は `bool` 型（送信成功で `true`、`rx_count == 0` の下流切断で `false`）。
-   - 束縛なし: `case tx_expr.send(val_expr):` — 戻り値 `bool` を無視してアーム本体を実行する。
+   - 束縛あり: `ok = tx_expr.send(val_expr) =>` — `tx_expr` は `Sender[T]` 型。`ok` は `bool` 型（送信成功で `true`、`rx_count == 0` の下流切断で `false`）。
+   - 束縛なし: `tx_expr.send(val_expr) =>` — 戻り値 `bool` を無視してアーム本体を実行する。
    - 対象チャネルが明示的に `tx.close` されていた場合は単体 `tx.send` と同じく send-on-closed パニックとなる。
 3. **モノトニック・タイムアウトアーム（最大 1 個）**:
-   - `case after_ms(dur_expr):` / `case after_us(dur_expr):` / `case after_ns(dur_expr):`
+   - `after_ms(dur_expr) =>` / `after_us(dur_expr) =>` / `after_ns(dur_expr) =>`
    - `dur_expr` は `u64`（または非負の型なし整数リテラル）。OS の単調増加クロック（`CLOCK_MONOTONIC`）基準で指定時間内にどのチャネルアームも成立しなかった場合に選択される。
    - Go の `time.After(...)` と異なり、**ヒープチャネル割り当てもタイマースレッド生成も一切行わず**、待機コンテキストの `pthread_cond_timedwait` デッドラインとしてゼロアロケーションで実行される。
-4. **非ブロッキング `else:` アーム（最大 1 個）**:
-   - `else:` — ポーリング時点で即座に成立可能なチャネルアームが 1 つもない場合、ブロックせず即座に `else:` アームを実行する。
-   - `else:` と `after_*` を同一 `select` 内に同時記述すると `after_*` が到達不能となるため、コンパイルエラー `E0315` とする。
+4. **非ブロッキング `_ =>` アーム（最大 1 個）**:
+   - `_ =>` — ポーリング時点で即座に成立可能なチャネルアームが 1 つもない場合、ブロックせず即座に `_ =>` アームを実行する。
+   - `_ =>` と `after_*` を同一 `select` 内に同時記述すると `after_*` が到達不能となるため、コンパイルエラー `E0315` とする。
 
 - **式としての `select`**:
   `select` が値コンテキスト（`let x = select { ... }` や関数の末尾式）に置かれた場合、すべてのアームの末尾式は同一の型 `R`（非 `void`）を持たなければならない（`E0201`）。
@@ -335,9 +335,9 @@ case after_ms(16):
 
 1. **ヘッダ式の単一先行評価**: `select` に入ると、上から宣言順に各アームのチャネル式（`rx_expr`, `tx_expr`）、送信ペイロード式（`val_expr`）、およびタイムアウト時間式（`dur_expr`）が **ちょうど 1 回ずつ**評価され、スタック上の一時スロットに格納される。
 2. **`Move` 送信引数の確定的消費と未選択時自動 `drop`**:
-   - `case tx.send(move pkt):` のように送信アームに `move pkt`（または `Move` 型の右辺値式 `make_pkt()`）を渡した場合、`pkt` は `select` 突入時の先行評価で一時スロット `__sel_val_k` へムーブ（`slc_take_*`）され、**どのアームが選択された場合でも元の変数 `pkt` は消費済み（`defMoved = true`）**となる。
+   - `tx.send(move pkt) =>` のように送信アームに `move pkt`（または `Move` 型の右辺値式 `make_pkt()`）を渡した場合、`pkt` は `select` 突入時の先行評価で一時スロット `__sel_val_k` へムーブ（`slc_take_*`）され、**どのアームが選択された場合でも元の変数 `pkt` は消費済み（`defMoved = true`）**となる。
    - その送信アーム `k` が選択された場合、`__sel_val_k` の所有権がチャネルへ移転される。
-   - **別のアーム（受信アーム・別送信アーム・`after_*`・`else:`）が選択された場合**、アーム本体の実行に入る直前に未選択送信スロット `__sel_val_k` に対して `slc_drop_<T>(&__sel_val_k)` が確定的に呼び出される。
+   - **別のアーム（受信アーム・別送信アーム・`after_*`・`_ =>`）が選択された場合**、アーム本体の実行に入る直前に未選択送信スロット `__sel_val_k` に対して `slc_drop_<T>(&__sel_val_k)` が確定的に呼び出される。
    - これにより、実行経路によらず変数のムーブ状態が静的に一意に定まり、二重解放もメモリリークも絶対に発生しない。（送信失敗時に `pkt` の所有権を手元に残して回収したい場合は 2.4 節の `tx.trySend(move pkt)` を使用する。）
 
 ### 4.3 公平性（擬似乱数ポーリング順）と決定論的再現 (`SLC_SELECT_SEED`)
@@ -418,7 +418,7 @@ Silica ではユーザが `impl Send for MyType` のようなトレイト実装�
 | `E0312` | **暗黙キャプチャ違反**: インライン `spawn(captures...) { ... }` または `s.spawn(captures...) { ... }` ブロック内で、キャプチャリストに明示列挙されていない外側ローカル変数を参照した場合。 |
 | `E0313` | **生ポインタの非 `unsafe` スレッド境界越え**: `*const T` / `*mut T`（または `@unsafe_send` を持たない生ポインタ内包型）を `Chan[T]` に指定したか、`unsafe` ブロック外で `spawn` / `s.spawn` に渡した場合。 |
 | `E0314` | **未使用 `JoinHandle[T]` の暗黙破棄**: 非スコープ `spawn` の戻り値 `JoinHandle[T]` を変数束縛・格納・`.join`・`.detach` のいずれもせずに式文として破棄した場合。 |
-| `E0315` | **不正な `select` 構造**: アームが空の `select {}`、`recv` / `send` / `after_*` 以外の式を持つ `case`、重複する `else:` または重複する `after_*`、あるいは非ブロッキング `else:` と到達不能な `after_*` の同時指定。 |
+| `E0315` | **不正な `select` 構造**: アームが空の `select {}`、`recv` / `send` / `after_*` 以外の式を持つアーム、重複する `_ =>` または重複する `after_*`、あるいは非ブロッキング `_ =>` と到達不能な `after_*` の同時指定。 |
 | `E0316` | **構造化スコープ `scope` の借用脱出違反**: `scope s { ... }` の内部で宣言されたローカル変数を借用して `s.spawn` に渡した場合、または `scope s` 内のループ内部で変更借用 `mut` を `s.spawn` に渡した場合。 |
 
 ---
@@ -556,17 +556,18 @@ fn cpu_ppu_thread(
         if paused {
             // ポーズ中: ビジーウェイトなしで制御コマンドまたは 16ms タイムアウトを待機
             select {
-            case msg = ctrl_rx.recv:
+            msg = ctrl_rx.recv => {
                 if msg != none {
                     if msg {
-                    case .Input(p): pad = p
-                    case .SetPaused(p): paused = p
-                    case .Shutdown: running = false
+                    .Input(p) => pad = p
+                    .SetPaused(p) => paused = p
+                    .Shutdown => running = false
                     }
                 } else {
                     running = false
                 }
-            case after_ms(16):
+            }
+            after_ms(16) => {}
             }
             continue
         }
@@ -575,23 +576,25 @@ fn cpu_ppu_thread(
         var drain_ctrl = true
         for drain_ctrl {
             select {
-            case msg = ctrl_rx.recv:
+            msg = ctrl_rx.recv => {
                 if msg != none {
                     if msg {
-                    case .Input(p): pad = p
-                    case .SetPaused(p):
+                    .Input(p) => pad = p
+                    .SetPaused(p) => {
                         paused = p
                         drain_ctrl = false
-                    case .Shutdown:
+                    }
+                    .Shutdown => {
                         running = false
                         drain_ctrl = false
+                    }
                     }
                 } else {
                     running = false
                     drain_ctrl = false
                 }
-            else:
-                drain_ctrl = false
+            }
+            _ => drain_ctrl = false
             }
         }
         if !running || paused {
@@ -600,7 +603,7 @@ fn cpu_ppu_thread(
 
         // 空きフレームバッファまたは即時 Shutdown を select で待ち受け
         select {
-        case buf = recycle_rx.recv:
+        buf = recycle_rx.recv => {
             if buf != none {
                 var fb = move buf
                 frame_no += 1
@@ -612,16 +615,18 @@ fn cpu_ppu_thread(
             } else {
                 running = false
             }
-        case msg = ctrl_rx.recv:
+        }
+        msg = ctrl_rx.recv => {
             if msg != none {
                 if msg {
-                case .Input(p): pad = p
-                case .SetPaused(p): paused = p
-                case .Shutdown: running = false
+                .Input(p) => pad = p
+                .SetPaused(p) => paused = p
+                .Shutdown => running = false
                 }
             } else {
                 running = false
             }
+        }
         }
     }
     frame_no
@@ -702,20 +707,21 @@ fn core_loop(
 
     for alive {
         select {
-        case msg = cmd_rx.recv:
+        msg = cmd_rx.recv => {
             if msg != none {
                 if msg {
-                case .KeyMask(m): keys = m
-                case .Reset: seq = 0
-                case .Stop: alive = false
+                .KeyMask(m) => keys = m
+                .Reset => seq = 0
+                .Stop => alive = false
                 }
             } else {
                 alive = false
             }
-        case after_ms(16):
+        }
+        after_ms(16) => {
             // 16ms 周期で空きバッファがあれば 1 フレーム生成して UI へ非ブロッキング送出
             if recycle_rx.tryRecv {
-            case .Item(buf):
+            .Item(buf) => {
                 var frame = move buf
                 seq += 1
                 frame.seq = seq
@@ -724,15 +730,15 @@ fn core_loop(
                     frame.pixels[i] = color
                 }
                 if video_tx.trySend(move frame) {
-                case .Sent:
-                case .Full(_unused):
-                case .Closed(_unused):
-                    alive = false
+                .Sent => {}
+                .Full(_unused) => {}
+                .Closed(_unused) => alive = false
                 }
-            case .Empty:
-            case .Closed:
-                alive = false
             }
+            .Empty => {}
+            .Closed => alive = false
+            }
+        }
         }
     }
 }
@@ -771,17 +777,16 @@ pub fn emu_host_set_keys(host *mut EmuFfiHost, key_mask u8) bool {
 pub fn emu_host_poll_frame(host *mut EmuFfiHost, out_rgba *mut u32) bool {
     unsafe {
         if host->video_rx.tryRecv {
-        case .Item(frame):
+        .Item(frame) => {
             host->latest_seq = frame.seq
             for i in 0..<23040 {
                 out_rgba[i] = frame.pixels[i]
             }
             let _ = host->recycle_tx.trySend(move frame)
             true
-        case .Empty:
-            false
-        case .Closed:
-            false
+        }
+        .Empty => false
+        .Closed => false
         }
     }
 }
@@ -915,7 +920,7 @@ typedef struct slc_chan {
 2. **実行アルゴリズム**:
    - **Step 1 (シャッフル & 高速ロック順序確定)**: スレッドローカル `xorshift64*` でアームインデックス順列 `perm[0..K-1]` を Fisher–Yates シャッフルする。全参加チャネル `ch` をアドレス昇順でロックする。
    - **Step 2 (即時成立検査)**: `perm` 順に各アームを検査し、即座に送受信可能（またはクローズ済み受信／`rx_count == 0` 送信）な最初のアームが見つかれば、その場でデータ転送を行って全チャネルをアンロックし、未選択送信アームの一時 `Move` 値を `slc_drop_*` して該当アームへ分岐する。
-   - **Step 3 (`else:` 分岐または待機キュー登録)**: 即時成立アームがなく `else:` があれば全チャネルをアンロックして `else:` へ進む。なければスレッドローカルの `ctx`（`chosen_arm = -1, done = false`）を参照するスタック上の `slc_waiter_t nodes[K]` を各チャネルの `send_q` / `recv_q` に連結してから全チャネルをアンロックする。
+   - **Step 3 (`_ =>` 分岐または待機キュー登録)**: 即時成立アームがなく `_ =>` があれば全チャネルをアンロックして `_ =>` へ進む。なければスレッドローカルの `ctx`（`chosen_arm = -1, done = false`）を参照するスタック上の `slc_waiter_t nodes[K]` を各チャネルの `send_q` / `recv_q` に連結してから全チャネルをアンロックする。
    - **Step 4 (スリープと単一勝者確定)**: `ctx.wakeup_mtx` をロックし、`!ctx.done` の間 `pthread_cond_wait`（`after_*` がある場合は `CLOCK_MONOTONIC` 絶対時刻に対する `pthread_cond_timedwait`）でスリープする。別スレッドがチャネル操作を行う際は `ch->mtx` → `w->ctx->wakeup_mtx` の順でロックし、`chosen_arm == -1` のときのみ勝者権を獲得して `chosen_arm = w->arm_idx` の書き込みと要素直接コピーをアトミックに行うため、**2 つのチャネルが同時刻に発火しても高々 1 アームしか絶対に成立しない**。タイムアウト起床時に `chosen_arm == -1` であれば `chosen_arm = SLC_SEL_TIMEOUT` を確定する。
    - **Step 5 (待機ノード解除とクリーンアップ)**: 再び参加チャネルをアドレス昇順でロックし、残存している `nodes[i]`（`enqueued == true`）を双方向リストから O(1) で外してアンロックする。未選択送信アームの一時 `Move` 値をすべて `slc_drop_*` した後、`chosen_arm` に対応するアーム本体を実行する。
 
@@ -956,7 +961,7 @@ typedef struct slc_chan {
 4. **C23 / `--portable-c` コード生成 (`internal/codegen`)**: `slc_chan_t` リングバッファ＋ランデブーランタイム、`pthread_create` トランポリン、`-pthread` 自動リンク、Send-on-Closed / Double-Close パニック検査、ASan/LSan/TSan E2E テストスイート。
 
 ### Phase 2: `select` 多重化・`for v in rx`・構造化並行性 `scope`（Stage 0 `internal/*`）
-1. **字句・構文解析**: `TokenSelect`, `TokenScope`、`SelectExpr`（`recv`, `send`, `after_ms`/`after_us`/`after_ns`, `else:`）、`ScopeStmt`（`scope s { s.spawn ... }`）のパーサ実装。
+1. **字句・構文解析**: `TokenSelect`, `TokenScope`、`SelectExpr`（`recv`, `send`, `after_ms`/`after_us`/`after_ns`, `_ =>`）、`ScopeStmt`（`scope s { s.spawn ... }`）のパーサ実装。
 2. **チェッカ・借用チェッカ**:
    - `Receiver[T]` に対する `for v in rx` / `for i, v in rx`（要素 Move 所有権束縛）。
    - `select` の型検査、未選択 `Move` 送信引数の確定的消費規則、`E0315` 診断。

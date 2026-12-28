@@ -11,7 +11,7 @@ Prioritized core principles:
 2. **Pragmatic static safety (ownership without lifetime complexity)**:
    Explicit `mut`/`move`, automatic deterministic `drop`, and second-class borrows (slices and `view`s) statically prevent memory errors and aliasing bugs without lifetime annotation noise. Low-level operations are isolated in `unsafe`.
 3. **Minimal symbols & keywords with low real-world boilerplate**:
-   Unify overlapping mechanisms to keep symbols and reserved words small (`T | E` + `None` unions, flow-sensitive narrowing, unified `if` branching with `else:`, contextual `is` and built-in `None` without reserving new keywords) while eliminating frequent boilerplate (colon-free type annotations, optional semicolons, `()` omission on reads, `..` cascades, and `??` default coalescing).
+   Unify overlapping mechanisms to keep symbols and reserved words small (`T | E` + `None` unions, flow-sensitive narrowing, unified `if` branching with `=>` / `_ =>`, contextual `is` and built-in `None` without reserving new keywords) while eliminating frequent boilerplate (colon-free type annotations, optional semicolons, `()` omission on reads, `..` cascades, and `??` default coalescing).
 4. **"What you see is what runs" transparency & unambiguous grammar for fast compilation**:
    No implicit numeric conversions or hidden runtime costs (no implicit union-to-union retagging or silent copies); memory layout, control flow, and ownership transfers remain visible in source. An unambiguous grammar (minimal lookahead, local type inference, single-pass linear analysis) keeps compile times fast and the compiler simple enough to self-host (`self/`). `--debug` enables thorough runtime checks with zero release overhead.
 
@@ -398,6 +398,6 @@ A thread that waits looks at the queue for a short time and then sleeps.
 | `E0315` | Unconsumed, discarded, or overwritten `@linear` value |
 | `E0401` | `bits(...)` pattern width mismatch vs scrutinee width |
 | `E0409` | Unreachable `bits(...)` arm (shadowed by preceding arms) |
-| `E0410` | Non-exhaustive branching `if` (missing concrete value, or missing `else:` on a tagless form used as a value) |
+| `E0410` | Non-exhaustive branching `if` (missing concrete value, or missing `_ =>` on a tagless form used as a value) |
 | `E0412` | Expression statement without effect, or a dropped value that may be an `error` |
 | `E0501` | `@gpu_layout(storage|uniform)` or `@gpu_pod` host/WGSL layout mismatch or disallowed field type |
