@@ -5625,45 +5625,6 @@ impl Codegen {
             s.pushByte('('); s.pushString(c_type_str(prog, ft)); s.pushByte(')'); s.pushString(tmp); s.pushStr("; })")
             s
         }
-        21 | 22 => {
-            let s1 = self.emit_expr(ast, prog, ast.call_args[ast.u32_pool[args_start]].expr_id)
-            let s2 = self.emit_expr(ast, prog, ast.call_args[ast.u32_pool[(args_start + 1).usize]].expr_id)
-            let xt = prog.expr_types[a0]
-            let xi = prog.types.infos[xt]
-            let w u64 = if xi.width > 0 { xi.width.u64 } else { 64 }
-            var mask = String.new
-            mask.pushU64(full_mask_u64(w.u8)); mask.pushStr("ULL")
-            // the half carry leaves the low nibble of a byte, bit 11 of 16 bits, and the low half of the others
-            let h_bits u64 = if w == 16 { 12 } else if w > 1 { w / 2 } else { 1 }
-            var hm = String.new
-            hm.pushU64(full_mask_u64(h_bits.u8)); hm.pushStr("ULL")
-            let t = self.next_temp("alu")
-            var a = t.clone; a.pushStr("_a")
-            var b = t.clone; b.pushStr("_b")
-            var c = t.clone; c.pushStr("_c")
-            var r = t.clone; r.pushStr("_r")
-            var s = String.from("({ uint64_t "); s.pushString(a); s.pushStr(" = (uint64_t)("); s.pushString(s0); s.pushStr(") & "); s.pushString(mask)
-            s.pushStr("; uint64_t "); s.pushString(b); s.pushStr(" = (uint64_t)("); s.pushString(s1); s.pushStr(") & "); s.pushString(mask)
-            s.pushStr("; uint64_t "); s.pushString(c); s.pushStr(" = (uint64_t)("); s.pushString(s2); s.pushStr(") & 1ULL; uint64_t "); s.pushString(r)
-            let sign = if op == 21 { " + " } else { " - " }
-            s.pushStr(" = ("); s.pushString(a); s.pushStr(sign); s.pushString(b); s.pushStr(sign); s.pushString(c); s.pushStr(") & "); s.pushString(mask)
-            s.pushStr("; ("); s.pushString(c_type_str(prog, ft)); s.pushStr("){ .val = "); s.pushByte('('); s.pushString(c_type_str(prog, xt)); s.pushByte(')')
-            if xi.is_signed && w < 64 { s.pushStr("slc_sx("); s.pushString(r); s.pushStr(", "); s.pushU64(w); s.pushStr("U)") } else { s.pushString(r) }
-            s.pushStr(", .z = "); s.pushString(r); s.pushStr(" == 0, .h = ("); s.pushString(a); s.pushStr(" & "); s.pushString(hm)
-            if op == 21 {
-                s.pushStr(") + ("); s.pushString(b); s.pushStr(" & "); s.pushString(hm); s.pushStr(") + "); s.pushString(c); s.pushStr(" > "); s.pushString(hm)
-                // the carry leaves the top bit when the sum is smaller than an operand
-                s.pushStr(", .c = "); s.pushString(r); s.pushStr(" < "); s.pushString(a); s.pushStr(" || ("); s.pushString(c); s.pushStr(" && "); s.pushString(r); s.pushStr(" == "); s.pushString(a)
-                s.pushStr("), .v = ((~("); s.pushString(a); s.pushStr(" ^ "); s.pushString(b)
-            } else {
-                s.pushStr(") < ("); s.pushString(b); s.pushStr(" & "); s.pushString(hm); s.pushStr(") + "); s.pushString(c)
-                s.pushStr(", .c = "); s.pushString(a); s.pushStr(" < "); s.pushString(b); s.pushStr(" || ("); s.pushString(c); s.pushStr(" && "); s.pushString(a); s.pushStr(" == "); s.pushString(b)
-                s.pushStr("), .v = (((" ); s.pushString(a); s.pushStr(" ^ "); s.pushString(b)
-            }
-            s.pushStr(") & ("); s.pushString(a); s.pushStr(" ^ "); s.pushString(r); s.pushStr(")) >> "); s.pushU64(w - 1)
-            s.pushStr(") & 1U, .n = ("); s.pushString(r); s.pushStr(" >> "); s.pushU64(w - 1); s.pushStr(") & 1U }; })")
-            s
-        }
         43 => {
             // the carry out of bit `ft`: the sum of the bits up to it does not fit
             let t = self.next_temp("cy")

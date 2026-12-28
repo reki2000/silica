@@ -1,23 +1,25 @@
 package main
 
+import std.alu
+
 fn next(mut n u32) u8 { n += 1; n.u8 }
 
 fn main() i32 {
-    let a = 0x7FFF.u16.aluAdd(1, 0)
+    let a = alu.addU16(0x7FFF, 1, 0)
     assertTrue(a.val == 0x8000 && a.v == 1 && a.n == 1 && a.h == 1 && a.c == 0 && a.z == 0)
-    let b = alu.sub(0.u32, 0xFFFFFFFF, 1)
+    let b = alu.subU32(0, 0xFFFFFFFF, 1)
     assertTrue(b.val == 0 && b.c == 1 && b.z == 1 && b.v == 0)
-    let c = 0xFFFFFFFFFFFFFFFF.u64.aluAdd(0, 1)
+    let c = alu.addU64(0xFFFFFFFFFFFFFFFF, 0, 1)
     assertTrue(c.val == 0 && c.c == 1 && c.z == 1 && c.h == 1)
-    let d = 0x8000000000000000.u64.aluSub(1, 0)
+    let d = alu.subU64(0x8000000000000000, 1, 0)
     assertTrue(d.val == 0x7FFFFFFFFFFFFFFF && d.v == 1 && d.c == 0 && d.h == 1)
     let e i8 = -128
-    let f = e.aluSub(1, 0)
+    let f = alu.subI8(e, 1, 0)
     assertTrue(f.val == 127 && f.v == 1 && f.n == 0)
     var n u32 = 0
-    let g = next(mut n).aluSub(next(mut n), 0)
+    let g = alu.subU8(next(mut n), next(mut n), 0)
     assertTrue(g.val == 0xFF && g.c == 1 && g.h == 1 && n == 2)
-    let h = 3.u8.aluAdd(4.u8.aluAdd(5, 0).val, 1)
+    let h = alu.addU8(3, alu.addU8(4, 5, 0).val, 1)
     assertEq(h.val, 13)
     assertEq(bits.carryAt(63, 0xFFFFFFFFFFFFFFFF, 0, 1), 1)
     assertEq(bits.carryAt(11, 0xFFF.u16, 1, 0), 1)

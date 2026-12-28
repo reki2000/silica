@@ -18,6 +18,8 @@ Based on [`examples/sm83/sm83.slc`](examples/sm83/sm83.slc):
 ```silica
 package sm83
 
+import std.alu
+
 bitstruct Flags : u8 {
     z u1
     n u1
@@ -65,7 +67,7 @@ impl Sm83 {
         }
         bits(10_000, src u3) => {
             let v = bus.read8(src.u16)
-            let r = a.aluAdd(v, 0)
+            let r = alu.addU8(a, v, 0)
             a = r.val
             f ..z = r.z ..n = 0 ..h = r.h ..c = r.c
             4
@@ -114,7 +116,7 @@ See the [`slc` CLI Manual](docs/CLI.md) for all subcommands, flags, targets, and
 
 | Example | Description |
 | :--- | :--- |
-| [`examples/sm83/`](examples/sm83/) | `Pocket8` (SM83 8-bit handheld) CPU core with `bitstruct`, `view`, `bits(...)`, `aluAdd`, `@export(flutter)`, and Dart FFI host ([`dart_host/`](examples/sm83/dart_host/)) |
+| [`examples/sm83/`](examples/sm83/) | `Pocket8` (SM83 8-bit handheld) CPU core with `bitstruct`, `view`, `bits(...)`, `std.alu`, `@export(flutter)`, and Dart FFI host ([`dart_host/`](examples/sm83/dart_host/)) |
 | [`examples/boids_flutter/`](examples/boids_flutter/) | 16k-particle 2D Boids flock: spatial hash grid + 4-thread `thread.scope` physics in Silica, uploaded via `std.gpu` `Ring` for GPU trail/splat rendering into a Flutter external `Texture` |
 | [`examples/mini_lang/`](examples/mini_lang/) | Multi-file mini language lexer/AST/evaluator using tagged `enum`s, `List[T]`, `Map[K, V]`, and `String` |
 | [`examples/jit_vm/`](examples/jit_vm/) | Bytecode-to-IR peephole JIT compiler (instruction fusion & immediate folding) with `@interp` / `become` tail-call dispatch |

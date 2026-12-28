@@ -1,0 +1,121 @@
+package alu
+
+/// Result of an ALU add or subtract operation along with status flags:
+/// - `val`: wrapping result
+/// - `z`: zero (`val == 0`)
+/// - `h`: half-carry / half-borrow (bit 3 for 8-bit, bit 11 for 16-bit, low half for 32/64-bit)
+/// - `c`: carry out (add) or borrow (sub)
+/// - `v`: signed two's-complement overflow
+/// - `n`: sign bit (MSB of `val`)
+pub struct Flags[T] {
+    val T
+    z u1
+    h u1
+    c u1
+    v u1
+    n u1
+}
+
+fn flag(b bool) u1 = if b { 1 } else { 0 }
+
+fn add_raw(a u64, b u64, cin u1, mask u64, h_mask u64, sign_shift u64) Flags[u64] {
+    let c = cin.u64
+    let r = (a + b + c) & mask
+    Flags{
+        val: r,
+        z: flag(r == 0),
+        h: flag((a & h_mask) + (b & h_mask) + c > h_mask),
+        c: flag(r < a || (c != 0 && r == a)),
+        v: (((~(a ^ b) & (a ^ r)) >> sign_shift) & 1).u1,
+        n: ((r >> sign_shift) & 1).u1,
+    }
+}
+
+fn sub_raw(a u64, b u64, bin u1, mask u64, h_mask u64, sign_shift u64) Flags[u64] {
+    let c = bin.u64
+    let r = (a - b - c) & mask
+    Flags{
+        val: r,
+        z: flag(r == 0),
+        h: flag((a & h_mask) < (b & h_mask) + c),
+        c: flag(a < b || (c != 0 && a == b)),
+        v: ((((a ^ b) & (a ^ r)) >> sign_shift) & 1).u1,
+        n: ((r >> sign_shift) & 1).u1,
+    }
+}
+
+pub fn addU8(a u8, b u8, cin u1) Flags[u8] {
+    let r = add_raw(a.u64, b.u64, cin, 0xFF, 0x0F, 7)
+    Flags{val: r.val.u8, z: r.z, h: r.h, c: r.c, v: r.v, n: r.n}
+}
+
+pub fn subU8(a u8, b u8, bin u1) Flags[u8] {
+    let r = sub_raw(a.u64, b.u64, bin, 0xFF, 0x0F, 7)
+    Flags{val: r.val.u8, z: r.z, h: r.h, c: r.c, v: r.v, n: r.n}
+}
+
+pub fn addU16(a u16, b u16, cin u1) Flags[u16] {
+    let r = add_raw(a.u64, b.u64, cin, 0xFFFF, 0x0FFF, 15)
+    Flags{val: r.val.u16, z: r.z, h: r.h, c: r.c, v: r.v, n: r.n}
+}
+
+pub fn subU16(a u16, b u16, bin u1) Flags[u16] {
+    let r = sub_raw(a.u64, b.u64, bin, 0xFFFF, 0x0FFF, 15)
+    Flags{val: r.val.u16, z: r.z, h: r.h, c: r.c, v: r.v, n: r.n}
+}
+
+pub fn addU32(a u32, b u32, cin u1) Flags[u32] {
+    let r = add_raw(a.u64, b.u64, cin, 0xFFFFFFFF, 0xFFFF, 31)
+    Flags{val: r.val.u32, z: r.z, h: r.h, c: r.c, v: r.v, n: r.n}
+}
+
+pub fn subU32(a u32, b u32, bin u1) Flags[u32] {
+    let r = sub_raw(a.u64, b.u64, bin, 0xFFFFFFFF, 0xFFFF, 31)
+    Flags{val: r.val.u32, z: r.z, h: r.h, c: r.c, v: r.v, n: r.n}
+}
+
+pub fn addU64(a u64, b u64, cin u1) Flags[u64] =
+    add_raw(a, b, cin, 0xFFFFFFFFFFFFFFFF, 0xFFFFFFFF, 63)
+
+pub fn subU64(a u64, b u64, bin u1) Flags[u64] =
+    sub_raw(a, b, bin, 0xFFFFFFFFFFFFFFFF, 0xFFFFFFFF, 63)
+
+pub fn addI8(a i8, b i8, cin u1) Flags[i8] {
+    let r = addU8(a.u8, b.u8, cin)
+    Flags{val: r.val.i8, z: r.z, h: r.h, c: r.c, v: r.v, n: r.n}
+}
+
+pub fn subI8(a i8, b i8, bin u1) Flags[i8] {
+    let r = subU8(a.u8, b.u8, bin)
+    Flags{val: r.val.i8, z: r.z, h: r.h, c: r.c, v: r.v, n: r.n}
+}
+
+pub fn addI16(a i16, b i16, cin u1) Flags[i16] {
+    let r = addU16(a.u16, b.u16, cin)
+    Flags{val: r.val.i16, z: r.z, h: r.h, c: r.c, v: r.v, n: r.n}
+}
+
+pub fn subI16(a i16, b i16, bin u1) Flags[i16] {
+    let r = subU16(a.u16, b.u16, bin)
+    Flags{val: r.val.i16, z: r.z, h: r.h, c: r.c, v: r.v, n: r.n}
+}
+
+pub fn addI32(a i32, b i32, cin u1) Flags[i32] {
+    let r = addU32(a.u32, b.u32, cin)
+    Flags{val: r.val.i32, z: r.z, h: r.h, c: r.c, v: r.v, n: r.n}
+}
+
+pub fn subI32(a i32, b i32, bin u1) Flags[i32] {
+    let r = subU32(a.u32, b.u32, bin)
+    Flags{val: r.val.i32, z: r.z, h: r.h, c: r.c, v: r.v, n: r.n}
+}
+
+pub fn addI64(a i64, b i64, cin u1) Flags[i64] {
+    let r = addU64(a.u64, b.u64, cin)
+    Flags{val: r.val.i64, z: r.z, h: r.h, c: r.c, v: r.v, n: r.n}
+}
+
+pub fn subI64(a i64, b i64, bin u1) Flags[i64] {
+    let r = subU64(a.u64, b.u64, bin)
+    Flags{val: r.val.i64, z: r.z, h: r.h, c: r.c, v: r.v, n: r.n}
+}

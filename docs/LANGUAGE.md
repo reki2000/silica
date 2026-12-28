@@ -110,7 +110,7 @@ The receiver and the arguments of a call, and the operands of a binary operator,
 
 ### Bit, ALU, Math, Memory & SIMD Helpers
 
-- **ALU flags** (returns `{ val T, c u1, v u1, z u1, n u1, h u1 }`): `alu.add(a, b, cin)` / `a.aluAdd(b, cin)`, `alu.sub(a, b, bin)` / `a.aluSub(b, bin)`.
+- **ALU flags** (`import std.alu`, returns `alu.Flags[T]` `{ val T, z u1, h u1, c u1, v u1, n u1 }`): `alu.addU8` / `alu.subU8`, `alu.addU16` / `alu.subU16`, `alu.addU32` / `alu.subU32`, `alu.addU64` / `alu.subU64`, and signed `alu.addI8`..`alu.subI64`.
 - **Saturating arithmetic**: `satAdd(a, b)` / `a.satAdd(b)`, `satSub(a, b)` / `a.satSub(b)`.
 - **Bit helpers**: `x.bit(n)` (`bool`), `bits.concat(a, b, ...)`, `rol`, `ror`, `rcl`, `rcr`, `clz`, `popcnt`, `rev`, `bits.carryAt(bit, a, b, cin)`, `bits.extract(x, hi, lo)`.
 - **Unaligned endian memory ops** (on `[N]u8`, `[]u8`, `mut []u8`, `List[u8]`): `read_u16le`, `read_u32le`, `read_u16be`, `read_u32be`, `write_u16le`, `write_u32le`, `write_u16be`, `write_u32be`.
@@ -160,7 +160,7 @@ Resolution order for `x.f(args...)` / `x.f`:
 1. Direct `struct`/`bitstruct`/`view` field (`bitstruct.raw` included; colliding with a 0-arg method is `E0201`).
 2. Numeric/endian type conversion or `.native`.
 3. Method from `impl ... for TypeOf(x)`.
-4. Built-in UFCS helper (`aluAdd`, `rol`, `satAdd`, `store`, `swizzleDyn`, etc.).
+4. Built-in UFCS helper (`rol`, `satAdd`, `store`, `swizzleDyn`, etc.).
 5. Free function `f(x, args...)` in the same package.
 
 Dart-style `..` cascades sit immediately above assignment `=`:

@@ -1,5 +1,7 @@
 package sm83
 
+import std.alu
+
 bitstruct Flags : u8 {
     z u1
     n u1
@@ -118,28 +120,28 @@ impl Sm83 {
         }
         bits(10_000, src u3) => {
             let v = self.get_reg8(src, bus)
-            let r = self.a.aluAdd(v, 0)
+            let r = alu.addU8(self.a, v, 0)
             self.a = r.val
             self.f ..z = r.z ..n = 0 ..h = r.h ..c = r.c
             if src == 6 { 8 } else { 4 }
         }
         bits(10_001, src u3) => {
             let v = self.get_reg8(src, bus)
-            let r = self.a.aluAdd(v, self.f.c)
+            let r = alu.addU8(self.a, v, self.f.c)
             self.a = r.val
             self.f ..z = r.z ..n = 0 ..h = r.h ..c = r.c
             if src == 6 { 8 } else { 4 }
         }
         bits(10_010, src u3) => {
             let v = self.get_reg8(src, bus)
-            let r = self.a.aluSub(v, 0)
+            let r = alu.subU8(self.a, v, 0)
             self.a = r.val
             self.f ..z = r.z ..n = 1 ..h = r.h ..c = r.c
             if src == 6 { 8 } else { 4 }
         }
         bits(00, dst u3, 100) => {
             let v = self.get_reg8(dst, bus)
-            let r = v.aluAdd(1, 0)
+            let r = alu.addU8(v, 1, 0)
             let old_c = self.f.c
             self.set_reg8(dst, r.val, mut bus)
             self.f ..z = r.z ..n = 0 ..h = r.h ..c = old_c

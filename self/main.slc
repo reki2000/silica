@@ -519,6 +519,8 @@ fn load_and_parse(target String, mut sm SourceMap, mut ast Ast, mut diags DiagBa
                 pkg_dir = find_stdlib_dir("thread")
             } else if imp == "std.gpu" {
                 pkg_dir = find_stdlib_dir("gpu")
+            } else if imp == "std.alu" {
+                pkg_dir = find_stdlib_dir("alu")
             } else {
                 let rel = import_to_rel_path(imp)
                 pkg_dir = join_path(root_dir, rel)
