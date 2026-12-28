@@ -1560,3 +1560,126 @@ impl Box { mut fn swap(move s String) String { let old = move self.s
  old } }
 fn f() usize { var b = Box{s: big(), n: 1}
  b.swap(big()).len + b.s.len }
+=== let_assign E0303
+package a
+struct S { a u32 }
+impl S { mut fn inc() { self.a += 1 } }
+fn f() { let x u32 = 1
+ x = 2 }
+=== let_compound E0303
+package a
+struct S { a u32 }
+impl S { mut fn inc() { self.a += 1 } }
+fn f() { let x u32 = 1
+ x += 2 }
+=== let_field E0303
+package a
+struct S { a u32 }
+impl S { mut fn inc() { self.a += 1 } }
+fn f(s S) { let t = s
+ t.a = 2 }
+=== let_array_element E0303
+package a
+struct S { a u32 }
+impl S { mut fn inc() { self.a += 1 } }
+fn f() { let a = [1.u32, 2]
+ a[0] = 2 }
+=== let_mut_method E0303
+package a
+struct S { a u32 }
+impl S { mut fn inc() { self.a += 1 } }
+fn f(s S) { let t = s
+ t.inc() }
+=== let_push E0303
+package a
+struct S { a u32 }
+impl S { mut fn inc() { self.a += 1 } }
+fn f() { let l = List[u32].new
+ l.push(1) }
+=== let_mut_argument E0303
+package a
+struct S { a u32 }
+impl S { mut fn inc() { self.a += 1 } }
+fn g(mut x u32) { x = 1 }
+fn f() { let x u32 = 1
+ g(mut x) }
+=== let_addr_mut E0303
+package a
+struct S { a u32 }
+impl S { mut fn inc() { self.a += 1 } }
+fn g(p *mut u32) {}
+fn f() { let x u32 = 1
+ g(&mut x) }
+=== let_mut_slice E0303
+package a
+struct S { a u32 }
+impl S { mut fn inc() { self.a += 1 } }
+fn g(s mut []u32) { s[0] = 1 }
+fn f() { let a = [1.u32, 2]
+ g(a[..<]) }
+=== let_own E0303
+package a
+struct S { a u32 }
+impl S { mut fn inc() { self.a += 1 } }
+fn f() { let o = Own[u32].new(1)
+ *o = 2 }
+=== let_tuple E0303
+package a
+struct S { a u32 }
+impl S { mut fn inc() { self.a += 1 } }
+fn f() { let (a, b) = (1.u32, 2.u32)
+ a = b }
+=== let_cascade E0303
+package a
+struct S { a u32 }
+impl S { mut fn inc() { self.a += 1 } }
+fn f(s S) { let t = s
+ t ..a = 2 }
+=== parameter_assign E0303
+package a
+struct S { a u32 }
+impl S { mut fn inc() { self.a += 1 } }
+fn f(x u32) { x = 2 }
+=== parameter_field E0303
+package a
+struct S { a u32 }
+impl S { mut fn inc() { self.a += 1 } }
+fn f(s S) { s.a = 2 }
+=== self_in_read_method E0303
+package a
+struct S { a u32 }
+impl S { mut fn inc() { self.a += 1 } }
+impl S { fn f() { self.a = 2 } }
+=== loop_variable E0303
+package a
+struct S { a u32 }
+impl S { mut fn inc() { self.a += 1 } }
+fn f() { for i in 0.u32..<3 { i = 2 } }
+=== pattern_binding E0303
+package a
+struct S { a u32 }
+impl S { mut fn inc() { self.a += 1 } }
+fn f(x u32 | None) { if x { v u32 => v = 1
+ none => {} } }
+=== let_in_closure E0303
+package a
+struct S { a u32 }
+impl S { mut fn inc() { self.a += 1 } }
+fn g(h fn(u32)) { h(1) }
+fn f() { let n u32 = 0
+ g(|x u32| { n += x }) }
+=== widen_union E0201
+package a
+struct A { v u32 }
+struct B { v u32 }
+fn f(x A | B) u32 | A | B = x
+=== narrowed_to_wrong_union E0201
+package a
+struct A { v u32 }
+struct B { v u32 }
+fn f(x u32 | A | B | None) { if x is A || x is u32 { let e A | B = x } }
+=== not_narrowed_or E0201
+package a
+struct A { v u32 }
+struct B { v u32 }
+fn f(x u32 | A | B, c bool) { if x is A || c { let e A | B = x } }

@@ -323,18 +323,26 @@ static inline SLC_UNUSED void slc_gpu_rt_enc_copy_span_to_buf(uint32_t enc_idx, 
     slc_gpu_wtape_push(t, (uint32_t)len);
 }
 static inline SLC_UNUSED void slc_gpu_rt_enc_present_tex(uint32_t enc_idx, uint32_t enc_gen, uint32_t ti, uint32_t tg, uint32_t si, uint32_t sg, uint32_t filter, bool keep_aspect, bool swap_rb, uint32_t clear_rgba) {
-    (void)enc_gen; (void)tg; (void)sg; (void)filter; (void)keep_aspect; (void)swap_rb; (void)clear_rgba;
+    (void)enc_gen; (void)tg; (void)sg;
     slc_gpu_wtape_t* t = &slc_gpu_wtapes[enc_idx];
     slc_gpu_wtape_push(t, SLC_GPU_CMD_PRESENT_TEX);
     slc_gpu_wtape_push(t, slc_gpu_wslots[ti].host_id);
     slc_gpu_wtape_push(t, slc_gpu_wslots[si].host_id);
+    slc_gpu_wtape_push(t, (filter != 0U ? 1U : 0U) | (keep_aspect ? 2U : 0U) | (swap_rb ? 4U : 0U));
+    slc_gpu_wtape_push(t, clear_rgba);
 }
 static inline SLC_UNUSED void slc_gpu_rt_enc_present_buf(uint32_t enc_idx, uint32_t enc_gen, uint32_t bi, uint32_t bg, uint32_t eoff, uint32_t w, uint32_t h, uint32_t stride_px, uint32_t si, uint32_t sg, uint32_t filter, bool keep_aspect, bool swap_rb, uint32_t clear_rgba) {
-    (void)enc_gen; (void)bg; (void)sg; (void)eoff; (void)w; (void)h; (void)stride_px; (void)filter; (void)keep_aspect; (void)swap_rb; (void)clear_rgba;
+    (void)enc_gen; (void)bg; (void)sg;
     slc_gpu_wtape_t* t = &slc_gpu_wtapes[enc_idx];
     slc_gpu_wtape_push(t, SLC_GPU_CMD_PRESENT_BUF);
     slc_gpu_wtape_push(t, slc_gpu_wslots[bi].host_id);
     slc_gpu_wtape_push(t, slc_gpu_wslots[si].host_id);
+    slc_gpu_wtape_push(t, (filter != 0U ? 1U : 0U) | (keep_aspect ? 2U : 0U) | (swap_rb ? 4U : 0U));
+    slc_gpu_wtape_push(t, clear_rgba);
+    slc_gpu_wtape_push(t, eoff);
+    slc_gpu_wtape_push(t, w);
+    slc_gpu_wtape_push(t, h);
+    slc_gpu_wtape_push(t, stride_px != 0U ? stride_px : w);
 }
 static inline SLC_UNUSED void slc_gpu_rt_enc_copy_to_readback(uint32_t enc_idx, uint32_t enc_gen, uint32_t si, uint32_t sg, uint64_t soff, uint64_t byte_len, uint32_t rbi, uint32_t rbg, uint32_t* out_slot, uint64_t* out_seq) {
     (void)enc_gen; (void)sg; (void)rbg;

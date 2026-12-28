@@ -34,6 +34,7 @@ struct Codegen {
     portable bool
     debug bool
     target String
+    webgpu bool // the GPU runtime calls the WebGPU of a browser
     temp_id u32
     used_os_read bool
     used_os_exec_args bool
@@ -1002,6 +1003,7 @@ impl Codegen {
         if self.debug {
             out.pushStr("#ifndef SLC_DEBUG\n#define SLC_DEBUG 1\n#endif\n")
         }
+        if self.webgpu { out.pushStr("#ifndef SLC_GPU_WASM\n#define SLC_GPU_WASM 1\n#endif\n") }
         if self.target == "wasm32" {
             out.pushStr("#ifndef SLC_WASM_FREESTANDING\n#define SLC_WASM_FREESTANDING 1\n#endif\n#ifndef SLC_WASM_REACTOR\n#define SLC_WASM_REACTOR 1\n#endif\n")
             out.pushStr("#include <stdint.h>\n#include <stdbool.h>\n#include <stddef.h>\n\n")
@@ -1023,7 +1025,8 @@ impl Codegen {
             out.pushStr("static inline SLC_UNUSED void* slc_wasm_memmove(void* dst, const void* src, size_t n) { unsigned char* d = (unsigned char*)dst; const unsigned char* s = (const unsigned char*)src; if (d < s) { for (size_t i = 0; i < n; i++) d[i] = s[i]; } else if (d > s) { for (size_t i = n; i > 0; i--) d[i - 1] = s[i - 1]; } return dst; }\n")
             out.pushStr("static inline SLC_UNUSED void* slc_wasm_memset(void* dst, int val, size_t n) { unsigned char* d = (unsigned char*)dst; unsigned char v = (unsigned char)val; for (size_t i = 0; i < n; i++) d[i] = v; return dst; }\n")
             out.pushStr("static inline SLC_UNUSED int slc_wasm_memcmp(const void* a, const void* b, size_t n) { const unsigned char* pa = (const unsigned char*)a; const unsigned char* pb = (const unsigned char*)b; for (size_t i = 0; i < n; i++) { if (pa[i] != pb[i]) return (int)pa[i] - (int)pb[i]; } return 0; }\n")
-            out.pushStr("static inline SLC_UNUSED size_t slc_wasm_strlen(const char* s) { size_t n = 0; while (s[n] != '\\0') n++; return n; }\n")
+            // clang would turn the loop into a call of `strlen`, which this target does not have
+            out.pushStr("static __attribute__((noinline, no_builtin(\"strlen\"))) SLC_UNUSED size_t slc_wasm_strlen(const char* s) { size_t n = 0; while (s[n] != '\\0') n++; return n; }\n")
             out.pushStr("static inline SLC_UNUSED int slc_wasm_strcmp(const char* a, const char* b) { size_t i = 0; while (a[i] != '\\0' && a[i] == b[i]) i++; return (int)(unsigned char)a[i] - (int)(unsigned char)b[i]; }\n")
             out.pushStr("#define memcpy slc_wasm_memcpy\n#define memmove slc_wasm_memmove\n#define memset slc_wasm_memset\n#define memcmp slc_wasm_memcmp\n#define strlen slc_wasm_strlen\n#define strcmp slc_wasm_strcmp\n\n")
             out.pushStr("#define sqrtf(x) __builtin_sqrtf(x)\n#define sqrt(x) __builtin_sqrt(x)\n#define fabsf(x) __builtin_fabsf(x)\n#define fabs(x) __builtin_fabs(x)\n#define floorf(x) __builtin_floorf(x)\n#define floor(x) __builtin_floor(x)\n#define ceilf(x) __builtin_ceilf(x)\n#define ceil(x) __builtin_ceil(x)\n#define truncf(x) __builtin_truncf(x)\n#define trunc(x) __builtin_trunc(x)\n#define roundf(x) __builtin_roundf(x)\n#define round(x) __builtin_round(x)\n#define isnan(x) ((x) != (x))\n#define isinf(x) __builtin_isinf(x)\n\n")
@@ -1759,12 +1762,49 @@ impl Codegen {
         s
     }
 
-    // An optional that holds the C lvalue `val`.
-    fn c_some(prog CheckedProg, opt_name String, elem u32, val Str) String {
+    // The type that `pop`, `get` and `remove` give for an element of type `elem`.
+    fn result_type(prog CheckedProg, elem u32) u32 {
+        let ek = prog.types.kind_of(elem)
+        if ek == TyKind.Option || prog.types.has_none(elem) { return elem }
+        if ek == TyKind.Union {
+            // the union with the same members and `None`, if the program has it
+            let n = prog.types.infos[elem].elems_len
+            for t in 0..<prog.types.infos.len {
+                let ti = prog.types.infos[t]
+                if ti.kind != TyKind.Union || ti.elems_len != n + 1 { continue }
+                var same = true
+                for i in 0..<n {
+                    if prog.types.elem_pool[(ti.elems_start + i).usize] != prog.types.elem_pool[(prog.types.infos[elem].elems_start + i).usize] { same = false }
+                }
+                if same && prog.types.has_none(t.u32) { return t.u32 }
+            }
+            return elem
+        }
+        var key = String.from("Opt_")
+        key.pushString(prog.types.mangles[elem])
+        prog.types.intern.get(key) ?? elem
+    }
+
+    // The empty result of the type `rt`, without its type name.
+    fn c_none(prog CheckedProg, rt u32) String {
+        if prog.types.kind_of(rt) != TyKind.Union { return String.from("{ .has = false }") }
+        var s = String.from("{ .tag = ")
+        s.pushU64((prog.types.infos[rt].elems_len - 1).u64)
+        s.pushStr("U }")
+        s
+    }
+
+    // A result of the type `rt` that holds the C lvalue `val`.
+    fn c_some(prog CheckedProg, rt u32, elem u32, val Str) String {
+        if rt == elem { return String.from(val) }
         let is_arr = self.is_array(prog, elem)
-        var s = String.from(if is_arr { "({ " } else { "(" })
-        s.pushString(opt_name)
-        if is_arr {
+        let is_union = prog.types.kind_of(elem) == TyKind.Union
+        var s = String.from(if is_arr || is_union { "({ " } else { "(" })
+        s.pushString(c_type_str(prog, rt))
+        if is_union {
+            // the members have the same places in both unions
+            s.pushStr(" o = { .tag = "); s.pushStr(val); s.pushStr(".tag }; memcpy(&o.u, &"); s.pushStr(val); s.pushStr(".u, sizeof("); s.pushStr(val); s.pushStr(".u)); o; })")
+        } else if is_arr {
             s.pushStr(" o = { .has = true }; memcpy(&o.val, &"); s.pushStr(val); s.pushStr(", sizeof(o.val)); o; })")
         } else {
             s.pushStr("){ .has = true, .val = "); s.pushStr(val); s.pushStr(" }")
@@ -1782,9 +1822,8 @@ impl Codegen {
             let et = self.c_val_type(prog, elem)
             let any_ptr = if self.is_array(prog, elem) { "(void*)" } else { "" }
             let slots = self.c_val_slots(prog, elem, "l->ptr")
-            var opt_key = String.from("Opt_")
-            opt_key.pushString(prog.types.mangles[elem])
-            let opt_name = opt_cname(prog, prog.types.intern.get(opt_key) ?? elem)
+            let res_t = self.result_type(prog, elem)
+            let opt_name = c_type_str(prog, res_t)
             var sl_key = String.from("Slice_")
             sl_key.pushString(prog.types.mangles[elem])
             let sl_name = slice_cname(prog, prog.types.intern.get(sl_key) ?? elem)
@@ -1835,12 +1874,12 @@ impl Codegen {
             out.pushString(ln)
             out.pushStr("* l) { if (l->len == 0) return (")
             out.pushString(opt_name)
-            out.pushStr("){ .has = false }; l->len--; ")
+            out.pushByte(')'); out.pushString(self.c_none(prog, res_t)); out.pushStr("; l->len--; ")
             out.pushString(et)
             out.pushStr(" v = "); out.pushString(slots); out.pushStr("[l->len]; memset(&l->ptr[l->len], 0, sizeof(")
             out.pushString(et)
             out.pushStr(")); return ")
-            out.pushString(self.c_some(prog, opt_name, elem, "v"))
+            out.pushString(self.c_some(prog, res_t, elem, "v"))
             out.pushStr("; }\n")
 
             out.pushStr("static inline SLC_UNUSED size_t ")
@@ -1903,9 +1942,8 @@ impl Codegen {
             let cv = self.c_val_type(prog, ti.val)
             let any_ptr = if self.is_array(prog, ti.val) { "(void*)" } else { "" }
             let slots = self.c_val_slots(prog, ti.val, "m->vals")
-            var opt_key = String.from("Opt_")
-            opt_key.pushString(prog.types.mangles[ti.val])
-            let opt_val = opt_cname(prog, prog.types.intern.get(opt_key) ?? ti.val)
+            let res_t = self.result_type(prog, ti.val)
+            let opt_val = c_type_str(prog, res_t)
             let is_str_key = ti.key == TY_STRING || ti.key == TY_STR
             let lookup_ct = if ti.key == TY_STRING { String.from("slc_str") } else { ck.clone }
             let dk = self.needs_drop(ti.key)
@@ -1979,13 +2017,13 @@ impl Codegen {
             out.pushString(lookup_ct)
             out.pushStr(" key) { if (m->cap == 0) return (")
             out.pushString(opt_val)
-            out.pushStr("){ .has = false }; size_t idx = (size_t)(")
+            out.pushByte(')'); out.pushString(self.c_none(prog, res_t)); out.pushStr("; size_t idx = (size_t)(")
             out.pushString(hash_expr)
             out.pushByte('(')
             if is_str_key { out.pushStr("key") } else { out.pushStr("(uint64_t)(key)") }
             out.pushStr(") & (uint64_t)(m->cap - 1)); for (;;) { uint8_t st = m->states[idx]; if (st == 0) return (")
             out.pushString(opt_val)
-            out.pushStr("){ .has = false }; if (st == 1 && ")
+            out.pushByte(')'); out.pushString(self.c_none(prog, res_t)); out.pushStr("; if (st == 1 && ")
             if is_str_key {
                 out.pushStr("slc_str_eq(")
                 if ti.key == TY_STRING { out.pushStr("slc_string_as_str(&m->keys[idx])") } else { out.pushStr("m->keys[idx]") }
@@ -1994,7 +2032,7 @@ impl Codegen {
                 out.pushStr("(m->keys[idx] == key)")
             }
             out.pushStr(") return ")
-            out.pushString(self.c_some(prog, opt_val.clone, ti.val, "m->vals[idx]"))
+            out.pushString(self.c_some(prog, res_t, ti.val, "m->vals[idx]"))
             out.pushStr("; idx = (idx + 1) & (m->cap - 1); } }\n")
 
             out.pushStr("static inline SLC_UNUSED bool ")
@@ -2027,13 +2065,13 @@ impl Codegen {
             out.pushString(lookup_ct)
             out.pushStr(" key) { if (m->cap == 0) return (")
             out.pushString(opt_val)
-            out.pushStr("){ .has = false }; size_t idx = (size_t)(")
+            out.pushByte(')'); out.pushString(self.c_none(prog, res_t)); out.pushStr("; size_t idx = (size_t)(")
             out.pushString(hash_expr)
             out.pushByte('(')
             if is_str_key { out.pushStr("key") } else { out.pushStr("(uint64_t)(key)") }
             out.pushStr(") & (uint64_t)(m->cap - 1)); for (;;) { uint8_t st = m->states[idx]; if (st == 0) return (")
             out.pushString(opt_val)
-            out.pushStr("){ .has = false }; if (st == 1 && ")
+            out.pushByte(')'); out.pushString(self.c_none(prog, res_t)); out.pushStr("; if (st == 1 && ")
             if is_str_key {
                 out.pushStr("slc_str_eq(")
                 if ti.key == TY_STRING { out.pushStr("slc_string_as_str(&m->keys[idx])") } else { out.pushStr("m->keys[idx]") }
@@ -2048,7 +2086,7 @@ impl Codegen {
             out.pushStr(")); ")
             if dk { out.pushString(drop_fn_name(prog, ti.key)); out.pushStr("(&m->keys[idx]); ") }
             out.pushStr("m->states[idx] = 2; m->len--; m->tomb++; return ")
-            out.pushString(self.c_some(prog, opt_val.clone, ti.val, "v"))
+            out.pushString(self.c_some(prog, res_t, ti.val, "v"))
             out.pushStr("; } idx = (idx + 1) & (m->cap - 1); } }\n")
 
             out.pushStr("static inline SLC_UNUSED size_t ")
@@ -2760,6 +2798,9 @@ impl Codegen {
             return self.emit_addr_impl(ast, prog, eid, true)
         }
         let wrap = prog.expr_wrap[eid]
+        if wrap != NO_ID && self.is_subset_wrap(prog, wrap, prog.expr_types[eid]) {
+            return self.emit_union_subset(ast, prog, wrap, eid)
+        }
         if wrap == NO_ID && self.is_array(prog, dst_tid) {
             return self.emit_array_val(ast, prog, dst_tid, eid)
         }
@@ -2816,6 +2857,40 @@ impl Codegen {
         s.pushStr("){ .has = true, .val = ")
         s.pushString(self.emit_unwrapped_val(ast, prog, prog.types.infos[wrap].elem, eid))
         s.pushStr(" })")
+        s
+    }
+
+    // Reports whether a value of the union `src` goes into a smaller union `dst`.
+    fn is_subset_wrap(prog CheckedProg, dst u32, src u32) bool {
+        dst != src && prog.types.kind_of(src) == TyKind.Union && prog.types.infos[dst].elem != src && !prog.types.union_index(dst, src).1
+    }
+
+    // Emits a union variable, of which only the members of `dst` are left, as a value of `dst`.
+    mut fn emit_union_subset(ast Ast, prog CheckedProg, dst u32, eid u32) String {
+        let src = prog.expr_types[eid]
+        let si = prog.types.infos[src]
+        let is_opt = prog.types.kind_of(dst) == TyKind.Option
+        let v = self.next_temp("us")
+        let r = self.next_temp("ud")
+        var s = String.from("({ ")
+        s.pushString(c_decl_str(prog, src, v.clone)); s.pushStr(" = "); s.pushString(self.emit_unwrapped_val(ast, prog, src, eid)); s.pushStr("; ")
+        s.pushString(c_decl_str(prog, dst, r.clone)); s.pushStr(" = {0}; switch ("); s.pushString(v.clone); s.pushStr(".tag) { ")
+        for i in 0..<si.elems_len {
+            let m = prog.types.elem_pool[(si.elems_start + i).usize]
+            let to = prog.types.union_index(dst, m)
+            if if is_opt { m != prog.types.infos[dst].elem } else { !to.1 } { continue }
+            var place = String.from(if is_opt { ".val" } else { ".u.m" })
+            if !is_opt { place.pushU64(to.0.u64) }
+            s.pushStr("case "); s.pushU64(i.u64); s.pushStr("U: ")
+            s.pushString(r.clone)
+            if is_opt { s.pushStr(".has = true; ") } else { s.pushStr(".tag = "); s.pushU64(to.0.u64); s.pushStr("U; ") }
+            if m != TY_NONE {
+                s.pushStr("memcpy(&"); s.pushString(r.clone); s.pushString(place.clone); s.pushStr(", &"); s.pushString(v.clone); s.pushStr(".u.m"); s.pushU64(i.u64)
+                s.pushStr(", sizeof("); s.pushString(r.clone); s.pushString(place); s.pushStr(")); ")
+            }
+            s.pushStr("break; ")
+        }
+        s.pushStr("default: break; } "); s.pushString(r); s.pushStr("; })")
         s
     }
 
@@ -4692,7 +4767,9 @@ impl Codegen {
         let tk = ast.exprs[target_id].kind
         if tk == ExprKind.Ident || tk == ExprKind.SelfRef {
             let lr = if tk == ExprKind.SelfRef { self.lookup_self } else { self.lookup_local(ast.strs[ast.exprs[target_id].text_id].clone) }
-            if lr.1 && self.locals[lr.0].is_ptr_param {
+            // a narrowed variable stands for the member that it holds
+            let is_narrowed = tk == ExprKind.Ident && prog.expr_res[target_id].target_id >= 2
+            if lr.1 && self.locals[lr.0].is_ptr_param && !is_narrowed {
                 var s = self.strs[self.locals[lr.0].c_name_id].clone
                 s.pushStr("->")
                 s.pushString(c_ident(field))
@@ -6044,11 +6121,12 @@ impl Codegen {
             if l_none || r_none {
                 var decls = String.new
                 var temps = List[TempDrop].new
-                var test = String.from(if bop == BinOp.Eq { "(!(" } else { "((" })
                 let ut = if l_none { rt } else { lt }
+                let is_union = prog.types.kind_of(ut) == TyKind.Union
+                var test = String.from(if bop == BinOp.Eq && !is_union { "(!(" } else { "((" })
                 test.pushString(self.emit_ptr_for_read(ast, prog, if l_none { rid } else { lid }, mut decls, mut temps))
-                if prog.types.kind_of(ut) == TyKind.Union {
-                    test.pushStr(")->tag != "); test.pushU64((prog.types.infos[ut].elems_len - 1).u64); test.pushStr("U)")
+                if is_union {
+                    test.pushStr(if bop == BinOp.Eq { ")->tag == " } else { ")->tag != " }); test.pushU64((prog.types.infos[ut].elems_len - 1).u64); test.pushStr("U)")
                 } else {
                     test.pushStr(")->has)")
                 }
@@ -6750,6 +6828,9 @@ pub fn emit_c(sm SourceMap, ast Ast, mut prog CheckedProg, portable bool) String
 
 pub fn emit_c_ex(sm SourceMap, ast Ast, mut prog CheckedProg, portable bool, debug bool) String = emit_c_opts(sm, ast, mut prog, portable, debug, String.new)
 
+// Returns the JavaScript that a program of the target `wasm32-webgpu` needs in the browser.
+pub fn webgpu_bridge() String | None = os.readFile(join_path(find_stdlib_dir("gpu"), String.from("webgpu.mjs")))
+
 // Appends the C part of a package of the standard library.
 fn append_c_runtime(pkg Str, mut out String) {
     if os.readFile(join_path(find_stdlib_dir(pkg), String.from("runtime.c"))) {
@@ -6762,7 +6843,8 @@ pub fn emit_c_opts(sm SourceMap, ast Ast, mut prog CheckedProg, portable bool, d
     var cg = Codegen{
         portable: portable,
         debug: debug,
-        target: target.clone,
+        target: if target == "wasm32-webgpu" { String.from("wasm32") } else { target.clone },
+        webgpu: target == "wasm32-webgpu",
         temp_id: 0,
         used_os_read: false,
         used_os_exec_args: false,

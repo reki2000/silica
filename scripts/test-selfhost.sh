@@ -52,7 +52,7 @@ run_slc_stdout() {
 echo "==> Running self-hosted test suite with $SLC"
 
 # 1. Built-in Wave 1-4 self-test
-echo "[1/12] --self-test"
+echo "[1/13] --self-test"
 if out="$("$SLC" --self-test 2>&1)"; then
     for wave in 1 2 3 4; do
         if grep -q "SLC1_WAVE${wave}_SELF_TEST_OK" <<<"$out"; then
@@ -66,7 +66,7 @@ else
 fi
 
 # 2. Syntax tests (tests/syntax/ok.txt and tests/syntax/err.txt)
-echo "[2/12] syntax (ok.txt / err.txt)"
+echo "[2/13] syntax (ok.txt / err.txt)"
 # Writes each `=== name` section of a file to `NNN_name.slc` in a directory.
 split_cases() {
     local file="$1"
@@ -117,7 +117,7 @@ run_syntax_file "$ROOT_DIR/tests/syntax/ok.txt" 0
 run_syntax_file "$ROOT_DIR/tests/syntax/err.txt" 1
 
 # 3. Run tests (output verification + -O2 / --debug / --portable-c)
-echo "[3/12] run tests"
+echo "[3/13] run tests"
 SYNTAX_CORE_OUT="10 11 12 13 14 15 1 2 3 4 2 3 9 2 1 77 4 0 122 2 26 0"
 OPTIONAL_OUT="4 none none 10 20 none 2 none 5 none 1 0 3 none 3 none 7 none 4 5 0 0 4 none other 12 2 104 green none 1 3 label 9 1 known"
 
@@ -169,7 +169,7 @@ check_portable_and_modes() {
     fi
 }
 
-for src in arrays.slc array_values.slc borrowing_v06.slc cascade.slc evaluation_order.slc loop_exits.slc copy.slc v06_issues.slc threads.slc thread_scope.slc thread_device.slc \
+for src in arrays.slc array_values.slc borrowing_v06.slc cascade.slc evaluation_order.slc loop_exits.slc copy.slc v06_issues.slc threads.slc thread_scope.slc thread_device.slc unions.slc \
     alu.slc array_expressions.slc associated_fns.slc bit_helpers.slc bitstruct_literals.slc call_order.slc defer.slc error_unions.slc f_strings.slc features.slc fn_pointer_bitcast.slc \
     generics.slc gpu_buffers.slc gpu_layout.slc gpu_ring.slc impl_builtin_types.slc moves.slc nested_lists.slc os_strings.slc own_option.slc shifts_and_consts.slc simd.slc simd_lanes.slc; do
     check_portable_and_modes "$ROOT_DIR/tests/run/$src"
@@ -177,7 +177,7 @@ done
 check_portable_and_modes "$ROOT_DIR/tests/run/packages/app"
 
 # 4. Copy bounds and length mismatch failures
-echo "[4/12] copy error cases"
+echo "[4/13] copy error cases"
 check_copy_fail() {
     local want="$1"
     local body="$2"
@@ -206,7 +206,7 @@ check_copy_fail "bounds check" 'a.copyWithin(0, 6, n)'
 check_copy_fail "E0201" $'let b [4]u32 = [0, 0, 0, 0]\n    a.copyFrom(b)'
 
 # 5. Temporary parts/slices rejection
-echo "[5/12] temporary parts rejection"
+echo "[5/13] temporary parts rejection"
 TEMP_DECLS='package main
 
 struct S {
@@ -245,7 +245,7 @@ check_temp_reject $'let s = plain()[0..<2]\n    s[1].u64.assertEq(2)'
 check_temp_reject $'let s = list().asSlice\n    s.len.u64.assertEq(0)'
 
 # 6. Parser progress (no stall on malformed separators)
-echo "[6/12] parser progress"
+echo "[6/13] parser progress"
 check_parser_progress() {
     local body="$1"
     local f="$TMPDIR/bad_progress.slc"
@@ -272,7 +272,7 @@ check_parser_progress $'extern fn a(v i32) i32\nextern fn b(x u32, y u32) u32'
 check_parser_progress 'extern "C" fn a(x u32, y u32) u32'
 
 # 7. main exit codes and invalid main signatures
-echo "[7/12] main exit codes"
+echo "[7/13] main exit codes"
 check_exit_code() {
     local want="$1"
     local body="$2"
@@ -307,7 +307,7 @@ for bad in 'fn main() u32 { 3 }' 'fn main(x i32) { let _ = x }'; do
 done
 
 # 8. Stage 1 expanded features (@export, sizeOf/offsetOf, const/inferred arrays, defer/diverge, fn pointers)
-echo "[8/12] Stage 1 expanded features"
+echo "[8/13] Stage 1 expanded features"
 cat >"$TMPDIR/export_test.slc" <<'EOF'
 package main
 @export(c)
@@ -624,7 +624,7 @@ for ui in \
 done
 
 # 9. CLI tools: --version, fmt, bindgen (--c / --dart / --wgsl)
-echo "[9/12] CLI tools (--version, fmt, bindgen)"
+echo "[9/13] CLI tools (--version, fmt, bindgen)"
 if vout="$("$SLC" --version 2>&1)" && grep -q '^slc ' <<<"$vout"; then
     pass
 else
@@ -680,7 +680,7 @@ else
 fi
 
 # 10. UI error fixtures & examples
-echo "[10/12] UI fixtures & examples"
+echo "[10/13] UI fixtures & examples"
 for f in "$ROOT_DIR"/tests/ui/*.slc; do
     base="$(basename "$f" .slc)"
     want="$(sed -E 's/^e([0-9]{4}).*/E\1/' <<<"$base")"
@@ -699,7 +699,7 @@ check_portable_and_modes "$ROOT_DIR/examples/mini_lang"
 
 
 # 11. Programs that the checker accepts or rejects (tests/check/ok.txt and tests/check/err.txt)
-echo "[11/12] checker (ok.txt / err.txt)"
+echo "[11/13] checker (ok.txt / err.txt)"
 split_cases "$ROOT_DIR/tests/check/ok.txt" "$TMPDIR/check_ok"
 for f in "$TMPDIR/check_ok"/*.slc; do
     if out="$("$SLC" check "$f" 2>&1)"; then
@@ -723,7 +723,7 @@ while read -r _ name codes; do
 done < <(grep '^=== ' "$ROOT_DIR/tests/check/err.txt")
 
 # 12. Checks at run time: traps of a debug build, and the memory of values that move
-echo "[12/12] run-time checks"
+echo "[12/13] run-time checks"
 split_cases "$ROOT_DIR/tests/run/traps.txt" "$TMPDIR/traps"
 idx=0
 while IFS= read -r line; do
@@ -758,7 +758,7 @@ check_run_output "$TMPDIR/release_assert.slc" "OK"
 SAN_CC="${CC_PORTABLE:-cc}"
 echo 'int main(void) { return 0; }' >"$TMPDIR/san.c"
 if "$SAN_CC" -fsanitize=address,undefined "$TMPDIR/san.c" -o "$TMPDIR/san" 2>/dev/null && "$TMPDIR/san" 2>/dev/null; then
-    for name in moves gpu_ring error_unions os_strings own_option; do
+    for name in moves unions gpu_ring error_unions os_strings own_option; do
         if "$SLC" build --emit-c --portable-c "$ROOT_DIR/tests/run/$name.slc" -o "$TMPDIR/san_$name.c" >/dev/null 2>"$TMPDIR/err.txt" &&
             "$SAN_CC" -std=gnu11 -w -g -fsanitize=address,undefined -fno-sanitize-recover=undefined "$TMPDIR/san_$name.c" -lm -pthread -o "$TMPDIR/san_$name" 2>"$TMPDIR/err.txt" &&
             "$TMPDIR/san_$name" >/dev/null 2>"$TMPDIR/err.txt"; then
@@ -769,6 +769,39 @@ if "$SAN_CC" -fsanitize=address,undefined "$TMPDIR/san.c" -o "$TMPDIR/san" 2>/de
     done
 else
     echo "    (no sanitizers in $SAN_CC, skipped)"
+fi
+
+# 13. The target `wasm32-webgpu`, on a stand-in device in Node.js
+echo "[13/13] wasm32-webgpu"
+WEB="$TMPDIR/web"
+mkdir -p "$WEB"
+if "$SLC" build --target=wasm32-webgpu --emit-c "$ROOT_DIR/tests/wasm/webgpu.slc" -o "$WEB/app.c" 2>"$TMPDIR/err.txt" && [[ -s "$WEB/app.webgpu.mjs" ]]; then
+    pass
+else
+    fail "wasm32-webgpu --emit-c: $(cat "$TMPDIR/err.txt")"
+fi
+if "$SLC" build --target=wasm32-webgpu --emit-asm "$ROOT_DIR/tests/wasm/webgpu.slc" -o "$WEB/app.s" 2>"$TMPDIR/err.txt" && [[ ! -s "$TMPDIR/err.txt" ]]; then
+    pass
+else
+    fail "wasm32-webgpu --emit-asm: $(head -20 "$TMPDIR/err.txt")"
+fi
+if out="$("$SLC" build --target=wasm32-webgpu "$ROOT_DIR/tests/run/threads.slc" -o "$WEB/threads.wasm" 2>&1)" || ! grep -q "needs a target with threads" <<<"$out"; then
+    fail "wasm32-webgpu accepts std.thread: $out"
+else
+    pass
+fi
+WASM_APP=()
+if "$SLC" build --target=wasm32-webgpu "$ROOT_DIR/tests/wasm/webgpu.slc" -o "$WEB/app.wasm" 2>/dev/null; then
+    WASM_APP=("$WEB/app.wasm")
+else
+    echo "    (no wasm-ld, the program itself is not run)"
+fi
+if ! command -v node >/dev/null; then
+    echo "    (no node, skipped)"
+elif out="$(node "$ROOT_DIR/tests/wasm/webgpu.test.mjs" "$WEB/app.webgpu.mjs" "${WASM_APP[@]}" 2>&1)"; then
+    pass
+else
+    fail "webgpu.test.mjs: $out"
 fi
 
 echo "==> Result: $PASS passed, $FAIL failed"

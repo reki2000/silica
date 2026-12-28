@@ -49,6 +49,7 @@ struct ClosureCap {
     fid u32
     name_id u32
     type_id u32
+    is_mut bool
 }
 
 struct ViewFieldInfo {
@@ -821,6 +822,8 @@ fn is_numeric_conv_name(name String) bool {
     }
 }
 
+fn fact_mask(f NarrowFact) u32 = if f.kind == 3 { f.tag } else { 1.u32 << f.tag }
+
 struct ScopeVar {
     name_id u32
     type_id u32
@@ -859,6 +862,7 @@ struct CheckerState {
     type_subst Map[String, u32]
     const_subst Map[String, u64]
     const_subst_types Map[String, u32]
+    left_masks Map[u32, u32] // the members that narrowing leaves at a use of a union variable
     subst_names List[String]
     pending List[PendingBody]
     pending_types List[PendingSubst]
@@ -2780,7 +2784,7 @@ impl CheckerState {
             return false
         }
         let mr = self.prog.types.union_index(u, got)
-        if mr.1 {
+        if mr.1 || self.is_narrowed_to(ast, eid, u) {
             self.prog.expr_wrap[eid] = u
             return true
         }
@@ -2846,6 +2850,10 @@ impl CheckerState {
             self.coerce_expr(mut ast, eid, opt)
             return true
         }
+        if self.is_narrowed_to(ast, eid, opt) {
+            self.prog.expr_wrap[eid] = opt
+            return true
+        }
         let elem = self.prog.types.infos[opt].elem
         self.coerce_expr(mut ast, eid, elem)
         if self.prog.expr_types[eid] == elem {
@@ -2855,6 +2863,8 @@ impl CheckerState {
         self.type_mismatch(opt, got, sp, mut diags)
         false
     }
+
+    fn is_union_like(t u32) bool = t != NO_ID && (self.prog.types.kind_of(t) == TyKind.Union || self.prog.types.kind_of(t) == TyKind.Option)
 
     // Returns the common type of two branches. `T` and `none` give `T | None`.
     mut fn join_types(a u32, b u32) u32 {
@@ -2874,12 +2884,38 @@ impl CheckerState {
     }
 
     // Returns the `T | None` result of `pop`, `get`, and `remove`.
-    mut fn optional_result(t u32, sp Span, mut diags DiagBag) u32 {
-        if self.prog.types.kind_of(t) == TyKind.Option {
-            diags.error_str("E0199", sp, "taking a `T | None` out of a collection is not supported by the self-hosted compiler yet")
-            return t
+    mut fn optional_result(t u32) u32 {
+        let tk = self.prog.types.kind_of(t)
+        if tk == TyKind.Option || self.prog.types.has_none(t) { return t }
+        if tk != TyKind.Union { return self.prog.types.make_option(t) }
+        var members = List[u32].new
+        members.push(t)
+        members.push(TY_NONE)
+        self.prog.types.make_union(members)
+    }
+
+    // Reports whether `eid` is a variable whose narrowing leaves the members of `to`. Another union
+    // does not convert to a larger or a smaller one.
+    fn is_narrowed_to(ast Ast, eid u32, to u32) bool {
+        let er = self.prog.expr_res[eid]
+        if ast.exprs[eid].kind == ExprKind.Unary && ast.exprs[eid].u_op == UnaryOp.Move { return self.is_narrowed_to(ast, ast.exprs[eid].lhs_id, to) }
+        if ast.exprs[eid].kind != ExprKind.Ident || er.kind != ResKind.Local { return false }
+        let mask = self.left_masks.get(eid) ?? 0
+        let ui = self.prog.types.infos[self.prog.expr_types[eid]]
+        if mask == 0 || ui.kind != TyKind.Union { return false }
+        let ti = self.prog.types.infos[to]
+        var left u32 = 0
+        for i in 0..<ui.elems_len {
+            if ((mask >> i) & 1) == 0 { continue }
+            let m = self.prog.types.elem_pool[(ui.elems_start + i).usize]
+            left += 1
+            if ti.kind == TyKind.Option {
+                if m != ti.elem && m != TY_NONE { return false }
+            } else if !self.prog.types.union_index(to, m).1 {
+                return false
+            }
         }
-        self.prog.types.make_option(t)
+        left == if ti.kind == TyKind.Option { 2.u32 } else { ti.elems_len }
     }
 
     mut fn option_of(t u32) u32 {
@@ -3667,7 +3703,11 @@ impl CheckerState {
                     res = tt
                 } else {
                     res = self.join_types(tt, et)
-                    if self.prog.types.kind_of(res) == TyKind.Option {
+                    if self.is_union_like(expected) {
+                        // each branch goes to the expected union, not to a union of the branches
+                        let _ = self.unify_assign(mut ast, expected, eid, ex.sp, mut diags)
+                        res = expected
+                    } else if self.prog.types.kind_of(res) == TyKind.Option {
                         let _ = self.unify_option(mut ast, res, eid, ex.sp, mut diags)
                     }
                 }
@@ -3691,7 +3731,10 @@ impl CheckerState {
             // an arm can change a variable that the arms after it do not see
             self.drop_loop_narrowing(ast, eid)
             res = self.check_switch(mut ast, ex, expected, mut diags)
-            if self.prog.types.kind_of(res) == TyKind.Option {
+            if self.is_union_like(expected) && ex.items_len > 0 {
+                let _ = self.unify_assign(mut ast, expected, eid, ex.sp, mut diags)
+                res = expected
+            } else if self.prog.types.kind_of(res) == TyKind.Option {
                 let _ = self.unify_option(mut ast, res, eid, ex.sp, mut diags)
             }
         }
@@ -3962,7 +4005,7 @@ impl CheckerState {
                 let vnm = self.prog.strs[sv.name_id].clone
                 if !sv.is_self && !cparam_set.has(vnm) && !seen_cap.has(vnm) && ast_expr_uses_ident(ast, ex.lhs_id, vnm) {
                     seen_cap.set(move vnm, 1)
-                    self.prog.closure_caps.push(ClosureCap{fid: fidx, name_id: sv.name_id, type_id: sv.type_id})
+                    self.prog.closure_caps.push(ClosureCap{fid: fidx, name_id: sv.name_id, type_id: sv.type_id, is_mut: sv.is_mut})
                 }
             }
             var cname = String.from("__slc_closure_")
@@ -4007,6 +4050,19 @@ impl CheckerState {
             if (ex.b_op == BinOp.LogAnd && value) || (ex.b_op == BinOp.LogOr && !value) {
                 self.condition_facts(ast, ex.lhs_id, value, mut facts)
                 self.condition_facts(ast, ex.rhs_id, value, mut facts)
+            } else if ex.b_op == BinOp.LogAnd || ex.b_op == BinOp.LogOr {
+                // one of the sides decides, so a variable has a member that one of them allows
+                var a = List[NarrowFact].new
+                var b = List[NarrowFact].new
+                self.condition_facts(ast, ex.lhs_id, value, mut a)
+                self.condition_facts(ast, ex.rhs_id, value, mut b)
+                for i in 0..<a.len {
+                    let vt = self.lookup_var(ast.strs[a[i].name]).0
+                    if self.prog.types.kind_of(vt) != TyKind.Union || self.lookup_var_narrow(ast.strs[a[i].name]).0 == 1 { continue }
+                    var mask u32 = 0
+                    for j in 0..<b.len { if ast.strs[b[j].name] == ast.strs[a[i].name] { mask |= fact_mask(b[j]) } }
+                    if mask != 0 { facts.push(NarrowFact{name: a[i].name, type_id: vt, kind: 3, tag: mask | fact_mask(a[i])}) }
+                }
             } else if (ex.b_op == BinOp.Ne && value) || (ex.b_op == BinOp.Eq && !value) {
                 if ast.exprs[ex.rhs_id].kind == ExprKind.NoneLit {
                     self.option_fact(ast, ex.lhs_id, mut facts)
@@ -4193,6 +4249,7 @@ impl CheckerState {
                 self.prog.expr_res[eid] = mk_expr_res(ResKind.Local, nw.1 + 2, nw.0, false)
             } else {
                 self.prog.expr_res[eid] = mk_expr_res(ResKind.Local, 0, mflag, false)
+                if nw.0 == 3 { self.left_masks.set(eid, nw.1) } else { let _ = self.left_masks.remove(eid) }
             }
             return lv.0
         }
@@ -4876,7 +4933,7 @@ impl CheckerState {
             var ret = TY_VOID
             if {
             method == "push" => { lop = 2; ret = TY_VOID }
-            method == "pop" => { lop = 3; ret = self.optional_result(rti.elem, sp, mut diags) }
+            method == "pop" => { lop = 3; ret = self.optional_result(rti.elem) }
             method == "len" => { lop = 4; ret = TY_USIZE }
             method == "isEmpty" => { lop = 5; ret = TY_BOOL }
             method == "clear" => { lop = 6; ret = TY_VOID }
@@ -4904,9 +4961,9 @@ impl CheckerState {
             var ret = TY_VOID
             if {
             method == "set" => { mop = 1; ret = TY_VOID }
-            method == "get" => { mop = 2; ret = self.optional_result(rti.val, sp, mut diags) }
+            method == "get" => { mop = 2; ret = self.optional_result(rti.val) }
             method == "has" => { mop = 3; ret = TY_BOOL }
-            method == "remove" => { mop = 4; ret = self.optional_result(rti.val, sp, mut diags) }
+            method == "remove" => { mop = 4; ret = self.optional_result(rti.val) }
             method == "len" => { mop = 5; ret = TY_USIZE }
             method == "clear" => { mop = 6; ret = TY_VOID }
             _ => {}
@@ -6646,6 +6703,7 @@ pub fn check_files(sm SourceMap, mut ast Ast, mut diags DiagBag) CheckedProg {
         type_subst: Map[String, u32].new,
         const_subst: Map[String, u64].new,
         const_subst_types: Map[String, u32].new,
+        left_masks: Map[u32, u32].new,
         subst_names: List[String].new,
         pending: List[PendingBody].new,
         pending_types: List[PendingSubst].new,

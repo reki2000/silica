@@ -452,3 +452,33 @@ pub struct Params {
     _pad1 u32
     _pad2 u32
 }
+=== changeable_places
+package a
+struct S { a u32 }
+impl S { mut fn inc() { self.a += 1 } }
+view V of S { mut a }
+fn slice(s mut []u32) { s[0] = 1 }
+fn part(v V) { v.a = 1 }
+fn ptr(p *mut S) { unsafe { p->a = 1 } }
+fn moved(move l List[u32]) { l.push(1) }
+fn g(h fn(u32)) { h(1) }
+fn f(mut s S) {
+    s.a = 2
+    s.inc()
+    var n u32 = 0
+    g(|x u32| { n += x })
+    for var i u32 = 0; i < 3; i += 1 { n += i }
+}
+=== narrowed_to_smaller_union
+package a
+struct S { a u32 }
+impl S { mut fn inc() { self.a += 1 } }
+struct A { v u32 }
+struct B { v u32 }
+fn f(x u32 | A | B | None) u32 {
+    if x is A || x is B {
+        let e A | B = x
+        return if e { A | B => 1 }
+    }
+    0
+}

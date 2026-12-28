@@ -147,6 +147,7 @@ for { if done { break } }             // infinite
 - `E0201`: Undefined symbol / type mismatch / `@state` layout violation.
 - `E0301`: Use after `move` or escaping closure/slice — use `.clone` or pass by borrow.
 - `E0302`: Overlapping mutable borrow (aliasing args or overlapping `view`) — hoist read into a `let` before the `mut` call, or split fields via `view` / `splitAtMut`.
+- `E0303`: Change of a `let` variable or of a parameter without `mut`: declare it with `var`, or add `mut` to the parameter (`mut fn` for `self`).
 - `E0305`: Cannot mutate while borrowed.
 - `E0310`–`E0314`: Thread safety (`@nonsend` across `spawn`, non-`'static` capture outside `thread.scope`).
 - `E0315`: `@linear` value dropped without being consumed.
