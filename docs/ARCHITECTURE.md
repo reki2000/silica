@@ -6,7 +6,7 @@ This document describes the layout, compilation pipeline, determinism guarantees
 
 | Path | Description |
 | :--- | :--- |
-| `self/` | Self-hosted compiler written in Silica (`package slc`, 14 files: `span`, `token`, `lexer`, `ast`, `parser`, `pat`, `types`, `checker`, `borrowck`, `codegen`, `bindgen`, `format`, `version`, `main`). `version.slc` is the single source of truth for the compiler version |
+| `self/` | Self-hosted compiler written in Silica (`package slc`, 15 files: `span`, `token`, `lexer`, `ast`, `parser`, `pat`, `types`, `checker`, `validate`, `borrowck`, `codegen`, `bindgen`, `format`, `version`, `main`). `version.slc` is the single source of truth for the compiler version |
 | `bootstrap/slc_boot.c` | Frozen portable C snapshot emitted from the verified fixed-point compiler |
 | `stdlib/` | Built-in standard libraries (`stdlib/thread/` with C pthread runtime, `stdlib/gpu/`) |
 | `examples/` | Reference programs (`sm83` + Dart FFI host, `mandelbulb_flutter`, `mini_psp`, `mini_lang`, `interp/threaded.slc`, `gpu_compute`) |
