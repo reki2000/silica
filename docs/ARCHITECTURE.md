@@ -6,7 +6,7 @@ This document describes the layout, compilation pipeline, determinism guarantees
 
 | Path | Description |
 | :--- | :--- |
-| `self/` | Self-hosted compiler written in Silica (`package slc`, 15 files: `span`, `token`, `lexer`, `ast`, `parser`, `pat`, `types`, `checker`, `validate`, `borrowck`, `codegen`, `bindgen`, `format`, `version`, `main`). `version.slc` is the single source of truth for the compiler version |
+| `self/` | Self-hosted compiler written in Silica (`package slc`, 18 files: `span`, `token`, `lexer`, `ast`, `parser`, `pat`, `types`, `checker`, `validate`, `borrowck`, `codegen`, `bindgen`, `format`, `json`, `lsp`, `lsp_query`, `version`, `main`). `version.slc` is the single source of truth for the compiler version |
 | `bootstrap/slc_boot.c` | Frozen portable C snapshot emitted from the verified fixed-point compiler |
 | `stdlib/` | Built-in standard libraries (`stdlib/alu/`, `stdlib/thread/` with C pthread runtime, `stdlib/gpu/`) |
 | `examples/` | Reference programs (`sm83` + Dart FFI host, `boids_flutter`, `mini_lang`, `jit_vm`) |
@@ -22,6 +22,7 @@ The compiler in `self/` implements the complete pipeline in Silica:
 - **Frontend (`span`, `token`, `lexer`, `ast`, `parser`)**: Lexing, recursive-descent parsing, naming convention enforcement (`E0101`), and flat-arena AST construction.
 - **Static Analysis (`types`, `checker`, `pat`, `borrowck`)**: Type inference, generic monomorphization, interface/view resolution, 64-bit ternary hypercube pattern verification (`E0401`/`E0409`/`E0410`), and borrow/move/view/thread/`@linear` checking (`E0301`–`E0315`).
 - **Backends & Tooling (`codegen`, `bindgen`, `format`, `main`)**: C23 and `--portable-c` code generation, C/Dart/WGSL binding generation (`slc bindgen`), canonical formatting (`slc fmt`), and CLI driver.
+- **Language Server (`lsp`, `lsp_query`, `json`)**: `slc lsp` checks the package of an open file after each change, and answers hover, definition, completion, outline, and formatting requests from the AST and the type tables. The checker must not stop on a program with syntax errors. [`editors/vscode`](../editors/vscode) has the client.
 
 ## 3. Flat-Arena IR & Determinism
 

@@ -1,0 +1,410 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "Silica",
+  "scopeName": "source.silica",
+  "patterns": [
+    {
+      "include": "#comments"
+    },
+    {
+      "include": "#strings"
+    },
+    {
+      "include": "#attributes"
+    },
+    {
+      "include": "#declarations"
+    },
+    {
+      "include": "#code"
+    }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        {
+          "name": "comment.line.documentation.silica",
+          "match": "///.*$"
+        },
+        {
+          "name": "comment.line.double-slash.silica",
+          "match": "//.*$"
+        },
+        {
+          "include": "#block-comment"
+        }
+      ]
+    },
+    "block-comment": {
+      "name": "comment.block.silica",
+      "begin": "/\\*",
+      "end": "\\*/",
+      "patterns": [
+        {
+          "include": "#block-comment"
+        }
+      ]
+    },
+    "strings": {
+      "patterns": [
+        {
+          "name": "string.quoted.double.interpolated.silica",
+          "begin": "\\bf\"",
+          "end": "\"|(?=$)",
+          "patterns": [
+            {
+              "name": "constant.character.escape.silica",
+              "match": "\\\\(?:x[0-9A-Fa-f]{2}|.)"
+            },
+            {
+              "name": "constant.character.escape.silica",
+              "match": "\\{\\{|\\}\\}"
+            },
+            {
+              "name": "meta.embedded.expression.silica",
+              "begin": "\\{",
+              "beginCaptures": {
+                "0": {
+                  "name": "punctuation.section.embedded.begin.silica"
+                }
+              },
+              "end": "\\}|(?=$)",
+              "endCaptures": {
+                "0": {
+                  "name": "punctuation.section.embedded.end.silica"
+                }
+              },
+              "patterns": [
+                {
+                  "name": "constant.other.format.silica",
+                  "match": ":[<>]?[0-9]*(?:\\.[0-9]+)?[xXb]?(?=\\})"
+                },
+                {
+                  "include": "#strings"
+                },
+                {
+                  "include": "#braces"
+                },
+                {
+                  "include": "#code"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "string.quoted.double.silica",
+          "begin": "\"",
+          "end": "\"|(?=$)",
+          "patterns": [
+            {
+              "name": "constant.character.escape.silica",
+              "match": "\\\\(?:x[0-9A-Fa-f]{2}|.)"
+            }
+          ]
+        },
+        {
+          "name": "string.quoted.single.silica",
+          "match": "'(?:\\\\(?:x[0-9A-Fa-f]{2}|.)|[^'\\\\])'"
+        }
+      ]
+    },
+    "braces": {
+      "begin": "\\{",
+      "end": "\\}|(?=$)",
+      "patterns": [
+        {
+          "include": "#strings"
+        },
+        {
+          "include": "#braces"
+        },
+        {
+          "include": "#code"
+        }
+      ]
+    },
+    "attributes": {
+      "patterns": [
+        {
+          "match": "(@[A-Za-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": {
+              "name": "entity.other.attribute-name.silica"
+            }
+          }
+        }
+      ]
+    },
+    "declarations": {
+      "patterns": [
+        {
+          "match": "\\b(package|import)\\s+([a-z0-9_]+(?:\\.[a-z0-9_]+)*)",
+          "captures": {
+            "1": {
+              "name": "keyword.control.import.silica"
+            },
+            "2": {
+              "name": "entity.name.namespace.silica"
+            }
+          }
+        },
+        {
+          "match": "\\b(fn)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": {
+              "name": "storage.type.function.silica"
+            },
+            "2": {
+              "name": "entity.name.function.silica"
+            }
+          }
+        },
+        {
+          "match": "\\b(struct|enum|bitstruct|interface)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": {
+              "name": "storage.type.silica"
+            },
+            "2": {
+              "name": "entity.name.type.silica"
+            }
+          }
+        },
+        {
+          "match": "^\\s*(?:(pub)\\s+)?(error)\\s+([A-Z][A-Za-z0-9_]*)\\s*(?=\\{)",
+          "captures": {
+            "1": {
+              "name": "storage.modifier.silica"
+            },
+            "2": {
+              "name": "storage.type.silica"
+            },
+            "3": {
+              "name": "entity.name.type.silica"
+            }
+          }
+        },
+        {
+          "match": "^\\s*(?:(pub)\\s+)?(view)\\s+([A-Z][A-Za-z0-9_]*)\\s+(of)\\s+([A-Z][A-Za-z0-9_]*)",
+          "captures": {
+            "1": {
+              "name": "storage.modifier.silica"
+            },
+            "2": {
+              "name": "storage.type.silica"
+            },
+            "3": {
+              "name": "entity.name.type.silica"
+            },
+            "4": {
+              "name": "keyword.other.silica"
+            },
+            "5": {
+              "name": "entity.name.type.silica"
+            }
+          }
+        },
+        {
+          "match": "\\b(const)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": {
+              "name": "storage.type.silica"
+            },
+            "2": {
+              "name": "variable.other.constant.silica"
+            }
+          }
+        },
+        {
+          "match": "\\b(let|var)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": {
+              "name": "storage.type.silica"
+            },
+            "2": {
+              "name": "variable.other.definition.silica"
+            }
+          }
+        }
+      ]
+    },
+    "code": {
+      "patterns": [
+        {
+          "include": "#comments"
+        },
+        {
+          "include": "#members"
+        },
+        {
+          "include": "#numbers"
+        },
+        {
+          "include": "#keywords"
+        },
+        {
+          "include": "#types"
+        },
+        {
+          "include": "#calls"
+        },
+        {
+          "include": "#operators"
+        }
+      ]
+    },
+    "members": {
+      "patterns": [
+        {
+          "match": "(?<!\\.)(\\.|->)\\s*([A-Z][A-Za-z0-9_]*)",
+          "captures": {
+            "1": {
+              "name": "punctuation.accessor.silica"
+            },
+            "2": {
+              "name": "entity.name.type.silica"
+            }
+          }
+        },
+        {
+          "match": "(?<!\\.)(\\.|->)\\s*((?:u(?:[1-9]|[1-5][0-9]|6[0-4])|i(?:[2-9]|[1-5][0-9]|6[0-4])|[ui](?:16|32|64)[lb]e|usize|isize|f32|f64|bool|void|[uif](?:8x16|16x8|32x4|64x2)))\\b(?!\\s*\\()",
+          "captures": {
+            "1": {
+              "name": "punctuation.accessor.silica"
+            },
+            "2": {
+              "name": "support.type.primitive.silica"
+            }
+          }
+        },
+        {
+          "match": "(?<!\\.)(\\.|->)\\s*([a-z_][A-Za-z0-9_]*)(?=\\s*\\()",
+          "captures": {
+            "1": {
+              "name": "punctuation.accessor.silica"
+            },
+            "2": {
+              "name": "entity.name.function.member.silica"
+            }
+          }
+        },
+        {
+          "match": "(?<!\\.)(\\.|->)\\s*([a-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": {
+              "name": "punctuation.accessor.silica"
+            },
+            "2": {
+              "name": "variable.other.member.silica"
+            }
+          }
+        }
+      ]
+    },
+    "numbers": {
+      "patterns": [
+        {
+          "name": "constant.numeric.hex.silica",
+          "match": "\\b0[xX][0-9A-Fa-f_]+\\b"
+        },
+        {
+          "name": "constant.numeric.binary.silica",
+          "match": "\\b0[bB][01_]+\\b"
+        },
+        {
+          "name": "constant.numeric.octal.silica",
+          "match": "\\b0[oO][0-7_]+\\b"
+        },
+        {
+          "name": "constant.numeric.float.silica",
+          "match": "\\b[0-9][0-9_]*(?:\\.[0-9][0-9_]*(?:[eE][+-]?[0-9]+)?|[eE][+-]?[0-9]+)\\b"
+        },
+        {
+          "name": "constant.numeric.integer.silica",
+          "match": "\\b[0-9][0-9_]*\\b"
+        }
+      ]
+    },
+    "keywords": {
+      "patterns": [
+        {
+          "name": "keyword.control.silica",
+          "match": "\\b(?:if|else|for|return|become|break|continue|defer)\\b"
+        },
+        {
+          "name": "keyword.control.silica",
+          "match": "\\bspawn\\b(?=\\s+[A-Za-z_])"
+        },
+        {
+          "name": "keyword.operator.word.silica",
+          "match": "(?<=\\s)(?:in|is(?:\\s+not)?|as)(?=\\s)"
+        },
+        {
+          "name": "storage.modifier.silica",
+          "match": "\\b(?:pub|mut|move|unsafe|extern|static)\\b"
+        },
+        {
+          "name": "storage.type.silica",
+          "match": "\\b(?:package|import|struct|enum|bitstruct|interface|impl|fn|let|var|const)\\b"
+        },
+        {
+          "name": "constant.language.silica",
+          "match": "\\b(?:true|false|none)\\b"
+        },
+        {
+          "name": "variable.language.silica",
+          "match": "\\bself\\b"
+        }
+      ]
+    },
+    "types": {
+      "patterns": [
+        {
+          "name": "support.type.primitive.silica",
+          "match": "\\b(?:u(?:[1-9]|[1-5][0-9]|6[0-4])|i(?:[2-9]|[1-5][0-9]|6[0-4])|[ui](?:16|32|64)[lb]e|usize|isize|f32|f64|bool|void|[uif](?:8x16|16x8|32x4|64x2))\\b"
+        },
+        {
+          "name": "support.type.silica",
+          "match": "\\b(?:Str|String|List|Map|Own|None)\\b"
+        },
+        {
+          "name": "variable.other.constant.silica",
+          "match": "\\b[A-Z][A-Z0-9]*_[A-Z0-9_]*\\b|\\b[A-Z][A-Z0-9]+\\b"
+        },
+        {
+          "name": "entity.name.type.silica",
+          "match": "\\b[A-Z][A-Za-z0-9_]*\\b"
+        }
+      ]
+    },
+    "calls": {
+      "patterns": [
+        {
+          "name": "support.function.silica",
+          "match": "\\b(?:assertEq|assertTrue|debugAssert|debugAssertEq|printU64|printI64|printHex|sizeOf|offsetOf|bitcast|sliceFromRaw|asm|bits)\\b(?=\\s*\\()"
+        },
+        {
+          "name": "support.class.silica",
+          "match": "\\b(?:os|math)\\b(?=\\.)"
+        },
+        {
+          "name": "entity.name.function.silica",
+          "match": "\\b[a-z_][A-Za-z0-9_]*(?=\\s*\\()"
+        }
+      ]
+    },
+    "operators": {
+      "patterns": [
+        {
+          "name": "keyword.operator.arrow.silica",
+          "match": "=>"
+        },
+        {
+          "name": "keyword.operator.silica",
+          "match": "\\?\\?|\\?|\\.\\.[<=]?|<<=?|>>=?|[-+|&^]=|&&|\\|\\||[=!<>]=|[-+*/%&|^~!<>=]"
+        }
+      ]
+    }
+  }
+}

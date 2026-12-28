@@ -1,0 +1,6 @@
+test/**
+.gitignore
+package-lock.json
+*.vsix
+**/*.map
+**/*.d.ts

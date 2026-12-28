@@ -2909,12 +2909,25 @@ impl ParserState {
                 for k in expr_start..<expr_end {
                     expr_src.pushByte(raw.byteAt(k))
                 }
-                var sub_sm = new_source_map()
-                let sfid = sub_sm.add_file(move String.from("<fstring>"), move expr_src.clone)
+                // the tokens get their places in the file, so that errors and types have them too
+                let base_at = tok.start + expr_start.u32
                 var sub_toks = List[Token].new
-                tokenize_file(sfid, expr_src, mut sub_toks, mut diags)
+                var sub_diags = new_diag_bag()
+                tokenize_file(tok.file_id, expr_src, mut sub_toks, mut sub_diags)
+                for k in 0..<sub_toks.len {
+                    sub_toks[k].start += base_at
+                    sub_toks[k].end += base_at
+                }
+                for k in 0..<sub_diags.items.len {
+                    let dsp = sub_diags.items[k].sp
+                    diags.items.push(Diag{
+                        code: sub_diags.items[k].code.clone, msg: sub_diags.items[k].msg.clone,
+                        sp: make_span(dsp.file_id, dsp.start + base_at, dsp.end + base_at), is_warn: sub_diags.items[k].is_warn,
+                    })
+                    if !sub_diags.items[k].is_warn { diags.err_count += 1 }
+                }
                 var sub_p = ParserState{
-                    file_id: sfid,
+                    file_id: tok.file_id,
                     pos: 0,
                     len: sub_toks.len,
                     last_err_pos: 0,
@@ -2922,7 +2935,7 @@ impl ParserState {
                     paren_depth: 0,
                     in_brackets: false,
                 }
-                let eid = sub_p.parse_expr(sub_sm, sub_toks, mut ast, mut diags, true)
+                let eid = sub_p.parse_expr(sm, sub_toks, mut ast, mut diags, true)
 
                 var align u8 = 0
                 var zero_pad = false
