@@ -12,7 +12,7 @@ This document describes the layout, compilation pipeline, determinism guarantees
 | `examples/` | Reference programs (`sm83` + Dart FFI host, `mandelbulb_flutter`, `mini_psp`, `mini_lang`, `interp/threaded.slc`, `gpu_compute`) |
 | `tests/` | Syntax (`tests/syntax/`), checker (`tests/check/`), runnable (`tests/run/`), and diagnostic UI (`tests/ui/`) test suites |
 | `scripts/` | Self-hosted test runner (`scripts/test-selfhost.sh`) |
-| `docs/` | LLM guide, language guide, grammar, architecture guide, and specifications |
+| `docs/` | LLM guide, language guide, grammar, and compiler architecture guide |
 | `Makefile` | Targets for `build`, `bootstrap`, `clean-bootstrap`, `test`, and `test-selfhost-debug` |
 
 ## 2. Compiler Pipeline
