@@ -202,6 +202,7 @@ struct CheckedProg {
     state_err_tid u32
     closure_caps List[ClosureCap]
     uses_threads bool
+    uses_fma bool
     uses_gpu bool
 }
 
@@ -439,6 +440,82 @@ fn parse_int_lit_u64(raw String) u64 {
     val
 }
 
+// Finds the operands of `math.min(a, b)`, `math.max(a, b)`, `a.min(b)` and `a.max(b)`. Gives the ids of
+// the two expressions, whether it is `max`, and whether `eid` is such a call.
+fn min_max_operands(ast Ast, eid u32) (u32, u32, bool, bool) {
+    let ex = ast.exprs[eid]
+    if ex.kind != ExprKind.MethodCall || ex.text_id == NO_ID || ex.items_len == 0 { return (NO_ID, NO_ID, false, false) }
+    let is_max = ast.strs[ex.text_id] == "max"
+    if !is_max && ast.strs[ex.text_id] != "min" { return (NO_ID, NO_ID, false, false) }
+    let a = ast.call_args[ast.u32_pool[ex.items_start]].expr_id
+    let l = ast.exprs[ex.lhs_id]
+    if l.kind == ExprKind.Ident && ast.strs[l.text_id] == "math" {
+        if ex.items_len != 2 { return (NO_ID, NO_ID, false, false) }
+        return (a, ast.call_args[ast.u32_pool[(ex.items_start + 1).usize]].expr_id, is_max, true)
+    }
+    (ex.lhs_id, a, is_max, ex.items_len == 1)
+}
+
+// Gives the smaller or the larger of two values, when that is the same with and without a sign.
+fn pick_min_max(l (u64, bool), r (u64, bool), is_max bool) (u64, bool) =
+    (if (l.0 < r.0) == is_max { r.0 } else { l.0 }, l.1 && r.1 && (l.0 >> 63) == (r.0 >> 63))
+
+// Finds a mathematical function in the value of a constant that is not a constant expression of C.
+fn const_code_at(ast Ast, prog CheckedProg, eid u32, depth u32) u32 {
+    if eid == NO_ID || depth > 64 { return NO_ID }
+    let ex = ast.exprs[eid]
+    let er = prog.expr_res[eid]
+    if er.kind == ResKind.Const {
+        let c = prog.consts[er.target_id]
+        return if !c.has_int && const_code_at(ast, prog, c.val_expr, depth + 1) != NO_ID { eid } else { NO_ID }
+    }
+    // clang and gcc evaluate `abs`, `isNaN` and `isInf`, and `min` and `max` of integers are operators
+    let is_int_op = (er.target_id == 66 || er.target_id == 67) && er.kind == ResKind.MathOp && prog.types.kind_of(er.aux_id) == TyKind.Int
+    if er.kind == ResKind.MathOp && !is_int_op && er.target_id != 1 && er.target_id != 6 && er.target_id != 7 { return eid }
+    if ex.kind {
+    ExprKind.Call | ExprKind.MethodCall | ExprKind.Field | ExprKind.Unary | ExprKind.Bitcast | ExprKind.Unsafe | ExprKind.Binary | ExprKind.If | ExprKind.Block => {
+        let l = const_code_at(ast, prog, ex.lhs_id, depth + 1)
+        if l != NO_ID { return l }
+        if ex.kind == ExprKind.Binary || ex.kind == ExprKind.If || ex.kind == ExprKind.Block {
+            let r = const_code_at(ast, prog, ex.rhs_id, depth + 1)
+            if r != NO_ID { return r }
+        }
+        if ex.kind == ExprKind.If { return const_code_at(ast, prog, ex.extra_id, depth + 1) }
+        if ex.kind == ExprKind.Call || ex.kind == ExprKind.MethodCall {
+            for i in 0..<ex.items_len {
+                let c = const_code_at(ast, prog, ast.call_args[ast.u32_pool[(ex.items_start + i).usize]].expr_id, depth + 1)
+                if c != NO_ID { return c }
+            }
+        }
+        NO_ID
+    }
+    ExprKind.ArrayLit | ExprKind.TupleLit => {
+        for i in 0..<ex.items_len {
+            let c = const_code_at(ast, prog, ast.u32_pool[(ex.items_start + i).usize], depth + 1)
+            if c != NO_ID { return c }
+        }
+        NO_ID
+    }
+    ExprKind.StructLit => {
+        for i in 0..<ex.items_len {
+            let c = const_code_at(ast, prog, ast.struct_inits[ast.u32_pool[(ex.items_start + i).usize]].expr_id, depth + 1)
+            if c != NO_ID { return c }
+        }
+        NO_ID
+    }
+    _ => NO_ID
+    }
+}
+
+fn math_const_text(name String) Str {
+    if {
+    name == "pi" => "3.14159265358979323846"
+    name == "tau" => "6.28318530717958647693"
+    name == "e" => "2.71828182845904523536"
+    _ => ""
+    }
+}
+
 // Evaluates an integer constant expression as two's-complement bits.
 fn const_expr_value(ast Ast, eid u32, depth u32) (u64, bool) {
     if eid == NO_ID || depth > 64 {
@@ -473,6 +550,11 @@ fn const_expr_value(ast Ast, eid u32, depth u32) (u64, bool) {
         BinOp.Shl => (l.0 << (r.0 & 63), ok && r.0 < 64)
         _ => (0, false)
         }
+    }
+    ExprKind.MethodCall => {
+        let mm = min_max_operands(ast, eid)
+        if !mm.3 { return (0, false) }
+        pick_min_max(const_expr_value(ast, mm.0, depth + 1), const_expr_value(ast, mm.1, depth + 1), mm.2)
     }
     _ => {
         (0, false)
@@ -589,9 +671,31 @@ fn math_op_code(name String) (u32, bool) {
     name == "isNaN" => (6, true)
     name == "isInf" => (7, true)
     name == "clamp" => (8, true)
+    name == "sin" => (50, true)
+    name == "cos" => (51, true)
+    name == "tan" => (52, true)
+    name == "asin" => (53, true)
+    name == "acos" => (54, true)
+    name == "atan" => (55, true)
+    name == "exp" => (56, true)
+    name == "exp2" => (57, true)
+    name == "log" => (58, true)
+    name == "log2" => (59, true)
+    name == "log10" => (60, true)
+    name == "cbrt" => (61, true)
+    name == "atan2" => (62, true)
+    name == "pow" => (63, true)
+    name == "hypot" => (64, true)
+    name == "copysign" => (65, true)
+    name == "min" => (66, true)
+    name == "max" => (67, true)
+    name == "fma" => (68, true)
     _ => (0, false)
     }
 }
+
+// Returns the number of values that a function of `math_op_code` takes.
+fn math_op_arity(op u32) u32 = if op == 8 || op == 68 { 3 } else if op >= 62 && op <= 67 { 2 } else { 1 }
 
 // Returns the `MathOp` code of a bit helper, or `NO_ID`.
 fn bit_op_code(name String) u32 {
@@ -940,6 +1044,7 @@ fn new_checked_prog(mut ast Ast) CheckedProg {
         state_err_tid: NO_ID,
         closure_caps: List[ClosureCap].new,
         uses_threads: false,
+        uses_fma: false,
         uses_gpu: false,
     }
 }
@@ -1237,6 +1342,15 @@ impl CheckerState {
             let v = self.known_int(ast, ex.lhs_id, depth + 1)
             (self.wrap_int(v.0, t), v.1 && !ti.is_usize)
         }
+        ExprKind.MethodCall => {
+            let mm = min_max_operands(ast, eid)
+            if !mm.3 || er.kind != ResKind.MathOp { return (0, false) }
+            let l = self.known_int(ast, mm.0, depth + 1)
+            let r = self.known_int(ast, mm.1, depth + 1)
+            // flipping the sign bit gives the order of signed values
+            let flip = if ti.is_signed { 1.u64 << 63 } else { 0 }
+            (if ((l.0 ^ flip) < (r.0 ^ flip)) == mm.2 { r.0 } else { l.0 }, l.1 && r.1)
+        }
         _ => (0, false)
         }
     }
@@ -1334,6 +1448,11 @@ impl CheckerState {
             BinOp.BitXor => (lv.0 ^ rv.0, true)
             _ => (0, false)
             }
+        }
+        ExprKind.MethodCall => {
+            let mm = min_max_operands(ast, eid)
+            if !mm.3 { return (0, false) }
+            pick_min_max(self.eval_const_int_depth(mut ast, mm.0, depth + 1, mut diags), self.eval_const_int_depth(mut ast, mm.1, depth + 1, mut diags), mm.2)
         }
         _ => {
             (0, false)
@@ -4880,6 +4999,13 @@ impl CheckerState {
         if got != want { self.err(mut diags, sp, move quote1("wrong number of arguments for `", method, "`")) }
     }
 
+    // Reports whether the package declares a function of this name, which comes before a built-in one
+    // that the language got later.
+    fn has_own_fn(pkg String, name String) bool {
+        let key = self.pkg_key(pkg, name)
+        self.prog.fn_map.get(key) is u32 || self.generic_funcs.get(key) is u32
+    }
+
     // Reports whether `clone` can copy an element of a list: plain data, a `String`, or a list of these.
     fn can_clone(ast Ast, tid u32) bool {
         let ti = self.prog.types.infos[tid]
@@ -5042,10 +5168,15 @@ impl CheckerState {
                 return (self.check_bit_op(mut ast, eid, bo, recv_id, args_start, args_len, sp, mut diags), true)
             }
         }
-        // Float math helpers
-        if rti.kind == TyKind.Float {
+        // Math helpers of floats, and `min` and `max` of integers
+        if rti.kind == TyKind.Float || (rti.kind == TyKind.Int && !self.prog.types.is_untyped(rt)) {
             let mo = math_op_code(method)
-            if mo.1 {
+            if mo.1 && (rti.kind == TyKind.Float || mo.0 == 66 || mo.0 == 67) && (mo.0 < 50 || !self.has_own_fn(self.cur_pkg, method)) {
+                if args_len + 1 != math_op_arity(mo.0) {
+                    self.check_arg_count(method, args_len + 1, math_op_arity(mo.0), sp, mut diags)
+                    return (TY_ERROR, true)
+                }
+                if mo.0 == 68 { self.prog.uses_fma = true }
                 for i in 0..<args_len {
                     let aid = ast.call_args[ast.u32_pool[(args_start + i).usize]].expr_id
                     let _ = self.check_expr(mut ast, aid, rt, mut diags)
@@ -5485,25 +5616,38 @@ impl CheckerState {
                 }
                 if rname == "math" {
                     let mo = math_op_code(method)
-                    if mo.1 {
-                        var ft = TY_F64
+                    if mo.1 && !(self.has_import(rname) && self.has_own_fn(rname, method)) {
+                        // the first argument with a type gives the type of the call: `math.pow(2.0, x)`
+                        var ft = NO_ID
                         for i in 0..<ex.items_len {
                             let aid = ast.call_args[ast.u32_pool[(ex.items_start + i).usize]].expr_id
-                            let _ = self.check_expr(mut ast, aid, if i == 0 { expected } else { ft }, mut diags)
-                            if i == 0 {
-                                ft = self.materialize_untyped(mut ast, aid)
-                            } else {
-                                let a_sp = ast.exprs[aid].sp
-                                let _ = self.unify_assign(mut ast, ft, aid, a_sp, mut diags)
-                            }
+                            let k = ast.exprs[aid].kind
+                            let is_lit = k == ExprKind.IntLit || k == ExprKind.FloatLit || k == ExprKind.Unary
+                            let at = self.check_expr(mut ast, aid, if {
+                                ft != NO_ID => ft
+                                is_lit => NO_ID
+                                _ => expected
+                            }, mut diags)
+                            if ft == NO_ID && !self.prog.types.is_untyped(at) { ft = at }
+                        }
+                        let ek = self.prog.types.kind_of(expected)
+                        if ft == NO_ID && (ek == TyKind.Float || (ek == TyKind.Int && (mo.0 == 66 || mo.0 == 67))) { ft = expected }
+                        for i in 0..<ex.items_len {
+                            let aid = ast.call_args[ast.u32_pool[(ex.items_start + i).usize]].expr_id
+                            if ft == NO_ID { ft = self.materialize_untyped(mut ast, aid) }
+                            let a_sp = ast.exprs[aid].sp
+                            let _ = self.unify_assign(mut ast, ft, aid, a_sp, mut diags)
                         }
                         if ft == TY_ERROR { return TY_ERROR }
-                        if self.prog.types.kind_of(ft) != TyKind.Float || ex.items_len != (if mo.0 == 8 { 3.u32 } else { 1 }) {
+                        let is_min_max = mo.0 == 66 || mo.0 == 67
+                        let ft_ok = self.prog.types.kind_of(ft) == TyKind.Float || (is_min_max && self.prog.types.kind_of(ft) == TyKind.Int)
+                        if !ft_ok || ex.items_len != math_op_arity(mo.0) {
                             var msg = String.from("wrong arguments for `math.")
-                            msg.pushString(method); msg.pushStr("`, which takes floating-point values")
+                            msg.pushString(method); msg.pushStr(if is_min_max { "`, which takes two numbers" } else { "`, which takes floating-point values" })
                             self.err(mut diags, ex.sp, move msg)
                             return TY_ERROR
                         }
+                        if mo.0 == 68 { self.prog.uses_fma = true }
                         self.prog.expr_res[eid] = mk_expr_res(ResKind.MathOp, mo.0, ft, false)
                         if mo.0 == 6 || mo.0 == 7 {
                             return TY_BOOL
@@ -6237,6 +6381,15 @@ impl CheckerState {
                 if tname == "os" && field == "argc" {
                     self.prog.expr_res[eid] = mk_expr_res(ResKind.OsOp, 0, NO_ID, false)
                     return TY_USIZE
+                }
+                if tname == "math" && !(self.has_import(tname) && self.prog.const_map.get(self.pkg_key(tname, field)) is u32) {
+                    let text = math_const_text(field)
+                    if text.len > 0 {
+                        ast.exprs[eid].kind = ExprKind.FloatLit
+                        ast.exprs[eid].text_id = ast.intern_str(move String.from(text))
+                        self.prog.expr_res[eid] = mk_expr_res(ResKind.None, NO_ID, NO_ID, false)
+                        return if self.prog.types.kind_of(expected) == TyKind.Float { expected } else { TY_UNTYPED_FLOAT }
+                    }
                 }
                 if tname == "os" && field == "pid" {
                     self.prog.expr_res[eid] = mk_expr_res(ResKind.OsOp, 15, NO_ID, false)
