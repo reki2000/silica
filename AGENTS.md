@@ -3,7 +3,7 @@
 Instructions for AI coding agents working in this repository.
 
 ## Writing Silica (`.slc`) Code
-- Read [`docs/LLM_GUIDE.md`](docs/LLM_GUIDE.md) first (~3.5k tokens) instead of loading the long design docs (`docs/CONCURRENCY.md`, `docs/GPU_STDLIB.md`).
+- Read [`docs/LLM_GUIDE.md`](docs/LLM_GUIDE.md) first (~3.5k tokens) for a compact language reference.
 - For `std.thread` or `std.gpu` APIs, inspect [`stdlib/thread/thread.slc`](stdlib/thread/thread.slc) or [`stdlib/gpu/gpu.slc`](stdlib/gpu/gpu.slc) directly.
 - Validate any `.slc` changes with `./bin/slc check <path>` and format with `./bin/slc fmt <path>`.
 
