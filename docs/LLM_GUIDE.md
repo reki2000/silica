@@ -94,8 +94,8 @@ if op {
 }
 
 // Union / optional handling
-let x = maybe_fn() ?? default_val     // unwrap T | None or T | E with fallback
-let y = fallible_fn()?                // propagate E or None to caller
+let x = maybeFn() ?? defaultVal       // unwrap T | None or T | E with fallback
+let y = fallibleFn()?                 // propagate E or None to caller
 if v is MyErr { ... }                 // type predicate (`is` / `is not`)
 if opt { val u32 => use(val), none => fallback() }
 
@@ -117,7 +117,7 @@ for { if done { break } }             // infinite
 - **Disjoint `view`**: `view CpuBus of Pocket8 { mut ram }` lets `pm.cpu.step(mut pm)` borrow `pm.cpu` and `pm.ram` simultaneously without `E0302`. Overlapping views trigger `E0302`.
 - **`@linear`**: Value must be explicitly consumed (`move` into a consuming fn); dropping at scope exit is a compile error (`E0315`).
 - **`@state`**: Validates deterministic POD/array/nested-`@state` layout (`E0201`) and auto-generates `state_size`, `save_state`, `load_state` (`StateErr`).
-- **`@drop(c_fn)`**: Runs `c_fn` on value drop for wrapping C handles.
+- **`@drop(cFn)`**: Runs `cFn` on value drop for wrapping C handles.
 
 ## 5. Built-in Functions & Stdlib (`camelCase`)
 

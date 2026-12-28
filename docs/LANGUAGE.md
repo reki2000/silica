@@ -149,8 +149,8 @@ Closures use `|params...| expr` / `|params...| { ... }` (or `|| ...` for zero pa
 
 ```silica
 let dbl fn(u32) u32 = |x u32| x * 2         // non-capturing: plain function pointer
-apply_u32(23, |x| x + offset)               // capturing: second-class call argument
-for_each_u32(xs, |x| { total += x })        // mutable capture checked by borrowck
+applyU32(23, |x| x + offset)                 // capturing: second-class call argument
+forEachU32(xs, |x| { total += x })          // mutable capture checked by borrowck
 ```
 
 - **Non-capturing closures** lower to plain static C functions and coerce to `fn(...) R` anywhere.
@@ -261,7 +261,7 @@ impl Bus for CpuBus {
 - **`if` / `else if` and flow-sensitive type narrowing**:
   Checking a union variable with `x == none`, `x != none`, `x is Type`, or `x is not Type` (including `!`, `&&`, `||`, and diverging guard clauses like `if x == none { return }`) automatically narrows `x` to the proven member or remainder union without introducing a separate variable:
   ```silica
-  let val = cpu.read_reg(3)
+  let val = cpu.readReg(3)
   if val != none {
       val.u64.assertEq(25)
   } else {
@@ -280,7 +280,7 @@ impl Bus for CpuBus {
   - 3-clause: `for var i = 0; i < n; i += 1 { ... }`
   - Supports `break` and `continue`.
 - **Tuples, Unions & Error Propagation**:
-  - Destructuring: `let (hi, lo) = cpu.mul_u32(a, b)` and indexing `t.0`, `t.1`.
+  - Destructuring: `let (hi, lo) = cpu.mulU32(a, b)` and indexing `t.0`, `t.1`.
   - Unions: `T | E` (implicit member-to-union wrapping only; no implicit union-to-union widening), `x is Type` / `x is A | B` / `x is Error`, `None` type / `none` value, and `??` coalescing on any union containing `None` (`A | B | None ?? fallback` yields `A | B`; diverging RHS `?? return ...`, `?? break`, `?? continue`, and `?? os.exit(code)` are supported).
   - Error types & `?`: Declare error enums with `error IoErr { NotFound, Denied }` (contextual top-level keyword). Test or match all error members at once with `x is Error` or `e Error =>`. Postfix `expr?` propagates any `error` type or `None` member via early `return` (automatically dropping active locals) and unwraps the remaining non-error type(s).
 - **Unified `if` (statement or expression; boolean, pattern/value, or tagless)**:
@@ -319,12 +319,12 @@ A `let` variable, a parameter without `mut` or `move`, a loop variable, and a na
   - `s.copyWithin(from, to, count)` copies elements inside one array or slice. The ranges may overlap, and their bounds are always checked.
 - Slices (`[]T`, `mut []T`) and `view`s are second-class borrows and cannot be stored inside `struct` or `enum` fields (`E0301`).
 - **Last-use borrow release (NLL)**: Local borrows (including tuple bindings from `splitAt` / `splitAtMut`) end after their last use in the enclosing block, allowing subsequent mutations of the owner without extra `{ ... }` scopes.
-- **Single-receiver borrow returns**: Methods (`fn` / `mut fn`, and free functions with at most one borrowed parameter) may return `[]T`, `mut []T`, or a `view` (e.g., `mut fn cpu_bus() CpuBus = self`). Returning a borrow derived from a local variable or with an ambiguous origin is rejected (`E0301`).
+- **Single-receiver borrow returns**: Methods (`fn` / `mut fn`, and free functions with at most one borrowed parameter) may return `[]T`, `mut []T`, or a `view` (e.g., `mut fn cpuBus() CpuBus = self`). Returning a borrow derived from a local variable or with an ambiguous origin is rejected (`E0301`).
 - **Disjoint slicing, swapping & endian reinterpret views**:
   - `s.splitAt(mid)` -> `([]T, []T)` and `s.splitAtMut(mid)` -> `(mut []T, mut []T)` split an array or slice at `mid` (bounds-checked in release builds too); the two halves from `splitAtMut` are tracked as disjoint from each other while overlapping `s`.
   - `s.swapAt(i, j)` swaps two elements in place (works for any `T`, including Move and `@linear` types; bounds-checked in release builds too).
   - Byte containers (`[N]u8`, `[]u8`, `mut []u8`) provide `.as_u16le`, `.as_u16be`, `.as_u32le`, `.as_u32be`, `.as_u64le`, `.as_u64be` (and signed `i16..i64` plus `_mut()` variants) returning packed, `may_alias` endian slices (`len = byte_len / sizeof(E)`) with zero UB and full borrow tracking.
-- **Partial move & refill**: Moving out a single field (`let x = move s.field`) leaves sibling fields usable, and plain assignment (`s.field = new_val`) refills the moved field so the whole struct becomes usable again.
+- **Partial move & refill**: Moving out a single field (`let x = move s.field`) leaves sibling fields usable, and plain assignment (`s.field = newVal`) refills the moved field so the whole struct becomes usable again.
 - **`@linear` resources**: A `@linear` struct (implies `@noncopy`) must be explicitly consumed (`move`) on every non-diverging path before leaving scope, returning, `?`, `break`, `continue`, or overwriting; discarding with `_` or as an expression statement is also rejected (`E0315`). A `move fn` method on a `@linear` struct consumes `self` (provided its fields are not `@linear`).
 - Overlapping mutable+mutable or mutable+immutable borrows/views are rejected (`E0302`). A number, `bool`, raw pointer or enum without payload that a call takes as a copy may come from a `mut self` receiver, as in `self.push(self.last)`. It is read before the call.
 
@@ -347,7 +347,7 @@ A `let` variable, a parameter without `mut` or `move`, a loop variable, and a na
 ```silica
 import std.thread
 
-fn device_main(move rx thread.PipeReceiver[ToDevice], move tx thread.PipeSender[FromDevice]) {
+fn deviceMain(move rx thread.PipeReceiver[ToDevice], move tx thread.PipeSender[FromDevice]) {
     var pipe = move rx
     var out = move tx
     for {
@@ -359,9 +359,9 @@ fn device_main(move rx thread.PipeReceiver[ToDevice], move tx thread.PipeSender[
     }
 }
 
-let (to_device, rx) = thread.Pipe[ToDevice].new(4096, 1 << 20)
-let (tx, from_device) = thread.Pipe[FromDevice].new(256, 0)
-let h = spawn device_main(move rx, move tx)
+let (toDevice, rx) = thread.Pipe[ToDevice].new(4096, 1 << 20)
+let (tx, fromDevice) = thread.Pipe[FromDevice].new(256, 0)
+let h = spawn deviceMain(move rx, move tx)
 ```
 
 - **`spawn f(args)`** runs a direct call of a function or a method on a new thread and gives a `thread.JoinHandle[R]`, or a `thread.Handle` when the function has no result. `join()` waits and takes the result. Dropping the handle waits too, so a thread never outlives it. The handle must be bound (`E0314`). `spawn` is a word with this meaning only in front of another name.
