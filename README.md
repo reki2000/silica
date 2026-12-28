@@ -108,6 +108,8 @@ slc --version
 - `fmt`: formats `.slc` files in place with Silica's canonical style.
 - `--debug`: builds with `-O0 -g`, enables runtime safety checks with `file:line` diagnostics (array/slice bounds, `/` & `%` zero-div and signed overflow, `NULL` pointer checks, `debugAssert` / `debugAssertEq`, unreachable traps), and enables ASan/UBSan on native executables.
 
+See the [`slc` CLI Manual](docs/CLI.md) for all subcommands, flags, targets, and exit codes.
+
 ## Examples
 
 | Example | Description |
@@ -129,6 +131,7 @@ slc --version
 ## Documentation
 
 - [LLM Coding Guide](docs/LLM_GUIDE.md) — Compact (~3.5k-token) reference for AI agents writing idiomatic Silica code.
+- [CLI Manual](docs/CLI.md) — Complete reference for `slc` subcommands, build targets, options, and exit codes.
 - [Language Guide](docs/LANGUAGE.md) — Complete reference for Silica syntax, types, control flow, ownership, low-level features, and diagnostics.
 - [Grammar](docs/GRAMMAR.md) — The complete EBNF, line rules, and the format of `slc fmt`.
 - [Compiler Architecture](docs/ARCHITECTURE.md) — Self-hosted compiler design, flat-arena IR, C23 / `--portable-c` backend, C bootstrap, and Flutter FFI workflow.
