@@ -14,7 +14,7 @@ Silica の並行処理機構は、Go の CSP（チャネル通信と `select` �
 
 - **山括弧 `<...>` および矢印演算子 `<-` の完全排除**: ジェネリック型はすべて角括弧（`Chan[T]`, `Sender[T]`, `Receiver[T]`, `JoinHandle[T]`）を用い、送受信はメソッド構文と 0 引数呼び出し括弧省略（`tx.send(...)`, `rx.recv`）で表現する。
 - **`@` は宣言属性のみ**: `@unsafe_send`, `@nonsend`, `@export(flutter)`, `@repr(c)` など宣言にのみ付与し、式中に `@` は一切導入しない。
-- **最小限のコロン `:`**: 束縛・引数・構造体フィールドに `:` は用いない。`select` のアームも既存の分岐 `if` と同じく `... => 本体` と書き、既定アームは `_ =>` である。
+- **最小限のコロン `:`**: 束縛・引数・構造体フィールドに `:` は用いない。`select` でも既存の分岐 `if` と同じく `arm =>` および `_ =>` のアーム区切りを使用する。
 - **パーサ側 ASI（セミコロン省略）との無曖昧な共存**: 改行による文終端・先頭 `.` / `..` による行継続・改行先頭 `(` の新規文開始規則と一切衝突しない LL(1) / Pratt 文法を維持する。
 - **ライフタイム注釈ゼロでのデータ競合防止**: `'a` や `'static` のような注釈を導入せず、型構造から自動導出される `Send` / `Sync` 性質、明示的 `move` によるゼロコピー所有権移転、および `scope` ブロックにおける字句スコープ包摂検査と `view` 排他検査（`E0302`）のみでスレッド安全性を静的に保証する。
 - **決定論的 C23 / `--portable-c` コード生成**: `Map` バケット非反復規則と挿入順 `List` 走査を厳守し、並行機能未使用時（`self/` コンパイラ自身のビルドを含む）にはスレッドランタイム出力をゼロに保つことで、`slc1 == slc2` バイト単位固定点と Zero-Go ブートストラップ（`bootstrap/slc_boot.c`）を維持する。
@@ -30,7 +30,7 @@ Go では `chan<- T`, `<-chan T`, `ch <- v`, `v := <-ch` の 4 箇所に `<-` �
 1. **視覚的ノイズの排除と `<` 比較演算子との非干渉**: Silica は `<...>` を文法から排除している。`<-` を導入すると `a <- b` と `a < -b` の字句的紛らわしさが生じるが、`tx.send(v)` と `rx.recv` には記号の曖昧さが一切ない。
 2. **Silica の `move` 引数モードとの完全な統一**: Silica では所有権移転を呼び出し側で `list.push(move item)` のように明示する。メソッド構文 `tx.send(move frame)` は既存の関数・メソッド呼び出しの引数モード規則と完全に一致し、新しい演算子優先順位や特殊構文を必要としない。
 3. **0 引数呼び出し括弧省略による Go 以上の簡潔さ**: Silica では 0 引数メソッドの `()` を省略できるため、受信は `let msg = rx.recv`、クローズは `tx.close`、複製は `tx.clone`、タスク待機は `h.join` と記述でき、`<-rx` よりも自然言語に近い高い可読性を実現する。
-4. **`T | None` 型との自然な統合**: `rx.recv` が `T | None`（オープン中の受信で `T` の値、クローズ済みかつ空で `none`）を返すことで、`if v != none { ... }` による絞り込み、`rx.recv ?? fallback`、`if rx.recv { v T => ..., none => ... }` といった Silica 既存のオプショナルイディオムがそのまま機能する。
+4. **`T | None` 型との自然な統合**: `rx.recv` が `T | None`（オープン中の受信で `T` の値、クローズ済みかつ空で `none`）を返すことで、`if v != none { ... }` による絞り込み、`rx.recv ?? fallback`、`if rx.recv { v T => ... none => ... }` といった Silica 既存のオプショナルイディオムがそのまま機能する。
 
 ### 1.2 なぜ単一 `Chan[T]` ハンドルではなく `(Sender[T], Receiver[T])` 分離 + `.clone`（MPMC）なのか
 
@@ -122,7 +122,7 @@ enum TryRecv[T] {
 
 - `TrySend[T]` 補助プロパティ（0 引数メソッド）: `.is_sent` (`bool`), `.is_full` (`bool`), `.isClosed` (`bool`)。
 - `TryRecv[T]` 補助プロパティ（0 引数メソッド）: `.is_item` (`bool`), `.isEmpty` (`bool`), `.isClosed` (`bool`)。
-- `T` が `NeedsDrop` の場合、`TrySend[T]` および `TryRecv[T]` も自動的に `NeedsDrop` となり、`tx.trySend(move frame)` の戻り値を分岐 `if` で取り出さずに捨てた場合でも、`Full(T)` / `Closed(T)` 内のペイロードは文終端で `slc_drop_TrySend_*` により決定的に解放される（メモリリークは一切発生しない）。
+- `T` が `NeedsDrop` の場合、`TrySend[T]` および `TryRecv[T]` も自動的に `NeedsDrop` となり、`tx.trySend(move frame)` の戻り値を `case` で取り出さずに捨てた場合でも、`Full(T)` / `Closed(T)` 内のペイロードは文終端で `slc_drop_TrySend_*` により決定的に解放される（メモリリークは一切発生しない）。
 
 ### 2.5 クローズ状態遷移と決定的 `drop` の意味論
 
@@ -287,7 +287,7 @@ pub fn render_parallel(mut canvas Canvas) {
 
 ### 4.1 構文と評価モデル
 
-`select` は複数のチャネル送受信操作（および任意のタイムアウトまたは非ブロッキング `_ =>`）を同時に待ち受け、準備完了となったアームを **1 つだけ**実行する。Silica の分岐 `if` と完全に統一された `... =>` 構文をとり、**文としても値を返す式としても**使用できる。
+`select` は複数のチャネル送受信操作（および任意のタイムアウトまたは非ブロッキング `_ =>`）を同時に待ち受け、準備完了となったアームを **1 つだけ**実行する。Silica の分岐 `if` と完全に統一された `arm =>` 構文をとり、**文としても値を返す式としても**使用できる。
 
 ```silica
 select {
@@ -303,12 +303,8 @@ ok = stats_tx.send(cur_stats) => {
         stats_enabled = false
     }
 }
-ctrl_rx.recv => {
-    running = false
-}
-after_ms(16) => {
-    present_cached_frame()
-}
+ctrl_rx.recv => running = false
+after_ms(16) => present_cached_frame()
 }
 ```
 
@@ -317,7 +313,7 @@ after_ms(16) => {
 1. **受信アーム**:
    - 束縛あり: `ident = rx_expr.recv =>` — `rx_expr` は `Receiver[T]` 型。`ident` はそのアームのブロックスコープ内で **`T | None` 型**に不変束縛される（要素受信時は `T` の値、チャネルがクローズ済みかつ空なら `none`）。
    - 束縛なし（破棄）: `_ = rx_expr.recv =>` または `rx_expr.recv =>` — 受信した `T | None` を即座に破棄（値があり `T` が `NeedsDrop` なら自動 `drop`）してアーム本体を実行する。`Chan[void]` による完了通知チャネルに最適。
-   - **閉じたチャネルの安全性**: Go では閉じたチャネルからゼロ値が返るため `ok` の確認漏れによる無限スピンバグが多発するが、Silica では `ident` が常に `T | None` 型となるため、`!= none` や型アームで絞り込まない限り `T` として誤用できない。
+   - **閉じたチャネルの安全性**: Go では閉じたチャネルからゼロ値が返るため `ok` の確認漏れによる無限スピンバグが多発するが、Silica では `ident` が常に `T | None` 型となるため、`!= none` や分岐 `if` で絞り込まない限り `T` として誤用できない。
 2. **送信アーム**:
    - 束縛あり: `ok = tx_expr.send(val_expr) =>` — `tx_expr` は `Sender[T]` 型。`ok` は `bool` 型（送信成功で `true`、`rx_count == 0` の下流切断で `false`）。
    - 束縛なし: `tx_expr.send(val_expr) =>` — 戻り値 `bool` を無視してアーム本体を実行する。
@@ -598,9 +594,7 @@ fn cpu_ppu_thread(
                     drain_ctrl = false
                 }
             }
-            _ => {
-                drain_ctrl = false
-            }
+            _ => drain_ctrl = false
             }
         }
         if !running || paused {
@@ -737,16 +731,12 @@ fn core_loop(
                 }
                 if video_tx.trySend(move frame) {
                 .Sent => {}
-                .Full(_) => {}
-                .Closed(_) => {
-                    alive = false
-                }
+                .Full(_unused) => {}
+                .Closed(_unused) => alive = false
                 }
             }
             .Empty => {}
-            .Closed => {
-                alive = false
-            }
+            .Closed => alive = false
             }
         }
         }
@@ -795,12 +785,8 @@ pub fn emu_host_poll_frame(host *mut EmuFfiHost, out_rgba *mut u32) bool {
             let _ = host->recycle_tx.trySend(move frame)
             true
         }
-        .Empty => {
-            false
-        }
-        .Closed => {
-            false
-        }
+        .Empty => false
+        .Closed => false
         }
     }
 }
@@ -856,7 +842,7 @@ SelectClause  := ("after_ms" | "after_us" | "after_ns") "(" Expr ")"
 **ASI および LL(1) 決定性の保証**:
 1. `spawn` の直後トークンは同一行（`!tok.AfterNL`）であることを要求する（改行されていれば `E0101`）。直後トークンが `{` なら 0 キャプチャブロック、`(` ならキャプチャリスト付きブロック、それ以外なら呼び出し対象式として **1 トークン先読みのみで一意に分岐**できる。
 2. `spawn(...)` の `)` 直後が `{`（改行後 `{` を含む）であれば戻り値型は `void`、それ以外なら `parseType()` を読んでから `{` を期待する（既存の `FnDecl` と完全同一アルゴリズム）。
-3. `select` のアームの先頭は、`_` の直後が `=>` なら既定アーム、`peek(0)` が `Ident` / `_` かつ `peek(1)` が `=`（`TokenEq`、複合代入ではない単一 `=`）なら束縛付き節、`peek(0)` が `"after_ms" | "after_us" | "after_ns"` かつ `peek(1)` が `(` ならタイムアウト節、それ以外なら単一式節として `peek(1)` のみで無曖昧に構文解析できる。
+3. `select` の `case` 直後は、`peek(0)` が `Ident` / `_` かつ `peek(1)` が `=`（`TokenEq`、複合代入ではない単一 `=`）なら束縛付き節、`peek(0)` が `"after_ms" | "after_us" | "after_ns"` かつ `peek(1)` が `(` ならタイムアウト節、それ以外なら単一式節として `peek(1)` のみで無曖昧に構文解析できる。
 
 ### 7.2 Stage 0 (`internal/*`) および Stage 1 (`self/*`) データ構造拡張
 
