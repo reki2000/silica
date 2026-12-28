@@ -50,8 +50,8 @@ view CpuBus of Pocket8 {
 }
 
 impl Bus for CpuBus {
-    fn read8(addr u16) u8 = self.ram[addr]
-    mut fn write8(addr u16, val u8) { self.ram[addr] = val }
+    fn read8(addr u16) u8 = ram[addr]
+    mut fn write8(addr u16, val u8) { ram[addr] = val }
 }
 
 impl Sm83 {

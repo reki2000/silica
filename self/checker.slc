@@ -632,6 +632,51 @@ fn osOpCode(name String) (u32, bool) {
     }
 }
 
+// Reports whether an untyped integer expression has the size of a type in it.
+fn hasSizeOf(ast Ast, eid u32) bool {
+    if eid == NO_ID { return false }
+    let ex = ast.exprs[eid]
+    if ex.kind {
+        ExprKind.SizeOf | ExprKind.OffsetOf => true
+        ExprKind.Unary => hasSizeOf(ast, ex.lhsId)
+        ExprKind.Binary => hasSizeOf(ast, ex.lhsId) || (ex.bOp != BinOp.Shl && ex.bOp != BinOp.Shr && hasSizeOf(ast, ex.rhsId))
+        ExprKind.Block => hasSizeOf(ast, ex.rhsId)
+        ExprKind.If => hasSizeOf(ast, ex.rhsId) || hasSizeOf(ast, ex.extraId)
+        ExprKind.Switch => {
+            for i in 0..<ex.itemsLen {
+                if hasSizeOf(ast, ast.arms[ast.u32Pool[ex.itemsStart + i]].bodyId) { return true }
+            }
+            false
+        }
+        _ => false
+    }
+}
+
+// Reports whether an integer expression cannot have lost upper bits: `a * b` can, so
+// a wider result needs a conversion that says where.
+fn isExact(ast Ast, eid u32) bool {
+    if eid == NO_ID { return true }
+    let ex = ast.exprs[eid]
+    if ex.kind {
+        ExprKind.Unary => ex.uOp != UnaryOp.Neg && ex.uOp != UnaryOp.BitNot
+        ExprKind.Binary => if ex.bOp {
+            BinOp.Add | BinOp.Sub | BinOp.Mul | BinOp.Shl => false
+            BinOp.Shr => isExact(ast, ex.lhsId)
+            _ => isExact(ast, ex.lhsId) && isExact(ast, ex.rhsId)
+        }
+        ExprKind.Block => isExact(ast, ex.rhsId)
+        ExprKind.Unsafe => isExact(ast, ex.lhsId)
+        ExprKind.If => isExact(ast, ex.rhsId) && isExact(ast, ex.extraId)
+        ExprKind.Switch => {
+            for i in 0..<ex.itemsLen {
+                if !isExact(ast, ast.arms[ast.u32Pool[ex.itemsStart + i]].bodyId) { return false }
+            }
+            true
+        }
+        _ => true
+    }
+}
+
 fn declInlineMode(ast Ast, did u32) InlineMode {
     for i in 0..<ast.decls[did].attrsLen {
         let a = ast.attrs[ast.u32Pool[(ast.decls[did].attrsStart + i).usize]]
@@ -994,6 +1039,8 @@ struct CheckerState {
     constSubst Map[String, u64]
     constSubstTypes Map[String, u32]
     loopWants List[u32]      // the type that a use wants for each open loop variable, or NO_ID
+    mutArg u32               // the last argument with `mut`, which cannot get another type
+    warned Map[u32, u32]     // the starts of the conversions with a warning
     loopTypes Map[u32, u32]  // the type found for the variable of a `for` statement
     loopsDone List[u32]      // the statements in `loopTypes`, for the loops around them
     inlineArms Map[u32, u64] // the arms of an `inline if` in the source: start << 32 | length
@@ -1486,7 +1533,7 @@ impl CheckerState {
                 let inner = self.evalConstIntDepth(mut ast, ex.lhsId, depth + 1, mut diags)
                 if !inner.1 { return (0, false) }
                 if ex.uOp {
-                    UnaryOp.Neg => (0.u64 - inner.0, true)
+                    UnaryOp.Neg => (0 - inner.0, true)
                     UnaryOp.BitNot => (~inner.0, true)
                     _ => (0, false)
                 }
@@ -2570,7 +2617,7 @@ impl CheckerState {
                     fxv = parseIntLitU64(ast.strs[bfn.fixedId])
                     var fmask u64 = 0xFFFFFFFFFFFFFFFF
                     if fw < 64 {
-                        fmask = (1.u64 << fw.u64) - 1
+                        fmask = (1 << fw.u64) - 1
                     }
                     fixedMask = fixedMask | (fmask << lsb.u64)
                     fixedVal = fixedVal | ((fxv & fmask) << lsb.u64)
@@ -2905,14 +2952,99 @@ impl CheckerState {
         }
         let tid = self.prog.exprTypes[eid]
         if tid == TY_UNTYPED_INT {
-            self.coerceExpr(mut ast, eid, TY_U64)
-            return TY_U64
+            let t = if hasSizeOf(ast, eid) { TY_USIZE } else { TY_U64 }
+            self.coerceExpr(mut ast, eid, t)
+            return t
         }
         if tid == TY_UNTYPED_FLOAT {
             self.coerceExpr(mut ast, eid, TY_F64)
             return TY_F64
         }
         tid
+    }
+
+    // Reports whether an expression has only literals whose types the place decides, or
+    // would have without conversions such as `1.u32`.
+    fn adapts(ast Ast, eid u32) bool {
+        let ex = ast.exprs[eid]
+        if ex.kind {
+            ExprKind.IntLit => ex.extraId == NO_ID
+            ExprKind.SizeOf | ExprKind.OffsetOf => true
+            ExprKind.Unary => (ex.uOp == UnaryOp.Neg || ex.uOp == UnaryOp.BitNot) && self.adapts(ast, ex.lhsId)
+            ExprKind.Binary => if ex.bOp {
+                BinOp.Shl | BinOp.Shr => self.adapts(ast, ex.lhsId)
+                BinOp.Add | BinOp.Sub | BinOp.Mul | BinOp.BitAnd | BinOp.BitOr | BinOp.BitXor => self.adapts(ast, ex.lhsId) && self.adapts(ast, ex.rhsId)
+                _ => false
+            }
+            _ => self.isLiteralConv(ast, eid)
+        }
+    }
+
+    // Reports whether `eid` is `1.u32`: a conversion of a literal in the source.
+    fn isLiteralConv(ast Ast, eid u32) bool {
+        let ex = ast.exprs[eid]
+        let er = self.prog.exprRes[eid]
+        if ex.kind != ExprKind.Field || ex.boolVal || er.kind != ResKind.Convert { return false }
+        if ast.exprs[ex.lhsId].kind {
+            ExprKind.IntLit => ast.exprs[ex.lhsId].extraId == NO_ID && self.prog.types.kindOf(er.auxId) == TyKind.Int
+            ExprKind.SizeOf | ExprKind.OffsetOf => self.takesInt(ast, ex.lhsId, er.auxId)
+            _ => false
+        }
+    }
+
+    // Warns about each conversion of a literal in `eid` if the place gives the literals
+    // the same type without it.
+    mut fn warnNeedless(ast Ast, eid u32, mut diags DiagBag) {
+        if !self.loopWants.isEmpty || !self.adapts(ast, eid) { return }
+        let ex = ast.exprs[eid]
+        if self.isLiteralConv(ast, eid) {
+            let key = ex.sp.start ^ (ex.sp.fileId << 24)
+            if self.warned.has(key) { return }
+            self.warned.set(key, eid)
+            diags.warn("W0202", ex.sp, move quote1("the literal has this type without `.", ast.strs[ex.textId], "`"))
+        } else if ex.kind == ExprKind.Unary || ex.kind == ExprKind.Binary {
+            self.warnNeedless(ast, ex.lhsId, mut diags)
+            if ex.kind == ExprKind.Binary && ex.bOp != BinOp.Shl && ex.bOp != BinOp.Shr { self.warnNeedless(ast, ex.rhsId, mut diags) }
+        }
+    }
+
+    // Reports whether an untyped integer takes the type `target`. The size of a type
+    // needs 32 bits, since only the C compiler knows it.
+    fn takesInt(ast Ast, eid u32, target u32) bool {
+        let ti = self.prog.types.infos[target]
+        ti.kind == TyKind.Int && (ti.isUsize || ti.width >= 32 || !hasSizeOf(ast, eid))
+    }
+
+    // Reports whether every value of the integer type `src` is one of `dst` on all targets.
+    fn widens(src u32, dst u32) bool {
+        let s = self.prog.types.infos[src]
+        let d = self.prog.types.infos[dst]
+        if s.kind != TyKind.Int || d.kind != TyKind.Int || src == dst { return false }
+        let sw = if s.isUsize { 64 } else { s.width }
+        let dw = if d.isUsize { 32 } else { d.width }
+        if s.isSigned == d.isSigned { sw <= dw } else { !s.isSigned && sw < dw }
+    }
+
+    // Converts the value `eid` to the wider integer type `dst`, as `.T` in the source does.
+    // Returns false if the types or the expression do not allow that.
+    mut fn widen(mut ast Ast, eid u32, dst u32) bool {
+        let src = self.prog.exprTypes[eid]
+        if !self.widens(src, dst) || eid == self.mutArg || !isExact(ast, eid) { return false }
+        self.noteLoopVar(ast, eid, dst)
+        let inner = ast.addExpr(ast.exprs[eid].clone)
+        self.syncProgTables(ast)
+        self.prog.exprTypes[inner] = src
+        self.prog.exprRes[inner] = self.prog.exprRes[eid]
+        self.prog.exprWrap[inner] = self.prog.exprWrap[eid]
+        var conv = mkEmptyExpr(ExprKind.Field, ast.exprs[eid].sp)
+        conv.lhsId = inner
+        conv.textId = ast.internStr(move self.prog.types.mangleOf(dst))
+        conv.boolVal = true
+        ast.exprs[eid] = conv
+        self.prog.exprTypes[eid] = dst
+        self.prog.exprRes[eid] = mkExprRes(ResKind.Convert, src, dst, false)
+        self.prog.exprWrap[eid] = NO_ID
+        true
     }
 
     mut fn unifyAssign(mut ast Ast, expected u32, eid u32, sp Span, mut diags DiagBag) bool {
@@ -2930,6 +3062,7 @@ impl CheckerState {
             return self.unifyUnion(mut ast, expected, eid, sp, mut diags)
         }
         if expected == got {
+            self.warnNeedless(ast, eid, mut diags)
             return true
         }
         // `*mut T` coerces implicitly to `*const T`
@@ -2958,14 +3091,15 @@ impl CheckerState {
         }
         if self.prog.types.isUntyped(got) {
             let ek = self.prog.types.kindOf(expected)
-            if (got == TY_UNTYPED_INT && ek == TyKind.Int) ||
+            if (got == TY_UNTYPED_INT && self.takesInt(ast, eid, expected)) ||
                 (got == TY_UNTYPED_FLOAT && ek == TyKind.Float) {
                 self.coerceExpr(mut ast, eid, expected)
                 return true
             }
         }
+        if self.widen(mut ast, eid, expected) { return true }
         self.noteLoopVar(ast, eid, expected)
-        self.typeMismatch(expected, got, sp, mut diags)
+        self.typeMismatch(expected, self.materializeUntyped(mut ast, eid), sp, mut diags)
         false
     }
 
@@ -3290,11 +3424,11 @@ impl CheckerState {
         if lt == rt {
             return (lt, true)
         }
-        if lt == TY_UNTYPED_INT && self.prog.types.kindOf(rt) == TyKind.Int {
+        if lt == TY_UNTYPED_INT && self.takesInt(ast, lid, rt) {
             self.coerceExpr(mut ast, lid, rt)
             return (rt, true)
         }
-        if rt == TY_UNTYPED_INT && self.prog.types.kindOf(lt) == TyKind.Int {
+        if rt == TY_UNTYPED_INT && self.takesInt(ast, rid, lt) {
             self.coerceExpr(mut ast, rid, lt)
             return (lt, true)
         }
@@ -3441,6 +3575,7 @@ impl CheckerState {
         var res = TY_VOID
         if blk.rhsId != NO_ID {
             res = self.checkExpr(mut ast, blk.rhsId, expected, mut diags)
+            if expected != NO_ID && self.widen(mut ast, blk.rhsId, expected) { res = expected }
         } else if diverges && expected != NO_ID && expected != TY_VOID {
             res = expected
         }
@@ -3723,6 +3858,10 @@ impl CheckerState {
     mut fn checkExpr(mut ast Ast, eid u32, expected u32, mut diags DiagBag) u32 {
         if eid == NO_ID || eid.usize >= ast.exprs.len {
             return TY_ERROR
+        }
+        if ast.exprs[eid].kind == ExprKind.Field && ast.exprs[eid].boolVal {
+            // a second check decides again whether the value needs a wider type
+            ast.exprs[eid] = ast.exprs[ast.exprs[eid].lhsId].clone
         }
         let ex = ast.exprs[eid]
         self.prog.exprWrap[eid] = NO_ID
@@ -4093,6 +4232,11 @@ impl CheckerState {
                 if ex.boolVal && !self.expandInlineIf(mut ast, eid, mut diags) { return TY_ERROR }
                 let expanded = ast.exprs[eid]
                 res = self.checkSwitch(mut ast, expanded, expected, mut diags)
+                for i in 0..<expanded.itemsLen {
+                    // a literal takes the type of the other arms
+                    let body = ast.arms[ast.u32Pool[expanded.itemsStart + i]].bodyId
+                    if self.prog.types.isNumeric(res) { self.coerceExpr(mut ast, body, res) }
+                }
                 if self.isUnionLike(expected) && ex.itemsLen > 0 {
                     let _ = self.unifyAssign(mut ast, expected, eid, ex.sp, mut diags)
                     res = expected
@@ -4125,7 +4269,7 @@ impl CheckerState {
             ExprKind.SizeOf => {
                 let targetT = self.resolveType(mut ast, ex.extraId, mut diags)
                 self.prog.exprRes[eid] = mkExprRes(ResKind.None, targetT, 0, false)
-                res = TY_USIZE
+                res = TY_UNTYPED_INT
             }
             ExprKind.OffsetOf => {
                 let targetT = self.resolveType(mut ast, ex.extraId, mut diags)
@@ -4148,7 +4292,7 @@ impl CheckerState {
                     }
                 }
                 self.prog.exprRes[eid] = mkExprRes(ResKind.None, targetT, fieldIdx, false)
-                res = TY_USIZE
+                res = TY_UNTYPED_INT
             }
             ExprKind.IsTest => {
                 let lt = self.checkExpr(mut ast, ex.lhsId, NO_ID, mut diags)
@@ -4163,7 +4307,7 @@ impl CheckerState {
                             for i in 0..<ui.elemsLen {
                                 let mt = self.prog.types.elemPool[(ui.elemsStart + i).usize]
                                 if self.prog.isErrorType(mt) {
-                                    mask |= 1.u32 << i
+                                    mask |= 1 << i
                                 }
                             }
                         } else if lk == TyKind.Option {
@@ -4185,11 +4329,11 @@ impl CheckerState {
                                 for i in 0..<ui.elemsLen {
                                     let mt = self.prog.types.elemPool[(ui.elemsStart + i).usize]
                                     if tk == TyKind.Union {
-                                        if self.prog.types.unionIndex(tt, mt).1 { mask |= 1.u32 << i }
+                                        if self.prog.types.unionIndex(tt, mt).1 { mask |= 1 << i }
                                     } else if tk == TyKind.Option {
-                                        if mt == self.prog.types.infos[tt].elem || mt == TY_NONE { mask |= 1.u32 << i }
+                                        if mt == self.prog.types.infos[tt].elem || mt == TY_NONE { mask |= 1 << i }
                                     } else if mt == tt {
-                                        mask |= 1.u32 << i
+                                        mask |= 1 << i
                                     }
                                 }
                             } else {
@@ -4223,7 +4367,7 @@ impl CheckerState {
                         for i in 0..<ui.elemsLen {
                             let mt = self.prog.types.elemPool[(ui.elemsStart + i).usize]
                             if mt == TY_NONE || self.prog.isErrorType(mt) {
-                                propMask |= 1.u32 << i
+                                propMask |= 1 << i
                                 var okRet = false
                                 if self.curRet == mt { okRet = true }
                                 else if rk == TyKind.Option && (mt == TY_NONE || mt == self.prog.types.infos[self.curRet].elem) { okRet = true }
@@ -4478,7 +4622,7 @@ impl CheckerState {
     fn optionFact(ast Ast, eid u32, mut facts List[NarrowFact]) {
         let vt = self.prog.exprTypes[eid]
         if self.prog.types.hasNone(vt) {
-            self.memberFact(ast, eid, (1.u32 << (self.prog.types.infos[vt].elemsLen - 1)) - 1, mut facts)
+            self.memberFact(ast, eid, (1 << (self.prog.types.infos[vt].elemsLen - 1)) - 1, mut facts)
         } else if self.isNarrowable(ast, eid) && self.prog.types.kindOf(vt) == TyKind.Option {
             facts.push(NarrowFact{name: ast.exprs[eid].textId, typeId: self.prog.types.infos[vt].elem, kind: 2, tag: 0})
         }
@@ -4676,6 +4820,8 @@ impl CheckerState {
             } else if sti.kind == TyKind.BitStruct && sti.declId != NO_ID {
                 let bfr = self.prog.findBitstructField(sti.declId, name)
                 if bfr.2 { hasMember = true }
+            } else if sti.kind == TyKind.View && sti.declId != NO_ID {
+                hasMember = self.prog.findViewField(sti.declId, name).2
             }
             if !hasMember {
                 var mkey = self.prog.types.mangleOf(stid)
@@ -4812,6 +4958,15 @@ impl CheckerState {
         if (ex.bOp == BinOp.Eq || ex.bOp == BinOp.Ne) && self.prog.types.isStringLike(lt) && self.prog.types.isStringLike(rt) {
             return TY_BOOL
         }
+        if lt == rt && self.adapts(ast, ex.lhsId) != self.adapts(ast, ex.rhsId) {
+            self.warnNeedless(ast, ex.lhsId, mut diags)
+            self.warnNeedless(ast, ex.rhsId, mut diags)
+        }
+        if self.widens(lt, rt) || self.widens(rt, lt) {
+            self.noteLoopVar(ast, ex.lhsId, rt)
+            self.noteLoopVar(ast, ex.rhsId, lt)
+            if !self.widen(mut ast, ex.lhsId, rt) { let _ = self.widen(mut ast, ex.rhsId, lt) }
+        }
         let up = self.unifyPair(mut ast, ex.lhsId, ex.rhsId)
         if !up.1 {
             var msg = String.from("mismatched types in binary expression: `")
@@ -4884,7 +5039,8 @@ impl CheckerState {
     }
 
     // The call shows how it passes each argument: `f(x, mut y, move z)`.
-    fn checkArgMode(ast Ast, ca CallArgNode, want ParamMode, mut diags DiagBag) {
+    mut fn checkArgMode(ast Ast, ca CallArgNode, want ParamMode, mut diags DiagBag) {
+        if want == ParamMode.Mut { self.mutArg = ca.exprId }
         let ex = ast.exprs[ca.exprId]
         let got = if ca.mode == ParamMode.Read && ex.kind == ExprKind.Unary && ex.uOp == UnaryOp.Move { ParamMode.Move } else { ca.mode }
         if got == want { return }
@@ -6227,7 +6383,7 @@ impl CheckerState {
                     for i in 0..<ui.elemsLen {
                         let mt = self.prog.types.elemPool[(ui.elemsStart + i).usize]
                         if self.prog.isErrorType(mt) {
-                            tagMask |= 1.u32 << i
+                            tagMask |= 1 << i
                             errs.push(mt)
                         }
                     }
@@ -6256,7 +6412,7 @@ impl CheckerState {
                         let ur = self.prog.types.unionIndex(scrut, t)
                         if ur.1 {
                             elem = t
-                            tagMask = 1.u32 << ur.0
+                            tagMask = 1 << ur.0
                         } else if t != TY_ERROR {
                             var msg = String.from("type `")
                             msg.pushString(self.prog.types.mangleOf(t))
@@ -6973,7 +7129,7 @@ impl CheckerState {
                                 } else if sti.kind == TyKind.Union {
                                     let ur = self.prog.types.unionIndex(st, qt)
                                     if ur.1 {
-                                        mask = 1.u32 << ur.0
+                                        mask = 1 << ur.0
                                         coveredValue = true
                                     }
                                 }
@@ -7172,6 +7328,8 @@ pub fn checkFiles(sm SourceMap, mut ast Ast, mut diags DiagBag) CheckedProg {
         constSubst: Map[String, u64].new,
         constSubstTypes: Map[String, u32].new,
         loopWants: List[u32].new,
+        mutArg: NO_ID,
+        warned: Map[u32, u32].new,
         loopTypes: Map[u32, u32].new,
         loopsDone: List[u32].new,
         inlineArms: Map[u32, u64].new,

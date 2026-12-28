@@ -14,7 +14,7 @@ Compact reference for writing idiomatic Silica (`.slc`, v0.7.0) without the full
 3. **Naming is parser-enforced (`E0101`)**:
    - `struct`, `enum`, `error`, `bitstruct`, `view`, `interface`, enum/error variants, and generic type params (`[T]`) **MUST start with uppercase ASCII (`A`–`Z`)**.
    - `package` and every `import` segment **MUST be strict `snake_case`** (`a-z`, `0-9`, `_`, no trailing `_`, no `__`).
-4. **No implicit `self` parameter in `impl`**: Methods declare receiver mode via qualifiers: `fn` (read), `mut fn`, `move fn`, `static fn`. Inside `impl`, `pc` and `self.pc` are the same field (`view` impls need `self.`).
+4. **No implicit `self` parameter in `impl`**: Methods declare receiver mode via qualifiers: `fn` (read), `mut fn`, `move fn`, `static fn`. Inside `impl`, write `pc`, not `self.pc`; give locals other names than the members.
 5. **No `()` on zero-arg read calls**: `list.len`, `s.isEmpty`, `x.abs.sqrt`.
 6. **No lifetimes, no implicit copies of owned types**: Owned containers (`String`, `List[T]`, `Map[K,V]`, `Own[T]`, `@noncopy`) require explicit `move` or `.clone`. Pass mutable args with `mut` at BOTH declaration and call site: `step(mut cpu)`.
 7. **Built-ins and stdlib use `camelCase`**: `sizeOf(T)`, `offsetOf(S, f)`, `assertEq(a, b)`, `s.pushStr("hi")`, `os.readFile(p)`.
@@ -40,8 +40,8 @@ bitstruct Flags : u8 { z u1, n u1, h u1, c u1, _ u4 = 0 }
 interface Bus { fn read8(addr u16) u8; mut fn write8(addr u16, v u8) }
 view CpuBus of Machine { mut ram }          // disjoint field borrow
 impl Bus for CpuBus {
-    fn read8(addr u16) u8 = self.ram[addr]
-    mut fn write8(addr u16, v u8) { self.ram[addr] = v }
+    fn read8(addr u16) u8 = ram[addr]
+    mut fn write8(addr u16, v u8) { ram[addr] = v }
 }
 
 impl Point[T] {
@@ -61,7 +61,7 @@ impl Point[T] {
 | Category | Syntax | Notes |
 | :--- | :--- | :--- |
 | Integers | `u1`..`u64`, `i2`..`i64`, `usize`, `isize` | Wrapping by default (`+`, `-`, `*`); arbitrary widths pack in `bitstruct`. |
-| Floats / Bool | `f32`, `f64`, `bool` | Casts use postfix `.u32`, `.i64`, `.usize`, `.f32`, `.f64`. |
+| Floats / Bool | `f32`, `f64`, `bool` | Casts use postfix `.u32`, `.f64`. Integers widen implicitly if no value changes, except results of `+ - * <<`. |
 | Endian | `u16le`..`u64be`, `i16le`..`i64be` | Use `.native` to read host-endian value. |
 | SIMD | `u8x16`, `i16x8`, `u32x4`, `f32x4`, `f64x2`, etc. | `T.load(arr)`, `T.splat(v)`, `.store(mut arr)`, `&`, `|`, `^`, `+`, `-`, `*`. |
 | Strings | `Str` (borrowed slice), `String` (owned) | F-strings: `f"x={x}, hex={v:x}"` (returns `String`). |
@@ -114,7 +114,8 @@ Keep one idea on a line, and let types carry widths and shifts.
 | raw format and register numbers | `const` names |
 | `read8` / `read16` / `read32` | `fn read[T](a u32) T`; `x.T` and `T(x)` convert to `T` |
 | one copy of a loop for each format | `inline if format { 0..=15 => unpack[format](src), _ => ... }` (`format` is a constant in the arm) |
-| `self.a.b[i].x` on many lines | a method on the element: `self.a.b[i].take(n)` |
+| `a.b[i].x` on many lines | a method on the element: `a.b[i].take(n)` |
+| `self.x`, `x + b.u32` with `b u8`, `1.u32 << n` in a `u32` expression | `x`, `x + b`, `1 << n` |
 
 - In a decoder, an arm is one call. Move checks and longer work into a named method.
 - Mark a small helper on a hot path `@inline`; `@inline(always)` is for measured cases.

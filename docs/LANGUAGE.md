@@ -100,7 +100,9 @@ The receiver and the arguments of a call, and the operands of a binary operator,
 ### Wrapping Arithmetic & Explicit Conversions
 
 - `+`, `-`, `*`, `<<`, `>>`, and compound assignments (`+=`, `-=`, etc.) always wrap modulo $2^W$. Shift amounts are masked by `W - 1` (for `W >= 1`); unsigned `>>` is logical and signed `>>` is arithmetic.
-- Implicit conversion between distinct typed integers is rejected (`E0201`). Array/slice/pointer indexing accepts any unsigned integer, and untyped integer literals adapt to the expected type.
+- An integer converts implicitly to a type that holds all its values: `u8` to `u32` or `i16`, `i32` to `i64`, `u32` to `usize`, `usize` to `u64`. This applies to assignments, arguments, results, fields, the branches of an `if`, and the operands of an operator (`x + b` with `x u32` and `b u8` is a `u32`). Every other conversion between integers needs to be explicit (`E0201`): to fewer bits, and between signed and unsigned.
+- An expression that can have lost upper bits does not widen: `let p u64 = a * b` with `u32` operands is an error, and so are `+`, `-`, `<<`, `~` and unary `-`. Write `a.u64 * b` for the full product, or `(a * b).u64` for the wrapped one.
+- Array/slice/pointer indexing accepts any unsigned integer. Untyped integer literals, `sizeOf(T)` and `offsetOf(T, f)` take the type that the place needs. The size of a type needs at least 32 bits, and is `usize` if nothing decides its type. `slc` warns about a conversion of a literal that the place makes needless, such as `x & (1.u32 << n)` (`W0202`).
 - Explicit conversions work as postfix UFCS or prefix calls:
   - Shrinking truncates low bits (`x.u8` / `u8(x)`).
   - Same-width signed/unsigned reinterprets bits.
@@ -167,7 +169,7 @@ Resolution order for `x.f(args...)` / `x.f`:
 Dart-style `..` cascades sit immediately above assignment `=`:
 
 ```silica
-self.f ..z = r.z ..n = 0 ..h = r.h ..c = r.c
+cpu.f ..z = r.z ..n = 0 ..h = r.h ..c = r.c
 ```
 
 Steps may be `..field = expr` (or compound assign), `..[idx] = expr`, or `..method(args)`. Unparenthesized nested cascades on the RHS of a step are rejected (`E0101`). A cascade on an existing variable or field is a statement and has no value. A cascade on a new value yields that value: `let c = Counter{n: 1}..inc()`.
@@ -233,7 +235,7 @@ impl Bus for CpuBus {
 ```
 
 - Inside `impl` and `interface`, `self` is implicit: `fn` borrows `self` immutably, `mut fn` borrows `self` mutably, `move fn` consumes `self` by value, and `static fn` declares an associated function without `self` (called as `Type.f(...)`). Modifier order is `Attr* pub? unsafe? (mut | move | static)? fn`. Explicit `self` in parameter lists and `mut`/`move`/`static` on top-level or `extern` functions are syntax errors (`E0101`).
-- **Implicit `self.` access**: Inside non-`static` `impl` methods, direct fields and methods of `self` may be accessed without the `self.` prefix (resolution order: locals/params → `self` fields/methods → package constants/functions). If a parameter or local shadows a `self` member, the compiler emits a `W0201` warning and explicit `self.name` disambiguates.
+- **Implicit `self.` access**: Inside non-`static` `impl` methods, direct fields and methods of `self` may be accessed without the `self.` prefix (resolution order: locals/params → `self` fields/methods → package constants/functions). This holds for the fields of a `view` too. Leave out `self.`, and give a parameter or a local another name than the member: `self.name` is only for a member that such a name hides.
 - **Inferred array length (`[_]T`)**: In `const`, `let`, and `var` declarations with an initializer (including nested `[_][_]T`), `[_]T` infers the fixed array length `N` from the initializer (rejected with `E0201` in positions without an initializer or on empty `[]`).
 - **Repeated value (`[value; length]`)**: `[0; 256]` is an array of 256 zeros, and `[[0; 4]; 8]` has 8 rows. The length is a constant, also a parameter such as `N`. The value is evaluated once and copied, so its type must not own memory and must not be `@noncopy` or `@linear` (`E0201`).
 - **`@state` serialization**: Annotating a `struct`, `enum`, or `bitstruct` with `@state` enforces compile-time serializability (rejecting raw pointers, function pointers, `usize`/`isize`, heap containers, and non-`@state` user types with `E0201`) and generates `static fn stateSize() usize`, `fn saveState(dst mut []u8) usize | StateErr`, and `mut fn loadState(src []u8) usize | StateErr` using a deterministic, padding-free little-endian wire format (`StateErr` = `BufferTooSmall | InvalidTag`).
@@ -307,8 +309,8 @@ impl Bus for CpuBus {
 - **`inline if`**: Makes a constant of a runtime value. `inline if x { ... }` gives each integer in its patterns an arm of its own with a copy of the body, and `x` is a constant in that copy, so it can be a constant argument. In the `_ =>` arm, `x` keeps its runtime value. `x` must be the name of a variable, and there can be up to 256 values:
     ```silica
     inline if format {
-        0..=15 => self.unpackLoop[format](src)   // 16 instances of `unpackLoop`
-        _ => self.unknown(format)
+        0..=15 => unpackLoop[format](src)   // 16 instances of `unpackLoop`
+        _ => unknown(format)
     }
     ```
 
@@ -328,7 +330,7 @@ A `let` variable, a parameter without `mut` or `move`, a loop variable, and a na
 - **`defer`**: `defer expr` or `defer { ... }` schedules arbitrary cleanup at the end of the enclosing block in exact LIFO order interleaved with automatic `drop`s (runs on normal exit, `return`, `?`, `break`, and `continue`; `return` is forbidden inside `defer`).
 - **Temporary values**: A value that owns memory needs a name before a part of it is read. Write `let a = f()` and then `a[0].len`, as `f()[0].len` is `E0305`. A slice of a temporary value is `E0305` too. Methods and arguments take a temporary value as it is, as in `f().len`, and parts of plain data are fine, as in `position().x`.
 - **Explicit copies**: Arrays and structs over 64 bytes move on assignment, so a large copy always shows in the source. These methods copy plain data, which owns no memory and is not `@noncopy`:
-  - `value.clone` copies an array or a struct: `self.saved = self.regs.clone`.
+  - `value.clone` copies an array or a struct: `saved = regs.clone`.
   - `list.clone` copies a `List[T]` into a new one. `T` is plain data, `String`, or such a list.
   - `dst.copyFrom(src)` copies an array or a slice over another: `b[0..<n].copyFrom(a[4..<4 + n])`. The lengths must be equal. This is checked at compile time for two arrays and otherwise at run time, in release builds too.
   - `s.copyWithin(from, to, count)` copies elements inside one array or slice. The ranges may overlap, and their bounds are always checked.
@@ -341,7 +343,7 @@ A `let` variable, a parameter without `mut` or `move`, a loop variable, and a na
   - Byte containers (`[N]u8`, `[]u8`, `mut []u8`) provide `.asU16le`, `.asU16be`, `.asU32le`, `.asU32be`, `.asU64le`, `.asU64be` (and signed `i16..i64` plus `...Mut` variants) returning packed, `may_alias` endian slices (`len = byteLen / sizeof(E)`) with zero UB and full borrow tracking.
 - **Partial move & refill**: Moving out a single field (`let x = move s.field`) leaves sibling fields usable, and plain assignment (`s.field = newVal`) refills the moved field so the whole struct becomes usable again.
 - **`@linear` resources**: A `@linear` struct (implies `@noncopy`) must be explicitly consumed (`move`) on every non-diverging path before leaving scope, returning, `?`, `break`, `continue`, or overwriting; discarding with `_` or as an expression statement is also rejected (`E0315`). A `move fn` method on a `@linear` struct consumes `self` (provided its fields are not `@linear`).
-- Overlapping mutable+mutable or mutable+immutable borrows/views are rejected (`E0302`). A number, `bool`, raw pointer or enum without payload that a call takes as a copy may come from a `mut self` receiver, as in `self.push(self.last)`. It is read before the call.
+- Overlapping mutable+mutable or mutable+immutable borrows/views are rejected (`E0302`). A number, `bool`, raw pointer or enum without payload that a call takes as a copy may come from a `mut self` receiver, as in `push(last)`. It is read before the call.
 
 ## 8. Low-Level & FFI Features
 
