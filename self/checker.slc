@@ -12,6 +12,8 @@ struct StructInfo {
     fields_start u32
     fields_len u32
     drop_fn_id u32
+    args_start u32 // in `struct_args`: a type or a value for each parameter of a generic struct
+    args_len u32
 }
 
 struct ResolvedVariant {
@@ -163,6 +165,7 @@ struct CheckedProg {
     types TypeArena
 
     structs List[StructInfo]
+    struct_args List[u64]
     struct_map Map[String, u32]
     struct_fields List[ResolvedField]
 
@@ -902,6 +905,7 @@ fn new_checked_prog(mut ast Ast) CheckedProg {
         pkg_name: String.new,
         types: new_type_arena(),
         structs: List[StructInfo].new,
+        struct_args: List[u64].new,
         struct_map: Map[String, u32].new,
         struct_fields: List[ResolvedField].new,
         enums: List[EnumInfo].new,
@@ -1428,7 +1432,23 @@ impl CheckerState {
         let tid = self.prog.types.make_struct(sid, mname.clone)
         let nid = self.prog.intern_str(move mname.clone)
         let dfid = self.decl_drop_fn(ast, did)
-        self.prog.structs.push(StructInfo{name_id: nid, decl_id: did, type_id: tid, fields_start: 0, fields_len: 0, drop_fn_id: dfid})
+        let args_start = self.prog.struct_args.len.u32
+        ti_idx = 0
+        ci_idx = 0
+        p = 0
+        for p + 1 < tp_len {
+            if ast.u32_pool[(tp_start + p + 1).usize] == NO_ID {
+                self.prog.struct_args.push(if ti_idx < targs.len { targs[ti_idx].u64 } else { TY_ERROR.u64 })
+                ti_idx += 1
+            } else {
+                self.prog.struct_args.push(if ci_idx < cargs.len { cargs[ci_idx] } else { 0 })
+                ci_idx += 1
+            }
+            p += 2
+        }
+        ti_idx = 0
+        ci_idx = 0
+        self.prog.structs.push(StructInfo{name_id: nid, decl_id: did, type_id: tid, fields_start: 0, fields_len: 0, drop_fn_id: dfid, args_start: args_start, args_len: tp_len / 2})
         self.mono_structs.set(move mname.clone, sid)
 
         // Save outer substitution maps
@@ -1702,6 +1722,23 @@ impl CheckerState {
         if pat_tid == NO_ID || actual == TY_ERROR || actual == NO_ID { return }
         let tn = ast.types[pat_tid]
         let ati = self.prog.types.infos[actual]
+        if tn.kind == TypeKind.Named && tn.args_len > 0 && ati.kind == TyKind.Struct && self.prog.structs[ati.decl_id].args_len == tn.args_len {
+            // `Buffer[T]` against `Buffer[u32]`
+            let st = self.prog.structs[ati.decl_id]
+            if ast.strs[ast.decls[st.decl_id].name] != ast.strs[tn.name] { return }
+            let tp_start = ast.decls[st.decl_id].tparams_start
+            for i in 0..<tn.args_len {
+                let arg = ast.u32_pool[(tn.args_start + i).usize]
+                let v = self.prog.struct_args[(st.args_start + i).usize]
+                if ast.u32_pool[(tp_start + i * 2 + 1).usize] == NO_ID {
+                    self.infer_pattern_type(ast, arg, v.u32, mut inferred, mut inferred_const)
+                } else if ast.types[arg].kind == TypeKind.Named && ast.types[arg].name != NO_ID {
+                    let nm = ast.strs[ast.types[arg].name].clone
+                    if !inferred_const.has(nm) { inferred_const.set(move nm, v) }
+                }
+            }
+            return
+        }
         if tn.kind {
         TypeKind.Named => {
             if tn.pkg_name == NO_ID && tn.name != NO_ID {
@@ -1923,7 +1960,12 @@ impl CheckerState {
                                 let anm = ast.strs[atn.name].clone
                                 if self.const_subst.get(anm) {
                                 cv u64 => cargs.push(cv)
-                                none => cargs.push(0)
+                                none => {
+                                    let cid = self.prog.const_map.get(self.pkg_key(self.cur_pkg, anm)) ?? NO_ID
+                                    let cv = if cid == NO_ID { (0.u64, false) } else { self.eval_const_int_depth(mut ast, self.prog.consts[cid].val_expr, 0, mut diags) }
+                                    if !cv.1 { self.err(mut diags, atn.sp, move quote1("`", anm, "` is not an integer constant")) }
+                                    cargs.push(cv.0)
+                                }
                                 }
                             } else {
                                 cargs.push(0)
@@ -2001,7 +2043,7 @@ impl CheckerState {
                             let tid = self.prog.types.make_struct(sid, cname.clone)
                             let nid = self.prog.intern_str(move cname)
                             let dfid = self.decl_drop_fn(ast, did)
-                            self.prog.structs.push(StructInfo{name_id: nid, decl_id: did, type_id: tid, fields_start: 0, fields_len: 0, drop_fn_id: dfid})
+                            self.prog.structs.push(StructInfo{name_id: nid, decl_id: did, type_id: tid, fields_start: 0, fields_len: 0, drop_fn_id: dfid, args_start: 0, args_len: 0})
                             self.prog.struct_map.set(move key, sid)
                         }
                     }
@@ -4697,20 +4739,9 @@ impl CheckerState {
                             let cv = self.eval_const_int_depth(mut ast, arg_eid, 0, mut diags)
                             cargs.push(cv.0)
                         } else {
-                            let aex = ast.exprs[arg_eid]
-                            if aex.kind == ExprKind.TypeArg {
-                                targs.push(self.resolve_type(mut ast, aex.extra_id, mut diags))
-                            } else if aex.kind == ExprKind.Ident {
-                                var tn = TypeNode{kind: TypeKind.Named, is_mut: false, is_inferred: false, pkg_name: NO_ID, name: aex.text_id, elem_id: NO_ID, key_id: NO_ID, args_start: 0, args_len: 0, sp: aex.sp}
-                                let tid = ast.add_type(tn)
-                                targs.push(self.resolve_type(mut ast, tid, mut diags))
-                            } else if aex.kind == ExprKind.Field && ast.exprs[aex.lhs_id].kind == ExprKind.Ident {
-                                var tn = TypeNode{kind: TypeKind.Named, is_mut: false, is_inferred: false, pkg_name: ast.exprs[aex.lhs_id].text_id, name: aex.text_id, elem_id: NO_ID, key_id: NO_ID, args_start: 0, args_len: 0, sp: aex.sp}
-                                let tid = ast.add_type(tn)
-                                targs.push(self.resolve_type(mut ast, tid, mut diags))
-                            } else {
-                                targs.push(TY_ERROR)
-                            }
+                            let atid = self.expr_as_type(mut ast, arg_eid)
+                            if atid == NO_ID { self.err(mut diags, ast.exprs[arg_eid].sp, move String.from("expected a type")) }
+                            targs.push(if atid == NO_ID { TY_ERROR } else { self.resolve_type(mut ast, atid, mut diags) })
                         }
                         pi += 2
                     }
@@ -5025,7 +5056,7 @@ impl CheckerState {
                 self.prog.struct_fields.push(ResolvedField{name_id: self.prog.intern_str(move String.from("h")), type_id: u1_t})
                 self.prog.struct_fields.push(ResolvedField{name_id: self.prog.intern_str(move String.from("c")), type_id: u1_t})
                 self.prog.struct_fields.push(ResolvedField{name_id: self.prog.intern_str(move String.from("v")), type_id: u1_t})
-                self.prog.structs.push(StructInfo{name_id: nid, decl_id: NO_ID, type_id: atid, fields_start: fstart, fields_len: 5, drop_fn_id: NO_ID})
+                self.prog.structs.push(StructInfo{name_id: nid, decl_id: NO_ID, type_id: atid, fields_start: fstart, fields_len: 5, drop_fn_id: NO_ID, args_start: 0, args_len: 0})
                 self.prog.struct_map.set(move aname, sid)
             }
             }
@@ -5420,16 +5451,9 @@ impl CheckerState {
                             let cv = self.eval_const_int_depth(mut ast, arg_eid, 0, mut diags)
                             cargs.push(cv.0)
                         } else {
-                            let aex = ast.exprs[arg_eid]
-                            if aex.kind == ExprKind.TypeArg {
-                                targs.push(self.resolve_type(mut ast, aex.extra_id, mut diags))
-                            } else if aex.kind == ExprKind.Ident {
-                                var tn = TypeNode{kind: TypeKind.Named, is_mut: false, is_inferred: false, pkg_name: NO_ID, name: aex.text_id, elem_id: NO_ID, key_id: NO_ID, args_start: 0, args_len: 0, sp: aex.sp}
-                                let tid = ast.add_type(tn)
-                                targs.push(self.resolve_type(mut ast, tid, mut diags))
-                            } else {
-                                targs.push(TY_ERROR)
-                            }
+                            let atid = self.expr_as_type(mut ast, arg_eid)
+                            if atid == NO_ID { self.err(mut diags, ast.exprs[arg_eid].sp, move String.from("expected a type")) }
+                            targs.push(if atid == NO_ID { TY_ERROR } else { self.resolve_type(mut ast, atid, mut diags) })
                         }
                         pi += 2
                     }
@@ -5443,7 +5467,10 @@ impl CheckerState {
                         self.check_call_args_against(mut ast, fid, false, ex.items_start, ex.items_len, ex.sp, mut diags)
                         return self.prog.funcs[fid].ret_type
                     }
-                    none => {}
+                    none => {
+                        self.err(mut diags, ex.sp, move quote3("type `", self.prog.types.mangle_of(otid), "` has no associated function `", method, "`"))
+                        return TY_ERROR
+                    }
                     }
                 }
                 none => {}
@@ -5463,6 +5490,7 @@ impl CheckerState {
                 }
                 none => {}
                 }
+                if self.is_type_key(ekey) { return self.check_qualified_assoc(mut ast, eid, mut diags) }
             }
         }
 
@@ -5842,6 +5870,57 @@ impl CheckerState {
         }
     }
 
+    // Makes a type of an expression inside brackets, as `Pair[u8]` in `List[Pair[u8]].new`.
+    // Returns NO_ID when the expression is not the name of a type.
+    mut fn expr_as_type(mut ast Ast, eid u32) u32 {
+        let ex = ast.exprs[eid]
+        var tn = TypeNode{kind: TypeKind.Named, is_mut: false, is_inferred: false, pkg_name: NO_ID, name: ex.text_id, elem_id: NO_ID, key_id: NO_ID, args_start: 0, args_len: 0, sp: ex.sp}
+        if ex.kind {
+        ExprKind.TypeArg => return ex.extra_id
+        ExprKind.Ident => {}
+        ExprKind.Field => {
+            if ast.exprs[ex.lhs_id].kind != ExprKind.Ident { return NO_ID }
+            tn.pkg_name = ast.exprs[ex.lhs_id].text_id
+        }
+        ExprKind.Index => {
+            let base = self.expr_as_type(mut ast, ex.lhs_id)
+            if base == NO_ID { return NO_ID }
+            var args = List[u32].new
+            for i in 0..<if ex.items_len > 0 { ex.items_len } else { 1 } {
+                let aid = if ex.items_len > 0 { ast.u32_pool[(ex.items_start + i).usize] } else { ex.rhs_id }
+                var arg = self.expr_as_type(mut ast, aid)
+                if arg == NO_ID {
+                    var an = tn
+                    an.kind = TypeKind.ConstArg
+                    an.name = NO_ID
+                    an.key_id = aid
+                    arg = ast.add_type(an)
+                }
+                args.push(arg)
+            }
+            let sl = ast.commit_u32s(args)
+            tn = ast.types[base]
+            tn.args_start = sl.0
+            tn.args_len = sl.1
+        }
+        _ => return NO_ID
+        }
+        ast.add_type(tn)
+    }
+
+    fn is_type_key(key String) bool = self.prog.struct_map.has(key) || self.prog.bitstruct_map.has(key) || self.prog.enum_map.has(key)
+
+    // Checks `pkg.Type.member(...)` as `Type.member(...)`.
+    mut fn check_qualified_assoc(mut ast Ast, eid u32, mut diags DiagBag) u32 {
+        let tex = ast.exprs[ast.exprs[eid].lhs_id]
+        let tid = ast.add_type(TypeNode{kind: TypeKind.Named, is_mut: false, is_inferred: false, pkg_name: ast.exprs[tex.lhs_id].text_id, name: tex.text_id, elem_id: NO_ID, key_id: NO_ID, args_start: 0, args_len: 0, sp: tex.sp})
+        ast.exprs[eid].kind = ExprKind.TypeAssoc
+        ast.exprs[eid].extra_id = tid
+        ast.exprs[eid].lhs_id = NO_ID
+        let ex = ast.exprs[eid]
+        self.check_type_assoc(mut ast, eid, ex, mut diags)
+    }
+
     mut fn check_type_assoc(mut ast Ast, eid u32, ex ExprNode, mut diags DiagBag) u32 {
         let tid = self.resolve_type(mut ast, ex.extra_id, mut diags)
         if tid == TY_ERROR {
@@ -5881,9 +5960,20 @@ impl CheckerState {
             self.prog.expr_res[eid] = mk_expr_res(ResKind.MathOp, 42, tid, false)
             return tid
         }
+        let is_from = ti.kind == TyKind.String && (member == "from" || member == "fromSlice")
         for i in 0..<ex.items_len {
             let aid = ast.call_args[ast.u32_pool[(ex.items_start + i).usize]].expr_id
-            let _ = self.check_expr(mut ast, aid, NO_ID, mut diags)
+            if member == "withCap" || (is_from && i > 0) {
+                self.check_index_expr(mut ast, aid, mut diags)
+                continue
+            }
+            let at = self.check_expr(mut ast, aid, NO_ID, mut diags)
+            if is_from && at != TY_ERROR && !self.prog.types.is_string_like(at) {
+                self.err(mut diags, ast.exprs[aid].sp, move quote1("`String.", member, "` takes a `Str` or a `String`"))
+            }
+        }
+        if ti.kind == TyKind.List || ti.kind == TyKind.Map || ti.kind == TyKind.String {
+            self.check_arg_count(member, ex.items_len, if member == "new" { 0 } else if member == "fromSlice" { 3 } else { 1 }, ex.sp, mut diags)
         }
         if ti.kind {
         TyKind.List => {
@@ -6003,6 +6093,7 @@ impl CheckerState {
                 }
                 none => {}
                 }
+                if self.is_type_key(ekey) { return self.check_qualified_assoc(mut ast, eid, mut diags) }
             }
         }
 

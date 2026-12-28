@@ -626,8 +626,48 @@ impl BorrowChecker {
         self.flow.push(FlowEntry{var_id: p.var_id, kind: if whole { FlowKind.Whole } else { FlowKind.Part }, path: if whole { 0 } else { p.path }, maybe: true, certain: true, sp: sp})
     }
 
+    // Reports whether the place is only borrowed for reading, so that a value that owns memory
+    // cannot leave it.
+    fn is_read_only(ast Ast, prog CheckedProg, eid u32) bool {
+        let ex = ast.exprs[eid]
+        let bt = if ex.lhs_id == NO_ID { TY_ERROR } else { prog.expr_types[ex.lhs_id] }
+        let bi = prog.types.infos[bt]
+        if ex.kind {
+        ExprKind.Ident | ExprKind.SelfRef => {
+            if ex.kind == ExprKind.Ident && ast.strs[ex.text_id].eqStr(CASCADE_TARGET) { return false }
+            let id = self.str_ids.get(if ex.kind == ExprKind.SelfRef { String.from("self") } else { ast.strs[ex.text_id].clone }) ?? return false
+            let i = self.lookup(id)
+            i < self.vars.len && self.vars[i].is_param && self.vars[i].mode == ParamMode.Read && prog.types.kind_of(self.vars[i].type_id) != TyKind.View
+        }
+        ExprKind.Unary => {
+            if ex.u_op == UnaryOp.Deref && bi.kind == TyKind.Ptr { return !bi.is_mut }
+            self.is_read_only(ast, prog, ex.lhs_id)
+        }
+        ExprKind.PtrField => !bi.is_mut
+        ExprKind.Field => {
+            if bi.kind == TyKind.View {
+                let vf = prog.find_view_field(bi.decl_id, ast.strs[ex.text_id].clone)
+                return !prog.view_fields[(prog.views[bi.decl_id].fields_start + vf.0).usize].is_mut
+            }
+            self.is_read_only(ast, prog, ex.lhs_id)
+        }
+        ExprKind.Index => {
+            if bi.kind == TyKind.Ptr || bi.kind == TyKind.Slice { return !bi.is_mut }
+            self.is_read_only(ast, prog, ex.lhs_id)
+        }
+        ExprKind.TupleIndex => self.is_read_only(ast, prog, ex.lhs_id)
+        _ => false
+        }
+    }
+
     // Marks the place `eid` as moved when a use of its value is a move.
-    mut fn consume(ast Ast, prog CheckedProg, eid u32, p Place) {
+    mut fn consume(ast Ast, prog CheckedProg, eid u32, p Place, mut diags DiagBag) {
+        if p.ok && type_has(ast, prog, prog.expr_types[eid], TypeTrait.OwnsMemory, 0) && self.is_read_only(ast, prog, eid) {
+            var msg = String.from("cannot move `")
+            msg.pushString(self.show(p.path))
+            msg.pushStr("`, which is only borrowed here; clone it, or take its owner with `move`")
+            self.error("E0305", ast.exprs[eid].sp, move msg, mut diags)
+        }
         if type_has(ast, prog, prog.expr_types[eid], TypeTrait.MovesOnUse, 0) { self.mark_moved(p, ast.exprs[eid].sp) }
     }
 
@@ -1058,7 +1098,7 @@ impl BorrowChecker {
         for i in 0..<parts.len {
             if parts[i].mode != ParamMode.Move { continue }
             let p = self.place(ast, prog, parts[i].eid)
-            self.consume(ast, prog, parts[i].eid, p)
+            self.consume(ast, prog, parts[i].eid, p, mut diags)
         }
         if prog.is_exit_call(eid) { self.diverged = true }
     }
@@ -1099,6 +1139,8 @@ impl BorrowChecker {
             let ak = prog.types.kind_of(at)
             if ak == TyKind.Ptr && !parts[i].is_recv {
                 if !self.in_unsafe { self.error_str("E0313", sp, "cannot pass raw pointer to `spawn`", mut diags) }
+            } else if send_problem(ast, prog, at, true, 0) != SendProblem.None {
+                send_error(send_problem(ast, prog, at, true, 0), sp, mut diags)
             } else if self.in_thread_scope {
                 continue
             } else if type_is_second_class(prog, at, 0) {
@@ -1192,7 +1234,7 @@ impl BorrowChecker {
             self.check(ast, prog, ex.rhs_id, false, mut diags)
         }
         ExprKind.Coalesce => {
-            self.check(ast, prog, ex.lhs_id, consumed, mut diags)
+            self.check(ast, prog, ex.lhs_id, consumed || type_has(ast, prog, prog.expr_types[ex.lhs_id], TypeTrait.OwnsMemory, 0), mut diags)
             let left = copy_flow(self.flow)
             let diverged = self.diverged
             self.diverged = false
@@ -1296,7 +1338,7 @@ impl BorrowChecker {
         if !p.ok { return }
         self.check_not_moved(p, ex.sp, false, mut diags)
         self.check_place_access(p, ex.kind == ExprKind.SliceRange && prog.types.infos[prog.expr_types[eid]].is_mut, ex.sp, mut diags)
-        if consumed { self.consume(ast, prog, eid, p) }
+        if consumed { self.consume(ast, prog, eid, p, mut diags) }
     }
 
     mut fn check_returned(ast Ast, prog CheckedProg, eid u32, mut diags DiagBag) {
@@ -1348,14 +1390,14 @@ impl BorrowChecker {
                 CaseItemKind.TypePat => {
                     if ci.text_id != NO_ID && cr.binds_len == 1 {
                         let t = prog.u32_pool[cr.binds_start]
-                        let _ = self.define(ast, prog, move ast.strs[ci.text_id].clone, t, ci.sp, owned && type_has(ast, prog, t, TypeTrait.OwnsMemory, 0), false, false, ParamMode.Read)
+                        let _ = self.define(ast, prog, move ast.strs[ci.text_id].clone, t, ci.sp, owned && type_has(ast, prog, t, TypeTrait.OwnsMemory, 0), false, !owned, ParamMode.Read)
                     }
                 }
                 CaseItemKind.EnumPat => {
                     for k in 0..<ci.segs_len {
                         let name = ast.strs[ast.u32_pool[(ci.segs_start + k).usize]].clone
                         if name == "_" || k >= cr.binds_len { continue }
-                        let _ = self.define(ast, prog, move name, prog.u32_pool[(cr.binds_start + k).usize], ci.sp, false, false, false, ParamMode.Read)
+                        let _ = self.define(ast, prog, move name, prog.u32_pool[(cr.binds_start + k).usize], ci.sp, false, false, !owned, ParamMode.Read)
                     }
                 }
                 CaseItemKind.BitPat => {
@@ -1400,7 +1442,7 @@ impl BorrowChecker {
             }
         }
         let _ = self.cascade_targets.pop()
-        if target.ok && consumed { self.consume(ast, prog, ex.lhs_id, target) }
+        if target.ok && consumed { self.consume(ast, prog, ex.lhs_id, target, mut diags) }
     }
 
     // --- Statements ---
@@ -1729,7 +1771,7 @@ impl BorrowChecker {
             let _ = self.define(ast, prog, move ast.strs[s.key_name].clone, TY_USIZE, s.sp, false, false, false, ParamMode.Read)
         }
         if s.name != NO_ID {
-            let _ = self.define(ast, prog, move ast.strs[s.name].clone, TY_ERROR, s.sp, false, false, false, ParamMode.Read)
+            let _ = self.define(ast, prog, move ast.strs[s.name].clone, prog.stmt_types[sid], s.sp, false, false, true, ParamMode.Read)
         }
         self.check_loop(ast, prog, NO_ID, s.rhs_id, NO_ID, true, mut diags)
         self.pop_frame()
@@ -1769,6 +1811,75 @@ fn check_borrow_result(ast Ast, prog CheckedProg, fi FuncInfo, mut diags DiagBag
     }
 }
 
+enum SendProblem {
+    None
+    Borrow
+    Pointer
+    OneThread
+}
+
+// Reports why a value of the type cannot go to another thread.
+fn send_problem(ast Ast, prog CheckedProg, tid u32, allow_borrows bool, depth u32) SendProblem {
+    if tid == NO_ID || tid == TY_ERROR || tid.usize >= prog.types.infos.len || depth > 32 { return SendProblem.None }
+    let ti = prog.types.infos[tid]
+    if ti.kind {
+    TyKind.Slice => if allow_borrows { send_problem(ast, prog, ti.elem, allow_borrows, depth + 1) } else { SendProblem.Borrow }
+    TyKind.View => if allow_borrows { send_problem(ast, prog, prog.views[ti.decl_id].target_tid, allow_borrows, depth + 1) } else { SendProblem.Borrow }
+    TyKind.Ptr => SendProblem.Pointer
+    TyKind.Own | TyKind.List | TyKind.Array | TyKind.Option => send_problem(ast, prog, ti.elem, allow_borrows, depth + 1)
+    TyKind.Map => {
+        let p = send_problem(ast, prog, ti.key, allow_borrows, depth + 1)
+        if p == SendProblem.None { send_problem(ast, prog, ti.val, allow_borrows, depth + 1) } else { p }
+    }
+    TyKind.Tuple | TyKind.Union => {
+        for i in 0..<ti.elems_len {
+            let p = send_problem(ast, prog, prog.types.elem_pool[(ti.elems_start + i).usize], allow_borrows, depth + 1)
+            if p != SendProblem.None { return p }
+        }
+        SendProblem.None
+    }
+    TyKind.Struct => {
+        if struct_has_attr(ast, prog, ti.decl_id, "unsafe_send") { return SendProblem.None }
+        if struct_has_attr(ast, prog, ti.decl_id, "nonsend") { return SendProblem.OneThread }
+        let st = prog.structs[ti.decl_id]
+        for i in 0..<st.fields_len {
+            let p = send_problem(ast, prog, prog.struct_fields[(st.fields_start + i).usize].type_id, allow_borrows, depth + 1)
+            if p != SendProblem.None { return p }
+        }
+        SendProblem.None
+    }
+    TyKind.Enum => {
+        let en = prog.enums[ti.decl_id]
+        for i in 0..<en.variants_len {
+            let v = prog.enum_variants[(en.variants_start + i).usize]
+            for j in 0..<v.payloads_len {
+                let p = send_problem(ast, prog, prog.u32_pool[(v.payloads_start + j).usize], allow_borrows, depth + 1)
+                if p != SendProblem.None { return p }
+            }
+        }
+        SendProblem.None
+    }
+    _ => SendProblem.None
+    }
+}
+
+fn send_error(p SendProblem, sp Span, mut diags DiagBag) {
+    if p {
+    SendProblem.Pointer => diags.error_str("E0313", sp, "a raw pointer cannot go to another thread; put it in a struct with `@unsafe_send`")
+    SendProblem.OneThread => diags.error_str("E0310", sp, "a value of a `@nonsend` type cannot go to another thread")
+    _ => diags.error_str("E0310", sp, "a borrow cannot go to another thread")
+    }
+}
+
+// The declaration of a type, or no place for a built-in type.
+fn type_name_site(ast Ast, prog CheckedProg, tid u32) Span {
+    let ti = prog.types.infos[tid]
+    var did = NO_ID
+    if ti.kind == TyKind.Struct { did = prog.structs[ti.decl_id].decl_id }
+    if ti.kind == TyKind.Enum { did = prog.enums[ti.decl_id].decl_id }
+    if did == NO_ID { make_span(0, 0, 0) } else { ast.decls[did].sp }
+}
+
 pub fn check_borrows(ast Ast, prog CheckedProg, mut diags DiagBag) {
     // 1. E0301: reject second-class borrows (slice / view) stored in struct or enum fields.
     for si in 0..<prog.structs.len {
@@ -1795,17 +1906,21 @@ pub fn check_borrows(ast Ast, prog CheckedProg, mut diags DiagBag) {
         }
     }
 
-    // 1b. E0310: reject non-POD / owned message types in `thread.Pipe[T]` / `thread.Latch[T]`
+    // 1b. Reject a message of a pipe or a latch, or the result of a thread, that cannot go to
+    // another thread. A message is copied, so that it cannot own memory.
     for si in 0..<prog.structs.len {
-        let snm = prog.strs[prog.structs[si].name_id].clone
-        var msg_t = String.new
-        if snm.len > 14 && String.fromSlice(snm, 0, 14) == "thread__Pipe__" {
-            msg_t = String.fromSlice(snm, 14, snm.len)
-        } else if snm.len > 15 && String.fromSlice(snm, 0, 15) == "thread__Latch__" {
-            msg_t = String.fromSlice(snm, 15, snm.len)
-        }
-        if msg_t.len > 0 && (msg_t == "String" || msg_t == "Str" || (msg_t.len >= 4 && String.fromSlice(msg_t, 0, 4) == "List") || (msg_t.len >= 3 && String.fromSlice(msg_t, 0, 3) == "Map") || (msg_t.len >= 3 && String.fromSlice(msg_t, 0, 3) == "Own") || (msg_t.len >= 5 && String.fromSlice(msg_t, 0, 5) == "Slice")) {
-            diags.error_str("E0310", make_span(0, 0, 0), "message type for `Pipe`/`Latch` cannot contain owned heap or borrowed values")
+        let st = prog.structs[si]
+        if st.args_len != 1 { continue }
+        let name = prog.strs[st.name_id].clone
+        let is_result = starts_with_str(name, "thread__JoinHandle__")
+        if !is_result && !starts_with_str(name, "thread__Pipe__") && !starts_with_str(name, "thread__Latch__") { continue }
+        let msg_t = prog.struct_args[st.args_start].u32
+        let sp = type_name_site(ast, prog, msg_t)
+        let problem = send_problem(ast, prog, msg_t, false, 0)
+        if problem != SendProblem.None {
+            send_error(problem, sp, mut diags)
+        } else if !is_result && (type_has(ast, prog, msg_t, TypeTrait.OwnsMemory, 0) || type_has(ast, prog, msg_t, TypeTrait.Linear, 0) || prog.types.kind_of(msg_t) == TyKind.Str) {
+            diags.error("E0310", sp, move quote1("`", prog.types.mangle_of(msg_t), "` is not plain data, which is what a `Pipe` or a `Latch` takes"))
         }
     }
 

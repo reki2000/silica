@@ -23,6 +23,7 @@ fn seen_before(mut seen Map[String, u32], move key String) bool {
 }
 
 pub fn validate_program(ast Ast, prog CheckedProg, mut diags DiagBag) {
+    check_attrs(ast, mut diags)
     check_unique_names(ast, prog, mut diags)
     check_member_names(ast, prog, mut diags)
     for bi in 0..<prog.bitstructs.len { check_bit_layout(ast, prog, bi.u32, mut diags) }
@@ -44,6 +45,25 @@ fn type_site(ast Ast, name Str) Span {
         if ast.types[i].name != NO_ID && ast.strs[ast.types[i].name].eqStr(name) { return ast.types[i].sp }
     }
     make_span(0, 0, 0)
+}
+
+fn check_attrs(ast Ast, mut diags DiagBag) {
+    for di in 0..<ast.decls.len {
+        let kind = ast.decls[di].kind
+        for i in 0..<ast.decls[di].attrs_len {
+            let a = ast.attrs[ast.u32_pool[(ast.decls[di].attrs_start + i).usize]]
+            if a.name == NO_ID { continue }
+            let n = ast.strs[a.name].clone
+            let known = if kind {
+            DeclKind.Struct => n == "repr" || n == "state" || n == "noncopy" || n == "linear" || n == "gpu_layout" || n == "gpu_pod" || n == "drop" || n == "unsafe_send" || n == "nonsend"
+            DeclKind.Fn => n == "interp" || n == "cc" || n == "export" || n == "inline"
+            DeclKind.Enum | DeclKind.Error => n == "repr" || n == "state" || n == "noncopy"
+            DeclKind.BitStruct => n == "state"
+            _ => false
+            }
+            if !known { diags.error("E0201", a.sp, move quote1("unknown attribute `@", n, "` here")) }
+        }
+    }
 }
 
 fn check_unique_names(ast Ast, prog CheckedProg, mut diags DiagBag) {
@@ -224,8 +244,15 @@ fn check_view_fields(ast Ast, prog CheckedProg, vid u32, mut diags DiagBag) {
 // Reports a struct with `@gpu_layout` whose C layout differs from its WGSL layout.
 fn check_gpu_layout(ast Ast, prog CheckedProg, sid u32, mut diags DiagBag) {
     let did = prog.structs[sid].decl_id
-    if did == NO_ID || !struct_has_attr(ast, prog, sid, "gpu_layout") { return }
+    if did == NO_ID { return }
     let sp = ast.decls[did].sp
+    if prog.structs[sid].args_len > 0 && struct_has_attr(ast, prog, sid, "gpu_pod") {
+        // `Buffer[T]` shares its elements with the GPU
+        let elem = prog.struct_args[prog.structs[sid].args_start].u32
+        let esp = if prog.types.kind_of(elem) == TyKind.Struct && prog.structs[prog.types.infos[elem].decl_id].decl_id != NO_ID { ast.decls[prog.structs[prog.types.infos[elem].decl_id].decl_id].sp } else { sp }
+        let _ = gpu_type_layout(ast, prog, elem, decl_attr_first_arg(ast, did, "gpu_pod") == "uniform", esp, 0, mut diags)
+    }
+    if !struct_has_attr(ast, prog, sid, "gpu_layout") { return }
     let name = prog.strs[prog.structs[sid].name_id].clone
     let mode = decl_attr_first_arg(ast, did, "gpu_layout")
     if mode != "storage" && mode != "uniform" {

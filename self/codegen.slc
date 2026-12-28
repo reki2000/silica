@@ -625,52 +625,20 @@ impl Codegen {
         }
     }
 
-    fn is_owned_local_lvalue(ast Ast, prog CheckedProg, eid u32) bool {
-        if eid == NO_ID || eid.usize >= ast.exprs.len {
-            return false
-        }
-        let k = ast.exprs[eid].kind
-        if k {
-        ExprKind.Unary => {
-            if ast.exprs[eid].u_op == UnaryOp.Move {
-                return self.is_owned_local_lvalue(ast, prog, ast.exprs[eid].lhs_id)
-            }
-            false
-        }
-        ExprKind.Field => {
-            let rk = prog.expr_res[eid].kind
-            if rk != ResKind.Field && rk != ResKind.None {
-                return false
-            }
-            return self.is_owned_local_lvalue(ast, prog, ast.exprs[eid].lhs_id)
-        }
-        ExprKind.TupleIndex => {
-            return self.is_owned_local_lvalue(ast, prog, ast.exprs[eid].lhs_id)
-        }
-        ExprKind.SelfRef => {
-            let sr = self.lookup_self
-            if sr.1 {
-                let slot = self.locals[sr.0]
-                return slot.is_owned && !slot.is_ptr_param
-            }
-            false
-        }
-        ExprKind.Ident => {
-            let rk = prog.expr_res[eid].kind
-            if rk == ResKind.Func || rk == ResKind.Const {
-                return false
-            }
-            let nm = ast.strs[ast.exprs[eid].text_id].clone
-            let lr = self.lookup_local(nm)
-            if lr.1 {
-                let slot = self.locals[lr.0]
-                return slot.is_owned && !slot.is_ptr_param
-            }
-            false
-        }
-        _ => {
-            false
-        }
+    // Reports whether the expression is a place. A value that moves out of a place leaves an empty
+    // value there, so that the drop of the owner does not free it again.
+    fn is_movable_place(ast Ast, prog CheckedProg, eid u32) bool {
+        if eid == NO_ID || eid.usize >= ast.exprs.len { return false }
+        let ex = ast.exprs[eid]
+        let rk = prog.expr_res[eid].kind
+        if ex.kind {
+        ExprKind.Unary => ex.u_op == UnaryOp.Deref || (ex.u_op == UnaryOp.Move && self.is_movable_place(ast, prog, ex.lhs_id))
+        ExprKind.Field => (rk == ResKind.Field || rk == ResKind.None) && self.is_movable_place(ast, prog, ex.lhs_id)
+        ExprKind.PtrField => rk == ResKind.Field
+        ExprKind.TupleIndex | ExprKind.Index => self.is_movable_place(ast, prog, ex.lhs_id)
+        ExprKind.SelfRef => self.lookup_self.1
+        ExprKind.Ident => rk != ResKind.Func && rk != ResKind.Const && self.lookup_local(ast.strs[ex.text_id]).1
+        _ => false
         }
     }
 
@@ -2853,7 +2821,7 @@ impl Codegen {
 
     mut fn emit_unwrapped_val(ast Ast, prog CheckedProg, dst_tid u32, eid u32) String {
         if dst_tid != NO_ID && self.needs_drop(dst_tid) && prog.types.infos[dst_tid].kind != TyKind.Array {
-            if self.is_owned_local_lvalue(ast, prog, eid) {
+            if self.needs_drop(prog.expr_types[eid]) && self.is_movable_place(ast, prog, eid) {
                 let inner = if ast.exprs[eid].kind == ExprKind.Unary && ast.exprs[eid].u_op == UnaryOp.Move { ast.exprs[eid].lhs_id } else { eid }
                 var s = take_fn_name(prog, dst_tid)
                 s.pushByte('(')
@@ -3068,7 +3036,7 @@ impl Codegen {
         out.pushStr(", sizeof(")
         out.pushString(dst)
         out.pushStr("));\n")
-        if self.needs_drop(tid) && self.is_owned_local_lvalue(ast, prog, eid) {
+        if self.needs_drop(tid) && self.is_movable_place(ast, prog, eid) {
             write_indent(mut out, ind)
             out.pushStr("memset(")
             out.pushString(self.emit_addr_impl(ast, prog, eid, true))
@@ -3531,7 +3499,8 @@ impl Codegen {
             return
         }
         let lk = ast.exprs[lhs_id].kind
-        if lk == ExprKind.Index || lk == ExprKind.PtrField || (lk == ExprKind.Unary && ast.exprs[lhs_id].u_op == UnaryOp.Deref) {
+        let is_lane = lk == ExprKind.Index && prog.types.kind_of(prog.expr_types[ast.exprs[lhs_id].lhs_id]) == TyKind.Vec
+        if (lk == ExprKind.Index && !is_lane) || lk == ExprKind.PtrField || (lk == ExprKind.Unary && ast.exprs[lhs_id].u_op == UnaryOp.Deref) {
             let sp_tmp = self.next_temp("slot")
             write_indent(mut out, ind)
             out.pushString(c_type_str(prog, lt))
@@ -6021,7 +5990,7 @@ impl Codegen {
             let ov = self.next_temp("co")
             let rv = self.next_temp("cr")
             var s = String.from("({ ")
-            s.pushString(c_decl_str(prog, opt_t, ov.clone)); s.pushStr(" = "); s.pushString(self.emit_expr(ast, prog, opt_id)); s.pushStr("; ")
+            s.pushString(c_decl_str(prog, opt_t, ov.clone)); s.pushStr(" = "); s.pushString(self.emit_unwrapped_val(ast, prog, opt_t, opt_id)); s.pushStr("; ")
             if self.is_array(prog, tid) {
                 var member = rv.clone
                 member.pushStr(".v")
@@ -6701,6 +6670,14 @@ pub fn emit_c(sm SourceMap, ast Ast, mut prog CheckedProg, portable bool) String
 
 pub fn emit_c_ex(sm SourceMap, ast Ast, mut prog CheckedProg, portable bool, debug bool) String = emit_c_opts(sm, ast, mut prog, portable, debug, String.new)
 
+// Appends the C part of a package of the standard library.
+fn append_c_runtime(pkg Str, mut out String) {
+    if os.readFile(join_path(find_stdlib_dir(pkg), String.from("runtime.c"))) {
+    src String => out.pushString(src)
+    none => os.eprintln("warning: cannot read the C runtime of a standard library package")
+    }
+}
+
 pub fn emit_c_opts(sm SourceMap, ast Ast, mut prog CheckedProg, portable bool, debug bool, target String) String {
     var cg = Codegen{
         portable: portable,
@@ -6754,18 +6731,16 @@ pub fn emit_c_opts(sm SourceMap, ast Ast, mut prog CheckedProg, portable bool, d
         out.pushStr("static inline SLC_UNUSED void slc_latch_drop_sender(void* p);\n")
         out.pushStr("static inline SLC_UNUSED void slc_latch_drop_receiver(void* p);\n\n")
     }
+    if prog.uses_gpu {
+        let kinds [12]Str = ["device", "buffer", "ring", "lease", "readback", "mapped", "texture", "sampler", "surface", "kernel_set", "encoder", "pass"]
+        for k in kinds { out.pushStr("static inline SLC_UNUSED void slc_gpu_drop_"); out.pushStr(k); out.pushStr("(void* p);\n") }
+    }
     cg.emit_string_runtime(prog, mut out)
     cg.emit_drop_take_defs(prog, mut out)
     cg.emit_opt_list_map_helpers(prog, mut out)
     cg.emit_os_runtime(prog, mut out)
-    if prog.uses_threads {
-        let rt_dir = find_stdlib_dir("thread")
-        var rt_path = join_path(rt_dir, String.from("runtime.c"))
-        if os.readFile(rt_path) {
-        rt_src String => out.pushString(rt_src)
-        none => {}
-        }
-    }
+    if prog.uses_threads { append_c_runtime("thread", mut out) }
+    if prog.uses_gpu { append_c_runtime("gpu", mut out) }
     cg.emit_state_helpers(ast, prog, mut out)
     cg.emit_func_forward_decls(prog, mut out)
     cg.emit_consts(ast, prog, mut out)
