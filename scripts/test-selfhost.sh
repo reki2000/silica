@@ -697,6 +697,56 @@ else
     fail "os.readLine: $(cat "$TMPDIR/err.txt") got '${got:-}'"
 fi
 
+cat >"$TMPDIR/read_bytes.slc" <<'EOF'
+package main
+fn main() {
+    let first = os.readLine() ?? "".toString
+    os.print(f"{first}|")
+    os.flush()
+    for { let part = os.readBytes(5) ?? break
+        os.print(f"[{part}]") }
+}
+EOF
+if "$SLC" build "$TMPDIR/read_bytes.slc" -o "$TMPDIR/read_bytes" 2>"$TMPDIR/err.txt" &&
+    got="$(printf 'head\nab\ncdefg' | "$TMPDIR/read_bytes")" && [[ "$got" == "$(printf 'head|[ab\ncd][efg]')" ]]; then
+    pass
+else
+    fail "os.readBytes: $(cat "$TMPDIR/err.txt") got '${got:-}'"
+fi
+
+# an error in an f-string has its place in the file
+printf 'package a\nfn f(a u32) {\n    os.println(f"{a} {zz}")\n}\n' >"$TMPDIR/fstring_error.slc"
+out="$("$SLC" check "$TMPDIR/fstring_error.slc" 2>&1)" || true
+if [[ "$out" == *"fstring_error.slc:3:23"* ]]; then pass; else fail "place of an error in an f-string: $out"; fi
+
+# the language server: one session with a file that has an error, and then has none
+lsp_message() { printf 'Content-Length: %d\r\n\r\n%s' "${#1}" "$1"; }
+lsp_at() { lsp_message '{"jsonrpc":"2.0","id":'"$1"',"method":"textDocument/'"$2"'","params":{"textDocument":{"uri":"file:///no/a%20b.slc"},"position":{"line":'"$3"',"character":'"$4"'}}}'; }
+lsp_source='package a\n\n/// Adds.\nfn add(a u32, b u32) u32 = a + b\n\nfn main() {\n    let p = add(1, 2)\n    os.println(f\"{p}\")\n'
+out="$({
+    lsp_message '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}'
+    lsp_message '{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///no/a%20b.slc","text":"'"$lsp_source"'    let s = zz\n}\n"}}}'
+    lsp_message '{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///no/a%20b.slc"},"contentChanges":[{"text":"'"$lsp_source"'    \"\".toString.\n}\n"}]}}'
+    lsp_at 2 hover 6 13
+    lsp_at 3 definition 7 18
+    lsp_at 4 completion 8 16
+    lsp_at 5 documentSymbol 0 0
+    lsp_message '{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///no/a%20b.slc"},"contentChanges":[{"text":"'"$lsp_source"'}\n"}]}}'
+    lsp_message '{"jsonrpc":"2.0","id":6,"method":"shutdown"}'
+    lsp_message '{"jsonrpc":"2.0","method":"exit"}'
+} | "$SLC" lsp)" && code=0 || code=$?
+if [ "$code" = 0 ]; then pass; else fail "slc lsp: exit code $code"; fi
+for want in '"hoverProvider":true' \
+    '"start":{"line":8,"character":12},"end":{"line":8,"character":14}},"severity":1,"source":"slc","code":"E0201"' \
+    '"id":2,"result":{"contents":{"kind":"markdown","value":"```silica\nfn add(a u32, b u32) u32\n```\n\nAdds."}' \
+    '"id":3,"result":{"uri":"file:///no/a%20b.slc","range":{"start":{"line":6,"character":8}' \
+    '{"label":"pushStr","kind":2}' \
+    '"id":5,"result":[{"name":"add","kind":12' \
+    '"uri":"file:///no/a%20b.slc","diagnostics":[]' \
+    '"id":6,"result":null'; do
+    if grep -qF -- "$want" <<<"$out"; then pass; else fail "slc lsp has no $want"; fi
+done
+
 cat >"$TMPDIR/bind_src.slc" <<'EOF'
 package demo
 @repr(c)

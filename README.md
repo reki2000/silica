@@ -102,6 +102,7 @@ slc build <file.slc | dir> [-o out] [--emit-c] [--portable-c] [--debug] [-O0|-O1
 slc run <file.slc | dir> [--debug] [-O0|-O2] [-- args...]
 slc fmt <file.slc | dir>...
 slc bindgen --c|--dart|--wgsl <file.slc | dir>
+slc lsp                                   # language server on standard input and output
 slc --version
 ```
 

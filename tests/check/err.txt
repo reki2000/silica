@@ -1725,3 +1725,8 @@ const T [2]f64 = [0.0, S * 2.0]
 === math_unknown_const E0201
 package a
 fn f() f64 = math.phi
+=== assert_arg_count E0201
+package a
+pub fn main() {
+    assertEq(1.u64)
+}

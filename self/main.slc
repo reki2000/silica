@@ -307,49 +307,7 @@ fn parse_target(target String) {
     var diags = new_diag_bag()
     var ast = new_ast()
 
-    if os.isDir(target) {
-        if os.listDir(target) {
-        entries List[String] => {
-            for i in 0..<entries.len {
-                if ends_with_slc(entries[i]) {
-                    let full = join_path(target, entries[i])
-                    if os.readFile(full) {
-                    content String => {
-                        let fid = sm.add_file(move full, move content.clone)
-                        var toks = List[Token].new
-                        tokenize_file(fid, content, mut toks, mut diags)
-                        let _af = parse_file(sm, fid, toks, mut ast, mut diags)
-                    }
-                    none => {
-                        os.eprint("error: failed to read ")
-                        os.eprintln(full)
-                        os.exit(1)
-                    }
-                    }
-                }
-            }
-        }
-        none => {
-            os.eprint("error: failed to list directory ")
-            os.eprintln(target)
-            os.exit(1)
-        }
-        }
-    } else {
-        if os.readFile(target) {
-        content String => {
-            let fid = sm.add_file(move target.clone, move content.clone)
-            var toks = List[Token].new
-            tokenize_file(fid, content, mut toks, mut diags)
-            let _af = parse_file(sm, fid, toks, mut ast, mut diags)
-        }
-        none => {
-            os.eprint("error: failed to read ")
-            os.eprintln(target)
-            os.exit(1)
-        }
-        }
-    }
+    load_single_target(target, List[OpenFile].new, mut sm, mut ast, mut diags)
 
     exit_on_errors(sm, diags)
 
@@ -429,48 +387,33 @@ fn import_last_seg(imp String) String {
     String.fromSlice(imp, start, imp.len)
 }
 
-fn load_single_target(target String, mut sm SourceMap, mut ast Ast, mut diags DiagBag) {
+// Reads and parses a file. `open` has the text of the files that an editor has changed.
+fn load_file(path String, open List[OpenFile], mut sm SourceMap, mut ast Ast, mut diags DiagBag) bool {
+    let text = open_text(open, path) ?? os.readFile(path) ?? return false
+    let fid = sm.add_file(move path.clone, move text.clone)
+    var toks = List[Token].new
+    tokenize_file(fid, text, mut toks, mut diags)
+    let _af = parse_file(sm, fid, toks, mut ast, mut diags)
+    true
+}
+
+fn load_single_target(target String, open List[OpenFile], mut sm SourceMap, mut ast Ast, mut diags DiagBag) {
+    var paths = List[String].new
     if os.isDir(target) {
         if os.listDir(target) {
         entries List[String] => {
             for i in 0..<entries.len {
-                if ends_with_slc(entries[i]) {
-                    let full = join_path(target, entries[i])
-                    if os.readFile(full) {
-                    content String => {
-                        let fid = sm.add_file(move full, move content.clone)
-                        var toks = List[Token].new
-                        tokenize_file(fid, content, mut toks, mut diags)
-                        let _af = parse_file(sm, fid, toks, mut ast, mut diags)
-                    }
-                    none => {
-                        os.eprint("error: failed to read ")
-                        os.eprintln(full)
-                        os.exit(1)
-                    }
-                    }
-                }
+                if ends_with_slc(entries[i]) { paths.push(join_path(target, entries[i])) }
             }
         }
-        none => {
-            os.eprint("error: failed to list directory ")
-            os.eprintln(target)
-            os.exit(1)
-        }
+        none => diags.error("E0201", make_span(NO_ID, 0, 0), move f"failed to list directory `{target}`")
         }
     } else {
-        if os.readFile(target) {
-        content String => {
-            let fid = sm.add_file(move target.clone, move content.clone)
-            var toks = List[Token].new
-            tokenize_file(fid, content, mut toks, mut diags)
-            let _af = parse_file(sm, fid, toks, mut ast, mut diags)
-        }
-        none => {
-            os.eprint("error: failed to read ")
-            os.eprintln(target)
-            os.exit(1)
-        }
+        paths.push(target.clone)
+    }
+    for i in 0..<paths.len {
+        if !load_file(paths[i], open, mut sm, mut ast, mut diags) {
+            diags.error("E0201", make_span(NO_ID, 0, 0), move f"failed to read `{paths[i]}`")
         }
     }
 }
@@ -500,8 +443,22 @@ fn find_stdlib_dir(sub Str) String {
 }
 
 fn load_and_parse(target String, mut sm SourceMap, mut ast Ast, mut diags DiagBag) {
-    load_single_target(target, mut sm, mut ast, mut diags)
-    let root_dir = dir_of(target)
+    let open = List[OpenFile].new
+    load_single_target(target, open, mut sm, mut ast, mut diags)
+    load_imports(dir_of(target), open, mut sm, mut ast, mut diags)
+}
+
+// Gives the directory of the package `imp` for a program in `root_dir`.
+fn import_dir(root_dir String, imp String) String {
+    if {
+    imp == "std.thread" => find_stdlib_dir("thread")
+    imp == "std.gpu" => find_stdlib_dir("gpu")
+    _ => join_path(root_dir, import_to_rel_path(imp))
+    }
+}
+
+// Loads the packages that the loaded files import.
+fn load_imports(root_dir String, open List[OpenFile], mut sm SourceMap, mut ast Ast, mut diags DiagBag) {
     var loaded = Map[String, u32].new
     var fi usize = 0
     for fi < ast.files.len {
@@ -514,15 +471,7 @@ fn load_and_parse(target String, mut sm SourceMap, mut ast Ast, mut diags DiagBa
                 continue
             }
             loaded.set(move imp.clone, 1)
-            var pkg_dir = String.new
-            if imp == "std.thread" {
-                pkg_dir = find_stdlib_dir("thread")
-            } else if imp == "std.gpu" {
-                pkg_dir = find_stdlib_dir("gpu")
-            } else {
-                let rel = import_to_rel_path(imp)
-                pkg_dir = join_path(root_dir, rel)
-            }
+            let pkg_dir = import_dir(root_dir, imp)
             if !os.isDir(pkg_dir) {
                 var msg = String.from("imported package `")
                 msg.pushString(imp)
@@ -532,7 +481,7 @@ fn load_and_parse(target String, mut sm SourceMap, mut ast Ast, mut diags DiagBa
                 diags.error("E0201", make_span(af.file_id, 0, 0), move msg)
                 continue
             }
-            load_single_target(pkg_dir, mut sm, mut ast, mut diags)
+            load_single_target(pkg_dir, open, mut sm, mut ast, mut diags)
         }
         fi += 1
     }
@@ -1002,7 +951,7 @@ fn bindgen_target() {
 
 pub fn main() {
     if os.argc < 2 {
-        os.eprintln("usage: slc --version | --self-test | lex | parse | check | build | run | fmt | bindgen <file.slc | dir>")
+        os.eprintln("usage: slc --version | --self-test | lex | parse | check | build | run | fmt | bindgen <file.slc | dir> | lsp")
         os.exit(1)
     }
     let cmd = os.argv(1)
@@ -1053,6 +1002,10 @@ pub fn main() {
     }
     if cmd == "bindgen" {
         bindgen_target()
+        return
+    }
+    if cmd == "lsp" {
+        run_lsp()
         return
     }
     os.eprint("error: unknown subcommand ")

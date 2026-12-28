@@ -1,0 +1,73 @@
+{
+  "name": "silica",
+  "displayName": "Silica",
+  "description": "Syntax highlighting, diagnostics, completion and navigation for the Silica language (.slc)",
+  "version": "0.7.0",
+  "publisher": "reki2000",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/reki2000/silica.git",
+    "directory": "editors/vscode"
+  },
+  "engines": { "vscode": "^1.91.0" },
+  "categories": ["Programming Languages", "Formatters"],
+  "main": "./extension.js",
+  "contributes": {
+    "languages": [
+      {
+        "id": "silica",
+        "aliases": ["Silica"],
+        "extensions": [".slc"],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "silica",
+        "scopeName": "source.silica",
+        "path": "./syntaxes/silica.tmLanguage.json"
+      },
+      {
+        "scopeName": "markdown.silica.codeblock",
+        "path": "./syntaxes/markdown.json",
+        "injectTo": ["text.html.markdown"],
+        "embeddedLanguages": { "meta.embedded.block.silica": "silica" }
+      }
+    ],
+    "commands": [
+      { "command": "silica.restartServer", "title": "Silica: Restart Language Server" }
+    ],
+    "configuration": {
+      "title": "Silica",
+      "properties": {
+        "silica.compilerPath": {
+          "type": "string",
+          "default": "",
+          "scope": "machine-overridable",
+          "description": "Path of the Silica compiler `slc`. When it is empty, the extension uses `slc` from PATH."
+        }
+      }
+    },
+    "configurationDefaults": {
+      "[silica]": { "editor.insertSpaces": true, "editor.tabSize": 4 }
+    }
+  },
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "A workspace that is not trusted cannot set the path of the compiler.",
+      "restrictedConfigurations": ["silica.compilerPath"]
+    }
+  },
+  "scripts": {
+    "package": "vsce package",
+    "test": "node --test"
+  },
+  "dependencies": { "vscode-languageclient": "^9.0.1" },
+  "devDependencies": {
+    "@vscode/vsce": "^3.0.0",
+    "vscode-oniguruma": "^2.0.1",
+    "vscode-textmate": "^9.0.0"
+  }
+}

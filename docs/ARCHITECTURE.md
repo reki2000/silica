@@ -22,6 +22,7 @@ The compiler in `self/` implements the complete pipeline in Silica:
 - **Frontend (`span`, `token`, `lexer`, `ast`, `parser`)**: Lexing, recursive-descent parsing, naming convention enforcement (`E0101`), and flat-arena AST construction.
 - **Static Analysis (`types`, `checker`, `pat`, `borrowck`)**: Type inference, generic monomorphization, interface/view resolution, 64-bit ternary hypercube pattern verification (`E0401`/`E0409`/`E0410`), and borrow/move/view/thread/`@linear` checking (`E0301`–`E0315`).
 - **Backends & Tooling (`codegen`, `bindgen`, `format`, `main`)**: C23 and `--portable-c` code generation, C/Dart/WGSL binding generation (`slc bindgen`), canonical formatting (`slc fmt`), and CLI driver.
+- **Language Server (`lsp`, `lsp_query`, `json`)**: `slc lsp` checks the package of an open file after each change, and answers hover, definition, completion, outline, and formatting requests from the AST and the type tables. The checker must not stop on a program with syntax errors. [`editors/vscode`](../editors/vscode) has the client.
 
 ## 3. Flat-Arena IR & Determinism
 

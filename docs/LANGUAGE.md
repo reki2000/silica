@@ -384,6 +384,8 @@ A thread that waits looks at the queue for a short time and then sleeps.
 - `os.argc`, `os.argv(i)`
 - `os.readFile(path)` (`String | None`), `os.writeFile(path, content)` (`bool`)
 - `os.readLine()` (`String | None`) reads the next line of the standard input without its line ending, and gives `none` at the end
+- `os.readBytes(n)` (`String | None`) reads the next `n` bytes of the standard input. It gives fewer at the end, and then `none`
+- `os.flush()` writes the buffered standard output, for a program that answers another one
 - `os.exec(cmd)` (`i32`), `os.execArgs(args List[String])` (`i32`)
 - `os.print(s)`, `os.println(s)`, `os.eprint(s)`, `os.eprintln(s)`, `os.exit(code)`
 - `os.isDir(path)` (`bool`), `os.listDir(path)` (`List[String] | None`, sorted, excluding `.` and `..`)
