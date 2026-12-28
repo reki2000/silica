@@ -1,43 +1,43 @@
 package main
 
 impl u32 {
-    fn is_even() bool = (self & 1) == 0
+    fn isEven() bool = (self & 1) == 0
     fn bit(idx u5) bool = ((self >> idx.u32) & 1) != 0
-    mut fn add_assign(delta u32) {
+    mut fn addAssign(delta u32) {
         self += delta
     }
     static fn mask(width u5) u32 = (1 << width.u32) - 1
 }
 
 impl Str {
-    fn starts_with_byte(b u8) bool {
+    fn startsWithByte(b u8) bool {
         if self.len == 0 { return false }
         self.byteAt(0) == b
     }
 }
 
 impl String {
-    mut fn push_bang() {
+    mut fn pushBang() {
         self.pushByte('!'.u8)
     }
 }
 
 pub fn main() {
     var x u32 = 10
-    assertTrue(x.is_even)
+    assertTrue(x.isEven)
     assertTrue(x.bit(1))
     assertTrue(!x.bit(0))
-    x.add_assign(5)
+    x.addAssign(5)
     assertEq(x.u64, 15)
-    assertTrue(!x.is_even)
+    assertTrue(!x.isEven)
     assertEq(u32.mask(4).u64, 15)
 
     let s Str = "silica"
-    assertTrue(s.starts_with_byte('s'.u8))
-    assertTrue(!s.starts_with_byte('x'.u8))
+    assertTrue(s.startsWithByte('s'.u8))
+    assertTrue(!s.startsWithByte('x'.u8))
 
     var msg = String.from("hi")
-    msg.push_bang()
+    msg.pushBang()
     assertTrue(msg.eqStr("hi!"))
 
     os.println("EXT_IMPL_OK")

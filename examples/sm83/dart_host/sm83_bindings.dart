@@ -15,56 +15,56 @@ class Sm83Bindings {
 
   late final ffi.Pointer<Pocket8> Function() _p8Create = _lib.lookupFunction<
       ffi.Pointer<Pocket8> Function(),
-      ffi.Pointer<Pocket8> Function()>('p8_create');
+      ffi.Pointer<Pocket8> Function()>('p8Create');
 
   ffi.Pointer<Pocket8> p8Create() => _p8Create();
 
   late final void Function(ffi.Pointer<Pocket8>) _p8Destroy = _lib.lookupFunction<
       ffi.Void Function(ffi.Pointer<Pocket8>),
-      void Function(ffi.Pointer<Pocket8>)>('p8_destroy');
+      void Function(ffi.Pointer<Pocket8>)>('p8Destroy');
 
   void p8Destroy(ffi.Pointer<Pocket8> pm) => _p8Destroy(pm);
 
   late final void Function(ffi.Pointer<Pocket8>, ffi.Pointer<ffi.Uint8>, int) _p8LoadRom = _lib.lookupFunction<
       ffi.Void Function(ffi.Pointer<Pocket8>, ffi.Pointer<ffi.Uint8>, ffi.Size),
-      void Function(ffi.Pointer<Pocket8>, ffi.Pointer<ffi.Uint8>, int)>('p8_load_rom');
+      void Function(ffi.Pointer<Pocket8>, ffi.Pointer<ffi.Uint8>, int)>('p8LoadRom');
 
   void p8LoadRom(ffi.Pointer<Pocket8> pm, ffi.Pointer<ffi.Uint8> data, int len) => _p8LoadRom(pm, data, len);
 
   late final int Function(ffi.Pointer<Pocket8>) _p8Step = _lib.lookupFunction<
       ffi.Uint32 Function(ffi.Pointer<Pocket8>),
-      int Function(ffi.Pointer<Pocket8>)>('p8_step');
+      int Function(ffi.Pointer<Pocket8>)>('p8Step');
 
   int p8Step(ffi.Pointer<Pocket8> pm) => _p8Step(pm);
 
   late final int Function(ffi.Pointer<Pocket8>) _p8GetA = _lib.lookupFunction<
       ffi.Uint8 Function(ffi.Pointer<Pocket8>),
-      int Function(ffi.Pointer<Pocket8>)>('p8_get_a');
+      int Function(ffi.Pointer<Pocket8>)>('p8GetA');
 
   int p8GetA(ffi.Pointer<Pocket8> pm) => _p8GetA(pm);
 
   late final int Function(ffi.Pointer<Pocket8>) _p8GetPc = _lib.lookupFunction<
       ffi.Uint16 Function(ffi.Pointer<Pocket8>),
-      int Function(ffi.Pointer<Pocket8>)>('p8_get_pc');
+      int Function(ffi.Pointer<Pocket8>)>('p8GetPc');
 
   int p8GetPc(ffi.Pointer<Pocket8> pm) => _p8GetPc(pm);
 
   late final int Function(ffi.Pointer<Pocket8>) _p8GetFlags = _lib.lookupFunction<
       ffi.Uint8 Function(ffi.Pointer<Pocket8>),
-      int Function(ffi.Pointer<Pocket8>)>('p8_get_flags');
+      int Function(ffi.Pointer<Pocket8>)>('p8GetFlags');
 
   int p8GetFlags(ffi.Pointer<Pocket8> pm) => _p8GetFlags(pm);
 
   late final void Function(ffi.Pointer<ffi.Uint8>, ffi.Pointer<ffi.Uint32>, ffi.Pointer<ffi.Uint32>) _p8ColorizeRow = _lib.lookupFunction<
       ffi.Void Function(ffi.Pointer<ffi.Uint8>, ffi.Pointer<ffi.Uint32>, ffi.Pointer<ffi.Uint32>),
-      void Function(ffi.Pointer<ffi.Uint8>, ffi.Pointer<ffi.Uint32>, ffi.Pointer<ffi.Uint32>)>('p8_colorize_row');
+      void Function(ffi.Pointer<ffi.Uint8>, ffi.Pointer<ffi.Uint32>, ffi.Pointer<ffi.Uint32>)>('p8ColorizeRow');
 
   void p8ColorizeRow(ffi.Pointer<ffi.Uint8> indices, ffi.Pointer<ffi.Uint32> palette, ffi.Pointer<ffi.Uint32> outRgba) => _p8ColorizeRow(indices, palette, outRgba);
 
   late final ffi.Pointer<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<Pocket8>)>>
       _pocket8DestroyPtr =
       _lib.lookup<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<Pocket8>)>>(
-          'p8_destroy');
+          'p8Destroy');
 
   late final ffi.NativeFinalizer _pocket8Finalizer =
       ffi.NativeFinalizer(_pocket8DestroyPtr.cast());

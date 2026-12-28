@@ -57,13 +57,13 @@ pub fn main() {
 }
 === simd_store_short_slice | bounds check failed
 package main
-fn put_vec(s mut []u8) {
+fn putVec(s mut []u8) {
     let v = u8x16.splat(5)
     v.store(mut s)
 }
 pub fn main() {
     var a = [1.u8, 2, 3, 4]
-    put_vec(a[0..<4])
+    putVec(a[0..<4])
 }
 === div_by_zero | division by zero
 package main
@@ -158,7 +158,7 @@ pub fn main() {
 package main
 pub fn main() {
     let b = [1.u8, 2]
-    let _ = b.read_u32le(0)
+    let _ = b.readU32le(0)
 }
 === os_argv_loc | os.argv index out of bounds
 package main

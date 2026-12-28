@@ -155,7 +155,7 @@ slc fmt <file.slc | dir>...
 
 ### `slc bindgen`
 
-Generate C, Dart/Flutter FFI, or WGSL bindings from `@repr(c)` / `@gpu_layout(...)` structs and `@export(...)` functions.
+Generate C, Dart/Flutter FFI, or WGSL bindings from `@repr(c)` / `@gpuLayout(...)` structs and `@export(...)` functions.
 
 ```sh
 slc bindgen [--c | --dart | --wgsl] [-o <out>] <file.slc | dir>
@@ -167,7 +167,7 @@ slc bindgen [--c | --dart | --wgsl] [-o <out>] <file.slc | dir>
 | :--- | :--- |
 | `--c` | Emit a C header (`#pragma once`, `extern "C"`). Default when no mode flag is given. |
 | `--dart` | Emit Dart `dart:ffi` bindings. |
-| `--wgsl` | Emit WGSL struct definitions for `@gpu_layout` types. |
+| `--wgsl` | Emit WGSL struct definitions for `@gpuLayout` types. |
 | `-o <out>` | Write output to `<out>` instead of stdout. |
 
 #### Examples

@@ -35,16 +35,16 @@ struct IrOp {
 //   1. Fuses `Dec(r)` + `Jnz(r, target)` into a single `OP_DEC_JNZ` superinstruction.
 //   2. Folds consecutive `AddImm(r, r, k1)` + `AddImm(r, r, k2)` into `AddImm(r, r, k1 + k2)`.
 //   3. Remaps branch targets from bytecode PCs to compacted IR indices.
-fn jit_compile(code []ByteOp) List[IrOp] {
+fn jitCompile(code []ByteOp) List[IrOp] {
     var out = List[IrOp].new
-    var pc_map = List[u32].new
+    var pcMap = List[u32].new
     for _ in 0..<code.len {
-        pc_map.push(0)
+        pcMap.push(0)
     }
 
     var i usize = 0
     for i < code.len {
-        pc_map[i] = out.len.u32
+        pcMap[i] = out.len.u32
         let op = code[i]
 
         var fused = false
@@ -55,7 +55,7 @@ fn jit_compile(code []ByteOp) List[IrOp] {
                     if next {
                         ByteOp.Jnz(jr, tgt) =>
                             if jr == r {
-                                pc_map[i + 1] = out.len.u32
+                                pcMap[i + 1] = out.len.u32
                                 out.push(IrOp{kind: OP_DEC_JNZ, dst: r, lhs: 0, rhs: 0, imm: tgt.i64})
                                 i += 2
                                 fused = true
@@ -66,7 +66,7 @@ fn jit_compile(code []ByteOp) List[IrOp] {
                     if next {
                         ByteOp.AddImm(d2, s2, k2) =>
                             if d1 == s1 && d2 == d1 && s2 == d1 {
-                                pc_map[i + 1] = out.len.u32
+                                pcMap[i + 1] = out.len.u32
                                 out.push(IrOp{kind: OP_ADD_IMM, dst: d1, lhs: d1, rhs: 0, imm: k1 + k2})
                                 i += 2
                                 fused = true
@@ -103,9 +103,9 @@ fn jit_compile(code []ByteOp) List[IrOp] {
     for j in 0..<out.len {
         let k = out[j].kind
         if k == OP_JNZ || k == OP_DEC_JNZ {
-            let old_pc = out[j].imm.usize
+            let oldPc = out[j].imm.usize
             var patched = out[j]
-            patched.imm = pc_map[old_pc].i64
+            patched.imm = pcMap[oldPc].i64
             out[j] = patched
         }
     }
@@ -113,80 +113,80 @@ fn jit_compile(code []ByteOp) List[IrOp] {
 }
 
 @interp
-fn op_load_imm(code *const IrOp, pc usize, regs *mut i64) i64 {
+fn opLoadImm(code *const IrOp, pc usize, regs *mut i64) i64 {
     let ins = unsafe { code[pc] }
     unsafe { regs[ins.dst.usize] = ins.imm }
-    become exec_dispatch(code, pc + 1, regs)
+    become execDispatch(code, pc + 1, regs)
 }
 
 @interp
-fn op_add(code *const IrOp, pc usize, regs *mut i64) i64 {
+fn opAdd(code *const IrOp, pc usize, regs *mut i64) i64 {
     let ins = unsafe { code[pc] }
     unsafe { regs[ins.dst.usize] = regs[ins.lhs.usize] + regs[ins.rhs.usize] }
-    become exec_dispatch(code, pc + 1, regs)
+    become execDispatch(code, pc + 1, regs)
 }
 
 @interp
-fn op_add_imm(code *const IrOp, pc usize, regs *mut i64) i64 {
+fn opAddImm(code *const IrOp, pc usize, regs *mut i64) i64 {
     let ins = unsafe { code[pc] }
     unsafe { regs[ins.dst.usize] = regs[ins.lhs.usize] + ins.imm }
-    become exec_dispatch(code, pc + 1, regs)
+    become execDispatch(code, pc + 1, regs)
 }
 
 @interp
-fn op_mul(code *const IrOp, pc usize, regs *mut i64) i64 {
+fn opMul(code *const IrOp, pc usize, regs *mut i64) i64 {
     let ins = unsafe { code[pc] }
     unsafe { regs[ins.dst.usize] = regs[ins.lhs.usize] * regs[ins.rhs.usize] }
-    become exec_dispatch(code, pc + 1, regs)
+    become execDispatch(code, pc + 1, regs)
 }
 
 @interp
-fn op_dec(code *const IrOp, pc usize, regs *mut i64) i64 {
+fn opDec(code *const IrOp, pc usize, regs *mut i64) i64 {
     let ins = unsafe { code[pc] }
     unsafe { regs[ins.dst.usize] = regs[ins.dst.usize] - 1 }
-    become exec_dispatch(code, pc + 1, regs)
+    become execDispatch(code, pc + 1, regs)
 }
 
 @interp
-fn op_jnz(code *const IrOp, pc usize, regs *mut i64) i64 {
+fn opJnz(code *const IrOp, pc usize, regs *mut i64) i64 {
     let ins = unsafe { code[pc] }
-    let next_pc = if unsafe { regs[ins.dst.usize] != 0 } { ins.imm.usize } else { pc + 1 }
-    become exec_dispatch(code, next_pc, regs)
+    let nextPc = if unsafe { regs[ins.dst.usize] != 0 } { ins.imm.usize } else { pc + 1 }
+    become execDispatch(code, nextPc, regs)
 }
 
 @interp
-fn op_dec_jnz(code *const IrOp, pc usize, regs *mut i64) i64 {
+fn opDecJnz(code *const IrOp, pc usize, regs *mut i64) i64 {
     let ins = unsafe { code[pc] }
     let v = unsafe { regs[ins.dst.usize] - 1 }
     unsafe { regs[ins.dst.usize] = v }
-    let next_pc = if v != 0 { ins.imm.usize } else { pc + 1 }
-    become exec_dispatch(code, next_pc, regs)
+    let nextPc = if v != 0 { ins.imm.usize } else { pc + 1 }
+    become execDispatch(code, nextPc, regs)
 }
 
 @interp
-fn exec_dispatch(code *const IrOp, pc usize, regs *mut i64) i64 {
+fn execDispatch(code *const IrOp, pc usize, regs *mut i64) i64 {
     let ins = unsafe { code[pc] }
     if ins.kind {
-        OP_LOAD_IMM => become op_load_imm(code, pc, regs)
-        OP_ADD => become op_add(code, pc, regs)
-        OP_ADD_IMM => become op_add_imm(code, pc, regs)
-        OP_MUL => become op_mul(code, pc, regs)
-        OP_DEC => become op_dec(code, pc, regs)
-        OP_JNZ => become op_jnz(code, pc, regs)
-        OP_DEC_JNZ => become op_dec_jnz(code, pc, regs)
+        OP_LOAD_IMM => become opLoadImm(code, pc, regs)
+        OP_ADD => become opAdd(code, pc, regs)
+        OP_ADD_IMM => become opAddImm(code, pc, regs)
+        OP_MUL => become opMul(code, pc, regs)
+        OP_DEC => become opDec(code, pc, regs)
+        OP_JNZ => become opJnz(code, pc, regs)
+        OP_DEC_JNZ => become opDecJnz(code, pc, regs)
         _ => unsafe { regs[ins.dst.usize] }
     }
 }
 
-fn run_ir(ir List[IrOp]) i64 {
+fn runIr(ir List[IrOp]) i64 {
     var regs [8]i64 = [0, 0, 0, 0, 0, 0, 0, 0]
     let slice = ir.asSlice
-    unsafe { exec_dispatch(&slice[0], 0, &mut regs[0]) }
+    unsafe { execDispatch(&slice[0], 0, &mut regs[0]) }
 }
 
 pub fn main() {
     // Program 1: sum 1..=100 (5050), exercising AddImm folding and Dec+Jnz fusion.
-    let sum_prog [8]ByteOp = [
+    let sumProg [8]ByteOp = [
         ByteOp.LoadImm(0, 0), // r0 = acc
         ByteOp.LoadImm(1, 0), // r1 = counter
         ByteOp.AddImm(1, 1, 50), // folded with next AddImm -> +100
@@ -196,13 +196,13 @@ pub fn main() {
         ByteOp.Jnz(1, 4),
         ByteOp.Halt(0),
     ]
-    let sum_ir = jit_compile(sum_prog[0..<8])
-    assertEq(sum_ir.len.u64, 6)
-    let sum = run_ir(sum_ir)
+    let sumIr = jitCompile(sumProg[0..<8])
+    assertEq(sumIr.len.u64, 6)
+    let sum = runIr(sumIr)
     assertEq(sum.u64, 5050)
 
     // Program 2: factorial 10! (3628800).
-    let fact_prog [6]ByteOp = [
+    let factProg [6]ByteOp = [
         ByteOp.LoadImm(0, 1), // r0 = acc
         ByteOp.LoadImm(1, 10), // r1 = n
         ByteOp.Mul(0, 0, 1), // pc 2: r0 *= r1
@@ -210,9 +210,9 @@ pub fn main() {
         ByteOp.Jnz(1, 2),
         ByteOp.Halt(0),
     ]
-    let fact_ir = jit_compile(fact_prog[0..<6])
-    assertEq(fact_ir.len.u64, 5)
-    let fact = run_ir(fact_ir)
+    let factIr = jitCompile(factProg[0..<6])
+    assertEq(factIr.len.u64, 5)
+    let fact = runIr(factIr)
     assertEq(fact.u64, 3628800)
 
     os.println("JIT_VM_OK")

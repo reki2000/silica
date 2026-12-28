@@ -99,22 +99,22 @@ enum TokKind {
 
 struct Token {
     kind TokKind
-    file_id u32
+    fileId u32
     start u32
     end u32
-    after_nl bool
+    afterNl bool
 }
 
-pub fn tok_span(tok Token) Span = Span{file_id: tok.file_id, start: tok.start, end: tok.end}
+pub fn tokSpan(tok Token) Span = Span{fileId: tok.fileId, start: tok.start, end: tok.end}
 
-pub fn tok_text(sm SourceMap, tok Token) String {
-    if tok.file_id == NO_ID || tok.file_id.usize >= sm.files.len {
+pub fn tokText(sm SourceMap, tok Token) String {
+    if tok.fileId == NO_ID || tok.fileId.usize >= sm.files.len {
         return String.new
     }
-    String.fromSlice(sm.files[tok.file_id].src, tok.start.usize, tok.end.usize)
+    String.fromSlice(sm.files[tok.fileId].src, tok.start.usize, tok.end.usize)
 }
 
-pub fn lookup_keyword(s String) TokKind {
+pub fn lookupKeyword(s String) TokKind {
     if {
     s == "package" => TokKind.Package
     s == "import" => TokKind.Import
@@ -148,7 +148,7 @@ pub fn lookup_keyword(s String) TokKind {
     }
 }
 
-pub fn tok_kind_name(k TokKind) Str {
+pub fn tokKindName(k TokKind) Str {
     if k {
     TokKind.Invalid => "Invalid"
     TokKind.EOF => "EOF"

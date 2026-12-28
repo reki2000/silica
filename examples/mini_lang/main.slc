@@ -1,7 +1,7 @@
 package minilang
 
 pub fn main() {
-    let default_in = "/tmp/minilang_in.expr"
+    let defaultIn = "/tmp/minilang_in.expr"
     var src = String.new
     if os.argc > 1 {
         if os.readFile(os.argv(1)) {
@@ -13,8 +13,8 @@ pub fn main() {
         }
         }
     } else {
-        assertTrue(os.writeFile(default_in, "x * 3 + 7"))
-        if os.readFile(default_in) {
+        assertTrue(os.writeFile(defaultIn, "x * 3 + 7"))
+        if os.readFile(defaultIn) {
         content String =>
                 src = move content
         none => {
@@ -24,20 +24,20 @@ pub fn main() {
         }
     }
 
-    var arena = new_arena()
-    if parse_source(move src, mut arena) {
+    var arena = newArena()
+    if parseSource(move src, mut arena) {
     root u32 => {
         var env = Map[String, u64].new
         env.set(String.from("x"), 6)
         let expected = arena.eval(root, env)
 
-        var c_src = String.from("#include <stdint.h>\nint main(void) {\n    uint64_t x = 6;\n    uint64_t res = ")
-        arena.emit_c(root, mut c_src)
-        c_src.pushStr(";\n    return res == ")
-        c_src.pushU64(expected)
-        c_src.pushStr("ULL ? 0 : 1;\n}\n")
+        var cSrc = String.from("#include <stdint.h>\nint main(void) {\n    uint64_t x = 6;\n    uint64_t res = ")
+        arena.emitC(root, mut cSrc)
+        cSrc.pushStr(";\n    return res == ")
+        cSrc.pushU64(expected)
+        cSrc.pushStr("ULL ? 0 : 1;\n}\n")
 
-        assertTrue(os.writeFile("/tmp/minilang_gen.c", c_src))
+        assertTrue(os.writeFile("/tmp/minilang_gen.c", cSrc))
         let rc = os.exec("/usr/bin/clang -O2 /tmp/minilang_gen.c -o /tmp/minilang_gen && /tmp/minilang_gen")
         assertEq(rc.u64, 0)
 

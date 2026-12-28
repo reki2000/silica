@@ -11,14 +11,14 @@ extern "C" {
 
 typedef struct Pocket8 Pocket8;
 
-Pocket8* p8_create(void);
-void p8_destroy(Pocket8* pm);
-void p8_load_rom(Pocket8* pm, const uint8_t* data, size_t len);
-uint32_t p8_step(Pocket8* pm);
-uint8_t p8_get_a(const Pocket8* pm);
-uint16_t p8_get_pc(const Pocket8* pm);
-uint8_t p8_get_flags(const Pocket8* pm);
-void p8_colorize_row(const uint8_t* indices, const uint32_t* palette, uint32_t* out_rgba);
+Pocket8* p8Create(void);
+void p8Destroy(Pocket8* pm);
+void p8LoadRom(Pocket8* pm, const uint8_t* data, size_t len);
+uint32_t p8Step(Pocket8* pm);
+uint8_t p8GetA(const Pocket8* pm);
+uint16_t p8GetPc(const Pocket8* pm);
+uint8_t p8GetFlags(const Pocket8* pm);
+void p8ColorizeRow(const uint8_t* indices, const uint32_t* palette, uint32_t* outRgba);
 
 #ifdef __cplusplus
 }

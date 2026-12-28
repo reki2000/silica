@@ -39,15 +39,15 @@ impl Cpu {
     mut fn step() u16 {
         let v = fetch()
         pc += 1
-        bump_r0(v)
+        bumpR0(v)
         v
     }
 
-    mut fn bump_r0(delta u16) {
+    mut fn bumpR0(delta u16) {
         regs[0] += delta
     }
 
-    mut fn set_pc(_pc u32) {
+    mut fn setPc(_pc u32) {
         pc = _pc
     }
 }
@@ -79,28 +79,28 @@ pub fn main() {
     cpu.step().u64.assertEq(20)
     cpu.pc.u64.assertEq(2)
     cpu.regs[0].u64.assertEq(30)
-    cpu.set_pc(0xABCD)
+    cpu.setPc(0xABCD)
     cpu.pc.u64.assertEq(0xABCD)
 
     // 3. Issue #22: @state serialization & deserialization
     // pc(4) + regs(8) + flags(1) + mode(4+2) + halted(1) = 20 bytes
-    let sz = Cpu.state_size()
+    let sz = Cpu.stateSize()
     sz.u64.assertEq(20)
 
     var small [4]u8
-    let too_small = cpu.save_state(small[0..<4])
-    assertTrue(too_small is StateErr)
+    let tooSmall = cpu.saveState(small[0..<4])
+    assertTrue(tooSmall is StateErr)
 
     var wire [20]u8
-    let written = cpu.save_state(wire[0..<20])
+    let written = cpu.saveState(wire[0..<20])
     if written {
     n usize => n.u64.assertEq(20)
     e StateErr => assertTrue(false)
     }
 
     var restored Cpu
-    let read_n = restored.load_state(wire[0..<20])
-    if read_n {
+    let readN = restored.loadState(wire[0..<20])
+    if readN {
     n usize => n.u64.assertEq(20)
     e StateErr => assertTrue(false)
     }
@@ -109,7 +109,7 @@ pub fn main() {
     restored.regs[3].u64.assertEq(40)
     restored.flags.z.u64.assertEq(1)
     restored.flags.h.u64.assertEq(1)
-    restored.halted.assert_true_eq(false)
+    restored.halted.assertTrueEq(false)
     if restored.mode {
     .Run(v) => v.u64.assertEq(0x1234)
     .Halt => assertTrue(false)
@@ -117,11 +117,11 @@ pub fn main() {
 
     // Corrupt bool byte -> InvalidTag, and `restored` remains unchanged!
     wire[19] = 9
-    let bad = restored.load_state(wire[0..<20])
+    let bad = restored.loadState(wire[0..<20])
     assertTrue(bad is StateErr)
     restored.pc.u64.assertEq(0xABCD)
 }
 
-fn assert_true_eq(a bool, b bool) {
+fn assertTrueEq(a bool, b bool) {
     assertTrue(a == b)
 }

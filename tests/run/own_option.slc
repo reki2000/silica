@@ -10,8 +10,8 @@ struct Node {
     next Own[Node] | None
 }
 
-fn make_opt_own(v u32, some_flag bool) Own[u64] | None {
-    if some_flag {
+fn makeOptOwn(v u32, someFlag bool) Own[u64] | None {
+    if someFlag {
         return Own[u64].new(v.u64)
     }
     none
@@ -36,7 +36,7 @@ pub fn main() {
 
     // 2. Own[T] | None 8-byte niche layout (0 tag bytes, NULL == None)
 
-    let o1 = make_opt_own(77, true)
+    let o1 = makeOptOwn(77, true)
     assertTrue(o1 != none)
     assertTrue(o1 != none)
     if o1 != none {
@@ -45,7 +45,7 @@ pub fn main() {
         assertTrue(false)
     }
 
-    let o2 = make_opt_own(0, false)
+    let o2 = makeOptOwn(0, false)
     assertTrue(o2 == none)
     assertTrue(o2 == none)
     let fb = o2 ?? Own[u64].new(99)

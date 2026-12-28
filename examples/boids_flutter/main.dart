@@ -27,19 +27,19 @@ class _BoidsViewState extends State<BoidsView>
   @override
   void initState() {
     super.initState();
-    _sim = boids_create(_width, _height);
-    _texId = boids_texture_id(_sim);
+    _sim = boidsCreate(_width, _height);
+    _texId = boidsTextureId(_sim);
     _ticker = createTicker((elapsed) {
       final dt = (elapsed - _last).inMicroseconds / 1e6;
       _last = elapsed;
-      boids_step_and_render(_sim, dt, _attrX, _attrY, _attrForce);
+      boidsStepAndRender(_sim, dt, _attrX, _attrY, _attrForce);
     })..start();
   }
 
   @override
   void dispose() {
     _ticker.dispose();
-    boids_destroy(_sim);
+    boidsDestroy(_sim);
     super.dispose();
   }
 

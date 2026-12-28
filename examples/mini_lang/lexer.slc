@@ -5,33 +5,33 @@ struct Parser {
     pos usize
 }
 
-fn is_space(b u8) bool = b == 32 || b == 9 || b == 10 || b == 13
-fn is_digit(b u8) bool = b >= 48 && b <= 57
-fn is_alpha(b u8) bool = (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || b == 95
+fn isSpace(b u8) bool = b == 32 || b == 9 || b == 10 || b == 13
+fn isDigit(b u8) bool = b >= 48 && b <= 57
+fn isAlpha(b u8) bool = (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || b == 95
 
 impl Parser {
-    mut fn skip_ws() {
-        for self.pos < self.src.len && is_space(self.src.byteAt(self.pos)) {
+    mut fn skipWs() {
+        for self.pos < self.src.len && isSpace(self.src.byteAt(self.pos)) {
             self.pos += 1
         }
     }
 
-    mut fn parse_factor(mut arena Arena) u32 | None {
-        self.skip_ws()
+    mut fn parseFactor(mut arena Arena) u32 | None {
+        self.skipWs()
         if self.pos >= self.src.len {
             return none
         }
         let b = self.src.byteAt(self.pos)
-        if is_digit(b) {
+        if isDigit(b) {
             var val u64 = 0
-            for self.pos < self.src.len && is_digit(self.src.byteAt(self.pos)) {
+            for self.pos < self.src.len && isDigit(self.src.byteAt(self.pos)) {
                 val = val * 10 + (self.src.byteAt(self.pos) - 48).u64
                 self.pos += 1
             }
             return arena.add(move Expr.IntLit(val))
-        } else if is_alpha(b) {
+        } else if isAlpha(b) {
             let start = self.pos
-            for self.pos < self.src.len && (is_alpha(self.src.byteAt(self.pos)) || is_digit(self.src.byteAt(self.pos))) {
+            for self.pos < self.src.len && (isAlpha(self.src.byteAt(self.pos)) || isDigit(self.src.byteAt(self.pos))) {
                 self.pos += 1
             }
             let name = String.fromSlice(self.src, start, self.pos)
@@ -40,20 +40,20 @@ impl Parser {
         none
     }
 
-    mut fn parse_term(mut arena Arena) u32 | None {
-        if self.parse_factor(mut arena) {
+    mut fn parseTerm(mut arena Arena) u32 | None {
+        if self.parseFactor(mut arena) {
         first u32 => {
             var left = first
-            self.skip_ws()
+            self.skipWs()
             for self.pos < self.src.len && self.src.byteAt(self.pos) == 42 { // '*'
                 self.pos += 1
-                if self.parse_factor(mut arena) {
+                if self.parseFactor(mut arena) {
                 right u32 =>
                         left = arena.add(move Expr.Mul(left, right))
                 none =>
                         return none
                 }
-                self.skip_ws()
+                self.skipWs()
             }
             return left
         }
@@ -62,20 +62,20 @@ impl Parser {
         none
     }
 
-    mut fn parse_expr(mut arena Arena) u32 | None {
-        if self.parse_term(mut arena) {
+    mut fn parseExpr(mut arena Arena) u32 | None {
+        if self.parseTerm(mut arena) {
         first u32 => {
             var left = first
-            self.skip_ws()
+            self.skipWs()
             for self.pos < self.src.len && self.src.byteAt(self.pos) == 43 { // '+'
                 self.pos += 1
-                if self.parse_term(mut arena) {
+                if self.parseTerm(mut arena) {
                 right u32 =>
                         left = arena.add(move Expr.Add(left, right))
                 none =>
                         return none
                 }
-                self.skip_ws()
+                self.skipWs()
             }
             return left
         }
@@ -85,7 +85,7 @@ impl Parser {
     }
 }
 
-pub fn parse_source(move src String, mut arena Arena) u32 | None {
+pub fn parseSource(move src String, mut arena Arena) u32 | None {
     var p = Parser{src: move src, pos: 0}
-    p.parse_expr(mut arena)
+    p.parseExpr(mut arena)
 }

@@ -39,15 +39,15 @@ final class FrameParams extends ffi.Struct {
 final class SimHandle extends ffi.Struct {
 }
 
-@ffi.Native<ffi.Pointer<SimHandle> Function(ffi.Uint32, ffi.Uint32)>(symbol: 'boids_create')
-external ffi.Pointer<SimHandle> boids_create(int width, int height);
+@ffi.Native<ffi.Pointer<SimHandle> Function(ffi.Uint32, ffi.Uint32)>(symbol: 'boidsCreate')
+external ffi.Pointer<SimHandle> boidsCreate(int width, int height);
 
-@ffi.Native<ffi.Int64 Function(ffi.Pointer<SimHandle>)>(symbol: 'boids_texture_id')
-external int boids_texture_id(ffi.Pointer<SimHandle> h);
+@ffi.Native<ffi.Int64 Function(ffi.Pointer<SimHandle>)>(symbol: 'boidsTextureId')
+external int boidsTextureId(ffi.Pointer<SimHandle> h);
 
-@ffi.Native<ffi.Void Function(ffi.Pointer<SimHandle>, ffi.Float, ffi.Float, ffi.Float, ffi.Float)>(symbol: 'boids_step_and_render')
-external void boids_step_and_render(ffi.Pointer<SimHandle> h, double dt, double attr_x, double attr_y, double attr_force);
+@ffi.Native<ffi.Void Function(ffi.Pointer<SimHandle>, ffi.Float, ffi.Float, ffi.Float, ffi.Float)>(symbol: 'boidsStepAndRender')
+external void boidsStepAndRender(ffi.Pointer<SimHandle> h, double dt, double attrX, double attrY, double attrForce);
 
-@ffi.Native<ffi.Void Function(ffi.Pointer<SimHandle>)>(symbol: 'boids_destroy')
-external void boids_destroy(ffi.Pointer<SimHandle> h);
+@ffi.Native<ffi.Void Function(ffi.Pointer<SimHandle>)>(symbol: 'boidsDestroy')
+external void boidsDestroy(ffi.Pointer<SimHandle> h);
 

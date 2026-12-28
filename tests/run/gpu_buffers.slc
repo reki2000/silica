@@ -3,7 +3,7 @@ package main
 import std.gpu
 
 @repr(c)
-@gpu_layout(uniform)
+@gpuLayout(uniform)
 pub struct Params {
     count u32
     _pad0 u32

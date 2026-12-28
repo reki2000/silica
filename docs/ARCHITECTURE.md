@@ -29,9 +29,9 @@ The compiler in `self/` implements the complete pipeline in Silica:
 To satisfy Silica's value-ownership model without recursive value structs or heap churn per AST node, the compiler uses flat arena pools in `self/ast.slc` and `self/checker.slc`:
 
 - Optional child references use the sentinel `NO_ID` (`0xFFFFFFFF`).
-- Variable-length child lists are collected locally and appended contiguously into `u32_pool` via `ast.commit_u32s(...)`.
-- Tokens store only `(file_id, start, end)` byte offsets into `SourceMap.files[file_id].src` (zero heap allocation per token).
-- `CheckedProg` stores 1-to-1 side tables (`expr_types`, `expr_res`, `stmt_types`, `stmt_aux`, `case_res`) alongside interned `TypeArena` entries (`mangles` + `intern Map[String, u32]`).
+- Variable-length child lists are collected locally and appended contiguously into `u32Pool` via `ast.commitU32s(...)`.
+- Tokens store only `(fileId, start, end)` byte offsets into `SourceMap.files[fileId].src` (zero heap allocation per token).
+- `CheckedProg` stores 1-to-1 side tables (`exprTypes`, `exprRes`, `stmtTypes`, `stmtAux`, `caseRes`) alongside interned `TypeArena` entries (`mangles` + `intern Map[String, u32]`).
 
 **Fixed-point determinism rules**:
 - `Map` buckets are **never** iterated directly during checking or code generation. Every symbol table, type registry, constant table, and function table keeps a parallel insertion-ordered `List[...]`.
@@ -49,7 +49,7 @@ Silica emits readable C source rather than custom machine code or LLVM IR, letti
 | SIMD vectors | `ext_vector_type(N)` | GCC `vector_size` + portable splat helper |
 | Constants & attributes | `static constexpr` (`static const` on Clang 18) / C23 attributes | `static const` + portable `SLC_*` macros |
 
-Ownership lowering emits deterministic `slc_drop_<Type>` and `slc_take_<Type>` helpers for every type where `needs_drop` is true. Owned locals are dropped in reverse scope order on block exit, `return`, `break`, and `continue`, while owned rvalues passed by read-only borrow are captured in temporary-cleanup statement expressions. The compiler passes Clang `-std=c23 -Wall -Wextra -Werror -Wno-unused-parameter -Wno-unused-function -fsanitize=address,undefined` (ASan, LSan, UBSan) with zero warnings, zero leaks, zero use-after-free errors, and zero UB.
+Ownership lowering emits deterministic `slc_drop_<Type>` and `slc_take_<Type>` helpers for every type where `needsDrop` is true. Owned locals are dropped in reverse scope order on block exit, `return`, `break`, and `continue`, while owned rvalues passed by read-only borrow are captured in temporary-cleanup statement expressions. The compiler passes Clang `-std=c23 -Wall -Wextra -Werror -Wno-unused-parameter -Wno-unused-function -fsanitize=address,undefined` (ASan, LSan, UBSan) with zero warnings, zero leaks, zero use-after-free errors, and zero UB.
 
 ## 5. C Bootstrap Process
 
@@ -74,7 +74,7 @@ Both `make CC=clang bootstrap` and `make CC=gcc bootstrap` verify both byte-for-
 
 For emulator cores or GPU compute modules embedded in Flutter applications, Silica separates the high-performance core from the UI layer:
 
-1. Mark structs crossing the ABI with `@repr(c)` (and `@gpu_layout(...)` for WGSL uniforms/storage) and exported functions with `@export(flutter)`.
+1. Mark structs crossing the ABI with `@repr(c)` (and `@gpuLayout(...)` for WGSL uniforms/storage) and exported functions with `@export(flutter)`.
 2. Generate bindings with `slc bindgen`:
    ```sh
    slc bindgen --c examples/sm83/sm83.slc

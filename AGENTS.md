@@ -10,4 +10,4 @@ Instructions for AI coding agents working in this repository.
 ## Compiler & Repository Rules
 - **Self-hosting fixed point**: Whenever you edit `self/`, run `make CC=clang bootstrap` (and `make CC=gcc bootstrap` when available) to regenerate `bootstrap/slc_boot.c` and verify `bootstrap/slc_boot.c == bin/s1_port.c == bin/s2_port.c` with 0 C warnings.
 - **Tests**: Run `make test` (and `make test-selfhost-debug` for ASan/UBSan + bounds checks) before finishing.
-- **Naming**: Types, enum/error variants, and generic type parameters must start with uppercase ASCII; `package`/`import` segments must be strict `snake_case`; built-in and stdlib APIs use `camelCase`.
+- **Naming**: Types, enum/error variants, and generic type parameters must start with uppercase ASCII; `package`/`import` segments must be strict `snake_case`; functions, methods, fields, variables, attributes, and built-in and stdlib APIs use `camelCase` (constants use `UPPER_CASE`; C symbols such as `slc_*` keep their C names).

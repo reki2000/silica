@@ -3,44 +3,44 @@ package slc
 const NO_ID u32 = 0xFFFFFFFF
 
 struct Span {
-    file_id u32
+    fileId u32
     start u32
     end u32
 }
 
-pub fn make_span(file_id u32, start u32, end u32) Span = Span{file_id: file_id, start: start, end: end}
+pub fn makeSpan(fileId u32, start u32, end u32) Span = Span{fileId: fileId, start: start, end: end}
 
 struct SourceFile {
     path String
     src String
-    line_starts List[u32]
+    lineStarts List[u32]
 }
 
 struct SourceMap {
     files List[SourceFile]
 }
 
-pub fn new_source_map() SourceMap = SourceMap{files: List[SourceFile].new}
+pub fn newSourceMap() SourceMap = SourceMap{files: List[SourceFile].new}
 
 impl SourceMap {
-    mut fn add_file(move path String, move src String) u32 {
-        var line_starts = List[u32].new
-        line_starts.push(0)
+    mut fn addFile(move path String, move src String) u32 {
+        var lineStarts = List[u32].new
+        lineStarts.push(0)
         for i in 0..<src.len {
             if src.byteAt(i) == 10 {
-                line_starts.push((i + 1).u32)
+                lineStarts.push((i + 1).u32)
             }
         }
         let id = self.files.len.u32
-        self.files.push(move SourceFile{path: move path, src: move src, line_starts: move line_starts})
+        self.files.push(move SourceFile{path: move path, src: move src, lineStarts: move lineStarts})
         id
     }
 
-    fn line_col(file_id u32, offset u32) (u32, u32) {
-        if file_id.usize >= self.files.len {
+    fn lineCol(fileId u32, offset u32) (u32, u32) {
+        if fileId.usize >= self.files.len {
             return (1, 1)
         }
-        let n = self.files[file_id].line_starts.len
+        let n = self.files[fileId].lineStarts.len
         if n == 0 {
             return (1, 1)
         }
@@ -48,43 +48,43 @@ impl SourceMap {
         var hi usize = n
         for lo + 1 < hi {
             let mid = lo + (hi - lo) / 2
-            if self.files[file_id].line_starts[mid] <= offset {
+            if self.files[fileId].lineStarts[mid] <= offset {
                 lo = mid
             } else {
                 hi = mid
             }
         }
-        let line_start = self.files[file_id].line_starts[lo]
+        let lineStart = self.files[fileId].lineStarts[lo]
         var col u32 = 1
-        if offset >= line_start {
-            col = (offset - line_start) + 1
+        if offset >= lineStart {
+            col = (offset - lineStart) + 1
         }
         ((lo + 1).u32, col)
     }
 
-    fn line_text(file_id u32, line u32) String {
-        if file_id.usize >= self.files.len || line == 0 {
+    fn lineText(fileId u32, line u32) String {
+        if fileId.usize >= self.files.len || line == 0 {
             return String.new
         }
         let idx = (line - 1).usize
-        let n = self.files[file_id].line_starts.len
+        let n = self.files[fileId].lineStarts.len
         if idx >= n {
             return String.new
         }
-        let start = self.files[file_id].line_starts[idx].usize
-        var end = self.files[file_id].src.len
+        let start = self.files[fileId].lineStarts[idx].usize
+        var end = self.files[fileId].src.len
         if idx + 1 < n {
-            let next_start = self.files[file_id].line_starts[idx + 1].usize
-            if next_start > start {
-                end = next_start - 1
+            let nextStart = self.files[fileId].lineStarts[idx + 1].usize
+            if nextStart > start {
+                end = nextStart - 1
             } else {
                 end = start
             }
         }
-        if end > start && self.files[file_id].src.byteAt(end - 1) == 13 {
+        if end > start && self.files[fileId].src.byteAt(end - 1) == 13 {
             end -= 1
         }
-        String.fromSlice(self.files[file_id].src, start, end)
+        String.fromSlice(self.files[fileId].src, start, end)
     }
 }
 
@@ -92,37 +92,37 @@ struct Diag {
     code String
     msg String
     sp Span
-    is_warn bool
+    isWarn bool
 }
 
 struct DiagBag {
     items List[Diag]
-    err_count u32
+    errCount u32
 }
 
-pub fn new_diag_bag() DiagBag = DiagBag{items: List[Diag].new, err_count: 0}
+pub fn newDiagBag() DiagBag = DiagBag{items: List[Diag].new, errCount: 0}
 
 impl DiagBag {
     mut fn error(code Str, sp Span, move msg String) {
-        self.items.push(move Diag{code: code.toString, msg: move msg, sp: sp, is_warn: false})
-        self.err_count += 1
+        self.items.push(move Diag{code: code.toString, msg: move msg, sp: sp, isWarn: false})
+        self.errCount += 1
     }
 
-    mut fn error_str(code Str, sp Span, msg Str) {
-        self.items.push(move Diag{code: code.toString, msg: msg.toString, sp: sp, is_warn: false})
-        self.err_count += 1
+    mut fn errorStr(code Str, sp Span, msg Str) {
+        self.items.push(move Diag{code: code.toString, msg: msg.toString, sp: sp, isWarn: false})
+        self.errCount += 1
     }
 
     mut fn warn(code Str, sp Span, move msg String) {
-        self.items.push(move Diag{code: code.toString, msg: move msg, sp: sp, is_warn: true})
+        self.items.push(move Diag{code: code.toString, msg: move msg, sp: sp, isWarn: true})
     }
 
-    fn has_errors() bool = self.err_count > 0
+    fn hasErrors() bool = self.errCount > 0
 
-    fn render_all(sm SourceMap) String {
+    fn renderAll(sm SourceMap) String {
         var out = String.new
         for i in 0..<self.items.len {
-            if self.items[i].is_warn {
+            if self.items[i].isWarn {
                 out.pushStr("warning[")
             } else {
                 out.pushStr("error[")
@@ -133,19 +133,19 @@ impl DiagBag {
             out.pushByte(10)
 
             let sp = self.items[i].sp
-            if sp.file_id != NO_ID && sp.file_id.usize < sm.files.len {
-                let lc = sm.line_col(sp.file_id, sp.start)
+            if sp.fileId != NO_ID && sp.fileId.usize < sm.files.len {
+                let lc = sm.lineCol(sp.fileId, sp.start)
                 let line = lc.0
                 let col = lc.1
                 out.pushStr("  --> ")
-                out.pushString(sm.files[sp.file_id].path)
+                out.pushString(sm.files[sp.fileId].path)
                 out.pushByte(58) // ':'
                 out.pushU64(line.u64)
                 out.pushByte(58) // ':'
                 out.pushU64(col.u64)
                 out.pushByte(10)
 
-                let text = sm.line_text(sp.file_id, line)
+                let text = sm.lineText(sp.fileId, line)
                 out.pushStr("   |\n ")
                 out.pushU64(line.u64)
                 out.pushStr(" | ")

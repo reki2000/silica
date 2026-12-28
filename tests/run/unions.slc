@@ -15,13 +15,13 @@ fn load(kind u32) String | IoErr | ParseErr | None {
 }
 
 // The errors that are left go to a union of errors.
-fn error_of(kind u32) IoErr | ParseErr {
+fn errorOf(kind u32) IoErr | ParseErr {
     let r = load(kind)
     if r == none || r is String { return ParseErr{line: 0} }
     r
 }
 
-fn error_code(kind u32) u32 {
+fn errorCode(kind u32) u32 {
     let r = load(kind)
     if r is IoErr || r is ParseErr {
         let e IoErr | ParseErr = move r
@@ -32,19 +32,19 @@ fn error_code(kind u32) u32 {
 }
 
 // Two members and `None` are left, then one member and `None`.
-fn without_io(kind u32) String | ParseErr | None {
+fn withoutIo(kind u32) String | ParseErr | None {
     let r = load(kind)
     if r is IoErr { return none }
     move r
 }
 
-fn text_only(kind u32) String | None {
+fn textOnly(kind u32) String | None {
     let r = load(kind)
     if r is IoErr || r is ParseErr { return none }
     r
 }
 
-fn by_arm(kind u32) IoErr | ParseErr | None {
+fn byArm(kind u32) IoErr | ParseErr | None {
     let r = load(kind)
     if move r {
     s String => { assertTrue(s.len > 9)
@@ -107,20 +107,20 @@ fn maps() {
 }
 
 pub fn main() {
-    let a = error_of(1)
+    let a = errorOf(1)
     assertTrue(a is IoErr && a.code == 5 && a.msg.len == 42)
-    let b = error_of(2)
+    let b = errorOf(2)
     assertTrue(b is ParseErr && b.line == 7)
-    let z = error_of(0)
+    let z = errorOf(0)
     assertTrue(z is ParseErr && z.line == 0)
-    assertTrue(error_code(1) * 100 + error_code(2) * 10 + error_code(3) == 570)
-    let c = without_io(0)
+    assertTrue(errorCode(1) * 100 + errorCode(2) * 10 + errorCode(3) == 570)
+    let c = withoutIo(0)
     assertTrue(c is String && c.len == 40)
-    assertTrue(without_io(3) == none && without_io(1) == none)
-    let d = text_only(0) ?? text("")
+    assertTrue(withoutIo(3) == none && withoutIo(1) == none)
+    let d = textOnly(0) ?? text("")
     assertEq(d.len, 40)
-    assertTrue(text_only(2) == none)
-    let e = by_arm(1)
+    assertTrue(textOnly(2) == none)
+    let e = byArm(1)
     assertTrue(e is IoErr && e.code == 5)
     lists()
     maps()

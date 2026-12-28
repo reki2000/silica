@@ -9,7 +9,7 @@ bitstruct Flags : u32 {
 }
 
 @repr(c)
-@gpu_layout(storage)
+@gpuLayout(storage)
 pub struct StorageItem {
     pos [2]f32
     col [2]f32
@@ -18,7 +18,7 @@ pub struct StorageItem {
 }
 
 @repr(c)
-@gpu_layout(uniform)
+@gpuLayout(uniform)
 pub struct UniformParams {
     a u32
     b u32
