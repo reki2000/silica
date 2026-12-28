@@ -793,7 +793,7 @@ impl Ring[T] {
         if lease == none {
             return none
         }
-        let dst = lease.slice
+        let dst = lease.slice()
         for i in 0..<src.len {
             dst[i] = src[i]
         }

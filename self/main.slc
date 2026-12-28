@@ -182,7 +182,7 @@ fn run_self_test() {
     var cast = new_ast()
     tokenize_file(cfid, csrc, mut ctoks, mut cdiags)
     let _caf = parse_file(csm, cfid, ctoks, mut cast, mut cdiags)
-    let cprog = check_files(csm, mut cast, mut cdiags)
+    var cprog = check_files(csm, mut cast, mut cdiags)
     if cdiags.has_errors {
         os.eprint(cdiags.render_all(csm))
         os.exit(1)
@@ -566,6 +566,9 @@ fn normalize_target(t String) String {
     if t == "wasm32" || t == "wasm32-unknown-unknown" {
         return String.from("wasm32")
     }
+    if t == "wasm32-webgpu" {
+        return t.clone
+    }
     if t == "wasm32-wasi" || t == "wasm32-wasip1" {
         return String.from("wasm32-wasi")
     }
@@ -598,7 +601,7 @@ fn compile_c_with_clang(c_src String, out_path String, shared bool, emit_asm boo
         os.eprintln(tmp_c)
         return 1
     }
-    let is_wasm = target == "wasm32"
+    let is_wasm = target == "wasm32" || target == "wasm32-webgpu"
     let is_wasi = target == "wasm32-wasi"
     var args = List[String].new
     args.push(move String.from("/usr/bin/clang"))
@@ -635,6 +638,7 @@ fn compile_c_with_clang(c_src String, out_path String, shared bool, emit_asm boo
     args.push(move String.from("-Wextra"))
     args.push(move String.from("-Wno-unused-parameter"))
     args.push(move String.from("-Wno-unused-function"))
+    args.push(move String.from("-Wno-parentheses-equality"))
     if debug {
         args.push(move String.from("-DSLC_DEBUG"))
         args.push(move String.from("-g"))
@@ -668,6 +672,25 @@ fn compile_c_with_clang(c_src String, out_path String, shared bool, emit_asm boo
     let rc = os.execArgs(args)
     let _ = os.removeFile(tmp_c)
     rc
+}
+
+// Writes the JavaScript host of a `wasm32-webgpu` program next to it, as `app.webgpu.mjs` for
+// `app.wasm`.
+fn write_webgpu_bridge(out_path String) {
+    var end = out_path.len
+    for i in 0..<out_path.len {
+        if out_path.byteAt(i) == '.' { end = i }
+        if out_path.byteAt(i) == '/' { end = out_path.len }
+    }
+    var path = String.fromSlice(out_path, 0, end)
+    path.pushStr(".webgpu.mjs")
+    if webgpu_bridge() {
+    src String => { if os.writeFile(path, src) { return } }
+    none => {}
+    }
+    os.eprint("error: failed to write ")
+    os.eprintln(path)
+    os.exit(1)
 }
 
 fn build_target() {
@@ -734,7 +757,7 @@ fn build_target() {
         i += 1
     }
     if target.len == 0 {
-        os.eprintln("usage: slc build <file.slc | dir> [-o out] [--target native|wasm32|wasm32-wasi] [--target-cpu <cpu>] [--shared] [--emit-c] [--emit-asm] [--portable-c] [--debug] [-O0|-O2]")
+        os.eprintln("usage: slc build <file.slc | dir> [-o out] [--target native|wasm32|wasm32-webgpu|wasm32-wasi] [--target-cpu <cpu>] [--shared] [--emit-c] [--emit-asm] [--portable-c] [--debug] [-O0|-O2]")
         os.exit(1)
     }
     if !has_opt && debug {
@@ -745,7 +768,7 @@ fn build_target() {
         if emit_c_flag { out_path.pushStr(".c") }
         else if shared { out_path.pushStr(".so") }
         else if emit_asm { out_path.pushStr(".s") }
-        else if triple == "wasm32" || triple == "wasm32-wasi" { out_path.pushStr(".wasm") }
+        else if triple.len > 0 { out_path.pushStr(".wasm") }
     }
 
     var sm = new_source_map()
@@ -755,6 +778,12 @@ fn build_target() {
     exit_on_errors(sm, diags)
     var prog = check_files(sm, mut ast, mut diags)
     report_diags(sm, diags)
+    if prog.uses_threads && triple.len > 0 {
+        os.eprint("error: `std.thread` needs a target with threads, which ")
+        os.eprint(triple)
+        os.eprintln(" has not")
+        os.exit(1)
+    }
     let c_src = emit_c_opts(sm, ast, mut prog, portable, debug, triple)
     if emit_c_flag {
         if !os.writeFile(out_path, c_src) {
@@ -762,12 +791,14 @@ fn build_target() {
             os.eprintln(out_path)
             os.exit(1)
         }
+        if triple == "wasm32-webgpu" { write_webgpu_bridge(out_path) }
         return
     }
     let rc = compile_c_with_clang(c_src, out_path, shared, emit_asm, opt, debug, triple, target_cpu)
     if rc != 0 {
         os.exit(rc)
     }
+    if triple == "wasm32-webgpu" && !emit_asm { write_webgpu_bridge(out_path) }
 }
 
 fn run_target() {

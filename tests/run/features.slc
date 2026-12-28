@@ -1,0 +1,339 @@
+package main
+
+const BASE_OFFSET u32 = 0x100
+const TABLE [4]u32 = [10, 20, 30, 40]
+const GREETING Str = "hello"
+
+bitstruct Status : u8 {
+    en u1
+    mode u3
+    _ u4 = 0
+}
+
+bitstruct SignedBits : u8 {
+    _ u4 = 0
+    off i4
+}
+
+enum Value {
+    Empty
+    Num(u64)
+    Pair(u32, String)
+}
+
+struct Box[T] {
+    val T
+}
+
+impl Box[T] {
+    static fn make(move v T) Box[T] = Box{val: move v}
+    fn get() T = self.val
+}
+
+struct Node {
+    tag u32
+    label String
+}
+
+fn swap[T](mut a T, mut b T) {
+    let tmp = a
+    a = b
+    b = tmp
+}
+
+fn double_u32(x u32) u32 = x * 2
+
+fn classify(x u32) u32 =
+    if {
+    x < 10 => 1
+    x < 20 => 2
+    _ => 3
+    }
+
+fn sign_ext_rel(rel u8, pc u16) u16 = (pc.i16 + rel.i8.i16).u16
+
+fn make_opt(flag bool) u32 | None {
+    if flag {
+        77
+    } else {
+        none
+    }
+}
+
+fn make_str_opt(flag bool) String | None {
+    if flag {
+        String.from("owned")
+    } else {
+        none
+    }
+}
+
+fn make_pair(a u32, b u32) (u32, u32) = (a + 1, b + 2)
+
+fn make_node(tag u32, s Str) Node = Node{tag: tag, label: String.from(s)}
+
+pub fn main() {
+    // 1. bitstruct auto-pack, fixed = 0 normalization, signed bitfield extraction
+    var st = Status{en: 1, mode: 5}
+    assertEq(st.raw.u64, 0xD0)
+    st ..mode = 3 ..en = 0
+    assertEq(st.raw.u64, 0x30)
+    assertEq(st.en.u64, 0)
+    assertEq(st.mode.u64, 3)
+
+    // RValue cascade
+    let st2 = Status{} ..en = 1 ..mode = 2
+    assertEq(st2.raw.u64, 0xA0)
+
+    var sb = SignedBits{off: 0 - 3}
+    assertEq(sb.raw.u64, 0x0D)
+    assertEq(sb.off.i64.u64, 0xFFFFFFFFFFFFFFFD)
+
+    // 2. endian u16be / u32le / u32be
+    let be16 = u16be.from(0x1234)
+    assertEq(be16.native.u64, 0x1234)
+    let le32 = u32le.from(0xDEADBEEF)
+    assertEq(le32.native.u64, 0xDEADBEEF)
+    let be32 = u32be.from(0x11223344)
+    assertEq(be32.native.u64, 0x11223344)
+
+    // 3. alu.add / alu.sub / carryAt
+    let z0 u8 = 0x00
+    let z1 u8 = 0xFF
+    let a1 = z0.aluAdd(z1, 1)
+    assertEq(a1.val.u64, 0x00)
+    assertEq(a1.c.u64, 1)
+    assertEq(a1.z.u64, 1)
+    assertEq(a1.h.u64, 1)
+    assertEq(a1.v.u64, 0)
+
+    let x0 u8 = 0x7F
+    let x1 u8 = 0x01
+    let a2 = alu.add(x0, x1, 0)
+    assertEq(a2.val.u64, 0x80)
+    assertEq(a2.c.u64, 0)
+    assertEq(a2.h.u64, 1)
+    assertEq(a2.v.u64, 1)
+    assertEq(a2.n.u64, 1)
+
+    let s1 = z0.aluSub(z1, 1)
+    assertEq(s1.val.u64, 0x00)
+    assertEq(s1.c.u64, 1)
+    assertEq(s1.h.u64, 1)
+    assertEq(s1.z.u64, 1)
+    assertEq(bits.carryAt(3, 0x0F.u8, 0x01.u8, 0).u64, 1)
+
+    // 4. bits.* helpers + satAdd/satSub + x.bit(n)
+    let hi u8 = 0xAB
+    let lo u8 = 0xCD
+    let w16 u16 = bits.concat(hi, lo)
+    assertEq(w16.u64, 0xABCD)
+    assertEq(bits.extract(w16, 11, 4).u64, 0xBC)
+    assertEq(bits.rol(0x81.u8, 1).u64, 0x03)
+    assertEq(bits.ror(0x81.u8, 1).u64, 0xC0)
+    assertEq(bits.rcl(0x80.u8, 1).u64, 0x01)
+    assertEq(bits.rcr(0x01.u8, 1).u64, 0x80)
+    assertEq(bits.clz(0.u8).u64, 8)
+    assertEq(bits.clz(0x10.u8).u64, 3)
+    assertEq(bits.popcnt(0xB5.u8).u64, 5)
+    assertEq(bits.rev(0xB0.u8).u64, 0x0D)
+    assertEq(satAdd(250.u8, 20.u8).u64, 255)
+    assertEq(satSub(5.u8, 20.u8).u64, 0)
+    assertTrue(w16.bit(15))
+    assertTrue(!w16.bit(14))
+
+    // 5. Wrapping math, masked shifts, rel.i8.i16
+    var wrap u8 = 250
+    wrap += 10
+    assertEq(wrap.u64, 4)
+    wrap -= 10
+    assertEq(wrap.u64, 250)
+    let sh u8 = 1 << 8
+    assertEq(sh.u64, 1)
+    let neg u8 = 0xFE
+    assertEq(sign_ext_rel(neg, 100).u64, 98)
+
+    // 6. Function pointer (&fn), raw pointer ->, and tagless switch
+    let _fp = &double_u32
+    var nd = Node{tag: 7, label: String.from("ptr")}
+    unsafe {
+        let p = &mut nd
+        p->tag = 9
+        assertEq(p->tag.u64, 9)
+        let pst = &mut st
+        pst->en = 1
+        assertEq(pst->en.u64, 1)
+        pst->en = 0
+        assertEq(pst->raw.u64, 0x30)
+    }
+    assertEq(classify(5).u64, 1)
+    assertEq(classify(15).u64, 2)
+    assertEq(classify(25).u64, 3)
+
+    // 7. SIMD u8x16 splat, load, store, swizzleDyn
+    let lut_arr [16]u8 = [10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120, 130, 140, 150, 160]
+    let idx_arr [16]u8 = [3, 0, 15, 0x80, 1, 2, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]
+    let lut = u8x16.load(lut_arr)
+    let idx = u8x16.load(idx_arr)
+    let swz = lut.swizzleDyn(idx)
+    var out_arr [16]u8 = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    swz.store(mut out_arr)
+    assertEq(out_arr[0].u64, 40)
+    assertEq(out_arr[1].u64, 10)
+    assertEq(out_arr[2].u64, 160)
+    assertEq(out_arr[3].u64, 0)
+    let masked = swz & u8x16.splat(0x0F)
+    masked.store(mut out_arr)
+    assertEq(out_arr[0].u64, 40 & 0x0F)
+
+    // 8. const, for loops (..<, ..=, collection, 3-clause), else-if
+    var sum u32 = BASE_OFFSET
+    for i in 0..<4 {
+        sum += TABLE[i]
+    }
+    assertEq(sum.u64, 0x100 + 100)
+
+    var inc_sum u8 = 0
+    for k in 253..=255 {
+        inc_sum += 1
+    }
+    assertEq(inc_sum.u64, 3)
+
+    var coll_sum u32 = 0
+    for i, v in TABLE {
+        coll_sum += v + i.u32
+    }
+    assertEq(coll_sum.u64, 106)
+
+    var c_sum u32 = 0
+    for var j u32 = 0; j < 5; j += 1 {
+        if j == 2 {
+            continue
+        } else if j == 4 {
+            break
+        }
+        c_sum += j
+    }
+    assertEq(c_sum.u64, 4)
+
+    // 9. math.* (f32 and f64)
+    let f1 f32 = 9.0
+    assertEq(f1.sqrt.u32.u64, 3)
+    assertEq(math.abs(-4.5).floor.i64.u64, 4)
+    assertEq(math.ceil(2.1).i64.u64, 3)
+    assertEq(math.trunc(2.9).i64.u64, 2)
+    assertEq(math.round(2.6).i64.u64, 3)
+    assertTrue(!math.isNaN(f1))
+    assertTrue(!math.isInf(f1))
+    assertEq(math.clamp(12.0, 0.0, 5.0).i64.u64, 5)
+
+    // 10. Unaligned endian read/write on [N]u8 and List[u8]
+    var buf [8]u8 = [0, 0, 0, 0, 0, 0, 0, 0]
+    buf.write_u16le(1, 0x1234)
+    assertEq(buf.read_u16le(1).u64, 0x1234)
+    assertEq(buf.read_u16be(1).u64, 0x3412)
+    buf.write_u32be(3, 0xAABBCCDD)
+    assertEq(buf.read_u32be(3).u64, 0xAABBCCDD)
+    assertEq(buf.read_u32le(3).u64, 0xDDCCBBAA)
+
+    var bvec = List[u8].new
+    for _i in 0..<8 {
+        bvec.push(0)
+    }
+    bvec.write_u16le(1, 0x5678)
+    assertEq(bvec.read_u16le(1).u64, 0x5678)
+    assertEq(bvec.read_u16be(1).u64, 0x7856)
+    bvec.write_u32le(2, 0xCAFEBABE)
+    assertEq(bvec.read_u32le(2).u64, 0xCAFEBABE)
+    assertEq(bvec.read_u32be(2).u64, 0xBEBAFECA)
+
+    // 11. Tuples, Optionals, ??, narrowing
+    let (pa, pb) = make_pair(10, 20)
+    assertEq(pa.u64, 11)
+    assertEq(pb.u64, 22)
+    let tup = make_pair(3, 4)
+    assertEq(tup.0.u64, 4)
+    assertEq(tup.1.u64, 6)
+
+    assertTrue(make_opt(true) != none)
+    assertTrue(make_opt(false) == none)
+    assertEq((make_opt(true) ?? os.exit(1)).u64, 77)
+    assertEq((make_opt(false) ?? 55).u64, 55)
+    let s = make_str_opt(true)
+    if s != none {
+        assertTrue(s == "owned")
+    } else {
+        assertTrue(false)
+    }
+
+    // 12. Tagged enum & recursive drop
+    let ev = Value.Pair(9, String.from("hi"))
+    if ev {
+    Value.Empty =>
+        assertTrue(false)
+    Value.Num(n) => {
+        n.assertEq(0)
+        assertTrue(false)
+    }
+    Value.Pair(k, txt) => {
+        k.u64.assertEq(9)
+        assertTrue(txt == "hi")
+    }
+    }
+
+    // 13. Generics Box[T] and swap[T]
+    let bx = Box[u32].make(move 88)
+    assertEq(bx.get.u64, 88)
+    var swa u32 = 1
+    var swb u32 = 2
+    swap(mut swa, mut swb)
+    assertEq(swa.u64, 2)
+    assertEq(swb.u64, 1)
+
+    // 14. List[String], Map[String, u64], String, Str ==, recursive drop on structs
+    var items = List[String].new
+    items.push(String.from("alpha"))
+    items.push(String.from("beta"))
+    assertEq(items.len.u64, 2)
+    assertTrue(items[0] == "alpha")
+    var str_sum usize = 0
+    for item in items {
+        str_sum += item.len
+    }
+    assertEq(str_sum.u64, 9)
+    let popped = items.pop()
+    if popped != none {
+        assertTrue(popped == "beta")
+    } else {
+        assertTrue(false)
+    }
+
+    var m = Map[String, u64].new
+    m.set(String.from("k1"), 100)
+    m.set("k2", 200)
+    assertTrue(m.has("k1"))
+    assertEq((m.get("k1") ?? 0).u64, 100)
+    assertEq((m.get(String.from("k2")) ?? 0).u64, 200)
+    m.set("k1", 101)
+    assertEq((m.get("k1") ?? 0).u64, 101)
+    assertEq((m.remove("k2") ?? 0).u64, 200)
+    assertEq(m.len.u64, 1)
+
+    assertTrue(GREETING == "hello")
+    var gs = GREETING.toString
+    gs.pushStr(" world")
+    assertTrue(gs == "hello world")
+    assertTrue(gs != "bye")
+
+    var nodes = List[Node].new
+    nodes.push(make_node(1, "one"))
+    nodes.push(make_node(2, "two"))
+    nodes.clear()
+
+    // 15. os.execArgs safe POSIX spawn
+    var args = List[String].new
+    args.push(String.from("true"))
+    assertEq(os.execArgs(args).u64, 0)
+
+    printU64(42)
+}

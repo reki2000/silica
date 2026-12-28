@@ -1,0 +1,34 @@
+package main
+
+struct Bucket {
+    count u32
+    label String
+    items List[u32]
+    tags Map[String, u32]
+}
+
+pub fn main() {
+    var buckets = List[Bucket].new
+    buckets.push(move Bucket{
+        count: 1,
+        label: String.from("init"),
+        items: List[u32].new,
+        tags: Map[String, u32].new,
+    })
+
+    buckets[0].count += 4
+    buckets[0].label = String.from("updated")
+    buckets[0].items.push(10)
+    buckets[0].items.push(20)
+    buckets[0].tags.set(String.from("a"), 77)
+    buckets[0].tags.set("b", 88)
+
+    assertEq(buckets[0].count.u64, 5)
+    assertTrue(buckets[0].label == "updated")
+    assertEq(buckets[0].items.len.u64, 2)
+    assertEq(buckets[0].items[0].u64, 10)
+    assertEq(buckets[0].items[1].u64, 20)
+    assertEq((buckets[0].tags.get("a") ?? 0).u64, 77)
+    assertEq((buckets[0].tags.get("b") ?? 0).u64, 88)
+    os.println("NESTED_LIST_MUT_OK")
+}

@@ -1,0 +1,100 @@
+package webgpu
+
+import std.gpu
+
+@repr(c)
+@gpu_layout(uniform)
+struct Params {
+    width u32
+    height u32
+    add u32
+    _pad u32
+}
+
+const WIDTH u32 = 64
+const HEIGHT u32 = 48
+
+// Each pixel is `x`, `y`, a constant from the parameters and the first word of the ring.
+const SHADER Str = "struct P { width: u32, height: u32, add: u32, _pad: u32 }\n@group(0) @binding(0) var<storage, read_write> pixels: array<u32>;\n@group(0) @binding(1) var<storage, read> input: array<u32>;\n@group(0) @binding(2) var<uniform> p: P;\n@group(0) @binding(3) var tex: texture_storage_2d<rgba8unorm, write>;\n@compute @workgroup_size(8, 8) fn fill(@builtin(global_invocation_id) id: vec3<u32>) {\n  let c = id.x | (id.y << 8u) | (p.add << 16u) | 0xff000000u;\n  pixels[id.y * p.width + id.x] = c + input[0];\n  textureStore(tex, vec2<i32>(id.xy), unpack4x8unorm(c + input[0]));\n}\n"
+
+struct Host {
+    dev gpu.Device
+    pixels gpu.Buffer[u32]
+    ring gpu.Ring[u32]
+    params gpu.ParamRing[Params]
+    readback gpu.ReadbackRing[u32]
+    tex gpu.Texture
+    ks gpu.KernelSet
+    from_buffer gpu.Surface
+    from_texture gpu.Surface
+    ticket gpu.ReadTicket[u32]
+}
+
+// The host page keeps this value in 16 bytes of `slc_alloc` that it fills with 0.
+struct App {
+    hosts List[Host] // one host, or none before `app_init` and after `app_close`
+}
+
+@export(wasm)
+pub fn app_init(app *mut App) bool {
+    let host = create() ?? return false
+    unsafe { app->hosts.push(move host) }
+    true
+}
+
+fn create() Host | None {
+    var dev = gpu.open(gpu.DeviceConfig.defaults()) ?? return none
+    var pixels = gpu.Buffer[u32].storageRW(mut dev, (WIDTH * HEIGHT).usize, "pixels")
+    var ring = gpu.Ring[u32].new(mut dev, 16, 3, "input")
+    var params = gpu.ParamRing[Params].new(mut dev, 4, 3, "params")
+    var readback = gpu.ReadbackRing[u32].new(mut dev, 64, 3, "readback")
+    var tex = dev.texture(gpu.TextureConfig.storageRGBA8(WIDTH, HEIGHT))
+    let binds = [gpu.bindRW(0, pixels), gpu.bindRingRO(1, ring), gpu.bindDynParam(2, params), gpu.bindStorageTex(3, tex)]
+    let entries = ["fill"]
+    var ks = dev.kernelSet(SHADER, entries[..<], binds[..<], "fill") ?? return none
+    var from_buffer = dev.surfaceFromCanvas("#buffer") ?? return none
+    var from_texture = dev.surfaceFromCanvas("#texture") ?? return none
+    Host{
+        dev: move dev, pixels: move pixels, ring: move ring, params: move params, readback: move readback, tex: move tex, ks: move ks,
+        from_buffer: move from_buffer, from_texture: move from_texture, ticket: gpu.ReadTicket[u32].make(0, 0, 0),
+    }
+}
+
+impl Host {
+    mut fn frame(add u32) {
+        self.ring.nextFrame()
+        self.params.nextFrame()
+        let input = [add << 16]
+        let _ = self.ring.pushSlice(input[..<])
+        // the second record, so that the dynamic offset is not 0
+        let _ = self.params.push(Params{width: 0, height: 0, add: 0, _pad: 0})
+        let off = self.params.push(Params{width: WIDTH, height: HEIGHT, add: 100, _pad: 0}) ?? return
+        var enc = self.dev.encoder()
+        {
+            var pass = enc.beginCompute("fill")
+            pass.kernelDyn(self.ks, 0, off)
+            pass.dispatch2D(WIDTH, HEIGHT, 8, 8)
+            pass.end()
+        }
+        self.ticket = enc.copyToReadback(self.pixels, WIDTH.usize, 64, mut self.readback)
+        enc.presentBuffer(self.pixels, 0, WIDTH, HEIGHT, WIDTH, mut self.from_buffer, gpu.PresentConfig.pixelPerfect())
+        enc.presentTexture(self.tex, mut self.from_texture, gpu.PresentConfig.smooth())
+        let _ = self.dev.submit(move enc)
+    }
+
+    // Returns pixel 5 of the row that the last frame reads back, or 0 when it is not there yet.
+    mut fn result() u32 {
+        let p = self.readback.poll(mut self.dev, self.ticket)
+        let m = p.take() ?? return 0
+        m.slice()[5]
+    }
+}
+
+@export(wasm)
+pub fn app_frame(app *mut App, add u32) { unsafe { app->hosts[0].frame(add) } }
+
+@export(wasm)
+pub fn app_result(app *mut App) u32 = unsafe { app->hosts[0].result() }
+
+@export(wasm)
+pub fn app_close(app *mut App) { unsafe { app->hosts.clear() } }

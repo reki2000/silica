@@ -1,0 +1,248 @@
+// Values that own memory move in and out of places. A test under AddressSanitizer checks that
+// each one is freed once.
+package main
+struct Box { s String, n u32 }
+enum Tok { Word(String), Num(u32) }
+fn take(move s String) usize = s.len
+fn big() String = String.from("a string that is long enough to be on the heap, always")
+
+fn arr_move_f() usize { let a = [big(), big()]
+ let b = a
+ b[0].len }
+
+struct AArrField { v [2]String }
+fn arr_field_f() usize { var a = AArrField{v: [big(), big()]}
+ let b = move a.v
+ a.v = [big(), big()]
+ b[0].len + a.v[1].len }
+
+struct HOptField { o String | None }
+impl HOptField { mut fn grab() usize { let x = move self.o
+ self.o = none
+ if x { s String => s.len
+ none => 0 } } }
+fn opt_field_f() usize { var h = HOptField{o: big()}
+ h.grab() + h.grab() }
+
+fn union3_mk(n u32) String | List[u8] | None { if n == 0 { return big() }
+ if n == 1 { return List[u8].new }
+ none }
+fn union3_f() usize { let a = union3_mk(0)
+ let b = a ?? big()
+ if move b { s String => take(move s)
+ l List[u8] => l.len } }
+
+struct NOwnOpt { v u32, next Own[NOwnOpt] | None }
+fn own_opt_f() usize { var h Own[NOwnOpt] | None = none
+ for i in 0..<5.u32 { h = Own[NOwnOpt].new(NOwnOpt{v: i, next: move h}) }
+ 5 }
+
+fn mutparam_f(mut s String) usize = take(move s)
+
+fn mutparam_refill_f(mut s String) usize { let n = take(move s)
+ s = big()
+ n }
+
+fn field_mut_f(mut b Box) usize = take(move b.s)
+
+fn field_mut_refill_f(mut b Box) usize { let n = take(move b.s)
+ b.s = big()
+ n }
+
+fn list_elem_f() usize { var l = List[String].new
+ l.push(move big())
+ take(move l[0]) }
+
+fn list_let_f() usize { var l = List[String].new
+ l.push(move big())
+ let s = l[0]
+ s.len }
+
+fn arr_elem_f() usize { var l = [big(), big()]
+ take(move l[0]) }
+
+fn arr_dyn_f(i usize) usize { var l = [big(), big()]
+ take(move l[i]) }
+
+fn deref_ptr_f() usize { var s = big()
+ let p = &mut s
+ unsafe { take(move *p) } }
+
+fn enum_payload_move_f() usize { let t = Tok.Word(big())
+ if move t { .Word(s) => take(move s)
+ .Num(n) => n.usize } }
+
+fn enum_payload_tmp_mk() Tok = Tok.Word(big())
+fn enum_payload_tmp_f() usize { if enum_payload_tmp_mk() { .Word(s) => take(move s)
+ .Num(n) => n.usize } }
+
+fn enum_payload_tmp_read_mk() Tok = Tok.Word(big())
+fn enum_payload_tmp_read_f() usize { if enum_payload_tmp_read_mk() { .Word(s) => s.len
+ .Num(n) => n.usize } }
+
+fn union_move_mk() String | u32 = big()
+fn union_move_f() usize { let t = union_move_mk()
+ if move t { s String => take(move s)
+ n u32 => n.usize } }
+
+fn union_move_read_mk() String | u32 = big()
+fn union_move_read_f() usize { let t = union_move_read_mk()
+ if move t { s String => s.len
+ n u32 => n.usize } }
+
+fn narrow_move_f() usize { let t String | None = big()
+ if t != none { return take(move t) }
+ 0 }
+
+fn tuple_mk() (String, String) = (big(), big())
+fn tuple_f() usize { let t = tuple_mk()
+ take(move t.0) + t.1.len }
+
+fn lettuple_mk() (String, String) = (big(), big())
+fn lettuple_f() usize { let (a, b) = lettuple_mk()
+ take(move a) + b.len }
+
+fn own_deref_f() usize { let o = Own[String].new(big())
+ let s = move *o
+ s.len }
+
+fn own_field_f() usize { let o = Own[Box].new(Box{s: big(), n: 1})
+ take(move o.s) }
+
+fn coalesce_f() usize { let t String | None = big()
+ let s = t ?? big()
+ s.len }
+
+fn coalesce2_f() usize { let t String | None = none
+ let s = t ?? big()
+ s.len }
+
+fn try_g() usize | None { let t String | None = big()
+ let s = t?
+ s.len }
+fn try_f() usize = try_g() ?? 0
+
+fn struct_lit_f() usize { let s = big()
+ let b = Box{s: s, n: 1}
+ b.s.len }
+
+fn ret_if_f(c bool) String { let a = big()
+ let b = big()
+ if c { a } else { b } }
+
+fn ret_switch_f(c u32) String { let a = big()
+ let b = big()
+ if c { 0 => a
+ _ => b } }
+
+fn cap_f() usize { var l = List[String].new
+ var s = big()
+ l.push(move s)
+ s = big()
+ l.push(move s)
+ let x = l.pop() ?? return 0
+ x.len }
+
+fn mapset_f() usize { var m = Map[String, String].new
+ m.set(big(), big())
+ m.set(big(), big())
+ let v = m.remove(big()) ?? return 0
+ v.len + m.len }
+
+fn cascade_f() usize { var b = Box{s: big(), n: 1}
+ b ..s = big() ..n = 2
+ b.s.len }
+
+fn reassign_f() usize { var s = big()
+ s = big()
+ s.len }
+
+fn shadow_f() usize { let s = big()
+ { let s = big()
+ assertEq(s.len.u64, 54) }
+ s.len }
+
+fn break_f() usize { for { let s = big()
+ if s.len > 3 { break } }
+ 1 }
+
+fn defer_f() usize { let s = big()
+ defer { assertEq(s.len.u64, 54) }
+ s.len }
+
+fn discard_f() usize { let _ = big()
+ big()
+ 1 }
+
+struct WOwnself { s String }
+impl WOwnself { move fn into() String = move self.s
+ move fn len2() usize = self.s.len }
+fn ownself_f() usize { let w = WOwnself{s: big()}
+ let v = WOwnself{s: big()}
+ w.into().len + v.len2() }
+
+fn union_assign_f() usize { var t String | None = big()
+ t = none
+ t = big()
+ if t { s String => s.len
+ none => 0 } }
+
+fn union_reassign_in_arm_f() usize { var t String | None = big()
+ if t { s String => { let n = s.len
+ t = none
+ n }
+ none => 0 } }
+
+fn main() {
+    var n usize = 0
+    n += arr_move_f()
+    n += arr_field_f()
+    n += opt_field_f()
+    n += union3_f()
+    n += own_opt_f()
+    // mutparam
+    var s = big()
+    n += mutparam_f(mut s)
+    // mutparam_refill
+    var s = big()
+    n += mutparam_refill_f(mut s)
+    // field_mut
+    var b = Box{s: big(), n: 1}
+    n += field_mut_f(mut b)
+    // field_mut_refill
+    var b = Box{s: big(), n: 1}
+    n += field_mut_refill_f(mut b)
+    n += list_elem_f()
+    n += list_let_f()
+    n += arr_elem_f()
+    n += arr_dyn_f(1)
+    n += deref_ptr_f()
+    n += enum_payload_move_f()
+    n += enum_payload_tmp_f()
+    n += enum_payload_tmp_read_f()
+    n += union_move_f()
+    n += union_move_read_f()
+    n += narrow_move_f()
+    n += tuple_f()
+    n += lettuple_f()
+    n += own_deref_f()
+    n += own_field_f()
+    n += coalesce_f()
+    n += coalesce2_f()
+    n += try_f()
+    n += struct_lit_f()
+    n += ret_if_f(true).len
+    n += ret_switch_f(1).len
+    n += cap_f()
+    n += mapset_f()
+    n += cascade_f()
+    n += reassign_f()
+    n += shadow_f()
+    n += break_f()
+    n += defer_f()
+    n += discard_f()
+    n += ownself_f()
+    n += union_assign_f()
+    n += union_reassign_in_arm_f()
+    assertEq(n.u64, 2275) // the lengths of all values that came through
+}

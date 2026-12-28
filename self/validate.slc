@@ -1,0 +1,611 @@
+package slc
+
+// Rules that need only the resolved declarations and the final types of the expressions:
+// names, member layouts, literals and operands.
+// Reports E0201, E0205, E0206 and E0501.
+
+fn quote3(a Str, x String, b Str, y String, c Str) String {
+    var s = String.from(a)
+    s.pushString(x)
+    s.pushStr(b)
+    s.pushString(y)
+    s.pushStr(c)
+    s
+}
+
+fn quote1(a Str, x String, b Str) String = quote3(a, x, b, String.new, "")
+
+// Adds `key`. Returns true when it was there.
+fn seen_before(mut seen Map[String, u32], move key String) bool {
+    if seen.has(key) { return true }
+    seen.set(move key, 1)
+    false
+}
+
+pub fn validate_program(ast Ast, prog CheckedProg, mut diags DiagBag) {
+    check_attrs(ast, mut diags)
+    check_unique_names(ast, prog, mut diags)
+    check_member_names(ast, prog, mut diags)
+    for bi in 0..<prog.bitstructs.len { check_bit_layout(ast, prog, bi.u32, mut diags) }
+    for vi in 0..<prog.views.len { check_view_fields(ast, prog, vi.u32, mut diags) }
+    for ti in 0..<prog.types.infos.len {
+        if prog.types.infos[ti].kind != TyKind.Map { continue }
+        let key = prog.types.infos[ti].key
+        let kk = prog.types.kind_of(key)
+        if kk == TyKind.Int || kk == TyKind.String || kk == TyKind.Str || kk == TyKind.Error { continue }
+        diags.error("E0201", type_site(ast, "Map"), move quote1("invalid `Map` key type `", prog.types.mangle_of(key), "`; expected an integer, `String` or `Str`"))
+    }
+    for si in 0..<prog.structs.len { check_gpu_layout(ast, prog, si.u32, mut diags) }
+    check_values(ast, prog, mut diags)
+}
+
+// The first place in the source that names the type `name`.
+fn type_site(ast Ast, name Str) Span {
+    for i in 0..<ast.types.len {
+        if ast.types[i].name != NO_ID && ast.strs[ast.types[i].name].eqStr(name) { return ast.types[i].sp }
+    }
+    make_span(0, 0, 0)
+}
+
+fn check_attrs(ast Ast, mut diags DiagBag) {
+    for di in 0..<ast.decls.len {
+        let kind = ast.decls[di].kind
+        for i in 0..<ast.decls[di].attrs_len {
+            let a = ast.attrs[ast.u32_pool[(ast.decls[di].attrs_start + i).usize]]
+            if a.name == NO_ID { continue }
+            let n = ast.strs[a.name].clone
+            let known = if kind {
+            DeclKind.Struct => n == "repr" || n == "state" || n == "noncopy" || n == "linear" || n == "gpu_layout" || n == "gpu_pod" || n == "drop" || n == "unsafe_send" || n == "nonsend"
+            DeclKind.Fn => n == "interp" || n == "cc" || n == "export" || n == "inline"
+            DeclKind.Enum | DeclKind.Error => n == "repr" || n == "state" || n == "noncopy"
+            DeclKind.BitStruct => n == "state"
+            _ => false
+            }
+            if !known { diags.error("E0201", a.sp, move quote1("unknown attribute `@", n, "` here")) }
+        }
+    }
+}
+
+fn check_unique_names(ast Ast, prog CheckedProg, mut diags DiagBag) {
+    var seen = Map[String, u32].new
+    for fi in 0..<ast.files.len {
+        let f = ast.files[fi]
+        for di in 0..<f.decls_len {
+            let d = ast.decls[ast.u32_pool[(f.decls_start + di).usize]].clone
+            if d.name == NO_ID { continue }
+            let space = if d.kind {
+            DeclKind.Struct | DeclKind.Enum | DeclKind.Error | DeclKind.BitStruct | DeclKind.View | DeclKind.Interface => "type"
+            DeclKind.Const => "constant"
+            DeclKind.Fn => "function"
+            _ => continue
+            }
+            let name = ast.strs[d.name].clone
+            var key = String.from(space)
+            key.pushByte(':')
+            if f.pkg_name != NO_ID { key.pushString(ast.strs[f.pkg_name]) }
+            key.pushByte(':')
+            key.pushString(name)
+            if seen_before(mut seen, move key) {
+                diags.error("E0201", d.sp, move quote3("duplicate ", String.from(space), " `", name, "`"))
+            }
+            for i in 0..<d.items_len {
+                let id = ast.u32_pool[(d.items_start + i).usize]
+                var member = NO_ID
+                var sp = d.sp
+                if d.kind {
+                DeclKind.Struct => { member = ast.fields[id].name; sp = ast.fields[id].sp }
+                DeclKind.Enum | DeclKind.Error => { member = ast.variants[id].name; sp = ast.variants[id].sp }
+                DeclKind.BitStruct => { if !ast.bit_fields[id].is_wild { member = ast.bit_fields[id].name }; sp = ast.bit_fields[id].sp }
+                DeclKind.View => { member = ast.view_fields[id].name; sp = ast.view_fields[id].sp }
+                DeclKind.Fn => { member = ast.params[id].name; sp = ast.params[id].sp }
+                _ => {}
+                }
+                if member == NO_ID || ast.strs[member].eqStr("_") { continue }
+                for j in 0..<i {
+                    let other = ast.u32_pool[(d.items_start + j).usize]
+                    let same = if d.kind {
+                    DeclKind.Struct => ast.strs[ast.fields[other].name] == ast.strs[member]
+                    DeclKind.Enum | DeclKind.Error => ast.strs[ast.variants[other].name] == ast.strs[member]
+                    DeclKind.BitStruct => !ast.bit_fields[other].is_wild && ast.strs[ast.bit_fields[other].name] == ast.strs[member]
+                    DeclKind.View => ast.strs[ast.view_fields[other].name] == ast.strs[member]
+                    _ => ast.strs[ast.params[other].name] == ast.strs[member]
+                    }
+                    if !same { continue }
+                    let code = if d.kind { DeclKind.BitStruct => "E0205", DeclKind.View => "E0206", _ => "E0201" }
+                    diags.error(code, sp, move quote3("duplicate name `", ast.strs[member], "` in `", name, "`"))
+                    break
+                }
+            }
+        }
+    }
+    for i in 0..<prog.funcs.len {
+        let f = prog.funcs[i]
+        if !f.is_method || f.decl_id == NO_ID { continue }
+        if seen_before(mut seen, move prog.strs[f.mangled_id].clone) {
+            diags.error("E0201", ast.decls[f.decl_id].sp, move quote3("duplicate method `", prog.strs[f.name_id], "` on `", prog.types.mangle_of(f.owner_type_id), "`"))
+        }
+    }
+}
+
+// `x.name` calls a method without `()`, so that a field may not have the name of such a method.
+fn check_member_names(ast Ast, prog CheckedProg, mut diags DiagBag) {
+    for i in 0..<prog.funcs.len {
+        let f = prog.funcs[i]
+        if !f.is_method || f.decl_id == NO_ID || f.owner_type_id == NO_ID { continue }
+        if f.params_len > 1 || (f.params_len == 1 && !prog.func_params[f.params_start].is_self) { continue }
+        let name = prog.strs[f.name_id].clone
+        let ti = prog.types.infos[f.owner_type_id]
+        var clash = false
+        if ti.kind {
+        TyKind.Struct => clash = prog.find_struct_field(ti.decl_id, name.clone).2
+        TyKind.BitStruct => clash = name == "raw" || prog.find_bitstruct_field(ti.decl_id, name.clone).2
+        TyKind.View => {
+            let v = prog.views[ti.decl_id]
+            for j in 0..<v.fields_len {
+                if prog.strs[prog.view_fields[(v.fields_start + j).usize].name_id] == name { clash = true }
+            }
+        }
+        _ => {}
+        }
+        if clash {
+            diags.error("E0201", ast.decls[f.decl_id].sp, move quote3("`", prog.types.mangle_of(f.owner_type_id), "` declares both a field and a method without arguments with the name `", name, "`"))
+        }
+    }
+}
+
+fn low_mask(width u32) u64 = if width >= 64 { 0xFFFFFFFFFFFFFFFF } else { (1.u64 << width) - 1 }
+
+fn check_bit_layout(ast Ast, prog CheckedProg, bid u32, mut diags DiagBag) {
+    let bs = prog.bitstructs[bid]
+    if bs.decl_id == NO_ID { return }
+    let d = ast.decls[bs.decl_id].clone
+    let name = prog.strs[bs.name_id].clone
+    let bk = prog.types.kind_of(bs.backing_type)
+    if bk != TyKind.Int && bk != TyKind.Endian {
+        if bk != TyKind.Error { diags.error("E0205", d.sp, move quote1("bitstruct `", name, "` needs an integer as the type after `:`")) }
+        return
+    }
+    let total = prog.types.infos[bs.backing_type].width.u32
+    var covered u64 = 0
+    for i in 0..<bs.fields_len {
+        let f = prog.bit_fields[(bs.fields_start + i).usize]
+        let sp = ast.bit_fields[ast.u32_pool[(d.items_start + i).usize]].sp
+        let fname = prog.strs[f.name_id].clone
+        let fk = prog.types.kind_of(f.type_id)
+        if fk == TyKind.Error { return }
+        if fk != TyKind.Int && fk != TyKind.Bool {
+            diags.error("E0205", sp, move quote1("bitstruct field `", fname, "` needs an integer type or `bool`"))
+            return
+        }
+        if f.msb < f.lsb || f.msb.u32 >= total {
+            diags.error("E0205", sp, move quote3("the bit range of the field `", fname, "` does not fit in `", name, "`"))
+            return
+        }
+        if (f.msb - f.lsb).u32 + 1 != f.width.u32 {
+            diags.error("E0205", sp, move quote1("the bit range of the field `", fname, "` and its type have different widths"))
+            return
+        }
+        if f.has_fixed && f.fixed_val > low_mask(f.width.u32) {
+            diags.error("E0205", sp, move quote1("the fixed value of the field `", fname, "` does not fit in it"))
+        }
+        let mask = low_mask(f.width.u32) << f.lsb.u64
+        if (covered & mask) != 0 {
+            diags.error("E0205", sp, move quote1("bitstruct field `", fname, "` overlaps a field before it"))
+            return
+        }
+        covered |= mask
+    }
+    let missing = low_mask(total) & ~covered
+    if missing != 0 {
+        var msg = quote1("bitstruct `", name, "` does not cover each bit; add a `_` field for the mask ")
+        msg.pushStr("0x")
+        msg.pushHex(missing)
+        diags.error("E0205", d.sp, move msg)
+    }
+}
+
+fn check_view_fields(ast Ast, prog CheckedProg, vid u32, mut diags DiagBag) {
+    let v = prog.views[vid]
+    if v.decl_id == NO_ID { return }
+    let d = ast.decls[v.decl_id].clone
+    let name = prog.strs[v.name_id].clone
+    if v.target_sid == NO_ID {
+        diags.error("E0206", d.sp, move quote3("the target `", ast.strs[d.target_name], "` of the view `", name, "` is not a struct"))
+        return
+    }
+    for i in 0..<v.fields_len {
+        let vf = prog.view_fields[(v.fields_start + i).usize]
+        let node = ast.view_fields[ast.u32_pool[(d.items_start + i).usize]]
+        let fname = prog.strs[vf.name_id].clone
+        let fr = prog.find_struct_field(v.target_sid, fname.clone)
+        if !fr.2 {
+            diags.error("E0206", node.sp, move quote3("view `", name, "` names the unknown field `", fname, "`"))
+            continue
+        }
+        if node.sub_view == NO_ID { continue }
+        if vf.sub_view_id == NO_ID {
+            diags.error("E0206", node.sp, move quote1("unknown view `", ast.strs[node.sub_view], "`"))
+            continue
+        }
+        let sub = prog.views[vf.sub_view_id]
+        if sub.target_tid != fr.1 {
+            diags.error("E0206", node.sp, move quote3("`", ast.strs[node.sub_view], "` is not a view of the type of the field `", fname, "`"))
+            continue
+        }
+        if vf.is_mut { continue }
+        for j in 0..<sub.fields_len {
+            if !prog.view_fields[(sub.fields_start + j).usize].is_mut { continue }
+            diags.error("E0206", node.sp, move quote3("the read-only field `", fname, "` cannot give the view `", ast.strs[node.sub_view], "`, which has a `mut` field"))
+            break
+        }
+    }
+}
+
+// Reports a struct with `@gpu_layout` whose C layout differs from its WGSL layout.
+fn check_gpu_layout(ast Ast, prog CheckedProg, sid u32, mut diags DiagBag) {
+    let did = prog.structs[sid].decl_id
+    if did == NO_ID { return }
+    let sp = ast.decls[did].sp
+    if prog.structs[sid].args_len > 0 && struct_has_attr(ast, prog, sid, "gpu_pod") {
+        // `Buffer[T]` shares its elements with the GPU
+        let elem = prog.struct_args[prog.structs[sid].args_start].u32
+        let esp = if prog.types.kind_of(elem) == TyKind.Struct && prog.structs[prog.types.infos[elem].decl_id].decl_id != NO_ID { ast.decls[prog.structs[prog.types.infos[elem].decl_id].decl_id].sp } else { sp }
+        let _ = gpu_type_layout(ast, prog, elem, decl_attr_first_arg(ast, did, "gpu_pod") == "uniform", esp, 0, mut diags)
+    }
+    if !struct_has_attr(ast, prog, sid, "gpu_layout") { return }
+    let name = prog.strs[prog.structs[sid].name_id].clone
+    let mode = decl_attr_first_arg(ast, did, "gpu_layout")
+    if mode != "storage" && mode != "uniform" {
+        diags.error("E0501", sp, move quote1("`@gpu_layout` on `", name, "` takes `storage` or `uniform`"))
+        return
+    }
+    if !struct_has_attr(ast, prog, sid, "repr") {
+        diags.error("E0501", sp, move quote1("struct `", name, "` with `@gpu_layout` also needs `@repr(c)`"))
+    }
+    let _ = gpu_type_layout(ast, prog, prog.structs[sid].type_id, mode == "uniform", sp, 0, mut diags)
+}
+
+// Returns the size and the alignment of a type in WGSL, and false after an error.
+fn gpu_type_layout(ast Ast, prog CheckedProg, tid u32, uniform bool, sp Span, depth u32, mut diags DiagBag) (u64, u64, bool) {
+    if tid == TY_ERROR || tid == NO_ID || depth > 32 { return (0, 1, false) }
+    let ti = prog.types.infos[tid]
+    if ti.kind {
+    TyKind.Int | TyKind.Float => { if ti.width == 32 && !ti.is_usize { return (4, 4, true) } }
+    TyKind.BitStruct => {
+        let b = prog.types.infos[prog.bitstructs[ti.decl_id].backing_type]
+        if b.kind == TyKind.Int && b.width == 32 { return (4, 4, true) }
+    }
+    TyKind.Vec => { if ti.arr_len == 4 && prog.types.infos[ti.elem].width == 32 { return (16, 16, true) } }
+    TyKind.Array => {
+        let e = gpu_type_layout(ast, prog, ti.elem, uniform, sp, depth + 1, mut diags)
+        if !e.2 { return e }
+        let ek = prog.types.kind_of(ti.elem)
+        if (ek == TyKind.Int || ek == TyKind.Float) && ti.arr_len >= 2 && ti.arr_len <= 4 {
+            // these are the vectors of WGSL
+            return (4 * ti.arr_len, if ti.arr_len == 2 { 8 } else { 16 }, true)
+        }
+        let stride = align_up(e.0, e.1)
+        if uniform && stride % 16 != 0 {
+            diags.error("E0501", sp, move quote1("the elements of `", prog.types.mangle_of(tid), "` need a multiple of 16 bytes in the `uniform` layout"))
+            return (0, 1, false)
+        }
+        return (stride * ti.arr_len, e.1, true)
+    }
+    TyKind.Struct => {
+        if type_has(ast, prog, tid, TypeTrait.OwnsMemory, 0) { return gpu_type_error(prog, tid, sp, mut diags) }
+        let st = prog.structs[ti.decl_id]
+        let name = prog.strs[st.name_id].clone
+        var c_off u64 = 0
+        var w_off u64 = 0
+        var c_align u64 = 1
+        var w_align u64 = if uniform { 16 } else { 1 }
+        for i in 0..<st.fields_len {
+            let f = prog.struct_fields[(st.fields_start + i).usize]
+            let fsp = if st.decl_id != NO_ID { ast.fields[ast.u32_pool[(ast.decls[st.decl_id].items_start + i).usize]].sp } else { sp }
+            let w = gpu_type_layout(ast, prog, f.type_id, uniform, fsp, depth + 1, mut diags)
+            if !w.2 { return (0, 1, false) }
+            let c = type_layout(prog, f.type_id, 0)
+            if align_up(c_off, c.1) != c_off || align_up(w_off, w.1) != w_off {
+                diags.error("E0501", fsp, move quote3("padding before the field `", prog.strs[f.name_id], "` of `", name, "`; add a `_pad` field of `u32` values before it"))
+                return (0, 1, false)
+            }
+            if c.1 > c_align { c_align = c.1 }
+            if w.1 > w_align { w_align = w.1 }
+            c_off += c.0
+            w_off += w.0
+        }
+        let size = align_up(w_off, w_align)
+        if align_up(c_off, c_align) != c_off || (uniform && c_off != size) {
+            diags.error("E0501", sp, move quote1("padding at the end of `", name, "`; add a `_pad` field of `u32` values"))
+            return (0, 1, false)
+        }
+        return (size, w_align, true)
+    }
+    _ => {}
+    }
+    gpu_type_error(prog, tid, sp, mut diags)
+}
+
+fn gpu_type_error(prog CheckedProg, tid u32, sp Span, mut diags DiagBag) (u64, u64, bool) {
+    diags.error("E0501", sp, move quote1("type `", prog.types.mangle_of(tid), "` cannot be shared with the GPU; use `u32`, `i32`, `f32`, or a type made of them"))
+    (0, 1, false)
+}
+
+fn op_error(prog CheckedProg, sp Span, what Str, tid u32, mut diags DiagBag) {
+    var msg = String.from(what)
+    msg.pushStr(", got `")
+    msg.pushString(prog.types.mangle_of(tid))
+    msg.pushByte('`')
+    diags.error("E0201", sp, move msg)
+}
+
+// Finds an expression in the value of a constant that needs code at run time.
+fn find_call(ast Ast, prog CheckedProg, eid u32) u32 {
+    if eid == NO_ID { return NO_ID }
+    let ex = ast.exprs[eid]
+    if ex.kind {
+    ExprKind.Call | ExprKind.MethodCall | ExprKind.TypeAssoc | ExprKind.Field => {
+        if prog.expr_res[eid].kind {
+        ResKind.Func | ResKind.Method | ResKind.IndirectCall | ResKind.ListOp | ResKind.MapOp | ResKind.StringOp | ResKind.OsOp => return eid
+        _ => return NO_ID
+        }
+    }
+    ExprKind.Binary => {
+        let l = find_call(ast, prog, ex.lhs_id)
+        if l != NO_ID { l } else { find_call(ast, prog, ex.rhs_id) }
+    }
+    ExprKind.Unary => if ex.u_op == UnaryOp.Addr { NO_ID } else { find_call(ast, prog, ex.lhs_id) }
+    ExprKind.ArrayLit | ExprKind.TupleLit => {
+        for i in 0..<ex.items_len {
+            let c = find_call(ast, prog, ast.u32_pool[(ex.items_start + i).usize])
+            if c != NO_ID { return c }
+        }
+        NO_ID
+    }
+    ExprKind.StructLit => {
+        for i in 0..<ex.items_len {
+            let c = find_call(ast, prog, ast.struct_inits[ast.u32_pool[(ex.items_start + i).usize]].expr_id)
+            if c != NO_ID { return c }
+        }
+        NO_ID
+    }
+    _ => NO_ID
+    }
+}
+
+// Checks each expression with the type that it has in the end.
+fn check_values(ast Ast, prog CheckedProg, mut diags DiagBag) {
+    for i in 0..<prog.consts.len {
+        let c = find_call(ast, prog, prog.consts[i].val_expr)
+        if c != NO_ID { diags.error("E0201", ast.exprs[c].sp, move String.from("a constant cannot call a function")) }
+    }
+    var negated = Map[u32, u32].new
+    for i in 0..<ast.exprs.len {
+        let ex = ast.exprs[i]
+        if ex.kind == ExprKind.Unary && ex.u_op == UnaryOp.Neg && ex.lhs_id != NO_ID && ast.exprs[ex.lhs_id].kind == ExprKind.IntLit { negated.set(ex.lhs_id, 1) }
+    }
+    for i in 0..<ast.exprs.len {
+        let ex = ast.exprs[i]
+        let t = prog.expr_types[i]
+        if t == TY_ERROR || t == NO_ID { continue }
+        if ex.kind {
+        ExprKind.IntLit => {
+            let ti = prog.types.infos[t]
+            if ti.kind != TyKind.Int { continue }
+            let v = parse_int_lit_u64(ast.strs[ex.text_id])
+            let w = ti.width.u32
+            let neg = negated.has(i.u32)
+            let fits = if !ti.is_signed { v <= low_mask(w) && (!neg || v == 0) } else if neg { v <= (1.u64 << (w - 1)) } else { v <= low_mask(w - 1) }
+            if !fits {
+                diags.error("E0201", ex.sp, move quote3("integer literal `", ast.strs[ex.text_id], "` does not fit in `", prog.types.mangle_of(t), "`"))
+            }
+        }
+        ExprKind.Unary => {
+            let ot = prog.expr_types[ex.lhs_id]
+            let ok = prog.types.kind_of(ot)
+            if ok == TyKind.Error { continue }
+            if ex.u_op {
+            UnaryOp.Not => { if ok != TyKind.Bool { op_error(prog, ex.sp, "`!` needs a `bool`", ot, mut diags) } }
+            UnaryOp.Neg => { if !prog.types.is_numeric(ot) && ok != TyKind.Vec { op_error(prog, ex.sp, "`-` needs a number", ot, mut diags) } }
+            UnaryOp.BitNot => { if ok != TyKind.Int && ok != TyKind.UntypedInt && ok != TyKind.Vec { op_error(prog, ex.sp, "`~` needs an integer", ot, mut diags) } }
+            _ => {}
+            }
+        }
+        ExprKind.Binary => check_operands(prog, ex, mut diags)
+        ExprKind.Index => {
+            let at = prog.types.infos[prog.expr_types[ex.lhs_id]]
+            if at.kind != TyKind.Array { continue }
+            let ix = ast.exprs[ex.rhs_id]
+            var known = false
+            var v u64 = 0
+            if ix.kind == ExprKind.IntLit {
+                known = true
+                v = parse_int_lit_u64(ast.strs[ix.text_id])
+            } else if prog.expr_res[ex.rhs_id].kind == ResKind.Const {
+                let c = prog.consts[prog.expr_res[ex.rhs_id].target_id]
+                known = c.has_int
+                v = c.int_val
+            }
+            if known && v >= at.arr_len {
+                var msg = String.from("index ")
+                msg.pushU64(v)
+                msg.pushStr(" is outside an array of ")
+                msg.pushU64(at.arr_len)
+                msg.pushStr(" elements")
+                diags.error("E0201", ex.sp, move msg)
+            }
+        }
+        ExprKind.Field => {
+            let er = prog.expr_res[i]
+            if (er.kind == ResKind.EnumLit || er.kind == ResKind.EnumCtor) && prog.enum_variants[er.aux_id].payloads_len > 0 {
+                diags.error("E0201", ex.sp, move quote1("the variant `", ast.strs[ex.text_id], "` needs its payload"))
+            }
+        }
+        ExprKind.StructLit => check_struct_lit(ast, prog, ex, t, mut diags)
+        ExprKind.If => {
+            if ex.extra_id == NO_ID || t == TY_VOID { continue }
+            let a = prog.expr_types[ex.rhs_id]
+            let b = prog.expr_types[ex.extra_id]
+            if a != b && a != TY_ERROR && b != TY_ERROR && !leaves_block(ast, prog, ex.rhs_id) && !leaves_block(ast, prog, ex.extra_id) && !same_value_type(prog, a, b) {
+                diags.error("E0201", ex.sp, move quote3("the branches of `if` have the types `", prog.types.mangle_of(a), "` and `", prog.types.mangle_of(b), "`"))
+            }
+        }
+        ExprKind.FString => {
+            for j in 0..<ex.items_len {
+                let p = ast.fstring_parts[ast.u32_pool[(ex.items_start + j).usize]]
+                if !p.is_expr { continue }
+                let pt = prog.expr_types[p.expr_id]
+                let pk = prog.types.kind_of(pt)
+                if pk {
+                TyKind.Int | TyKind.Error => { if p.has_prec { op_error(prog, p.sp, "a precision needs a floating-point value", pt, mut diags) } }
+                TyKind.Float => { if p.base != 0 { op_error(prog, p.sp, "a number base needs an integer", pt, mut diags) } }
+                TyKind.Str | TyKind.String | TyKind.Bool => { if p.base != 0 || p.has_prec || p.zero_pad { op_error(prog, p.sp, "this format needs a number", pt, mut diags) } }
+                _ => op_error(prog, p.sp, "an f-string takes a number, `bool`, `Str` or `String`", pt, mut diags)
+                }
+            }
+        }
+        _ => {}
+        }
+    }
+}
+
+// The code generator converts between these types where the value is used.
+fn same_value_type(prog CheckedProg, a u32, b u32) bool {
+    let ak = prog.types.kind_of(a)
+    let bk = prog.types.kind_of(b)
+    ak == TyKind.Option || bk == TyKind.Option || ak == TyKind.Union || bk == TyKind.Union
+}
+
+fn check_operands(prog CheckedProg, ex ExprNode, mut diags DiagBag) {
+    let lt = prog.expr_types[ex.lhs_id]
+    let lk = prog.types.kind_of(lt)
+    if lk == TyKind.Error || prog.types.kind_of(prog.expr_types[ex.rhs_id]) == TyKind.Error { return }
+    let is_int = lk == TyKind.Int || lk == TyKind.UntypedInt
+    let is_num = is_int || lk == TyKind.Float || lk == TyKind.UntypedFloat
+    if ex.b_op {
+    BinOp.LogAnd | BinOp.LogOr => {
+        let rt = prog.expr_types[ex.rhs_id]
+        if lk != TyKind.Bool { op_error(prog, ex.sp, "`&&` and `||` need `bool` operands", lt, mut diags) } else if rt != TY_BOOL { op_error(prog, ex.sp, "`&&` and `||` need `bool` operands", rt, mut diags) }
+    }
+    BinOp.Add | BinOp.Sub | BinOp.Mul | BinOp.Div | BinOp.Mod => {
+        if lk == TyKind.Endian { op_error(prog, ex.sp, "arithmetic needs the `.native` value of an endian type", lt, mut diags) }
+        else if !is_num && lk != TyKind.Vec { op_error(prog, ex.sp, "arithmetic needs numbers or vectors", lt, mut diags) }
+    }
+    BinOp.BitAnd | BinOp.BitOr | BinOp.BitXor | BinOp.Shl | BinOp.Shr => {
+        if !is_int && lk != TyKind.Vec { op_error(prog, ex.sp, "a bit operation needs integers or vectors", lt, mut diags) }
+    }
+    BinOp.Lt | BinOp.Le | BinOp.Gt | BinOp.Ge => {
+        if !is_num { op_error(prog, ex.sp, "an order comparison needs numbers", lt, mut diags) }
+    }
+    BinOp.Eq | BinOp.Ne => {
+        let whole = if lk {
+        TyKind.Struct | TyKind.BitStruct | TyKind.Array | TyKind.Slice | TyKind.List | TyKind.Map | TyKind.Tuple | TyKind.View | TyKind.Vec => true
+        TyKind.Enum => prog.enums[prog.types.infos[lt].decl_id].has_payloads
+        _ => false
+        }
+        if whole { op_error(prog, ex.sp, "`==` and `!=` compare numbers, `bool`, plain enums, pointers and strings", lt, mut diags) }
+    }
+    _ => {}
+    }
+}
+
+fn check_struct_lit(ast Ast, prog CheckedProg, ex ExprNode, t u32, mut diags DiagBag) {
+    let ti = prog.types.infos[t]
+    for i in 0..<ex.items_len {
+        let si = ast.struct_inits[ast.u32_pool[(ex.items_start + i).usize]]
+        for j in 0..<i {
+            if ast.strs[ast.struct_inits[ast.u32_pool[(ex.items_start + j).usize]].field_name] != ast.strs[si.field_name] { continue }
+            diags.error("E0201", si.sp, move quote3("duplicate field `", ast.strs[si.field_name], "` in the literal of `", prog.types.mangle_of(t), "`"))
+            break
+        }
+        if ti.kind == TyKind.BitStruct && !prog.find_bitstruct_field(ti.decl_id, ast.strs[si.field_name].clone).2 {
+            diags.error("E0205", si.sp, move quote3("bitstruct `", prog.types.mangle_of(t), "` has no field `", ast.strs[si.field_name], "`"))
+        }
+    }
+    if ti.kind != TyKind.Struct { return }
+    let st = prog.structs[ti.decl_id]
+    for i in 0..<st.fields_len {
+        let name = prog.strs[prog.struct_fields[(st.fields_start + i).usize].name_id].clone
+        var found = false
+        for j in 0..<ex.items_len {
+            if ast.strs[ast.struct_inits[ast.u32_pool[(ex.items_start + j).usize]].field_name] == name { found = true }
+        }
+        if !found {
+            diags.error("E0201", ex.sp, move quote3("missing field `", name, "` in the literal of `", prog.types.mangle_of(t), "`"))
+            return
+        }
+    }
+}
+
+// Reports whether the code after the expression never runs.
+fn leaves_block(ast Ast, prog CheckedProg, eid u32) bool {
+    if eid == NO_ID { return false }
+    let ex = ast.exprs[eid]
+    if ex.kind {
+    ExprKind.Block => {
+        for i in 0..<ex.items_len {
+            let st = ast.stmts[ast.u32_pool[(ex.items_start + i).usize]]
+            if st.kind {
+            StmtKind.Return | StmtKind.Become | StmtKind.Break | StmtKind.Continue => return true
+            StmtKind.Expr | StmtKind.Let | StmtKind.Var => { if leaves_block(ast, prog, st.rhs_id) { return true } }
+            StmtKind.While => {
+                let endless = st.lhs_id == NO_ID || (ast.exprs[st.lhs_id].kind == ExprKind.BoolLit && ast.exprs[st.lhs_id].bool_val)
+                if endless && !breaks_loop(ast, st.rhs_id) { return true }
+            }
+            StmtKind.ForClause => { if st.rhs_id == NO_ID && !breaks_loop(ast, st.aux_start) { return true } }
+            _ => {}
+            }
+        }
+        leaves_block(ast, prog, ex.rhs_id)
+    }
+    ExprKind.If => ex.extra_id != NO_ID && leaves_block(ast, prog, ex.rhs_id) && leaves_block(ast, prog, ex.extra_id)
+    ExprKind.Switch => {
+        for i in 0..<ex.items_len {
+            if !leaves_block(ast, prog, ast.arms[ast.u32_pool[(ex.items_start + i).usize]].body_id) { return false }
+        }
+        // each other `if` with arms covers all values
+        var complete = !ex.tagless
+        if !ex.tagless {
+            let k = prog.types.kind_of(prog.expr_types[ex.lhs_id])
+            complete = k == TyKind.Enum || k == TyKind.Union || k == TyKind.Option || k == TyKind.Int || k == TyKind.BitStruct
+        }
+        for i in 0..<ex.items_len {
+            if ast.arms[ast.u32_pool[(ex.items_start + i).usize]].is_default { complete = true }
+        }
+        complete && ex.items_len > 0
+    }
+    ExprKind.Unsafe | ExprKind.ThreadScope => leaves_block(ast, prog, ex.lhs_id)
+    ExprKind.ReturnExpr | ExprKind.BreakExpr | ExprKind.ContinueExpr => true
+    _ => prog.is_exit_call(eid)
+    }
+}
+
+// Reports whether a `break` in `eid` leaves the loop around it.
+fn breaks_loop(ast Ast, eid u32) bool {
+    if eid == NO_ID { return false }
+    let ex = ast.exprs[eid]
+    if ex.kind {
+    ExprKind.BreakExpr => true
+    ExprKind.Block => {
+        for i in 0..<ex.items_len {
+            let st = ast.stmts[ast.u32_pool[(ex.items_start + i).usize]]
+            if st.kind {
+            StmtKind.Break => return true
+            StmtKind.While | StmtKind.ForIn | StmtKind.ForClause => {}
+            _ => { if breaks_loop(ast, st.rhs_id) { return true } }
+            }
+        }
+        breaks_loop(ast, ex.rhs_id)
+    }
+    ExprKind.If => breaks_loop(ast, ex.lhs_id) || breaks_loop(ast, ex.rhs_id) || breaks_loop(ast, ex.extra_id)
+    ExprKind.Switch => {
+        for i in 0..<ex.items_len {
+            if breaks_loop(ast, ast.arms[ast.u32_pool[(ex.items_start + i).usize]].body_id) { return true }
+        }
+        false
+    }
+    ExprKind.Unsafe | ExprKind.ThreadScope | ExprKind.Unary | ExprKind.Try => breaks_loop(ast, ex.lhs_id)
+    ExprKind.Coalesce | ExprKind.Binary => breaks_loop(ast, ex.lhs_id) || breaks_loop(ast, ex.rhs_id)
+    _ => false
+    }
+}

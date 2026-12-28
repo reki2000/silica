@@ -833,8 +833,7 @@ CaptureList   := CaptureItem ("," CaptureItem)* ","?
 CaptureItem   := ("move" | "mut")? Ident                 // 非スコープ spawn での `mut` はチェッカで E0311
 
 SelectExpr    := "select" "{" SelectArm* "}"
-SelectArm     := "case" SelectClause ":" Stmt*
-               | "default" ":" Stmt*
+SelectArm     := ( SelectClause | "_" ) "=>" ( Block | Stmt )
 SelectClause  := ("after_ms" | "after_us" | "after_ns") "(" Expr ")"
                | (Ident | "_") "=" Expr                  // `rx.recv` または `tx.send(val)`
                | Expr                                    // `rx.recv` または `tx.send(val)`

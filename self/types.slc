@@ -95,6 +95,14 @@ struct TypeArena {
     drop_cache List[u8] // 0=unknown, 1=false, 2=true, 3=visiting
 }
 
+fn str_less(a String, b String) bool {
+    let n = if a.len < b.len { a.len } else { b.len }
+    for i in 0..<n {
+        if a.byteAt(i) != b.byteAt(i) { return a.byteAt(i) < b.byteAt(i) }
+    }
+    a.len < b.len
+}
+
 impl TypeArena {
     mut fn push_predef(info TypeInfo, mangle Str) u32 {
         let id = self.infos.len.u32
@@ -237,6 +245,16 @@ impl TypeArena {
         if flat.len == 1 && has_none {
             return self.make_option(flat[0])
         }
+        // `A | B` and `B | A` are one type
+        for i in 1..<flat.len {
+            var j = i
+            for j > 0 && str_less(self.mangles[flat[j]], self.mangles[flat[j - 1]]) {
+                let t = flat[j]
+                flat[j] = flat[j - 1]
+                flat[j - 1] = t
+                j -= 1
+            }
+        }
         if has_none {
             flat.push(TY_NONE)
         }
@@ -258,6 +276,9 @@ impl TypeArena {
         ti.elems_len = flat.len.u32
         self.intern_type(ti, move mname)
     }
+
+    // Reports whether `u` is a union with more than one other member that may be `None`.
+    fn has_none(u u32) bool = self.kind_of(u) == TyKind.Union && self.elem_pool[(self.infos[u].elems_start + self.infos[u].elems_len - 1).usize] == TY_NONE
 
     fn union_index(u u32, member u32) (u32, bool) {
         if u == NO_ID || u.usize >= self.infos.len || self.infos[u].kind != TyKind.Union {

@@ -1,0 +1,70 @@
+package main
+
+struct Point {
+    x u32
+    y u32
+}
+
+struct Node {
+    val u32
+    next Own[Node] | None
+}
+
+fn make_opt_own(v u32, some_flag bool) Own[u64] | None {
+    if some_flag {
+        return Own[u64].new(v.u64)
+    }
+    none
+}
+
+pub fn main() {
+    // 1. Unified for cond / infinite for + struct field shorthand
+    var x u32 = 0
+    for x < 4 {
+        x += 1
+    }
+    var y u32 = 0
+    for {
+        y += 2
+        if y == 6 {
+            break
+        }
+    }
+    let pt = Point{x, y}
+    assertEq(pt.x.u64, 4)
+    assertEq(pt.y.u64, 6)
+
+    // 2. Own[T] | None 8-byte niche layout (0 tag bytes, NULL == None)
+
+    let o1 = make_opt_own(77, true)
+    assertTrue(o1 != none)
+    assertTrue(o1 != none)
+    if o1 != none {
+        assertEq(*o1, 77)
+    } else {
+        assertTrue(false)
+    }
+
+    let o2 = make_opt_own(0, false)
+    assertTrue(o2 == none)
+    assertTrue(o2 == none)
+    let fb = o2 ?? Own[u64].new(99)
+    assertEq(*fb, 99)
+
+    // 3. Recursive Own[Node] | None linked list with automatic recursive drop
+    let tail = Own[Node].new(Node{val: 20, next: none})
+    let head = Node{val: 10, next: move tail}
+    assertEq(head.val.u64, 10)
+    if head.next != none {
+        // verify non-null via ?? / switch
+    }
+    let n2 = head.next
+    if n2 {
+    Own[Node] =>
+        assertEq(n2.val.u64, 20)
+    _ =>
+        assertTrue(false)
+    }
+
+    os.println("NICHE_FOR_SHORTHAND_OK")
+}

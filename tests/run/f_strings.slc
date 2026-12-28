@@ -1,0 +1,34 @@
+package main
+
+fn greet(name Str) String {
+    f"hello {name}"
+}
+
+pub fn main() {
+    let pc u16 = 0x00A4
+    let addr u32 = 0x089000FF
+    let flags u8 = 0b01010011
+    let neg i32 = -42
+    let mnem Str = "ADDIU"
+    let fps f64 = 59.94
+    let ok bool = true
+
+    // Hex, binary, decimal zero-padding
+    let s1 = f"pc={pc:04x} addr={addr:08X} f={flags:08b}"
+    assertTrue(s1.eqStr("pc=00a4 addr=089000FF f=01010011"))
+
+    // Signed negative zero-padding & right alignment
+    let s2 = f"n={neg:05} r={neg:>5}"
+    assertTrue(s2.eqStr("n=-0042 r=  -42"))
+
+    // String left/right alignment, float precision, bool, escaped braces
+    let s3 = f"[{mnem:<8}] [{mnem:>8}] {fps:.2} {ok} {{ok}}"
+    assertTrue(s3.eqStr("[ADDIU   ] [   ADDIU] 59.94 true {ok}"))
+
+    // Owned String rvalue interpolation (must drop temporary with zero leaks under ASan+LSan)
+    let owned = String.from("Silica")
+    let s4 = f"{greet("world")} from {owned} ({1 + 2:02})"
+    assertTrue(s4.eqStr("hello world from Silica (03)"))
+
+    os.println("FSTRING_OK")
+}
