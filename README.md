@@ -18,6 +18,8 @@ Based on [`examples/sm83/sm83.slc`](examples/sm83/sm83.slc):
 ```silica
 package sm83
 
+import std.alu
+
 bitstruct Flags : u8 {
     z u1
     n u1
@@ -65,7 +67,7 @@ impl Sm83 {
         }
         bits(10_000, src u3) => {
             let v = bus.read8(src.u16)
-            let r = a.aluAdd(v, 0)
+            let r = alu.addU8(a, v, 0)
             a = r.val
             f ..z = r.z ..n = 0 ..h = r.h ..c = r.c
             4
@@ -112,7 +114,7 @@ slc --version
 
 | Example | Description |
 | :--- | :--- |
-| [`examples/sm83/`](examples/sm83/) | `Pocket8` (SM83 8-bit handheld) CPU core with `bitstruct`, `view`, `bits(...)`, `aluAdd`, `@export(flutter)`, and Dart FFI host ([`dart_host/`](examples/sm83/dart_host/)) |
+| [`examples/sm83/`](examples/sm83/) | `Pocket8` (SM83 8-bit handheld) CPU core with `bitstruct`, `view`, `bits(...)`, `std.alu`, `@export(flutter)`, and Dart FFI host ([`dart_host/`](examples/sm83/dart_host/)) |
 | [`examples/mandelbulb_flutter/`](examples/mandelbulb_flutter/) | 3D Mandelbulb raymarching animation computed on GPU (WGSL compute shader) and displayed in Flutter via `@export(flutter)` external `Texture` |
 | [`examples/mini_psp/`](examples/mini_psp/) | Multi-file Allegrex/VFPU subset using split `impl`, tuples, optionals, `bit(n)`, unaligned endian ops, and `math.*` |
 | [`examples/mini_lang/`](examples/mini_lang/) | Multi-file mini language lexer/AST/evaluator using tagged `enum`s, `List[T]`, `Map[K, V]`, and `String` |

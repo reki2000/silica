@@ -26,7 +26,7 @@ Compact, self-contained reference for writing idiomatic, compiler-clean Silica (
 ```silica
 package my_pkg
 import other_pkg            // qualified access: other_pkg.Foo
-import std.thread           // stdlib: std.thread, std.gpu
+import std.thread           // stdlib: std.alu, std.thread, std.gpu
 
 const MAX u32 = 256
 const LUT [_]u8 = [1, 2, 3] // `_` infers array length from initializer
@@ -122,7 +122,7 @@ for { if done { break } }             // infinite
 ## 5. Built-in Functions & Stdlib (`camelCase`)
 
 - **Core**: `sizeOf(T)`, `offsetOf(S, field)`, `bitcast(T, expr)`, `sliceFromRaw(ptr, len)` (in `unsafe`), `assertTrue(b)`, `assertEq(a, b)`, `debugAssert(b)`, `debugAssertEq(a, b)`, `printU64(n)`, `printI64(n)`, `printHex(n)`.
-- **Numeric / Bits**: `x.abs`, `x.sqrt`, `x.clamp(lo, hi)`, `a.aluAdd(b, cin)` / `a.aluSub(b, bin)` (returns `{val, z, h, c}`), `x.bit(n)`, `bits.concat(hi, lo)`.
+- **Numeric / Bits**: `x.abs`, `x.sqrt`, `x.clamp(lo, hi)`, `x.bit(n)`, `bits.concat(hi, lo)` (for ALU flags, `import std.alu`: `alu.addU8`/`alu.subU8`..`alu.addI64`/`alu.subI64`).
 - **Slices / Copies**: `s.len`, `s.splitAt(i)`, `s.splitAtMut(i)`, `s.swapAt(i, j)`, `dst.copyFrom(src)`, `s.copyWithin(dst, src, n)`, `bytes.as_u16le`..`as_u64be_mut`.
 - **`String`**: `String.new`, `String.from(s)`, `.len`, `.isEmpty`, `.byteAt(i)`, `.asBytes`, `.pushByte(b)`, `.pushStr(s)`, `.pushString(s)`, `.pushU64(n)`, `.clone`.
 - **`List[T]`**: `List[T].new`, `.len`, `.isEmpty`, `.push(v)`, `.pop()`, `.asSlice`, `.clone`.

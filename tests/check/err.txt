@@ -401,11 +401,12 @@ struct Box { x u8 }
 pub fn f(p *const Box) u8 = p.x
 === v02_builtins_cascade_and_tagless_switch E0410
 package a
+import std.alu
 struct Regs { a u8, b u8 }
 
 pub fn builtins(a u8, b u8) u16 {
-    let add = alu.add(a, b, 0)
-    let sub = alu.sub(add.val, 1, add.c)
+    let add = alu.addU8(a, b, 0)
+    let sub = alu.subU8(add.val, 1, add.c)
     let hc = bits.carryAt(3, a, b, sub.c)
     let ext = bits.extract(bits.concat(add.val, sub.val), 15, 8)
     let r = bits.rol(ext, 1)
@@ -1465,10 +1466,12 @@ package a
 fn f() { return 1 }
 === alu_not_integer E0201
 package a
-fn f(x f32) { let _ = alu.add(x, x, 0) }
+import std.alu
+fn f(x f32) { let _ = alu.addU8(x, x, 0) }
 === alu_other_type E0201
 package a
-fn f(x u8, y u16) { let _ = x.aluAdd(y, 0) }
+import std.alu
+fn f(x u8, y u16) { let _ = alu.addU8(x, y, 0) }
 === carry_bit_range E0201
 package a
 fn f(x u8) u1 = bits.carryAt(8, x, x, 0)
