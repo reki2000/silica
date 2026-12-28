@@ -17,6 +17,7 @@ enum StmtKind {
     Let
     Var
     LetTuple
+    LetBits // `let bits(op u6, imm u10) = x`
     Return
     Become
     Break
@@ -264,7 +265,7 @@ struct StmtNode {
     name u32     // Let/Var/ForIn val var (NO_ID if absent)
     keyName u32  // ForIn key var or NO_ID
     typeId u32   // Let/Var type or NO_ID
-    lhsId u32    // Assign LHS / ForIn iter / ForClause init / LetTuple names start
+    lhsId u32    // Assign LHS / ForIn iter / ForClause init / LetTuple names start / LetBits CaseItemNode id
     rhsId u32    // init / cond / return / become / assign RHS / ForIn body
     extraId u32  // ForClause post stmt / LetTuple names len
     auxStart u32 // ForClause body block expr id
@@ -278,7 +279,7 @@ struct ExprNode {
     auxTextId u32 // raw lit text (StringLit/CharLit) or index text (TupleIndex)
     uOp UnaryOp
     bOp BinOp
-    boolVal bool
+    boolVal bool // BoolLit value / IsTest `is not` / Switch `inline if`
     hasParens bool
     lhsId u32      // operand / left / callee / target / cond / scrutinee / opt / bitcast src
     rhsId u32      // right / index / hi / then / block tail / fallback / asm opts len
@@ -325,8 +326,29 @@ struct CaseItemNode {
 struct BitSegNode {
     kind BitSegKind
     textId u32 // raw pattern text or bound ident
-    typeId u32 // NO_ID for Raw
+    typeId u32 // NO_ID for Raw, and for a field whose size is a number
+    width u32  // the size of the field if it is a number
     sp Span
+}
+
+// Gives the bits that a part of `bits(...)` covers, or 0 if its type is not an integer type.
+fn bitSegWidth(ast Ast, seg BitSegNode) u32 {
+    var w u32 = 0
+    if seg.kind == BitSegKind.Raw {
+        let txt = ast.strs[seg.textId].clone
+        for k in 0..<txt.len { if txt.byteAt(k) != '_' { w += 1 } }
+        return w
+    }
+    if seg.typeId == NO_ID { return seg.width }
+    let tn = ast.types[seg.typeId]
+    if tn.kind != TypeKind.Named || tn.name == NO_ID { return 0 }
+    let name = ast.strs[tn.name].clone
+    if name.len < 2 || (name.byteAt(0) != 'u' && name.byteAt(0) != 'i') { return 0 }
+    for k in 1..<name.len {
+        let c = name.byteAt(k)
+        if c >= '0' && c <= '9' { w = w * 10 + (c - '0').u32 }
+    }
+    w
 }
 
 // One step of a cascade. The target of the cascade is the hidden variable CASCADE_TARGET in `exprId`.
@@ -551,7 +573,7 @@ impl Ast {
         if s.kind {
             StmtKind.Let | StmtKind.Var | StmtKind.Return | StmtKind.Become | StmtKind.Defer | StmtKind.Expr =>
                 s.rhsId = self.cloneExpr(s.rhsId)
-            StmtKind.LetTuple =>
+            StmtKind.LetTuple | StmtKind.LetBits =>
                 s.rhsId = self.cloneExpr(s.rhsId)
             StmtKind.Assign | StmtKind.While | StmtKind.ForIn => {
                 s.lhsId = self.cloneExpr(s.lhsId)

@@ -64,6 +64,8 @@ test("contextual words are names elsewhere", async () => {
   await expect("let view = error.as", { view: "variable.other.definition", as: "variable.other.member" });
   await expect("for i, v in items {", { for: "keyword.control", in: "keyword.operator.word" });
   await expect("x.if = 1", { if: "variable.other.member" });
+  await expect("inline if x {", { inline: "keyword.control", if: "keyword.control" });
+  await expect("let bits(op 6, imm i16) = ins", { let: "storage.type", bits: "support.function", 6: "constant.numeric.integer", i16: "support.type.primitive" });
 });
 
 test("numbers and ranges", async () => {

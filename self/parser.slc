@@ -1824,6 +1824,14 @@ impl ParserState {
         (sl.0, sl.1, tailId)
     }
 
+    // At `bits(name u6, ...)` and not at a variable `bits` with a type in parentheses.
+    fn atLetBits(sm SourceMap, toks List[Token]) bool {
+        if !self.atWord(sm, toks, "bits") || self.peek(toks, 1).kind != TokKind.LParen { return false }
+        let first = self.peek(toks, 2).kind
+        let second = self.peek(toks, 3).kind
+        first == TokKind.IntLit || ((first == TokKind.Ident || first == TokKind.Underscore) && (second == TokKind.Ident || second == TokKind.IntLit))
+    }
+
     mut fn parseLetStmt(sm SourceMap, toks List[Token], mut ast Ast, mut diags DiagBag, isMut bool, consumeTerm bool, stopMode u8) u32 {
         let start = tokSpan(self.advance(toks)) // let or var
         if self.at(toks, TokKind.LParen) {
@@ -1860,6 +1868,20 @@ impl ParserState {
             s.isMut = isMut
             s.lhsId = nSl.0
             s.extraId = nSl.1
+            s.rhsId = init
+            return ast.addStmt(s)
+        }
+
+        if self.atLetBits(sm, toks) {
+            let pat = self.parseBitPattern(sm, toks, mut ast, mut diags)
+            self.expect(sm, toks, mut diags, TokKind.Eq, "`=`")
+            let init = self.parseExpr(sm, toks, mut ast, mut diags, true)
+            if consumeTerm {
+                self.consumeStmtTerm(sm, toks, mut diags, stopMode)
+            }
+            var s = mkEmptyStmt(StmtKind.LetBits, self.spanFrom(toks, start))
+            s.isMut = isMut
+            s.lhsId = pat
             s.rhsId = init
             return ast.addStmt(s)
         }
@@ -2757,6 +2779,16 @@ impl ParserState {
                 if tokEqStr(sm, cur, "asm") && self.peek(toks, 1).kind == TokKind.LParen && !self.peek(toks, 1).afterNl {
                     return self.parseAsmExpr(sm, toks, mut ast, mut diags)
                 }
+                if tokEqStr(sm, cur, "inline") && self.peek(toks, 1).kind == TokKind.If && !self.peek(toks, 1).afterNl {
+                    self.advance(toks)
+                    let id = self.parseIfExpr(sm, toks, mut ast, mut diags)
+                    if ast.exprs[id].kind == ExprKind.Switch && !ast.exprs[id].tagless {
+                        ast.exprs[id].boolVal = true
+                    } else {
+                        self.err(toks, mut diags, self.spanFrom(toks, start), move String.from("`inline if` needs arms: `inline if x { 0..=3 => ... }`"))
+                    }
+                    return id
+                }
                 if tokEqStr(sm, cur, "spawn") && self.peek(toks, 1).kind == TokKind.Ident && !self.peek(toks, 1).afterNl {
                     self.advance(toks)
                     let callId = self.parsePostfix(sm, toks, mut ast, mut diags, allowStructLit)
@@ -3547,24 +3579,26 @@ impl ParserState {
                     kind: BitSegKind.Raw,
                     textId: ast.internStr(move sb),
                     typeId: NO_ID,
+                    width: 0,
                     sp: self.spanFrom(toks, sstart),
                 }))
-            } else if cur.kind == TokKind.Underscore {
-                self.advance(toks)
-                let tid = self.parseType(sm, toks, mut ast, mut diags)
-                segs.push(ast.addBitSeg(BitSegNode{
-                    kind: BitSegKind.Wild,
-                    textId: ast.internStr(move String.from("_")),
-                    typeId: tid,
-                    sp: self.spanFrom(toks, sstart),
-                }))
-            } else if cur.kind == TokKind.Ident {
+            } else if cur.kind == TokKind.Underscore || cur.kind == TokKind.Ident {
                 let tok = self.advance(toks)
-                let tid = self.parseType(sm, toks, mut ast, mut diags)
+                var tid = NO_ID
+                var width u32 = 0
+                if self.at(toks, TokKind.IntLit) {
+                    let w = parseIntLitU64(tokText(sm, self.cur(toks)))
+                    if w == 0 || w > 64 { self.errCurPlain(toks, mut diags, "a field of `bits(...)` has 1 to 64 bits") }
+                    width = w.min(64).u32
+                    self.advance(toks)
+                } else {
+                    tid = self.parseType(sm, toks, mut ast, mut diags)
+                }
                 segs.push(ast.addBitSeg(BitSegNode{
-                    kind: BitSegKind.Bind,
+                    kind: if cur.kind == TokKind.Ident { BitSegKind.Bind } else { BitSegKind.Wild },
                     textId: ast.internStr(move tokText(sm, tok)),
                     typeId: tid,
+                    width: width,
                     sp: self.spanFrom(toks, sstart),
                 }))
             } else {

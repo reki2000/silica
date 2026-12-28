@@ -1797,3 +1797,65 @@ pub fn main() {
     let a = [0.u32; n]
     printU64(a[0].u64)
 }
+=== let_bits_literal E0201
+package a
+pub fn main() {
+    let bits(1, a u7) = 200.u8
+    printU64(a.u64)
+}
+=== let_bits_width E0401
+package a
+pub fn main() {
+    let bits(a u7) = 200.u16
+    printU64(a.u64)
+}
+=== bits_number_width E0101
+package a
+pub fn main() {
+    let bits(a 0, b 65) = 1.u8
+    printU64(b.u64)
+}
+=== inline_if_expression E0201
+package a
+pub fn main() {
+    let x = 1.u8
+    inline if x + 1 { 1 => printU64(1), _ => {} }
+}
+=== inline_if_condition E0101
+package a
+pub fn main() {
+    let x = 1.u8
+    inline if x == 1 { printU64(1) }
+}
+=== inline_if_too_large E0201
+package a
+pub fn main() {
+    let x = 1.u32
+    inline if x { 0..=256 => printU64(1), _ => {} }
+}
+=== inline_if_repeated E0409
+package a
+pub fn main() {
+    let x = 1.u32
+    inline if x { 0..=2 => printU64(1), 2 => printU64(2), _ => {} }
+}
+=== inline_if_assign E0201
+package a
+pub fn main() {
+    var x = 1.u32
+    inline if x { 0..=2 => x += 1, _ => {} }
+}
+=== repeated_value E0409
+package a
+pub fn main() {
+    let x = 1.u32
+    if x { 2 => printU64(1), 2 => printU64(2), _ => {} }
+}
+=== const_arg_hidden_by_variable E0201
+package a
+const N u32 = 3
+fn w[N u32]() u32 = N
+pub fn main() {
+    let N = 5.u32
+    printU64(w[N]().u64)
+}

@@ -298,6 +298,18 @@ impl Bus for CpuBus {
         bits(11, _ u6) => ...
     }
     ```
+  - A field of `bits(...)` has a type, or only a number of bits. With a type, the variable has that type, and a signed type extends the sign. With a number, the variable has the type of the matched value, so that later arithmetic needs no conversion.
+  - `let bits(...)` takes the fields of an integer without a branch. It has only named fields and ignored ones (`_ 5`), and they must cover the whole integer (`E0401`). `var bits(...)` gives variables that can change.
+    ```silica
+    let bits(op 6, rs 5, rt 5, imm i16) = ins   // ins is u32: op, rs and rt are u32, imm is i16
+    ```
+- **`inline if`**: Makes a constant of a runtime value. `inline if x { ... }` gives each integer in its patterns an arm of its own with a copy of the body, and `x` is a constant in that copy, so it can be a constant argument. In the `_ =>` arm, `x` keeps its runtime value. `x` must be the name of a variable, and there can be up to 256 values:
+    ```silica
+    inline if format {
+        0..=15 => self.unpackLoop[format](src)   // 16 instances of `unpackLoop`
+        _ => self.unknown(format)
+    }
+    ```
 
 ## 7. Ownership, Borrowing & `view`s
 
@@ -415,7 +427,7 @@ A thread that waits looks at the queue for a short time and then sleeps.
 | `E0314` | The handle of `spawn` is not bound |
 | `E0315` | Unconsumed, discarded, or overwritten `@linear` value |
 | `E0401` | `bits(...)` pattern width mismatch vs scrutinee width |
-| `E0409` | Unreachable `bits(...)` arm (shadowed by preceding arms) |
+| `E0409` | Unreachable arm (shadowed by preceding arms, or a repeated value) |
 | `E0410` | Non-exhaustive branching `if` (missing concrete value, or missing `_ =>` on a tagless form used as a value) |
 | `E0412` | Expression statement without effect, or a dropped value that may be an `error` |
 | `E0501` | `@gpuLayout(storage|uniform)` or `@gpuPod` host/WGSL layout mismatch or disallowed field type |

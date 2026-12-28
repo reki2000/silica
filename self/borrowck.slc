@@ -1579,6 +1579,16 @@ impl BorrowChecker {
                 let tainted = self.valueEscapes(ast, prog, s.rhsId, tid)
                 self.defineLocal(ast, prog, blk, idx, name, tid, s.rhsId, s.sp, s.isMut, tainted, accs, mut diags)
             }
+            StmtKind.LetBits => {
+                self.check(ast, prog, s.rhsId, false, mut diags)
+                let ci = ast.caseItems[s.lhsId]
+                for k in 0..<ci.segsLen {
+                    let seg = ast.bitSegs[ast.u32Pool[(ci.segsStart + k).usize]]
+                    if seg.kind != BitSegKind.Bind { continue }
+                    let tid = prog.u32Pool[(prog.caseRes[s.lhsId].bindsStart + k).usize]
+                    self.defineLocal(ast, prog, blk, idx, ast.strs[seg.textId], tid, s.rhsId, seg.sp, s.isMut, false, List[Access].new, mut diags)
+                }
+            }
             StmtKind.LetTuple => {
                 self.check(ast, prog, s.rhsId, true, mut diags)
                 let rex = ast.exprs[s.rhsId]

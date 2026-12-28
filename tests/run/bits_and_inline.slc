@@ -1,0 +1,99 @@
+package main
+
+const LAST u32 = 6
+
+struct Vif {
+    sum u64
+}
+
+impl Vif {
+    mut fn put[FORMAT u32, PLAIN bool](x u32) { sum += (x * FORMAT + if PLAIN { 100 } else { 0 }).u64 }
+}
+
+fn width[N u32]() u32 = N * 10
+
+fn decode(ins u32) u32 {
+    let bits (op u6, rs u5, _ u5, imm i16) = ins
+    op.u32 * 1000 + rs.u32 * 100 + (imm.i32 + 40000).u32
+}
+
+fn plain(ins u32) u32 {
+    var bits (op 6, rs 5, _ 5, imm 16) = ins
+    op += 1
+    op * 1000 + rs * 100 + imm
+}
+
+fn arm(x u8) i32 = if x {
+    bits(1, a i3, b 4) => a.i32 * 100 + b.i32
+    bits(0, _ 7) => -1
+}
+
+fn sel(f u32) u32 = inline if f {
+    0..=3 | LAST => width[f]() + f
+    9 => {
+        let f = 77.u32
+        f
+    }
+    _ => f + 1000
+}
+
+fn neg(v i8) i32 = inline if v {
+    -2..=1 => {
+        let a = [0.u8; 4]
+        v.i32 * 2 + a.len.i32
+    }
+    _ => 0
+}
+
+fn nested(a u8, b u8) u32 = inline if a {
+    0..<2 => inline if b {
+        0..<3 => width[a * 3 + b]()
+        _ => 1
+    }
+    _ => 2
+}
+
+fn generic[K u32](x u32) u32 = inline if x { 0..=2 => width[x + K](), _ => K }
+
+const STEP u32 = 7
+fn addStep[M u32]() u32 = M + STEP
+fn renamed[STEP u32]() u32 = addStep[STEP]()
+
+pub fn main() {
+    assertEq(decode(0x8FA8FFF0), 35 * 1000 + 29 * 100 + 39984)
+    assertEq(plain(0x8FA8FFF0), 36 * 1000 + 29 * 100 + 0xFFF0)
+    assertEq(arm(0b1110_0101), -195)
+    assertEq(arm(5), -1)
+    assertEq(sel(0), 0)
+    assertEq(sel(2), 22)
+    assertEq(sel(6), 66)
+    assertEq(sel(9), 77)
+    assertEq(sel(5), 1005)
+    assertEq(neg(-2), 0)
+    assertEq(neg(1), 6)
+    assertEq(neg(3), 0)
+    assertEq(nested(1, 2), 50)
+    assertEq(nested(1, 3), 1)
+    assertEq(nested(2, 0), 2)
+    assertEq(generic[5](2), 70)
+    assertEq(generic[5](3), 5)
+    var v = Vif{sum: 0}
+    let format = 3.u32
+    for i in 0..<4 {
+        inline if i {
+            0..=2 => v.put[i, true](i)
+            _ => {
+                inline if format { 0..=15 => v.put[format, false](7), _ => {} }
+            }
+        }
+    }
+    assertEq(v.sum, 101 + 104 + 100 + 21)
+    let bits = 5.u32
+    assertEq(bits, 5)
+    let inline = 3.u32
+    assertEq(inline, 3)
+
+    // a constant of the package keeps its value where the caller has a parameter of that name
+    assertEq(renamed[1](), 8)
+    os.println("ok")
+}
