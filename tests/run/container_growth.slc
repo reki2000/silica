@@ -2,7 +2,7 @@ package container_growth
 
 // Lists and maps while they grow, keys of every short length, and ranges up to the limit of a type.
 
-fn key(len usize, seed usize) String{
+fn key(len usize, seed usize) String {
     var s = String.new
     for i in 0..<len { s.pushByte(97 + ((i * 7 + seed) % 26).u8) }
     s
@@ -69,10 +69,63 @@ fn test_ranges() {
     assertEq(n, 0)
 }
 
+struct Point { x i32, y i32 }
+
+fn total(l List[u32]) u32 {
+    var sum u32 = 0
+    for x in l { sum += x }
+    sum
+}
+
+fn make() List[u32] {
+    var l = List[u32].new
+    l.push(5)
+    l.push(6)
+    l
+}
+
+fn test_clone() {
+    let a = make()
+    var b = a.clone
+    b.push(7)
+    b[0] = 1
+    assertEq(a.len, 2)
+    assertEq(a[0], 5)
+    assertEq(total(b), 14)
+    assertEq(total(a.clone()), 11)
+    assertEq(make().clone.len, 2)
+    assertTrue(List[u32].new.clone.isEmpty)
+
+    var words = List[List[String]].new
+    for i in 0..<3 {
+        var row = List[String].new
+        for j in 0..<i { row.push(move f"{i}-{j}") }
+        words.push(move row)
+    }
+    var copy = words.clone
+    copy[2][1].pushStr("!")
+    assertTrue(words[2][1] == "2-1")
+    assertTrue(copy[2][1] == "2-1!")
+    copy = words.clone
+    assertTrue(copy[2][1] == "2-1")
+
+    var points = List[Point].new
+    points.push(Point{x: 1, y: 2})
+    let more = points.clone
+    points[0].x = 9
+    assertEq(more[0].x, 1)
+
+    var grid = List[[3]u8].new
+    grid.push([1, 2, 3])
+    let grid2 = grid.clone
+    assertEq(grid2[0][2], 3)
+}
+
 fn main() {
     test_lists()
     test_string_keys()
     test_int_keys()
     test_ranges()
+    test_clone()
     os.println("CONTAINER_GROWTH_OK")
 }

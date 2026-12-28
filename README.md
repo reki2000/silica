@@ -92,7 +92,7 @@ make test-selfhost-debug  # Run the full suite with ASan/UBSan + bounds checks
 
 `make bootstrap` compiles `bootstrap/slc_boot.c` into `bin/slc0`, builds `bin/slc1` and `bin/slc2` from [`self/`](self/), and verifies byte-for-byte convergence across `bootstrap/slc_boot.c`, `bin/s1_port.c`, and `bin/s2_port.c`. Run `make clean-bootstrap` to remove generated bootstrap artifacts.
 
-> Note: Building target programs via `slc build` / `slc run` invokes `/usr/bin/clang -std=c23`.
+> Note: Building target programs via `slc build` / `slc run` invokes `/usr/bin/clang -std=c23` (Clang 18 or later).
 
 ## CLI Overview
 

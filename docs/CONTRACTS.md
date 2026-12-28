@@ -185,6 +185,7 @@ v0.3 adds the following features. [GRAMMAR.md](GRAMMAR.md) has the current synta
 
 ### 6.5 Minimal `std.os` Built-ins (Safe, no `unsafe` required)
 - `os.argc` (`usize`), `os.argv(i usize)` (`String`)
+- `os.readLine()` (`String | None`)
 - `os.readFile(path)` (`String | None`), `os.writeFile(path, content)` (`bool`) — accept `String` or `Str`
 - `os.exec(cmd)` (`i32`), `os.execArgs(args List[String])` (`i32` via POSIX `fork`/`execvp`/`waitpid`)
 - `os.print(s)`, `os.println(s)`, `os.eprint(s)`, `os.eprintln(s)` — accept `String` or `Str`

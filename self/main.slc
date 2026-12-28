@@ -613,6 +613,10 @@ fn compile_c_with_clang(c_src String, out_path String, shared bool, emit_asm boo
     args.push(move String.from("-std=c23"))
     args.push(move opt.clone)
     args.push(move String.from("-fno-math-errno"))
+    if !debug && !is_wasm && !is_wasi && !shared {
+        // no exception passes through an executable, so the tables only make it larger
+        args.push(move String.from("-fno-asynchronous-unwind-tables"))
+    }
     if target_cpu.len > 0 {
         if is_wasm || is_wasi {
             var mc = String.from("-mcpu=")

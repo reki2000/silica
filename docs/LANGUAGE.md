@@ -307,6 +307,7 @@ A `let` variable, a parameter without `mut` or `move`, a loop variable, and a na
 - **Temporary values**: A value that owns memory needs a name before a part of it is read. Write `let a = f()` and then `a[0].len`, as `f()[0].len` is `E0305`. A slice of a temporary value is `E0305` too. Methods and arguments take a temporary value as it is, as in `f().len`, and parts of plain data are fine, as in `position().x`.
 - **Explicit copies**: Arrays and structs over 64 bytes move on assignment, so a large copy always shows in the source. These methods copy plain data, which owns no memory and is not `@noncopy`:
   - `value.clone` copies an array or a struct: `self.saved = self.regs.clone`.
+  - `list.clone` copies a `List[T]` into a new one. `T` is plain data, `String`, or such a list.
   - `dst.copyFrom(src)` copies an array or a slice over another: `b[0..<n].copyFrom(a[4..<4 + n])`. The lengths must be equal. This is checked at compile time for two arrays and otherwise at run time, in release builds too.
   - `s.copyWithin(from, to, count)` copies elements inside one array or slice. The ranges may overlap, and their bounds are always checked.
 - Slices (`[]T`, `mut []T`) and `view`s are second-class borrows and cannot be stored inside `struct` or `enum` fields (`E0301`).
@@ -375,6 +376,7 @@ A thread that waits looks at the queue for a short time and then sleeps.
 
 - `os.argc`, `os.argv(i)`
 - `os.readFile(path)` (`String | None`), `os.writeFile(path, content)` (`bool`)
+- `os.readLine()` (`String | None`) reads the next line of the standard input without its line ending, and gives `none` at the end
 - `os.exec(cmd)` (`i32`), `os.execArgs(args List[String])` (`i32`)
 - `os.print(s)`, `os.println(s)`, `os.eprint(s)`, `os.eprintln(s)`, `os.exit(code)`
 - `os.isDir(path)` (`bool`), `os.listDir(path)` (`List[String] | None`, sorted, excluding `.` and `..`)
