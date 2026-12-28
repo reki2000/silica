@@ -60,10 +60,10 @@ pub fn main() {
     }
     let n2 = head.next
     if n2 {
-    Own[Node] =>
-        assertEq(n2.val.u64, 20)
-    _ =>
-        assertTrue(false)
+        Own[Node] =>
+            assertEq(n2.val.u64, 20)
+        _ =>
+            assertTrue(false)
     }
 
     os.println("NICHE_FOR_SHORTHAND_OK")

@@ -21,17 +21,17 @@ fn early(n u32) u32 | None {
     if n == 0 { return none }
     if n == 1 { return 10 }
     if n {
-    2 => 20
-    3 => none
-    _ => half(n)
+        2 => 20
+        3 => none
+        _ => half(n)
     }
 }
 
 fn color(n u32) Color | None {
     if n {
-    0 => .Red
-    1 => .Green
-    _ => none
+        0 => .Red
+        1 => .Green
+        _ => none
     }
 }
 
@@ -43,29 +43,29 @@ fn label(n u32) String | None {
 
 fn size(s String | None) usize {
     if s {
-    v String => v.len
-    none => 0
+        v String => v.len
+        none => 0
     }
 }
 
 fn show(o u32 | None) {
     if o {
-    v u32 => num(v.u64)
-    none => os.println("none")
+        v u32 => num(v.u64)
+        none => os.println("none")
     }
 }
 
 fn has(o u32 | None) bool {
     if o {
-    u32 => true
-    none => false
+        u32 => true
+        none => false
     }
 }
 
 fn must(o u32 | None) u32 {
     if o {
-    v u32 => v
-    none => os.exit(1)
+        v u32 => v
+        none => os.exit(1)
     }
 }
 
@@ -87,9 +87,9 @@ fn main() {
     let a = if has(1) { three } else { none }
     let b = if has(none) { three } else { none }
     let c = if three {
-    1 => none
-    3 => three
-    _ => none
+        1 => none
+        3 => three
+        _ => none
     }
     show(a)
     show(b)
@@ -112,8 +112,8 @@ fn main() {
     n.name = String.from("other")
     show(n.size)
     if n.name {
-    s String => os.println(s)
-    none => os.println("none")
+        s String => os.println(s)
+        none => os.println("none")
     }
     n ..size = 12
     show(n.size)
@@ -128,12 +128,12 @@ fn main() {
     num(sum.u64)
 
     if color(1) {
-    c Color => os.println(if c == .Green { "green" } else { "red" })
-    none => os.println("none")
+        c Color => os.println(if c == .Green { "green" } else { "red" })
+        none => os.println("none")
     }
     if color(2) {
-    Color => os.println("color")
-    none => os.println("none")
+        Color => os.println("color")
+        none => os.println("none")
     }
 
     // Comparison with `none`, also on temporary values that own memory.

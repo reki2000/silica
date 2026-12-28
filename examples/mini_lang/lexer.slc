@@ -42,44 +42,44 @@ impl Parser {
 
     mut fn parseTerm(mut arena Arena) u32 | None {
         if self.parseFactor(mut arena) {
-        first u32 => {
-            var left = first
-            self.skipWs()
-            for self.pos < self.src.len && self.src.byteAt(self.pos) == 42 { // '*'
-                self.pos += 1
-                if self.parseFactor(mut arena) {
-                right u32 =>
-                        left = arena.add(move Expr.Mul(left, right))
-                none =>
-                        return none
-                }
+            first u32 => {
+                var left = first
                 self.skipWs()
+                for self.pos < self.src.len && self.src.byteAt(self.pos) == 42 { // '*'
+                    self.pos += 1
+                    if self.parseFactor(mut arena) {
+                        right u32 =>
+                            left = arena.add(move Expr.Mul(left, right))
+                        none =>
+                            return none
+                    }
+                    self.skipWs()
+                }
+                return left
             }
-            return left
-        }
-        none => {}
+            none => {}
         }
         none
     }
 
     mut fn parseExpr(mut arena Arena) u32 | None {
         if self.parseTerm(mut arena) {
-        first u32 => {
-            var left = first
-            self.skipWs()
-            for self.pos < self.src.len && self.src.byteAt(self.pos) == 43 { // '+'
-                self.pos += 1
-                if self.parseTerm(mut arena) {
-                right u32 =>
-                        left = arena.add(move Expr.Add(left, right))
-                none =>
-                        return none
-                }
+            first u32 => {
+                var left = first
                 self.skipWs()
+                for self.pos < self.src.len && self.src.byteAt(self.pos) == 43 { // '+'
+                    self.pos += 1
+                    if self.parseTerm(mut arena) {
+                        right u32 =>
+                            left = arena.add(move Expr.Add(left, right))
+                        none =>
+                            return none
+                    }
+                    self.skipWs()
+                }
+                return left
             }
-            return left
-        }
-        none => {}
+            none => {}
         }
         none
     }

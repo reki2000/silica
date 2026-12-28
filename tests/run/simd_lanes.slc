@@ -38,6 +38,6 @@ fn main() i32 {
     assertEq(sl[3], 8)
     assertEq(A + T[0] + T[1], 50)
     let r i32 = if N { -5 => 0
-    _ => 1 }
+        _ => 1 }
     r
 }

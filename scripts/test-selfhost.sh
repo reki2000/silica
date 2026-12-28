@@ -668,6 +668,15 @@ fn pair(xs []u8, t (u32, u32), p *const u8) (u32, []u8) {
     unsafe { *p }
     let q = P{a: [[1, 2, 3], [4, 5, 6]], b: List[[4]u32].new[0]}
     if xs[1] is u8 {}
+    if xs[2] {
+        0 => {
+            let a = 1    // neighbouring
+            let long = 2 // comments align
+        }
+        // the second arm
+        1 | 2 => q.a[0][0] += 1
+        _ => {}
+    }
     call(Q{
         a: -1,
         b: Q{},
@@ -681,6 +690,13 @@ if "$SLC" fmt "$TMPDIR/canon_out.slc" 2>"$TMPDIR/err.txt" && diff "$TMPDIR/canon
 else
     fail "fmt changes a canonical file: $(cat "$TMPDIR/err.txt")"
 fi
+
+# the sources of the repository are in canonical form
+mkdir -p "$TMPDIR/formatted"
+cp -R self stdlib examples tests/run "$TMPDIR/formatted/"
+find "$TMPDIR/formatted" -name '*.slc' | while read -r f; do "$SLC" fmt "$f" >/dev/null; done
+out="$(for d in self stdlib examples; do diff -rq "$d" "$TMPDIR/formatted/$d" || true; done; diff -rq tests/run "$TMPDIR/formatted/run" || true)"
+if [ -z "$out" ]; then pass; else fail "run slc fmt on these files: $out"; fi
 
 cat >"$TMPDIR/read_line.slc" <<'EOF'
 package main

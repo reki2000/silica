@@ -116,8 +116,8 @@ pub fn main() {
     enc.copyBuffer(vspan, mut vramBuf, 0)
     var pass = enc.beginCompute("demo_pass")
     pass
-        ..kernelDyn(ks, 0, paramOff)
-        ..dispatch1D(primSpan.count, 64)
+    ..kernelDyn(ks, 0, paramOff)
+    ..dispatch1D(primSpan.count, 64)
     pass.end()
     let ticket = enc.copyToReadback(vramBuf, 0, 4, mut readback)
     let _sub = dev.submit(move enc)

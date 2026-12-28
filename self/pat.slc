@@ -138,58 +138,58 @@ fn checkIntSwitchPatterns(ast Ast, prog CheckedProg, ex ExprNode, scrutWidth u8,
             let cid = ast.u32Pool[(arm.itemsStart + j).usize]
             let ci = ast.caseItems[cid]
             if ci.kind {
-            CaseItemKind.Wildcard => {
-                hasDefault = true
-            }
-            CaseItemKind.BitPat => {
-                hasBitpat = true
-                let r = buildBitpatCube(ast, prog, ci, scrutWidth, mut diags)
-                if r.1 {
-                    if isCubeCovered(r.0, covered) {
-                        diags.errorStr("E0409", ci.sp, "unreachable `bits(...)` pattern shadowed by earlier arm")
-                    } else {
-                        covered.push(r.0)
-                        uncovered = subtractCubeFromSet(uncovered, r.0)
+                CaseItemKind.Wildcard => {
+                    hasDefault = true
+                }
+                CaseItemKind.BitPat => {
+                    hasBitpat = true
+                    let r = buildBitpatCube(ast, prog, ci, scrutWidth, mut diags)
+                    if r.1 {
+                        if isCubeCovered(r.0, covered) {
+                            diags.errorStr("E0409", ci.sp, "unreachable `bits(...)` pattern shadowed by earlier arm")
+                        } else {
+                            covered.push(r.0)
+                            uncovered = subtractCubeFromSet(uncovered, r.0)
+                        }
                     }
                 }
-            }
-            CaseItemKind.Int => {
-                let bv = caseBoundValue(ast, ci.textId)
-                if bv.1 {
-                    let c = BitCube{mask: wmask, val: bv.0 & wmask}
-                    if isCubeCovered(c, covered) {
-                        diags.errorStr("E0409", ci.sp, "unreachable pattern shadowed by earlier arm")
-                    } else {
-                        covered.push(c)
-                        uncovered = subtractCubeFromSet(uncovered, c)
-                    }
-                }
-            }
-            CaseItemKind.IntRange => {
-                let lo = caseBoundValue(ast, ci.textId)
-                let hi = caseBoundValue(ast, ci.auxTextId)
-                if lo.1 && hi.1 {
-                    let hiIncl = if ci.halfOpen {
-                        if hi.0 == 0 { 0 } else { hi.0 - 1 }
-                    } else {
-                        hi.0
-                    }
-                    if hiIncl >= lo.0 && (hiIncl - lo.0) <= 256 {
-                        var v = lo.0
-                        for v <= hiIncl {
-                            let c = BitCube{mask: wmask, val: v & wmask}
+                CaseItemKind.Int => {
+                    let bv = caseBoundValue(ast, ci.textId)
+                    if bv.1 {
+                        let c = BitCube{mask: wmask, val: bv.0 & wmask}
+                        if isCubeCovered(c, covered) {
+                            diags.errorStr("E0409", ci.sp, "unreachable pattern shadowed by earlier arm")
+                        } else {
                             covered.push(c)
                             uncovered = subtractCubeFromSet(uncovered, c)
-                            if v == hiIncl { break }
-                            v += 1
                         }
-                    } else {
-                        // Large range: mark as handled conservatively for exhaustiveness
-                        hasDefault = true
                     }
                 }
-            }
-            _ => {}
+                CaseItemKind.IntRange => {
+                    let lo = caseBoundValue(ast, ci.textId)
+                    let hi = caseBoundValue(ast, ci.auxTextId)
+                    if lo.1 && hi.1 {
+                        let hiIncl = if ci.halfOpen {
+                            if hi.0 == 0 { 0 } else { hi.0 - 1 }
+                        } else {
+                            hi.0
+                        }
+                        if hiIncl >= lo.0 && (hiIncl - lo.0) <= 256 {
+                            var v = lo.0
+                            for v <= hiIncl {
+                                let c = BitCube{mask: wmask, val: v & wmask}
+                                covered.push(c)
+                                uncovered = subtractCubeFromSet(uncovered, c)
+                                if v == hiIncl { break }
+                                v += 1
+                            }
+                        } else {
+                            // Large range: mark as handled conservatively for exhaustiveness
+                            hasDefault = true
+                        }
+                    }
+                }
+                _ => {}
             }
         }
     }
@@ -228,22 +228,22 @@ fn exprIsPureNoEffect(ast Ast, prog CheckedProg, eid u32) bool {
     }
     let ex = ast.exprs[eid]
     if ex.kind {
-    ExprKind.IntLit | ExprKind.FloatLit | ExprKind.StringLit | ExprKind.CharLit |
+        ExprKind.IntLit | ExprKind.FloatLit | ExprKind.StringLit | ExprKind.CharLit |
             ExprKind.BoolLit | ExprKind.NoneLit | ExprKind.Ident | ExprKind.SelfRef |
             ExprKind.SizeOf | ExprKind.OffsetOf | ExprKind.Closure =>
             true
-    ExprKind.Unary =>
+        ExprKind.Unary =>
             exprIsPureNoEffect(ast, prog, ex.lhsId)
-    ExprKind.Binary | ExprKind.Range =>
+        ExprKind.Binary | ExprKind.Range =>
             exprIsPureNoEffect(ast, prog, ex.lhsId) && exprIsPureNoEffect(ast, prog, ex.rhsId)
-    ExprKind.IsTest | ExprKind.Bitcast | ExprKind.TupleIndex | ExprKind.PtrField =>
+        ExprKind.IsTest | ExprKind.Bitcast | ExprKind.TupleIndex | ExprKind.PtrField =>
             exprIsPureNoEffect(ast, prog, ex.lhsId)
-    ExprKind.Field => {
-        let rk = prog.exprRes[eid].kind
-        (rk == ResKind.Field || rk == ResKind.BitField || rk == ResKind.SliceLen || rk == ResKind.Convert || rk == ResKind.EnumLit || rk == ResKind.Const) &&
-            exprIsPureNoEffect(ast, prog, ex.lhsId)
-    }
-    _ =>
+        ExprKind.Field => {
+            let rk = prog.exprRes[eid].kind
+            (rk == ResKind.Field || rk == ResKind.BitField || rk == ResKind.SliceLen || rk == ResKind.Convert || rk == ResKind.EnumLit || rk == ResKind.Const) &&
+                exprIsPureNoEffect(ast, prog, ex.lhsId)
+        }
+        _ =>
             false
     }
 }

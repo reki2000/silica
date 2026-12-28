@@ -55,11 +55,11 @@ fn checkAttrs(ast Ast, mut diags DiagBag) {
             if a.name == NO_ID { continue }
             let n = ast.strs[a.name].clone
             let known = if kind {
-            DeclKind.Struct => n == "repr" || n == "state" || n == "noncopy" || n == "linear" || n == "gpuLayout" || n == "gpuPod" || n == "drop" || n == "unsafeSend" || n == "nonsend"
-            DeclKind.Fn => n == "interp" || n == "cc" || n == "export" || n == "inline"
-            DeclKind.Enum | DeclKind.Error => n == "repr" || n == "state" || n == "noncopy"
-            DeclKind.BitStruct => n == "state"
-            _ => false
+                DeclKind.Struct => n == "repr" || n == "state" || n == "noncopy" || n == "linear" || n == "gpuLayout" || n == "gpuPod" || n == "drop" || n == "unsafeSend" || n == "nonsend"
+                DeclKind.Fn => n == "interp" || n == "cc" || n == "export" || n == "inline"
+                DeclKind.Enum | DeclKind.Error => n == "repr" || n == "state" || n == "noncopy"
+                DeclKind.BitStruct => n == "state"
+                _ => false
             }
             if !known { diags.error("E0201", a.sp, move quote1("unknown attribute `@", n, "` here")) }
         }
@@ -74,10 +74,10 @@ fn checkUniqueNames(ast Ast, prog CheckedProg, mut diags DiagBag) {
             let d = ast.decls[ast.u32Pool[(f.declsStart + di).usize]].clone
             if d.name == NO_ID { continue }
             let space = if d.kind {
-            DeclKind.Struct | DeclKind.Enum | DeclKind.Error | DeclKind.BitStruct | DeclKind.View | DeclKind.Interface => "type"
-            DeclKind.Const => "constant"
-            DeclKind.Fn => "function"
-            _ => continue
+                DeclKind.Struct | DeclKind.Enum | DeclKind.Error | DeclKind.BitStruct | DeclKind.View | DeclKind.Interface => "type"
+                DeclKind.Const => "constant"
+                DeclKind.Fn => "function"
+                _ => continue
             }
             let name = ast.strs[d.name].clone
             var key = String.from(space)
@@ -93,22 +93,22 @@ fn checkUniqueNames(ast Ast, prog CheckedProg, mut diags DiagBag) {
                 var member = NO_ID
                 var sp = d.sp
                 if d.kind {
-                DeclKind.Struct => { member = ast.fields[id].name; sp = ast.fields[id].sp }
-                DeclKind.Enum | DeclKind.Error => { member = ast.variants[id].name; sp = ast.variants[id].sp }
-                DeclKind.BitStruct => { if !ast.bitFields[id].isWild { member = ast.bitFields[id].name }; sp = ast.bitFields[id].sp }
-                DeclKind.View => { member = ast.viewFields[id].name; sp = ast.viewFields[id].sp }
-                DeclKind.Fn => { member = ast.params[id].name; sp = ast.params[id].sp }
-                _ => {}
+                    DeclKind.Struct => { member = ast.fields[id].name; sp = ast.fields[id].sp }
+                    DeclKind.Enum | DeclKind.Error => { member = ast.variants[id].name; sp = ast.variants[id].sp }
+                    DeclKind.BitStruct => { if !ast.bitFields[id].isWild { member = ast.bitFields[id].name }; sp = ast.bitFields[id].sp }
+                    DeclKind.View => { member = ast.viewFields[id].name; sp = ast.viewFields[id].sp }
+                    DeclKind.Fn => { member = ast.params[id].name; sp = ast.params[id].sp }
+                    _ => {}
                 }
                 if member == NO_ID || ast.strs[member].eqStr("_") { continue }
                 for j in 0..<i {
                     let other = ast.u32Pool[(d.itemsStart + j).usize]
                     let same = if d.kind {
-                    DeclKind.Struct => ast.strs[ast.fields[other].name] == ast.strs[member]
-                    DeclKind.Enum | DeclKind.Error => ast.strs[ast.variants[other].name] == ast.strs[member]
-                    DeclKind.BitStruct => !ast.bitFields[other].isWild && ast.strs[ast.bitFields[other].name] == ast.strs[member]
-                    DeclKind.View => ast.strs[ast.viewFields[other].name] == ast.strs[member]
-                    _ => ast.strs[ast.params[other].name] == ast.strs[member]
+                        DeclKind.Struct => ast.strs[ast.fields[other].name] == ast.strs[member]
+                        DeclKind.Enum | DeclKind.Error => ast.strs[ast.variants[other].name] == ast.strs[member]
+                        DeclKind.BitStruct => !ast.bitFields[other].isWild && ast.strs[ast.bitFields[other].name] == ast.strs[member]
+                        DeclKind.View => ast.strs[ast.viewFields[other].name] == ast.strs[member]
+                        _ => ast.strs[ast.params[other].name] == ast.strs[member]
                     }
                     if !same { continue }
                     let code = if d.kind { DeclKind.BitStruct => "E0205", DeclKind.View => "E0206", _ => "E0201" }
@@ -137,15 +137,15 @@ fn checkMemberNames(ast Ast, prog CheckedProg, mut diags DiagBag) {
         let ti = prog.types.infos[f.ownerTypeId]
         var clash = false
         if ti.kind {
-        TyKind.Struct => clash = prog.findStructField(ti.declId, name.clone).2
-        TyKind.BitStruct => clash = name == "raw" || prog.findBitstructField(ti.declId, name.clone).2
-        TyKind.View => {
-            let v = prog.views[ti.declId]
-            for j in 0..<v.fieldsLen {
-                if prog.strs[prog.viewFields[(v.fieldsStart + j).usize].nameId] == name { clash = true }
+            TyKind.Struct => clash = prog.findStructField(ti.declId, name.clone).2
+            TyKind.BitStruct => clash = name == "raw" || prog.findBitstructField(ti.declId, name.clone).2
+            TyKind.View => {
+                let v = prog.views[ti.declId]
+                for j in 0..<v.fieldsLen {
+                    if prog.strs[prog.viewFields[(v.fieldsStart + j).usize].nameId] == name { clash = true }
+                }
             }
-        }
-        _ => {}
+            _ => {}
         }
         if clash {
             diags.error("E0201", ast.decls[f.declId].sp, move quote3("`", prog.types.mangleOf(f.ownerTypeId), "` declares both a field and a method without arguments with the name `", name, "`"))
@@ -270,58 +270,58 @@ fn gpuTypeLayout(ast Ast, prog CheckedProg, tid u32, uniform bool, sp Span, dept
     if tid == TY_ERROR || tid == NO_ID || depth > 32 { return (0, 1, false) }
     let ti = prog.types.infos[tid]
     if ti.kind {
-    TyKind.Int | TyKind.Float => { if ti.width == 32 && !ti.isUsize { return (4, 4, true) } }
-    TyKind.BitStruct => {
-        let b = prog.types.infos[prog.bitstructs[ti.declId].backingType]
-        if b.kind == TyKind.Int && b.width == 32 { return (4, 4, true) }
-    }
-    TyKind.Vec => { if ti.arrLen == 4 && prog.types.infos[ti.elem].width == 32 { return (16, 16, true) } }
-    TyKind.Array => {
-        let e = gpuTypeLayout(ast, prog, ti.elem, uniform, sp, depth + 1, mut diags)
-        if !e.2 { return e }
-        let ek = prog.types.kindOf(ti.elem)
-        if (ek == TyKind.Int || ek == TyKind.Float) && ti.arrLen >= 2 && ti.arrLen <= 4 {
-            // these are the vectors of WGSL
-            return (4 * ti.arrLen, if ti.arrLen == 2 { 8 } else { 16 }, true)
+        TyKind.Int | TyKind.Float => { if ti.width == 32 && !ti.isUsize { return (4, 4, true) } }
+        TyKind.BitStruct => {
+            let b = prog.types.infos[prog.bitstructs[ti.declId].backingType]
+            if b.kind == TyKind.Int && b.width == 32 { return (4, 4, true) }
         }
-        let stride = alignUp(e.0, e.1)
-        if uniform && stride % 16 != 0 {
-            diags.error("E0501", sp, move quote1("the elements of `", prog.types.mangleOf(tid), "` need a multiple of 16 bytes in the `uniform` layout"))
-            return (0, 1, false)
-        }
-        return (stride * ti.arrLen, e.1, true)
-    }
-    TyKind.Struct => {
-        if typeHas(ast, prog, tid, TypeTrait.OwnsMemory, 0) { return gpuTypeError(prog, tid, sp, mut diags) }
-        let st = prog.structs[ti.declId]
-        let name = prog.strs[st.nameId].clone
-        var cOff u64 = 0
-        var wOff u64 = 0
-        var cAlign u64 = 1
-        var wAlign u64 = if uniform { 16 } else { 1 }
-        for i in 0..<st.fieldsLen {
-            let f = prog.structFields[(st.fieldsStart + i).usize]
-            let fsp = if st.declId != NO_ID { ast.fields[ast.u32Pool[(ast.decls[st.declId].itemsStart + i).usize]].sp } else { sp }
-            let w = gpuTypeLayout(ast, prog, f.typeId, uniform, fsp, depth + 1, mut diags)
-            if !w.2 { return (0, 1, false) }
-            let c = typeLayout(prog, f.typeId, 0)
-            if alignUp(cOff, c.1) != cOff || alignUp(wOff, w.1) != wOff {
-                diags.error("E0501", fsp, move quote3("padding before the field `", prog.strs[f.nameId], "` of `", name, "`; add a `_pad` field of `u32` values before it"))
+        TyKind.Vec => { if ti.arrLen == 4 && prog.types.infos[ti.elem].width == 32 { return (16, 16, true) } }
+        TyKind.Array => {
+            let e = gpuTypeLayout(ast, prog, ti.elem, uniform, sp, depth + 1, mut diags)
+            if !e.2 { return e }
+            let ek = prog.types.kindOf(ti.elem)
+            if (ek == TyKind.Int || ek == TyKind.Float) && ti.arrLen >= 2 && ti.arrLen <= 4 {
+                // these are the vectors of WGSL
+                return (4 * ti.arrLen, if ti.arrLen == 2 { 8 } else { 16 }, true)
+            }
+            let stride = alignUp(e.0, e.1)
+            if uniform && stride % 16 != 0 {
+                diags.error("E0501", sp, move quote1("the elements of `", prog.types.mangleOf(tid), "` need a multiple of 16 bytes in the `uniform` layout"))
                 return (0, 1, false)
             }
-            if c.1 > cAlign { cAlign = c.1 }
-            if w.1 > wAlign { wAlign = w.1 }
-            cOff += c.0
-            wOff += w.0
+            return (stride * ti.arrLen, e.1, true)
         }
-        let size = alignUp(wOff, wAlign)
-        if alignUp(cOff, cAlign) != cOff || (uniform && cOff != size) {
-            diags.error("E0501", sp, move quote1("padding at the end of `", name, "`; add a `_pad` field of `u32` values"))
-            return (0, 1, false)
+        TyKind.Struct => {
+            if typeHas(ast, prog, tid, TypeTrait.OwnsMemory, 0) { return gpuTypeError(prog, tid, sp, mut diags) }
+            let st = prog.structs[ti.declId]
+            let name = prog.strs[st.nameId].clone
+            var cOff u64 = 0
+            var wOff u64 = 0
+            var cAlign u64 = 1
+            var wAlign u64 = if uniform { 16 } else { 1 }
+            for i in 0..<st.fieldsLen {
+                let f = prog.structFields[(st.fieldsStart + i).usize]
+                let fsp = if st.declId != NO_ID { ast.fields[ast.u32Pool[(ast.decls[st.declId].itemsStart + i).usize]].sp } else { sp }
+                let w = gpuTypeLayout(ast, prog, f.typeId, uniform, fsp, depth + 1, mut diags)
+                if !w.2 { return (0, 1, false) }
+                let c = typeLayout(prog, f.typeId, 0)
+                if alignUp(cOff, c.1) != cOff || alignUp(wOff, w.1) != wOff {
+                    diags.error("E0501", fsp, move quote3("padding before the field `", prog.strs[f.nameId], "` of `", name, "`; add a `_pad` field of `u32` values before it"))
+                    return (0, 1, false)
+                }
+                if c.1 > cAlign { cAlign = c.1 }
+                if w.1 > wAlign { wAlign = w.1 }
+                cOff += c.0
+                wOff += w.0
+            }
+            let size = alignUp(wOff, wAlign)
+            if alignUp(cOff, cAlign) != cOff || (uniform && cOff != size) {
+                diags.error("E0501", sp, move quote1("padding at the end of `", name, "`; add a `_pad` field of `u32` values"))
+                return (0, 1, false)
+            }
+            return (size, wAlign, true)
         }
-        return (size, wAlign, true)
-    }
-    _ => {}
+        _ => {}
     }
     gpuTypeError(prog, tid, sp, mut diags)
 }
@@ -344,32 +344,32 @@ fn findCall(ast Ast, prog CheckedProg, eid u32) u32 {
     if eid == NO_ID { return NO_ID }
     let ex = ast.exprs[eid]
     if ex.kind {
-    ExprKind.Call | ExprKind.MethodCall | ExprKind.TypeAssoc | ExprKind.Field => {
-        if prog.exprRes[eid].kind {
-        ResKind.Func | ResKind.Method | ResKind.IndirectCall | ResKind.ListOp | ResKind.MapOp | ResKind.StringOp | ResKind.OsOp => return eid
-        _ => return NO_ID
+        ExprKind.Call | ExprKind.MethodCall | ExprKind.TypeAssoc | ExprKind.Field => {
+            if prog.exprRes[eid].kind {
+                ResKind.Func | ResKind.Method | ResKind.IndirectCall | ResKind.ListOp | ResKind.MapOp | ResKind.StringOp | ResKind.OsOp => return eid
+                _ => return NO_ID
+            }
         }
-    }
-    ExprKind.Binary => {
-        let l = findCall(ast, prog, ex.lhsId)
-        if l != NO_ID { l } else { findCall(ast, prog, ex.rhsId) }
-    }
-    ExprKind.Unary => if ex.uOp == UnaryOp.Addr { NO_ID } else { findCall(ast, prog, ex.lhsId) }
-    ExprKind.ArrayLit | ExprKind.TupleLit => {
-        for i in 0..<ex.itemsLen {
-            let c = findCall(ast, prog, ast.u32Pool[(ex.itemsStart + i).usize])
-            if c != NO_ID { return c }
+        ExprKind.Binary => {
+            let l = findCall(ast, prog, ex.lhsId)
+            if l != NO_ID { l } else { findCall(ast, prog, ex.rhsId) }
         }
-        NO_ID
-    }
-    ExprKind.StructLit => {
-        for i in 0..<ex.itemsLen {
-            let c = findCall(ast, prog, ast.structInits[ast.u32Pool[(ex.itemsStart + i).usize]].exprId)
-            if c != NO_ID { return c }
+        ExprKind.Unary => if ex.uOp == UnaryOp.Addr { NO_ID } else { findCall(ast, prog, ex.lhsId) }
+        ExprKind.ArrayLit | ExprKind.TupleLit => {
+            for i in 0..<ex.itemsLen {
+                let c = findCall(ast, prog, ast.u32Pool[(ex.itemsStart + i).usize])
+                if c != NO_ID { return c }
+            }
+            NO_ID
         }
-        NO_ID
-    }
-    _ => NO_ID
+        ExprKind.StructLit => {
+            for i in 0..<ex.itemsLen {
+                let c = findCall(ast, prog, ast.structInits[ast.u32Pool[(ex.itemsStart + i).usize]].exprId)
+                if c != NO_ID { return c }
+            }
+            NO_ID
+        }
+        _ => NO_ID
     }
 }
 
@@ -394,82 +394,82 @@ fn checkValues(ast Ast, prog CheckedProg, mut diags DiagBag) {
         let t = prog.exprTypes[i]
         if t == TY_ERROR || t == NO_ID { continue }
         if ex.kind {
-        ExprKind.IntLit => {
-            let ti = prog.types.infos[t]
-            if ti.kind != TyKind.Int { continue }
-            let v = parseIntLitU64(ast.strs[ex.textId])
-            let w = ti.width.u32
-            let neg = negated.has(i.u32)
-            let fits = if !ti.isSigned { v <= lowMask(w) && (!neg || v == 0) } else if neg { v <= (1.u64 << (w - 1)) } else { v <= lowMask(w - 1) }
-            if !fits {
-                diags.error("E0201", ex.sp, move quote3("integer literal `", ast.strs[ex.textId], "` does not fit in `", prog.types.mangleOf(t), "`"))
-            }
-        }
-        ExprKind.Unary => {
-            let ot = prog.exprTypes[ex.lhsId]
-            let ok = prog.types.kindOf(ot)
-            if ok == TyKind.Error { continue }
-            if ex.uOp {
-            UnaryOp.Not => { if ok != TyKind.Bool { opError(prog, ex.sp, "`!` needs a `bool`", ot, mut diags) } }
-            UnaryOp.Neg => { if !prog.types.isNumeric(ot) && ok != TyKind.Vec { opError(prog, ex.sp, "`-` needs a number", ot, mut diags) } }
-            UnaryOp.BitNot => { if ok != TyKind.Int && ok != TyKind.UntypedInt && ok != TyKind.Vec { opError(prog, ex.sp, "`~` needs an integer", ot, mut diags) } }
-            _ => {}
-            }
-        }
-        ExprKind.Binary => checkOperands(prog, ex, mut diags)
-        ExprKind.Index => {
-            let at = prog.types.infos[prog.exprTypes[ex.lhsId]]
-            if at.kind != TyKind.Array { continue }
-            let ix = ast.exprs[ex.rhsId]
-            var known = false
-            var v u64 = 0
-            if ix.kind == ExprKind.IntLit {
-                known = true
-                v = parseIntLitU64(ast.strs[ix.textId])
-            } else if prog.exprRes[ex.rhsId].kind == ResKind.Const {
-                let c = prog.consts[prog.exprRes[ex.rhsId].targetId]
-                known = c.hasInt
-                v = c.intVal
-            }
-            if known && v >= at.arrLen {
-                var msg = String.from("index ")
-                msg.pushU64(v)
-                msg.pushStr(" is outside an array of ")
-                msg.pushU64(at.arrLen)
-                msg.pushStr(" elements")
-                diags.error("E0201", ex.sp, move msg)
-            }
-        }
-        ExprKind.Field => {
-            let er = prog.exprRes[i]
-            if (er.kind == ResKind.EnumLit || er.kind == ResKind.EnumCtor) && prog.enumVariants[er.auxId].payloadsLen > 0 {
-                diags.error("E0201", ex.sp, move quote1("the variant `", ast.strs[ex.textId], "` needs its payload"))
-            }
-        }
-        ExprKind.StructLit => checkStructLit(ast, prog, ex, t, mut diags)
-        ExprKind.If => {
-            if ex.extraId == NO_ID || t == TY_VOID { continue }
-            let a = prog.exprTypes[ex.rhsId]
-            let b = prog.exprTypes[ex.extraId]
-            if a != b && a != TY_ERROR && b != TY_ERROR && !leavesBlock(ast, prog, ex.rhsId) && !leavesBlock(ast, prog, ex.extraId) && !sameValueType(prog, a, b) {
-                diags.error("E0201", ex.sp, move quote3("the branches of `if` have the types `", prog.types.mangleOf(a), "` and `", prog.types.mangleOf(b), "`"))
-            }
-        }
-        ExprKind.FString => {
-            for j in 0..<ex.itemsLen {
-                let p = ast.fstringParts[ast.u32Pool[(ex.itemsStart + j).usize]]
-                if !p.isExpr { continue }
-                let pt = prog.exprTypes[p.exprId]
-                let pk = prog.types.kindOf(pt)
-                if pk {
-                TyKind.Int | TyKind.Error => { if p.hasPrec { opError(prog, p.sp, "a precision needs a floating-point value", pt, mut diags) } }
-                TyKind.Float => { if p.base != 0 { opError(prog, p.sp, "a number base needs an integer", pt, mut diags) } }
-                TyKind.Str | TyKind.String | TyKind.Bool => { if p.base != 0 || p.hasPrec || p.zeroPad { opError(prog, p.sp, "this format needs a number", pt, mut diags) } }
-                _ => opError(prog, p.sp, "an f-string takes a number, `bool`, `Str` or `String`", pt, mut diags)
+            ExprKind.IntLit => {
+                let ti = prog.types.infos[t]
+                if ti.kind != TyKind.Int { continue }
+                let v = parseIntLitU64(ast.strs[ex.textId])
+                let w = ti.width.u32
+                let neg = negated.has(i.u32)
+                let fits = if !ti.isSigned { v <= lowMask(w) && (!neg || v == 0) } else if neg { v <= (1.u64 << (w - 1)) } else { v <= lowMask(w - 1) }
+                if !fits {
+                    diags.error("E0201", ex.sp, move quote3("integer literal `", ast.strs[ex.textId], "` does not fit in `", prog.types.mangleOf(t), "`"))
                 }
             }
-        }
-        _ => {}
+            ExprKind.Unary => {
+                let ot = prog.exprTypes[ex.lhsId]
+                let ok = prog.types.kindOf(ot)
+                if ok == TyKind.Error { continue }
+                if ex.uOp {
+                    UnaryOp.Not => { if ok != TyKind.Bool { opError(prog, ex.sp, "`!` needs a `bool`", ot, mut diags) } }
+                    UnaryOp.Neg => { if !prog.types.isNumeric(ot) && ok != TyKind.Vec { opError(prog, ex.sp, "`-` needs a number", ot, mut diags) } }
+                    UnaryOp.BitNot => { if ok != TyKind.Int && ok != TyKind.UntypedInt && ok != TyKind.Vec { opError(prog, ex.sp, "`~` needs an integer", ot, mut diags) } }
+                    _ => {}
+                }
+            }
+            ExprKind.Binary => checkOperands(prog, ex, mut diags)
+            ExprKind.Index => {
+                let at = prog.types.infos[prog.exprTypes[ex.lhsId]]
+                if at.kind != TyKind.Array { continue }
+                let ix = ast.exprs[ex.rhsId]
+                var known = false
+                var v u64 = 0
+                if ix.kind == ExprKind.IntLit {
+                    known = true
+                    v = parseIntLitU64(ast.strs[ix.textId])
+                } else if prog.exprRes[ex.rhsId].kind == ResKind.Const {
+                    let c = prog.consts[prog.exprRes[ex.rhsId].targetId]
+                    known = c.hasInt
+                    v = c.intVal
+                }
+                if known && v >= at.arrLen {
+                    var msg = String.from("index ")
+                    msg.pushU64(v)
+                    msg.pushStr(" is outside an array of ")
+                    msg.pushU64(at.arrLen)
+                    msg.pushStr(" elements")
+                    diags.error("E0201", ex.sp, move msg)
+                }
+            }
+            ExprKind.Field => {
+                let er = prog.exprRes[i]
+                if (er.kind == ResKind.EnumLit || er.kind == ResKind.EnumCtor) && prog.enumVariants[er.auxId].payloadsLen > 0 {
+                    diags.error("E0201", ex.sp, move quote1("the variant `", ast.strs[ex.textId], "` needs its payload"))
+                }
+            }
+            ExprKind.StructLit => checkStructLit(ast, prog, ex, t, mut diags)
+            ExprKind.If => {
+                if ex.extraId == NO_ID || t == TY_VOID { continue }
+                let a = prog.exprTypes[ex.rhsId]
+                let b = prog.exprTypes[ex.extraId]
+                if a != b && a != TY_ERROR && b != TY_ERROR && !leavesBlock(ast, prog, ex.rhsId) && !leavesBlock(ast, prog, ex.extraId) && !sameValueType(prog, a, b) {
+                    diags.error("E0201", ex.sp, move quote3("the branches of `if` have the types `", prog.types.mangleOf(a), "` and `", prog.types.mangleOf(b), "`"))
+                }
+            }
+            ExprKind.FString => {
+                for j in 0..<ex.itemsLen {
+                    let p = ast.fstringParts[ast.u32Pool[(ex.itemsStart + j).usize]]
+                    if !p.isExpr { continue }
+                    let pt = prog.exprTypes[p.exprId]
+                    let pk = prog.types.kindOf(pt)
+                    if pk {
+                        TyKind.Int | TyKind.Error => { if p.hasPrec { opError(prog, p.sp, "a precision needs a floating-point value", pt, mut diags) } }
+                        TyKind.Float => { if p.base != 0 { opError(prog, p.sp, "a number base needs an integer", pt, mut diags) } }
+                        TyKind.Str | TyKind.String | TyKind.Bool => { if p.base != 0 || p.hasPrec || p.zeroPad { opError(prog, p.sp, "this format needs a number", pt, mut diags) } }
+                        _ => opError(prog, p.sp, "an f-string takes a number, `bool`, `Str` or `String`", pt, mut diags)
+                    }
+                }
+            }
+            _ => {}
         }
     }
 }
@@ -488,29 +488,29 @@ fn checkOperands(prog CheckedProg, ex ExprNode, mut diags DiagBag) {
     let isInt = lk == TyKind.Int || lk == TyKind.UntypedInt
     let isNum = isInt || lk == TyKind.Float || lk == TyKind.UntypedFloat
     if ex.bOp {
-    BinOp.LogAnd | BinOp.LogOr => {
-        let rt = prog.exprTypes[ex.rhsId]
-        if lk != TyKind.Bool { opError(prog, ex.sp, "`&&` and `||` need `bool` operands", lt, mut diags) } else if rt != TY_BOOL { opError(prog, ex.sp, "`&&` and `||` need `bool` operands", rt, mut diags) }
-    }
-    BinOp.Add | BinOp.Sub | BinOp.Mul | BinOp.Div | BinOp.Mod => {
-        if lk == TyKind.Endian { opError(prog, ex.sp, "arithmetic needs the `.native` value of an endian type", lt, mut diags) }
-        else if !isNum && lk != TyKind.Vec { opError(prog, ex.sp, "arithmetic needs numbers or vectors", lt, mut diags) }
-    }
-    BinOp.BitAnd | BinOp.BitOr | BinOp.BitXor | BinOp.Shl | BinOp.Shr => {
-        if !isInt && lk != TyKind.Vec { opError(prog, ex.sp, "a bit operation needs integers or vectors", lt, mut diags) }
-    }
-    BinOp.Lt | BinOp.Le | BinOp.Gt | BinOp.Ge => {
-        if !isNum { opError(prog, ex.sp, "an order comparison needs numbers", lt, mut diags) }
-    }
-    BinOp.Eq | BinOp.Ne => {
-        let whole = if lk {
-        TyKind.Struct | TyKind.BitStruct | TyKind.Array | TyKind.Slice | TyKind.List | TyKind.Map | TyKind.Tuple | TyKind.View | TyKind.Vec => true
-        TyKind.Enum => prog.enums[prog.types.infos[lt].declId].hasPayloads
-        _ => false
+        BinOp.LogAnd | BinOp.LogOr => {
+            let rt = prog.exprTypes[ex.rhsId]
+            if lk != TyKind.Bool { opError(prog, ex.sp, "`&&` and `||` need `bool` operands", lt, mut diags) } else if rt != TY_BOOL { opError(prog, ex.sp, "`&&` and `||` need `bool` operands", rt, mut diags) }
         }
-        if whole { opError(prog, ex.sp, "`==` and `!=` compare numbers, `bool`, plain enums, pointers and strings", lt, mut diags) }
-    }
-    _ => {}
+        BinOp.Add | BinOp.Sub | BinOp.Mul | BinOp.Div | BinOp.Mod => {
+            if lk == TyKind.Endian { opError(prog, ex.sp, "arithmetic needs the `.native` value of an endian type", lt, mut diags) }
+            else if !isNum && lk != TyKind.Vec { opError(prog, ex.sp, "arithmetic needs numbers or vectors", lt, mut diags) }
+        }
+        BinOp.BitAnd | BinOp.BitOr | BinOp.BitXor | BinOp.Shl | BinOp.Shr => {
+            if !isInt && lk != TyKind.Vec { opError(prog, ex.sp, "a bit operation needs integers or vectors", lt, mut diags) }
+        }
+        BinOp.Lt | BinOp.Le | BinOp.Gt | BinOp.Ge => {
+            if !isNum { opError(prog, ex.sp, "an order comparison needs numbers", lt, mut diags) }
+        }
+        BinOp.Eq | BinOp.Ne => {
+            let whole = if lk {
+                TyKind.Struct | TyKind.BitStruct | TyKind.Array | TyKind.Slice | TyKind.List | TyKind.Map | TyKind.Tuple | TyKind.View | TyKind.Vec => true
+                TyKind.Enum => prog.enums[prog.types.infos[lt].declId].hasPayloads
+                _ => false
+            }
+            if whole { opError(prog, ex.sp, "`==` and `!=` compare numbers, `bool`, plain enums, pointers and strings", lt, mut diags) }
+        }
+        _ => {}
     }
 }
 
@@ -547,41 +547,41 @@ fn leavesBlock(ast Ast, prog CheckedProg, eid u32) bool {
     if eid == NO_ID { return false }
     let ex = ast.exprs[eid]
     if ex.kind {
-    ExprKind.Block => {
-        for i in 0..<ex.itemsLen {
-            let st = ast.stmts[ast.u32Pool[(ex.itemsStart + i).usize]]
-            if st.kind {
-            StmtKind.Return | StmtKind.Become | StmtKind.Break | StmtKind.Continue => return true
-            StmtKind.Expr | StmtKind.Let | StmtKind.Var => { if leavesBlock(ast, prog, st.rhsId) { return true } }
-            StmtKind.While => {
-                let endless = st.lhsId == NO_ID || (ast.exprs[st.lhsId].kind == ExprKind.BoolLit && ast.exprs[st.lhsId].boolVal)
-                if endless && !breaksLoop(ast, st.rhsId) { return true }
+        ExprKind.Block => {
+            for i in 0..<ex.itemsLen {
+                let st = ast.stmts[ast.u32Pool[(ex.itemsStart + i).usize]]
+                if st.kind {
+                    StmtKind.Return | StmtKind.Become | StmtKind.Break | StmtKind.Continue => return true
+                    StmtKind.Expr | StmtKind.Let | StmtKind.Var => { if leavesBlock(ast, prog, st.rhsId) { return true } }
+                    StmtKind.While => {
+                        let endless = st.lhsId == NO_ID || (ast.exprs[st.lhsId].kind == ExprKind.BoolLit && ast.exprs[st.lhsId].boolVal)
+                        if endless && !breaksLoop(ast, st.rhsId) { return true }
+                    }
+                    StmtKind.ForClause => { if st.rhsId == NO_ID && !breaksLoop(ast, st.auxStart) { return true } }
+                    _ => {}
+                }
             }
-            StmtKind.ForClause => { if st.rhsId == NO_ID && !breaksLoop(ast, st.auxStart) { return true } }
-            _ => {}
+            leavesBlock(ast, prog, ex.rhsId)
+        }
+        ExprKind.If => ex.extraId != NO_ID && leavesBlock(ast, prog, ex.rhsId) && leavesBlock(ast, prog, ex.extraId)
+        ExprKind.Switch => {
+            for i in 0..<ex.itemsLen {
+                if !leavesBlock(ast, prog, ast.arms[ast.u32Pool[(ex.itemsStart + i).usize]].bodyId) { return false }
             }
+            // each other `if` with arms covers all values
+            var complete = !ex.tagless
+            if !ex.tagless {
+                let k = prog.types.kindOf(prog.exprTypes[ex.lhsId])
+                complete = k == TyKind.Enum || k == TyKind.Union || k == TyKind.Option || k == TyKind.Int || k == TyKind.BitStruct
+            }
+            for i in 0..<ex.itemsLen {
+                if ast.arms[ast.u32Pool[(ex.itemsStart + i).usize]].isDefault { complete = true }
+            }
+            complete && ex.itemsLen > 0
         }
-        leavesBlock(ast, prog, ex.rhsId)
-    }
-    ExprKind.If => ex.extraId != NO_ID && leavesBlock(ast, prog, ex.rhsId) && leavesBlock(ast, prog, ex.extraId)
-    ExprKind.Switch => {
-        for i in 0..<ex.itemsLen {
-            if !leavesBlock(ast, prog, ast.arms[ast.u32Pool[(ex.itemsStart + i).usize]].bodyId) { return false }
-        }
-        // each other `if` with arms covers all values
-        var complete = !ex.tagless
-        if !ex.tagless {
-            let k = prog.types.kindOf(prog.exprTypes[ex.lhsId])
-            complete = k == TyKind.Enum || k == TyKind.Union || k == TyKind.Option || k == TyKind.Int || k == TyKind.BitStruct
-        }
-        for i in 0..<ex.itemsLen {
-            if ast.arms[ast.u32Pool[(ex.itemsStart + i).usize]].isDefault { complete = true }
-        }
-        complete && ex.itemsLen > 0
-    }
-    ExprKind.Unsafe | ExprKind.ThreadScope => leavesBlock(ast, prog, ex.lhsId)
-    ExprKind.ReturnExpr | ExprKind.BreakExpr | ExprKind.ContinueExpr => true
-    _ => prog.isExitCall(eid)
+        ExprKind.Unsafe | ExprKind.ThreadScope => leavesBlock(ast, prog, ex.lhsId)
+        ExprKind.ReturnExpr | ExprKind.BreakExpr | ExprKind.ContinueExpr => true
+        _ => prog.isExitCall(eid)
     }
 }
 
@@ -590,27 +590,27 @@ fn breaksLoop(ast Ast, eid u32) bool {
     if eid == NO_ID { return false }
     let ex = ast.exprs[eid]
     if ex.kind {
-    ExprKind.BreakExpr => true
-    ExprKind.Block => {
-        for i in 0..<ex.itemsLen {
-            let st = ast.stmts[ast.u32Pool[(ex.itemsStart + i).usize]]
-            if st.kind {
-            StmtKind.Break => return true
-            StmtKind.While | StmtKind.ForIn | StmtKind.ForClause => {}
-            _ => { if breaksLoop(ast, st.rhsId) { return true } }
+        ExprKind.BreakExpr => true
+        ExprKind.Block => {
+            for i in 0..<ex.itemsLen {
+                let st = ast.stmts[ast.u32Pool[(ex.itemsStart + i).usize]]
+                if st.kind {
+                    StmtKind.Break => return true
+                    StmtKind.While | StmtKind.ForIn | StmtKind.ForClause => {}
+                    _ => { if breaksLoop(ast, st.rhsId) { return true } }
+                }
             }
+            breaksLoop(ast, ex.rhsId)
         }
-        breaksLoop(ast, ex.rhsId)
-    }
-    ExprKind.If => breaksLoop(ast, ex.lhsId) || breaksLoop(ast, ex.rhsId) || breaksLoop(ast, ex.extraId)
-    ExprKind.Switch => {
-        for i in 0..<ex.itemsLen {
-            if breaksLoop(ast, ast.arms[ast.u32Pool[(ex.itemsStart + i).usize]].bodyId) { return true }
+        ExprKind.If => breaksLoop(ast, ex.lhsId) || breaksLoop(ast, ex.rhsId) || breaksLoop(ast, ex.extraId)
+        ExprKind.Switch => {
+            for i in 0..<ex.itemsLen {
+                if breaksLoop(ast, ast.arms[ast.u32Pool[(ex.itemsStart + i).usize]].bodyId) { return true }
+            }
+            false
         }
-        false
-    }
-    ExprKind.Unsafe | ExprKind.ThreadScope | ExprKind.Unary | ExprKind.Try => breaksLoop(ast, ex.lhsId)
-    ExprKind.Coalesce | ExprKind.Binary => breaksLoop(ast, ex.lhsId) || breaksLoop(ast, ex.rhsId)
-    _ => false
+        ExprKind.Unsafe | ExprKind.ThreadScope | ExprKind.Unary | ExprKind.Try => breaksLoop(ast, ex.lhsId)
+        ExprKind.Coalesce | ExprKind.Binary => breaksLoop(ast, ex.lhsId) || breaksLoop(ast, ex.rhsId)
+        _ => false
     }
 }

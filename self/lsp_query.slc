@@ -4,7 +4,7 @@ package slc
 
 // What a name in the source refers to.
 struct Found {
-    def Span // the name in its declaration, with the file NO_ID when there is none
+    def Span    // the name in its declaration, with the file NO_ID when there is none
     text String // the declaration, or the type of a value
     doc String
 }
@@ -488,7 +488,7 @@ fn methodsOf(an Analysis, target String) List[u32] {
 struct LocalName {
     sp Span
     depth u32 // of the braces around it
-    arm bool // bound by the pattern of an arm, and gone at the next arm
+    arm bool  // bound by the pattern of an arm, and gone at the next arm
     isParam bool
 }
 

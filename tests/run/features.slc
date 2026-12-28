@@ -47,9 +47,9 @@ fn doubleU32(x u32) u32 = x * 2
 
 fn classify(x u32) u32 =
     if {
-    x < 10 => 1
-    x < 20 => 2
-    _ => 3
+        x < 10 => 1
+        x < 20 => 2
+        _ => 3
     }
 
 fn signExtRel(rel u8, pc u16) u16 = (pc.i16 + rel.i8.i16).u16
@@ -271,16 +271,16 @@ pub fn main() {
     // 12. Tagged enum & recursive drop
     let ev = Value.Pair(9, String.from("hi"))
     if ev {
-    Value.Empty =>
-        assertTrue(false)
-    Value.Num(n) => {
-        n.assertEq(0)
-        assertTrue(false)
-    }
-    Value.Pair(k, txt) => {
-        k.u64.assertEq(9)
-        assertTrue(txt == "hi")
-    }
+        Value.Empty =>
+            assertTrue(false)
+        Value.Num(n) => {
+            n.assertEq(0)
+            assertTrue(false)
+        }
+        Value.Pair(k, txt) => {
+            k.u64.assertEq(9)
+            assertTrue(txt == "hi")
+        }
     }
 
     // 13. Generics Box[T] and swap[T]

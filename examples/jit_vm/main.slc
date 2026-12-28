@@ -187,12 +187,12 @@ fn runIr(ir List[IrOp]) i64 {
 pub fn main() {
     // Program 1: sum 1..=100 (5050), exercising AddImm folding and Dec+Jnz fusion.
     let sumProg [8]ByteOp = [
-        ByteOp.LoadImm(0, 0), // r0 = acc
-        ByteOp.LoadImm(1, 0), // r1 = counter
+        ByteOp.LoadImm(0, 0),    // r0 = acc
+        ByteOp.LoadImm(1, 0),    // r1 = counter
         ByteOp.AddImm(1, 1, 50), // folded with next AddImm -> +100
         ByteOp.AddImm(1, 1, 50),
         ByteOp.Add(0, 0, 1), // pc 4: r0 += r1
-        ByteOp.Dec(1), // fused with Jnz -> OP_DEC_JNZ
+        ByteOp.Dec(1),       // fused with Jnz -> OP_DEC_JNZ
         ByteOp.Jnz(1, 4),
         ByteOp.Halt(0),
     ]
@@ -203,10 +203,10 @@ pub fn main() {
 
     // Program 2: factorial 10! (3628800).
     let factProg [6]ByteOp = [
-        ByteOp.LoadImm(0, 1), // r0 = acc
+        ByteOp.LoadImm(0, 1),  // r0 = acc
         ByteOp.LoadImm(1, 10), // r1 = n
-        ByteOp.Mul(0, 0, 1), // pc 2: r0 *= r1
-        ByteOp.Dec(1), // fused with Jnz -> OP_DEC_JNZ
+        ByteOp.Mul(0, 0, 1),   // pc 2: r0 *= r1
+        ByteOp.Dec(1),         // fused with Jnz -> OP_DEC_JNZ
         ByteOp.Jnz(1, 2),
         ByteOp.Halt(0),
     ]

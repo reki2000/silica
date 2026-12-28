@@ -16,7 +16,7 @@ struct FmtItem {
 
 // What the tokens around an item say about the space before it.
 enum Fit {
-    Auto  // `needSpaceBetween` decides
+    Auto // `needSpaceBetween` decides
     Space
     Tight
 }
@@ -84,19 +84,19 @@ fn scanGapItems(src String, start usize, end usize, mut out List[FmtItem]) u32 {
 
 fn isSpaceAroundOp(k TokKind) bool {
     if k {
-    TokKind.Eq | TokKind.PlusEq | TokKind.MinusEq | TokKind.PipeEq | TokKind.AmpEq |
+        TokKind.Eq | TokKind.PlusEq | TokKind.MinusEq | TokKind.PipeEq | TokKind.AmpEq |
             TokKind.CaretEq | TokKind.ShlEq | TokKind.ShrEq |
             TokKind.EqEq | TokKind.BangEq | TokKind.LT | TokKind.LE | TokKind.GT | TokKind.GE |
             TokKind.AndAnd | TokKind.OrOr | TokKind.QuestionQuestion | TokKind.FatArrow |
             TokKind.Plus | TokKind.Slash | TokKind.Percent | TokKind.Shl | TokKind.Shr |
             TokKind.Pipe | TokKind.Caret => true
-    _ => false
+        _ => false
     }
 }
 
 fn isUnaryContext(prev TokKind) bool {
     if prev {
-    TokKind.Invalid | TokKind.LParen | TokKind.LBracket | TokKind.LBrace |
+        TokKind.Invalid | TokKind.LParen | TokKind.LBracket | TokKind.LBrace |
             TokKind.Comma | TokKind.Colon | TokKind.Semicolon | TokKind.Return |
             TokKind.Become | TokKind.If | TokKind.FatArrow | TokKind.Eq | TokKind.PlusEq |
             TokKind.MinusEq | TokKind.PipeEq | TokKind.AmpEq | TokKind.CaretEq |
@@ -106,7 +106,7 @@ fn isUnaryContext(prev TokKind) bool {
             TokKind.Star | TokKind.Slash | TokKind.Percent | TokKind.Shl | TokKind.Shr |
             TokKind.Amp | TokKind.Pipe | TokKind.Caret | TokKind.Bang | TokKind.Tilde |
             TokKind.DotDotLT | TokKind.DotDotEq => true
-    _ => false
+        _ => false
     }
 }
 
@@ -116,8 +116,8 @@ fn continuesLine(prev TokKind) bool =
 
 // Items without comments, with the partner of each bracket.
 struct FmtView {
-    at List[usize]    // index into the items
-    pair List[usize]  // position of the closing bracket for each opening one, else 0
+    at List[usize]   // index into the items
+    pair List[usize] // position of the closing bracket for each opening one, else 0
 }
 
 fn viewItems(items List[FmtItem]) FmtView {
@@ -129,8 +129,8 @@ fn viewItems(items List[FmtItem]) FmtView {
         if k == TokKind.LParen || k == TokKind.LBracket || k == TokKind.LBrace { open.push(v.at.len) }
         if k == TokKind.RParen || k == TokKind.RBracket || k == TokKind.RBrace {
             if open.pop() {
-            o usize => v.pair[o] = v.at.len
-            none => {}
+                o usize => v.pair[o] = v.at.len
+                none => {}
             }
         }
         v.at.push(i)
@@ -185,61 +185,61 @@ fn fitItems(mut items List[FmtItem]) {
         let pk = kindAt(items, v, p - 1)
         let i = v.at[p]
         if k {
-        TokKind.LBracket => {
-            if items[i].fit != Fit.Auto { continue }
-            if pk == TokKind.Ident && isContextual(items[v.at[p - 1]].text) {
-                items[i].fit = Fit.Space
-                continue
+            TokKind.LBracket => {
+                if items[i].fit != Fit.Auto { continue }
+                if pk == TokKind.Ident && isContextual(items[v.at[p - 1]].text) {
+                    items[i].fit = Fit.Space
+                    continue
+                }
+                if pk == TokKind.IntLit { items[i].fit = Fit.Tight } // `pair.0[1]`
+                // `x [2][3]T` is a name and a type, `x[2][3]` is an element
+                var end = v.pair[p]
+                var isType = end == p + 1
+                for kindAt(items, v, end + 1) == TokKind.LBracket && items[v.at[end + 1]].nl == 0 {
+                    fitAt(mut items, v, end + 1, Fit.Tight)
+                    end = v.pair[end + 1]
+                }
+                if typeFollows(items, v, end + 1) {
+                    isType = true
+                    fitAt(mut items, v, end + 1, Fit.Tight)
+                }
+                let isTupleArray = kindAt(items, v, end + 1) == TokKind.LParen && pk == TokKind.Ident && items[i].gap
+                if (isType || isTupleArray) && (pk == TokKind.Ident || pk == TokKind.RParen) { items[i].fit = Fit.Space }
             }
-            if pk == TokKind.IntLit { items[i].fit = Fit.Tight } // `pair.0[1]`
-            // `x [2][3]T` is a name and a type, `x[2][3]` is an element
-            var end = v.pair[p]
-            var isType = end == p + 1
-            for kindAt(items, v, end + 1) == TokKind.LBracket && items[v.at[end + 1]].nl == 0 {
-                fitAt(mut items, v, end + 1, Fit.Tight)
-                end = v.pair[end + 1]
+            TokKind.Dot => {
+                // `.Variant` starts a value, `a.b` goes on with one
+                if isSpaceAroundOp(pk) || pk == TokKind.Comma || pk == TokKind.Colon || pk == TokKind.Return ||
+                    (pk == TokKind.Ident && isContextual(items[v.at[p - 1]].text)) {
+                    items[i].fit = Fit.Space
+                }
             }
-            if typeFollows(items, v, end + 1) {
-                isType = true
-                fitAt(mut items, v, end + 1, Fit.Tight)
+            TokKind.Fn => {
+                let isDecl = kindAt(items, v, p + 1) == TokKind.Ident
+                fitSignature(mut items, v, p, isDecl)
             }
-            let isTupleArray = kindAt(items, v, end + 1) == TokKind.LParen && pk == TokKind.Ident && items[i].gap
-            if (isType || isTupleArray) && (pk == TokKind.Ident || pk == TokKind.RParen) { items[i].fit = Fit.Space }
-        }
-        TokKind.Dot => {
-            // `.Variant` starts a value, `a.b` goes on with one
-            if isSpaceAroundOp(pk) || pk == TokKind.Comma || pk == TokKind.Colon || pk == TokKind.Return ||
-                (pk == TokKind.Ident && isContextual(items[v.at[p - 1]].text)) {
-                items[i].fit = Fit.Space
+            TokKind.Let | TokKind.Var => {
+                if kindAt(items, v, p + 1) == TokKind.Ident && kindAt(items, v, p + 2) == TokKind.LParen { fitAt(mut items, v, p + 2, Fit.Space) }
             }
-        }
-        TokKind.Fn => {
-            let isDecl = kindAt(items, v, p + 1) == TokKind.Ident
-            fitSignature(mut items, v, p, isDecl)
-        }
-        TokKind.Let | TokKind.Var => {
-            if kindAt(items, v, p + 1) == TokKind.Ident && kindAt(items, v, p + 2) == TokKind.LParen { fitAt(mut items, v, p + 2, Fit.Space) }
-        }
-        TokKind.Colon => {
-            if p > 1 && kindAt(items, v, p - 2) == TokKind.BitStruct { items[i].fit = Fit.Space }
-        }
-        TokKind.LBrace => {
-            let isLit = opensLiteral(items, v, p)
-            let end = v.pair[p]
-            let inner = if isLit || end == p + 1 { Fit.Tight } else { Fit.Space }
-            if isLit { items[i].fit = Fit.Tight } else if pk == TokKind.Ident || pk == TokKind.RBracket { items[i].fit = Fit.Space }
-            fitAt(mut items, v, p + 1, inner)
-            fitAt(mut items, v, end, inner)
-        }
-        TokKind.Star | TokKind.Minus | TokKind.Amp => {
-            if isPtrType(items, v, p) {
-                if pk == TokKind.Ident || pk == TokKind.RParen { items[i].fit = Fit.Space }
-                fitAt(mut items, v, p + 1, Fit.Tight)
-            } else if items[i].nl > 0 || pk == TokKind.Mut || pk == TokKind.Move || (pk == TokKind.Ident && isContextual(items[v.at[p - 1]].text)) {
-                fitAt(mut items, v, p + 1, Fit.Tight)
+            TokKind.Colon => {
+                if p > 1 && kindAt(items, v, p - 2) == TokKind.BitStruct { items[i].fit = Fit.Space }
             }
-        }
-        _ => {}
+            TokKind.LBrace => {
+                let isLit = opensLiteral(items, v, p)
+                let end = v.pair[p]
+                let inner = if isLit || end == p + 1 { Fit.Tight } else { Fit.Space }
+                if isLit { items[i].fit = Fit.Tight } else if pk == TokKind.Ident || pk == TokKind.RBracket { items[i].fit = Fit.Space }
+                fitAt(mut items, v, p + 1, inner)
+                fitAt(mut items, v, end, inner)
+            }
+            TokKind.Star | TokKind.Minus | TokKind.Amp => {
+                if isPtrType(items, v, p) {
+                    if pk == TokKind.Ident || pk == TokKind.RParen { items[i].fit = Fit.Space }
+                    fitAt(mut items, v, p + 1, Fit.Tight)
+                } else if items[i].nl > 0 || pk == TokKind.Mut || pk == TokKind.Move || (pk == TokKind.Ident && isContextual(items[v.at[p - 1]].text)) {
+                    fitAt(mut items, v, p + 1, Fit.Tight)
+                }
+            }
+            _ => {}
         }
     }
 }
@@ -408,6 +408,9 @@ pub fn formatSource(path String, src String, mut diags DiagBag) (String, bool) {
     var lineInd u32 = 0
     var prevKind = TokKind.Invalid
     var prev2Kind = TokKind.Invalid
+    var trailing = List[TrailingComment].new
+    var line = 0.usize
+    var lineStart = 0.usize
 
     for i in 0..<items.len {
         let itKind = items[i].kind
@@ -423,9 +426,12 @@ pub fn formatSource(path String, src String, mut diags DiagBag) (String, bool) {
 
         if nl > 0 {
             out.pushByte('\n')
+            line += 1
             if nl >= 2 && i > 0 && (items[i - 1].isComment || items[i - 1].kind != TokKind.LBrace) && (itComment || itKind != TokKind.RBrace) {
                 out.pushByte('\n')
+                line += 1
             }
+            lineStart = out.len
             lineInd = curInd
             if !itComment && itKind != TokKind.LBrace && continuesLine(prevKind) {
                 curInd += 1
@@ -441,6 +447,9 @@ pub fn formatSource(path String, src String, mut diags DiagBag) (String, bool) {
             }
         }
 
+        if items[i].isLineComment && nl == 0 && i > 0 {
+            trailing.push(TrailingComment{line: line, at: out.len, width: charCount(out, lineStart)})
+        }
         out.pushString(items[i].text)
 
         if !itComment {
@@ -450,5 +459,44 @@ pub fn formatSource(path String, src String, mut diags DiagBag) (String, bool) {
         }
     }
     out.pushByte('\n')
-    (out, true)
+    (alignComments(out, trailing), true)
+}
+
+// A `//` comment after code on the same line.
+struct TrailingComment {
+    line usize
+    at usize    // the byte offset in the output
+    width usize // the characters before it on the line
+}
+
+fn charCount(s String, from usize) usize {
+    var n = 0.usize
+    for i in from..<s.len {
+        if s.byteAt(i) & 0xC0 != 0x80 { n += 1 }
+    }
+    n
+}
+
+// Aligns the comments of lines that follow each other.
+fn alignComments(src String, comments List[TrailingComment]) String {
+    if comments.isEmpty { return src.clone }
+    var out = String.new
+    var done = 0.usize
+    var first = 0.usize
+    for first < comments.len {
+        var last = first
+        var width = comments[first].width
+        for last + 1 < comments.len && comments[last + 1].line == comments[last].line + 1 {
+            last += 1
+            width = width.max(comments[last].width)
+        }
+        for i in first..=last {
+            out.pushString(String.fromSlice(src, done, comments[i].at))
+            for _ in comments[i].width..<width { out.pushByte(' ') }
+            done = comments[i].at
+        }
+        first = last + 1
+    }
+    out.pushString(String.fromSlice(src, done, src.len))
+    out
 }

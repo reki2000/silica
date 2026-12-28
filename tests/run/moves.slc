@@ -7,191 +7,191 @@ fn take(move s String) usize = s.len
 fn big() String = String.from("a string that is long enough to be on the heap, always")
 
 fn arrMoveF() usize { let a = [big(), big()]
- let b = a
- b[0].len }
+    let b = a
+    b[0].len }
 
 struct AArrField { v [2]String }
 fn arrFieldF() usize { var a = AArrField{v: [big(), big()]}
- let b = move a.v
- a.v = [big(), big()]
- b[0].len + a.v[1].len }
+    let b = move a.v
+    a.v = [big(), big()]
+    b[0].len + a.v[1].len }
 
 struct HOptField { o String | None }
 impl HOptField { mut fn grab() usize { let x = move self.o
- self.o = none
- if x { s String => s.len
- none => 0 } } }
+    self.o = none
+    if x { s String => s.len
+        none => 0 } } }
 fn optFieldF() usize { var h = HOptField{o: big()}
- h.grab() + h.grab() }
+    h.grab() + h.grab() }
 
 fn union3Mk(n u32) String | List[u8] | None { if n == 0 { return big() }
- if n == 1 { return List[u8].new }
- none }
+    if n == 1 { return List[u8].new }
+    none }
 fn union3F() usize { let a = union3Mk(0)
- let b = a ?? big()
- if move b { s String => take(move s)
- l List[u8] => l.len } }
+    let b = a ?? big()
+    if move b { s String => take(move s)
+        l List[u8] => l.len } }
 
 struct NOwnOpt { v u32, next Own[NOwnOpt] | None }
 fn ownOptF() usize { var h Own[NOwnOpt] | None = none
- for i in 0..<5.u32 { h = Own[NOwnOpt].new(NOwnOpt{v: i, next: move h}) }
- 5 }
+    for i in 0..<5.u32 { h = Own[NOwnOpt].new(NOwnOpt{v: i, next: move h}) }
+    5 }
 
 fn mutparamF(mut s String) usize = take(move s)
 
 fn mutparamRefillF(mut s String) usize { let n = take(move s)
- s = big()
- n }
+    s = big()
+    n }
 
 fn fieldMutF(mut b Box) usize = take(move b.s)
 
 fn fieldMutRefillF(mut b Box) usize { let n = take(move b.s)
- b.s = big()
- n }
+    b.s = big()
+    n }
 
 fn listElemF() usize { var l = List[String].new
- l.push(move big())
- take(move l[0]) }
+    l.push(move big())
+    take(move l[0]) }
 
 fn listLetF() usize { var l = List[String].new
- l.push(move big())
- let s = l[0]
- s.len }
+    l.push(move big())
+    let s = l[0]
+    s.len }
 
 fn arrElemF() usize { var l = [big(), big()]
- take(move l[0]) }
+    take(move l[0]) }
 
 fn arrDynF(i usize) usize { var l = [big(), big()]
- take(move l[i]) }
+    take(move l[i]) }
 
 fn derefPtrF() usize { var s = big()
- let p = &mut s
- unsafe { take(move *p) } }
+    let p = &mut s
+    unsafe { take(move *p) } }
 
 fn enumPayloadMoveF() usize { let t = Tok.Word(big())
- if move t { .Word(s) => take(move s)
- .Num(n) => n.usize } }
+    if move t { .Word(s) => take(move s)
+        .Num(n) => n.usize } }
 
 fn enumPayloadTmpMk() Tok = Tok.Word(big())
 fn enumPayloadTmpF() usize { if enumPayloadTmpMk() { .Word(s) => take(move s)
- .Num(n) => n.usize } }
+    .Num(n) => n.usize } }
 
 fn enumPayloadTmpReadMk() Tok = Tok.Word(big())
 fn enumPayloadTmpReadF() usize { if enumPayloadTmpReadMk() { .Word(s) => s.len
- .Num(n) => n.usize } }
+    .Num(n) => n.usize } }
 
 fn unionMoveMk() String | u32 = big()
 fn unionMoveF() usize { let t = unionMoveMk()
- if move t { s String => take(move s)
- n u32 => n.usize } }
+    if move t { s String => take(move s)
+        n u32 => n.usize } }
 
 fn unionMoveReadMk() String | u32 = big()
 fn unionMoveReadF() usize { let t = unionMoveReadMk()
- if move t { s String => s.len
- n u32 => n.usize } }
+    if move t { s String => s.len
+        n u32 => n.usize } }
 
 fn narrowMoveF() usize { let t String | None = big()
- if t != none { return take(move t) }
- 0 }
+    if t != none { return take(move t) }
+    0 }
 
 fn tupleMk() (String, String) = (big(), big())
 fn tupleF() usize { let t = tupleMk()
- take(move t.0) + t.1.len }
+    take(move t.0) + t.1.len }
 
 fn lettupleMk() (String, String) = (big(), big())
 fn lettupleF() usize { let (a, b) = lettupleMk()
- take(move a) + b.len }
+    take(move a) + b.len }
 
 fn ownDerefF() usize { let o = Own[String].new(big())
- let s = move *o
- s.len }
+    let s = move *o
+    s.len }
 
 fn ownFieldF() usize { let o = Own[Box].new(Box{s: big(), n: 1})
- take(move o.s) }
+    take(move o.s) }
 
 fn coalesceF() usize { let t String | None = big()
- let s = t ?? big()
- s.len }
+    let s = t ?? big()
+    s.len }
 
 fn coalesce2F() usize { let t String | None = none
- let s = t ?? big()
- s.len }
+    let s = t ?? big()
+    s.len }
 
 fn tryG() usize | None { let t String | None = big()
- let s = t?
- s.len }
+    let s = t?
+    s.len }
 fn tryF() usize = tryG() ?? 0
 
 fn structLitF() usize { let s = big()
- let b = Box{s: s, n: 1}
- b.s.len }
+    let b = Box{s: s, n: 1}
+    b.s.len }
 
 fn retIfF(c bool) String { let a = big()
- let b = big()
- if c { a } else { b } }
+    let b = big()
+    if c { a } else { b } }
 
 fn retSwitchF(c u32) String { let a = big()
- let b = big()
- if c { 0 => a
- _ => b } }
+    let b = big()
+    if c { 0 => a
+        _ => b } }
 
 fn capF() usize { var l = List[String].new
- var s = big()
- l.push(move s)
- s = big()
- l.push(move s)
- let x = l.pop() ?? return 0
- x.len }
+    var s = big()
+    l.push(move s)
+    s = big()
+    l.push(move s)
+    let x = l.pop() ?? return 0
+    x.len }
 
 fn mapsetF() usize { var m = Map[String, String].new
- m.set(big(), big())
- m.set(big(), big())
- let v = m.remove(big()) ?? return 0
- v.len + m.len }
+    m.set(big(), big())
+    m.set(big(), big())
+    let v = m.remove(big()) ?? return 0
+    v.len + m.len }
 
 fn cascadeF() usize { var b = Box{s: big(), n: 1}
- b ..s = big() ..n = 2
- b.s.len }
+    b ..s = big() ..n = 2
+    b.s.len }
 
 fn reassignF() usize { var s = big()
- s = big()
- s.len }
+    s = big()
+    s.len }
 
 fn shadowF() usize { let s = big()
- { let s = big()
- assertEq(s.len.u64, 54) }
- s.len }
+    { let s = big()
+        assertEq(s.len.u64, 54) }
+    s.len }
 
 fn breakF() usize { for { let s = big()
- if s.len > 3 { break } }
- 1 }
+    if s.len > 3 { break } }
+    1 }
 
 fn deferF() usize { let s = big()
- defer { assertEq(s.len.u64, 54) }
- s.len }
+    defer { assertEq(s.len.u64, 54) }
+    s.len }
 
 fn discardF() usize { let _ = big()
- big()
- 1 }
+    big()
+    1 }
 
 struct WOwnself { s String }
 impl WOwnself { move fn into() String = move self.s
- move fn len2() usize = self.s.len }
+    move fn len2() usize = self.s.len }
 fn ownselfF() usize { let w = WOwnself{s: big()}
- let v = WOwnself{s: big()}
- w.into().len + v.len2() }
+    let v = WOwnself{s: big()}
+    w.into().len + v.len2() }
 
 fn unionAssignF() usize { var t String | None = big()
- t = none
- t = big()
- if t { s String => s.len
- none => 0 } }
+    t = none
+    t = big()
+    if t { s String => s.len
+        none => 0 } }
 
 fn unionReassignInArmF() usize { var t String | None = big()
- if t { s String => { let n = s.len
- t = none
- n }
- none => 0 } }
+    if t { s String => { let n = s.len
+        t = none
+        n }
+        none => 0 } }
 
 fn main() {
     var n usize = 0

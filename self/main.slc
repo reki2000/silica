@@ -134,9 +134,9 @@ fn runSelfTest() {
 
     // 6. Directory listing check on self/
     if os.listDir("self") {
-    entries List[String] =>
+        entries List[String] =>
             assertTrue(entries.len >= 5)
-    none =>
+        none =>
             assertTrue(false)
     }
 
@@ -233,47 +233,47 @@ fn lexTarget(target String) {
 
     if os.isDir(target) {
         if os.listDir(target) {
-        entries List[String] => {
-            for i in 0..<entries.len {
-                if endsWithSlc(entries[i]) {
-                    let full = joinPath(target, entries[i])
-                    if os.readFile(full) {
-                    content String => {
-                        let fid = sm.addFile(move full, move content.clone)
-                        var toks = List[Token].new
-                        tokenizeFile(fid, content, mut toks, mut diags)
-                        totalFiles += 1
-                        totalToks += toks.len.u64
-                    }
-                    none => {
-                        os.eprint("error: failed to read ")
-                        os.eprintln(full)
-                        os.exit(1)
-                    }
+            entries List[String] => {
+                for i in 0..<entries.len {
+                    if endsWithSlc(entries[i]) {
+                        let full = joinPath(target, entries[i])
+                        if os.readFile(full) {
+                            content String => {
+                                let fid = sm.addFile(move full, move content.clone)
+                                var toks = List[Token].new
+                                tokenizeFile(fid, content, mut toks, mut diags)
+                                totalFiles += 1
+                                totalToks += toks.len.u64
+                            }
+                            none => {
+                                os.eprint("error: failed to read ")
+                                os.eprintln(full)
+                                os.exit(1)
+                            }
+                        }
                     }
                 }
             }
-        }
-        none => {
-            os.eprint("error: failed to list directory ")
-            os.eprintln(target)
-            os.exit(1)
-        }
+            none => {
+                os.eprint("error: failed to list directory ")
+                os.eprintln(target)
+                os.exit(1)
+            }
         }
     } else {
         if os.readFile(target) {
-        content String => {
-            let fid = sm.addFile(move target.clone, move content.clone)
-            var toks = List[Token].new
-            tokenizeFile(fid, content, mut toks, mut diags)
-            totalFiles = 1
-            totalToks = toks.len.u64
-        }
-        none => {
-            os.eprint("error: failed to read ")
-            os.eprintln(target)
-            os.exit(1)
-        }
+            content String => {
+                let fid = sm.addFile(move target.clone, move content.clone)
+                var toks = List[Token].new
+                tokenizeFile(fid, content, mut toks, mut diags)
+                totalFiles = 1
+                totalToks = toks.len.u64
+            }
+            none => {
+                os.eprint("error: failed to read ")
+                os.eprintln(target)
+                os.exit(1)
+            }
         }
     }
 
@@ -401,12 +401,12 @@ fn loadSingleTarget(target String, open List[OpenFile], mut sm SourceMap, mut as
     var paths = List[String].new
     if os.isDir(target) {
         if os.listDir(target) {
-        entries List[String] => {
-            for i in 0..<entries.len {
-                if endsWithSlc(entries[i]) { paths.push(joinPath(target, entries[i])) }
+            entries List[String] => {
+                for i in 0..<entries.len {
+                    if endsWithSlc(entries[i]) { paths.push(joinPath(target, entries[i])) }
+                }
             }
-        }
-        none => diags.error("E0201", makeSpan(NO_ID, 0, 0), move f"failed to list directory `{target}`")
+            none => diags.error("E0201", makeSpan(NO_ID, 0, 0), move f"failed to list directory `{target}`")
         }
     } else {
         paths.push(target.clone)
@@ -451,10 +451,10 @@ fn loadAndParse(target String, mut sm SourceMap, mut ast Ast, mut diags DiagBag)
 // Gives the directory of the package `imp` for a program in `rootDir`.
 fn importDir(rootDir String, imp String) String {
     if {
-    imp == "std.thread" => findStdlibDir("thread")
-    imp == "std.gpu" => findStdlibDir("gpu")
-    imp == "std.alu" => findStdlibDir("alu")
-    _ => joinPath(rootDir, importToRelPath(imp))
+        imp == "std.thread" => findStdlibDir("thread")
+        imp == "std.gpu" => findStdlibDir("gpu")
+        imp == "std.alu" => findStdlibDir("alu")
+        _ => joinPath(rootDir, importToRelPath(imp))
     }
 }
 
@@ -644,8 +644,8 @@ fn writeWebgpuBridge(outPath String) {
     var path = String.fromSlice(outPath, 0, end)
     path.pushStr(".webgpu.mjs")
     if webgpuBridge() {
-    src String => { if os.writeFile(path, src) { return } }
-    none => {}
+        src String => { if os.writeFile(path, src) { return } }
+        none => {}
     }
     os.eprint("error: failed to write ")
     os.eprintln(path)
@@ -841,29 +841,29 @@ fn runTarget() {
 
 fn fmtOneFile(path String) bool {
     if os.readFile(path) {
-    content String => {
-        var diags = newDiagBag()
-        let r = formatSource(path, content, mut diags)
-        if !r.1 {
-            var sm = newSourceMap()
-            let _ = sm.addFile(move path.clone, move content)
-            os.eprint(diags.renderAll(sm))
-            return false
-        }
-        if r.0 != content {
-            if !os.writeFile(path, r.0) {
-                os.eprint("error: failed to write ")
-                os.eprintln(path)
+        content String => {
+            var diags = newDiagBag()
+            let r = formatSource(path, content, mut diags)
+            if !r.1 {
+                var sm = newSourceMap()
+                let _ = sm.addFile(move path.clone, move content)
+                os.eprint(diags.renderAll(sm))
                 return false
             }
+            if r.0 != content {
+                if !os.writeFile(path, r.0) {
+                    os.eprint("error: failed to write ")
+                    os.eprintln(path)
+                    return false
+                }
+            }
+            true
         }
-        true
-    }
-    none => {
-        os.eprint("error: failed to read ")
-        os.eprintln(path)
-        false
-    }
+        none => {
+            os.eprint("error: failed to read ")
+            os.eprintln(path)
+            false
+        }
     }
 }
 
@@ -877,19 +877,19 @@ fn fmtTarget() {
         let target = os.argv(i)
         if os.isDir(target) {
             if os.listDir(target) {
-            entries List[String] => {
-                for j in 0..<entries.len {
-                    if endsWithSlc(entries[j]) {
-                        let full = joinPath(target, entries[j])
-                        if !fmtOneFile(full) { ok = false }
+                entries List[String] => {
+                    for j in 0..<entries.len {
+                        if endsWithSlc(entries[j]) {
+                            let full = joinPath(target, entries[j])
+                            if !fmtOneFile(full) { ok = false }
+                        }
                     }
                 }
-            }
-            none => {
-                os.eprint("error: failed to list directory ")
-                os.eprintln(target)
-                ok = false
-            }
+                none => {
+                    os.eprint("error: failed to list directory ")
+                    os.eprintln(target)
+                    ok = false
+                }
             }
         } else {
             if !fmtOneFile(target) { ok = false }

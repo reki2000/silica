@@ -11,7 +11,7 @@ pub struct Pair[T] {
     second T
 }
 
-impl[T] Pair[T] {
+impl[T]Pair[T] {
     pub static fn of(first T, second T) Pair[T] = Pair{first: first, second: second}
     pub fn swapped() Pair[T] = Pair{first: self.second, second: self.first}
 }

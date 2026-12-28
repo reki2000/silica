@@ -36,8 +36,8 @@ pub fn main() {
     if numbers().isEmpty { os.exit(1) }
     names().len.u64.assertEq(1)
     if names().get("a") {
-    v u32 => v.u64.assertEq(5)
-    none => (0.u64).assertEq(1)
+        v u32 => v.u64.assertEq(5)
+        none => (0.u64).assertEq(1)
     }
 
     // A cascade on a new value yields the value.

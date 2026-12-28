@@ -16,8 +16,8 @@ struct JsonNode {
     num i64 // the value of a number without its fraction, or 1 for `true`
     text String
     key String // the name of the member of an object
-    first u32 // the first element or member
-    next u32 // the next one beside this node
+    first u32  // the first element or member
+    next u32   // the next one beside this node
 }
 
 struct Json {
