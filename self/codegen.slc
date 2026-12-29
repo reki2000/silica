@@ -567,6 +567,17 @@ fn passByRefRead(prog CheckedProg, tid u32) bool {
     }
 }
 
+// Whether C sees the function: its structs go by value, as the C declaration has them.
+fn hasCAbi(fi FuncInfo) bool = fi.isExtern || fi.isExport || fi.isExportWasm
+
+// Whether a parameter is a pointer to a value that the callee only reads.
+fn readsByRef(prog CheckedProg, fi FuncInfo, p ResolvedParam) bool =
+    p.mode == ParamMode.Read && passByRefRead(prog, p.typeId) && (!hasCAbi(fi) || prog.types.kindOf(p.typeId) == TyKind.Array)
+
+// Whether the call passes a value itself where Silica functions take a pointer to it.
+fn byValue(prog CheckedProg, fi FuncInfo, p ResolvedParam) bool =
+    p.mode == ParamMode.Read && passByRefRead(prog, p.typeId) && !readsByRef(prog, fi, p)
+
 fn strContainsDunder(s String) bool {
     var i usize = 0
     for i + 1 < s.len {
@@ -2462,7 +2473,7 @@ impl Codegen {
                         s.pushStr("* ")
                         s.pushString(pname)
                     }
-                } else if p.mode == ParamMode.Read && passByRefRead(prog, p.typeId) {
+                } else if readsByRef(prog, fi, p) {
                     if pti.kind == TyKind.Array {
                         s.pushStr("const ")
                         s.pushString(cPtrDecl(prog, pti.elem, pname))
@@ -2786,7 +2797,7 @@ impl Codegen {
                 var cnm = cIdent(pnm.clone)
                 if pti.kind == TyKind.Array && p.mode == ParamMode.Move { cnm.pushStr(".v") }
                 let isArr = pti.kind == TyKind.Array && p.mode != ParamMode.Move
-                let isPtr = pti.kind != TyKind.Array && pti.kind != TyKind.View && (p.mode == ParamMode.Mut || (p.mode == ParamMode.Read && passByRefRead(prog, p.typeId)))
+                let isPtr = pti.kind != TyKind.Array && pti.kind != TyKind.View && (p.mode == ParamMode.Mut || readsByRef(prog, fnInfo, p))
                 let isOwn = p.mode == ParamMode.Move && self.needsDrop(p.typeId)
                 self.bindLocal(move pnm, move cnm, p.typeId, isPtr, isArr, isOwn, p.isSelf)
             }
@@ -5160,6 +5171,12 @@ impl Codegen {
             let aid = ast.callArgs[ast.u32Pool[(argsStart + i).usize]].exprId
             let p = prog.funcParams[(fi.paramsStart + pIdx).usize]
             var arg = self.emitCallArg(ast, prog, p.typeId, p.mode, aid, mut decls, mut temps)
+            if byValue(prog, fi, p) {
+                var value = String.from("(*")
+                value.pushString(arg)
+                value.pushByte(')')
+                arg = move value
+            }
             if pIdx.usize < kept { arg = self.keepOrder(ast, prog, aid, move arg, mut decls) }
             call.pushString(arg)
             pIdx += 1
@@ -6976,13 +6993,14 @@ impl Codegen {
                 fields.pushStr("const "); fields.pushString(cTypeStr(prog, p.typeId)); fields.pushStr("* "); fields.pushString(fname.clone); fields.pushStr("; ")
                 fill.pushString(block); fill.pushStr("->"); fill.pushString(fname.clone); fill.pushStr(" = ")
                 fill.pushString(self.emitAddrImpl(ast, prog, aid, false)); fill.pushStr("; ")
+                if byValue(prog, fi, p) { passed.pushByte('*') }
                 passed.pushStr("b->"); passed.pushString(fname)
             } else {
                 fields.pushString(self.cValDecl(prog, p.typeId, fname.clone)); fields.pushStr("; ")
                 fill.pushString(block); fill.pushStr("->"); fill.pushString(fname.clone); fill.pushStr(" = ")
                 fill.pushString(self.emitInitVal(ast, prog, p.typeId, aid)); fill.pushStr("; ")
                 // the caller may return before the thread reads the value, so the thread has a copy
-                if p.mode == ParamMode.Read && passByRefRead(prog, p.typeId) { passed.pushByte('&') }
+                if readsByRef(prog, fi, p) { passed.pushByte('&') }
                 passed.pushStr("b->"); passed.pushString(fname)
             }
             pIdx += 1

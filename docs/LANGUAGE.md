@@ -54,7 +54,7 @@ The `pub` declarations of an imported package are used as `jit.Name`: types, con
 - The fields and methods of an imported type are all usable, with or without `pub`.
 - A package adds methods to its own types and to built-in types only.
 - Packages cannot import each other in a circle, and a program cannot use two packages with the same last name.
-- Functions in `extern "C"` blocks and functions with `@export` keep their names in C. Two packages may declare the same C function with the same type.
+- Functions in `extern "C"` blocks and functions with `@export` keep their names in C. Two packages may declare the same C function with the same type. They pass a struct by value, as C does; only an array and a `mut` parameter are pointers.
 
 The program starts at `main`, which takes no parameters. `fn main()` ends with exit code 0, and `fn main() i32` returns the exit code. The system keeps only the low 8 bits on Linux and macOS.
 
