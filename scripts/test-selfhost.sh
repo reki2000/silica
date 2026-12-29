@@ -321,6 +321,67 @@ else
     fail "@export(c) linkage: $(cat "$TMPDIR/err.txt" "$TMPDIR/export_test.c" 2>/dev/null || true)"
 fi
 
+# structs go by value to C and from C
+cat >"$TMPDIR/by_value.slc" <<'EOF'
+package main
+
+@repr(c)
+struct Pair {
+    x u8
+    y f64
+}
+
+bitstruct Flags : u32 {
+    lo u4
+    hi u28
+}
+
+extern "C" {
+    fn c_ask(before u32, big Pack, pair Pair, flags Flags, after u32) u32
+}
+
+@repr(c)
+struct Pack {
+    a [20]u32
+    n u64
+}
+
+@export(C)
+pub fn silica_sum(before u32, big Pack, pair Pair, flags Flags, after u32) u32 {
+    before + big.a[0] + big.a[19] + big.n.u32 + pair.x + pair.y.u32 + flags.lo + flags.hi.u32 + after
+}
+
+fn made() Pack = Pack{a: [5; 20], n: 7}
+
+pub fn main() {
+    let flags = Flags{lo: 3, hi: 4}
+    let pack = made()
+    let pair = Pair{x: 1, y: 2.0}
+    let sum = silica_sum(10, pack, pair, flags, 20)
+    printU64(sum.u64)
+    printU64(unsafe { c_ask(10, pack, pair, flags, 20) }.u64)
+    printU64(unsafe { c_ask(10, made(), Pair{x: 1, y: 2.0}, flags, 21) }.u64)
+}
+EOF
+cat >"$TMPDIR/by_value_c.c" <<'EOF'
+#include <stdint.h>
+typedef struct { uint32_t a[20]; uint64_t n; } Pack;
+typedef struct { uint8_t x; double y; } Pair;
+uint32_t silica_sum(uint32_t before, Pack big, Pair pair, uint32_t flags, uint32_t after);
+uint32_t c_ask(uint32_t before, Pack big, Pair pair, uint32_t flags, uint32_t after) {
+    if (big.a[19] != 5 || big.n != 7 || pair.y != 2.0) return 0;
+    big.a[0] = 6;
+    return silica_sum(before, big, pair, flags, after);
+}
+EOF
+if "$SLC" build --emit-c --portable-c "$TMPDIR/by_value.slc" -o "$TMPDIR/by_value.c" >/dev/null 2>"$TMPDIR/err.txt" &&
+    "${CC:-cc}" -std=gnu11 -w "$TMPDIR/by_value.c" "$TMPDIR/by_value_c.c" -lm -pthread -o "$TMPDIR/by_value" 2>"$TMPDIR/err.txt" &&
+    [[ "$("$TMPDIR/by_value" | tr '\n' ' ')" == "57 58 59 " ]]; then
+    pass
+else
+    fail "structs by value: $("$TMPDIR/by_value" 2>&1 || true) $(cat "$TMPDIR/err.txt")"
+fi
+
 cat >"$TMPDIR/stage1_expanded.slc" <<'EOF'
 package main
 

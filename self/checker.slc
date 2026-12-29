@@ -4877,6 +4877,10 @@ impl CheckerState {
                             if p.mode == ParamMode.Mut { pm = 1 } else if p.mode == ParamMode.Move { pm = 2 }
                             params.push(pm)
                             params.push(p.typeId)
+                            if byValue(self.prog, fi, p) {
+                                self.err(mut diags, ex.sp, move String.from("cannot take a function pointer to an exported function that takes a struct by value"))
+                                return TY_ERROR
+                            }
                         }
                         let fpt = self.prog.types.makeFnPtr(fi.retType, params)
                         self.prog.exprRes[eid] = mkExprRes(ResKind.Func, fid, NO_ID, false)
