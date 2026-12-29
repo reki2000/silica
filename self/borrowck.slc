@@ -80,6 +80,7 @@ fn typeLayout(prog CheckedProg, tid u32, depth u32) (u64, u64) {
         }
         TyKind.Option => {
             let e = typeLayout(prog, ti.elem, depth + 1)
+            if optionNiche(prog, tid) != 0 { return e }
             (alignUp(e.0 + 1, e.1), e.1)
         }
         TyKind.Union => {
@@ -94,7 +95,10 @@ fn typeLayout(prog CheckedProg, tid u32, depth u32) (u64, u64) {
         }
         TyKind.Enum => {
             let en = prog.enums[ti.declId]
-            if !en.hasPayloads { return (4, 4) }
+            if !en.hasPayloads {
+                if en.backingType != NO_ID { return typeLayout(prog, en.backingType, depth + 1) }
+                return (4, 4)
+            }
             var size u64 = 0
             var align u64 = 4
             for i in 0..<en.variantsLen {
@@ -885,7 +889,7 @@ impl BorrowChecker {
             ExprKind.TupleIndex | ExprKind.Try | ExprKind.Bitcast | ExprKind.Cascade => self.escapes(ast, prog, ex.lhsId)
             ExprKind.Call | ExprKind.MethodCall | ExprKind.Field => {
                 if er.kind == ResKind.Field { return self.escapes(ast, prog, ex.lhsId) }
-                let ofRecv = (er.kind == ResKind.ListOp && er.targetId == 7) || (er.kind == ResKind.StringOp && er.targetId == 14) ||
+                let ofRecv = (er.kind == ResKind.ListOp && er.targetId == 7) || (er.kind == ResKind.StringOp && (er.targetId == 14 || er.targetId == 20)) ||
                     (er.kind == ResKind.CopyOp && (er.targetId == 3 || er.targetId == 4 || er.targetId == 6))
                 if !ofRecv { return false }
                 let p = self.place(ast, prog, ex.lhsId)
@@ -977,7 +981,7 @@ impl BorrowChecker {
             ResKind.MathOp => { hasRecv = isMember && er.isUfcs; takesValues = er.targetId == 42 }
             ResKind.ListOp => { recvMut = er.targetId == 2 || er.targetId == 3 || er.targetId == 6; takesValues = er.targetId == 2 }
             ResKind.MapOp => { recvMut = er.targetId == 1 || er.targetId == 4 || er.targetId == 6; takesValues = er.targetId == 1 }
-            ResKind.StringOp => recvMut = (er.targetId >= 5 && er.targetId <= 10) || er.targetId == 18
+            ResKind.StringOp => recvMut = (er.targetId >= 5 && er.targetId <= 10) || er.targetId == 18 || er.targetId == 19
             ResKind.EndianMemOp => recvMut = er.targetId >= 4
             ResKind.StateOp => { recvMut = er.auxId == 2; hasRecv = er.auxId != 0 }
             ResKind.CopyOp => {
@@ -1285,7 +1289,14 @@ impl BorrowChecker {
             }
             ExprKind.Binary | ExprKind.Range => {
                 self.check(ast, prog, ex.lhsId, false, mut diags)
-                self.check(ast, prog, ex.rhsId, false, mut diags)
+                if ex.kind == ExprKind.Binary && ex.bOp == BinOp.LogAnd {
+                    self.pushScope()
+                    self.defineIsTestBinds(ast, prog, ex.lhsId)
+                    self.check(ast, prog, ex.rhsId, false, mut diags)
+                    self.popScope(mut diags)
+                } else {
+                    self.check(ast, prog, ex.rhsId, false, mut diags)
+                }
             }
             ExprKind.Coalesce => {
                 self.check(ast, prog, ex.lhsId, consumed || typeHas(ast, prog, prog.exprTypes[ex.lhsId], TypeTrait.OwnsMemory, 0), mut diags)
@@ -1317,6 +1328,9 @@ impl BorrowChecker {
                 }
             }
             ExprKind.StructLit => {
+                if ex.boolVal && ex.lhsId != NO_ID {
+                    self.check(ast, prog, ex.lhsId, true, mut diags)
+                }
                 for i in 0..<ex.itemsLen {
                     self.check(ast, prog, ast.structInits[ast.u32Pool[(ex.itemsStart + i).usize]].exprId, true, mut diags)
                 }
@@ -1340,7 +1354,10 @@ impl BorrowChecker {
                 self.check(ast, prog, ex.lhsId, false, mut diags)
                 let base = copyFlow(self.flow)
                 self.diverged = false
+                self.pushScope()
+                self.defineIsTestBinds(ast, prog, ex.lhsId)
                 self.check(ast, prog, ex.rhsId, consumed, mut diags)
+                self.popScope(mut diags)
                 let thenFlow = copyFlow(self.flow)
                 let thenDiv = self.diverged
                 self.flow = copyFlow(base)
@@ -1413,6 +1430,55 @@ impl BorrowChecker {
         }
     }
 
+    mut fn definePatBinds(ast Ast, prog CheckedProg, cid u32, sp Span, owned bool) {
+        let ci = ast.caseItems[cid]
+        let cr = prog.caseRes[cid]
+        if ci.kind {
+            CaseItemKind.TypePat => {
+                if ci.textId != NO_ID && cr.bindsLen == 1 {
+                    let bn = ast.strs[ci.textId].clone
+                    if bn != "_" {
+                        let _ = self.define(ast, prog, move bn, prog.u32Pool[cr.bindsStart], sp, false, false, !owned, ParamMode.Read)
+                    }
+                }
+            }
+            CaseItemKind.StructPat => {
+                for k in 0..<ci.segsLen {
+                    let pf = ast.structPatFields[ast.u32Pool[(ci.segsStart + k).usize]]
+                    let bn = ast.strs[pf.bindName].clone
+                    if bn != "_" && k < cr.bindsLen {
+                        let _ = self.define(ast, prog, move bn, prog.u32Pool[(cr.bindsStart + k).usize], pf.sp, false, false, !owned, ParamMode.Read)
+                    }
+                }
+            }
+            CaseItemKind.EnumPat => {
+                for k in 0..<ci.segsLen {
+                    let bn = ast.strs[ast.u32Pool[(ci.segsStart + k).usize]].clone
+                    if bn != "_" && k < cr.bindsLen {
+                        let _ = self.define(ast, prog, move bn, prog.u32Pool[(cr.bindsStart + k).usize], sp, false, false, !owned, ParamMode.Read)
+                    }
+                }
+            }
+            CaseItemKind.TuplePat => {
+                for k in 0..<ci.segsLen {
+                    self.definePatBinds(ast, prog, ast.u32Pool[(ci.segsStart + k).usize], sp, owned)
+                }
+            }
+            _ => {}
+        }
+    }
+
+    mut fn defineIsTestBinds(ast Ast, prog CheckedProg, eid u32) {
+        if eid == NO_ID { return }
+        let ex = ast.exprs[eid]
+        if ex.kind == ExprKind.Binary && ex.bOp == BinOp.LogAnd {
+            self.defineIsTestBinds(ast, prog, ex.lhsId)
+            self.defineIsTestBinds(ast, prog, ex.rhsId)
+        } else if ex.kind == ExprKind.IsTest && ex.rhsId != NO_ID {
+            self.definePatBinds(ast, prog, ex.rhsId, ex.sp, false)
+        }
+    }
+
     mut fn checkSwitch(ast Ast, prog CheckedProg, ex ExprNode, consumed bool, mut diags DiagBag) {
         var owned = false
         // Each kind of value but an integer needs an arm for each value.
@@ -1466,8 +1532,14 @@ impl BorrowChecker {
                             }
                         }
                     }
+                    CaseItemKind.StructPat | CaseItemKind.TuplePat => {
+                        self.definePatBinds(ast, prog, cid, ci.sp, owned)
+                    }
                     _ => {}
                 }
+            }
+            if arm.guardId != NO_ID {
+                self.check(ast, prog, arm.guardId, false, mut diags)
             }
             self.check(ast, prog, arm.bodyId, consumed, mut diags)
             let div = self.diverged
@@ -1568,16 +1640,45 @@ impl BorrowChecker {
         let s = ast.stmts[sid]
         if s.kind {
             StmtKind.Let | StmtKind.Var => {
-                self.check(ast, prog, s.rhsId, true, mut diags)
-                let name = if s.name != NO_ID { ast.strs[s.name].clone } else { String.from("_") }
-                if s.rhsId != NO_ID && ast.exprs[s.rhsId].kind == ExprKind.Spawn && name == "_" {
-                    self.errorStr("E0314", s.sp, "`spawn` handle must be bound to a variable", mut diags)
+                let bmode = prog.stmtIsBorrow[sid]
+                if bmode != 0 {
+                    let isMutB = bmode == 2
+                    self.check(ast, prog, s.rhsId, false, mut diags)
+                    if isMutB {
+                        self.needMut(ast, prog, s.rhsId, mut diags)
+                    }
+                    let name = if s.name != NO_ID { ast.strs[s.name].clone } else { String.from("_") }
+                    var accs = List[Access].new
+                    let tid = prog.stmtTypes[sid]
+                    let p = self.borrowPlace(ast, prog, s.rhsId)
+                    if p.ok {
+                        accs.push(Access{varId: p.varId, path: p.path, write: isMutB})
+                    }
+                    if name != "_" && name.len > 0 {
+                        let v = self.define(ast, prog, move name.clone, tid, s.sp, false, false, false, if isMutB { ParamMode.Mut } else { ParamMode.Read })
+                        self.vars[self.vars.len - 1].isMut = isMutB
+                        self.setTaint(v, true)
+                        if accs.len > 0 {
+                            let last = self.lastUse(ast, blk, idx, name)
+                            if last > idx { self.addBorrow(v, self.frame, last, s.sp, accs) }
+                        }
+                    }
+                } else {
+                    let tid = prog.stmtTypes[sid]
+                    let tk = prog.types.kindOf(tid)
+                    let isBorrowConv = (tk == TyKind.Slice && prog.types.kindOf(prog.exprTypes[s.rhsId]) == TyKind.Array) ||
+                        (tid == TY_STR && prog.exprTypes[s.rhsId] == TY_STRING) ||
+                        (tk == TyKind.View)
+                    self.check(ast, prog, s.rhsId, !isBorrowConv, mut diags)
+                    let name = if s.name != NO_ID { ast.strs[s.name].clone } else { String.from("_") }
+                    if s.rhsId != NO_ID && ast.exprs[s.rhsId].kind == ExprKind.Spawn && name == "_" {
+                        self.errorStr("E0314", s.sp, "`spawn` handle must be bound to a variable", mut diags)
+                    }
+                    var accs = List[Access].new
+                    let _ = self.valueBorrow(ast, prog, s.rhsId, tid, mut accs)
+                    let tainted = self.valueEscapes(ast, prog, s.rhsId, tid)
+                    self.defineLocal(ast, prog, blk, idx, name, tid, s.rhsId, s.sp, s.isMut, tainted, accs, mut diags)
                 }
-                var accs = List[Access].new
-                let tid = prog.stmtTypes[sid]
-                let _ = self.valueBorrow(ast, prog, s.rhsId, tid, mut accs)
-                let tainted = self.valueEscapes(ast, prog, s.rhsId, tid)
-                self.defineLocal(ast, prog, blk, idx, name, tid, s.rhsId, s.sp, s.isMut, tainted, accs, mut diags)
             }
             StmtKind.LetBits => {
                 self.check(ast, prog, s.rhsId, false, mut diags)
@@ -1668,9 +1769,33 @@ impl BorrowChecker {
         }
     }
 
+    // As `place`, unwrapping a single-expression `unsafe { ... }` block for `let x = mut unsafe { *p }`.
+    mut fn borrowPlace(ast Ast, prog CheckedProg, eid u32) Place {
+        if eid == NO_ID { return noPlace() }
+        let ex = ast.exprs[eid]
+        if (ex.kind == ExprKind.Unsafe || ex.kind == ExprKind.Block) && ex.itemsLen == 0 && ex.rhsId != NO_ID {
+            return self.borrowPlace(ast, prog, ex.rhsId)
+        }
+        self.place(ast, prog, eid)
+    }
+
     // As `localBorrow`, for a variable of the type `tid`, which can be a view of the value.
     mut fn valueBorrow(ast Ast, prog CheckedProg, eid u32, tid u32, mut out List[Access]) bool {
         if eid == NO_ID { return false }
+        if prog.types.kindOf(tid) == TyKind.Slice && prog.types.kindOf(prog.exprTypes[eid]) == TyKind.Array {
+            let p = self.place(ast, prog, eid)
+            if p.ok {
+                out.push(Access{varId: p.varId, path: p.path, write: prog.types.infos[tid].isMut})
+                return true
+            }
+        }
+        if tid == TY_STR && prog.exprTypes[eid] == TY_STRING {
+            let p = self.place(ast, prog, eid)
+            if p.ok {
+                out.push(Access{varId: p.varId, path: p.path, write: false})
+                return true
+            }
+        }
         let vid = viewOf(prog, tid, prog.exprTypes[eid])
         if vid == NO_ID { return self.localBorrow(ast, prog, eid, mut out) }
         let p = self.place(ast, prog, eid)
@@ -1680,6 +1805,14 @@ impl BorrowChecker {
 
     mut fn valueEscapes(ast Ast, prog CheckedProg, eid u32, tid u32) bool {
         if eid == NO_ID { return false }
+        if prog.types.kindOf(tid) == TyKind.Slice && prog.types.kindOf(prog.exprTypes[eid]) == TyKind.Array {
+            let p = self.place(ast, prog, eid)
+            return p.ok && p.direct && self.isOwnedHere(p, prog)
+        }
+        if tid == TY_STR && prog.exprTypes[eid] == TY_STRING {
+            let p = self.place(ast, prog, eid)
+            return p.ok && p.direct && self.isOwnedHere(p, prog)
+        }
         if viewOf(prog, tid, prog.exprTypes[eid]) != NO_ID {
             let p = self.place(ast, prog, eid)
             return p.ok && p.direct && self.isOwnedHere(p, prog)
@@ -1835,7 +1968,7 @@ impl BorrowChecker {
         self.pushScope()
         self.pushFrame()
         let er = prog.exprRes[s.lhsId]
-        let ofRecv = (er.kind == ResKind.ListOp && er.targetId == 7) || (er.kind == ResKind.StringOp && er.targetId == 14)
+        let ofRecv = (er.kind == ResKind.ListOp && er.targetId == 7) || (er.kind == ResKind.StringOp && (er.targetId == 14 || er.targetId == 20))
         let p = self.place(ast, prog, if ofRecv { ast.exprs[s.lhsId].lhsId } else { s.lhsId })
         if p.ok { self.addBorrowOf(p, s.sp) }
         if s.keyName != NO_ID {

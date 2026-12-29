@@ -119,16 +119,15 @@ fn testTup() {
     u.0[0].u64.assertEq(7)
 }
 
-// An array in an enum payload.
-enum EnumE {
-    A([2]u32)
-    B
-}
+// An array in a union member struct.
+struct ArrA { x [2]u32 }
+struct ArrB {}
+type EnumE = ArrA | ArrB
 fn testEnum() {
-    let e = EnumE.A([1, 2])
+    let e EnumE = ArrA{x: [1, 2]}
     if e {
-        .A(x) => x[1].u64.assertEq(2)
-        .B => 0.u64.assertEq(1)
+        a ArrA => a.x[1].u64.assertEq(2)
+        ArrB => 0.u64.assertEq(1)
     }
 }
 

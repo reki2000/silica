@@ -95,21 +95,106 @@ fn hexValU8(b u8) u8 | None {
     }
 }
 
-fn unquoteString(raw String) String {
-    if raw.len < 2 || raw.byteAt(0) != '"' || raw.byteAt(raw.len - 1) != '"' {
-        return raw.clone
+fn dedentMultiline(body String, sp Span, mut diags DiagBag) String {
+    if body.len == 0 { return String.new }
+    var start usize = 0
+    if body.byteAt(0) == '\n' {
+        start = 1
+    } else if body.len >= 2 && body.byteAt(0) == '\r' && body.byteAt(1) == '\n' {
+        start = 2
+    } else {
+        // Inline `"""..."""`: no indentation stripping
+        return body.clone
+    }
+    var lines = List[String].new
+    var cur = String.new
+    var i = start
+    for i < body.len {
+        let b = body.byteAt(i)
+        if b == '\r' && i + 1 < body.len && body.byteAt(i + 1) == '\n' {
+            lines.push(move cur)
+            cur = String.new
+            i += 2
+        } else if b == '\n' {
+            lines.push(move cur)
+            cur = String.new
+            i += 1
+        } else {
+            cur.pushByte(b)
+            i += 1
+        }
+    }
+    // Drop trailing whitespace-only line before closing `"""`
+    var lastBlank = true
+    for k in 0..<cur.len {
+        let b = cur.byteAt(k)
+        if b != ' ' && b != '\t' { lastBlank = false; break }
+    }
+    if !lastBlank {
+        lines.push(move cur)
+    }
+    // Find first non-blank line's indentation
+    var baseIndent = String.new
+    var foundBase = false
+    for li in 0..<lines.len {
+        let ln = lines[li].clone
+        var wsEnd usize = 0
+        for wsEnd < ln.len && (ln.byteAt(wsEnd) == ' ' || ln.byteAt(wsEnd) == '\t') {
+            wsEnd += 1
+        }
+        if wsEnd < ln.len {
+            baseIndent = String.fromSlice(ln, 0, wsEnd)
+            foundBase = true
+            break
+        }
     }
     var out = String.new
-    var i usize = 1
-    let end = raw.len - 1
+    var reported = false
+    for li in 0..<lines.len {
+        if li > 0 { out.pushByte('\n') }
+        let ln = lines[li].clone
+        var wsEnd usize = 0
+        for wsEnd < ln.len && (ln.byteAt(wsEnd) == ' ' || ln.byteAt(wsEnd) == '\t') {
+            wsEnd += 1
+        }
+        if wsEnd == ln.len {
+            continue
+        }
+        if foundBase && baseIndent.len > 0 {
+            var matches = ln.len >= baseIndent.len
+            if matches {
+                for k in 0..<baseIndent.len {
+                    if ln.byteAt(k) != baseIndent.byteAt(k) { matches = false; break }
+                }
+            }
+            if matches {
+                out.pushString(String.fromSlice(ln, baseIndent.len, ln.len))
+            } else {
+                if !reported {
+                    diags.errorStr("E0101", sp, "multiline string line has less indentation than the first line")
+                    reported = true
+                }
+                out.pushString(ln)
+            }
+        } else {
+            out.pushString(ln)
+        }
+    }
+    out
+}
+
+fn unescapeStringBody(body String) String {
+    var out = String.new
+    var i usize = 0
+    let end = body.len
     for i < end {
-        let c = raw.byteAt(i)
+        let c = body.byteAt(i)
         if c != '\\' || i + 1 >= end {
             out.pushByte(c)
             i += 1
         } else {
             i += 1
-            let e = raw.byteAt(i)
+            let e = body.byteAt(i)
             if {
                 e == 'n' => out.pushByte('\n')
                 e == 'r' => out.pushByte('\r')
@@ -119,9 +204,9 @@ fn unquoteString(raw String) String {
                 e == '\'' => out.pushByte('\'')
                 e == '0' => out.pushByte(0)
                 e == 'x' && i + 2 < end =>
-                    if hexValU8(raw.byteAt(i + 1)) {
+                    if hexValU8(body.byteAt(i + 1)) {
                         h1 u8 =>
-                            if hexValU8(raw.byteAt(i + 2)) {
+                            if hexValU8(body.byteAt(i + 2)) {
                                 h2 u8 => {
                                     out.pushByte((h1 << 4) | h2)
                                     i += 2
@@ -139,6 +224,28 @@ fn unquoteString(raw String) String {
         }
     }
     out
+}
+
+fn unquoteStringDiag(raw String, sp Span, mut diags DiagBag) String {
+    if raw.len >= 7 && raw.byteAt(0) == 'r' && raw.byteAt(1) == '"' && raw.byteAt(2) == '"' && raw.byteAt(3) == '"' {
+        return dedentMultiline(String.fromSlice(raw, 4, raw.len - 3), sp, mut diags)
+    }
+    if raw.len >= 3 && raw.byteAt(0) == 'r' && raw.byteAt(1) == '"' && raw.byteAt(raw.len - 1) == '"' {
+        return String.fromSlice(raw, 2, raw.len - 1)
+    }
+    if raw.len >= 6 && raw.byteAt(0) == '"' && raw.byteAt(1) == '"' && raw.byteAt(2) == '"' {
+        let dedented = dedentMultiline(String.fromSlice(raw, 3, raw.len - 3), sp, mut diags)
+        return unescapeStringBody(dedented)
+    }
+    if raw.len < 2 || raw.byteAt(0) != '"' || raw.byteAt(raw.len - 1) != '"' {
+        return raw.clone
+    }
+    unescapeStringBody(String.fromSlice(raw, 1, raw.len - 1))
+}
+
+fn unquoteString(raw String) String {
+    var dummy = newDiagBag()
+    unquoteStringDiag(raw, makeSpan(0, 0, 0), mut dummy)
 }
 
 fn isDecIntRange(sm SourceMap, tok Token, startOff usize, endOff usize) bool {
@@ -301,6 +408,7 @@ fn mkEmptyStmt(kind StmtKind, sp Span) StmtNode {
         extraId: NO_ID,
         auxStart: NO_ID,
         assignOp: AssignOp.Eq,
+        labelId: NO_ID,
         sp: sp,
     }
 }
@@ -338,6 +446,7 @@ fn mkEmptyType(kind TypeKind, sp Span) TypeNode {
         keyId: NO_ID,
         argsStart: 0,
         argsLen: 0,
+        labelId: NO_ID,
         sp: sp,
     }
 }
@@ -484,10 +593,10 @@ impl ParserState {
         self.at(toks, TokKind.Ident) && tokEqStr(sm, self.cur(toks), word)
     }
 
-    // At a declaration introduced by a contextual keyword: `view Name` or `error Name`.
+    // At a declaration introduced by a contextual keyword: `view Name`, `error Name`, or `type Name`.
     fn atDeclWord(sm SourceMap, toks List[Token]) bool {
         let next = self.peek(toks, 1)
-        next.kind == TokKind.Ident && !next.afterNl && (self.atWord(sm, toks, "view") || self.atWord(sm, toks, "error"))
+        next.kind == TokKind.Ident && !next.afterNl && (self.atWord(sm, toks, "view") || self.atWord(sm, toks, "error") || self.atWord(sm, toks, "type"))
     }
 
     fn atTopDeclStart(sm SourceMap, toks List[Token]) bool {
@@ -773,6 +882,9 @@ impl ParserState {
                     if self.atWord(sm, toks, "view") {
                         return self.parseViewDecl(sm, toks, mut ast, mut diags, start, attrSl, isPub)
                     }
+                    if self.atWord(sm, toks, "type") {
+                        return self.parseTypeAliasDecl(sm, toks, mut ast, mut diags, start, attrSl, isPub)
+                    }
                     let edid = self.parseEnumDecl(sm, toks, mut ast, mut diags, start, attrSl, isPub)
                     if edid != NO_ID {
                         ast.decls[edid].kind = DeclKind.Error
@@ -974,7 +1086,11 @@ impl ParserState {
             } else {
                 let fname = ast.internStr(move tokText(sm, fr.0))
                 let ftid = self.parseType(sm, toks, mut ast, mut diags)
-                fids.push(ast.addField(FieldNode{name: fname, typeId: ftid, sp: self.spanFrom(toks, fstart)}))
+                var defExpr u32 = NO_ID
+                if self.matchTok(toks, TokKind.Eq) {
+                    defExpr = self.parseExpr(sm, toks, mut ast, mut diags, true)
+                }
+                fids.push(ast.addField(FieldNode{name: fname, typeId: ftid, defaultExpr: defExpr, sp: self.spanFrom(toks, fstart)}))
                 if !self.consumeMemberSep(sm, toks, mut diags, TokKind.RBrace) {
                     break
                 }
@@ -994,6 +1110,32 @@ impl ParserState {
         ast.addDecl(d)
     }
 
+    mut fn parseTypeAliasDecl(sm SourceMap, toks List[Token], mut ast Ast, mut diags DiagBag, start Span, attrSl (u32, u32), isPub bool) u32 {
+        self.advance(toks) // type
+        var name u32 = NO_ID
+        let nr = self.expect(sm, toks, mut diags, TokKind.Ident, "type alias name")
+        if nr.1 {
+            checkUpperName(sm, nr.0, "type alias name", mut diags)
+            name = ast.internStr(move tokText(sm, nr.0))
+        }
+        var tpSl = (0.u32, 0.u32)
+        if self.at(toks, TokKind.LBracket) && !self.cur(toks).afterNl {
+            tpSl = self.parseTypeParams(sm, toks, mut ast, mut diags)
+        }
+        self.expect(sm, toks, mut diags, TokKind.Eq, "`=`")
+        let rhsTid = self.parseType(sm, toks, mut ast, mut diags)
+        let _ = self.matchTok(toks, TokKind.Semicolon)
+        var d = mkEmptyDecl(DeclKind.TypeAlias, self.spanFrom(toks, start))
+        d.isPub = isPub
+        d.name = name
+        d.typeId = rhsTid
+        d.attrsStart = attrSl.0
+        d.attrsLen = attrSl.1
+        d.tparamsStart = tpSl.0
+        d.tparamsLen = tpSl.1
+        ast.addDecl(d)
+    }
+
     mut fn parseEnumDecl(sm SourceMap, toks List[Token], mut ast Ast, mut diags DiagBag, start Span, attrSl (u32, u32), isPub bool) u32 {
         self.advance(toks) // enum
         var name u32 = NO_ID
@@ -1001,6 +1143,10 @@ impl ParserState {
         if nr.1 {
             checkUpperName(sm, nr.0, "enum name", mut diags)
             name = ast.internStr(move tokText(sm, nr.0))
+        }
+        var backingTid u32 = NO_ID
+        if self.matchTok(toks, TokKind.Colon) {
+            backingTid = self.parseType(sm, toks, mut ast, mut diags)
         }
         self.expect(sm, toks, mut diags, TokKind.LBrace, "`{`")
         var vids = List[u32].new
@@ -1017,6 +1163,7 @@ impl ParserState {
                 var hasNeg = false
                 var valStrId u32 = NO_ID
                 if self.at(toks, TokKind.LParen) && !self.cur(toks).afterNl {
+                    self.errCurPlain(toks, mut diags, "enum variants cannot have payloads; use structs with a `type` union instead")
                     self.advance(toks)
                     self.parenDepth += 1
                     for !self.at(toks, TokKind.RParen) && !self.at(toks, TokKind.EOF) {
@@ -1055,6 +1202,7 @@ impl ParserState {
         var d = mkEmptyDecl(DeclKind.Enum, self.spanFrom(toks, start))
         d.isPub = isPub
         d.name = name
+        d.typeId = backingTid
         d.attrsStart = attrSl.0
         d.attrsLen = attrSl.1
         d.itemsStart = vSl.0
@@ -1691,7 +1839,18 @@ impl ParserState {
                 var elems = List[u32].new
                 var hasComma = false
                 for !self.at(toks, TokKind.RParen) && !self.at(toks, TokKind.EOF) {
-                    elems.push(self.parseType(sm, toks, mut ast, mut diags))
+                    var lbl u32 = NO_ID
+                    let t0 = self.cur(toks)
+                    let t1 = self.peek(toks, 1)
+                    if t0.kind == TokKind.Ident && !isUpperStart(tokText(sm, t0)) && !t1.afterNl &&
+                        (t1.kind == TokKind.Ident || t1.kind == TokKind.LBracket || t1.kind == TokKind.Star || t1.kind == TokKind.Mut || t1.kind == TokKind.LParen || t1.kind == TokKind.Fn) {
+                        lbl = ast.internStr(move tokText(sm, self.advance(toks)))
+                    }
+                    let et = self.parseType(sm, toks, mut ast, mut diags)
+                    if lbl != NO_ID {
+                        ast.types[et].labelId = lbl
+                    }
+                    elems.push(et)
                     if !self.matchTok(toks, TokKind.Comma) {
                         break
                     }
@@ -1779,13 +1938,25 @@ impl ParserState {
                     stmts.push(self.parseBecomeStmt(sm, toks, mut ast, mut diags, stopMode))
                 TokKind.Break => {
                     let bsp = tokSpan(self.advance(toks))
+                    var lbl u32 = NO_ID
+                    if !self.cur(toks).afterNl && self.at(toks, TokKind.Ident) {
+                        lbl = ast.internStr(move tokText(sm, self.advance(toks)))
+                    }
                     self.consumeStmtTerm(sm, toks, mut diags, stopMode)
-                    stmts.push(ast.addStmt(mkEmptyStmt(StmtKind.Break, bsp)))
+                    var bs = mkEmptyStmt(StmtKind.Break, bsp)
+                    bs.labelId = lbl
+                    stmts.push(ast.addStmt(bs))
                 }
                 TokKind.Continue => {
                     let csp = tokSpan(self.advance(toks))
+                    var lbl u32 = NO_ID
+                    if !self.cur(toks).afterNl && self.at(toks, TokKind.Ident) {
+                        lbl = ast.internStr(move tokText(sm, self.advance(toks)))
+                    }
                     self.consumeStmtTerm(sm, toks, mut diags, stopMode)
-                    stmts.push(ast.addStmt(mkEmptyStmt(StmtKind.Continue, csp)))
+                    var cs = mkEmptyStmt(StmtKind.Continue, csp)
+                    cs.labelId = lbl
+                    stmts.push(ast.addStmt(cs))
                 }
                 TokKind.Defer => {
                     let dsp = tokSpan(self.advance(toks))
@@ -1805,14 +1976,22 @@ impl ParserState {
                 TokKind.Semicolon =>
                     self.advance(toks)
                 _ => {
-                    let r = self.parseAssignOrExprStmt(sm, toks, mut ast, mut diags, stopMode)
-                    if r.1 != NO_ID {
-                        tailId = r.1
-                        let sl = ast.commitU32s(stmts)
-                        return (sl.0, sl.1, tailId)
-                    }
-                    if r.0 != NO_ID {
-                        stmts.push(r.0)
+                    if self.at(toks, TokKind.Ident) && self.peek(toks, 1).kind == TokKind.Colon && self.peek(toks, 2).kind == TokKind.For {
+                        let lbl = ast.internStr(move tokText(sm, self.advance(toks)))
+                        self.advance(toks) // :
+                        let fsid = self.parseForStmt(sm, toks, mut ast, mut diags)
+                        ast.stmts[fsid].labelId = lbl
+                        stmts.push(fsid)
+                    } else {
+                        let r = self.parseAssignOrExprStmt(sm, toks, mut ast, mut diags, stopMode)
+                        if r.1 != NO_ID {
+                            tailId = r.1
+                            let sl = ast.commitU32s(stmts)
+                            return (sl.0, sl.1, tailId)
+                        }
+                        if r.0 != NO_ID {
+                            stmts.push(r.0)
+                        }
                     }
                 }
             }
@@ -1903,14 +2082,21 @@ impl ParserState {
             tid = self.parseType(sm, toks, mut ast, mut diags)
         }
         var init u32 = NO_ID
+        var isMutBorrow = false
         if isMut {
             if self.matchTok(toks, TokKind.Eq) {
+                if self.matchTok(toks, TokKind.Mut) {
+                    self.errCurPlain(toks, mut diags, "a mutable borrow cannot be declared with `var`; use `let`")
+                }
                 init = self.parseExpr(sm, toks, mut ast, mut diags, true)
             } else if tid == NO_ID {
                 self.errCurPlain(toks, mut diags, "expected type or `=` in `var` declaration")
             }
         } else {
             self.expect(sm, toks, mut diags, TokKind.Eq, "`=`")
+            if self.matchTok(toks, TokKind.Mut) {
+                isMutBorrow = true
+            }
             init = self.parseExpr(sm, toks, mut ast, mut diags, true)
         }
         if consumeTerm {
@@ -1921,7 +2107,7 @@ impl ParserState {
             kind = StmtKind.Var
         }
         var s = mkEmptyStmt(kind, self.spanFrom(toks, start))
-        s.isMut = isMut
+        s.isMut = isMut || isMutBorrow
         s.name = name
         s.typeId = tid
         s.rhsId = init
@@ -2233,6 +2419,14 @@ impl ParserState {
                 if self.at(toks, TokKind.None) {
                     self.errCurPlain(toks, mut diags, "expected type after `is` (use `None` for the type or `== none` for value comparison)")
                     self.advance(toks)
+                } else if !isNot && self.looksLikeIsPattern(sm, toks, allowStructLit) {
+                    let cid = self.parsePattern(sm, toks, mut ast, mut diags)
+                    let sp = makeSpan(self.fileId, ast.exprs[left].sp.start, ast.caseItems[cid].sp.end)
+                    var ex = mkEmptyExpr(ExprKind.IsTest, sp)
+                    ex.lhsId = left
+                    ex.rhsId = cid
+                    ex.boolVal = false
+                    left = ast.addExpr(ex)
                 } else {
                     let tt = self.parseType(sm, toks, mut ast, mut diags)
                     let sp = makeSpan(self.fileId, ast.exprs[left].sp.start, ast.types[tt].sp.end)
@@ -2645,7 +2839,7 @@ impl ParserState {
             TokKind.StringLit => {
                 let tok = self.advance(toks)
                 let raw = tokText(sm, tok)
-                let unq = unquoteString(raw)
+                let unq = unquoteStringDiag(raw, tokSpan(tok), mut diags)
                 var ex = mkEmptyExpr(ExprKind.StringLit, tokSpan(tok))
                 ex.textId = ast.internStr(move unq)
                 ex.auxTextId = ast.internStr(move raw)
@@ -2866,32 +3060,38 @@ impl ParserState {
         if raw.len < 3 {
             return ast.addExpr(mkEmptyExpr(ExprKind.FString, sp))
         }
-        // Strip leading `f"` and trailing `"`
-        let endIdx = raw.len - 1
-        var i usize = 2
+        let isMulti = raw.len >= 7 && raw.byteAt(1) == '"' && raw.byteAt(2) == '"' && raw.byteAt(3) == '"'
+        let body = if isMulti {
+            dedentMultiline(String.fromSlice(raw, 4, raw.len - 3), sp, mut diags)
+        } else {
+            String.fromSlice(raw, 2, raw.len - 1)
+        }
+        let endIdx = body.len
+        var i usize = 0
         var lit = String.new
         for i < endIdx {
-            let b = raw.byteAt(i)
+            let b = body.byteAt(i)
             if b == '\\' && i + 1 < endIdx {
-                let nb = raw.byteAt(i + 1)
+                let nb = body.byteAt(i + 1)
                 if nb {
                     'n' => lit.pushByte('\n')
                     'r' => lit.pushByte('\r')
                     't' => lit.pushByte('\t')
                     '\\' => lit.pushByte('\\')
                     '"' => lit.pushByte('"')
+                    '\'' => lit.pushByte('\'')
                     '0' => lit.pushByte(0)
                     _ => lit.pushByte(nb)
                 }
                 i += 2
                 continue
             }
-            if b == '{' && i + 1 < endIdx && raw.byteAt(i + 1) == '{' {
+            if b == '{' && i + 1 < endIdx && body.byteAt(i + 1) == '{' {
                 lit.pushByte('{')
                 i += 2
                 continue
             }
-            if b == '}' && i + 1 < endIdx && raw.byteAt(i + 1) == '}' {
+            if b == '}' && i + 1 < endIdx && body.byteAt(i + 1) == '}' {
                 lit.pushByte('}')
                 i += 2
                 continue
@@ -2912,7 +3112,7 @@ impl ParserState {
                 var inStr = false
                 var inChr = false
                 for i < endIdx && depth > 0 {
-                    let c = raw.byteAt(i)
+                    let c = body.byteAt(i)
                     if inStr {
                         if c == '\\' && i + 1 < endIdx { i += 2; continue }
                         if c == '"' { inStr = false }
@@ -2939,35 +3139,59 @@ impl ParserState {
                 let exprEnd = if colonPos < i { colonPos } else { i }
                 var exprSrc = String.new
                 for k in exprStart..<exprEnd {
-                    exprSrc.pushByte(raw.byteAt(k))
+                    exprSrc.pushByte(body.byteAt(k))
                 }
                 // the tokens get their places in the file, so that errors and types have them too
-                let baseAt = tok.start + exprStart.u32
                 var subToks = List[Token].new
                 var subDiags = newDiagBag()
-                tokenizeFile(tok.fileId, exprSrc, mut subToks, mut subDiags)
-                for k in 0..<subToks.len {
-                    subToks[k].start += baseAt
-                    subToks[k].end += baseAt
+                var eid u32 = NO_ID
+                if isMulti {
+                    var subSm = newSourceMap()
+                    let sfid = subSm.addFile(move String.from("<fstring>"), move exprSrc.clone)
+                    tokenizeFile(sfid, exprSrc, mut subToks, mut subDiags)
+                    for k in 0..<subDiags.items.len {
+                        diags.items.push(Diag{
+                            code: subDiags.items[k].code.clone, msg: subDiags.items[k].msg.clone,
+                            sp: sp, isWarn: subDiags.items[k].isWarn,
+                        })
+                        if !subDiags.items[k].isWarn { diags.errCount += 1 }
+                    }
+                    var subP = ParserState{
+                        fileId: sfid,
+                        pos: 0,
+                        len: subToks.len,
+                        lastErrPos: 0,
+                        hasErrPos: false,
+                        parenDepth: 0,
+                        inBrackets: false,
+                    }
+                    eid = subP.parseExpr(subSm, subToks, mut ast, mut diags, true)
+                } else {
+                    let baseAt = tok.start + 2 + exprStart.u32
+                    tokenizeFile(tok.fileId, exprSrc, mut subToks, mut subDiags)
+                    for k in 0..<subToks.len {
+                        subToks[k].start += baseAt
+                        subToks[k].end += baseAt
+                    }
+                    for k in 0..<subDiags.items.len {
+                        let dsp = subDiags.items[k].sp
+                        diags.items.push(Diag{
+                            code: subDiags.items[k].code.clone, msg: subDiags.items[k].msg.clone,
+                            sp: makeSpan(dsp.fileId, dsp.start + baseAt, dsp.end + baseAt), isWarn: subDiags.items[k].isWarn,
+                        })
+                        if !subDiags.items[k].isWarn { diags.errCount += 1 }
+                    }
+                    var subP = ParserState{
+                        fileId: tok.fileId,
+                        pos: 0,
+                        len: subToks.len,
+                        lastErrPos: 0,
+                        hasErrPos: false,
+                        parenDepth: 0,
+                        inBrackets: false,
+                    }
+                    eid = subP.parseExpr(sm, subToks, mut ast, mut diags, true)
                 }
-                for k in 0..<subDiags.items.len {
-                    let dsp = subDiags.items[k].sp
-                    diags.items.push(Diag{
-                        code: subDiags.items[k].code.clone, msg: subDiags.items[k].msg.clone,
-                        sp: makeSpan(dsp.fileId, dsp.start + baseAt, dsp.end + baseAt), isWarn: subDiags.items[k].isWarn,
-                    })
-                    if !subDiags.items[k].isWarn { diags.errCount += 1 }
-                }
-                var subP = ParserState{
-                    fileId: tok.fileId,
-                    pos: 0,
-                    len: subToks.len,
-                    lastErrPos: 0,
-                    hasErrPos: false,
-                    parenDepth: 0,
-                    inBrackets: false,
-                }
-                let eid = subP.parseExpr(sm, subToks, mut ast, mut diags, true)
 
                 var align u8 = 0
                 var zeroPad = false
@@ -2977,28 +3201,28 @@ impl ParserState {
                 var base u8 = 0
                 if colonPos < i {
                     var s = colonPos + 1
-                    if s < i && (raw.byteAt(s) == '<' || raw.byteAt(s) == '>') {
-                        align = raw.byteAt(s)
+                    if s < i && (body.byteAt(s) == '<' || body.byteAt(s) == '>') {
+                        align = body.byteAt(s)
                         s += 1
                     }
-                    if s < i && raw.byteAt(s) == '0' {
+                    if s < i && body.byteAt(s) == '0' {
                         zeroPad = true
                         s += 1
                     }
-                    for s < i && raw.byteAt(s) >= '0' && raw.byteAt(s) <= '9' {
-                        width = width * 10 + (raw.byteAt(s) - '0').u32
+                    for s < i && body.byteAt(s) >= '0' && body.byteAt(s) <= '9' {
+                        width = width * 10 + (body.byteAt(s) - '0').u32
                         s += 1
                     }
-                    if s < i && raw.byteAt(s) == '.' {
+                    if s < i && body.byteAt(s) == '.' {
                         hasPrec = true
                         s += 1
-                        for s < i && raw.byteAt(s) >= '0' && raw.byteAt(s) <= '9' {
-                            prec = prec * 10 + (raw.byteAt(s) - '0').u32
+                        for s < i && body.byteAt(s) >= '0' && body.byteAt(s) <= '9' {
+                            prec = prec * 10 + (body.byteAt(s) - '0').u32
                             s += 1
                         }
                     }
-                    if s < i && (raw.byteAt(s) == 'x' || raw.byteAt(s) == 'X' || raw.byteAt(s) == 'b') {
-                        base = raw.byteAt(s)
+                    if s < i && (body.byteAt(s) == 'x' || body.byteAt(s) == 'X' || body.byteAt(s) == 'b') {
+                        base = body.byteAt(s)
                         s += 1
                     }
                 }
@@ -3006,7 +3230,7 @@ impl ParserState {
                     isExpr: true, litId: NO_ID, exprId: eid,
                     align: align, zeroPad: zeroPad, width: width, hasPrec: hasPrec, prec: prec, base: base, sp: sp,
                 }))
-                if i < endIdx && raw.byteAt(i) == '}' { i += 1 }
+                if i < endIdx && body.byteAt(i) == '}' { i += 1 }
                 continue
             }
             lit.pushByte(b)
@@ -3108,7 +3332,17 @@ impl ParserState {
         let savedBrackets = self.inBrackets
         self.inBrackets = false
         var fids = List[u32].new
+        var hasRest = false
+        var baseExpr u32 = NO_ID
         for !self.at(toks, TokKind.RBrace) && !self.at(toks, TokKind.EOF) {
+            if self.matchTok(toks, TokKind.DotDot) {
+                hasRest = true
+                if !self.at(toks, TokKind.RBrace) && !self.at(toks, TokKind.Comma) && !self.at(toks, TokKind.Semicolon) && !self.at(toks, TokKind.EOF) {
+                    baseExpr = self.parseExpr(sm, toks, mut ast, mut diags, true)
+                }
+                let _ = self.matchTok(toks, TokKind.Comma)
+                break
+            }
             let fstart = tokSpan(self.cur(toks))
             let fr = self.expectMemberName(sm, toks, mut diags, "expected struct field name")
             if !fr.1 {
@@ -3139,6 +3373,8 @@ impl ParserState {
         let fSl = ast.commitU32s(fids)
         var ex = mkEmptyExpr(ExprKind.StructLit, self.spanFrom(toks, start))
         ex.textId = ast.internStr(move tokText(sm, nameTok))
+        ex.boolVal = hasRest
+        ex.lhsId = baseExpr
         ex.itemsStart = fSl.0
         ex.itemsLen = fSl.1
         ast.addExpr(ex)
@@ -3242,7 +3478,7 @@ impl ParserState {
                 if off > 1 && tok.afterNl && !prevPipe {
                     return false
                 }
-                if k == TokKind.Let || k == TokKind.Var || k == TokKind.For || k == TokKind.Return || k == TokKind.Break || k == TokKind.Continue || k == TokKind.Defer || k == TokKind.Become || k == TokKind.If || k == TokKind.Eq || k == TokKind.PlusEq || k == TokKind.MinusEq || k == TokKind.PipeEq || k == TokKind.AmpEq || k == TokKind.CaretEq || k == TokKind.ShlEq || k == TokKind.ShrEq {
+                if (off == 1 && k == TokKind.If) || k == TokKind.Let || k == TokKind.Var || k == TokKind.For || k == TokKind.Return || k == TokKind.Break || k == TokKind.Continue || k == TokKind.Defer || k == TokKind.Become || k == TokKind.Eq || k == TokKind.PlusEq || k == TokKind.MinusEq || k == TokKind.PipeEq || k == TokKind.AmpEq || k == TokKind.CaretEq || k == TokKind.ShlEq || k == TokKind.ShrEq {
                     return false
                 }
             }
@@ -3320,12 +3556,14 @@ impl ParserState {
                     isDefault: true,
                     itemsStart: 0,
                     itemsLen: 0,
+                    guardId: NO_ID,
                     bodyId: body,
                     sp: self.spanFrom(toks, astart),
                 }))
                 self.consumeArmSep(sm, toks, mut diags)
             } else {
                 var items = List[u32].new
+                var guardId u32 = NO_ID
                 if tagless {
                     for !self.at(toks, TokKind.FatArrow) && !self.at(toks, TokKind.EOF) {
                         let cond = self.parseExpr(sm, toks, mut ast, mut diags, false)
@@ -3337,11 +3575,14 @@ impl ParserState {
                         }
                     }
                 } else {
-                    for !self.at(toks, TokKind.FatArrow) && !self.at(toks, TokKind.EOF) {
+                    for !self.at(toks, TokKind.FatArrow) && !self.at(toks, TokKind.If) && !self.at(toks, TokKind.EOF) {
                         items.push(self.parsePattern(sm, toks, mut ast, mut diags))
                         if !self.matchTok(toks, TokKind.Pipe) {
                             break
                         }
+                    }
+                    if self.matchTok(toks, TokKind.If) {
+                        guardId = self.parseExpr(sm, toks, mut ast, mut diags, false)
                     }
                 }
                 let cr = self.expect(sm, toks, mut diags, TokKind.FatArrow, "`=>`")
@@ -3363,6 +3604,7 @@ impl ParserState {
                     isDefault: false,
                     itemsStart: itSl.0,
                     itemsLen: itSl.1,
+                    guardId: guardId,
                     bodyId: body,
                     sp: self.spanFrom(toks, astart),
                 }))
@@ -3621,6 +3863,115 @@ impl ParserState {
         ast.addCaseItem(item)
     }
 
+    // Checks if `is <here>` starts a binding/destructuring pattern (`x T`, `S{a, b}`, `.V(x)`, `(a, b)`).
+    fn looksLikeIsPattern(sm SourceMap, toks List[Token], allowStructLit bool) bool {
+        let t0 = self.cur(toks)
+        let t1 = self.peek(toks, 1)
+        if t0.kind == TokKind.Dot {
+            return true
+        }
+        if t0.kind == TokKind.LParen {
+            return self.looksLikeTuplePattern(toks)
+        }
+        if t0.kind == TokKind.Ident {
+            // `x T` (binding followed by a type on the same line)
+            if !t1.afterNl && (t1.kind == TokKind.Ident || t1.kind == TokKind.LBracket || t1.kind == TokKind.Star || t1.kind == TokKind.Mut || t1.kind == TokKind.LParen || t1.kind == TokKind.Fn) {
+                if t1.kind == TokKind.Ident {
+                    let w1 = tokText(sm, t1)
+                    if w1 == "is" || w1 == "in" || w1 == "as" || w1 == "of" { return false }
+                }
+                return true
+            }
+            // `S{...}` struct pattern: distinguish from `if x is S { body }` by checking uppercase name and token after matching `}`
+            if t1.kind == TokKind.LBrace && !t1.afterNl && isUpperStart(tokText(sm, t0)) {
+                return self.looksLikeStructPatBrace(toks, 1, allowStructLit)
+            }
+            if t1.kind == TokKind.Dot && self.peek(toks, 2).kind == TokKind.Ident && isUpperStart(tokText(sm, self.peek(toks, 2))) && self.peek(toks, 3).kind == TokKind.LBrace && !self.peek(toks, 3).afterNl {
+                return self.looksLikeStructPatBrace(toks, 3, allowStructLit)
+            }
+        }
+        false
+    }
+
+    fn looksLikeStructPatBrace(toks List[Token], braceOff usize, allowStructLit bool) bool {
+        var depth u32 = 1
+        var off = braceOff + 1
+        for depth > 0 {
+            let k = self.peek(toks, off).kind
+            if k == TokKind.EOF { return false }
+            if k == TokKind.LBrace { depth += 1 }
+            else if k == TokKind.RBrace { depth -= 1 }
+            off += 1
+        }
+        let afterTok = self.peek(toks, off)
+        let after = afterTok.kind
+        if allowStructLit {
+            return after != TokKind.EOF
+        }
+        if afterTok.afterNl {
+            return false
+        }
+        after == TokKind.LBrace || after == TokKind.AndAnd || after == TokKind.OrOr || after == TokKind.RParen || after == TokKind.FatArrow || after == TokKind.If
+    }
+
+    fn looksLikeTuplePattern(toks List[Token]) bool {
+        if !self.at(toks, TokKind.LParen) { return false }
+        var depth u32 = 1
+        var off usize = 1
+        var hasComma = false
+        for depth > 0 {
+            let k = self.peek(toks, off).kind
+            if k == TokKind.EOF { return false }
+            if k == TokKind.LParen { depth += 1 }
+            else if k == TokKind.RParen { depth -= 1 }
+            else if depth == 1 && k == TokKind.Comma { hasComma = true }
+            off += 1
+        }
+        hasComma
+    }
+
+    mut fn parseStructPattern(sm SourceMap, toks List[Token], mut ast Ast, mut diags DiagBag, start Span, pkgId u32, nameId u32) u32 {
+        self.expect(sm, toks, mut diags, TokKind.LBrace, "`{`")
+        var fids = List[u32].new
+        var hasRest = false
+        for !self.at(toks, TokKind.RBrace) && !self.at(toks, TokKind.EOF) {
+            if self.matchTok(toks, TokKind.DotDot) {
+                hasRest = true
+                let _ = self.matchTok(toks, TokKind.Comma)
+                break
+            }
+            let fstart = tokSpan(self.cur(toks))
+            let fr = self.expectMemberName(sm, toks, mut diags, "expected struct field name in pattern")
+            if !fr.1 {
+                self.syncMember(sm, toks, TokKind.RBrace)
+                continue
+            }
+            let fname = ast.internStr(move tokText(sm, fr.0))
+            var bname = fname
+            if self.matchTok(toks, TokKind.Colon) {
+                if self.matchTok(toks, TokKind.Underscore) {
+                    bname = ast.internStr(move String.from("_"))
+                } else {
+                    let br = self.expect(sm, toks, mut diags, TokKind.Ident, "binding name")
+                    if br.1 { bname = ast.internStr(move tokText(sm, br.0)) }
+                }
+            }
+            fids.push(ast.addStructPatField(StructPatField{fieldName: fname, bindName: bname, sp: self.spanFrom(toks, fstart)}))
+            if !self.consumeMemberSep(sm, toks, mut diags, TokKind.RBrace) {
+                break
+            }
+        }
+        self.expect(sm, toks, mut diags, TokKind.RBrace, "`}`")
+        let sl = ast.commitU32s(fids)
+        var item = mkCaseItem(CaseItemKind.StructPat, self.spanFrom(toks, start))
+        item.textId = nameId
+        item.auxTextId = pkgId
+        item.segsStart = sl.0
+        item.segsLen = sl.1
+        item.halfOpen = hasRest
+        ast.addCaseItem(item)
+    }
+
     mut fn parsePattern(sm SourceMap, toks List[Token], mut ast Ast, mut diags DiagBag) u32 {
         let start = tokSpan(self.cur(toks))
         let next = self.peek(toks, 1)
@@ -3635,20 +3986,54 @@ impl ParserState {
             }
             TokKind.IntLit | TokKind.Minus | TokKind.CharLit =>
                 self.parseValuePattern(sm, toks, mut ast, mut diags)
+            TokKind.StringLit => {
+                let tok = self.advance(toks)
+                let unq = unquoteStringDiag(tokText(sm, tok), tokSpan(tok), mut diags)
+                var item = mkCaseItem(CaseItemKind.StrLit, tokSpan(tok))
+                item.textId = ast.internStr(move unq)
+                ast.addCaseItem(item)
+            }
             TokKind.Dot => {
                 self.advance(toks) // .
                 self.parseEnumPattern(sm, toks, mut ast, mut diags, start, NO_ID)
             }
-            TokKind.LBracket | TokKind.Mut | TokKind.Star | TokKind.LParen | TokKind.Fn =>
+            TokKind.LParen => {
+                if self.looksLikeTuplePattern(toks) {
+                    self.advance(toks) // (
+                    var subIds = List[u32].new
+                    for !self.at(toks, TokKind.RParen) && !self.at(toks, TokKind.EOF) {
+                        subIds.push(self.parsePattern(sm, toks, mut ast, mut diags))
+                        if !self.matchTok(toks, TokKind.Comma) { break }
+                    }
+                    self.expect(sm, toks, mut diags, TokKind.RParen, "`)`")
+                    let sl = ast.commitU32s(subIds)
+                    var item = mkCaseItem(CaseItemKind.TuplePat, self.spanFrom(toks, start))
+                    item.segsStart = sl.0
+                    item.segsLen = sl.1
+                    return ast.addCaseItem(item)
+                }
+                self.parseTypePattern(sm, toks, mut ast, mut diags)
+            }
+            TokKind.LBracket | TokKind.Mut | TokKind.Star | TokKind.Fn =>
                 self.parseTypePattern(sm, toks, mut ast, mut diags)
             TokKind.Ident => {
                 if self.atWord(sm, toks, "bits") && next.kind == TokKind.LParen && !next.afterNl {
                     return self.parseBitPattern(sm, toks, mut ast, mut diags)
                 }
+                if next.kind == TokKind.LBrace && !next.afterNl {
+                    let sname = ast.internStr(move tokText(sm, self.advance(toks)))
+                    return self.parseStructPattern(sm, toks, mut ast, mut diags, start, NO_ID, sname)
+                }
+                if next.kind == TokKind.Dot && self.peek(toks, 2).kind == TokKind.Ident && self.peek(toks, 3).kind == TokKind.LBrace && !self.peek(toks, 3).afterNl {
+                    let pkg = ast.internStr(move tokText(sm, self.advance(toks)))
+                    self.advance(toks) // .
+                    let sname = ast.internStr(move tokText(sm, self.advance(toks)))
+                    return self.parseStructPattern(sm, toks, mut ast, mut diags, start, pkg, sname)
+                }
                 if next.kind {
                     TokKind.DotDotEq | TokKind.DotDotLT =>
                         self.parseValuePattern(sm, toks, mut ast, mut diags)
-                    TokKind.FatArrow | TokKind.Pipe => { // a constant or a type
+                    TokKind.FatArrow | TokKind.Pipe | TokKind.If | TokKind.Comma | TokKind.RParen => { // a constant or a type
                         var tn = mkEmptyType(TypeKind.Named, start)
                         tn.name = ast.internStr(move tokText(sm, self.advance(toks)))
                         var item = mkCaseItem(CaseItemKind.Int, start)

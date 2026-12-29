@@ -17,9 +17,9 @@ bitstruct Flags : u8 {
 }
 
 @state
-enum Mode {
-    Halt
-    Run(u16)
+enum Mode: u16 {
+    Halt = 0
+    Run = 1
 }
 
 @state
@@ -28,6 +28,7 @@ struct Cpu {
     regs [4]u16
     flags Flags
     mode Mode
+    runArg u16
     halted bool
 }
 
@@ -73,7 +74,8 @@ pub fn main() {
         pc: 1,
         regs: [10, 20, 30, 40],
         flags: Flags{z: 1, n: 0, h: 1, c: 0},
-        mode: Mode.Run(0x1234),
+        mode: Mode.Run,
+        runArg: 0x1234,
         halted: false,
     }
     cpu.step().u64.assertEq(20)
@@ -83,7 +85,7 @@ pub fn main() {
     cpu.pc.u64.assertEq(0xABCD)
 
     // 3. Issue #22: @state serialization & deserialization
-    // pc(4) + regs(8) + flags(1) + mode(4+2) + halted(1) = 20 bytes
+    // pc(4) + regs(8) + flags(1) + mode(4) + runArg(2) + halted(1) = 20 bytes
     let sz = Cpu.stateSize()
     sz.u64.assertEq(20)
 
@@ -111,7 +113,7 @@ pub fn main() {
     restored.flags.h.u64.assertEq(1)
     restored.halted.assertTrueEq(false)
     if restored.mode {
-        .Run(v) => v.u64.assertEq(0x1234)
+        .Run => restored.runArg.u64.assertEq(0x1234)
         .Halt => assertTrue(false)
     }
 

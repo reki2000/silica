@@ -2,7 +2,9 @@
 // each one is freed once.
 package main
 struct Box { s String, n u32 }
-enum Tok { Word(String), Num(u32) }
+struct Word { s String }
+struct Num { n u32 }
+type Tok = Word | Num
 fn take(move s String) usize = s.len
 fn big() String = String.from("a string that is long enough to be on the heap, always")
 
@@ -68,17 +70,17 @@ fn derefPtrF() usize { var s = big()
     let p = &mut s
     unsafe { take(move *p) } }
 
-fn enumPayloadMoveF() usize { let t = Tok.Word(big())
-    if move t { .Word(s) => take(move s)
-        .Num(n) => n.usize } }
+fn enumPayloadMoveF() usize { let t Tok = Word{s: big()}
+    if move t { Word{s} => take(move s)
+        Num{n} => n.usize } }
 
-fn enumPayloadTmpMk() Tok = Tok.Word(big())
-fn enumPayloadTmpF() usize { if enumPayloadTmpMk() { .Word(s) => take(move s)
-    .Num(n) => n.usize } }
+fn enumPayloadTmpMk() Tok = Word{s: big()}
+fn enumPayloadTmpF() usize { if enumPayloadTmpMk() { Word{s} => take(move s)
+    Num{n} => n.usize } }
 
-fn enumPayloadTmpReadMk() Tok = Tok.Word(big())
-fn enumPayloadTmpReadF() usize { if enumPayloadTmpReadMk() { .Word(s) => s.len
-    .Num(n) => n.usize } }
+fn enumPayloadTmpReadMk() Tok = Word{s: big()}
+fn enumPayloadTmpReadF() usize { if enumPayloadTmpReadMk() { Word{s} => s.len
+    Num{n} => n.usize } }
 
 fn unionMoveMk() String | u32 = big()
 fn unionMoveF() usize { let t = unionMoveMk()

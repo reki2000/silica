@@ -181,3 +181,12 @@ fn f(n E) u32 {
     _ => 0
     }
 }
+=== payload_enum_decl
+package a
+enum E { A(u32), B }
+=== var_mut_borrow
+package a
+fn f() {
+    var x u32 = 1
+    var y = mut x
+}

@@ -44,8 +44,8 @@ pub struct Regs[T, U] {
 }
 
 pub enum Expr {
-    IntLit(u64)
-    Binary(u8, u32, u32)
+    IntLit
+    Binary
     Empty
 }
 
@@ -454,14 +454,14 @@ pub fn f(o u32 | None) u32 =
     }
 === v03_invalid_map_key_and_exhaustive_checks_3 E0410
 package a
-enum E { A(u8), B }
+enum E { A, B }
 pub fn f(e E) u8 =
     if e {
-    E.A(v) => v
+    E.A => 1
     }
 === v03_invalid_map_key_and_exhaustive_checks_4 E0201
 package a
-enum E { A(u8, u8), B }
+enum E { A, B }
 pub fn f() E = E.A(1)
 === v03_invalid_map_key_and_exhaustive_checks_5 E0201
 package a
@@ -586,9 +586,8 @@ package a
 struct Holder { rows [4]mut []u8 }
 === second_class_option_tuple_and_enum_4 E0301
 package a
-enum BadEnum {
-    Borrowed([]u8)
-    Empty
+struct BadSliceHolder {
+    borrowed []u8
 }
 === second_class_option_tuple_and_enum_5 E0301
 package a
@@ -1046,11 +1045,10 @@ package a
 
 const TABLE [4]u32 = [1, 2, 3, 4]
 
-enum Msg {
-    Text(String)
-    Pair(String, String)
-    Empty
-}
+struct TextMsg { txt String }
+struct PairMsg { x String, y String }
+struct EmptyMsg {}
+type Msg = TextMsg | PairMsg | EmptyMsg
 
 pub fn ok() {
     let a = TABLE[0]
@@ -1059,25 +1057,25 @@ pub fn ok() {
     let (s, n) = t
     os.println(s)
     n.u64.printU64
-    let m = Msg.Text(String.from("ok"))
+    let m Msg = TextMsg{txt: String.from("ok")}
     if m {
-    Msg.Text(txt) => os.println(txt)
-    Msg.Pair(x, y) => {
+    TextMsg{txt} => os.println(txt)
+    PairMsg{x, y} => {
         os.println(x)
         os.println(y)
     }
-    Msg.Empty => {}
+    EmptyMsg => {}
     }
 }
 
 pub fn badEnumMove() {
     let s = String.from("hi")
-    let m = Msg.Text(move s)
+    let m Msg = TextMsg{txt: move s}
     os.println(s)
     if m {
-    Msg.Text(txt) => os.println(txt)
-    Msg.Pair(x, y) => {}
-    Msg.Empty => {}
+    TextMsg{txt} => os.println(txt)
+    PairMsg{x, y} => {}
+    EmptyMsg => {}
     }
 }
 === union_borrowck E0305
@@ -1349,18 +1347,10 @@ fn f(x u32 | None) u32 = x + 1
 package a
 enum E { A }
 fn f() E = E.B
-=== enum_arity E0201
+=== enum_call E0201
 package a
-enum E { A(u32) }
-fn f() E = E.A(1, 2)
-=== enum_noargs E0201
-package a
-enum E { A(u32) }
-fn f() E = E.A
-=== enum_argtype E0201
-package a
-enum E { A(u32) }
-fn f() E = E.A(true)
+enum E { A }
+fn f() E = E.A(1)
 === case_dup E0409
 package a
 enum E { A, B }
@@ -1494,7 +1484,6 @@ fn f(s S) S = s.one()
 === move_list_nested E0305
 package a
 struct Box { s String, n u32 }
-enum Tok { Word(String), Num(u32) }
 fn take(move s String) usize = s.len
 fn big() String = String.from("a string that is long enough to be on the heap, always")
 fn f() usize { var l = List[List[String]].new
@@ -1506,37 +1495,34 @@ fn f() usize { var l = List[List[String]].new
 === move_param E0305
 package a
 struct Box { s String, n u32 }
-enum Tok { Word(String), Num(u32) }
 fn take(move s String) usize = s.len
 fn big() String = String.from("a string that is long enough to be on the heap, always")
 fn f(s String) usize = take(move s)
 === move_field_read E0305
 package a
 struct Box { s String, n u32 }
-enum Tok { Word(String), Num(u32) }
 fn take(move s String) usize = s.len
 fn big() String = String.from("a string that is long enough to be on the heap, always")
 fn f(b Box) usize = take(move b.s)
 === move_slice_elem E0305
 package a
 struct Box { s String, n u32 }
-enum Tok { Word(String), Num(u32) }
 fn take(move s String) usize = s.len
 fn big() String = String.from("a string that is long enough to be on the heap, always")
 fn f(l []String) usize = take(move l[0])
 === move_enum_payload E0305
 package a
-struct Box { s String, n u32 }
-enum Tok { Word(String), Num(u32) }
+struct Word { s String }
+struct Num { n u32 }
+type Tok = Word | Num
 fn take(move s String) usize = s.len
 fn big() String = String.from("a string that is long enough to be on the heap, always")
-fn f() usize { let t = Tok.Word(big())
- if t { .Word(s) => take(move s)
- .Num(n) => n.usize } }
+fn f() usize { let t Tok = Word{s: big()}
+ if t { Word{s} => take(move s)
+ Num{n} => n.usize } }
 === move_union_param E0305
 package a
 struct Box { s String, n u32 }
-enum Tok { Word(String), Num(u32) }
 fn take(move s String) usize = s.len
 fn big() String = String.from("a string that is long enough to be on the heap, always")
 fn f(t String | u32) usize { if t { s String => take(move s)
@@ -1544,7 +1530,6 @@ fn f(t String | u32) usize { if t { s String => take(move s)
 === move_forin E0305
 package a
 struct Box { s String, n u32 }
-enum Tok { Word(String), Num(u32) }
 fn take(move s String) usize = s.len
 fn big() String = String.from("a string that is long enough to be on the heap, always")
 fn f() usize { var l = List[String].new
@@ -1555,7 +1540,6 @@ fn f() usize { var l = List[String].new
 === move_swapout E0201
 package a
 struct Box { s String, n u32 }
-enum Tok { Word(String), Num(u32) }
 fn take(move s String) usize = s.len
 fn big() String = String.from("a string that is long enough to be on the heap, always")
 impl Box { mut fn swap(move s String) String { let old = move self.s

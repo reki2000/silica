@@ -1,6 +1,6 @@
 # Silica LLM Coding Guide
 
-Compact reference for writing idiomatic Silica (`.slc`, v0.7.0) without the full specs.
+Compact reference for writing idiomatic Silica (`.slc`, v0.8) without the full specs.
 
 ## 0. Top Pitfalls (Read First)
 
@@ -14,12 +14,13 @@ Compact reference for writing idiomatic Silica (`.slc`, v0.7.0) without the full
 3. **Naming is parser-enforced (`E0101`)**:
    - `struct`, `enum`, `error`, `bitstruct`, `view`, `interface`, enum/error variants, and generic type params (`[T]`) **MUST start with uppercase ASCII (`A`–`Z`)**.
    - `package` and every `import` segment **MUST be strict `snake_case`** (`a-z`, `0-9`, `_`, no trailing `_`, no `__`).
-4. **No implicit `self` parameter in `impl`**: Methods declare receiver mode via qualifiers: `fn` (read), `mut fn`, `move fn`, `static fn`. Inside `impl`, write `pc`, not `self.pc`; give locals other names than the members.
+4. **No explicit `self` parameter in `impl`**: Methods declare receiver mode via qualifiers: `fn` (read), `mut fn`, `move fn`, `static fn`. Implicit `self.` is preferred in concise `impl` blocks; explicit `self.` is allowed and encouraged in large `impl` blocks or when a local/parameter shadows a field.
 5. **No `()` on zero-arg read calls**: `list.len`, `s.isEmpty`, `x.abs.sqrt`.
-6. **No lifetimes, no implicit copies of owned types**: Owned containers (`String`, `List[T]`, `Map[K,V]`, `Own[T]`, `@noncopy`) require explicit `move` or `.clone`. Pass mutable args with `mut` at BOTH declaration and call site: `step(mut cpu)`.
-7. **Built-ins and stdlib use `camelCase`**: `sizeOf(T)`, `offsetOf(S, f)`, `assertEq(a, b)`, `s.pushStr("hi")`, `os.readFile(p)`.
-8. **String literals are single-line** (use `\n` for newlines). Decimals cannot have leading zeros (`0o10` for octal).
-9. **No `@` in expressions**: `@repr(c)`, `@export(flutter)`, `@state`, `@linear`, `@noncopy`, `@gpuLayout(uniform)`, `@interp`, `@drop(fn)` are declaration attributes only.
+6. **No lifetimes, no implicit copies of owned types**: Owned containers (`String`, `List[T]`, `Map[K,V]`, `Own[T]`, `@noncopy`) require explicit `move` or `.clone`. Pass mutable args with `mut` at BOTH declaration and call site: `step(mut cpu)`. For local borrows use `let p = mut items[i]` (never `var p = mut ...`, which is `E0101`).
+7. **Built-ins and stdlib use `camelCase`**: `sizeOf(T)`, `offsetOf(S, f)`, `assertEq(a, b)`, `s.push("hi")`, `os.readFile(p)`.
+8. **`enum` is constant-only (no payloads)**: Use `struct` + transparent `type` union aliases (`type Expr = Add | Lit`) and destructure with `Add{lhs, rhs, ..} => ...`.
+9. **6 string literal forms**: `"..."`, `r"..."`, `f"..."` (single-line) and `"""..."""`, `r"""..."""`, `f"""..."""` (multiline; dedents by the first non-blank line's indent when a newline immediately follows the opening `"""`). Decimals cannot have leading zeros (`0o10` for octal).
+10. **No `@` in expressions**: `@repr(c)`, `@export(flutter)`, `@state`, `@linear`, `@noncopy`, `@gpuLayout(uniform)`, `@interp`, `@drop(fn)` are declaration attributes only.
 
 ## 1. File Structure & Declarations
 
@@ -33,9 +34,13 @@ const LUT [_]u8 = [1, 2, 3] // `_` infers array length from initializer
 const ZEROS [256]u8 = [0; 256] // repeated value
 
 struct Point[T] { x T, y T }
-enum Shape { Circle(f64), Rect(f64, f64), Empty }
+struct Config { host Str = "localhost", port u16 = 8080 } // defaults: `Config{port: 9000, ..}` or `Config{..base}`
+struct Circle { r f64 }
+struct Rect { w f64, h f64 }
+type Shape = Circle | Rect                  // transparent type alias (supports generics: `type Result[T] = T | IoErr`)
+enum Color : u8 { Red = 1, Green = 2 }      // constant-only enum with optional backing integer type
 error IoErr { NotFound, Denied }
-bitstruct Flags : u8 { z u1, n u1, h u1, c u1, _ u4 = 0 }
+bitstruct Flags : u8 { z u1 = 0, n u1 = 0, h u1 = 0, c u1 = 0, _ u4 = 0 }
 
 interface Bus { fn read8(addr u16) u8; mut fn write8(addr u16, v u8) }
 view CpuBus of Machine { mut ram }          // disjoint field borrow
@@ -64,11 +69,11 @@ impl Point[T] {
 | Floats / Bool | `f32`, `f64`, `bool` | Casts use postfix `.u32`, `.f64`. Integers widen implicitly if no value changes, except results of `+ - * <<`. |
 | Endian | `u16le`..`u64be`, `i16le`..`i64be` | Use `.native` to read host-endian value. |
 | SIMD | `u8x16`, `i16x8`, `u32x4`, `f32x4`, `f64x2`, etc. | `T.load(arr)`, `T.splat(v)`, `.store(mut arr)`, `&`, `|`, `^`, `+`, `-`, `*`. |
-| Strings | `Str` (borrowed slice), `String` (owned) | F-strings: `f"x={x}, hex={v:x}"` (returns `String`). |
-| Arrays / Slices | `[N]T`, `[]T`, `mut []T` | Slices are second-class (cannot be stored in structs or returned). |
+| Strings | `Str` (borrowed slice), `String` (owned) | `"..."`, `r"..."`, `f"..."`, `"""..."""`, `r"""..."""`, `f"""..."""`. `String` borrows implicitly as `Str` (`.asStr`). `out.push(f"...")` fuses in-place with zero temp alloc. |
+| Arrays / Slices | `[N]T`, `[]T`, `mut []T` | `[N]T` converts implicitly to `[]T` / `mut []T`. Slices are second-class (cannot be stored in structs or returned). |
 | Containers | `List[T]`, `Map[K, V]`, `Own[T]` | Owned; deterministic recursive `drop` at scope exit. |
-| Unions / Option | `T \| E`, `T \| None` | Flattened; `none` literal for `None`. |
-| Tuples | `(A, B)` | Destructure with `let (a, b) = f()`. |
+| Unions / Option | `T \| E`, `T \| None` | Flattened; `none` literal for `None`. Niche-optimized: `u31 \| None` is 4B, `bool \| None` is 1B, `Own[T] \| None` & `fn(...) \| None` are 8B. |
+| Tuples | `(A, B)`, `(index u32, len u32)` | Named elements accessible via `.index` or `.0` (compatible with `(u32, u32)`). Destructure with `let (a, b) = f()`. |
 | Pointers / Fns | `*const T`, `*mut T`, `fn(u32) u32` | Raw pointer deref/arithmetic requires `unsafe { ... }`. |
 
 ## 3. Control Flow, Patterns & Unions
@@ -81,14 +86,27 @@ if op {
     _ => 4
 }
 
-// Union / optional handling
+// Struct, string, tuple patterns & guards
+if shape {
+    Circle{r} if r > 10.0 => r * r
+    Rect{w, ..} => w
+    _ => 0.0
+}
+if tok { "auto" | "break" => 1, _ => 0 }
+
+// Union / optional handling & `is Pattern` binding
 let x = maybeFn() ?? defaultVal       // unwrap T | None or T | E with fallback
 let y = fallibleFn()?                 // propagate E or None to caller
-if v is MyErr { ... }                 // type predicate (`is` / `is not`)
+if v is Rect{w, h} && w == h { ... }  // `is Pattern` binds into RHS of `&&` and then-block
 if opt { val u32 => use(val), none => fallback() }
 
-// Loops (only `for`)
-for i in 0..<n { ... }                // exclusive range (`..=` for inclusive)
+// Loops (only `for`, with optional labels)
+outer: for i in 0..<n {               // exclusive range (`..=` for inclusive)
+    for j in 0..<m {
+        if skip { continue outer }
+        if done { break outer }
+    }
+}
 for i in 0..<4 { f(i) }               // `i` takes the integer type that its use needs, else `usize`
 for i, v in items { ... }             // index + element
 for cond { ... }                      // while-style
@@ -115,8 +133,12 @@ Keep one idea on a line, and let types carry widths and shifts.
 | `read8` / `read16` / `read32` | `fn read[T](a u32) T`; `x.T` and `T(x)` convert to `T` |
 | one copy of a loop for each format | `inline if format { 0..=15 => unpack[format](src), _ => ... }` (`format` is a constant in the arm) |
 | `a.b[i].x` on many lines | a method on the element: `a.b[i].take(n)` |
-| `self.x`, `x + b.u32` with `b u8`, `1.u32 << n` in a `u32` expression | `x`, `x + b`, `1 << n` |
+| `NO_ID = 0xFFFFFFFF` sentinel with `u32` | `u31 \| None` (4 bytes via automatic niche optimization; type-safe `none`, no sentinel constant) |
+| `out.pushStr("a"); out.pushU64(n)` | `out.push(f"a{n}")` (zero-allocation in-place fusion into `out`) |
+| `let x = items[i]; ... items[i] = x` | `let x = mut items[i]; x.field += 1` (NLL-tracked local mutable borrow) |
+| `self.x` in small `impl`, `x + b.u32` with `b u8`, `1.u32 << n` | `x` (explicit `self.x` is fine in large `impl`s), `x + b`, `1 << n` |
 
+- **Niche-optimized optional IDs**: Use `u31 | None` (4 bytes), `u15 | None` (2 bytes), or `u7 | None` (1 byte) for compact arena indices and optional handles instead of magic sentinels like `NO_ID = 0xFFFFFFFF`. The compiler stores `none` in the unused top bit with zero extra memory overhead.
 - In a decoder, an arm is one call. Move checks and longer work into a named method.
 - Mark a small helper on a hot path `@inline`; `@inline(always)` is for measured cases.
 
@@ -133,7 +155,7 @@ Keep one idea on a line, and let types carry widths and shifts.
 - **Core**: `sizeOf(T)`, `offsetOf(S, field)`, `bitcast(T, expr)`, `sliceFromRaw(ptr, len)` (in `unsafe`), `assertTrue(b)`, `assertEq(a, b)`, `debugAssert(b)`, `debugAssertEq(a, b)`, `printU64(n)`, `printI64(n)`, `printHex(n)`.
 - **Numeric / Bits**: `x.abs`, `x.sqrt`, `x.clamp(lo, hi)`, `x.min(y)`, `x.max(y)`, `x.sin`, `x.exp`, `x.log`, `x.pow(y)`, `y.atan2(x)` and so on (floats, also `math.sin(x)`; `min`/`max` also integers), `math.pi`, `x.bit(n)`, `bits.concat(hi, lo)` (for ALU flags, `import std.alu`: `alu.addU8`/`alu.subU8`..`alu.addI64`/`alu.subI64`).
 - **Slices / Copies**: `s.len`, `s.splitAt(i)`, `s.splitAtMut(i)`, `s.swapAt(i, j)`, `dst.copyFrom(src)`, `s.copyWithin(dst, src, n)`, `bytes.asU16le`..`asU64beMut`.
-- **`String`**: `String.new`, `String.from(s)`, `.len`, `.isEmpty`, `.byteAt(i)`, `.asBytes`, `.pushByte(b)`, `.pushStr(s)`, `.pushString(s)`, `.pushU64(n)`, `.clone`.
+- **`String`**: `String.new`, `String.from(s)`, `.len`, `.isEmpty`, `.byteAt(i)`, `.asStr`, `.asBytes`, `.push(x)` (`Str`/`String`/`u8`/`f"..."`), `.pushByte(b)`, `.pushStr(s)`, `.pushString(s)`, `.pushU64(n)`, `.clone`.
 - **`List[T]`**: `List[T].new`, `.len`, `.isEmpty`, `.push(v)`, `.pop()`, `.asSlice`, `.clone`.
 - **`Map[K, V]`**: `Map[K, V].new`, `.len`, `.get(k)` (`V | None`), `.set(k, v)`, `.has(k)`, `.remove(k)`.
 - **`os.*`**: `os.println(s)`, `os.eprintln(s)`, `os.readFile(p)`, `os.readLine()` (`String | None`), `os.readBytes(n)` (`String | None`), `os.flush()`, `os.writeFile(p, s)`, `os.args()`, `os.isDir(p)`, `os.exit(code)`.

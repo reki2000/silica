@@ -82,11 +82,11 @@ Top-level constants (`const NAME Type = expr`) support scalars and fixed arrays 
 | Slice | `[]T`, `mut []T` | Second-class borrow (cannot be stored in `struct`/`enum`) |
 | Raw pointer | `*const T`, `*mut T` | Copy (`unsafe` required to dereference/index/`->`) |
 | Function pointer | `fn(T1, mut T2, move T3) R` | Copy, and never null; `&f` makes one and `p(...)` calls it |
-| Tuple | `(T1, T2, ...)` | Move if any element is Move; second-class if any element is second-class |
-| Tagged union | `T \| E`, `T \| E1 \| E2` | Canonical flattened sum type (`None` last); each union has a tag, also `Own[T] \| None`; Move if any member is Move; second-class if any member is second-class |
+| Tuple | `(T1, T2, ...)` or `(a T1, b T2)` | Named elements accessible via `.a` or `.0` (structurally compatible with unnamed tuples); Move if any element is Move; second-class if any element is second-class |
+| Tagged union | `T \| E`, `T \| E1 \| E2` | Canonical flattened sum type (`None` last); Move if any member is Move; second-class if any member is second-class. Niche-optimized `T \| None` omits the tag for `u1..u7`, `u9..u15`, `u17..u31`, `u33..u63`, `bool`, `Own[T]`, and `fn(...)` |
 | Unit absence | `None` (value `none`) | Copy, 0-byte member inside unions |
-| String literal view | `Str` | Copy, immutable (`"..."`) |
-| Owned string | `String` | Move, heap-allocated, NUL-terminated internally; `f"..."` formats into owned `String` with compile-time specs `{expr:[<\|>][0][width][.prec][x\|X\|b]}` (`{{`/`}}` escapes) |
+| String slice | `Str` | Copy for literals (`"..."`, `r"..."`, `"""..."""`, `r"""..."""`); also borrowed from `String` via `.asStr` or implicit `String` → `Str` (borrow-tracked, non-escaping) |
+| Owned string | `String` | Move, heap-allocated, NUL-terminated internally; `f"..."` / `f"""..."""` formats into owned `String` with compile-time specs `{expr:[<\|>][0][width][.prec][x\|X\|b]}` (`{{`/`}}` escapes). Unified `.push(...)` accepts `Str`, `String`, `u8`, or `f"..."` (fused in-place with zero temporary allocation) |
 | Unique heap pointer | `Own[T]` | Move, auto-dropped (`Own[T].new(val)`, safe `*o` deref, auto-deref `o.field`) |
 | Dynamic array | `List[T]` | Move, heap-backed, recursive `drop` |
 | Hash map | `Map[K, V]` | Move, open-addressing (integer or `String` keys), recursive `drop` |
@@ -184,36 +184,48 @@ An expression statement must have an effect. `a + 1;` and `s.len;` are errors (`
 
 ```silica
 struct Point {
-    x i32
-    y i32
+    x i32 = 0
+    y i32 = 0
 }
 
 bitstruct Flags : u8 {
-    z u1
-    n u1
-    h u1
-    c u1
+    z u1 = 0
+    n u1 = 0
+    h u1 = 0
+    c u1 = 0
     _ u4 = 0
 }
 ```
 
-In a `bitstruct`, omitting `[msb:lsb]` packs fields automatically from MSB down to LSB. Explicit bit ranges (`field u3 [7:5]`) are also supported. Total width must cover the backing integer completely with no gaps or overlaps (`E0205`). Fixed literals (such as `_ u4 = 0`) normalize padding bits.
+In a `bitstruct`, omitting `[msb:lsb]` packs fields automatically from MSB down to LSB. Explicit bit ranges (`field u3 [7:5]`) are also supported. Total width must cover the backing integer completely with no gaps or overlaps (`E0205`). Named `bitstruct` fields may declare `= IntLit` defaults; wildcard padding `_ u4 = 0` remains fixed.
 
-Struct literals support field shorthand when the variable name matches the field name: `Point{x, y}` (equivalent to `Point{x: x, y: y}`), and can be mixed with explicit values (`Point{x, y: 10}`).
+Struct fields may declare `= expr` defaults (expanded at literal sites). Struct and `bitstruct` literals support:
+- Field shorthand when the variable name matches the field name: `Point{x, y}` (equivalent to `Point{x: x, y: y}`).
+- Explicit trailing `..` to fill omitted fields with their declared defaults: `Point{y: 10, ..}` or `Point{..}`.
+- Partial copy-update with `..base`: `Point{y: 10, ..p}` copies (or moves) unspecified fields from `p` (overwritten owned fields are dropped automatically).
 
-### `enum` (C-Style & Tagged Sum Types)
+### `enum` & `type` Aliases
+
+`enum` declares constant / tag enumerations only (payload variants are rejected with `E0101`). An optional `: BackingType` specifies the integer representation (`u8`..`u64`, `i8`..`i64`; defaults to `i32`):
 
 ```silica
-enum Color { Red = 0, Green = 1, Blue = 2 }
-
-enum Expr {
-    IntLit(u64)
-    Binary(u8, u32, u32)
-    Empty
-}
+enum Color : u8 { Red = 0, Green = 1, Blue = 2 }
 ```
 
-Where the enum is known, `.Variant` is enough: `let c Color = .Red`, `paint(.Blue)`, `if c == .Green`, `.Binary(op, l, r) =>`.
+Where the enum is known, `.Variant` is enough: `let c Color = .Red`, `paint(.Blue)`, `if c == .Green`.
+
+For tagged sum types with data, combine `struct`s with a transparent `type` alias (which may also be generic):
+
+```silica
+struct IntLit { val u64 }
+struct Binary { op u8, lhs u32, rhs u32 }
+struct Empty {}
+
+type Expr = IntLit | Binary | Empty
+type Result[T] = T | IoErr
+```
+
+`type` aliases are completely transparent: `Expr` and `IntLit | Binary | Empty` are the same type, and `struct` patterns (`Binary{op, lhs, ..} => ...`) destructure union members directly.
 
 ### `view`, `interface`, `impl` & Generics
 
@@ -235,7 +247,7 @@ impl Bus for CpuBus {
 ```
 
 - Inside `impl` and `interface`, `self` is implicit: `fn` borrows `self` immutably, `mut fn` borrows `self` mutably, `move fn` consumes `self` by value, and `static fn` declares an associated function without `self` (called as `Type.f(...)`). Modifier order is `Attr* pub? unsafe? (mut | move | static)? fn`. Explicit `self` in parameter lists and `mut`/`move`/`static` on top-level or `extern` functions are syntax errors (`E0101`).
-- **Implicit `self.` access**: Inside non-`static` `impl` methods, direct fields and methods of `self` may be accessed without the `self.` prefix (resolution order: locals/params → `self` fields/methods → package constants/functions). This holds for the fields of a `view` too. Leave out `self.`, and give a parameter or a local another name than the member: `self.name` is only for a member that such a name hides.
+- **Implicit `self.` access**: Inside non-`static` `impl` methods, direct fields and methods of `self` may be accessed without the `self.` prefix (resolution order: locals/params → `self` fields/methods → package constants/functions). This holds for the fields of a `view` too. Implicit `self.` is preferred in concise `impl` blocks, while explicit `self.` is allowed and encouraged in large `impl` blocks (or whenever a local/parameter shadows a field) for clarity.
 - **Inferred array length (`[_]T`)**: In `const`, `let`, and `var` declarations with an initializer (including nested `[_][_]T`), `[_]T` infers the fixed array length `N` from the initializer (rejected with `E0201` in positions without an initializer or on empty `[]`).
 - **Repeated value (`[value; length]`)**: `[0; 256]` is an array of 256 zeros, and `[[0; 4]; 8]` has 8 rows. The length is a constant, also a parameter such as `N`. The value is evaluated once and copied, so its type must not own memory and must not be `@noncopy` or `@linear` (`E0201`).
 - **`@state` serialization**: Annotating a `struct`, `enum`, or `bitstruct` with `@state` enforces compile-time serializability (rejecting raw pointers, function pointers, `usize`/`isize`, heap containers, and non-`@state` user types with `E0201`) and generates `static fn stateSize() usize`, `fn saveState(dst mut []u8) usize | StateErr`, and `mut fn loadState(src []u8) usize | StateErr` using a deterministic, padding-free little-endian wire format (`StateErr` = `BufferTooSmall | InvalidTag`).
@@ -283,14 +295,15 @@ impl Bus for CpuBus {
   - The variable of a range has the type of the bounds. When both bounds are untyped constants, as in `0..<4`, the first use that needs another integer type than `usize`, such as `f(i)` for a `u32` parameter or `sum += i`, gives the type, if the bounds fit in it. Otherwise it is `usize`.
   - Collection: `for x in coll { ... }` or `for i, x in coll { ... }` (`[N]T`, `[]T`, `mut []T`, `List[T]`, `String`)
   - 3-clause: `for var i = 0; i < n; i += 1 { ... }`
-  - Supports `break` and `continue`.
+  - Supports `break` and `continue`, plus labeled loops (`outer: for ... { break outer }`, `continue outer`).
 - **Tuples, Unions & Error Propagation**:
-  - Destructuring: `let (hi, lo) = cpu.mulU32(a, b)` and indexing `t.0`, `t.1`.
-  - Unions: `T | E` (implicit member-to-union wrapping only; no implicit union-to-union widening), `x is Type` / `x is A | B` / `x is Error`, `None` type / `none` value, and `??` coalescing on any union containing `None` (`A | B | None ?? fallback` yields `A | B`; diverging RHS `?? return ...`, `?? break`, `?? continue`, and `?? os.exit(code)` are supported).
+  - Destructuring: `let (hi, lo) = cpu.mulU32(a, b)`, indexing `t.0`, `t.1`, and named tuple fields `(index u32, doubled u32)` accessible via `.index` or `.0` (structurally compatible with `(u32, u32)`).
+  - Unions: `T | E` (implicit member-to-union wrapping only; no implicit union-to-union widening), `x is Pattern` (with `&&` binding propagation into the RHS of `&&` and the `then` block: `if e is Binary{lhs, rhs} && lhs == rhs { ... }`), `x is A | B`, `x is Error`, `None` type / `none` value, and `??` coalescing on any union containing `None` (`A | B | None ?? fallback` yields `A | B`; diverging RHS `?? return ...`, `?? break`, `?? continue`, and `?? os.exit(code)` are supported).
+  - **Niche optimization**: `T | None` automatically omits the tag byte for `u1..u7`, `u9..u15`, `u17..u31`, `u33..u63`, `bool`, `Own[T]`, and `fn(...)` (e.g., `sizeOf(u31 | None) == 4`, `sizeOf(bool | None) == 1`, `sizeOf(Own[T] | None) == 8`).
   - Error types & `?`: Declare error enums with `error IoErr { NotFound, Denied }` (contextual top-level keyword). Test or match all error members at once with `x is Error` or `e Error =>`. Postfix `expr?` propagates any `error` type or `None` member via early `return` (automatically dropping active locals) and unwraps the remaining non-error type(s).
 - **Unified `if` (statement or expression; boolean, pattern/value, or tagless)**:
   - Simple boolean form: `if cond { ... } else if cond2 { ... } else { ... }`.
-  - Pattern / value / union-type form (when the first arm inside `{ ... }` has `=>`): supports integers, characters, and constants, ranges of them (`1..=5`, `'a'..='z'`, `0..<LIMIT`), multi-pattern `|` lists (`1 | 2 => 10`), single-line comma-separated arms (`if n { 1 | 2 => 10, 3 => 20, _ => 0 }`), `Enum.Variant(binds...)` or `.Variant(binds...)`, union type arms (`T =>`, `v T =>`, `A | B =>`, `pkg.T =>`, `[4]u8 =>`, `buf [4]u8 =>`), `none`, `bits(...)` patterns, and `_ =>` (default/catch-all, narrowing the scrutinee to remaining uncovered members). Multi-statement arm bodies (or `let`/`var`/`for`/`defer`) use `{ ... }`.
+  - Pattern / value / union-type form (when the first arm inside `{ ... }` has `=>`): supports integers, characters, strings (`"auto" | "break" => ...`), and constants, ranges of them (`1..=5`, `'a'..='z'`, `0..<LIMIT`), multi-pattern `|` lists (`1 | 2 => 10`), single-line comma-separated arms (`if n { 1 | 2 => 10, 3 => 20, _ => 0 }`), `Enum.Variant` or `.Variant`, struct destructuring (`Binary{lhs, rhs, ..} =>`, `Binary{lhs: l, ..} =>`), tuple patterns (`(a u32, b u32) =>`), union type arms (`T =>`, `v T =>`, `A | B =>`, `pkg.T =>`, `[4]u8 =>`, `buf [4]u8 =>`), `none`, `bits(...)` patterns, pattern guards (`pat if cond => ...`), and `_ =>` (default/catch-all, narrowing the scrutinee to remaining uncovered members). Multi-statement arm bodies (or `let`/`var`/`for`/`defer`) use `{ ... }`.
   - Tagless conditional form: `if { cond1 => val1, cond2 => val2, _ => val3 }`.
   - `bits(...)` patterns check total width (`E0401`), unreachable/shadowed arms (`E0409`), and exhaustiveness (`E0410`):
     ```silica
@@ -334,6 +347,8 @@ A `let` variable, a parameter without `mut` or `move`, a loop variable, and a na
   - `list.clone` copies a `List[T]` into a new one. `T` is plain data, `String`, or such a list.
   - `dst.copyFrom(src)` copies an array or a slice over another: `b[0..<n].copyFrom(a[4..<4 + n])`. The lengths must be equal. This is checked at compile time for two arrays and otherwise at run time, in release builds too.
   - `s.copyWithin(from, to, count)` copies elements inside one array or slice. The ranges may overlap, and their bounds are always checked.
+- **Local borrows**: `let x = place` borrows a Move or >64-byte place expression for reading without moving it; `let x = mut place` creates a second-class mutable local borrow (NLL-tracked, non-escaping) to mutate a nested field or collection element (`let p = mut items[i]; p.x += 1`). `var x = mut place` is forbidden (`E0101`).
+- **Implicit slice & `Str` borrows**: Fixed arrays `[N]T` convert implicitly to `[]T` (and `mut []T` when mutable) at call sites and bindings. Owned `String` borrows implicitly as `Str` (or explicitly via `.asStr`), borrow-tracked so local-`String`-derived `Str` values cannot escape or be stored in structs.
 - Slices (`[]T`, `mut []T`) and `view`s are second-class borrows and cannot be stored inside `struct` or `enum` fields (`E0301`).
 - **Last-use borrow release (NLL)**: Local borrows (including tuple bindings from `splitAt` / `splitAtMut`) end after their last use in the enclosing block, allowing subsequent mutations of the owner without extra `{ ... }` scopes.
 - **Single-receiver borrow returns**: Methods (`fn` / `mut fn`, and free functions with at most one borrowed parameter) may return `[]T`, `mut []T`, or a `view` (e.g., `mut fn cpuBus() CpuBus = self`). Returning a borrow derived from a local variable or with an ambiguous origin is rejected (`E0301`).
@@ -370,8 +385,8 @@ fn deviceMain(move rx thread.PipeReceiver[ToDevice], move tx thread.PipeSender[F
     for {
         let m = pipe.recv() ?? break      // waits; `none` when the sender is gone
         if m {
-            .Data => feed(pipe.data)       // the bytes that came with the message
-            .Mark(n) => out.send(.Reached(n))
+            Data => feed(pipe.data)        // the bytes that came with the message
+            Mark{n} => out.send(Reached{n})
         }
     }
 }
@@ -408,7 +423,7 @@ A thread that waits looks at the queue for a short time and then sleeps.
 - `os.isDir(path)` (`bool`), `os.listDir(path)` (`List[String] | None`, sorted, excluding `.` and `..`)
 - `os.removeFile(path)` (`bool`), `os.mkdirAll(path)` (`bool`), `os.pid` (`u64`)
 - `os.exePath()` (`String`) gives the path of the running program with `/` between its parts, or an empty string when the system does not tell it
-- Runtime helpers: `printU64`, `printI64`, `printHex`, `assertEq`, `assertTrue`, `debugAssert` (eliminated in release), `debugAssertEq` (eliminated in release)
+- Runtime helpers: `printU64`, `printI64`, `printHex`, `assertEq` (polymorphic: integers, `bool`, `enum`, `Str`/`String`), `assertTrue`, `debugAssert` (eliminated in release), `debugAssertEq` (polymorphic, eliminated in release)
 
 ### Diagnostic Error Codes
 

@@ -7,8 +7,9 @@ pub struct P[T, N usize] { a T, b [N]u32; c [4 * 2]u8
     type_ u32
     for u8
 }
-enum E { A, B(u32, P[u8, 4]), C = -3, None }
-error ParseError { Eof, Bad(u32) }
+enum E : i32 { A, B, C = -3, None }
+error ParseError { Eof, Bad }
+type Result[T] = T | ParseError
 bitstruct B : u8 { op u4[7:4], _ u1 = 0, fn u3 }
 view V of P { mut a, b as W }
 interface I { mut fn tick(); fn get() u32 }
@@ -78,11 +79,18 @@ fn f(x u32, e E) u32 {
     }
     if e {
     .A => 1
-    .B(x, _) => 2
     E.C => 3
-    E.D(y) => 4
     none => 5
     v u8 => 6
+    }
+    if s {
+    "auto" | "break" => 1
+    _ => 2
+    }
+    if (a, b) {
+    (1, 2) if c => 1
+    (P{a: x, ..}, _) => x
+    _ => 0
     }
     if u {
     u32 => 1
@@ -132,7 +140,7 @@ fn f() {
 package a
 fn f(t Tok) bool {
     let x Tok = .Ident
-    g(.Eof, .Num(3))
+    g(.Eof, .Num)
     let a = t.kind == .Ident && t is Tok
     let b = t is not Tok
     let c = v is u8 | None

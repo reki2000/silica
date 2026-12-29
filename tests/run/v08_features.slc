@@ -1,0 +1,262 @@
+package main
+
+struct Point {
+    x u32 = 10
+    y u32 = 20
+    label String = String.from("def")
+}
+
+bitstruct Ctrl : u8 {
+    en u1 = 1
+    mode u3 = 5
+    _ u4 = 0
+}
+
+enum Color: u8 {
+    Red = 1
+    Green = 2
+    Blue = 3
+}
+
+enum SignedTag: i16 {
+    Neg = -2
+    Zero = 0
+    Pos = 5
+}
+
+struct Add { lhs u32, rhs u32 }
+struct Lit { val u32 }
+struct Empty {}
+type Expr = Add | Lit | Empty
+
+struct IoErr { code u32 }
+type Result[T] = T | IoErr
+
+fn makeRes(ok bool) Result[u32] {
+    if ok { 42 } else { IoErr{code: 7} }
+}
+
+fn findPair(n u32) (index u32, doubled u32) | None {
+    if n == 0 { return none }
+    (n, n * 2)
+}
+
+fn takeStr(s Str) usize = s.len
+
+fn sumSlice(s []u32) u32 {
+    var acc u32 = 0
+    for v in s { acc += v }
+    acc
+}
+
+fn bumpSlice(s mut []u32) {
+    for i in 0..<s.len { s[i] += 1 }
+}
+
+fn doubleFn(x u32) u32 = x * 2
+
+fn evalExpr(e Expr) u32 {
+    if e {
+        Add{lhs, rhs} if lhs == rhs => lhs * 10
+        Add{lhs: l, ..} => l + 1
+        Lit{val} => val
+        Empty => 0
+    }
+}
+
+fn keywordScore(s Str) u32 {
+    if s {
+        "auto" | "break" => 1
+        "return" => 2
+        _ => 0
+    }
+}
+
+pub fn main() {
+    // 1. 6 string literal forms + dedent
+    let s1 = "a\nb"
+    let r1 = r"a\nb"
+    assertEq(s1.len, 3)
+    assertEq(r1.len, 4)
+
+    let m1 = """
+        line1
+          line2
+    """
+    assertEq(m1, "line1\n  line2")
+
+    let rm1 = r"""
+        c:\new\path
+    """
+    assertEq(rm1, r"c:\new\path")
+
+    let inlineM = """keep  spaces"""
+    assertEq(inlineM, "keep  spaces")
+
+    let num u32 = 7
+    let fm1 = f"""
+        val={num}
+        ok
+    """
+    assertEq(fm1, "val=7\nok")
+
+    // 2. Unified String.push & f-string fusion
+    var buf = String.new
+    buf.push("hi")
+    buf.push(' ')
+    let tail = String.from("world")
+    buf.push(tail)
+    buf.push(f" #{num:02}")
+    assertEq(buf, "hi world #07")
+    assertEq(tail, "world")
+
+    // 3. Single-element local borrows (read & mut) + NLL
+    var items = List[Point].new
+    items.push(Point{x: 1, y: 2, label: String.from("p0")})
+    {
+        let p = mut items[0]
+        p.x += 5
+        p.y += 3
+    }
+    let ro = items[0]
+    assertEq(ro.x, 6)
+    assertEq(ro.y, 5)
+    assertEq(ro.label, "p0")
+
+    // 4. String.asStr & implicit String -> Str
+    let owned = String.from("hello")
+    let viewStr = owned.asStr
+    assertEq(viewStr, "hello")
+    assertEq(takeStr(owned), 5)
+
+    // 5. struct / bitstruct defaults + .. / ..base
+    let d1 = Point { .. }
+    assertEq(d1.x, 10)
+    assertEq(d1.y, 20)
+    assertEq(d1.label, "def")
+
+    let d2 = Point{y: 99, ..}
+    assertEq(d2.x, 10)
+    assertEq(d2.y, 99)
+
+    let d3 = Point{x: 1, y: 2, label: String.from("base")}
+    let d4 = Point{y: 77, label: String.from("copy"), ..d3}
+    assertEq(d4.x, 1)
+    assertEq(d4.y, 77)
+    assertEq(d4.label, "copy")
+
+    let c1 = Ctrl { .. }
+    assertEq(c1.en, 1)
+    assertEq(c1.mode, 5)
+    let c2 = Ctrl{mode: 2, ..c1}
+    assertEq(c2.en, 1)
+    assertEq(c2.mode, 2)
+
+    // 6. String, tuple, struct patterns & guards
+    assertEq(keywordScore("auto"), 1)
+    assertEq(keywordScore("break"), 1)
+    assertEq(keywordScore("return"), 2)
+    assertEq(keywordScore("other"), 0)
+
+    assertEq(evalExpr(Add{lhs: 3, rhs: 3}), 30)
+    assertEq(evalExpr(Add{lhs: 3, rhs: 4}), 4)
+    assertEq(evalExpr(Lit{val: 9}), 9)
+    assertEq(evalExpr(Empty{}), 0)
+
+    let pairRes = if (2.u32, 5.u32) {
+        (a u32, b u32) if a + b == 7 => a * b
+        _ => 0
+    }
+    assertEq(pairRes, 10)
+
+    // 7. expr is Pattern + && binding propagation
+    let e1 Expr = Add{lhs: 4, rhs: 6}
+    var got u32 = 0
+    if e1 is Add{lhs, rhs} && lhs + rhs == 10 {
+        got = lhs * rhs
+    }
+    assertEq(got, 24)
+
+    let rOk = makeRes(true)
+    if rOk is v u32 && v > 40 {
+        assertEq(v, 42)
+    } else {
+        assertTrue(false)
+    }
+    let rErr = makeRes(false)
+    if rErr is IoErr{code} && code == 7 {
+        assertEq(code, 7)
+    } else {
+        assertTrue(false)
+    }
+
+    // 8. enum : BackingType
+    assertEq(sizeOf(Color), 1)
+    assertEq(sizeOf(SignedTag), 2)
+    let col = Color.Green
+    assertEq(col.u8, 2)
+    let st = SignedTag.Neg
+    assertEq(st.i16, -2)
+
+    // 9. Named tuples + structural compatibility
+    let optPair = findPair(5)
+    if optPair is p(index u32, doubled u32) && p.index == 5 {
+        assertEq(p.doubled, 10)
+        assertEq(p.0, 5)
+        assertEq(p.1, 10)
+        let plain (u32, u32) = p
+        assertEq(plain.0 + plain.1, 15)
+    } else {
+        assertTrue(false)
+    }
+
+    // 10. Niche optimization sizes & round-trip
+    assertEq(sizeOf(u7 | None), 1)
+    assertEq(sizeOf(u15 | None), 2)
+    assertEq(sizeOf(u31 | None), 4)
+    assertEq(sizeOf(bool | None), 1)
+    assertEq(sizeOf(Own[u64] | None), 8)
+    assertEq(sizeOf(fn(u32) u32 | None), 8)
+
+    let idSome u31 | None = 12345
+    let idNone u31 | None = none
+    assertEq(idSome ?? 0, 12345.u31)
+    assertEq(idNone ?? 99, 99.u31)
+
+    let bSome bool | None = true
+    let bFalse bool | None = false
+    let bNone bool | None = none
+    assertTrue(bSome ?? false)
+    assertTrue(!(bFalse ?? true))
+    assertTrue(bNone == none)
+
+    let fnSome fn(u32) u32 | None = &doubleFn
+    let fnNone fn(u32) u32 | None = none
+    if fnSome is f fn(u32) u32 {
+        assertEq(f(6), 12)
+    } else {
+        assertTrue(false)
+    }
+    assertTrue(fnNone == none)
+
+    // 11. Labeled break / continue
+    var found u32 = 0
+    outer: for i in 0..<5.u32 {
+        for j in 0..<5.u32 {
+            if j == 2 { continue outer }
+            if i == 3 && j == 1 {
+                found = i * 10 + j
+                break outer
+            }
+        }
+    }
+    assertEq(found, 31)
+
+    // 12. Implicit [N]T -> []T and mut []T
+    var arr [4]u32 = [1, 2, 3, 4]
+    assertEq(sumSlice(arr), 10)
+    bumpSlice(arr)
+    assertEq(sumSlice(arr), 14)
+
+    os.println("V08_FEATURES_OK")
+}

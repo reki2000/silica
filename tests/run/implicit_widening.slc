@@ -8,10 +8,13 @@ struct P {
     n u32
 }
 
-enum E {
-    X(u64)
-    Y
+struct Ex {
+    v u64
 }
+
+struct Ey {}
+
+type E = Ex | Ey
 
 bitstruct F : u8 {
     lo u3
@@ -71,10 +74,10 @@ pub fn main() {
     assertEq(bitcast(F, 0xff.u8).hi | q, 511)
 
     // values with a wider place
-    let e = E.X(p.a)
+    let e E = Ex{v: p.a}
     if e {
-        .X(v) => assertEq(v, 250)
-        .Y => assertTrue(false)
+        Ex{v} => assertEq(v, 250)
+        Ey => assertTrue(false)
     }
     let arr [2]u32 = [p.a, 3]
     assertEq(arr[0], 250)

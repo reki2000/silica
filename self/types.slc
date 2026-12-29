@@ -67,6 +67,7 @@ struct TypeInfo {
     arrLen u64
     elemsStart u32
     elemsLen u32
+    labelsStart u32 // NO_ID for unnamed tuples; start in TypeArena.labelNames
 }
 
 fn mkTypeInfo(kind TyKind) TypeInfo {
@@ -84,6 +85,7 @@ fn mkTypeInfo(kind TyKind) TypeInfo {
         arrLen: 0,
         elemsStart: 0,
         elemsLen: 0,
+        labelsStart: NO_ID,
     }
 }
 
@@ -91,6 +93,7 @@ struct TypeArena {
     infos List[TypeInfo]
     mangles List[String]
     elemPool List[u32]
+    labelNames List[String]
     intern Map[String, u32]
     dropCache List[u8] // 0=unknown, 1=false, 2=true, 3=visiting
 }
@@ -310,6 +313,61 @@ impl TypeArena {
         ti.key = key
         ti.val = val
         self.internType(ti, move m)
+    }
+
+    mut fn makeTupleNamed(elems List[u32], labels List[String]) u32 {
+        var anyLabel = false
+        for i in 0..<labels.len {
+            if !labels[i].isEmpty { anyLabel = true; break }
+        }
+        if !anyLabel {
+            return self.makeTuple(elems)
+        }
+        var m = String.from("Tup")
+        for i in 0..<elems.len {
+            m.pushByte('_')
+            m.pushString(self.mangles[elems[i]])
+        }
+        var key = m.clone
+        key.pushStr("__N")
+        for i in 0..<labels.len {
+            key.pushByte('_')
+            key.pushString(labels[i])
+        }
+        if self.intern.get(key) {
+            existing u32 => return existing
+            none => {}
+        }
+        let start = self.elemPool.len.u32
+        for i in 0..<elems.len {
+            self.elemPool.push(elems[i])
+        }
+        let lstart = self.labelNames.len.u32
+        for i in 0..<labels.len {
+            self.labelNames.push(labels[i].clone)
+        }
+        var ti = mkTypeInfo(TyKind.Tuple)
+        ti.elemsStart = start
+        ti.elemsLen = elems.len.u32
+        ti.labelsStart = lstart
+        let id = self.infos.len.u32
+        self.infos.push(ti)
+        self.mangles.push(move m)
+        self.dropCache.push(0)
+        self.intern.set(move key, id)
+        id
+    }
+
+    fn tuplesCompatible(a u32, b u32) bool {
+        if a == b { return true }
+        if a == NO_ID || b == NO_ID || a.usize >= self.infos.len || b.usize >= self.infos.len { return false }
+        let ai = self.infos[a]
+        let bi = self.infos[b]
+        if ai.kind != TyKind.Tuple || bi.kind != TyKind.Tuple || ai.elemsLen != bi.elemsLen { return false }
+        for i in 0..<ai.elemsLen {
+            if self.elemPool[(ai.elemsStart + i).usize] != self.elemPool[(bi.elemsStart + i).usize] { return false }
+        }
+        true
     }
 
     mut fn makeTuple(elems List[u32]) u32 {
@@ -546,6 +604,7 @@ pub fn newTypeArena() TypeArena {
         infos: List[TypeInfo].new,
         mangles: List[String].new,
         elemPool: List[u32].new,
+        labelNames: List[String].new,
         intern: Map[String, u32].new,
         dropCache: List[u8].new,
     }

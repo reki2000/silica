@@ -17,11 +17,10 @@ bitstruct SignedBits : u8 {
     off i4
 }
 
-enum Value {
-    Empty
-    Num(u64)
-    Pair(u32, String)
-}
+struct EmptyVal {}
+struct NumVal { n u64 }
+struct PairVal { k u32, txt String }
+type Value = EmptyVal | NumVal | PairVal
 
 struct Box[T] {
     val T
@@ -268,16 +267,16 @@ pub fn main() {
         assertTrue(false)
     }
 
-    // 12. Tagged enum & recursive drop
-    let ev = Value.Pair(9, String.from("hi"))
+    // 12. Tagged union & recursive drop
+    let ev Value = PairVal{k: 9, txt: String.from("hi")}
     if ev {
-        Value.Empty =>
+        EmptyVal =>
             assertTrue(false)
-        Value.Num(n) => {
+        NumVal{n} => {
             n.assertEq(0)
             assertTrue(false)
         }
-        Value.Pair(k, txt) => {
+        PairVal{k, txt} => {
             k.u64.assertEq(9)
             assertTrue(txt == "hi")
         }

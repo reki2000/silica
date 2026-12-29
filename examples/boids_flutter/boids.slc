@@ -171,9 +171,9 @@ fn stepSimulation(mut sim Sim, dt f32, attrX f32, attrY f32, attrForce f32) {
     }
 
     // 2. Parallel neighbor search and integration across 4 threads via disjoint slices.
-    let src = sim.particles[0..<PARTICLE_COUNT]
-    let head = sim.cellHead[0..<CELL_COUNT]
-    let nextIdx = sim.cellNext[0..<PARTICLE_COUNT]
+    let src []Particle = sim.particles
+    let head []u32 = sim.cellHead
+    let nextIdx []u32 = sim.cellNext
     let half = PARTICLE_COUNT / 2
     let q = PARTICLE_COUNT / 4
     let (left, right) = sim.next.splitAtMut(half)
@@ -190,7 +190,7 @@ fn stepSimulation(mut sim Sim, dt f32, attrX f32, attrY f32, attrForce f32) {
         t2.join()
     }
 
-    sim.particles[0..<PARTICLE_COUNT].copyFrom(sim.next[0..<PARTICLE_COUNT])
+    sim.particles.copyFrom(sim.next)
 }
 
 fn initParticles(particles mut []Particle) {
@@ -209,7 +209,16 @@ fn initParticles(particles mut []Particle) {
 }
 
 // Inline copy of boids.wgsl for zero-IO shader creation via `std.gpu`.
-const BOIDS_WGSL Str = "struct Particle { x: f32, y: f32, vx: f32, vy: f32 }\nstruct FrameParams { width: u32, height: u32, count: u32, fade: f32 }\n@group(0) @binding(0) var<storage, read> particles: array<Particle>;\n@group(0) @binding(1) var<storage, read_write> trail: array<f32>;\n@group(0) @binding(2) var out_tex: texture_storage_2d<rgba8unorm, write>;\n@group(0) @binding(3) var<uniform> params: FrameParams;\n@compute @workgroup_size(64, 1, 1) fn splat_cs(@builtin(global_invocation_id) gid: vec3<u32>) {}\n@compute @workgroup_size(8, 8, 1) fn resolve_cs(@builtin(global_invocation_id) gid: vec3<u32>) {}\n"
+const BOIDS_WGSL Str = r"""
+    struct Particle { x: f32, y: f32, vx: f32, vy: f32 }
+    struct FrameParams { width: u32, height: u32, count: u32, fade: f32 }
+    @group(0) @binding(0) var<storage, read> particles: array<Particle>;
+    @group(0) @binding(1) var<storage, read_write> trail: array<f32>;
+    @group(0) @binding(2) var out_tex: texture_storage_2d<rgba8unorm, write>;
+    @group(0) @binding(3) var<uniform> params: FrameParams;
+    @compute @workgroup_size(64, 1, 1) fn splat_cs(@builtin(global_invocation_id) gid: vec3<u32>) {}
+    @compute @workgroup_size(8, 8, 1) fn resolve_cs(@builtin(global_invocation_id) gid: vec3<u32>) {}
+"""
 
 @export(flutter)
 pub fn boidsCreate(width u32, height u32) *mut SimHandle {
@@ -256,30 +265,28 @@ pub fn boidsTextureId(h *const SimHandle) i64 =
 @export(flutter)
 pub fn boidsStepAndRender(h *mut SimHandle, dt f32, attrX f32, attrY f32, attrForce f32) {
     let clampedDt = dt.clamp(0.001, 0.033)
-    unsafe {
-        let sim = bitcast(*mut Sim, h)
-        stepSimulation(mut *sim, clampedDt, attrX, attrY, attrForce)
+    let sim = mut unsafe { *bitcast(*mut Sim, h) }
+    stepSimulation(mut sim, clampedDt, attrX, attrY, attrForce)
 
-        (*sim).ring.nextFrame()
-        let _span = (*sim).ring.pushSlice((*sim).particles[0..<PARTICLE_COUNT]) ?? return
-        (*sim).params.nextFrame()
-        let off = (*sim).params.push(FrameParams{
-            width: sim->width,
-            height: sim->height,
-            count: PARTICLE_COUNT.u32,
-            fade: 0.90,
-        }) ?? return
+    sim.ring.nextFrame()
+    let _span = sim.ring.pushSlice(sim.particles) ?? return
+    sim.params.nextFrame()
+    let off = sim.params.push(FrameParams{
+        width: sim.width,
+        height: sim.height,
+        count: PARTICLE_COUNT.u32,
+        fade: 0.90,
+    }) ?? return
 
-        var enc = (*sim).dev.encoder()
-        var pass = enc.beginCompute("boids")
-        pass.kernelDyn((*sim).ks, 0, off)
-        pass.dispatch1D(PARTICLE_COUNT.u32, 64)
-        pass.kernelDyn((*sim).ks, 1, off)
-        pass.dispatch2D(sim->width, sim->height, 8, 8)
-        pass.end()
-        enc.presentTexture((*sim).tex, mut(*sim).surf, gpu.PresentConfig.smooth)
-        let _seq = (*sim).dev.submit(move enc)
-    }
+    var enc = sim.dev.encoder()
+    var pass = enc.beginCompute("boids")
+    pass.kernelDyn(sim.ks, 0, off)
+    pass.dispatch1D(PARTICLE_COUNT.u32, 64)
+    pass.kernelDyn(sim.ks, 1, off)
+    pass.dispatch2D(sim.width, sim.height, 8, 8)
+    pass.end()
+    enc.presentTexture(sim.tex, mut sim.surf, gpu.PresentConfig.smooth)
+    let _seq = sim.dev.submit(move enc)
 }
 
 @export(flutter)

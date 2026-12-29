@@ -2,19 +2,16 @@ package shapes
 
 import units
 
-pub enum Shape {
-    Square(u32)
-    Rect(units.Pair[u32])
-    Empty
-}
+pub struct Square { side u32 }
+pub struct Rect { p units.Pair[u32] }
+pub struct Empty {}
+pub type Shape = Square | Rect | Empty
 
-impl Shape {
-    pub fn area() u32 {
-        if self {
-            Shape.Square(side) => side * side
-            Shape.Rect(p) => p.first * p.second
-            .Empty => 0
-        }
+pub fn area(s Shape) u32 {
+    if s {
+        Square{side} => side * side
+        Rect{p} => p.first * p.second
+        Empty => 0
     }
 }
 

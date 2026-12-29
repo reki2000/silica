@@ -251,6 +251,29 @@ impl LexerState {
 
     mut fn scanString(src String, mut diags DiagBag, afterNl bool) Token {
         let start = self.pos
+        if self.has3(src, '"', '"', '"') {
+            self.pos += 3
+            var hasErr = false
+            for self.pos < self.len {
+                if self.has3(src, '"', '"', '"') {
+                    self.pos += 3
+                    if hasErr {
+                        return self.makeTok(TokKind.Invalid, start, afterNl)
+                    }
+                    return self.makeTok(TokKind.StringLit, start, afterNl)
+                }
+                let c = self.at(src)
+                if c == '\\' {
+                    if !self.scanEscape(src, mut diags) {
+                        hasErr = true
+                    }
+                } else {
+                    self.scanUtf8Step(src)
+                }
+            }
+            self.err(mut diags, start, "unterminated multiline string literal")
+            return self.makeTok(TokKind.Invalid, start, afterNl)
+        }
         self.pos += 1 // skip opening '"'
         var hasErr = false
         for self.pos < self.len {
@@ -278,17 +301,55 @@ impl LexerState {
         self.makeTok(TokKind.Invalid, start, afterNl)
     }
 
-    // Finds the end of `f"..."`. The parser rejects the token, so the holes are only skipped.
+    mut fn scanRawString(src String, mut diags DiagBag, afterNl bool) Token {
+        let start = self.pos
+        self.pos += 1 // skip 'r'
+        if self.has3(src, '"', '"', '"') {
+            self.pos += 3
+            for self.pos < self.len {
+                if self.has3(src, '"', '"', '"') {
+                    self.pos += 3
+                    return self.makeTok(TokKind.StringLit, start, afterNl)
+                }
+                self.scanUtf8Step(src)
+            }
+            self.err(mut diags, start, "unterminated raw multiline string literal")
+            return self.makeTok(TokKind.Invalid, start, afterNl)
+        }
+        self.pos += 1 // skip opening '"'
+        for self.pos < self.len {
+            let c = self.at(src)
+            if c == '"' {
+                self.pos += 1
+                return self.makeTok(TokKind.StringLit, start, afterNl)
+            }
+            if c == '\n' || c == '\r' {
+                self.err(mut diags, start, "unterminated raw string literal")
+                return self.makeTok(TokKind.Invalid, start, afterNl)
+            }
+            self.scanUtf8Step(src)
+        }
+        self.err(mut diags, start, "unterminated raw string literal")
+        self.makeTok(TokKind.Invalid, start, afterNl)
+    }
+
+    // Finds the end of `f"..."` or `f"""..."""`.
     mut fn scanFstring(src String, mut diags DiagBag, afterNl bool) Token {
         let start = self.pos
-        self.pos += 2 // skip `f"`
+        self.pos += 1 // skip 'f'
+        let isMulti = self.has3(src, '"', '"', '"')
+        self.pos += if isMulti { 3 } else { 1 }
         var depth u32 = 0
         for self.pos < self.len {
             let c = self.at(src)
             if {
-                c == '\n' || c == '\r' =>
+                !isMulti && (c == '\n' || c == '\r') =>
                     break
-                depth == 0 && c == '"' => {
+                depth == 0 && isMulti && self.has3(src, '"', '"', '"') => {
+                    self.pos += 3
+                    return self.makeTok(TokKind.FStringLit, start, afterNl)
+                }
+                depth == 0 && !isMulti && c == '"' => {
                     self.pos += 1
                     return self.makeTok(TokKind.FStringLit, start, afterNl)
                 }
@@ -319,7 +380,7 @@ impl LexerState {
                     self.scanUtf8Step(src)
             }
         }
-        self.err(mut diags, start, "unterminated f-string literal")
+        self.err(mut diags, start, if isMulti { "unterminated multiline f-string literal" } else { "unterminated f-string literal" })
         self.makeTok(TokKind.Invalid, start, afterNl)
     }
 
@@ -573,6 +634,8 @@ pub fn tokenizeFile(fileId u32, src String, mut toks List[Token], mut diags Diag
             }
         } else if lx.has2(src, 'f', '"') {
             toks.push(lx.scanFstring(src, mut diags, afterNl))
+        } else if lx.has2(src, 'r', '"') {
+            toks.push(lx.scanRawString(src, mut diags, afterNl))
         } else if isIdentStart(c) {
             toks.push(lx.scanIdent(src, afterNl))
         } else if isDigit(c) {

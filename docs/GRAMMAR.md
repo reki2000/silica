@@ -10,14 +10,15 @@ Notation: `"x"` is a token, `A?` is optional, `A*` is zero or more, `A % B` is o
 Ident     := [A-Za-z_][A-Za-z0-9_]*           // `_` alone is a separate token
 IntLit    := decimal | "0x" hex | "0o" octal | "0b" binary     // `_` may separate digits
 FloatLit  := digits "." digits Exponent? | digits Exponent
-StringLit := '"' ... '"'                       // escapes as in C
-FString   := 'f"' ... '"'                      // `{expr}`, `{expr:spec}`, `{{`, `}}`
+StringLit := '"' ... '"' | 'r"' ... '"'         // escapes as in C; `r"..."` is raw (no escapes)
+           | '"""' ... '"""' | 'r"""' ... '"""' // multiline; dedents when newline follows opening `"""`
+FString   := 'f"' ... '"' | 'f"""' ... '"""'    // `{expr}`, `{expr:spec}`, `{{`, `}}`
 CharLit   := "'" char "'"
 Comment   := "//" ... newline | "/*" ... "*/"  // block comments nest
 ```
 
 - A decimal literal has no leading zero: `010` is an error, and octal is `0o10`.
-- **Keywords**: `package` `import` `pub` `struct` `enum` `bitstruct` `interface` `impl` `for` `fn` `unsafe` `extern` `let` `var` `return` `become` `if` `else` `break` `continue` `defer` `move` `mut` `const` `self` `true` `false` `none`.
+- **Keywords**: `package` `import` `pub` `struct` `enum` `type` `bitstruct` `interface` `impl` `for` `fn` `unsafe` `extern` `let` `var` `return` `become` `if` `else` `break` `continue` `defer` `move` `mut` `const` `self` `true` `false` `none`.
 - **Contextual words** are ordinary identifiers elsewhere: `view` `of` `as` `error` `static` `in` `is` `not` `bits` `asm` `bitcast` `sizeOf` `offsetOf`.
 - A **member name** may be any identifier or keyword: `x.if`, `S{for: 1}`.
 
@@ -45,15 +46,16 @@ Inside `( )` and `[ ]`, every binary operator continues the expression. To split
 ```ebnf
 File          := "package" Ident ";"? Import* TopDecl*
 Import        := "import" Ident % "." ";"?
-TopDecl       := Attr* "pub"? ( Const | Struct | Enum | Error | BitStruct | View
+TopDecl       := Attr* "pub"? ( Const | Struct | Enum | Error | TypeAlias | BitStruct | View
                               | Interface | Impl | Fn | Extern )
 Attr          := "@" Ident ( "(" Expr % "," ")" )?
 
 Const         := "const" Ident Type "=" Expr
-Struct        := "struct" Ident TypeParams? "{" ( Member Type ) % Sep "}"
-Enum          := "enum" Ident "{" Variant % Sep "}"
+Struct        := "struct" Ident TypeParams? "{" ( Member Type ( "=" Expr )? ) % Sep "}"
+Enum          := "enum" Ident ( ":" Type )? "{" Variant % Sep "}"
 Error         := "error" Ident "{" Variant % Sep "}"
-Variant       := Member ( "(" Type % "," ")" | "=" "-"? IntLit )?
+TypeAlias     := "type" Ident TypeParams? "=" Type
+Variant       := Member ( "=" "-"? IntLit )?
 BitStruct     := "bitstruct" Ident ":" Type "{" BitField % Sep "}"
 BitField      := ( Member | "_" ) Type ( "[" IntLit ( ":" IntLit )? "]" )? ( "=" IntLit )?
 View          := "view" Ident "of" Ident "{" ( "mut"? Member ( "as" Ident )? ) % Sep "}"
@@ -87,7 +89,7 @@ TypeAtom  := Ident ( "." Ident )? TypeArgs?
            | "mut"? "[" "]" TypeAtom                     // slice
            | "*" ( "const" | "mut" ) TypeAtom            // raw pointer
            | "fn" "(" ( ( "mut" | "move" )? Type ) % "," ")" TypeAtom?   // function pointer; `mut []T` is a slice
-           | "(" Type % "," ")"                          // tuple, or a group: `[](u32 | None)`
+           | "(" ( Ident? Type ) % "," ")"               // tuple (elements optionally named), or a group: `[](u32 | None)`
 TypeArgs  := "[" ( Type | Expr ) % "," "]"
 ```
 
@@ -95,18 +97,19 @@ TypeArgs  := "[" ( Type | Expr ) % "," "]"
 
 ```ebnf
 Block     := "{" Stmt* "}"                               // the last expression is the value
-Stmt      := ( "let" | "var" ) Ident Type? "=" Expr
+Stmt      := "let" Ident Type? "=" "mut"? Expr           // `let x = mut place` is a local mutable borrow; `var x = mut ...` is E0101
+           | "var" Ident Type? "=" Expr
            | "var" Ident Type
            | ( "let" | "var" ) "(" ( Ident | "_" ) % "," ")" "=" Expr
            | ( "let" | "var" ) "bits" "(" BitSeg % "," ")" "=" Expr   // fields only
            | Expr AssignOp Expr
-           | "return" Expr? | "break" | "continue"
+           | "return" Expr? | "break" Ident? | "continue" Ident?
            | "become" Expr                               // a call
            | "defer" ( Block | Expr )
            | For
            | Expr
 AssignOp  := "=" | "+=" | "-=" | "|=" | "&=" | "^=" | "<<=" | ">>="
-For       := "for" ( Cond | ( Name "," )? Name "in" Cond | Simple? ";" Cond? ";" Simple? )? Block
+For       := ( Ident ":" )? "for" ( Cond | ( Name "," )? Name "in" Cond | Simple? ";" Cond? ";" Simple? )? Block
 Name      := Ident | "_"
 Simple    := let or var statement | Cond ( AssignOp Cond )?
 Cond      := Expr                                        // without a bare struct literal
@@ -129,7 +132,7 @@ Coalesce  := Binary ( "??" Coalesce )?
 | :---: | :--- |
 | 1 | `\|\|` |
 | 2 | `&&` |
-| 3 | `==` `!=` `<` `<=` `>` `>=`, `is Type`, `is not Type` |
+| 3 | `==` `!=` `<` `<=` `>` `>=`, `is Pattern`, `is not Type` |
 | 4 | `\|` |
 | 5 | `^` |
 | 6 | `&` |
@@ -166,7 +169,7 @@ ClosureParam := ( "mut" | "move" )? Ident TypeAtom?
            | "bitcast" "(" Type "," Expr ")" | "sizeOf" "(" Type ")"
            | "offsetOf" "(" Type "," Member ")"
            | "asm" "(" StringLit ( "," AsmOperand )* ")"
-StructLit := Ident ( "." Ident )? "{" ( Member ( ":" Expr )? ) % Sep "}"
+StructLit := Ident ( "." Ident )? "{" ( ( Member ( ":" Expr )? ) % Sep ( Sep ".." Expr? )? | ".." Expr? )? "}"
 AsmOperand := ( "in" | "out" | "inout" | "lateout" ) "(" StringLit ")" Expr
             | "options" "(" Ident % "," ")"
 ```
@@ -177,14 +180,16 @@ AsmOperand := ( "in" | "out" | "inout" | "lateout" ) "(" StringLit ")" Expr
 
 ```ebnf
 If        := "if" Cond Block ( "else" ( If | Block ) )?
-           | "inline"? "if" Cond "{" ( Pattern % "|" "=>" ArmBody ) % Sep DefaultArm? "}"
+           | "inline"? "if" Cond "{" ( Pattern % "|" ( "if" Expr )? "=>" ArmBody ) % Sep DefaultArm? "}"
            | "if" "{" ( Expr % "," "=>" ArmBody ) % Sep DefaultArm? "}"
 DefaultArm := "_" "=>" ArmBody
-ArmBody   := Block | Expr | Expr AssignOp Expr | "return" Expr? | "break" | "continue" | "become" Expr | /* empty before `,`, `;`, `}` */
+ArmBody   := Block | Expr | Expr AssignOp Expr | "return" Expr? | "break" Ident? | "continue" Ident? | "become" Expr | /* empty before `,`, `;`, `}` */
 
-Pattern   := "_" | "none"
+Pattern   := "_" | "none" | StringLit
            | Bound ( ( "..=" | "..<" ) Bound )?
-           | ( Ident ( "." Ident )? )? "." Member ( "(" Name % "," ")" )?   // `E.V(x)`, `.V(x)`
+           | ( Ident ( "." Ident )? )? "." Member                  // `E.V`, `.V`
+           | Ident ( "." Ident )? "{" ( ( Member ( ":" ( Ident | "_" ) )? ) % Sep ( Sep ".." )? | ".." )? "}"  // `S{a, b: x, ..}`
+           | "(" ( Pattern % "," )? ")"                            // tuple pattern
            | Ident? TypeAtom                                       // `T` or `v T`
            | "bits" "(" BitSeg % "," ")"
 Bound     := "-"? IntLit | CharLit | Ident ( "." Ident )?          // `Ident` is a constant

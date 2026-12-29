@@ -11,6 +11,7 @@ enum DeclKind {
     Impl
     Fn
     ExternBlock
+    TypeAlias
 }
 
 enum StmtKind {
@@ -143,8 +144,11 @@ enum CaseItemKind {
     BitPat
     Int
     IntRange
+    StrLit
     EnumPat
     TypePat
+    TuplePat
+    StructPat
     NonePat
     Cond
     Wildcard
@@ -205,6 +209,7 @@ struct DeclNode {
 struct FieldNode {
     name u32
     typeId u32
+    defaultExpr u32 // NO_ID if omitted
     sp Span
 }
 
@@ -256,6 +261,7 @@ struct TypeNode {
     keyId u32     // Array length expr id (NO_ID if literal/inferred)
     argsStart u32 // type args or tuple element typeIds in u32Pool
     argsLen u32
+    labelId u32 // optional named tuple element label str id, or NO_ID
     sp Span
 }
 
@@ -270,6 +276,7 @@ struct StmtNode {
     extraId u32  // ForClause post stmt / LetTuple names len
     auxStart u32 // ForClause body block expr id
     assignOp AssignOp
+    labelId u32 // loop label on While/ForIn/ForClause/Break/Continue, or NO_ID
     sp Span
 }
 
@@ -307,7 +314,8 @@ struct SwitchArmNode {
     isDefault bool
     itemsStart u32 // CaseItemNode IDs in u32Pool
     itemsLen u32
-    bodyId u32 // Block expr id
+    guardId u32 // optional `if cond` guard expr id, or NO_ID
+    bodyId u32  // Block expr id
     sp Span
 }
 
@@ -320,6 +328,12 @@ struct CaseItemNode {
     segsLen u32
     exprId u32 // tagless cond expr
     typeId u32 // TypePat type, or a bare name that can be a type
+    sp Span
+}
+
+struct StructPatField {
+    fieldName u32
+    bindName u32 // `_` or variable name
     sp Span
 }
 
@@ -400,6 +414,7 @@ struct Ast {
     structInits List[StructInitNode]
     asmOps List[AsmOpNode]
     fstringParts List[FStringPartNode]
+    structPatFields List[StructPatField]
     u32Pool List[u32]
     strs List[String]
 }
@@ -425,6 +440,7 @@ pub fn newAst() Ast {
         structInits: List[StructInitNode].new,
         asmOps: List[AsmOpNode].new,
         fstringParts: List[FStringPartNode].new,
+        structPatFields: List[StructPatField].new,
         u32Pool: List[u32].new,
         strs: List[String].new,
     }
@@ -466,6 +482,12 @@ impl Ast {
     mut fn addFstringPart(p FStringPartNode) u32 {
         let id = self.fstringParts.len.u32
         self.fstringParts.push(p)
+        id
+    }
+
+    mut fn addStructPatField(p StructPatField) u32 {
+        let id = self.structPatFields.len.u32
+        self.structPatFields.push(p)
         id
     }
 

@@ -2,7 +2,7 @@ package minilang
 
 struct Parser {
     src String
-    pos usize
+    pos usize = 0
 }
 
 fn isSpace(b u8) bool = if b { ' ' | '\t' | '\n' | '\r' => true, _ => false }
@@ -25,12 +25,12 @@ impl Parser {
                 val = val * 10 + (peek() - '0').u64
                 pos += 1
             }
-            return arena.add(move Expr.IntLit(val))
+            return arena.add(move IntLit{val})
         }
         if isAlpha(peek()) {
             let start = pos
             for isAlpha(peek()) || isDigit(peek()) { pos += 1 }
-            return arena.add(move Expr.Var(move String.fromSlice(src, start, pos)))
+            return arena.add(move Var{name: move String.fromSlice(src, start, pos)})
         }
         none
     }
@@ -41,7 +41,7 @@ impl Parser {
         for peek() == '*' {
             pos += 1
             let right = parseFactor(mut arena)?
-            left = arena.add(move Expr.Mul(left, right))
+            left = arena.add(move Mul{lhs: left, rhs: right})
             skipWs()
         }
         left
@@ -53,7 +53,7 @@ impl Parser {
         for peek() == '+' {
             pos += 1
             let right = parseTerm(mut arena)?
-            left = arena.add(move Expr.Add(left, right))
+            left = arena.add(move Add{lhs: left, rhs: right})
             skipWs()
         }
         left
@@ -61,6 +61,6 @@ impl Parser {
 }
 
 pub fn parseSource(move src String, mut arena Arena) u32 | None {
-    var p = Parser{src: move src, pos: 0}
+    var p = Parser{src: move src, ..}
     p.parseExpr(mut arena)
 }

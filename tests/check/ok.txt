@@ -27,7 +27,7 @@ fn f(x u32, y u32) Point {
 }
 === syntax
 package a
-enum C { A, B(u32) }
+enum C { A, B }
 error E1 { Bad }
 const LIM u32 = 3
 const BIG u32 = 300

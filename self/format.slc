@@ -453,7 +453,15 @@ pub fn formatSource(path String, src String, mut diags DiagBag) (String, bool) {
         if items[i].isLineComment && nl == 0 && i > 0 {
             trailing.push(TrailingComment{line: line, at: out.len, width: charCount(out, lineStart)})
         }
-        out.pushString(items[i].text)
+        if !itComment && (itKind == TokKind.StringLit || itKind == TokKind.FStringLit) {
+            let formatted = formatMultilineString(items[i].text, lineInd)
+            for k in 0..<formatted.len {
+                if formatted.byteAt(k) == '\n' { line += 1 }
+            }
+            out.pushString(formatted)
+        } else {
+            out.pushString(items[i].text)
+        }
 
         if !itComment {
             if itKind == TokKind.LBrace || itKind == TokKind.LParen || itKind == TokKind.LBracket { openers.push(lineInd) }
@@ -463,6 +471,82 @@ pub fn formatSource(path String, src String, mut diags DiagBag) (String, bool) {
     }
     out.pushByte('\n')
     (alignComments(out, trailing), true)
+}
+
+fn formatMultilineString(text String, parentInd usize) String {
+    var prefLen usize = 0
+    if text.len >= 7 && (text.byteAt(0) == 'r' || text.byteAt(0) == 'f') &&
+        text.byteAt(1) == '"' && text.byteAt(2) == '"' && text.byteAt(3) == '"' {
+        prefLen = 4
+    } else if text.len >= 6 && text.byteAt(0) == '"' && text.byteAt(1) == '"' && text.byteAt(2) == '"' {
+        prefLen = 3
+    } else {
+        return text.clone
+    }
+    var bodyStart = prefLen
+    if bodyStart < text.len && text.byteAt(bodyStart) == '\r' { bodyStart += 1 }
+    if bodyStart >= text.len || text.byteAt(bodyStart) != '\n' {
+        return text.clone
+    }
+    bodyStart += 1
+    let bodyEnd = text.len - 3
+    var lines = List[String].new
+    var cur = String.new
+    var i = bodyStart
+    for i < bodyEnd {
+        let b = text.byteAt(i)
+        if b == '\r' && i + 1 < bodyEnd && text.byteAt(i + 1) == '\n' {
+            lines.push(move cur)
+            cur = String.new
+            i += 2
+        } else if b == '\n' {
+            lines.push(move cur)
+            cur = String.new
+            i += 1
+        } else {
+            cur.pushByte(b)
+            i += 1
+        }
+    }
+    var lastBlank = true
+    for k in 0..<cur.len {
+        let b = cur.byteAt(k)
+        if b != ' ' && b != '\t' { lastBlank = false; break }
+    }
+    if !lastBlank {
+        return text.clone
+    }
+    var baseLen usize = 0
+    var foundBase = false
+    for li in 0..<lines.len {
+        let ln = lines[li].clone
+        var ws usize = 0
+        for ws < ln.len && (ln.byteAt(ws) == ' ' || ln.byteAt(ws) == '\t') { ws += 1 }
+        if ws < ln.len {
+            baseLen = ws
+            foundBase = true
+            break
+        }
+    }
+    var out = String.fromSlice(text, 0, prefLen)
+    out.pushByte('\n')
+    for li in 0..<lines.len {
+        let ln = lines[li].clone
+        var ws usize = 0
+        for ws < ln.len && (ln.byteAt(ws) == ' ' || ln.byteAt(ws) == '\t') { ws += 1 }
+        if ws < ln.len {
+            for _ in 0..<(parentInd + 1) { out.pushStr("    ") }
+            if foundBase && ln.len >= baseLen {
+                out.pushString(String.fromSlice(ln, baseLen, ln.len))
+            } else {
+                out.pushString(ln)
+            }
+        }
+        out.pushByte('\n')
+    }
+    for _ in 0..<parentInd { out.pushStr("    ") }
+    out.pushStr("\"\"\"")
+    out
 }
 
 // A `//` comment after code on the same line.

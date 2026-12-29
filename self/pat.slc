@@ -130,6 +130,9 @@ fn checkIntSwitchPatterns(ast Ast, prog CheckedProg, ex ExprNode, scrutWidth u8,
 
     for i in 0..<ex.itemsLen {
         let arm = ast.arms[ast.u32Pool[(ex.itemsStart + i).usize]]
+        if arm.guardId != NO_ID {
+            continue
+        }
         if arm.isDefault {
             hasDefault = true
             continue

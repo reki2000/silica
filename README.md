@@ -7,7 +7,7 @@
 - **Hardware-close performance** — No GC, implicit heap allocations, or hidden dynamic dispatch. Built-in arbitrary-width integers (`u1`..`u64`, `i2`..`i64`, wrapping by default), explicit endian types (`u16le`..`u64be`), SIMD vectors (`u8x16`..`f64x2`), auto-packed `bitstruct`s, exhaustive `bits(...)` decoders, `@state` binary serialization, and `@interp` / `become` tail-call dispatch.
 - **Memory safety without lifetime annotations** — Value ownership, explicit `mut` / `move` modes, deterministic recursive `drop` and LIFO `defer`, `@linear` resources, non-escaping capturing closures (`|x| ...`), and explicit copies (`.clone`, `copyFrom`, `copyWithin`).
 - **Disjoint `view` borrowing** — Split a composite struct (e.g. `Pocket8`) into non-overlapping subsystem `view`s (`view CpuBus of Pocket8`) with compile-time exclusivity checking, alongside second-class slices (`splitAtMut`, `swapAt`, `.asU16le`..`.asU64beMut`).
-- **Low-boilerplate syntax** — Unified `if` branching (`pat => expr`, `cond => expr`, `_ => expr`), flattened `T | E` + `None` unions with flow-sensitive narrowing and `?` / `??`, `[T, N usize]` generics, optional semicolons, implicit `self.` access, `()` omission on reads, f-strings, and `..` cascades.
+- **Low-boilerplate syntax** — Unified `if` branching (`pat => expr`, `pat if guard => expr`, `cond => expr`, `_ => expr`), flattened `T | E` + `None` unions with niche optimization (`u31 | None` = 4B), transparent `type` aliases, `struct` destructuring & field defaults (`..` / `..base`), named tuples, `is Pattern && ...` bindings, `[T, N usize]` generics, 6 string literal forms (`r"..."`, `"""..."""`, `f"""..."""`) with zero-alloc `out.push(f"...")` fusion, labeled loops, and `..` cascades.
 - **Structured concurrency & FFI** — `std.thread` (`spawn`, `thread.scope`, `Pipe[T]`, `Latch[T]`), explicit `unsafe` blocks for raw pointers / `extern "C"` / `asm(...)`, `@export(flutter)` / `slc bindgen` (C, Dart/Flutter, WGSL), and `wasm32` / `std.gpu` targets.
 - **Self-hosted compiler** — The self-hosted compiler in [`self/`](self/) reaches a byte-for-byte fixed point (`slc1 == slc2`) and bootstraps from [`bootstrap/slc_boot.c`](bootstrap/slc_boot.c) using Clang or GCC alone.
 
@@ -125,7 +125,7 @@ See the [`slc` CLI Manual](docs/CLI.md) for all subcommands, flags, targets, and
 | :--- | :--- |
 | [`examples/sm83/`](examples/sm83/) | `Pocket8` (SM83 8-bit handheld) CPU core with `bitstruct`, `view`, `bits(...)`, `std.alu`, `@export(flutter)`, and Dart FFI host ([`dart_host/`](examples/sm83/dart_host/)) |
 | [`examples/boids_flutter/`](examples/boids_flutter/) | 16k-particle 2D Boids flock: spatial hash grid + 4-thread `thread.scope` physics in Silica, uploaded via `std.gpu` `Ring` for GPU trail/splat rendering into a Flutter external `Texture` |
-| [`examples/mini_lang/`](examples/mini_lang/) | Multi-file mini language lexer/AST/evaluator using tagged `enum`s, `List[T]`, `Map[K, V]`, and `String` |
+| [`examples/mini_lang/`](examples/mini_lang/) | Multi-file mini language lexer/AST/evaluator using `struct` + `type` unions, `List[T]`, `Map[K, V]`, and `String` |
 | [`examples/jit_vm/`](examples/jit_vm/) | Bytecode-to-IR peephole JIT compiler (instruction fusion & immediate folding) with `@interp` / `become` tail-call dispatch |
 
 ```sh
@@ -136,6 +136,7 @@ See the [`slc` CLI Manual](docs/CLI.md) for all subcommands, flags, targets, and
 
 ## Documentation
 
+- [Migration Guide: v0.7 to v0.8](docs/MIGRATION_0.7_TO_0.8.md) — Breaking changes, before/after examples, and new features in v0.8.
 - [LLM Coding Guide](docs/LLM_GUIDE.md) — Compact (~3.5k-token) reference for AI agents writing idiomatic Silica code.
 - [CLI Manual](docs/CLI.md) — Complete reference for `slc` subcommands, build targets, options, and exit codes.
 - [Language Guide](docs/LANGUAGE.md) — Complete reference for Silica syntax, types, control flow, ownership, low-level features, and diagnostics.

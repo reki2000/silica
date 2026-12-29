@@ -222,8 +222,8 @@ pub fn main() {
         ..[10] = 0x55
         ..[11] = 0xAA
     }
-    assertEq(unsafe { pm->ram[10].u64 }, 0x55)
-    assertEq(unsafe { pm->ram[11].u64 }, 0xAA)
+    assertEq(unsafe { pm->ram[10] }, 0x55)
+    assertEq(unsafe { pm->ram[11] }, 0xAA)
 
     for _ in 0..<5 {
         if unsafe { pm->cpu.halted } { break }
@@ -234,11 +234,11 @@ pub fn main() {
     let f = p8GetFlags(pm)
     let pc = p8GetPc(pm)
 
-    a.u64.assertEq(0x10)
-    assertEq((f & 0x20).u64, 0x20)
-    assertEq((f & 0x80).u64, 0)
-    assertEq((f & 0x10).u64, 0)
-    pc.u64.assertEq(6)
+    assertEq(a, 0x10)
+    assertEq(f & 0x20, 0x20)
+    assertEq(f & 0x80, 0)
+    assertEq(f & 0x10, 0)
+    assertEq(pc, 6)
 
     let idx [16]u8 = [0, 1, 2, 3, 4, 5, 6, 7, 3, 2, 1, 0, 0, 1, 2, 3]
     let pal [4]u32 = [0xFF000000, 0xFF555555, 0xFFAAAAAA, 0xFFFFFFFF]
@@ -246,11 +246,11 @@ pub fn main() {
     unsafe {
         p8ColorizeRow(&idx[0], &pal[0], &mut out[0])
     }
-    out[0].u64.assertEq(0xFF000000)
-    out[1].u64.assertEq(0xFF555555)
-    out[2].u64.assertEq(0xFFAAAAAA)
-    out[3].u64.assertEq(0xFFFFFFFF)
-    out[5].u64.assertEq(0xFF555555)
+    assertEq(out[0], 0xFF000000)
+    assertEq(out[1], 0xFF555555)
+    assertEq(out[2], 0xFFAAAAAA)
+    assertEq(out[3], 0xFFFFFFFF)
+    assertEq(out[5], 0xFF555555)
 
     a.u64.printHex
     p8Destroy(pm)

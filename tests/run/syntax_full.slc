@@ -16,11 +16,10 @@ enum Color {
     Blue
 }
 
-enum Shape {
-    Circle(u32)
-    Rect(u32, u32)
-    Dot
-}
+struct Circle { r u32 }
+struct Rect { w u32, h u32 }
+struct Dot {}
+type Shape = Circle | Rect | Dot
 
 struct Cfg {
     default u32
@@ -108,9 +107,9 @@ fn sum[N usize](a [N]u32) u32 {
 
 fn area(s Shape) u32 {
     if s {
-        .Circle(r) => r * r * 3
-        .Rect(w, h) => w * h
-        .Dot => 0
+        Circle{r} => r * r * 3
+        Rect{w, h} => w * h
+        Dot{} => 0
     }
 }
 
@@ -160,7 +159,7 @@ pub fn main() {
     printU64(z.len.u64)
     printU64((texel[PSMCT32](10) + texel[PSMT8](1) + texel[2 + 3](1)).u64)
     printU64(sum([1, 2, 3, 4]).u64)
-    printU64((area(.Circle(2)) + area(.Rect(3, 4)) + area(.Dot)).u64)
+    printU64((area(Circle{r: 2}) + area(Rect{w: 3, h: 4}) + area(Dot{})).u64)
     let c2 = next(.Red)
     if c2 == .Green && .Blue != c2 {
         printU64(1)

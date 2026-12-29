@@ -537,7 +537,7 @@ fn checkStructLit(ast Ast, prog CheckedProg, ex ExprNode, t u32, mut diags DiagB
             diags.error("E0205", si.sp, move quote3("bitstruct `", prog.types.mangleOf(t), "` has no field `", ast.strs[si.fieldName], "`"))
         }
     }
-    if ti.kind != TyKind.Struct { return }
+    if ti.kind != TyKind.Struct || ex.boolVal { return }
     let st = prog.structs[ti.declId]
     for i in 0..<st.fieldsLen {
         let name = prog.strs[prog.structFields[(st.fieldsStart + i).usize].nameId].clone
