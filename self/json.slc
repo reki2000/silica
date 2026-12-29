@@ -12,21 +12,21 @@ enum JsonKind {
 }
 
 struct JsonNode {
-    kind JsonKind
-    num i64 // the value of a number without its fraction, or 1 for `true`
-    text String
-    key String // the name of the member of an object
-    first u32  // the first element or member
-    next u32   // the next one beside this node
+    kind: JsonKind
+    num: i64 // the value of a number without its fraction, or 1 for `true`
+    text: String
+    key: String // the name of the member of an object
+    first: u32  // the first element or member
+    next: u32   // the next one beside this node
 }
 
 struct Json {
-    nodes List[JsonNode] // the first one is the whole value
+    nodes: List[JsonNode] // the first one is the whole value
 }
 
 impl Json {
     // Gives the member `key` of the object `at`, or NO_ID.
-    fn get(at u32, key Str) u32 {
+    fn get(at: u32, key: Str) u32 {
         if at == NO_ID { return NO_ID }
         var i = self.nodes[at].first
         for i != NO_ID {
@@ -36,19 +36,19 @@ impl Json {
         NO_ID
     }
 
-    fn textOf(at u32) String = if at == NO_ID { String.new } else { self.nodes[at].text.clone }
+    fn textOf(at: u32) String = if at == NO_ID { String.new } else { self.nodes[at].text.clone }
 
-    fn u32Of(at u32) u32 = if at == NO_ID || self.nodes[at].num < 0 { 0 } else { self.nodes[at].num.u32 }
+    fn u32Of(at: u32) u32 = if at == NO_ID || self.nodes[at].num < 0 { 0 } else { self.nodes[at].num.u32 }
 }
 
 struct JsonReader {
-    pos usize
-    ok bool
-    depth u32
-    out Json
+    pos: usize
+    ok: bool
+    depth: u32
+    out: Json
 }
 
-pub fn parseJson(src String) (Json, bool) {
+pub fn parseJson(src: String) (Json, bool) {
     var r = JsonReader{pos: 0, ok: true, depth: 0, out: Json{nodes: List[JsonNode].new}}
     let _ = r.value(src)
     let ok = r.ok
@@ -56,9 +56,9 @@ pub fn parseJson(src String) (Json, bool) {
 }
 
 impl JsonReader {
-    fn peek(src String) u8 = if self.pos < src.len { src.byteAt(self.pos) } else { 0 }
+    fn peek(src: String) u8 = if self.pos < src.len { src.byteAt(self.pos) } else { 0 }
 
-    mut fn skipSpace(src String) {
+    mut fn skipSpace(src: String) {
         for self.pos < src.len {
             let c = src.byteAt(self.pos)
             if c != ' ' && c != '\n' && c != '\t' && c != '\r' { return }
@@ -66,14 +66,14 @@ impl JsonReader {
         }
     }
 
-    mut fn take(src String, c u8) bool {
+    mut fn take(src: String, c: u8) bool {
         self.skipSpace(src)
         if self.peek(src) != c { return false }
         self.pos += 1
         true
     }
 
-    mut fn word(src String, w Str) {
+    mut fn word(src: String, w: Str) {
         for i in 0..<w.len {
             if self.peek(src) != w.byteAt(i) {
                 self.ok = false
@@ -83,12 +83,12 @@ impl JsonReader {
         }
     }
 
-    mut fn add(kind JsonKind) u32 {
+    mut fn add(kind: JsonKind) u32 {
         self.out.nodes.push(JsonNode{kind: kind, num: 0, text: String.new, key: String.new, first: NO_ID, next: NO_ID})
         (self.out.nodes.len - 1).u32
     }
 
-    mut fn value(src String) u32 {
+    mut fn value(src: String) u32 {
         self.skipSpace(src)
         let c = self.peek(src)
         if {
@@ -117,9 +117,9 @@ impl JsonReader {
     }
 
     // Reads an array or an object, whose first bracket is `open`.
-    mut fn list(src String, open u8) u32 {
+    mut fn list(src: String, open: u8) u32 {
         let isObj = open == '{'
-        let close u8 = if isObj { '}' } else { ']' }
+        let close: u8 = if isObj { '}' } else { ']' }
         let at = self.add(if isObj { JsonKind.Obj } else { JsonKind.Arr })
         self.pos += 1
         self.depth += 1
@@ -149,12 +149,12 @@ impl JsonReader {
         at
     }
 
-    mut fn number(src String) u32 {
+    mut fn number(src: String) u32 {
         let at = self.add(JsonKind.Num)
         let start = self.pos
         let neg = self.peek(src) == '-'
         if neg { self.pos += 1 }
-        var n i64 = 0
+        var n: i64 = 0
         for isDigit(self.peek(src)) {
             n = n * 10 + (self.peek(src) - '0').i64
             self.pos += 1
@@ -170,8 +170,8 @@ impl JsonReader {
         at
     }
 
-    mut fn hex4(src String) u32 {
-        var v u32 = 0
+    mut fn hex4(src: String) u32 {
+        var v: u32 = 0
         for _i in 0..<4 {
             let c = self.peek(src)
             if !isHexDigit(c) {
@@ -184,7 +184,7 @@ impl JsonReader {
         v
     }
 
-    mut fn string(src String) String {
+    mut fn string(src: String) String {
         var s = String.new
         self.pos += 1
         for self.pos < src.len {
@@ -192,17 +192,17 @@ impl JsonReader {
             self.pos += 1
             if c == '"' { return s }
             if c != '\\' {
-                s.pushByte(c)
+                s.push(c)
                 continue
             }
             let e = self.peek(src)
             self.pos += 1
             if e {
-                'n' => s.pushByte('\n')
-                't' => s.pushByte('\t')
-                'r' => s.pushByte('\r')
-                'b' => s.pushByte(8)
-                'f' => s.pushByte(12)
+                'n' => s.push('\n')
+                't' => s.push('\t')
+                'r' => s.push('\r')
+                'b' => s.push(8)
+                'f' => s.push(12)
                 'u' => {
                     var cp = self.hex4(src)
                     if cp >= 0xD800 && cp < 0xDC00 && self.peek(src) == '\\' {
@@ -212,7 +212,7 @@ impl JsonReader {
                     }
                     pushUtf8(mut s, cp)
                 }
-                _ => s.pushByte(e)
+                _ => s.push(e)
             }
         }
         self.ok = false
@@ -220,47 +220,47 @@ impl JsonReader {
     }
 }
 
-fn hexValue(c u8) u32 = if { c <= '9' => (c - '0').u32, c <= 'F' => (c - 'A' + 10).u32, _ => (c - 'a' + 10).u32 }
+fn hexValue(c: u8) u32 = if { c <= '9' => (c - '0').u32, c <= 'F' => (c - 'A' + 10).u32, _ => (c - 'a' + 10).u32 }
 
-fn pushUtf8(mut out String, cp u32) {
+fn pushUtf8(mut out: String, cp: u32) {
     if {
-        cp < 0x80 => out.pushByte(cp.u8)
+        cp < 0x80 => out.push(cp.u8)
         cp < 0x800 => {
-            out.pushByte((0xC0 | (cp >> 6)).u8)
-            out.pushByte((0x80 | (cp & 0x3F)).u8)
+            out.push((0xC0 | (cp >> 6)).u8)
+            out.push((0x80 | (cp & 0x3F)).u8)
         }
         cp < 0x10000 => {
-            out.pushByte((0xE0 | (cp >> 12)).u8)
-            out.pushByte((0x80 | ((cp >> 6) & 0x3F)).u8)
-            out.pushByte((0x80 | (cp & 0x3F)).u8)
+            out.push((0xE0 | (cp >> 12)).u8)
+            out.push((0x80 | ((cp >> 6) & 0x3F)).u8)
+            out.push((0x80 | (cp & 0x3F)).u8)
         }
         _ => {
-            out.pushByte((0xF0 | ((cp >> 18) & 7)).u8)
-            out.pushByte((0x80 | ((cp >> 12) & 0x3F)).u8)
-            out.pushByte((0x80 | ((cp >> 6) & 0x3F)).u8)
-            out.pushByte((0x80 | (cp & 0x3F)).u8)
+            out.push((0xF0 | ((cp >> 18) & 7)).u8)
+            out.push((0x80 | ((cp >> 12) & 0x3F)).u8)
+            out.push((0x80 | ((cp >> 6) & 0x3F)).u8)
+            out.push((0x80 | (cp & 0x3F)).u8)
         }
     }
 }
 
-pub fn pushJsonStr(mut out String, s String) {
+pub fn pushJsonStr(mut out: String, s: String) {
     let digits = "0123456789abcdef"
-    out.pushByte('"')
+    out.push('"')
     for i in 0..<s.len {
         let c = s.byteAt(i)
         if {
             c == '"' || c == '\\' => {
-                out.pushByte('\\')
-                out.pushByte(c)
+                out.push('\\')
+                out.push(c)
             }
-            c == '\n' => out.pushStr("\\n")
+            c == '\n' => out.push("\\n")
             c < 32 => {
-                out.pushStr("\\u00")
-                out.pushByte(digits.byteAt((c >> 4).usize))
-                out.pushByte(digits.byteAt((c & 15).usize))
+                out.push("\\u00")
+                out.push(digits.byteAt((c >> 4).usize))
+                out.push(digits.byteAt((c & 15).usize))
             }
-            _ => out.pushByte(c)
+            _ => out.push(c)
         }
     }
-    out.pushByte('"')
+    out.push('"')
 }

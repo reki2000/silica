@@ -2,10 +2,10 @@
 package test
 
 struct S {
-    names List[u32]
+    names: List[u32]
 }
 
-pub fn test(s S) {
+pub fn test(s: S) {
     let t = s.clone
     t.names.len.u64.assertEq(0)
 }

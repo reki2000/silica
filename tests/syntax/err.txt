@@ -1,13 +1,13 @@
 Programs that both compilers must reject with E0101. Each starts with a `=== name` line.
 === leading_zero
 package a
-const X u32 = 010
+const X: u32 = 010
 === leading_zero_pattern
 package a
-fn f(x u32) { if x { 07 => 1, _ => 2 } }
+fn f(x: u32) { if x { 07 => 1, _ => 2 } }
 === leading_zero_array
 package a
-struct S { a [04]u8 }
+struct S { a: [04]u8 }
 === inclusive_slice
 package a
 fn f() { let a = xs[1..=2] }
@@ -59,13 +59,13 @@ package a
 fn f() { case 1: 2 }
 === while_loop
 package a
-fn f(x bool) { while x { } }
+fn f(x: bool) { while x { } }
 === switch_expr
 package a
-fn f(x u32) { switch x { case 1: 2 } }
+fn f(x: u32) { switch x { case 1: 2 } }
 === removed_case_keyword
 package a
-fn f(x u32) u32 { if x { case 1 => 2
+fn f(x: u32) u32 { if x { case 1 => 2
 _ => 3 } }
 === question_type
 package a
@@ -81,13 +81,13 @@ package a
 fn f() { let a = xs[:] }
 === function_type_without_parentheses
 package a
-fn f(g fn u32) {}
+fn f(g: fn u32) {}
 === impl_for_type_of_package
 package a
 impl y.T { fn f() {} }
 === explicit_self_param
 package a
-struct S { n u32 }
+struct S { n: u32 }
 impl S { fn f(self) u32 = self.n }
 === top_level_mut_fn
 package a
@@ -100,7 +100,7 @@ package a
 extern "C" { static fn f() }
 === lowercase_struct_name
 package a
-struct point { x u32 }
+struct point { x: u32 }
 === lowercase_enum_name
 package a
 enum color { Red }
@@ -109,10 +109,10 @@ package a
 enum Color { red }
 === lowercase_error_name
 package a
-error ioErr { Failed }
+error enum ioErr { Failed }
 === lowercase_bitstruct_name
 package a
-bitstruct flags : u8 { a u8 }
+bitstruct flags: u8 { a: u8 }
 === lowercase_view_name
 package a
 view head of S { x }
@@ -121,7 +121,7 @@ package a
 interface reader { fn read() u32 }
 === lowercase_type_param
 package a
-struct Box[t] { v t }
+struct Box[t] { v: t }
 === package_uppercase
 package MyPkg
 === package_camel_case
@@ -137,7 +137,7 @@ package a
 import myPkg
 === arm_old_else_tagless
 package a
-fn f(n u32) u32 {
+fn f(n: u32) u32 {
     if {
     n > 1 => 7
     else: 0
@@ -145,7 +145,7 @@ fn f(n u32) u32 {
 }
 === arm_old_else_value
 package a
-fn f(n u32) u32 {
+fn f(n: u32) u32 {
     if n {
     1 => 7
     else: 0
@@ -153,7 +153,7 @@ fn f(n u32) u32 {
 }
 === arm_no_expression
 package a
-fn f(n u32) u32 {
+fn f(n: u32) u32 {
     if {
     ) => 7
     _ => 0
@@ -175,9 +175,72 @@ fn f() {
 }
 === enum_binding_fn_name
 package a
-fn f(n E) u32 {
+fn f(n: E) u32 {
     if n {
     .A(fn) => 7
     _ => 0
     }
 }
+=== payload_enum_decl
+package a
+enum E { A(u32), B }
+=== var_mut_borrow
+package a
+fn f() {
+    var x: u32 = 1
+    var y = mut x
+}
+=== mut_slice_param_old_form
+package a
+fn bump(s: mut []u32) { s[0] = 1 }
+=== error_without_kind
+package a
+error Bad { A }
+=== no_colon_const
+package a
+const N u32 = 4
+=== no_colon_let
+package a
+fn f() { let a u32 = 1 }
+=== no_colon_var
+package a
+fn f() { var a [4]u8 = [0; 4] }
+=== no_colon_param
+package a
+fn f(mut s []u32) {}
+=== no_colon_field
+package a
+struct S { a u32 }
+=== no_colon_bitfield
+package a
+bitstruct B: u8 { a u8 }
+=== no_colon_const_generic
+package a
+struct R[T, N usize] { a: [N]T }
+=== no_colon_tuple_type
+package a
+type T = (a u32, b: u32)
+=== no_colon_closure
+package a
+fn f() { g(|x u32| x) }
+=== no_colon_type_arm
+package a
+fn f(x: u32 | None) { if x { v u32 => {}, none => {} } }
+=== no_colon_is_pattern
+package a
+fn f(x: u32 | None) bool = x is v u32
+=== no_colon_bits_width
+package a
+fn f(x: u32) { let bits(a 16, b: 16) = x }
+=== no_colon_bits_pattern
+package a
+fn f(x: u8) { if x { bits(00, a: u3, b u3) => {}, _ => {} } }
+=== no_colon_method
+package a
+interface I { fn f(a u16) u8 }
+=== no_colon_no_type
+package a
+fn f(a) {}
+=== colon_before_result
+package a
+fn f(): u32 { 1 }

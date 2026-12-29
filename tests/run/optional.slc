@@ -3,21 +3,21 @@ package main
 enum Color { Red, Green }
 
 struct Node {
-    name String | None
-    size u32 | None
+    name: String | None
+    size: u32 | None
 }
 
-fn num(v u64) {
+fn num(v: u64) {
     var s = String.new
     s.pushU64(v)
     os.println(s)
 }
 
-fn half(n u32) u32 | None {
+fn half(n: u32) u32 | None {
     if n % 2 == 0 { n / 2 } else { none }
 }
 
-fn early(n u32) u32 | None {
+fn early(n: u32) u32 | None {
     if n == 0 { return none }
     if n == 1 { return 10 }
     if n {
@@ -27,7 +27,7 @@ fn early(n u32) u32 | None {
     }
 }
 
-fn color(n u32) Color | None {
+fn color(n: u32) Color | None {
     if n {
         0 => .Red
         1 => .Green
@@ -35,36 +35,36 @@ fn color(n u32) Color | None {
     }
 }
 
-fn label(n u32) String | None {
+fn label(n: u32) String | None {
     if n == 0 { return none }
     let s = String.from("label")
     move s
 }
 
-fn size(s String | None) usize {
+fn size(s: String | None) usize {
     if s {
-        v String => v.len
+        v: String => v.len
         none => 0
     }
 }
 
-fn show(o u32 | None) {
+fn show(o: u32 | None) {
     if o {
-        v u32 => num(v.u64)
+        v: u32 => num(v.u64)
         none => os.println("none")
     }
 }
 
-fn has(o u32 | None) bool {
+fn has(o: u32 | None) bool {
     if o {
         u32 => true
         none => false
     }
 }
 
-fn must(o u32 | None) u32 {
+fn must(o: u32 | None) u32 {
     if o {
-        v u32 => v
+        v: u32 => v
         none => os.exit(1)
     }
 }
@@ -83,7 +83,7 @@ fn main() {
     num(if has(none) { 1 } else { 0 })
 
     // Without an annotation, a value and `none` give `T | None`.
-    let three u32 = 3
+    let three: u32 = 3
     let a = if has(1) { three } else { none }
     let b = if has(none) { three } else { none }
     let c = if three {
@@ -95,7 +95,7 @@ fn main() {
     show(b)
     show(c)
 
-    var slot u32 | None = none
+    var slot: u32 | None = none
     show(slot)
     slot = 7
     show(slot)
@@ -112,7 +112,7 @@ fn main() {
     n.name = String.from("other")
     show(n.size)
     if n.name {
-        s String => os.println(s)
+        s: String => os.println(s)
         none => os.println("none")
     }
     n ..size = 12
@@ -122,13 +122,13 @@ fn main() {
     list.push(1)
     list.push(none)
     num(list.len.u64)
-    let arr [3](u32 | None) = [1, none, 3]
-    var sum u32 = 0
+    let arr: [3](u32 | None) = [1, none, 3]
+    var sum: u32 = 0
     for x in arr { sum += x ?? 100 }
     num(sum.u64)
 
     if color(1) {
-        c Color => os.println(if c == .Green { "green" } else { "red" })
+        c: Color => os.println(if c == .Green { "green" } else { "red" })
         none => os.println("none")
     }
     if color(2) {
@@ -146,7 +146,7 @@ fn main() {
     stack.push(1)
     assertTrue(stack.pop() != none)
     assertTrue(stack.pop() == none)
-    var i u32 = 0
+    var i: u32 = 0
     for label(i) == none { i += 1 }
     num(i.u64)
 

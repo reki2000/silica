@@ -1,7 +1,7 @@
 // expect-error: E0412
 package ui
 
-error IoError {
+error enum IoError {
     NotFound
 }
 

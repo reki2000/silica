@@ -1,11 +1,11 @@
 package main
 
-struct IoErr { code u32, msg String }
-struct ParseErr { line u32 }
+struct IoErr { code: u32, msg: String }
+struct ParseErr { line: u32 }
 
-fn text(s Str) String = String.from(s)
+fn text(s: Str) String = String.from(s)
 
-fn load(kind u32) String | IoErr | ParseErr | None {
+fn load(kind: u32) String | IoErr | ParseErr | None {
     if {
         kind == 0 => text("a value that is long enough for the heap")
         kind == 1 => IoErr{code: 5, msg: text("a message that is long enough for the heap")}
@@ -15,16 +15,16 @@ fn load(kind u32) String | IoErr | ParseErr | None {
 }
 
 // The errors that are left go to a union of errors.
-fn errorOf(kind u32) IoErr | ParseErr {
+fn errorOf(kind: u32) IoErr | ParseErr {
     let r = load(kind)
     if r == none || r is String { return ParseErr{line: 0} }
     r
 }
 
-fn errorCode(kind u32) u32 {
+fn errorCode(kind: u32) u32 {
     let r = load(kind)
     if r is IoErr || r is ParseErr {
-        let e IoErr | ParseErr = move r
+        let e: IoErr | ParseErr = move r
         return if e { IoErr => e.code
             ParseErr => e.line }
     }
@@ -32,70 +32,80 @@ fn errorCode(kind u32) u32 {
 }
 
 // Two members and `None` are left, then one member and `None`.
-fn withoutIo(kind u32) String | ParseErr | None {
+fn withoutIo(kind: u32) String | ParseErr | None {
     let r = load(kind)
     if r is IoErr { return none }
     move r
 }
 
-fn textOnly(kind u32) String | None {
+fn textOnly(kind: u32) String | None {
     let r = load(kind)
     if r is IoErr || r is ParseErr { return none }
     r
 }
 
-fn byArm(kind u32) IoErr | ParseErr | None {
+fn byArm(kind: u32) IoErr | ParseErr | None {
     let r = load(kind)
     if move r {
-        s String => { assertTrue(s.len > 9)
+        s: String => { assertTrue(s.len > 9)
             none }
         none => none
-        e IoErr => e
-        p ParseErr => p
+        e: IoErr => e
+        p: ParseErr => p
     }
 }
 
 fn lists() {
-    var l = List[u32 | None].new
-    l.push(42)
-    l.push(none)
-    assertTrue(l.pop() == none)
+    // a tuple with one name keeps the `none` of an element apart from the one of `pop`
+    var l = List[(v: u32 | None)].new
+    l.push((v: 42))
+    l.push((v: none))
+    let n = l.pop()
+    assertTrue(n != none && n.v == none)
     let v = l.pop()
-    assertTrue(v != none && v == 42)
+    assertTrue(v != none && (v.v ?? 0) == 42)
     assertTrue(l.pop() == none)
 
-    var s = List[String | None].new
-    s.push(text("a value that is long enough for the heap"))
-    s.push(text("another value that is long enough for the heap"))
-    s.push(none)
-    assertTrue(s.pop() == none)
-    let t = s.pop() ?? text("")
-    assertEq(t.len, 46)
+    var s = List[(v: String | None)].new
+    s.push((v: text("a value that is long enough for the heap")))
+    s.push((v: text("another value that is long enough for the heap")))
+    s.push((v: none))
+    let e0 = s.pop()
+    assertTrue(e0 != none && e0.v == none)
+    let t = s.pop()
+    if t != none {
+        let str = move t.v ?? text("")
+        assertEq(str.len, 46)
+    }
 
     var u = List[String | IoErr].new
     u.push(text("a value that is long enough for the heap"))
     u.push(IoErr{code: 3, msg: text("a message that is long enough for the heap")})
-    let e String | IoErr | None = u.pop()
+    let e: String | IoErr | None = u.pop()
     assertTrue(e is IoErr && e.code == 3)
     let f = u.pop()
     assertTrue(f is String && f.len == 40)
     assertTrue(u.pop() == none)
 
-    var a = List[[2]u32 | None].new
-    a.push([1, 2])
+    var a = List[(v: [2]u32 | None)].new
+    a.push((v: [1, 2]))
     let b = a.pop()
-    assertTrue(b != none && b[1] == 2)
+    if b != none {
+        let c = b.v
+        assertTrue(c != none && c[1] == 2)
+    }
 }
 
 fn maps() {
-    var m = Map[String, u32 | None].new
-    m.set(text("k"), 123)
-    m.set(text("n"), none)
+    var m = Map[String, (v: u32 | None)].new
+    m.set(text("k"), (v: 123))
+    m.set(text("n"), (v: none))
     let g = m.get("k")
-    assertTrue(g != none && g == 123)
-    assertTrue(m.get("n") == none && m.has("n") && m.get("missing") == none)
+    assertTrue(g != none && (g.v ?? 0) == 123)
+    let n = m.get("n")
+    assertTrue(n != none && n.v == none && m.get("missing") == none)
     let r = m.remove("k")
-    assertTrue(r != none && r == 123 && !m.has("k"))
+    assertTrue(r != none && (r.v ?? 0) == 123 && !m.has("k"))
 
     var o = Map[u32, String | ParseErr].new
     o.set(1, text("a value that is long enough for the heap"))

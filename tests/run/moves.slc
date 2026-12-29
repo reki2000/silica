@@ -1,51 +1,53 @@
 // Values that own memory move in and out of places. A test under AddressSanitizer checks that
 // each one is freed once.
 package main
-struct Box { s String, n u32 }
-enum Tok { Word(String), Num(u32) }
-fn take(move s String) usize = s.len
+struct Box { s: String, n: u32 }
+struct Word { s: String }
+struct Num { n: u32 }
+type Tok = Word | Num
+fn take(move s: String) usize = s.len
 fn big() String = String.from("a string that is long enough to be on the heap, always")
 
 fn arrMoveF() usize { let a = [big(), big()]
     let b = a
     b[0].len }
 
-struct AArrField { v [2]String }
+struct AArrField { v: [2]String }
 fn arrFieldF() usize { var a = AArrField{v: [big(), big()]}
     let b = move a.v
     a.v = [big(), big()]
     b[0].len + a.v[1].len }
 
-struct HOptField { o String | None }
+struct HOptField { o: String | None }
 impl HOptField { mut fn grab() usize { let x = move o
     o = none
-    if x { s String => s.len
+    if x { s: String => s.len
         none => 0 } } }
 fn optFieldF() usize { var h = HOptField{o: big()}
     h.grab() + h.grab() }
 
-fn union3Mk(n u32) String | List[u8] | None { if n == 0 { return big() }
+fn union3Mk(n: u32) String | List[u8] | None { if n == 0 { return big() }
     if n == 1 { return List[u8].new }
     none }
 fn union3F() usize { let a = union3Mk(0)
     let b = a ?? big()
-    if move b { s String => take(move s)
-        l List[u8] => l.len } }
+    if move b { s: String => take(move s)
+        l: List[u8] => l.len } }
 
-struct NOwnOpt { v u32, next Own[NOwnOpt] | None }
-fn ownOptF() usize { var h Own[NOwnOpt] | None = none
+struct NOwnOpt { v: u32, next: Own[NOwnOpt] | None }
+fn ownOptF() usize { var h: Own[NOwnOpt] | None = none
     for i in 0..<5.u32 { h = Own[NOwnOpt].new(NOwnOpt{v: i, next: move h}) }
     5 }
 
-fn mutparamF(mut s String) usize = take(move s)
+fn mutparamF(mut s: String) usize = take(move s)
 
-fn mutparamRefillF(mut s String) usize { let n = take(move s)
+fn mutparamRefillF(mut s: String) usize { let n = take(move s)
     s = big()
     n }
 
-fn fieldMutF(mut b Box) usize = take(move b.s)
+fn fieldMutF(mut b: Box) usize = take(move b.s)
 
-fn fieldMutRefillF(mut b Box) usize { let n = take(move b.s)
+fn fieldMutRefillF(mut b: Box) usize { let n = take(move b.s)
     b.s = big()
     n }
 
@@ -61,36 +63,36 @@ fn listLetF() usize { var l = List[String].new
 fn arrElemF() usize { var l = [big(), big()]
     take(move l[0]) }
 
-fn arrDynF(i usize) usize { var l = [big(), big()]
+fn arrDynF(i: usize) usize { var l = [big(), big()]
     take(move l[i]) }
 
 fn derefPtrF() usize { var s = big()
     let p = &mut s
     unsafe { take(move *p) } }
 
-fn enumPayloadMoveF() usize { let t = Tok.Word(big())
-    if move t { .Word(s) => take(move s)
-        .Num(n) => n.usize } }
+fn enumPayloadMoveF() usize { let t: Tok = Word{s: big()}
+    if move t { Word{s} => take(move s)
+        Num{n} => n.usize } }
 
-fn enumPayloadTmpMk() Tok = Tok.Word(big())
-fn enumPayloadTmpF() usize { if enumPayloadTmpMk() { .Word(s) => take(move s)
-    .Num(n) => n.usize } }
+fn enumPayloadTmpMk() Tok = Word{s: big()}
+fn enumPayloadTmpF() usize { if enumPayloadTmpMk() { Word{s} => take(move s)
+    Num{n} => n.usize } }
 
-fn enumPayloadTmpReadMk() Tok = Tok.Word(big())
-fn enumPayloadTmpReadF() usize { if enumPayloadTmpReadMk() { .Word(s) => s.len
-    .Num(n) => n.usize } }
+fn enumPayloadTmpReadMk() Tok = Word{s: big()}
+fn enumPayloadTmpReadF() usize { if enumPayloadTmpReadMk() { Word{s} => s.len
+    Num{n} => n.usize } }
 
 fn unionMoveMk() String | u32 = big()
 fn unionMoveF() usize { let t = unionMoveMk()
-    if move t { s String => take(move s)
-        n u32 => n.usize } }
+    if move t { s: String => take(move s)
+        n: u32 => n.usize } }
 
 fn unionMoveReadMk() String | u32 = big()
 fn unionMoveReadF() usize { let t = unionMoveReadMk()
-    if move t { s String => s.len
-        n u32 => n.usize } }
+    if move t { s: String => s.len
+        n: u32 => n.usize } }
 
-fn narrowMoveF() usize { let t String | None = big()
+fn narrowMoveF() usize { let t: String | None = big()
     if t != none { return take(move t) }
     0 }
 
@@ -109,28 +111,28 @@ fn ownDerefF() usize { let o = Own[String].new(big())
 fn ownFieldF() usize { let o = Own[Box].new(Box{s: big(), n: 1})
     take(move o.s) }
 
-fn coalesceF() usize { let t String | None = big()
+fn coalesceF() usize { let t: String | None = big()
     let s = t ?? big()
     s.len }
 
-fn coalesce2F() usize { let t String | None = none
+fn coalesce2F() usize { let t: String | None = none
     let s = t ?? big()
     s.len }
 
-fn tryG() usize | None { let t String | None = big()
-    let s = t?
+fn tryG() usize | None { let t: String | None = big()
+    let s = t ?? return none
     s.len }
 fn tryF() usize = tryG() ?? 0
 
 fn structLitF() usize { let s = big()
-    let b = Box{s: s, n: 1}
+    let b = Box{s: move s, n: 1}
     b.s.len }
 
-fn retIfF(c bool) String { let a = big()
+fn retIfF(c: bool) String { let a = big()
     let b = big()
     if c { a } else { b } }
 
-fn retSwitchF(c u32) String { let a = big()
+fn retSwitchF(c: u32) String { let a = big()
     let b = big()
     if c { 0 => a
         _ => b } }
@@ -174,27 +176,27 @@ fn discardF() usize { let _ = big()
     big()
     1 }
 
-struct WOwnself { s String }
+struct WOwnself { s: String }
 impl WOwnself { move fn into() String = move s
     move fn len2() usize = s.len }
 fn ownselfF() usize { let w = WOwnself{s: big()}
     let v = WOwnself{s: big()}
     w.into().len + v.len2() }
 
-fn unionAssignF() usize { var t String | None = big()
+fn unionAssignF() usize { var t: String | None = big()
     t = none
     t = big()
-    if t { s String => s.len
+    if t { s: String => s.len
         none => 0 } }
 
-fn unionReassignInArmF() usize { var t String | None = big()
-    if t { s String => { let n = s.len
+fn unionReassignInArmF() usize { var t: String | None = big()
+    if t { s: String => { let n = s.len
         t = none
         n }
         none => 0 } }
 
 fn main() {
-    var n usize = 0
+    var n: usize = 0
     n += arrMoveF()
     n += arrFieldF()
     n += optFieldF()

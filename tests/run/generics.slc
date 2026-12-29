@@ -1,15 +1,15 @@
 package main
 
 struct Box[T] {
-    val T
+    val: T
 }
 
 impl Box[T] {
-    static fn make(move v T) Box[T] = Box{val: move v}
+    static fn make(move v: T) Box[T] = Box{val: move v}
     fn get() T = val
 }
 
-fn swap[T](mut a T, mut b T) {
+fn swap[T](mut a: T, mut b: T) {
     let tmp = a
     a = b
     b = tmp
@@ -19,8 +19,8 @@ pub fn demo() {
     var b = Box[u32].make(move 42)
     b.get.u64.assertEq(42)
 
-    var x u32 = 1
-    var y u32 = 2
+    var x: u32 = 1
+    var y: u32 = 2
     swap(mut x, mut y)
 
     var list = List[u32].withCap(4)
@@ -33,7 +33,7 @@ pub fn demo() {
     list[0] = 30
     list.clear()
 
-    var m = Map[Str, u64].new
+    var m = Map[String, u64].new
     m.set("k", 99)
     assertTrue(m.has("k"))
     let _v = m.get("k")
@@ -57,11 +57,11 @@ pub fn demo() {
     for idx, elem in list {
         let _ = (idx, elem)
     }
-    for var k u32 = 0; k < 3; k += 1 {
+    for var k: u32 = 0; k < 3; k += 1 {
         let _ = k
     }
 
-    let o u32 | None = none
+    let o: u32 | None = none
     assertTrue(o == none)
     assertTrue(!(o != none))
     let t = (1, 2)
@@ -70,7 +70,7 @@ pub fn demo() {
     let (a, c) = t
     let _ = a + c
 
-    let f f64 = 4.0
+    let f: f64 = 4.0
     let _ = math.sqrt(f).floor.ceil.trunc.round
     assertTrue(!f.isNaN && !f.isInf)
 }

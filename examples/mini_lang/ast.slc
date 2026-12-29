@@ -1,59 +1,51 @@
 package minilang
 
-enum Expr {
-    IntLit(u64)
-    Var(String)
-    Add(u32, u32)
-    Mul(u32, u32)
-}
+struct IntLit { val: u64 }
+struct Var { name: String }
+struct Add { lhs: u32, rhs: u32 }
+struct Mul { lhs: u32, rhs: u32 }
+
+type Expr = IntLit | Var | Add | Mul
 
 struct Arena {
-    exprs List[Expr]
+    exprs: List[Expr] = List[Expr].new
 }
 
-pub fn newArena() Arena = Arena{exprs: List[Expr].new}
+pub fn newArena() Arena = Arena { .. }
 
 impl Arena {
-    mut fn add(move e Expr) u32 {
+    mut fn add(move e: Expr) u32 {
         let id = exprs.len.u32
         exprs.push(move e)
         id
     }
 
-    fn eval(id u32, env Map[String, u64]) u64 {
+    fn eval(id: u32, env: Map[String, u64]) u64 {
         if exprs[id] {
-            Expr.IntLit(v) =>
-                v
-            Expr.Var(name) =>
-                env.get(name) ?? 0
-            Expr.Add(l, r) =>
-                eval(l, env) + eval(r, env)
-            Expr.Mul(l, r) =>
-                eval(l, env) * eval(r, env)
+            IntLit{val} => val
+            Var{name} => env.get(name) ?? 0
+            Add{lhs, rhs} => eval(lhs, env) + eval(rhs, env)
+            Mul{lhs, rhs} => eval(lhs, env) * eval(rhs, env)
         }
     }
 
-    fn emitC(id u32, mut out String) {
+    fn emitC(id: u32, mut out: String) {
         if exprs[id] {
-            Expr.IntLit(v) => {
-                out.pushU64(v)
-                out.pushStr("ULL")
+            IntLit{val} => out.push(f"{val}ULL")
+            Var{name} => out.push(name)
+            Add{lhs, rhs} => {
+                out.push('(')
+                emitC(lhs, mut out)
+                out.push(" + ")
+                emitC(rhs, mut out)
+                out.push(')')
             }
-            Expr.Var(name) =>
-                out.pushString(name)
-            Expr.Add(l, r) => {
-                out.pushByte('(')
-                emitC(l, mut out)
-                out.pushStr(" + ")
-                emitC(r, mut out)
-                out.pushByte(')')
-            }
-            Expr.Mul(l, r) => {
-                out.pushByte('(')
-                emitC(l, mut out)
-                out.pushStr(" * ")
-                emitC(r, mut out)
-                out.pushByte(')')
+            Mul{lhs, rhs} => {
+                out.push('(')
+                emitC(lhs, mut out)
+                out.push(" * ")
+                emitC(rhs, mut out)
+                out.push(')')
             }
         }
     }

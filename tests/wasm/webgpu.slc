@@ -5,38 +5,38 @@ import std.gpu
 @repr(c)
 @gpuLayout(uniform)
 struct Params {
-    width u32
-    height u32
-    add u32
-    _pad u32
+    width: u32
+    height: u32
+    add: u32
+    _pad: u32
 }
 
-const WIDTH u32 = 64
-const HEIGHT u32 = 48
+const WIDTH: u32 = 64
+const HEIGHT: u32 = 48
 
 // Each pixel is `x`, `y`, a constant from the parameters and the first word of the ring.
-const SHADER Str = "struct P { width: u32, height: u32, add: u32, _pad: u32 }\n@group(0) @binding(0) var<storage, read_write> pixels: array<u32>;\n@group(0) @binding(1) var<storage, read> input: array<u32>;\n@group(0) @binding(2) var<uniform> p: P;\n@group(0) @binding(3) var tex: texture_storage_2d<rgba8unorm, write>;\n@compute @workgroup_size(8, 8) fn fill(@builtin(global_invocation_id) id: vec3<u32>) {\n  let c = id.x | (id.y << 8u) | (p.add << 16u) | 0xff000000u;\n  pixels[id.y * p.width + id.x] = c + input[0];\n  textureStore(tex, vec2<i32>(id.xy), unpack4x8unorm(c + input[0]));\n}\n"
+const SHADER: Str = "struct P { width: u32, height: u32, add: u32, _pad: u32 }\n@group(0) @binding(0) var<storage, read_write> pixels: array<u32>;\n@group(0) @binding(1) var<storage, read> input: array<u32>;\n@group(0) @binding(2) var<uniform> p: P;\n@group(0) @binding(3) var tex: texture_storage_2d<rgba8unorm, write>;\n@compute @workgroup_size(8, 8) fn fill(@builtin(global_invocation_id) id: vec3<u32>) {\n  let c = id.x | (id.y << 8u) | (p.add << 16u) | 0xff000000u;\n  pixels[id.y * p.width + id.x] = c + input[0];\n  textureStore(tex, vec2<i32>(id.xy), unpack4x8unorm(c + input[0]));\n}\n"
 
 struct Host {
-    dev gpu.Device
-    pixels gpu.Buffer[u32]
-    ring gpu.Ring[u32]
-    params gpu.ParamRing[Params]
-    readback gpu.ReadbackRing[u32]
-    tex gpu.Texture
-    ks gpu.KernelSet
-    fromBuffer gpu.Surface
-    fromTexture gpu.Surface
-    ticket gpu.ReadTicket[u32]
+    dev: gpu.Device
+    pixels: gpu.Buffer[u32]
+    ring: gpu.Ring[u32]
+    params: gpu.ParamRing[Params]
+    readback: gpu.ReadbackRing[u32]
+    tex: gpu.Texture
+    ks: gpu.KernelSet
+    fromBuffer: gpu.Surface
+    fromTexture: gpu.Surface
+    ticket: gpu.ReadTicket[u32]
 }
 
 // The host page keeps this value in 16 bytes of `slc_alloc` that it fills with 0.
 struct App {
-    hosts List[Host] // one host, or none before `appInit` and after `appClose`
+    hosts: List[Host] // one host, or none before `appInit` and after `appClose`
 }
 
 @export(wasm)
-pub fn appInit(app *mut App) bool {
+pub fn appInit(app: *mut App) bool {
     let host = create() ?? return false
     unsafe { app->hosts.push(move host) }
     true
@@ -61,7 +61,7 @@ fn create() Host | None {
 }
 
 impl Host {
-    mut fn frame(add u32) {
+    mut fn frame(add: u32) {
         self.ring.nextFrame()
         self.params.nextFrame()
         let input = [add << 16]
@@ -91,10 +91,10 @@ impl Host {
 }
 
 @export(wasm)
-pub fn appFrame(app *mut App, add u32) { unsafe { app->hosts[0].frame(add) } }
+pub fn appFrame(app: *mut App, add: u32) { unsafe { app->hosts[0].frame(add) } }
 
 @export(wasm)
-pub fn appResult(app *mut App) u32 = unsafe { app->hosts[0].result() }
+pub fn appResult(app: *mut App) u32 = unsafe { app->hosts[0].result() }
 
 @export(wasm)
-pub fn appClose(app *mut App) { unsafe { app->hosts.clear() } }
+pub fn appClose(app: *mut App) { unsafe { app->hosts.clear() } }

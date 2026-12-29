@@ -1,14 +1,14 @@
 package main
 
-const A u32 = B + 1
-const B u32 = 1 << 4
-const T [3]u32 = [A, B, 7]
-const N i32 = -5
+const A: u32 = B + 1
+const B: u32 = 1 << 4
+const T: [3]u32 = [A, B, 7]
+const N: i32 = -5
 
 fn main() i32 {
     let a = f64x2(1.5, -2.0)
     let b = f64x2.splat(2.0)
-    var o [2]f64 = [0.0, 0.0]
+    var o: [2]f64 = [0.0, 0.0]
     (a * b + b).store(mut o)
     assertTrue(o[0] == 5.0 && o[1] == -2.0)
     assertTrue(a.abs[1] == 2.0)
@@ -37,7 +37,7 @@ fn main() i32 {
     let sl = u32x4.load([5, 6, 7, 8])
     assertEq(sl[3], 8)
     assertEq(A + T[0] + T[1], 50)
-    let r i32 = if N { -5 => 0
+    let r: i32 = if N { -5 => 0
         _ => 1 }
     r
 }

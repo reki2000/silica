@@ -1,40 +1,40 @@
 package main
 
 struct Counter {
-    n u32
-    table [4]u32
+    n: u32
+    table: [4]u32
 }
 
 interface Sink {
-    mut fn put(v u32)
+    mut fn put(v: u32)
 }
 
 struct Sum {
-    v u32
+    v: u32
 }
 
 impl Sink for Sum {
-    mut fn put(v u32) { self.v += v }
+    mut fn put(v: u32) { self.v += v }
 }
 
 impl Counter {
-    mut fn add[STEP u32, TWICE bool](times u32) {
+    mut fn add[STEP: u32, TWICE: bool](times: u32) {
         for _ in 0..<times { n += if TWICE { STEP * 2 } else { STEP } }
     }
 
     fn bytes[T]() usize = sizeOf(T)
 
-    fn same[T](v T) T = v
+    fn same[T](v: T) T = v
 
-    fn sum[N u32](values [N]u32) u32 {
+    fn sum[N: u32](values: [N]u32) u32 {
         var s = N
         for i in 0..<N { s += values[i] }
         s
     }
 
-    fn feed[K u32](mut out Sink, v u32) { out.put(v * K) }
+    fn feed[K: u32](mut out: Sink, v: u32) { out.put(v * K) }
 
-    mut fn run(kind u32) {
+    mut fn run(kind: u32) {
         if kind {
             0 => add[1, false](3)
             1 => add[10, true](2)
@@ -43,14 +43,14 @@ impl Counter {
     }
 }
 
-const BASE u32 = 100
-const FLAG bool = true
+const BASE: u32 = 100
+const FLAG: bool = true
 
-fn scale[K u32](v u32) u32 = v * K
-fn scaleAll[K i32, T](v T) (i32, T) = (K, v)
+fn scale[K: u32](v: u32) u32 = v * K
+fn scaleAll[K: i32, T](v: T) (i32, T) = (K, v)
 
 // the body of the loop keeps the types of the parameters
-fn shifted[K u32, ON bool]() u32 {
+fn shifted[K: u32, ON: bool]() u32 {
     var s = 0.u32
     for i in 0..<4 { if ON { s += i.max(K) * (K - 0) } }
     s

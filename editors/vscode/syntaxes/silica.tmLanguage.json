@@ -172,7 +172,7 @@
           }
         },
         {
-          "match": "^\\s*(?:(pub)\\s+)?(error)\\s+([A-Z][A-Za-z0-9_]*)\\s*(?=\\{)",
+          "match": "^\\s*(?:(pub)\\s+)?(error)\\s+(struct|enum)\\s+([A-Z][A-Za-z0-9_]*)",
           "captures": {
             "1": {
               "name": "storage.modifier.silica"
@@ -181,6 +181,9 @@
               "name": "storage.type.silica"
             },
             "3": {
+              "name": "storage.type.silica"
+            },
+            "4": {
               "name": "entity.name.type.silica"
             }
           }

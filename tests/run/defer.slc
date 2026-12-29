@@ -1,20 +1,21 @@
 package main
 
-error Fail { Boom }
+error enum Fail { Boom }
 
-fn pushEvent(mut log List[u32], ev u32) {
+fn pushEvent(mut log: List[u32], ev: u32) {
     log.push(ev)
 }
 
-fn runWithEarlyTry(mut log List[u32], shouldFail bool) u32 | Fail {
+fn runWithEarlyTry(mut log: List[u32], shouldFail: bool) u32 | Fail {
     defer pushEvent(mut log, 100)
     let tmp = String.from("heap-resource")
     defer {
         pushEvent(mut log, 200)
         pushEvent(mut log, tmp.len.u32)
     }
-    let res u32 | Fail = if shouldFail { Fail.Boom } else { 7 }
-    let v = res?
+    let res: u32 | Fail = if shouldFail { Fail.Boom } else { 7 }
+    if res is Error { return res }
+    let v = res
     pushEvent(mut log, v)
     v
 }
@@ -42,7 +43,7 @@ pub fn main() {
 
     // 2. Loop-scoped defer with continue and break
     var llog = List[u32].new
-    var i u32 = 0
+    var i: u32 = 0
     for i < 4 {
         let cur = i
         i += 1

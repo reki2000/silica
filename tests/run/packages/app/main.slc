@@ -3,21 +3,21 @@ package main
 import shapes
 import units
 
-extern "C" { fn abs(n i32) i32 }
+extern "C" { fn abs(n: i32) i32 }
 
 struct Grid {
-    size u32
+    size: u32
 }
 
 impl units.Area for Grid {
     fn area() u32 = self.size * self.size
 }
 
-const LAST usize = units.SIDE - 1
+const LAST: usize = units.SIDE - 1
 
-fn scale(n u32) u32 = n * 100
+fn scale(n: u32) u32 = n * 100
 
-fn kind(n u32) u32 {
+fn kind(n: u32) u32 {
     if n {
         units.LIMIT => 1
         0..<units.LIMIT => 2
@@ -25,21 +25,21 @@ fn kind(n u32) u32 {
     }
 }
 
-fn name(c shapes.Color) Str {
+fn name(c: shapes.Color) Str {
     if c {
         shapes.Color.Red => "red"
         .Green => "green"
     }
 }
 
-fn either(green bool) shapes.Color | units.Mode {
+fn either(green: bool) shapes.Color | units.Mode {
     if green { shapes.Color.Green } else { units.Mode{fast: 1, level: 5} }
 }
 
-fn describe(green bool) u32 {
+fn describe(green: bool) u32 {
     if either(green) {
         shapes.Color => 1
-        m units.Mode => m.level.u32
+        m: units.Mode => m.level.u32
     }
 }
 
@@ -47,8 +47,8 @@ fn main() {
     let g = shapes.grid(4)
     os.println(f"{g.cells[0]} {g.cells[LAST]} {shapes.sum(g)} {name(g.color)}")
     let p = units.Pair[u32].of(2, 7).swapped
-    let r = shapes.Shape.Rect(p)
-    os.println(f"{p.first} {r.area} {shapes.Shape.Square(5).area}")
+    let r: shapes.Shape = shapes.Rect{p: p}
+    os.println(f"{p.first} {shapes.area(r)} {shapes.area(shapes.Square{side: 5})}")
     os.println(f"{units.measure(Grid{size: 3})} {units.largest(4, 6)} {units.distance(3, 8)} {unsafe { abs(-2) }}")
     os.println(f"{3.u32.scale} {kind(10)} {kind(4)} {kind(11)} {describe(true)} {describe(false)}")
     // a variable hides a package

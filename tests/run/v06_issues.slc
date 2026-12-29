@@ -2,33 +2,34 @@ package main
 
 // --- Issue #24: inferred array length [_]T ---
 
-const VCST [_]u32 = [0x3F800000, 0x40000000, 0x40400000, 0x40800000]
-const MAT [_][_]u8 = [[1, 2, 3], [4, 5, 6]]
+const VCST: [_]u32 = [0x3F800000, 0x40000000, 0x40400000, 0x40800000]
+const MAT: [_][_]u8 = [[1, 2, 3], [4, 5, 6]]
 
 // --- Issue #22: @state ---
 
 @state
-bitstruct Flags : u8 {
-    z u1
-    n u1
-    h u1
-    c u1
-    _ u4 = 0
+bitstruct Flags: u8 {
+    z: u1
+    n: u1
+    h: u1
+    c: u1
+    _: u4 = 0
 }
 
 @state
-enum Mode {
-    Halt
-    Run(u16)
+enum Mode: u16 {
+    Halt = 0
+    Run = 1
 }
 
 @state
 struct Cpu {
-    pc u32
-    regs [4]u16
-    flags Flags
-    mode Mode
-    halted bool
+    pc: u32
+    regs: [4]u16
+    flags: Flags
+    mode: Mode
+    runArg: u16
+    halted: bool
 }
 
 // --- Issue #23: implicit self. field & method access ---
@@ -43,11 +44,11 @@ impl Cpu {
         v
     }
 
-    mut fn bumpR0(delta u16) {
+    mut fn bumpR0(delta: u16) {
         regs[0] += delta
     }
 
-    mut fn setPc(_pc u32) {
+    mut fn setPc(_pc: u32) {
         pc = _pc
     }
 }
@@ -59,12 +60,12 @@ pub fn main() {
     MAT.len.u64.assertEq(2)
     MAT[1][2].u64.assertEq(6)
 
-    let buf [_]u8 = [10, 20, 30]
+    let buf: [_]u8 = [10, 20, 30]
     buf.len.u64.assertEq(3)
-    let cloned [_]u8 = buf.clone
+    let cloned: [_]u8 = buf.clone
     cloned[2].u64.assertEq(30)
 
-    var lut [_]u16 = [100, 200, 300, 400]
+    var lut: [_]u16 = [100, 200, 300, 400]
     lut[3] += 5
     lut[3].u64.assertEq(405)
 
@@ -73,7 +74,8 @@ pub fn main() {
         pc: 1,
         regs: [10, 20, 30, 40],
         flags: Flags{z: 1, n: 0, h: 1, c: 0},
-        mode: Mode.Run(0x1234),
+        mode: Mode.Run,
+        runArg: 0x1234,
         halted: false,
     }
     cpu.step().u64.assertEq(20)
@@ -83,26 +85,26 @@ pub fn main() {
     cpu.pc.u64.assertEq(0xABCD)
 
     // 3. Issue #22: @state serialization & deserialization
-    // pc(4) + regs(8) + flags(1) + mode(4+2) + halted(1) = 20 bytes
+    // pc(4) + regs(8) + flags(1) + mode(4) + runArg(2) + halted(1) = 20 bytes
     let sz = Cpu.stateSize()
     sz.u64.assertEq(20)
 
-    var small [4]u8
-    let tooSmall = cpu.saveState(small[0..<4])
+    var small: [4]u8
+    let tooSmall = cpu.saveState(mut small[0..<4])
     assertTrue(tooSmall is StateErr)
 
-    var wire [20]u8
-    let written = cpu.saveState(wire[0..<20])
+    var wire: [20]u8
+    let written = cpu.saveState(mut wire[0..<20])
     if written {
-        n usize => n.u64.assertEq(20)
-        e StateErr => assertTrue(false)
+        n: usize => n.u64.assertEq(20)
+        e: StateErr => assertTrue(false)
     }
 
-    var restored Cpu
+    var restored: Cpu
     let readN = restored.loadState(wire[0..<20])
     if readN {
-        n usize => n.u64.assertEq(20)
-        e StateErr => assertTrue(false)
+        n: usize => n.u64.assertEq(20)
+        e: StateErr => assertTrue(false)
     }
     restored.pc.u64.assertEq(0xABCD)
     restored.regs[0].u64.assertEq(30)
@@ -111,7 +113,7 @@ pub fn main() {
     restored.flags.h.u64.assertEq(1)
     restored.halted.assertTrueEq(false)
     if restored.mode {
-        .Run(v) => v.u64.assertEq(0x1234)
+        .Run => restored.runArg.u64.assertEq(0x1234)
         .Halt => assertTrue(false)
     }
 
@@ -122,6 +124,6 @@ pub fn main() {
     restored.pc.u64.assertEq(0xABCD)
 }
 
-fn assertTrueEq(a bool, b bool) {
+fn assertTrueEq(a: bool, b: bool) {
     assertTrue(a == b)
 }

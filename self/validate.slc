@@ -4,25 +4,25 @@ package slc
 // names, member layouts, literals and operands.
 // Reports E0201, E0205, E0206 and E0501.
 
-fn quote3(a Str, x String, b Str, y String, c Str) String {
+fn quote3(a: Str, x: String, b: Str, y: String, c: Str) String {
     var s = String.from(a)
-    s.pushString(x)
-    s.pushStr(b)
-    s.pushString(y)
-    s.pushStr(c)
+    s.push(x)
+    s.push(b)
+    s.push(y)
+    s.push(c)
     s
 }
 
-fn quote1(a Str, x String, b Str) String = quote3(a, x, b, String.new, "")
+fn quote1(a: Str, x: String, b: Str) String = quote3(a, x, b, String.new, "")
 
 // Adds `key`. Returns true when it was there.
-fn seenBefore(mut seen Map[String, u32], move key String) bool {
+fn seenBefore(mut seen: Map[String, u32], move key: String) bool {
     if seen.has(key) { return true }
     seen.set(move key, 1)
     false
 }
 
-pub fn validateProgram(ast Ast, prog CheckedProg, mut diags DiagBag) {
+pub fn validateProgram(ast: Ast, prog: CheckedProg, mut diags: DiagBag) {
     checkAttrs(ast, mut diags)
     checkUniqueNames(ast, prog, mut diags)
     checkMemberNames(ast, prog, mut diags)
@@ -40,14 +40,14 @@ pub fn validateProgram(ast Ast, prog CheckedProg, mut diags DiagBag) {
 }
 
 // The first place in the source that names the type `name`.
-fn typeSite(ast Ast, name Str) Span {
+fn typeSite(ast: Ast, name: Str) Span {
     for i in 0..<ast.types.len {
         if ast.types[i].name != NO_ID && ast.strs[ast.types[i].name].eqStr(name) { return ast.types[i].sp }
     }
     makeSpan(0, 0, 0)
 }
 
-fn checkAttrs(ast Ast, mut diags DiagBag) {
+fn checkAttrs(ast: Ast, mut diags: DiagBag) {
     for di in 0..<ast.decls.len {
         let kind = ast.decls[di].kind
         for i in 0..<ast.decls[di].attrsLen {
@@ -57,7 +57,7 @@ fn checkAttrs(ast Ast, mut diags DiagBag) {
             let known = if kind {
                 DeclKind.Struct => n == "repr" || n == "state" || n == "noncopy" || n == "linear" || n == "gpuLayout" || n == "gpuPod" || n == "drop" || n == "unsafeSend" || n == "nonsend"
                 DeclKind.Fn => n == "interp" || n == "cc" || n == "export" || n == "inline"
-                DeclKind.Enum | DeclKind.Error => n == "repr" || n == "state" || n == "noncopy"
+                DeclKind.Enum => n == "repr" || n == "state" || n == "noncopy"
                 DeclKind.BitStruct => n == "state"
                 _ => false
             }
@@ -66,7 +66,7 @@ fn checkAttrs(ast Ast, mut diags DiagBag) {
     }
 }
 
-fn checkUniqueNames(ast Ast, prog CheckedProg, mut diags DiagBag) {
+fn checkUniqueNames(ast: Ast, prog: CheckedProg, mut diags: DiagBag) {
     var seen = Map[String, u32].new
     for fi in 0..<ast.files.len {
         let f = ast.files[fi]
@@ -74,17 +74,16 @@ fn checkUniqueNames(ast Ast, prog CheckedProg, mut diags DiagBag) {
             let d = ast.decls[ast.u32Pool[(f.declsStart + di).usize]].clone
             if d.name == NO_ID { continue }
             let space = if d.kind {
-                DeclKind.Struct | DeclKind.Enum | DeclKind.Error | DeclKind.BitStruct | DeclKind.View | DeclKind.Interface => "type"
+                DeclKind.Struct | DeclKind.Enum | DeclKind.BitStruct | DeclKind.View | DeclKind.Interface => "type"
                 DeclKind.Const => "constant"
                 DeclKind.Fn => "function"
                 _ => continue
             }
             let name = ast.strs[d.name].clone
             var key = String.from(space)
-            key.pushByte(':')
-            if f.pkgName != NO_ID { key.pushString(ast.strs[f.pkgName]) }
-            key.pushByte(':')
-            key.pushString(name)
+            key.push(':')
+            if f.pkgName != NO_ID { key.push(ast.strs[f.pkgName]) }
+            key.push(f":{name}")
             if seenBefore(mut seen, move key) {
                 diags.error("E0201", d.sp, move quote3("duplicate ", String.from(space), " `", name, "`"))
             }
@@ -94,7 +93,7 @@ fn checkUniqueNames(ast Ast, prog CheckedProg, mut diags DiagBag) {
                 var sp = d.sp
                 if d.kind {
                     DeclKind.Struct => { member = ast.fields[id].name; sp = ast.fields[id].sp }
-                    DeclKind.Enum | DeclKind.Error => { member = ast.variants[id].name; sp = ast.variants[id].sp }
+                    DeclKind.Enum => { member = ast.variants[id].name; sp = ast.variants[id].sp }
                     DeclKind.BitStruct => { if !ast.bitFields[id].isWild { member = ast.bitFields[id].name }; sp = ast.bitFields[id].sp }
                     DeclKind.View => { member = ast.viewFields[id].name; sp = ast.viewFields[id].sp }
                     DeclKind.Fn => { member = ast.params[id].name; sp = ast.params[id].sp }
@@ -105,7 +104,7 @@ fn checkUniqueNames(ast Ast, prog CheckedProg, mut diags DiagBag) {
                     let other = ast.u32Pool[(d.itemsStart + j).usize]
                     let same = if d.kind {
                         DeclKind.Struct => ast.strs[ast.fields[other].name] == ast.strs[member]
-                        DeclKind.Enum | DeclKind.Error => ast.strs[ast.variants[other].name] == ast.strs[member]
+                        DeclKind.Enum => ast.strs[ast.variants[other].name] == ast.strs[member]
                         DeclKind.BitStruct => !ast.bitFields[other].isWild && ast.strs[ast.bitFields[other].name] == ast.strs[member]
                         DeclKind.View => ast.strs[ast.viewFields[other].name] == ast.strs[member]
                         _ => ast.strs[ast.params[other].name] == ast.strs[member]
@@ -128,7 +127,7 @@ fn checkUniqueNames(ast Ast, prog CheckedProg, mut diags DiagBag) {
 }
 
 // `x.name` calls a method without `()`, so that a field may not have the name of such a method.
-fn checkMemberNames(ast Ast, prog CheckedProg, mut diags DiagBag) {
+fn checkMemberNames(ast: Ast, prog: CheckedProg, mut diags: DiagBag) {
     for i in 0..<prog.funcs.len {
         let f = prog.funcs[i]
         if !f.isMethod || f.declId == NO_ID || f.ownerTypeId == NO_ID { continue }
@@ -153,9 +152,9 @@ fn checkMemberNames(ast Ast, prog CheckedProg, mut diags DiagBag) {
     }
 }
 
-fn lowMask(width u32) u64 = if width >= 64 { 0xFFFFFFFFFFFFFFFF } else { (1.u64 << width) - 1 }
+fn lowMask(width: u32) u64 = if width >= 64 { 0xFFFFFFFFFFFFFFFF } else { (1.u64 << width) - 1 }
 
-fn checkBitLayout(ast Ast, prog CheckedProg, bid u32, mut diags DiagBag) {
+fn checkBitLayout(ast: Ast, prog: CheckedProg, bid: u32, mut diags: DiagBag) {
     let bs = prog.bitstructs[bid]
     if bs.declId == NO_ID { return }
     let d = ast.decls[bs.declId].clone
@@ -166,7 +165,7 @@ fn checkBitLayout(ast Ast, prog CheckedProg, bid u32, mut diags DiagBag) {
         return
     }
     let total = prog.types.infos[bs.backingType].width.u32
-    var covered u64 = 0
+    var covered: u64 = 0
     for i in 0..<bs.fieldsLen {
         let f = prog.bitFields[(bs.fieldsStart + i).usize]
         let sp = ast.bitFields[ast.u32Pool[(d.itemsStart + i).usize]].sp
@@ -198,13 +197,13 @@ fn checkBitLayout(ast Ast, prog CheckedProg, bid u32, mut diags DiagBag) {
     let missing = lowMask(total) & ~covered
     if missing != 0 {
         var msg = quote1("bitstruct `", name, "` does not cover each bit; add a `_` field for the mask ")
-        msg.pushStr("0x")
+        msg.push("0x")
         msg.pushHex(missing)
         diags.error("E0205", d.sp, move msg)
     }
 }
 
-fn checkViewFields(ast Ast, prog CheckedProg, vid u32, mut diags DiagBag) {
+fn checkViewFields(ast: Ast, prog: CheckedProg, vid: u32, mut diags: DiagBag) {
     let v = prog.views[vid]
     if v.declId == NO_ID { return }
     let d = ast.decls[v.declId].clone
@@ -242,7 +241,7 @@ fn checkViewFields(ast Ast, prog CheckedProg, vid u32, mut diags DiagBag) {
 }
 
 // Reports a struct with `@gpuLayout` whose C layout differs from its WGSL layout.
-fn checkGpuLayout(ast Ast, prog CheckedProg, sid u32, mut diags DiagBag) {
+fn checkGpuLayout(ast: Ast, prog: CheckedProg, sid: u32, mut diags: DiagBag) {
     let did = prog.structs[sid].declId
     if did == NO_ID { return }
     let sp = ast.decls[did].sp
@@ -266,7 +265,7 @@ fn checkGpuLayout(ast Ast, prog CheckedProg, sid u32, mut diags DiagBag) {
 }
 
 // Returns the size and the alignment of a type in WGSL, and false after an error.
-fn gpuTypeLayout(ast Ast, prog CheckedProg, tid u32, uniform bool, sp Span, depth u32, mut diags DiagBag) (u64, u64, bool) {
+fn gpuTypeLayout(ast: Ast, prog: CheckedProg, tid: u32, uniform: bool, sp: Span, depth: u32, mut diags: DiagBag) (u64, u64, bool) {
     if tid == TY_ERROR || tid == NO_ID || depth > 32 { return (0, 1, false) }
     let ti = prog.types.infos[tid]
     if ti.kind {
@@ -295,10 +294,10 @@ fn gpuTypeLayout(ast Ast, prog CheckedProg, tid u32, uniform bool, sp Span, dept
             if typeHas(ast, prog, tid, TypeTrait.OwnsMemory, 0) { return gpuTypeError(prog, tid, sp, mut diags) }
             let st = prog.structs[ti.declId]
             let name = prog.strs[st.nameId].clone
-            var cOff u64 = 0
-            var wOff u64 = 0
-            var cAlign u64 = 1
-            var wAlign u64 = if uniform { 16 } else { 1 }
+            var cOff: u64 = 0
+            var wOff: u64 = 0
+            var cAlign: u64 = 1
+            var wAlign: u64 = if uniform { 16 } else { 1 }
             for i in 0..<st.fieldsLen {
                 let f = prog.structFields[(st.fieldsStart + i).usize]
                 let fsp = if st.declId != NO_ID { ast.fields[ast.u32Pool[(ast.decls[st.declId].itemsStart + i).usize]].sp } else { sp }
@@ -326,21 +325,19 @@ fn gpuTypeLayout(ast Ast, prog CheckedProg, tid u32, uniform bool, sp Span, dept
     gpuTypeError(prog, tid, sp, mut diags)
 }
 
-fn gpuTypeError(prog CheckedProg, tid u32, sp Span, mut diags DiagBag) (u64, u64, bool) {
+fn gpuTypeError(prog: CheckedProg, tid: u32, sp: Span, mut diags: DiagBag) (u64, u64, bool) {
     diags.error("E0501", sp, move quote1("type `", prog.types.mangleOf(tid), "` cannot be shared with the GPU; use `u32`, `i32`, `f32`, or a type made of them"))
     (0, 1, false)
 }
 
-fn opError(prog CheckedProg, sp Span, what Str, tid u32, mut diags DiagBag) {
+fn opError(prog: CheckedProg, sp: Span, what: Str, tid: u32, mut diags: DiagBag) {
     var msg = String.from(what)
-    msg.pushStr(", got `")
-    msg.pushString(prog.types.mangleOf(tid))
-    msg.pushByte('`')
+    msg.push(f", got `{prog.types.mangleOf(tid)}`")
     diags.error("E0201", sp, move msg)
 }
 
 // Finds an expression in the value of a constant that needs code at run time.
-fn findCall(ast Ast, prog CheckedProg, eid u32) u32 {
+fn findCall(ast: Ast, prog: CheckedProg, eid: u32) u32 {
     if eid == NO_ID { return NO_ID }
     let ex = ast.exprs[eid]
     if ex.kind {
@@ -374,7 +371,7 @@ fn findCall(ast Ast, prog CheckedProg, eid u32) u32 {
 }
 
 // Checks each expression with the type that it has in the end.
-fn checkValues(ast Ast, prog CheckedProg, mut diags DiagBag) {
+fn checkValues(ast: Ast, prog: CheckedProg, mut diags: DiagBag) {
     for i in 0..<prog.consts.len {
         let c = findCall(ast, prog, prog.consts[i].valExpr)
         if c != NO_ID { diags.error("E0201", ast.exprs[c].sp, move String.from("a constant cannot call a function")) }
@@ -422,7 +419,7 @@ fn checkValues(ast Ast, prog CheckedProg, mut diags DiagBag) {
                 if at.kind != TyKind.Array { continue }
                 let ix = ast.exprs[ex.rhsId]
                 var known = false
-                var v u64 = 0
+                var v: u64 = 0
                 if ix.kind == ExprKind.IntLit {
                     known = true
                     v = parseIntLitU64(ast.strs[ix.textId])
@@ -432,12 +429,7 @@ fn checkValues(ast Ast, prog CheckedProg, mut diags DiagBag) {
                     v = c.intVal
                 }
                 if known && v >= at.arrLen {
-                    var msg = String.from("index ")
-                    msg.pushU64(v)
-                    msg.pushStr(" is outside an array of ")
-                    msg.pushU64(at.arrLen)
-                    msg.pushStr(" elements")
-                    diags.error("E0201", ex.sp, move msg)
+                    diags.error("E0201", ex.sp, move f"index {v} is outside an array of {at.arrLen} elements")
                 }
             }
             ExprKind.Field => {
@@ -485,13 +477,13 @@ fn checkValues(ast Ast, prog CheckedProg, mut diags DiagBag) {
 }
 
 // The code generator converts between these types where the value is used.
-fn sameValueType(prog CheckedProg, a u32, b u32) bool {
+fn sameValueType(prog: CheckedProg, a: u32, b: u32) bool {
     let ak = prog.types.kindOf(a)
     let bk = prog.types.kindOf(b)
     ak == TyKind.Option || bk == TyKind.Option || ak == TyKind.Union || bk == TyKind.Union
 }
 
-fn checkOperands(prog CheckedProg, ex ExprNode, mut diags DiagBag) {
+fn checkOperands(prog: CheckedProg, ex: ExprNode, mut diags: DiagBag) {
     let lt = prog.exprTypes[ex.lhsId]
     let lk = prog.types.kindOf(lt)
     if lk == TyKind.Error || prog.types.kindOf(prog.exprTypes[ex.rhsId]) == TyKind.Error { return }
@@ -524,7 +516,7 @@ fn checkOperands(prog CheckedProg, ex ExprNode, mut diags DiagBag) {
     }
 }
 
-fn checkStructLit(ast Ast, prog CheckedProg, ex ExprNode, t u32, mut diags DiagBag) {
+fn checkStructLit(ast: Ast, prog: CheckedProg, ex: ExprNode, t: u32, mut diags: DiagBag) {
     let ti = prog.types.infos[t]
     for i in 0..<ex.itemsLen {
         let si = ast.structInits[ast.u32Pool[(ex.itemsStart + i).usize]]
@@ -537,7 +529,7 @@ fn checkStructLit(ast Ast, prog CheckedProg, ex ExprNode, t u32, mut diags DiagB
             diags.error("E0205", si.sp, move quote3("bitstruct `", prog.types.mangleOf(t), "` has no field `", ast.strs[si.fieldName], "`"))
         }
     }
-    if ti.kind != TyKind.Struct { return }
+    if ti.kind != TyKind.Struct || ex.boolVal { return }
     let st = prog.structs[ti.declId]
     for i in 0..<st.fieldsLen {
         let name = prog.strs[prog.structFields[(st.fieldsStart + i).usize].nameId].clone
@@ -553,7 +545,7 @@ fn checkStructLit(ast Ast, prog CheckedProg, ex ExprNode, t u32, mut diags DiagB
 }
 
 // Reports whether the code after the expression never runs.
-fn leavesBlock(ast Ast, prog CheckedProg, eid u32) bool {
+fn leavesBlock(ast: Ast, prog: CheckedProg, eid: u32) bool {
     if eid == NO_ID { return false }
     let ex = ast.exprs[eid]
     if ex.kind {
@@ -596,7 +588,7 @@ fn leavesBlock(ast Ast, prog CheckedProg, eid u32) bool {
 }
 
 // Reports whether a `break` in `eid` leaves the loop around it.
-fn breaksLoop(ast Ast, eid u32) bool {
+fn breaksLoop(ast: Ast, eid: u32) bool {
     if eid == NO_ID { return false }
     let ex = ast.exprs[eid]
     if ex.kind {
@@ -619,7 +611,7 @@ fn breaksLoop(ast Ast, eid u32) bool {
             }
             false
         }
-        ExprKind.Unsafe | ExprKind.ThreadScope | ExprKind.Unary | ExprKind.Try => breaksLoop(ast, ex.lhsId)
+        ExprKind.Unsafe | ExprKind.ThreadScope | ExprKind.Unary => breaksLoop(ast, ex.lhsId)
         ExprKind.Coalesce | ExprKind.Binary => breaksLoop(ast, ex.lhsId) || breaksLoop(ast, ex.rhsId)
         _ => false
     }

@@ -3,7 +3,7 @@ package test
 
 @state
 struct Bad {
-    n usize
+    n: usize
 }
 
 pub fn main() {}

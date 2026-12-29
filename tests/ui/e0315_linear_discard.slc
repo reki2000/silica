@@ -3,7 +3,7 @@ package test
 
 @linear
 struct Token {
-    id u32
+    id: u32
 }
 
 fn make() Token = Token{id: 1}

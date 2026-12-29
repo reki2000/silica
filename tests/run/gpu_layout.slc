@@ -2,28 +2,28 @@ package main
 
 import std.gpu
 
-bitstruct Flags : u32 {
-    textured u1
-    gouraud u1
-    _ u30 = 0
+bitstruct Flags: u32 {
+    textured: u1
+    gouraud: u1
+    _: u30 = 0
 }
 
 @repr(c)
 @gpuLayout(storage)
 pub struct StorageItem {
-    pos [2]f32
-    col [2]f32
-    flags Flags
-    _pad u32
+    pos: [2]f32
+    col: [2]f32
+    flags: Flags
+    _pad: u32
 }
 
 @repr(c)
 @gpuLayout(uniform)
 pub struct UniformParams {
-    a u32
-    b u32
-    c u32
-    d u32
+    a: u32
+    b: u32
+    c: u32
+    d: u32
 }
 
 pub fn main() {

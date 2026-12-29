@@ -1,11 +1,11 @@
 package main
 
-const LIMIT u32 = 3
-const FAST u8 = 0x20
-const PSMCT32 u32 = 0
-const PSMT8 u32 = 0x13
+const LIMIT: u32 = 3
+const FAST: u8 = 0x20
+const PSMCT32: u32 = 0
+const PSMT8: u32 = 0x13
 
-error IoErr {
+error enum IoErr {
     NotFound
     Denied
 }
@@ -16,32 +16,31 @@ enum Color {
     Blue
 }
 
-enum Shape {
-    Circle(u32)
-    Rect(u32, u32)
-    Dot
-}
+struct Circle { r: u32 }
+struct Rect { w: u32, h: u32 }
+struct Dot {}
+type Shape = Circle | Rect | Dot
 
 struct Cfg {
-    default u32
-    view u32
-    of u32
-    as u32
-    case u32
-    struct u32
+    default: u32
+    view: u32
+    of: u32
+    as: u32
+    case: u32
+    struct: u32
 }
 
-struct Buf[N usize] {
-    data [N]u8
+struct Buf[N: usize] {
+    data: [N]u8
 }
 
-struct Ring[T, N usize] {
-    items [N]T
-    head usize
+struct Ring[T, N: usize] {
+    items: [N]T
+    head: usize
 }
 
 impl Ring[T, N] {
-    static fn new(items [N]T) Self {
+    static fn new(items: [N]T) Self {
         Ring{items: items, head: N - 1}
     }
 
@@ -51,7 +50,7 @@ impl Ring[T, N] {
 }
 
 impl Buf[N] {
-    static fn new(data [N]u8) Self {
+    static fn new(data: [N]u8) Self {
         Buf{data: data}
     }
 
@@ -65,7 +64,7 @@ impl Buf[N] {
 }
 
 struct Counter {
-    n u32
+    n: u32
 }
 
 impl Counter {
@@ -79,10 +78,10 @@ impl Counter {
 }
 
 struct Row {
-    x u64
+    x: u64
 }
 
-fn id[T](x T) T {
+fn id[T](x: T) T {
     x
 }
 
@@ -90,7 +89,7 @@ fn zero[T]() List[T] {
     List[T].new
 }
 
-fn texel[PSM u32](x u32) u32 {
+fn texel[PSM: u32](x: u32) u32 {
     if PSM {
         PSMCT32 => x * 4
         PSMT8 => x
@@ -98,23 +97,23 @@ fn texel[PSM u32](x u32) u32 {
     }
 }
 
-fn sum[N usize](a [N]u32) u32 {
-    var t u32 = 0
+fn sum[N: usize](a: [N]u32) u32 {
+    var t: u32 = 0
     for i in 0..<N {
         t += a[i]
     }
     t
 }
 
-fn area(s Shape) u32 {
+fn area(s: Shape) u32 {
     if s {
-        .Circle(r) => r * r * 3
-        .Rect(w, h) => w * h
-        .Dot => 0
+        Circle{r} => r * r * 3
+        Rect{w, h} => w * h
+        Dot{} => 0
     }
 }
 
-fn next(c Color) Color {
+fn next(c: Color) Color {
     if c {
         .Red => .Green
         .Green => .Blue
@@ -122,7 +121,7 @@ fn next(c Color) Color {
     }
 }
 
-fn load(ok bool) u32 | IoErr {
+fn load(ok: bool) u32 | IoErr {
     if ok {
         7
     } else {
@@ -130,7 +129,7 @@ fn load(ok bool) u32 | IoErr {
     }
 }
 
-fn classify(b u8) u32 {
+fn classify(b: u8) u32 {
     if b {
         'a'..='z' | 'A'..='Z' | '_' => 1
         '0'..<':' => 2
@@ -139,7 +138,7 @@ fn classify(b u8) u32 {
     }
 }
 
-fn below(x u32) u32 {
+fn below(x: u32) u32 {
     if x {
         0..<LIMIT => 1
         LIMIT => 2
@@ -150,8 +149,8 @@ fn below(x u32) u32 {
 pub fn main() {
     let c = Cfg{default: 1, view: 2, of: 3, as: 4, case: 5, struct: 6}
     printU64((c.default + c.view + c.of + c.as + c.case + c.struct).u64)
-    let default u32 = 5
-    let of u32 = 6
+    let default: u32 = 5
+    let of: u32 = 6
     printU64((default + of).u64)
     let b = Buf[4].new([9, 8, 7, 6])
     printU64(b.cap.u64 * 10 + b.first.u64)
@@ -160,7 +159,7 @@ pub fn main() {
     printU64(z.len.u64)
     printU64((texel[PSMCT32](10) + texel[PSMT8](1) + texel[2 + 3](1)).u64)
     printU64(sum([1, 2, 3, 4]).u64)
-    printU64((area(.Circle(2)) + area(.Rect(3, 4)) + area(.Dot)).u64)
+    printU64((area(Circle{r: 2}) + area(Rect{w: 3, h: 4}) + area(Dot{})).u64)
     let c2 = next(.Red)
     if c2 == .Green && .Blue != c2 {
         printU64(1)
@@ -192,7 +191,7 @@ pub fn main() {
     ..inc()
     printU64(fresh.n.u64)
     let tab = [Row{x: 3}, Row{x: 4}]
-    let IDX usize = 1
+    let IDX: usize = 1
     printU64(tab[IDX].x)
     let sl = tab[1..<]
     printU64(sl.len.u64 + tab[..<1].len.u64 + tab[0..<2].len.u64 + tab[..<].len.u64)

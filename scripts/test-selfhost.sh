@@ -171,7 +171,7 @@ check_portable_and_modes() {
 
 for src in arrays.slc array_values.slc borrowing_v06.slc cascade.slc evaluation_order.slc loop_exits.slc copy.slc v06_issues.slc threads.slc thread_scope.slc thread_device.slc unions.slc \
     alu.slc array_expressions.slc associated_fns.slc bit_helpers.slc bitstruct_literals.slc call_order.slc container_growth.slc defer.slc error_unions.slc f_strings.slc features.slc fn_pointer_bitcast.slc \
-    generics.slc gpu_buffers.slc gpu_layout.slc gpu_ring.slc impl_builtin_types.slc moves.slc nested_lists.slc os_strings.slc own_option.slc shifts_and_consts.slc simd.slc simd_lanes.slc; do
+    generics.slc gpu_buffers.slc gpu_layout.slc gpu_ring.slc impl_builtin_types.slc moves.slc nested_lists.slc os_strings.slc own_option.slc shifts_and_consts.slc simd.slc simd_lanes.slc v08_features.slc; do
     check_portable_and_modes "$ROOT_DIR/tests/run/$src"
 done
 check_portable_and_modes "$ROOT_DIR/tests/run/packages/app"
@@ -186,7 +186,7 @@ check_copy_fail() {
 package main
 
 pub fn main() {
-    var a [8]u32
+    var a: [8]u32
     let n = a[0].usize + 3
     n.u64.assertEq(3)
     $body
@@ -203,16 +203,16 @@ EOF
 
 check_copy_fail "copyFrom" $'let b = a.clone\n    a[0..<n].copyFrom(b[0..<4])'
 check_copy_fail "bounds check" 'a.copyWithin(0, 6, n)'
-check_copy_fail "E0201" $'let b [4]u32 = [0, 0, 0, 0]\n    a.copyFrom(b)'
+check_copy_fail "E0201" $'let b: [4]u32 = [0, 0, 0, 0]\n    a.copyFrom(b)'
 
 # 5. Temporary parts/slices rejection
 echo "[5/13] temporary parts rejection"
 TEMP_DECLS='package main
 
 struct S {
-    name String
-    n u32
-    a [2]String
+    name: String
+    n: u32
+    a: [2]String
 }
 
 fn arr() [2]String = ["x".toString, "yz".toString]
@@ -268,8 +268,8 @@ check_parser_progress() {
 check_parser_progress $'extern "C" {\n    fn a(), fn b()\n}'
 check_parser_progress $'interface I {\n    fn a(), fn b()\n}'
 check_parser_progress $'fn f() {\n    let s = S{; a: 1}\n}'
-check_parser_progress $'extern fn a(v i32) i32\nextern fn b(x u32, y u32) u32'
-check_parser_progress 'extern "C" fn a(x u32, y u32) u32'
+check_parser_progress $'extern fn a(v: i32) i32\nextern fn b(x: u32, y: u32) u32'
+check_parser_progress 'extern "C" fn a(x: u32, y: u32) u32'
 
 # 7. main exit codes and invalid main signatures
 echo "[7/13] main exit codes"
@@ -293,7 +293,7 @@ check_exit_code 0 'fn main() { let _ = 3 }'
 check_exit_code 4 $'fn main() i32 {\n    let s = String.from("x")\n    if s.len == 1 { return 4 }\n    0\n}'
 check_exit_code 5 'fn main() i32 { os.exit(5) }'
 
-for bad in 'fn main() u32 { 3 }' 'fn main(x i32) { let _ = x }'; do
+for bad in 'fn main() u32 { 3 }' 'fn main(x: i32) { let _ = x }'; do
     f="$TMPDIR/bad_main.slc"
     printf 'package main\n%s\n' "$bad" >"$f"
     out=""
@@ -311,7 +311,7 @@ echo "[8/13] Stage 1 expanded features"
 cat >"$TMPDIR/export_test.slc" <<'EOF'
 package main
 @export(c)
-pub fn addExported(a u32, b u32) u32 = a + b
+pub fn addExported(a: u32, b: u32) u32 = a + b
 pub fn main() {}
 EOF
 if "$SLC" build --emit-c "$TMPDIR/export_test.slc" -o "$TMPDIR/export_test.c" >/dev/null 2>"$TMPDIR/err.txt" &&
@@ -327,27 +327,27 @@ package main
 
 @repr(c)
 struct Pair {
-    x u8
-    y f64
+    x: u8
+    y: f64
 }
 
-bitstruct Flags : u32 {
-    lo u4
-    hi u28
+bitstruct Flags: u32 {
+    lo: u4
+    hi: u28
 }
 
 extern "C" {
-    fn c_ask(before u32, big Pack, pair Pair, flags Flags, after u32) u32
+    fn c_ask(before: u32, big: Pack, pair: Pair, flags: Flags, after: u32) u32
 }
 
 @repr(c)
 struct Pack {
-    a [20]u32
-    n u64
+    a: [20]u32
+    n: u64
 }
 
 @export(C)
-pub fn silica_sum(before u32, big Pack, pair Pair, flags Flags, after u32) u32 {
+pub fn silica_sum(before: u32, big: Pack, pair: Pair, flags: Flags, after: u32) u32 {
     before + big.a[0] + big.a[19] + big.n.u32 + pair.x + pair.y.u32 + flags.lo + flags.hi.u32 + after
 }
 
@@ -385,31 +385,31 @@ fi
 cat >"$TMPDIR/stage1_expanded.slc" <<'EOF'
 package main
 
-const BASE usize = 2
-const DOUBLED [BASE * 2]u32 = [10, 20, 30, 40]
-const INFERRED [_]u32 = [1, 2, 3, 4, 5]
-const MAT [_][2]u8 = [[1, 2], [3, 4], [5, 6]]
-const OPS [_]fn(u32, u32) u32 = [&add, &sub, &mul]
+const BASE: usize = 2
+const DOUBLED: [BASE * 2]u32 = [10, 20, 30, 40]
+const INFERRED: [_]u32 = [1, 2, 3, 4, 5]
+const MAT: [_][2]u8 = [[1, 2], [3, 4], [5, 6]]
+const OPS: [_]fn(u32, u32) u32 = [&add, &sub, &mul]
 
 @repr(c)
 struct Pair {
-    a u32
-    b u64
+    a: u32
+    b: u64
 }
 
 struct Device {
-    base u32
-    read fn(u32, u32) u32
+    base: u32
+    read: fn(u32, u32) u32
 }
 
-fn add(a u32, b u32) u32 = a + b
-fn sub(a u32, b u32) u32 = a - b
-fn mul(a u32, b u32) u32 = a * b
-fn pair(n u32) [2]u32 = [n, n + 1]
-fn replace(mut d Device) u32 { d.read = &mul; d.base }
-fn maybe(x u32) u32 | None = if x == 0 { none } else { x * 10 }
+fn add(a: u32, b: u32) u32 = a + b
+fn sub(a: u32, b: u32) u32 = a - b
+fn mul(a: u32, b: u32) u32 = a * b
+fn pair(n: u32) [2]u32 = [n, n + 1]
+fn replace(mut d: Device) u32 { d.read = &mul; d.base }
+fn maybe(x: u32) u32 | None = if x == 0 { none } else { x * 10 }
 
-fn earlyRet(x u32, mut log List[u32]) u32 {
+fn earlyRet(x: u32, mut log: List[u32]) u32 {
     defer log.push(1)
     let v = maybe(x) ?? return 99
     defer { log.push(2) }
@@ -420,7 +420,7 @@ pub fn main() {
     DOUBLED.len.u64.assertEq(4)
     INFERRED.len.u64.assertEq(5)
     MAT[2][1].u64.assertEq(6)
-    let localInf [_]u16 = [7, 8, 9]
+    let localInf: [_]u16 = [7, 8, 9]
     localInf[2].u64.assertEq(9)
     sizeOf(Pair).u64.assertEq(16)
     offsetOf(Pair, b).u64.assertEq(8)
@@ -434,7 +434,7 @@ pub fn main() {
     log[0].u64.assertEq(2)
     log[1].u64.assertEq(1)
 
-    var sum u32 = 0
+    var sum: u32 = 0
     for i in 0..<5 {
         if i == 1 { let _ = maybe(0) ?? continue }
         if i == 4 { let _ = maybe(0) ?? break }
@@ -443,7 +443,7 @@ pub fn main() {
     }
     sum.u64.assertEq(380)
 
-    let f fn(u32, u32) u32 = &add
+    let f: fn(u32, u32) u32 = &add
     f(1, 2).u64.assertEq(3)
     OPS[1](9, 4).u64.assertEq(5)
     var d = Device{base: 10, read: &sub}
@@ -454,9 +454,9 @@ pub fn main() {
     two(5)[1].u64.assertEq(6)
     assertTrue(f == &add)
 
-    let fnN u32 = 42
-    let fnNeg i32 = -7
-    let fnPi f64 = 3.14159
+    let fnN: u32 = 42
+    let fnNeg: i32 = -7
+    let fnPi: f64 = 3.14159
     let fnName = String.from("slc")
     assertTrue(f"n={fnN}" == "n=42")
     assertTrue(f"{fnN:04x}" == "002a")
@@ -473,24 +473,25 @@ check_portable_and_modes "$TMPDIR/stage1_expanded.slc"
 cat >"$TMPDIR/stage1_unions.slc" <<'EOF'
 package main
 
-error IoErr { NotFound, Denied }
-error ParseErr { BadInt }
+error enum IoErr { NotFound, Denied }
+error enum ParseErr { BadInt }
 
-fn readNum(x u32) u32 | IoErr {
+fn readNum(x: u32) u32 | IoErr {
     if x == 0 { return IoErr.NotFound }
     if x == 1 { return IoErr.Denied }
     x * 10
 }
 
-fn parseAndDouble(x u32) u32 | IoErr | ParseErr {
-    let v = readNum(x)?
+fn parseAndDouble(x: u32) u32 | IoErr | ParseErr {
+    let v = readNum(x)
+    if v is Error { return v }
     if v == 20 { return ParseErr.BadInt }
     v * 2
 }
 
-fn optChain(x u32) u32 | None {
-    let opt u32 | None = if x == 0 { none } else { x }
-    let v = opt?
+fn optChain(x: u32) u32 | None {
+    let opt: u32 | None = if x == 0 { none } else { x }
+    let v = opt ?? return none
     v + 5
 }
 
@@ -507,16 +508,16 @@ pub fn main() {
     let p2 = parseAndDouble(2)
     assertTrue(p2 is ParseErr)
     let p3 = parseAndDouble(3)
-    var got u32 = 0
+    var got: u32 = 0
     if p3 {
-    v u32 => got = v
-    e Error => got = 999
+    v: u32 => got = v
+    e: Error => got = 999
     }
     got.u64.assertEq(60)
-    var errHit u32 = 0
+    var errHit: u32 = 0
     if p2 {
-    v u32 => errHit = v
-    e Error => errHit = 77
+    v: u32 => errHit = v
+    e: Error => errHit = 77
     }
     errHit.u64.assertEq(77)
     assertTrue(optChain(0) is None)
@@ -530,34 +531,34 @@ check_portable_and_modes "$TMPDIR/stage1_unions.slc"
 mkdir -p "$TMPDIR/mp/app" "$TMPDIR/mp/units" "$TMPDIR/mp/shapes"
 cat >"$TMPDIR/mp/units/units.slc" <<'EOF'
 package units
-pub const SIDE usize = 3
-const STEP u32 = 2
-pub bitstruct Mode : u8 {
-    fast u1
-    level u7
+pub const SIDE: usize = 3
+const STEP: u32 = 2
+pub bitstruct Mode: u8 {
+    fast: u1
+    level: u7
 }
-pub fn twice(n u32) u32 = n.scale(STEP)
-fn scale(n u32, by u32) u32 = n * by
+pub fn twice(n: u32) u32 = n.scale(STEP)
+fn scale(n: u32, by: u32) u32 = n * by
 EOF
 cat >"$TMPDIR/mp/shapes/shapes.slc" <<'EOF'
 package shapes
 import units
 pub enum Color { Red, Green }
 pub struct Grid {
-    cells [units.SIDE]u32
-    color Color
+    cells: [units.SIDE]u32
+    color: Color
 }
-pub fn grid(scale u32) Grid {
+pub fn grid(scale: u32) Grid {
     var g = Grid{cells: [0, 0, 0], color: Color.Green}
     for i in 0..<units.SIDE { g.cells[i] = scale.scale + i.u32 }
     g
 }
-fn scale(n u32) u32 = units.twice(n) + 1
+fn scale(n: u32) u32 = units.twice(n) + 1
 EOF
 cat >"$TMPDIR/mp/shapes/sum.slc" <<'EOF'
 package shapes
-pub fn sum(g Grid) u32 {
-    var n u32 = 0
+pub fn sum(g: Grid) u32 {
+    var n: u32 = 0
     for c in g.cells { n += c }
     n
 }
@@ -566,16 +567,16 @@ cat >"$TMPDIR/mp/app/main.slc" <<'EOF'
 package main
 import shapes
 import units
-struct Grid { size u32 }
-const LAST usize = units.SIDE - 1
-fn scale(n u32) u32 = n * 100
-fn either(green bool) shapes.Color | units.Mode {
+struct Grid { size: u32 }
+const LAST: usize = units.SIDE - 1
+fn scale(n: u32) u32 = n * 100
+fn either(green: bool) shapes.Color | units.Mode {
     if green { shapes.Color.Green } else { units.Mode{fast: 1, level: 5} }
 }
-fn describe(green bool) u32 {
+fn describe(green: bool) u32 {
     if either(green) {
     shapes.Color => 1
-    m units.Mode => m.level.u32
+    m: units.Mode => m.level.u32
     }
 }
 pub fn main() {
@@ -595,35 +596,35 @@ check_portable_and_modes "$TMPDIR/mp/app"
 cat >"$TMPDIR/stage1_generics_closures.slc" <<'EOF'
 package main
 
-const PSMCT32 u32 = 0
-const PSMT8 u32 = 19
+const PSMCT32: u32 = 0
+const PSMT8: u32 = 19
 
-struct Point { x i32, y i32 }
+struct Point { x: i32, y: i32 }
 
-struct Box[T] { val T }
+struct Box[T] { val: T }
 impl[T] Box[T] {
-    static fn of(v T) Box[T] = Box{val: v}
+    static fn of(v: T) Box[T] = Box{val: v}
     fn get() T = self.val
-    mut fn set(v T) { self.val = v }
+    mut fn set(v: T) { self.val = v }
 }
 
-struct Ring[T, N usize] { items [N]T }
-impl[T, N usize] Ring[T, N] {
+struct Ring[T, N: usize] { items: [N]T }
+impl[T, N: usize] Ring[T, N] {
     fn first() T = self.items[0]
     fn cap() usize = N
 }
 
-fn id[T](x T) T = x
-fn texel[PSM u32](x u32) u32 {
+fn id[T](x: T) T = x
+fn texel[PSM: u32](x: u32) u32 {
     if PSM {
     PSMCT32 => x * 4
     PSMT8 => x
     _ => 0
     }
 }
-fn applyU32(v u32, f fn(u32) u32) u32 = f(v)
-fn run0(f fn() u32) u32 = f()
-fn mutate(mut p Point, f fn(mut Point)) { f(mut p) }
+fn applyU32(v: u32, f: fn(u32) u32) u32 = f(v)
+fn run0(f: fn() u32) u32 = f()
+fn mutate(mut p: Point, f: fn(mut Point)) { f(mut p) }
 
 pub fn main() {
     id[u64](5).assertEq(5)
@@ -636,11 +637,11 @@ pub fn main() {
     b.set(25)
     b.get.u64.assertEq(25)
 
-    let r Ring[u32, 4] = Ring{items: [11, 22, 33, 44]}
+    let r: Ring[u32, 4] = Ring{items: [11, 22, 33, 44]}
     r.first.u64.assertEq(11)
     r.cap.u64.assertEq(4)
 
-    let dbl fn(u32) u32 = | x u32 | x * 2
+    let dbl: fn(u32) u32 = | x: u32 | x * 2
     applyU32(7, dbl).u64.assertEq(14)
     applyU32(10, | x | x + 5).u64.assertEq(15)
     run0(|| 42).u64.assertEq(42)
@@ -661,7 +662,7 @@ for ui in \
     e0301_view_in_struct.slc \
     e0301_return_local_borrow.slc \
     e0302_copy_overlap.slc \
-    e0305_large_array.slc \
+    e0305_owned_array.slc \
     e0305_temporary_part.slc \
     e0305_temporary_slice.slc \
     e0305_use_after_move.slc \
@@ -701,7 +702,7 @@ fi
 
 cat >"$TMPDIR/messy.slc" <<'EOF'
 package main
-fn add(a u32,b u32) u32{
+fn add(a: u32,b: u32) u32{
 let x=a+b
 x
 }
@@ -717,17 +718,17 @@ fi
 cat >"$TMPDIR/canon.slc" <<'EOF'
 package main
 
-bitstruct Flags : u8 { z u1, _ u7 }
+bitstruct Flags: u8 { z: u1, _: u7 }
 enum Color { Red, Green }
-struct P { a [2][3]u8, b []u32 }
+struct P { a: [2][3]u8, b: []u32 }
 
-fn pair(xs []u8, t (u32, u32), p *const u8) (u32, []u8) {
-    let ys [2](u32 | None) = [1, none]
+fn pair(xs: []u8, t: (u32, u32), p: *const u8) (u32, []u8) {
+    let ys: [2](u32 | None) = [1, none]
     let c = if xs[0] == 1 { .Red } else { .Green }
     if c == .Red && t.0 > 0 ||
         t.1 == 0 { return (0, xs) }
     unsafe { *p }
-    let bits(op 6, _ 26) = t.0
+    let bits(op: 6, _: 26) = t.0
     let q = P{a: [[1, 2, 3], [4, 5, 6]], b: List[[4]u32].new[0]}
     if xs[1] is u8 {}
     if xs[2] {
@@ -753,16 +754,67 @@ else
     fail "fmt changes a canonical file: $(cat "$TMPDIR/err.txt")"
 fi
 
+# fmt adds each `:` that is missing between a name and its type, and changes nothing if another error is there
+cat >"$TMPDIR/colon_old.slc" <<'EOF'
+package main
+
+const N u32 = 4
+bitstruct Flags : u8 { z u1, _ u7 = 0 }
+struct Ring[T, K usize] { items [K]T; at(x u32, y u32) }
+
+fn f[T](mut xs []T, p *const u8, g fn(u32) u32) (w u32, h u32) {
+    let ys [2](u32 | None) = [1, none]
+    let bits(op 6, _ 26) = N
+    let s = f"{call(|x u32| x + 1)}"
+    var l = List[(v u32 | None)].new
+    if ys[0] { v u32 => g(v), none => 0 }
+    if ys[1] is v u32 && v > 1 {}
+    if op { bits(00, a u4) => a, _ => 0 }
+    (1, 2)
+}
+EOF
+cat >"$TMPDIR/colon_new.slc" <<'EOF'
+package main
+
+const N: u32 = 4
+bitstruct Flags: u8 { z: u1, _: u7 = 0 }
+struct Ring[T, K: usize] { items: [K]T; at: (x: u32, y: u32) }
+
+fn f[T](mut xs: []T, p: *const u8, g: fn(u32) u32) (w: u32, h: u32) {
+    let ys: [2](u32 | None) = [1, none]
+    let bits(op: 6, _: 26) = N
+    let s = f"{call(|x: u32| x + 1)}"
+    var l = List[(v: u32 | None)].new
+    if ys[0] { v: u32 => g(v), none => 0 }
+    if ys[1] is v: u32 && v > 1 {}
+    if op { bits(00, a: u4) => a, _ => 0 }
+    (1, 2)
+}
+EOF
+cp "$TMPDIR/colon_old.slc" "$TMPDIR/colon.slc"
+if "$SLC" fmt "$TMPDIR/colon.slc" 2>"$TMPDIR/err.txt" && diff "$TMPDIR/colon_new.slc" "$TMPDIR/colon.slc" >>"$TMPDIR/err.txt"; then
+    pass
+else
+    fail "fmt does not add each colon: $(cat "$TMPDIR/err.txt")"
+fi
+{ cat "$TMPDIR/colon_old.slc"; echo 'fn bad( {}'; } >"$TMPDIR/colon.slc"
+cp "$TMPDIR/colon.slc" "$TMPDIR/colon_bad.slc"
+if "$SLC" fmt "$TMPDIR/colon.slc" 2>/dev/null || ! diff "$TMPDIR/colon_bad.slc" "$TMPDIR/colon.slc" >/dev/null; then
+    fail "fmt changes a file with a syntax error"
+else
+    pass
+fi
+
 # `@inline` reaches the C code, for generic functions too
 cat >"$TMPDIR/inline.slc" <<'EOF'
 package main
 
 @inline(always)
-fn first[T](x T) T = x
+fn first[T](x: T) T = x
 @inline(never)
-fn second(x u32) u32 = x
+fn second(x: u32) u32 = x
 @inline
-fn third(x u32) u32 = x
+fn third(x: u32) u32 = x
 pub fn main() { printU64((first(1.u32) + second(2) + third(3)).u64) }
 EOF
 "$SLC" build --emit-c "$TMPDIR/inline.slc" -o "$TMPDIR/inline.c" 2>"$TMPDIR/err.txt" || true
@@ -779,7 +831,7 @@ cat >"$TMPDIR/needless.slc" <<'EOF'
 package main
 
 pub fn main() {
-    let x u32 = 5
+    let x: u32 = 5
     let n = 1.u32 << 2
     printU64((x & (1.u32 << n) | (sizeOf(u32).u32 - 1)).u64)
 }
@@ -789,6 +841,37 @@ if [ "$(grep -c '^warning\[W0202\]' "$TMPDIR/err.txt")" = 2 ] && ! grep -q '^err
     pass
 else
     fail "needless conversions: $(cat "$TMPDIR/err.txt")"
+fi
+
+# large copies: not one that the compiler leaves out, nor one with `.clone`
+cat >"$TMPDIR/copies.slc" <<'EOF'
+package main
+
+struct Big { v: [40]u32 }
+
+struct Holder { b: Big; n: u32 }
+
+fn keep(h: Holder) u32 {
+    let b = h.b // nothing changes `h`
+    b.v[0]
+}
+
+pub fn main() {
+    var h = Holder{b: Big{v: [1; 40]}, n: 0}
+    let old = h.b // warning: `h.b` changes before the last use
+    h.b.v[0] = 2
+    var next = old // warning
+    next = h.b.clone
+    let now = h.b
+    h.n = keep(h)
+    printU64((old.v[0] + next.v[0] + now.v[0]).u64)
+}
+EOF
+"$SLC" check "$TMPDIR/copies.slc" >/dev/null 2>"$TMPDIR/err.txt" || true
+if [ "$(grep -A1 '^warning\[W0204\]' "$TMPDIR/err.txt" | grep -o '[0-9]*:[0-9]*$' | sort | tr '\n' ' ')" = "14:15 16:16 " ] && ! grep -q '^error' "$TMPDIR/err.txt"; then
+    pass
+else
+    fail "large copies: $(cat "$TMPDIR/err.txt")"
 fi
 
 # the sources of the repository are in canonical form
@@ -831,14 +914,14 @@ else
 fi
 
 # an error in an f-string has its place in the file
-printf 'package a\nfn f(a u32) {\n    os.println(f"{a} {zz}")\n}\n' >"$TMPDIR/fstring_error.slc"
+printf 'package a\nfn f(a: u32) {\n    os.println(f"{a} {zz}")\n}\n' >"$TMPDIR/fstring_error.slc"
 out="$("$SLC" check "$TMPDIR/fstring_error.slc" 2>&1)" || true
 if [[ "$out" == *"fstring_error.slc:3:23"* ]]; then pass; else fail "place of an error in an f-string: $out"; fi
 
 # the language server: one session with a file that has an error, and then has none
 lsp_message() { printf 'Content-Length: %d\r\n\r\n%s' "${#1}" "$1"; }
 lsp_at() { lsp_message '{"jsonrpc":"2.0","id":'"$1"',"method":"textDocument/'"$2"'","params":{"textDocument":{"uri":"file:///no/a%20b.slc"},"position":{"line":'"$3"',"character":'"$4"'}}}'; }
-lsp_source='package a\n\n/// Adds.\nfn add(a u32, b u32) u32 = a + b\n\nfn main() {\n    let p = add(1, 2)\n    os.println(f\"{p}\")\n'
+lsp_source='package a\n\n/// Adds.\nfn add(a: u32, b: u32) u32 = a + b\n\nfn main() {\n    let p = add(1, 2)\n    os.println(f\"{p}\")\n'
 out="$({
     lsp_message '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}'
     lsp_message '{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///no/a%20b.slc","text":"'"$lsp_source"'    let s = zz\n}\n"}}}'
@@ -854,7 +937,7 @@ out="$({
 if [ "$code" = 0 ]; then pass; else fail "slc lsp: exit code $code"; fi
 for want in '"hoverProvider":true' \
     '"start":{"line":8,"character":12},"end":{"line":8,"character":14}},"severity":1,"source":"slc","code":"E0201"' \
-    '"id":2,"result":{"contents":{"kind":"markdown","value":"```silica\nfn add(a u32, b u32) u32\n```\n\nAdds."}' \
+    '"id":2,"result":{"contents":{"kind":"markdown","value":"```silica\nfn add(a: u32, b: u32) u32\n```\n\nAdds."}' \
     '"id":3,"result":{"uri":"file:///no/a%20b.slc","range":{"start":{"line":6,"character":8}' \
     '{"label":"pushStr","kind":2}' \
     '"id":5,"result":[{"name":"add","kind":12' \
@@ -868,17 +951,17 @@ package demo
 @repr(c)
 @gpuLayout(storage)
 pub struct Pixel {
-    r u32
-    g u32
+    r: u32
+    g: u32
 }
-bitstruct Rgba : u32 {
-    r u8
-    g u8
-    b u8
-    a u8
+bitstruct Rgba: u32 {
+    r: u8
+    g: u8
+    b: u8
+    a: u8
 }
 @export(c)
-pub fn blend(a u32, b u32) u32 = a + b
+pub fn blend(a: u32, b: u32) u32 = a + b
 pub fn main() {}
 EOF
 if hout="$("$SLC" bindgen --c "$TMPDIR/bind_src.slc" 2>&1)" && grep -q 'uint32_t blend(uint32_t a, uint32_t b);' <<<"$hout" && grep -q 'typedef struct Pixel' <<<"$hout"; then
@@ -975,7 +1058,7 @@ check_run_output "$TMPDIR/release_assert.slc" "OK"
 SAN_CC="${CC_PORTABLE:-cc}"
 echo 'int main(void) { return 0; }' >"$TMPDIR/san.c"
 if "$SAN_CC" -fsanitize=address,undefined "$TMPDIR/san.c" -o "$TMPDIR/san" 2>/dev/null && "$TMPDIR/san" 2>/dev/null; then
-    for name in moves unions gpu_ring error_unions os_strings own_option container_growth math_functions; do
+    for name in moves unions gpu_ring error_unions os_strings own_option container_growth math_functions borrowed_strings union_widening named_tuples union_methods if_mut copies temporary_lifetime; do
         if "$SLC" build --emit-c --portable-c "$ROOT_DIR/tests/run/$name.slc" -o "$TMPDIR/san_$name.c" >/dev/null 2>"$TMPDIR/err.txt" &&
             "$SAN_CC" -std=gnu11 -w -g -fsanitize=address,undefined -fno-sanitize-recover=undefined "$TMPDIR/san_$name.c" -lm -pthread -o "$TMPDIR/san_$name" 2>"$TMPDIR/err.txt" &&
             "$TMPDIR/san_$name" >/dev/null 2>"$TMPDIR/err.txt"; then

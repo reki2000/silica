@@ -1,6 +1,6 @@
 package slc
 
-fn endsWithSlc(s String) bool {
+fn endsWithSlc(s: String) bool {
     if s.len < 4 {
         return false
     }
@@ -8,7 +8,7 @@ fn endsWithSlc(s String) bool {
     s.byteAt(n - 4) == '.' && s.byteAt(n - 3) == 's' && s.byteAt(n - 2) == 'l' && s.byteAt(n - 1) == 'c'
 }
 
-fn joinPath(dir String, name String) String {
+fn joinPath(dir: String, name: String) String {
     var out = dir.clone
     if out.len > 0 && !isSeparator(out.byteAt(out.len - 1)) {
         out.pushByte('/')
@@ -127,6 +127,7 @@ fn runSelfTest() {
         itemsLen: 0,
         tagless: false,
         inclusive: false,
+        isMut: false,
         sp: makeSpan(fid, 0, 1),
     })
     assertEq(eId.u64, 0)
@@ -134,7 +135,7 @@ fn runSelfTest() {
 
     // 6. Directory listing check on self/
     if os.listDir("self") {
-        entries List[String] =>
+        entries: List[String] =>
             assertTrue(entries.len >= 5)
         none =>
             assertTrue(false)
@@ -144,7 +145,7 @@ fn runSelfTest() {
 
     // 7. Wave 2 Parser self-test covering rich v0.2+v0.3 constructs + error recovery
     var psm = newSourceMap()
-    let psrc = String.from("package testpkg\nconst LIM u32 = 16\nstruct Pair { a u64\n b u32 }\nenum Expr { Num(u64), None }\nbitstruct Flags : u8 { z u1\n _ u7 = 0 }\nview Bus of Pair { mut b }\ninterface Step { mut fn tick() }\nimpl Step for Pair { mut fn tick() { self.b += 1 } }\npub fn demo(op u8, p *const u8) u32 {\n    var list = List[u32].new\n    let tup = (1, 2)\n    let _x = tup.0\n    for i in 0..<4 { list.push(i.u32) }\n    let _y = list[0] ?? 9\n    list..push(5)\n    if list.pop() {\n    v u32 => { let _z = v }\n    none => {}\n    }\n    if op {\n    bits(01??, lo u4) => lo.u32\n    _ => unsafe { (*p).u32 }\n    }\n}\n")
+    let psrc = String.from("package testpkg\nconst LIM: u32 = 16\nstruct Pair { a: u64\n b: u32 }\nenum Kind { Num, Empty }\nbitstruct Flags: u8 { z: u1\n _: u7 = 0 }\nview Bus of Pair { mut b }\ninterface Step { mut fn tick() }\nimpl Step for Pair { mut fn tick() { self.b += 1 } }\npub fn demo(op: u8, p: *const u8) u32 {\n    var list = List[u32].new\n    let tup = (1, 2)\n    let _x = tup.0\n    for i in 0..<4 { list.push(i.u32) }\n    let _y = list[0] ?? 9\n    list..push(5)\n    if list.pop() {\n    v: u32 => { let _z = v }\n    none => {}\n    }\n    if op {\n    bits(01??, lo: u4) => lo.u32\n    _ => unsafe { (*p).u32 }\n    }\n}\n")
     let pfid = psm.addFile(move String.from("parser_test.slc"), move psrc.clone)
     var ptoks = List[Token].new
     var pdiags = newDiagBag()
@@ -175,7 +176,7 @@ fn runSelfTest() {
 
     // 8. Wave 3 Checker self-test: positive multi-feature + E0201 + E0410
     var csm = newSourceMap()
-    let csrc = String.from("package chktest\nconst MAX_N u32 = 4\nenum Val { Num(u64), Empty }\nstruct Box { items List[u32]\n map Map[String, u64]\n count u32 }\nimpl Box {\n    fn total() u64 { self.count.u64 }\n}\nfn helper(x u32) u32 = x + 1\npub fn main() {\n    var b = Box{items: List[u32].new, map: Map[String, u64].new, count: MAX_N}\n    b.items.push(7)\n    b.map.set(String.from(\"k\"), 99)\n    let _t = (b.total, b.items[0].helper)\n    let _v = b.map.get(\"k\") ?? 0\n    if b.items.pop() {\n    top u32 => assertEq(top.u64, 7)\n    none => {}\n    }\n    let e Val = .Num(42)\n    let _n = if e {\n    .Num(n) => n\n    Val.Empty => 0\n    }\n    for i in 0..<MAX_N { let _k = i }\n}\n")
+    let csrc = String.from("package chktest\nconst MAX_N: u32 = 4\nenum Val { A, B }\nstruct Box { items: List[u32]\n map: Map[String, u64]\n count: u32 }\nimpl Box {\n    fn total() u64 { self.count.u64 }\n}\nfn helper(x: u32) u32 = x + 1\npub fn main() {\n    var b = Box{items: List[u32].new, map: Map[String, u64].new, count: MAX_N}\n    b.items.push(7)\n    b.map.set(String.from(\"k\"), 99)\n    let _t = (b.total, b.items[0].helper)\n    let _v = b.map.get(\"k\") ?? 0\n    if b.items.pop() {\n    top: u32 => assertEq(top.u64, 7)\n    none => {}\n    }\n    let e: Val = .A\n    let _n: u64 = if e {\n    .A => 42\n    Val.B => 0\n    }\n    for i in 0..<MAX_N { let _k = i }\n}\n")
     let cfid = csm.addFile(move String.from("chktest.slc"), move csrc.clone)
     var ctoks = List[Token].new
     var cdiags = newDiagBag()
@@ -193,7 +194,7 @@ fn runSelfTest() {
 
     // Negative E0201: type mismatch
     var esm = newSourceMap()
-    let esrc = String.from("package badtype\nfn f() {\n    let x u32 = true\n}\n")
+    let esrc = String.from("package badtype\nfn f() {\n    let x: u32 = true\n}\n")
     let efid = esm.addFile(move String.from("badtype.slc"), move esrc.clone)
     var etoks = List[Token].new
     var ediags = newDiagBag()
@@ -206,7 +207,7 @@ fn runSelfTest() {
 
     // Negative E0410: non-exhaustive enum `if`
     var nsm = newSourceMap()
-    let nsrc = String.from("package nonex\nenum Color { Red, Blue }\nfn g(c Color) u32 {\n    if c {\n    .Red => 1\n    }\n}\n")
+    let nsrc = String.from("package nonex\nenum Color { Red, Blue }\nfn g(c: Color) u32 {\n    if c {\n    .Red => 1\n    }\n}\n")
     let nfid = nsm.addFile(move String.from("nonex.slc"), move nsrc.clone)
     var ntoks = List[Token].new
     var ndiags = newDiagBag()
@@ -225,20 +226,20 @@ fn runSelfTest() {
     os.println("SLC1_WAVE4_SELF_TEST_OK")
 }
 
-fn lexTarget(target String) {
+fn lexTarget(target: String) {
     var sm = newSourceMap()
     var diags = newDiagBag()
-    var totalFiles u64 = 0
-    var totalToks u64 = 0
+    var totalFiles: u64 = 0
+    var totalToks: u64 = 0
 
     if os.isDir(target) {
         if os.listDir(target) {
-            entries List[String] => {
+            entries: List[String] => {
                 for i in 0..<entries.len {
                     if endsWithSlc(entries[i]) {
                         let full = joinPath(target, entries[i])
                         if os.readFile(full) {
-                            content String => {
+                            content: String => {
                                 let fid = sm.addFile(move full, move content.clone)
                                 var toks = List[Token].new
                                 tokenizeFile(fid, content, mut toks, mut diags)
@@ -262,7 +263,7 @@ fn lexTarget(target String) {
         }
     } else {
         if os.readFile(target) {
-            content String => {
+            content: String => {
                 let fid = sm.addFile(move target.clone, move content.clone)
                 var toks = List[Token].new
                 tokenizeFile(fid, content, mut toks, mut diags)
@@ -287,7 +288,7 @@ fn lexTarget(target String) {
     os.println(msg)
 }
 
-fn exitOnErrors(sm SourceMap, diags DiagBag) {
+fn exitOnErrors(sm: SourceMap, diags: DiagBag) {
     if diags.hasErrors {
         os.eprint(diags.renderAll(sm))
         os.exit(1)
@@ -295,14 +296,14 @@ fn exitOnErrors(sm SourceMap, diags DiagBag) {
 }
 
 // Prints every diagnostic, warnings included, and stops if one of them is an error.
-fn reportDiags(sm SourceMap, diags DiagBag) {
+fn reportDiags(sm: SourceMap, diags: DiagBag) {
     exitOnErrors(sm, diags)
     if !diags.items.isEmpty {
         os.eprint(diags.renderAll(sm))
     }
 }
 
-fn parseTarget(target String) {
+fn parseTarget(target: String) {
     var sm = newSourceMap()
     var diags = newDiagBag()
     var ast = newAst()
@@ -321,7 +322,7 @@ fn parseTarget(target String) {
     os.println(msg)
 }
 
-fn checkTarget(target String) {
+fn checkTarget(target: String) {
     var sm = newSourceMap()
     var diags = newDiagBag()
     var ast = newAst()
@@ -346,14 +347,14 @@ fn checkTarget(target String) {
 }
 
 // Windows has both.
-fn isSeparator(c u8) bool = c == '/' || c == '\\'
+fn isSeparator(c: u8) bool = c == '/' || c == '\\'
 
-fn dirOf(path String) String {
+fn dirOf(path: String) String {
     var s = path.clone
     for s.len > 1 && isSeparator(s.byteAt(s.len - 1)) {
         s = String.fromSlice(s, 0, s.len - 1)
     }
-    var lastSlash usize = 0
+    var lastSlash: usize = 0
     var hasSlash = false
     for i in 0..<s.len {
         if isSeparator(s.byteAt(i)) {
@@ -370,7 +371,7 @@ fn dirOf(path String) String {
     String.fromSlice(s, 0, lastSlash)
 }
 
-fn importToRelPath(imp String) String {
+fn importToRelPath(imp: String) String {
     var out = String.new
     for i in 0..<imp.len {
         let b = imp.byteAt(i)
@@ -379,8 +380,8 @@ fn importToRelPath(imp String) String {
     out
 }
 
-fn importLastSeg(imp String) String {
-    var start usize = 0
+fn importLastSeg(imp: String) String {
+    var start: usize = 0
     for i in 0..<imp.len {
         if imp.byteAt(i) == '.' { start = i + 1 }
     }
@@ -388,7 +389,7 @@ fn importLastSeg(imp String) String {
 }
 
 // Reads and parses a file. `open` has the text of the files that an editor has changed.
-fn loadFile(path String, open List[OpenFile], mut sm SourceMap, mut ast Ast, mut diags DiagBag) bool {
+fn loadFile(path: String, open: List[OpenFile], mut sm: SourceMap, mut ast: Ast, mut diags: DiagBag) bool {
     let text = openText(open, path) ?? os.readFile(path) ?? return false
     let fid = sm.addFile(move path.clone, move text.clone)
     var toks = List[Token].new
@@ -397,11 +398,11 @@ fn loadFile(path String, open List[OpenFile], mut sm SourceMap, mut ast Ast, mut
     true
 }
 
-fn loadSingleTarget(target String, open List[OpenFile], mut sm SourceMap, mut ast Ast, mut diags DiagBag) {
+fn loadSingleTarget(target: String, open: List[OpenFile], mut sm: SourceMap, mut ast: Ast, mut diags: DiagBag) {
     var paths = List[String].new
     if os.isDir(target) {
         if os.listDir(target) {
-            entries List[String] => {
+            entries: List[String] => {
                 for i in 0..<entries.len {
                     if endsWithSlc(entries[i]) { paths.push(joinPath(target, entries[i])) }
                 }
@@ -418,7 +419,7 @@ fn loadSingleTarget(target String, open List[OpenFile], mut sm SourceMap, mut as
     }
 }
 
-fn findStdlibDir(sub Str) String {
+fn findStdlibDir(sub: Str) String {
     var d1 = String.from("stdlib/")
     d1.pushStr(sub)
     if os.isDir(d1) { return d1 }
@@ -442,26 +443,26 @@ fn findStdlibDir(sub Str) String {
     d1
 }
 
-fn loadAndParse(target String, mut sm SourceMap, mut ast Ast, mut diags DiagBag) {
+fn loadAndParse(target: String, mut sm: SourceMap, mut ast: Ast, mut diags: DiagBag) {
     let open = List[OpenFile].new
     loadSingleTarget(target, open, mut sm, mut ast, mut diags)
     loadImports(dirOf(target), open, mut sm, mut ast, mut diags)
 }
 
 // Gives the directory of the package `imp` for a program in `rootDir`.
-fn importDir(rootDir String, imp String) String {
-    if {
-        imp == "std.thread" => findStdlibDir("thread")
-        imp == "std.gpu" => findStdlibDir("gpu")
-        imp == "std.alu" => findStdlibDir("alu")
+fn importDir(rootDir: String, imp: String) String {
+    if imp {
+        "std.thread" => findStdlibDir("thread")
+        "std.gpu" => findStdlibDir("gpu")
+        "std.alu" => findStdlibDir("alu")
         _ => joinPath(rootDir, importToRelPath(imp))
     }
 }
 
 // Loads the packages that the loaded files import.
-fn loadImports(rootDir String, open List[OpenFile], mut sm SourceMap, mut ast Ast, mut diags DiagBag) {
+fn loadImports(rootDir: String, open: List[OpenFile], mut sm: SourceMap, mut ast: Ast, mut diags: DiagBag) {
     var loaded = Map[String, u32].new
-    var fi usize = 0
+    var fi: usize = 0
     for fi < ast.files.len {
         let af = ast.files[fi]
         let istart = af.importsStart
@@ -488,12 +489,12 @@ fn loadImports(rootDir String, open List[OpenFile], mut sm SourceMap, mut ast As
     }
 }
 
-fn targetStem(target String) String {
+fn targetStem(target: String) String {
     var s = target.clone
     for s.len > 1 && isSeparator(s.byteAt(s.len - 1)) {
         s = String.fromSlice(s, 0, s.len - 1)
     }
-    var lastSlash usize = 0
+    var lastSlash: usize = 0
     var hasSlash = false
     for i in 0..<s.len {
         if isSeparator(s.byteAt(i)) {
@@ -514,7 +515,7 @@ fn targetStem(target String) String {
     base
 }
 
-fn normalizeTarget(t String) String {
+fn normalizeTarget(t: String) String {
     if t.len == 0 || t == "native" {
         return String.new
     }
@@ -533,7 +534,7 @@ fn normalizeTarget(t String) String {
     String.new
 }
 
-fn startsWithStr(s String, pfx Str) bool {
+fn startsWithStr(s: String, pfx: Str) bool {
     if s.len < pfx.len {
         return false
     }
@@ -545,9 +546,9 @@ fn startsWithStr(s String, pfx Str) bool {
     true
 }
 
-fn sliceAfter(s String, start usize) String = String.fromSlice(s, start, s.len)
+fn sliceAfter(s: String, start: usize) String = String.fromSlice(s, start, s.len)
 
-fn compileCWithClang(cSrc String, outPath String, shared bool, emitAsm bool, opt String, debug bool, target String, targetCpu String) i32 {
+fn compileCWithClang(cSrc: String, outPath: String, shared: bool, emitAsm: bool, opt: String, debug: bool, target: String, targetCpu: String) i32 {
     var tmpC = String.from("/tmp/slc_build_")
     tmpC.pushU64(os.pid)
     tmpC.pushStr(".c")
@@ -635,7 +636,7 @@ fn compileCWithClang(cSrc String, outPath String, shared bool, emitAsm bool, opt
 
 // Writes the JavaScript host of a `wasm32-webgpu` program next to it, as `app.webgpu.mjs` for
 // `app.wasm`.
-fn writeWebgpuBridge(outPath String) {
+fn writeWebgpuBridge(outPath: String) {
     var end = outPath.len
     for i in 0..<outPath.len {
         if outPath.byteAt(i) == '.' { end = i }
@@ -644,7 +645,7 @@ fn writeWebgpuBridge(outPath String) {
     var path = String.fromSlice(outPath, 0, end)
     path.pushStr(".webgpu.mjs")
     if webgpuBridge() {
-        src String => { if os.writeFile(path, src) { return } }
+        src: String => { if os.writeFile(path, src) { return } }
         none => {}
     }
     os.eprint("error: failed to write ")
@@ -665,7 +666,7 @@ fn buildTarget() {
     var triple = String.new
     var targetCpu = String.new
 
-    var i usize = 2
+    var i: usize = 2
     for i < os.argc {
         let arg = os.argv(i)
         if arg == "-o" || arg == "--output" {
@@ -775,7 +776,7 @@ fn runTarget() {
     var runArgs = List[String].new
     var afterDash = false
 
-    var i usize = 2
+    var i: usize = 2
     for i < os.argc {
         let arg = os.argv(i)
         if afterDash {
@@ -839,9 +840,9 @@ fn runTarget() {
     }
 }
 
-fn fmtOneFile(path String) bool {
+fn fmtOneFile(path: String) bool {
     if os.readFile(path) {
-        content String => {
+        content: String => {
             var diags = newDiagBag()
             let r = formatSource(path, content, mut diags)
             if !r.1 {
@@ -877,7 +878,7 @@ fn fmtTarget() {
         let target = os.argv(i)
         if os.isDir(target) {
             if os.listDir(target) {
-                entries List[String] => {
+                entries: List[String] => {
                     for j in 0..<entries.len {
                         if endsWithSlc(entries[j]) {
                             let full = joinPath(target, entries[j])
@@ -902,7 +903,7 @@ fn bindgenTarget() {
     var mode = String.from("c")
     var outPath = String.new
     var target = String.new
-    var i usize = 2
+    var i: usize = 2
     for i < os.argc {
         let arg = os.argv(i)
         if arg == "--c" {

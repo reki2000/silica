@@ -1,13 +1,13 @@
 package minilang
 
 struct Parser {
-    src String
-    pos usize
+    src: String
+    pos: usize = 0
 }
 
-fn isSpace(b u8) bool = if b { ' ' | '\t' | '\n' | '\r' => true, _ => false }
-fn isDigit(b u8) bool = if b { '0'..='9' => true, _ => false }
-fn isAlpha(b u8) bool = if b { 'A'..='Z' | 'a'..='z' | '_' => true, _ => false }
+fn isSpace(b: u8) bool = if b { ' ' | '\t' | '\n' | '\r' => true, _ => false }
+fn isDigit(b: u8) bool = if b { '0'..='9' => true, _ => false }
+fn isAlpha(b: u8) bool = if b { 'A'..='Z' | 'a'..='z' | '_' => true, _ => false }
 
 impl Parser {
     // The byte at `pos`, or 0 at the end.
@@ -17,50 +17,50 @@ impl Parser {
         for isSpace(peek()) { pos += 1 }
     }
 
-    mut fn parseFactor(mut arena Arena) u32 | None {
+    mut fn parseFactor(mut arena: Arena) u32 | None {
         skipWs()
         if isDigit(peek()) {
-            var val u64 = 0
+            var val: u64 = 0
             for isDigit(peek()) {
                 val = val * 10 + (peek() - '0').u64
                 pos += 1
             }
-            return arena.add(move Expr.IntLit(val))
+            return arena.add(move IntLit{val})
         }
         if isAlpha(peek()) {
             let start = pos
             for isAlpha(peek()) || isDigit(peek()) { pos += 1 }
-            return arena.add(move Expr.Var(move String.fromSlice(src, start, pos)))
+            return arena.add(move Var{name: move String.fromSlice(src, start, pos)})
         }
         none
     }
 
-    mut fn parseTerm(mut arena Arena) u32 | None {
-        var left = parseFactor(mut arena)?
+    mut fn parseTerm(mut arena: Arena) u32 | None {
+        var left = parseFactor(mut arena) ?? return none
         skipWs()
         for peek() == '*' {
             pos += 1
-            let right = parseFactor(mut arena)?
-            left = arena.add(move Expr.Mul(left, right))
+            let right = parseFactor(mut arena) ?? return none
+            left = arena.add(move Mul{lhs: left, rhs: right})
             skipWs()
         }
         left
     }
 
-    mut fn parseExpr(mut arena Arena) u32 | None {
-        var left = parseTerm(mut arena)?
+    mut fn parseExpr(mut arena: Arena) u32 | None {
+        var left = parseTerm(mut arena) ?? return none
         skipWs()
         for peek() == '+' {
             pos += 1
-            let right = parseTerm(mut arena)?
-            left = arena.add(move Expr.Add(left, right))
+            let right = parseTerm(mut arena) ?? return none
+            left = arena.add(move Add{lhs: left, rhs: right})
             skipWs()
         }
         left
     }
 }
 
-pub fn parseSource(move src String, mut arena Arena) u32 | None {
-    var p = Parser{src: move src, pos: 0}
+pub fn parseSource(move src: String, mut arena: Arena) u32 | None {
+    var p = Parser{src: move src, ..}
     p.parseExpr(mut arena)
 }

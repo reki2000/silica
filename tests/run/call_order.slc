@@ -1,14 +1,14 @@
 package main
 
-struct C { n u32 }
-fn id(x u32) u32 = x
+struct C { n: u32 }
+fn id(x: u32) u32 = x
 @inline(never)
-fn pick(mut c C) fn(u32) u32 {
+fn pick(mut c: C) fn(u32) u32 {
     c.n += 1
     &id
 }
 @inline(never)
-fn next(mut c C) u32 {
+fn next(mut c: C) u32 {
     c.n += 1
     c.n
 }

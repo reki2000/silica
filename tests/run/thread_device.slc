@@ -3,39 +3,37 @@ package thread_device
 
 import std.thread
 
-enum ToDevice {
-    Data
-    Write(u32, u32)
-    Mark(u64)
-}
+struct Data {}
+struct Write { r: u32, v: u32 }
+struct Mark { n: u64 }
+type ToDevice = Data | Write | Mark
 
-enum FromDevice {
-    Interrupt(u32, u64)
-    Reached(u64)
-}
+struct Interrupt { k: u32, t: u64 }
+struct Reached { n: u64 }
+type FromDevice = Interrupt | Reached
 
 struct Big {
-    a [20]u64
+    a: [20]u64
 }
 
-fn deviceMain(move rx thread.PipeReceiver[ToDevice], move tx thread.PipeSender[FromDevice], move status thread.LatchSender[Big], salt u32) u64 {
+fn deviceMain(move rx: thread.PipeReceiver[ToDevice], move tx: thread.PipeSender[FromDevice], move status: thread.LatchSender[Big], salt: u32) u64 {
     var pipe = move rx
     var out = move tx
     var st = move status
-    var sum u64 = salt.u64
+    var sum: u64 = salt.u64
     for {
         let m = pipe.recv() ?? break
         if m {
-            .Data => {
+            Data{} => {
                 for b in pipe.data { sum = sum * 31 + b.u64 }
             }
-            .Write(r, v) => {
+            Write{r, v} => {
                 sum = sum * 31 + r.u64 + v.u64
-                if r == 7 { out.send(.Interrupt(v, sum)) }
+                if r == 7 { out.send(Interrupt{k: v, t: sum}) }
             }
-            .Mark(n) => out.send(.Reached(n))
+            Mark{n} => out.send(Reached{n})
         }
-        var b Big
+        var b: Big
         b.a[19] = sum
         st.send(b)
     }
@@ -45,25 +43,25 @@ fn deviceMain(move rx thread.PipeReceiver[ToDevice], move tx thread.PipeSender[F
 pub fn main() {
     let (to, rx) = thread.Pipe[ToDevice].new(3, 64)
     let (tx, from) = thread.Pipe[FromDevice].new(2, 0)
-    var zero Big
+    var zero: Big
     for i in 0..<20.usize { zero.a[i] = 0 }
     let (st, status) = thread.Latch[Big].new(zero)
     var toDevice = move to
     var fromDevice = move from
     let h = spawn deviceMain(move rx, move tx, move st, 5)
-    var bytes [64]u8
-    var ints u64 = 0
+    var bytes: [64]u8
+    var ints: u64 = 0
     for i in 0..<100000.u32 {
         for k in 0..<8.usize { bytes[k] = (i + k.u32).u8 }
-        toDevice.sendWith(.Data, bytes[0..<(i & 63).usize + 1])
-        if i % 100 == 0 { toDevice.send(.Write(7, i)) }
+        toDevice.sendWith(Data{}, bytes[0..<(i & 63).usize + 1])
+        if i % 100 == 0 { toDevice.send(Write{r: 7, v: i}) }
         if i % 50 == 0 {
-            toDevice.send(.Mark(i.u64))
+            toDevice.send(Mark{n: i.u64})
             for {
                 let e = fromDevice.recv() ?? break
                 if e {
-                    .Interrupt(k, t) => ints += k.u64 ^ t
-                    .Reached(n) => if n == i.u64 { break }
+                    Interrupt{k, t} => ints += k.u64 ^ t
+                    Reached{n} => if n == i.u64 { break }
                 }
             }
         }

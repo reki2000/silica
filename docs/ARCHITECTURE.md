@@ -31,7 +31,7 @@ To satisfy Silica's value-ownership model without recursive value structs or hea
 - Optional child references use the sentinel `NO_ID` (`0xFFFFFFFF`).
 - Variable-length child lists are collected locally and appended contiguously into `u32Pool` via `ast.commitU32s(...)`.
 - Tokens store only `(fileId, start, end)` byte offsets into `SourceMap.files[fileId].src` (zero heap allocation per token).
-- `CheckedProg` stores 1-to-1 side tables (`exprTypes`, `exprRes`, `stmtTypes`, `stmtAux`, `caseRes`) alongside interned `TypeArena` entries (`mangles` + `intern Map[String, u32]`).
+- `CheckedProg` stores 1-to-1 side tables (`exprTypes`, `exprRes`, `stmtTypes`, `stmtAux`, `caseRes`) alongside interned `TypeArena` entries (`mangles` + `intern: Map[String, u32]`).
 
 **Fixed-point determinism rules**:
 - `Map` buckets are **never** iterated directly during checking or code generation. Every symbol table, type registry, constant table, and function table keeps a parallel insertion-ordered `List[...]`.

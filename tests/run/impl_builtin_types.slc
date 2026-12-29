@@ -2,15 +2,15 @@ package main
 
 impl u32 {
     fn isEven() bool = (self & 1) == 0
-    fn bit(idx u5) bool = ((self >> idx.u32) & 1) != 0
-    mut fn addAssign(delta u32) {
+    fn bit(idx: u5) bool = ((self >> idx.u32) & 1) != 0
+    mut fn addAssign(delta: u32) {
         self += delta
     }
-    static fn mask(width u5) u32 = (1 << width.u32) - 1
+    static fn mask(width: u5) u32 = (1 << width.u32) - 1
 }
 
 impl Str {
-    fn startsWithByte(b u8) bool {
+    fn startsWithByte(b: u8) bool {
         if self.len == 0 { return false }
         self.byteAt(0) == b
     }
@@ -23,7 +23,7 @@ impl String {
 }
 
 pub fn main() {
-    var x u32 = 10
+    var x: u32 = 10
     assertTrue(x.isEven)
     assertTrue(x.bit(1))
     assertTrue(!x.bit(0))
@@ -32,7 +32,7 @@ pub fn main() {
     assertTrue(!x.isEven)
     assertEq(u32.mask(4).u64, 15)
 
-    let s Str = "silica"
+    let s: Str = "silica"
     assertTrue(s.startsWithByte('s'.u8))
     assertTrue(!s.startsWithByte('x'.u8))
 

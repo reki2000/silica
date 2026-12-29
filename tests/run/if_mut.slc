@@ -1,0 +1,155 @@
+package main
+
+// `if mut value` names the parts of the value, so that a change to a name changes the value.
+
+struct Circle { name: String; r: u32; at: (u32, u32) }
+
+struct Box { w: u32; h: u32; tags: [3]u8 }
+
+type Shape = Circle | Box | None
+
+type Num = u32 | i64 | bool
+
+struct Holder { shape: Shape; flag: bool | None; small: u7 | None; words: List[String] | None }
+
+fn addOne(mut n: u32) { n += 1 }
+
+fn swapNums(mut a: u32, mut b: u32) {
+    let t = a
+    a = b
+    b = t
+}
+
+fn grow(mut s: Shape) {
+    if mut s {
+        Circle{name, r} => {
+            name.push("+")
+            r = r * 2
+        }
+        Box{w, h, tags} => {
+            swapNums(mut w, mut h)
+            tags[1] = 9
+        }
+        none => {}
+    }
+}
+
+fn size(s: Shape) u32 = if s {
+    c: Circle => c.r
+    b: Box => b.w * 100 + b.h
+    none => 0
+}
+
+impl Holder {
+    mut fn poke() {
+        if mut self {
+            Holder{flag, small} => {
+                if mut flag { f: bool => f = !f, none => {} }
+                if mut small { n: u7 => n += 1, none => {} }
+            }
+        }
+        if mut self.words {
+            ws: List[String] => ws.push("more".clone)
+            none => {}
+        }
+    }
+}
+
+fn bumpAll(mut s: []Num) {
+    for i in 0..<s.len {
+        if mut s[i] {
+            u: u32 if u > 10 => u -= 10
+            u: u32 => u += 1
+            k: i64 => k = -k
+            b: bool => b = true
+        }
+    }
+}
+
+fn main() {
+    var c: Shape = Circle{name: String.from("c"), r: 4, at: (1, 2)}
+    grow(mut c)
+    assertEq(size(c), 8)
+    if mut c {
+        k: Circle => {
+            k.name = String.from("other")
+            k.at.1 = 7
+            addOne(mut k.r)
+        }
+        _ => {}
+    }
+    if c {
+        k: Circle => {
+            assertTrue(k.name == "other")
+            assertEq(k.at.1, 7)
+            assertEq(k.r, 9)
+        }
+        _ => assertTrue(false)
+    }
+    // the value may change again after the last use of the names
+    if mut c {
+        Circle{r} => {
+            r = 1
+            c = Box{w: 1, h: 2, tags: [1, 2, 3]}
+        }
+        _ => {}
+    }
+    grow(mut c)
+    assertEq(size(c), 201)
+    if c { b: Box => assertEq(b.tags[1], 9), _ => assertTrue(false) }
+
+    var h = Holder{shape: move c, flag: false, small: 4, words: List[String].new}
+    h.poke()
+    h.poke()
+    h.poke()
+    grow(mut h.shape)
+    assertEq(size(h.shape), 102)
+    assertTrue(h.flag ?? false)
+    assertEq(h.small ?? 0, 7)
+    if h.words { ws: List[String] => assertEq(ws.len, 3), none => assertTrue(false) }
+
+    var pair: (u32, String | None) = (1, String.from("p"))
+    if mut pair {
+        (n: u32, s: String) => {
+            n = 5
+            s.push("q")
+        }
+        _ => {}
+    }
+    assertEq(pair.0, 5)
+    if pair.1 { s: String => assertTrue(s == "pq"), none => assertTrue(false) }
+
+    var nums: [4]Num = [20.u32, 3.u32, 5.i64, false]
+    bumpAll(mut nums)
+    var sum: i64 = 0
+    for n in nums {
+        sum += if n { u: u32 => u.i64, k: i64 => k, b: bool => if b { 100 } else { 0 } }
+    }
+    assertEq(sum, 109)
+
+    // as a value
+    let old = if mut nums[0] { u: u32 => { let o = u; u = 0; o }, _ => 0 }
+    assertEq(old, 10)
+    let now = if nums[0] { u: u32 => u, _ => 99 }
+    assertEq(now, 0)
+
+    // a narrowed `bool | None` can be changed through `mut`
+    var f: bool | None = true
+    if f != none { flip(mut f) }
+    assertTrue(!(f ?? true))
+
+    // a name of an array and a reference to it
+    var arr: [2]u32 | None = [1, 2]
+    if mut arr {
+        a: [2]u32 => {
+            a[1] = 5
+            let r = mut a
+            r[0] = 7
+        }
+        none => {}
+    }
+    if arr { a: [2]u32 => assertEq(a[0] * 10 + a[1], 75), none => assertTrue(false) }
+    os.println("ok")
+}
+
+fn flip(mut b: bool) { b = !b }
