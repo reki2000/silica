@@ -30,7 +30,7 @@ pub struct Handle {
 impl Handle {
     /// Waits for the end of the thread.
     pub move fn join() {
-        unsafe { slc_thread_wait(self.h, bitcast(*mut u8, 0.usize), 0) }
+        unsafe { slc_thread_wait(h, bitcast(*mut u8, 0.usize), 0) }
     }
 }
 
@@ -44,7 +44,7 @@ impl JoinHandle[T] {
     /// Waits for the end of the thread and takes its result.
     pub move fn join() T {
         var v T
-        unsafe { slc_thread_wait(self.h, bitcast(*mut u8, &mut v), sizeOf(T)) }
+        unsafe { slc_thread_wait(h, bitcast(*mut u8, &mut v), sizeOf(T)) }
         v
     }
 }
@@ -77,27 +77,27 @@ impl PipeSender[T] {
 
     /// Waits while the pipe is full. Returns false when the receiver is gone.
     pub mut fn send(value T) bool =
-        unsafe { slc_pipe_send(self.h, bitcast(*const u8, &value), bitcast(*const u8, 0.usize), 0, true) }
+        unsafe { slc_pipe_send(h, bitcast(*const u8, &value), bitcast(*const u8, 0.usize), 0, true) }
 
     /// Sends a message with a copy of `data`, which the receiver reads as `rx.data`.
     pub mut fn sendWith(value T, data []u8) bool =
-        unsafe { slc_pipe_send(self.h, bitcast(*const u8, &value), first(data), data.len, true) }
+        unsafe { slc_pipe_send(h, bitcast(*const u8, &value), first(data), data.len, true) }
 
     /// Returns false instead of waiting.
     pub mut fn trySend(value T) bool =
-        unsafe { slc_pipe_send(self.h, bitcast(*const u8, &value), bitcast(*const u8, 0.usize), 0, false) }
+        unsafe { slc_pipe_send(h, bitcast(*const u8, &value), bitcast(*const u8, 0.usize), 0, false) }
 
     pub mut fn trySendWith(value T, data []u8) bool =
-        unsafe { slc_pipe_send(self.h, bitcast(*const u8, &value), first(data), data.len, false) }
+        unsafe { slc_pipe_send(h, bitcast(*const u8, &value), first(data), data.len, false) }
 
     /// How many messages the receiver has not finished yet.
-    pub fn len() usize = unsafe { slc_pipe_len(self.h) }
+    pub fn len() usize = unsafe { slc_pipe_len(h) }
 
     /// Whether the receiver is gone.
-    pub fn isClosed() bool = unsafe { slc_pipe_closed(self.h, 1) }
+    pub fn isClosed() bool = unsafe { slc_pipe_closed(h, 1) }
 
     /// The receiver gets what is in the pipe and then `none`.
-    pub mut fn close() { unsafe { slc_pipe_close(self.h, 0) } }
+    pub mut fn close() { unsafe { slc_pipe_close(h, 0) } }
 }
 
 @drop(slc_pipe_drop_receiver)
@@ -111,27 +111,27 @@ impl PipeReceiver[T] {
     /// Waits for a message. Returns `none` when the sender is gone and the pipe is empty.
     pub mut fn recv() T | None {
         var v T
-        if unsafe { slc_pipe_recv(self.h, bitcast(*mut u8, &mut v), true) } { return v }
+        if unsafe { slc_pipe_recv(h, bitcast(*mut u8, &mut v), true) } { return v }
         none
     }
 
     /// Returns `none` instead of waiting.
     pub mut fn tryRecv() T | None {
         var v T
-        if unsafe { slc_pipe_recv(self.h, bitcast(*mut u8, &mut v), false) } { return v }
+        if unsafe { slc_pipe_recv(h, bitcast(*mut u8, &mut v), false) } { return v }
         none
     }
 
     /// The data of the last message, which stays until the next `recv`.
-    pub fn data() []u8 = unsafe { sliceFromRaw(slc_pipe_data(self.h), slc_pipe_data_len(self.h)) }
+    pub fn data() []u8 = unsafe { sliceFromRaw(slc_pipe_data(h), slc_pipe_data_len(h)) }
 
-    pub fn len() usize = unsafe { slc_pipe_len(self.h) }
+    pub fn len() usize = unsafe { slc_pipe_len(h) }
 
     /// Whether the sender is gone. Messages can still be in the pipe.
-    pub fn isClosed() bool = unsafe { slc_pipe_closed(self.h, 0) }
+    pub fn isClosed() bool = unsafe { slc_pipe_closed(h, 0) }
 
     /// The sender gets `false` from now on, also when it waits.
-    pub mut fn close() { unsafe { slc_pipe_close(self.h, 1) } }
+    pub mut fn close() { unsafe { slc_pipe_close(h, 1) } }
 }
 
 // ---- latches ----
@@ -158,9 +158,9 @@ impl LatchSender[T] {
     static fn make(h usize) LatchSender[T] = LatchSender{h: h}
 
     /// Replaces the value. Does not wait for a receiver.
-    pub mut fn send(value T) { unsafe { slc_latch_send(self.h, bitcast(*const u8, &value)) } }
+    pub mut fn send(value T) { unsafe { slc_latch_send(h, bitcast(*const u8, &value)) } }
 
-    pub mut fn close() { unsafe { slc_latch_close(self.h) } }
+    pub mut fn close() { unsafe { slc_latch_close(h) } }
 }
 
 @drop(slc_latch_drop_receiver)
@@ -175,7 +175,7 @@ impl LatchReceiver[T] {
     /// The present value, which stays.
     pub fn load() T {
         var v T
-        unsafe { slc_latch_load(self.h, bitcast(*mut u8, &mut v)) }
+        unsafe { slc_latch_load(h, bitcast(*mut u8, &mut v)) }
         v
     }
 
@@ -183,24 +183,24 @@ impl LatchReceiver[T] {
     /// first value counts as seen. Returns `none` when the sender is gone.
     pub mut fn recv() T | None {
         var v T
-        let n = unsafe { slc_latch_recv(self.h, bitcast(*mut u8, &mut v), self.seen, true) }
-        if n == self.seen { return none }
-        self.seen = n
+        let n = unsafe { slc_latch_recv(h, bitcast(*mut u8, &mut v), seen, true) }
+        if n == seen { return none }
+        seen = n
         v
     }
 
     /// Returns `none` instead of waiting.
     pub mut fn tryRecv() T | None {
         var v T
-        let n = unsafe { slc_latch_recv(self.h, bitcast(*mut u8, &mut v), self.seen, false) }
-        if n == self.seen { return none }
-        self.seen = n
+        let n = unsafe { slc_latch_recv(h, bitcast(*mut u8, &mut v), seen, false) }
+        if n == seen { return none }
+        seen = n
         v
     }
 
     /// Another receiver of the same latch.
     pub fn share() LatchReceiver[T] {
-        unsafe { slc_latch_share(self.h) }
-        LatchReceiver[T].make(self.h, self.seen)
+        unsafe { slc_latch_share(h) }
+        LatchReceiver[T].make(h, seen)
     }
 }

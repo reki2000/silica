@@ -53,22 +53,24 @@ Ownership lowering emits deterministic `slc_drop_<Type>` and `slc_take_<Type>` h
 
 ## 5. C Bootstrap Process
 
-`bootstrap/slc_boot.c` is frozen from the verified `--portable-c` output of the self-hosted compiler. Building Silica requires only a C compiler (`clang` or `gcc`) and `make`:
+`bootstrap/slc_boot.c` is a periodic `--portable-c` snapshot of the self-hosted compiler. Building Silica requires only a C compiler (`clang` or `gcc`) and `make`:
 
 ```text
 bootstrap/slc_boot.c
    │  $(CC) -std=gnu11 -O2 ...
    ▼
 bin/slc0
-   │  build --emit-c --portable-c self  ──► bin/s1_port.c  (must equal bootstrap/slc_boot.c)
    │  build self                        ──► bin/slc1
    ▼
 bin/slc1
-   │  build --emit-c --portable-c self  ──► bin/s2_port.c  (must equal bin/s1_port.c)
+   │  build --emit-c --portable-c self  ──► bin/s2_port.c
    │  build self                        ──► bin/slc2
+   ▼
+bin/slc2
+   │  build --emit-c --portable-c self  ──► bin/s3_port.c  (must equal bin/s2_port.c)
 ```
 
-Both `make CC=clang bootstrap` and `make CC=gcc bootstrap` verify both byte-for-byte `diff` checks with zero C warnings.
+Both `make CC=clang bootstrap` and `make CC=gcc bootstrap` verify the byte-for-byte `diff` between `bin/s2_port.c` and `bin/s3_port.c` and compile `bin/s2_port.c` with zero C warnings. Routine commits to `self/` do not need to touch `bootstrap/slc_boot.c`; run `make update-bootstrap` only when refreshing the snapshot.
 
 ## 6. Dart & Flutter FFI Workflow
 

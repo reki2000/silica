@@ -6,7 +6,7 @@ struct Box[T] {
 
 impl Box[T] {
     static fn make(move v T) Box[T] = Box{val: move v}
-    fn get() T = self.val
+    fn get() T = val
 }
 
 fn swap[T](mut a T, mut b T) {

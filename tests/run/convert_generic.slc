@@ -9,8 +9,8 @@ impl Bus {
     fn port(size u32) u64 = 0x1122334455667788 + size.u64
 
     fn read[T](a u32) T {
-        if a >= 16 { return self.port(sizeOf(T).u32).T }
-        unsafe { *bitcast(*const T, &self.ram[a]) }
+        if a >= 16 { return port(sizeOf(T).u32).T }
+        unsafe { *bitcast(*const T, &ram[a]) }
     }
 
     mut fn write[T](a u32, v T) {
@@ -18,7 +18,7 @@ impl Bus {
             io = v.u64
             return
         }
-        unsafe { *bitcast(*mut T, &mut self.ram[a]) = v }
+        unsafe { *bitcast(*mut T, &mut ram[a]) = v }
     }
 }
 
@@ -28,7 +28,7 @@ struct Pair[T] {
 }
 
 impl Pair[T] {
-    fn sum(more u32) T = self.a + self.b + more.T
+    fn sum(more u32) T = a + b + more.T
 }
 
 fn sign[T](x i64) i64 = T(x).i64

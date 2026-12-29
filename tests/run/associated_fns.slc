@@ -3,7 +3,7 @@ package main
 struct Alpha { v u32 }
 impl Alpha { static fn mk(x u32) Alpha = Alpha{v: x}
     static fn one() Alpha = Alpha{v: 1}
-    fn get() u32 = self.v }
+    fn get() u32 = v }
 enum Eps { A, B(u32) }
 impl Eps { static fn first() Eps = Eps.A
     static fn b(x u32) Eps = Eps.B(x) }
