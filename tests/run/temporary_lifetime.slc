@@ -1,0 +1,73 @@
+package main
+struct P { name: String, nums: [4]u32 }
+error enum E { Bad }
+fn name() String = "  a long text on the heap, really".toString
+fn mk() P = P{name: name(), nums: [1, 2, 3, 4]}
+fn trim(s: Str) Str = s
+fn second(a: Str, b: Str) Str = if a.len > 1000 { a } else { b }
+fn size(s: Str) usize = s.len
+fn label(p: P) Str = p.name
+fn all(p: P) []u32 = p.nums
+fn first(xs: []u32) []u32 = xs
+fn sum(xs: []u32) u32 {
+    var t: u32 = 0
+    for x in xs { t += x }
+    t
+}
+fn mk4() [4]u32 = [5, 6, 7, 8]
+fn ints() List[u32] { var l = List[u32].new; l ..push(4) ..push(5); l }
+fn opt(s: Str, c: bool) Str | None { if c { return s }; none }
+fn res(s: Str, c: bool) Str | E { if c { return s }; E.Bad }
+fn half(n: u32) u32 | None = if n % 2 == 0 { n / 2 } else { none }
+fn both(s: Str, n: u32) usize = s.len + n.usize
+fn dup(s: Str) [2]u32 = [s.len.u32, 1]
+fn early(n: u32) usize | None = both(trim(name()), half(n)?)
+fn early2(n: u32) String | None { return f"{trim(name())} {half(n)?} {trim(name())}" }
+fn fails(c: bool) usize | E { return size(res(trim(name()), c)?) }
+pub fn main() {
+    let n = name().len
+    assertEq(size(trim(name())), n)
+    assertEq(size(trim(trim(trim(name())))), n)
+    assertEq(trim(name()).len, n)
+    assertTrue(trim(name()) == name())
+    assertTrue(trim(name()) == trim(name()) && size(trim(name())) == n || size(trim(name())) == 0)
+    assertEq(size(second(trim(name()), trim(name()))), n)
+    assertEq(size(label(mk())), n)
+    assertEq(sum(all(mk())), 10)
+    assertEq(sum(first(mk4())), 26)
+    assertEq(sum(first([1.u32, 2, 3])), 6)
+    assertEq(ints().len, 2)
+    assertEq(size(opt(name(), true) ?? "x"), n)
+    assertEq(size(opt(name(), false) ?? trim("xy")), 2)
+    assertEq(size(opt("abc", true) ?? trim(name())), 3)
+    assertEq(size(opt("abc", false) ?? trim(name())), n)
+    assertTrue(opt(name(), true) is not None)
+    assertEq(dup(trim(name()))[0], n.u32)
+    let d = dup(trim(name()))
+    assertEq(d[0], n.u32)
+    os.println(trim(name()))
+    os.println(f"[{trim(name())}]")
+    var i: u32 = 0
+    for size(trim(name())) + i.usize < n + 3 { i += 1 }
+    assertEq(i, 3)
+    var out = String.new
+    out.push(trim(name()))
+    out ..push(trim(name())) ..push(f"{trim(name())}")
+    assertEq(out.len, 3 * n)
+    for k in 0..<3.u32 {
+        let z = both(trim(name()), half(k) ?? continue)
+        let y = both(name(), half(k) ?? continue)
+        assertEq(z, y)
+    }
+    assertTrue(early(3) == none)
+    assertTrue(early(4) != none)
+    assertTrue(early2(3) == none)
+    assertTrue(early2(4) != none)
+    assertTrue(fails(false) is Error)
+    assertTrue(fails(true) is usize)
+    if size(trim(name())) > 3 { out.clear() } else {}
+    if size(trim(name())) { 0 => assertTrue(false), _ => {} }
+    let c = trim(name()).toString
+    assertEq(c.len, n)
+    os.println("ok")
+}

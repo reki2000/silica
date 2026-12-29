@@ -47,6 +47,12 @@ struct Codegen {
     hasMain: bool
     mainCode: bool // `main` returns the exit code
     curRet: u32
+    // The temporary values of an expression live until its end, or until the function or the loop is
+    // left. `inTempFrame` tells that such an expression is open, `frameDecls` declares the values
+    // with zeros, as `??` can skip one, and `frameTemps` has those to drop.
+    inTempFrame: bool
+    frameDecls: String
+    frameTemps: List[TempDrop]
     isLent: bool // the next value stays with its owner, although it is copied into a larger type
     spawnId: u32
     spawnDefs: String
@@ -2858,6 +2864,11 @@ impl Codegen {
         if prog.types.kindOf(dstTid) == TyKind.Slice && prog.types.kindOf(prog.exprTypes[eid]) == TyKind.Array {
             let arrTi = prog.types.infos[prog.exprTypes[eid]]
             let slTi = prog.types.infos[dstTid]
+            if self.inTempFrame && self.isNewArray(ast, prog, eid) {
+                var decls = String.new
+                let tv = self.addTempArray(ast, prog, prog.exprTypes[eid], eid, mut decls)
+                return f"({{ {decls}({sliceCname(prog, dstTid)}){{ .ptr = {tv}, .len = {arrTi.arrLen}ULL }}; }})"
+            }
             var s = f"(({sliceCname(prog, dstTid)}"
             s.push(f"){{ .ptr = {self.emitAddrImpl(ast, prog, eid, slTi.isMut)}, .len = {arrTi.arrLen}ULL }})")
             return s
@@ -4859,16 +4870,44 @@ impl Codegen {
         s
     }
 
+    // Names a temporary value.
+    mut fn addTemp(prog: CheckedProg, tid: u32, prefix: Str, value: String, isOwned: bool, mut decls: String, mut temps: List[TempDrop]) String {
+        let tv = self.nextTemp(prefix)
+        if self.inTempFrame {
+            self.frameDecls.push(f"{cDeclStr(prog, tid, tv.clone)} = {{0}}; ")
+            decls.push(f"{tv} = {value}; ")
+        } else {
+            decls.push(f"{cDeclStr(prog, tid, tv.clone)} = {value}; ")
+        }
+        if isOwned && self.needsDrop(tid) {
+            let id = self.internStr(move tv.clone)
+            if self.inTempFrame {
+                self.frameTemps.push(TempDrop{cNameId: id, typeId: tid})
+                self.bindLocal(move tv.clone, move tv.clone, tid, false, false, true, false)
+            } else {
+                temps.push(TempDrop{cNameId: id, typeId: tid})
+            }
+        }
+        tv
+    }
+
+    // Names a temporary array.
+    mut fn addTempArray(ast: Ast, prog: CheckedProg, tid: u32, eid: u32, mut decls: String) String {
+        let tv = self.nextTemp("arr")
+        if self.inTempFrame {
+            self.frameDecls.push(f"{cDeclStr(prog, tid, tv.clone)} = {{0}}; ")
+            self.emitArrayInto(ast, prog, tid, tv, eid, mut decls, 0)
+        } else {
+            self.emitArrayDecl(ast, prog, tid, tv.clone, eid, mut decls, 0)
+        }
+        tv
+    }
+
     mut fn emitPtrForRead(ast: Ast, prog: CheckedProg, eid: u32, mut decls: String, mut temps: List[TempDrop]) String {
         let tid = prog.exprTypes[eid]
         if self.isOwnedRvalue(ast, prog, eid) {
-            let tv = self.nextTemp("rd")
-            decls.push(f"{cDeclStr(prog, tid, tv.clone)} = {self.emitExpr(ast, prog, eid)}; ")
-            if self.needsDrop(tid) {
-                let id = self.internStr(move tv.clone)
-                temps.push(TempDrop{cNameId: id, typeId: tid})
-            }
-            return f"(&{tv})"
+            let value = self.emitExpr(ast, prog, eid)
+            return f"(&{self.addTemp(prog, tid, "rd", value, true, mut decls, mut temps)})"
         }
         self.emitAddrImpl(ast, prog, eid, false)
     }
@@ -5440,37 +5479,24 @@ impl Codegen {
         }
         if passByRefRead(prog, ptid) {
             if prog.exprWrap[aid] != NO_ID {
-                let tv = self.nextTemp("st")
                 let isLent = !self.isOwnedRvalue(ast, prog, aid) && !prog.isTemporary(ast, aid)
                 self.isLent = isLent
-                decls.push(f"{cDeclStr(prog, ptid, tv.clone)} = {self.emitInitVal(ast, prog, ptid, aid)}; ")
+                let value = self.emitInitVal(ast, prog, ptid, aid)
                 self.isLent = false
-                if self.needsDrop(ptid) && !isLent {
-                    let id = self.internStr(move tv.clone)
-                    temps.push(TempDrop{cNameId: id, typeId: ptid})
-                }
-                var r = f"(&{tv})"
-                return r
+                return f"(&{self.addTemp(prog, ptid, "st", value, !isLent, mut decls, mut temps)})"
             }
             if ptid == TY_STRING && prog.exprTypes[aid] == TY_STR {
-                let tv = self.nextTemp("st")
-                decls.push(f"slc_string {tv} = slc_string_from_str({self.emitExpr(ast, prog, aid)}); ")
-                let id = self.internStr(move tv.clone)
-                temps.push(TempDrop{cNameId: id, typeId: TY_STRING})
-                var r = f"(&{tv})"
-                return r
+                let value = f"slc_string_from_str({self.emitExpr(ast, prog, aid)})"
+                return f"(&{self.addTemp(prog, TY_STRING, "st", value, true, mut decls, mut temps)})"
             }
             if pti.kind == TyKind.Array {
                 if !self.isNewArray(ast, prog, aid) {
                     return self.emitAddrImpl(ast, prog, aid, false)
                 }
-                let tv = self.nextTemp("arr")
-                self.emitArrayDecl(ast, prog, ptid, tv.clone, aid, mut decls, 0)
-                return tv
+                return self.addTempArray(ast, prog, ptid, aid, mut decls)
             }
             return self.emitPtrForRead(ast, prog, aid, mut decls, mut temps)
         }
-        // a temporary `String` lives until the end of the call
         if prog.exprBorrow[aid] == TY_STR { return self.emitAsStr(ast, prog, aid, mut decls, mut temps) }
         self.emitInitVal(ast, prog, ptid, aid)
     }
@@ -6337,6 +6363,41 @@ impl Codegen {
         if eid == NO_ID || eid.usize >= ast.exprs.len {
             return String.from("0")
         }
+        let tid = prog.exprTypes[eid]
+        let inFrame = self.inTempFrame
+        let passes = passesTemps(ast, eid)
+        let isBorrow = typeIsSecondClass(prog, tid, 0)
+        if inFrame && passes && isBorrow { return self.emitExprValue(ast, prog, eid) }
+        self.inTempFrame = passes && !isBorrow
+        let outerDecls = move self.frameDecls
+        let outerTemps = move self.frameTemps
+        self.frameDecls = String.new
+        self.frameTemps = List[TempDrop].new
+        let mark = self.locals.len
+        var s = self.emitExprValue(ast, prog, eid)
+        let decls = move self.frameDecls
+        let temps = move self.frameTemps
+        self.frameDecls = move outerDecls
+        self.frameTemps = move outerTemps
+        self.inTempFrame = inFrame
+        // the names stay for `x is v: T`, and nothing drops the values again
+        for i in mark..<self.locals.len {
+            for j in 0..<temps.len {
+                if self.strs[self.locals[i].cNameId] == self.strs[temps[j].cNameId] { self.locals[i].isOwned = false }
+            }
+        }
+        if decls.isEmpty { return s }
+        if !self.isArray(prog, tid) { return self.wrapTempsWithDecls(tid, prog, decls, s, temps) }
+        let tv = self.nextTemp("tr")
+        var r = f"({{ {decls}{self.cValDecl(prog, tid, tv.clone)}; memcpy({tv}.v, {s}, sizeof({tv}.v)); "
+        for i in 0..<temps.len {
+            r.push(f"{dropFnName(prog, temps[i].typeId)}(&{self.strs[temps[i].cNameId]}); ")
+        }
+        r.push(f"{tv}; }}).v")
+        r
+    }
+
+    mut fn emitExprValue(ast: Ast, prog: CheckedProg, eid: u32) String {
         let k = ast.exprs[eid].kind
         let tid = prog.exprTypes[eid]
         let er = prog.exprRes[eid]
@@ -7287,6 +7348,9 @@ pub fn emitCOpts(sm: SourceMap, ast: Ast, mut prog: CheckedProg, portable: bool,
         hasMain: false,
         mainCode: false,
         curRet: TY_VOID,
+        inTempFrame: false,
+        frameDecls: String.new,
+        frameTemps: List[TempDrop].new,
         isLent: false,
         spawnId: 0,
         spawnDefs: String.new,
