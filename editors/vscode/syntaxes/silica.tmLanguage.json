@@ -333,7 +333,7 @@
       "patterns": [
         {
           "name": "keyword.control.silica",
-          "match": "\\b(?:if|else|for|return|become|break|continue|defer)\\b"
+          "match": "\\b(?:if|else|for|return|become|break|continue|defer|or)\\b"
         },
         {
           "name": "keyword.control.silica",
@@ -405,7 +405,7 @@
         },
         {
           "name": "keyword.operator.silica",
-          "match": "\\?\\?|\\?|\\.\\.[<=]?|<<=?|>>=?|[-+|&^]=|&&|\\|\\||[=!<>]=|[-+*/%&|^~!<>=]"
+          "match": "\\?|\\.\\.[<=]?|<<=?|>>=?|[-+|&^]=|&&|\\|\\||[=!<>]=|[-+*/%&|^~!<>=]"
         }
       ]
     }

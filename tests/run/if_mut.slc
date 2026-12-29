@@ -104,8 +104,8 @@ fn main() {
     h.poke()
     grow(mut h.shape)
     assertEq(size(h.shape), 102)
-    assertTrue(h.flag ?? false)
-    assertEq(h.small ?? 0, 7)
+    assertTrue(h.flag or false)
+    assertEq(h.small or 0, 7)
     if h.words { ws: List[String] => assertEq(ws.len, 3), none => assertTrue(false) }
 
     var pair: (u32, String | None) = (1, String.from("p"))
@@ -136,7 +136,7 @@ fn main() {
     // a narrowed `bool | None` can be changed through `mut`
     var f: bool | None = true
     if f != none { flip(mut f) }
-    assertTrue(!(f ?? true))
+    assertTrue(!(f or true))
 
     // a name of an array and a reference to it
     var arr: [2]u32 | None = [1, 2]

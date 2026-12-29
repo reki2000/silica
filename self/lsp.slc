@@ -43,7 +43,7 @@ pub fn runLsp() {
         root: String.new, open: List[OpenFile].new, marked: List[String].new, an: emptyAnalysis(), fresh: false, stop: false,
     }
     for {
-        let body = readMessage() ?? break
+        let body = readMessage() or break
         let (msg, ok) = parseJson(body)
         if !ok {
             sendFailure("null".toString, "-32700", "the message is not JSON")
@@ -58,7 +58,7 @@ pub fn runLsp() {
 fn readMessage() String | None {
     var size: usize = 0
     for {
-        let line = os.readLine() ?? return none
+        let line = os.readLine() or return none
         if line.isEmpty {
             if size > 0 { break }
             continue
@@ -186,15 +186,15 @@ impl LspState {
 
     mut fn close(path: String) {
         var left = List[OpenFile].new
-        for { let f = self.open.pop() ?? break
+        for { let f = self.open.pop() or break
             if f.path != path { left.push(move f) } }
         self.open = move left
     }
 
     mut fn unmark(uri: String) {
         var left = List[String].new
-        for { let key = self.marked.pop() ?? break
-            let u = self.marked.pop() ?? break
+        for { let key = self.marked.pop() or break
+            let u = self.marked.pop() or break
             if u != uri {
                 left.push(move u)
                 left.push(move key)
@@ -426,7 +426,7 @@ fn headOf(text: String) FileHead {
 // package name. A directory with several `main` functions has programs of one file.
 fn packageFiles(path: String, open: List[OpenFile]) (List[String], String) {
     var files = List[String].new
-    let own = headOf(openText(open, path) ?? os.readFile(path) ?? String.new)
+    let own = headOf(openText(open, path) or os.readFile(path) or String.new)
     let dir = dirOf(path)
     var mains: u32 = 0
     var firstImport = own.firstImport.clone
@@ -436,7 +436,7 @@ fn packageFiles(path: String, open: List[OpenFile]) (List[String], String) {
             for i in 0..<names.len {
                 if !endsWithSlc(names[i]) { continue }
                 let p = joinPath(dir, names[i])
-                let text = openText(open, p) ?? os.readFile(p) ?? continue
+                let text = openText(open, p) or os.readFile(p) or continue
                 let h = headOf(text)
                 if h.pkg != own.pkg { continue }
                 if h.hasMain { mains += 1 }

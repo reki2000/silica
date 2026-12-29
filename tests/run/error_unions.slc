@@ -49,13 +49,13 @@ fn loadWrapped(ioOk: bool, parseOk: bool) u64 | AppErr {
 fn tryNicheOwn(has: bool) u64 | None {
     let scratch = Own[u64].new(123)
     let opt: Own[u64] | None = if has { Own[u64].new(88) } else { none }
-    let v = opt ?? return none
+    let v = opt or return none
     *v + *scratch - *scratch
 }
 
 fn coalesceReturn(opt: u64 | None) u64 | None {
     let scratch = String.from("dropped-on-coalesce-return")
-    let x = opt ?? return none
+    let x = opt or return none
     x + scratch.len.u64 - scratch.len.u64
 }
 
@@ -63,7 +63,7 @@ fn sumUntilNone(arr: [4](u64 | None)) u64 {
     var total: u64 = 0
     var i: usize = 0
     for i < 4 {
-        let item = arr[i] ?? break
+        let item = arr[i] or break
         total += item
         i += 1
     }
@@ -76,7 +76,7 @@ fn sumSkipNone(arr: [4](u64 | None)) u64 {
     for i < 4 {
         let cur = arr[i]
         i += 1
-        let item = cur ?? continue
+        let item = cur or continue
         total += item
     }
     total
@@ -86,13 +86,13 @@ fn half(n: u32) u32 | None = if n % 2 == 0 { n / 2 } else { none }
 
 // the string that has the first parts already must not leak
 fn describe(n: u32) String | None {
-    return f"a text that needs memory on the heap: {n} {half(n) ?? return none}"
+    return f"a text that needs memory on the heap: {n} {half(n) or return none}"
 }
 
 fn describeAll() usize {
     var total: usize = 0
     for i in 0.u32..<4 {
-        let s = f"a text that needs memory on the heap: {i} {half(i) ?? continue}"
+        let s = f"a text that needs memory on the heap: {i} {half(i) or continue}"
         total += s.len
     }
     total
@@ -138,12 +138,12 @@ pub fn main() {
 
     // 3. ? on Own[T] | None niche with active heap local drop
     let n1 = tryNicheOwn(true)
-    assertEq(n1 ?? 0, 88)
+    assertEq(n1 or 0, 88)
     let n2 = tryNicheOwn(false)
     assertTrue(n2 == none)
 
     // 4. Diverging ?? return / ?? break / ?? continue
-    assertEq(coalesceReturn(15) ?? 0, 15)
+    assertEq(coalesceReturn(15) or 0, 15)
     assertTrue(coalesceReturn(none) == none)
 
     let a: [4](u64 | None) = [10, 20, none, 40]

@@ -33,7 +33,7 @@ fn count(move ticks: thread.LatchReceiver[u64], move ready: thread.PipeSender[u8
     r.send(1)
     var last: u64 = 0
     for {
-        let v = t.recv() ?? break
+        let v = t.recv() or break
         check((v > last))
         last = v
     }
@@ -88,7 +88,7 @@ pub fn main() {
     let f = spawn feed(move tx)
     var from = move rx
     for i in 0..<1000.u32 {
-        let v = from.recv() ?? 0
+        let v = from.recv() or 0
         v.u64.assertEq(i.u64)
     }
     from.close()
@@ -115,10 +115,10 @@ pub fn main() {
     check(s.trySendWith(2, bytes[0..<3]))
     check((!s.trySend(3)))
     s.len.u64.assertEq(2)
-    (r.recv() ?? 0).u64.assertEq(1)
+    (r.recv() or 0).u64.assertEq(1)
     r.data.len.u64.assertEq(16)
     check((!s.trySend(3)))
-    (r.recv() ?? 0).u64.assertEq(2)
+    (r.recv() or 0).u64.assertEq(2)
     r.data[2].u64.assertEq(3)
     s.close()
     check(r.isClosed)

@@ -21,7 +21,7 @@ Comment   := "//" ... newline | "/*" ... "*/"  // block comments nest
 
 - A decimal literal has no leading zero: `010` is an error, and octal is `0o10`.
 - In an `FString`, a `:` outside `( )` and `[ ]` starts the format of the value: `f"{f((a: 1)):4}"`.
-- **Keywords**: `package` `import` `pub` `struct` `enum` `type` `bitstruct` `interface` `impl` `for` `fn` `unsafe` `extern` `let` `var` `return` `become` `if` `else` `break` `continue` `defer` `move` `mut` `const` `self` `true` `false` `none`.
+- **Keywords**: `package` `import` `pub` `struct` `enum` `type` `bitstruct` `interface` `impl` `for` `fn` `unsafe` `extern` `let` `var` `return` `become` `if` `else` `break` `continue` `defer` `move` `mut` `const` `self` `true` `false` `none` `or`.
 - **Contextual words** are ordinary identifiers elsewhere: `view` `of` `as` `error` `static` `in` `is` `not` `bits` `asm` `bitcast` `sizeOf` `offsetOf`.
 - A **member name** may be any identifier or keyword: `x.if`, `S{for: 1}`.
 
@@ -36,7 +36,7 @@ A statement ends at `;`, at a newline, or before the `}` or arm that closes its 
 | The new line starts with | Result |
 | :--- | :--- |
 | `.` `..` `->` | continues |
-| A binary operator that cannot start an expression: `+` `/` `%` `<<` `>>` `^` `\|` `==` `!=` `<` `<=` `>` `>=` `&&` `\|\|` `??` `..<` `..=` | continues |
+| A binary operator that cannot start an expression: `+` `/` `%` `<<` `>>` `^` `\|` `==` `!=` `<` `<=` `>` `>=` `&&` `\|\|` `or` `..<` `..=` | continues |
 | `-` `*` `&` | starts a new statement, because each is also a prefix operator |
 | `(` `[` `{` `is` | starts a new statement |
 
@@ -127,7 +127,7 @@ From the loosest to the tightest binding:
 Expr      := Range Step*
 Step      := ".." ( Member AssignOp Coalesce | "[" Expr "]" AssignOp Coalesce | Member CallArgs? )
 Range     := Coalesce ( ( "..<" | "..=" ) Coalesce )?
-Coalesce  := Binary ( "??" Coalesce )?
+Coalesce  := Binary ( "or" ( ( Ident | "_" ) "=>" ArmBody | Coalesce ) )?
 ```
 
 | Level | Binary operators (left-associative) |
@@ -167,7 +167,7 @@ Primary   := IntLit | FloatLit | StringLit | FString | CharLit | "true" | "false
 
 Closure      := ( "||" | "|" ( ClosureParam % "," )? "|" ) ( Block | Expr )
 ClosureParam := ( "mut" | "move" )? Ident ( ":" TypeAtom )?
-           | "return" Expr? | "break" | "continue"       // for example after `??`
+           | "return" Expr? | "break" | "continue"       // for example after `or`
            | "bitcast" "(" Type "," Expr ")" | "sizeOf" "(" Type ")"
            | "offsetOf" "(" Type "," Member ")"
            | "asm" "(" StringLit ( "," AsmOperand )* ")"

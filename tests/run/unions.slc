@@ -63,7 +63,7 @@ fn lists() {
     let n = l.pop()
     assertTrue(n != none && n.v == none)
     let v = l.pop()
-    assertTrue(v != none && (v.v ?? 0) == 42)
+    assertTrue(v != none && (v.v or 0) == 42)
     assertTrue(l.pop() == none)
 
     var s = List[(v: String | None)].new
@@ -74,7 +74,7 @@ fn lists() {
     assertTrue(e0 != none && e0.v == none)
     let t = s.pop()
     if t != none {
-        let str = move t.v ?? text("")
+        let str = move t.v or text("")
         assertEq(str.len, 46)
     }
 
@@ -101,11 +101,11 @@ fn maps() {
     m.set(text("k"), (v: 123))
     m.set(text("n"), (v: none))
     let g = m.get("k")
-    assertTrue(g != none && (g.v ?? 0) == 123)
+    assertTrue(g != none && (g.v or 0) == 123)
     let n = m.get("n")
     assertTrue(n != none && n.v == none && m.get("missing") == none)
     let r = m.remove("k")
-    assertTrue(r != none && (r.v ?? 0) == 123 && !m.has("k"))
+    assertTrue(r != none && (r.v or 0) == 123 && !m.has("k"))
 
     var o = Map[u32, String | ParseErr].new
     o.set(1, text("a value that is long enough for the heap"))
@@ -127,7 +127,7 @@ pub fn main() {
     let c = withoutIo(0)
     assertTrue(c is String && c.len == 40)
     assertTrue(withoutIo(3) == none && withoutIo(1) == none)
-    let d = textOnly(0) ?? text("")
+    let d = textOnly(0) or text("")
     assertEq(d.len, 40)
     assertTrue(textOnly(2) == none)
     let e = byArm(1)

@@ -87,7 +87,7 @@ fn isSpaceAroundOp(k: TokKind) bool {
         TokKind.Eq | TokKind.PlusEq | TokKind.MinusEq | TokKind.PipeEq | TokKind.AmpEq |
             TokKind.CaretEq | TokKind.ShlEq | TokKind.ShrEq |
             TokKind.EqEq | TokKind.BangEq | TokKind.LT | TokKind.LE | TokKind.GT | TokKind.GE |
-            TokKind.AndAnd | TokKind.OrOr | TokKind.QuestionQuestion | TokKind.FatArrow |
+            TokKind.AndAnd | TokKind.OrOr | TokKind.Or | TokKind.QuestionQuestion | TokKind.FatArrow |
             TokKind.Plus | TokKind.Slash | TokKind.Percent | TokKind.Shl | TokKind.Shr |
             TokKind.Pipe | TokKind.Caret => true
         _ => false
@@ -102,7 +102,7 @@ fn isUnaryContext(prev: TokKind) bool {
             TokKind.MinusEq | TokKind.PipeEq | TokKind.AmpEq | TokKind.CaretEq |
             TokKind.ShlEq | TokKind.ShrEq | TokKind.EqEq | TokKind.BangEq |
             TokKind.LT | TokKind.LE | TokKind.GT | TokKind.GE | TokKind.AndAnd |
-            TokKind.OrOr | TokKind.QuestionQuestion | TokKind.Plus | TokKind.Minus |
+            TokKind.OrOr | TokKind.Or | TokKind.QuestionQuestion | TokKind.Plus | TokKind.Minus |
             TokKind.Star | TokKind.Slash | TokKind.Percent | TokKind.Shl | TokKind.Shr |
             TokKind.Amp | TokKind.Pipe | TokKind.Caret | TokKind.Bang | TokKind.Tilde |
             TokKind.DotDotLT | TokKind.DotDotEq => true
@@ -442,7 +442,7 @@ pub fn formatSource(path: String, src: String, mut diags: DiagBag) (String, bool
         }
         var curInd = if openers.isEmpty { 0 } else { openers[openers.len - 1] + 1 }
         if !itComment && (itKind == TokKind.RBrace || itKind == TokKind.RParen || itKind == TokKind.RBracket) {
-            curInd = openers.pop() ?? 0
+            curInd = openers.pop() or 0
         }
 
         if nl > 0 {

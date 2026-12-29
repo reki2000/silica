@@ -21,9 +21,9 @@ fn res(s: Str, c: bool) Str | E { if c { return s }; E.Bad }
 fn half(n: u32) u32 | None = if n % 2 == 0 { n / 2 } else { none }
 fn both(s: Str, n: u32) usize = s.len + n.usize
 fn dup(s: Str) [2]u32 = [s.len.u32, 1]
-fn early(n: u32) usize | None = both(trim(name()), half(n) ?? return none)
-fn early2(n: u32) String | None { return f"{trim(name())} {half(n) ?? return none} {trim(name())}" }
-fn fails(c: bool) usize | E { return size(opt(trim(name()), c) ?? return E.Bad) }
+fn early(n: u32) usize | None = both(trim(name()), half(n) or return none)
+fn early2(n: u32) String | None { return f"{trim(name())} {half(n) or return none} {trim(name())}" }
+fn fails(c: bool) usize | E { return size(opt(trim(name()), c) or return E.Bad) }
 pub fn main() {
     let n = name().len
     assertEq(size(trim(name())), n)
@@ -37,10 +37,10 @@ pub fn main() {
     assertEq(sum(first(mk4())), 26)
     assertEq(sum(first([1.u32, 2, 3])), 6)
     assertEq(ints().len, 2)
-    assertEq(size(opt(name(), true) ?? "x"), n)
-    assertEq(size(opt(name(), false) ?? trim("xy")), 2)
-    assertEq(size(opt("abc", true) ?? trim(name())), 3)
-    assertEq(size(opt("abc", false) ?? trim(name())), n)
+    assertEq(size(opt(name(), true) or "x"), n)
+    assertEq(size(opt(name(), false) or trim("xy")), 2)
+    assertEq(size(opt("abc", true) or trim(name())), 3)
+    assertEq(size(opt("abc", false) or trim(name())), n)
     assertTrue(opt(name(), true) is not None)
     assertEq(dup(trim(name()))[0], n.u32)
     let d = dup(trim(name()))
@@ -55,8 +55,8 @@ pub fn main() {
     out ..push(trim(name())) ..push(f"{trim(name())}")
     assertEq(out.len, 3 * n)
     for k in 0..<3.u32 {
-        let z = both(trim(name()), half(k) ?? continue)
-        let y = both(name(), half(k) ?? continue)
+        let z = both(trim(name()), half(k) or continue)
+        let y = both(name(), half(k) or continue)
         assertEq(z, y)
     }
     assertTrue(early(3) == none)

@@ -42,6 +42,7 @@ enum TokKind {
     True
     False
     None
+    Or
 
     // Delimiters and special punctuation
     LParen
@@ -144,6 +145,7 @@ pub fn lookupKeyword(s: String) TokKind {
         "true" => TokKind.True
         "false" => TokKind.False
         "none" => TokKind.None
+        "or" => TokKind.Or
         _ => TokKind.Ident
     }
 }
@@ -186,6 +188,7 @@ pub fn tokKindName(k: TokKind) Str {
         TokKind.True => "true"
         TokKind.False => "false"
         TokKind.None => "none"
+        TokKind.Or => "or"
         TokKind.LParen => "("
         TokKind.RParen => ")"
         TokKind.LBrace => "{"

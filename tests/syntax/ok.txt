@@ -47,7 +47,7 @@ fn f(a: u32, b: u32) u32 {
         && b == 2
         || a < b
     let z = m.get(a)
-        ?? 7
+        or 7
     let r = a
         ..<b
     let s = a +
@@ -159,7 +159,9 @@ package a
 fn f() u32 {
     let a = f"x={x:04x} {{}} {g("q")}"
     let b = x + 1
-    let c = x ?? return 3
+    let c = x or return 3
+    let c2 = x or e => return e
+    let c3 = x or e => { f(e); 0 }
     let d = P{a: 1, b}
     let e = p->a + (*p).b + *q
     let g = &mut x

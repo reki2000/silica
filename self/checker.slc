@@ -1190,7 +1190,7 @@ impl CheckerState {
                 none => {}
             }
             if self.constSubst.get(self.substNames[i]) {
-                v: u64 => consts.push(PendingSubst{name: i.u32, typeId: self.constSubstTypes.get(self.substNames[i]) ?? TY_USIZE, value: v})
+                v: u64 => consts.push(PendingSubst{name: i.u32, typeId: self.constSubstTypes.get(self.substNames[i]) or TY_USIZE, value: v})
                 none => {}
             }
         }
@@ -1219,7 +1219,7 @@ impl CheckerState {
             }
             if self.constSubst.get(self.substNames[i]) {
                 v: u64 => {
-                    let t = self.constSubstTypes.get(self.substNames[i]) ?? TY_USIZE
+                    let t = self.constSubstTypes.get(self.substNames[i]) or TY_USIZE
                     self.pendingConsts.push(PendingSubst{name: i.u32, typeId: t, value: v})
                 }
                 none => {}
@@ -1958,7 +1958,7 @@ impl CheckerState {
     // If an interface parameter gets a struct, looks for a `view` of it that implements the interface.
     mut fn viewForInterface(ast: Ast, pname: String, argT: u32) u32 {
         if argT == TY_ERROR || self.prog.types.kindOf(argT) != TyKind.Struct { return argT }
-        let idid = self.interfaceMap.get(self.pkgKey(self.curPkg, pname)) ?? NO_ID
+        let idid = self.interfaceMap.get(self.pkgKey(self.curPkg, pname)) or NO_ID
         if idid == NO_ID || ast.decls[idid].itemsLen == 0 { return argT }
         let m0 = ast.strs[ast.decls[ast.u32Pool[ast.decls[idid].itemsStart]].name].clone
         var sk = self.prog.types.mangleOf(argT)
@@ -2031,9 +2031,9 @@ impl CheckerState {
                 self.err(mut diags, ex.sp, move quote1("cannot infer `", pname, "` from the arguments; write it in brackets, as in `f[X](...)`"))
             }
             if isType {
-                targs.push(self.viewForInterface(ast, pname, types.get(pname) ?? TY_ERROR))
+                targs.push(self.viewForInterface(ast, pname, types.get(pname) or TY_ERROR))
             } else {
-                cargs.push(consts.get(pname) ?? 0)
+                cargs.push(consts.get(pname) or 0)
             }
             pi += 2
         }
@@ -2330,7 +2330,7 @@ impl CheckerState {
                                         if self.constSubst.get(anm) {
                                             cv: u64 => cargs.push(cv)
                                             none => {
-                                                let cid = self.prog.constMap.get(self.pkgKey(self.curPkg, anm)) ?? NO_ID
+                                                let cid = self.prog.constMap.get(self.pkgKey(self.curPkg, anm)) or NO_ID
                                                 let cv = if cid == NO_ID { (0.u64, false) } else { self.evalConstIntDepth(mut ast, self.prog.consts[cid].valExpr, 0, mut diags) }
                                                 if !cv.1 { self.err(mut diags, atn.sp, move quote1("`", anm, "` is not an integer constant")) }
                                                 cargs.push(cv.0)
@@ -3511,7 +3511,7 @@ impl CheckerState {
         if fi.kind != TyKind.Union { return false }
         var place = eid
         if ast.exprs[eid].kind == ExprKind.Unary && ast.exprs[eid].uOp == UnaryOp.Move { place = ast.exprs[eid].lhsId }
-        let left = if ast.exprs[place].kind == ExprKind.Ident && self.prog.exprRes[place].kind == ResKind.Local { self.leftMasks.get(place) ?? 0 } else { 0 }
+        let left = if ast.exprs[place].kind == ExprKind.Ident && self.prog.exprRes[place].kind == ResKind.Local { self.leftMasks.get(place) or 0 } else { 0 }
         for i in 0..<fi.elemsLen {
             if (left == 0 || ((left >> i) & 1) != 0) && !self.hasMember(to, self.prog.types.elemPool[(fi.elemsStart + i).usize]) { return false }
         }
@@ -3585,7 +3585,7 @@ impl CheckerState {
             // an inner loop that found no use for its variable may find one with the new type
             for i in firstInner..<self.loopsDone.len {
                 let inner = self.loopsDone[i]
-                if (self.loopTypes.get(inner) ?? NO_ID) == TY_USIZE { let _ = self.loopTypes.remove(inner) }
+                if (self.loopTypes.get(inner) or NO_ID) == TY_USIZE { let _ = self.loopTypes.remove(inner) }
             }
         }
         self.loopsDone.push(sid)
@@ -4212,26 +4212,76 @@ impl CheckerState {
             }
             ExprKind.Coalesce => {
                 let lt = self.checkExpr(mut ast, ex.lhsId, NO_ID, mut diags)
-                if lt != TY_ERROR && self.prog.types.kindOf(lt) == TyKind.Option {
-                    let inner = self.prog.types.infos[lt].elem
-                    let _ = self.checkExpr(mut ast, ex.rhsId, inner, mut diags)
-                    let _astArg30 = ast.exprs[ex.rhsId].sp
-                    let _ = self.unifyAssign(mut ast, inner, ex.rhsId, _astArg30, mut diags)
-                    res = inner
-                } else if self.prog.types.hasNone(lt) {
-                    // a union without its last member, `None`
-                    let ui = self.prog.types.infos[lt]
-                    var rest = List[u32].new
-                    for i in 0..<ui.elemsLen - 1 { rest.push(self.prog.types.elemPool[(ui.elemsStart + i).usize]) }
-                    res = self.prog.types.makeUnion(rest)
-                    let _ = self.checkExpr(mut ast, ex.rhsId, res, mut diags)
-                    let rSp = ast.exprs[ex.rhsId].sp
-                    let _ = self.unifyAssign(mut ast, res, ex.rhsId, rSp, mut diags)
+                var okList = List[u32].new
+                var failList = List[u32].new
+                if lt != TY_ERROR {
+                    let lti = self.prog.types.infos[lt]
+                    if lti.kind == TyKind.Option {
+                        if self.prog.isErrorType(lti.elem) {
+                            failList.push(lti.elem)
+                            failList.push(TY_NONE)
+                        } else {
+                            okList.push(lti.elem)
+                            failList.push(TY_NONE)
+                        }
+                    } else if lti.kind == TyKind.Union {
+                        for i in 0..<lti.elemsLen {
+                            let mt = self.prog.types.elemPool[(lti.elemsStart + i).usize]
+                            if mt == TY_NONE || self.prog.isErrorType(mt) {
+                                failList.push(mt)
+                            } else {
+                                okList.push(mt)
+                            }
+                        }
+                    } else if lt == TY_NONE || self.prog.isErrorType(lt) {
+                        failList.push(lt)
+                    }
+                }
+                if failList.len > 0 {
+                    let okT = if okList.len == 0 {
+                        TY_VOID
+                    } else if okList.len == 1 {
+                        okList[0]
+                    } else {
+                        self.prog.types.makeUnion(okList)
+                    }
+                    let failT = if failList.len == 1 {
+                        failList[0]
+                    } else {
+                        self.prog.types.makeUnion(failList)
+                    }
+                    self.prog.exprRes[eid] = mkExprRes(ResKind.None, failT, okT, false)
+                    if ex.textId != NO_ID {
+                        self.pushScope()
+                        let bname = ast.strs[ex.textId].clone
+                        if bname != "_" {
+                            self.defineVar(move bname, failT, false, false)
+                        }
+                        let _ = self.checkExpr(mut ast, ex.rhsId, okT, mut diags)
+                        self.popScope()
+                    } else {
+                        let _ = self.checkExpr(mut ast, ex.rhsId, okT, mut diags)
+                    }
+                    if okT != TY_VOID {
+                        let rSp = ast.exprs[ex.rhsId].sp
+                        let _ = self.unifyAssign(mut ast, okT, ex.rhsId, rSp, mut diags)
+                    }
+                    res = okT
                 } else {
                     if lt != TY_ERROR {
-                        self.err(mut diags, ast.exprs[ex.lhsId].sp, move String.from("`??` left-hand side must be a `T | None`"))
+                        self.err(mut diags, ast.exprs[ex.lhsId].sp, move String.from("`or` left-hand side must contain `None` or an `error` type"))
                     }
-                    res = self.checkExpr(mut ast, ex.rhsId, expected, mut diags)
+                    if ex.textId != NO_ID {
+                        self.pushScope()
+                        let bname = ast.strs[ex.textId].clone
+                        if bname != "_" {
+                            self.defineVar(move bname, TY_ERROR, false, false)
+                        }
+                        res = self.checkExpr(mut ast, ex.rhsId, expected, mut diags)
+                        self.popScope()
+                    } else {
+                        res = self.checkExpr(mut ast, ex.rhsId, expected, mut diags)
+                    }
                 }
             }
             ExprKind.Range => {
@@ -4936,7 +4986,7 @@ impl CheckerState {
     // the package of all members, so that no other package can add some.
     mut fn unionImplTarget(mut ast: Ast, did: u32, key: String, mut diags: DiagBag) u32 {
         let sp = ast.decls[did].sp
-        let aid = self.typeAliasMap.get(key) ?? return NO_ID
+        let aid = self.typeAliasMap.get(key) or return NO_ID
         let node = ast.decls[aid].typeId
         let t = if ast.decls[aid].tparamsLen > 0 { TY_ERROR } else { self.resolveType(mut ast, node, mut diags) }
         let ti = self.prog.types.infos[t]
@@ -5136,7 +5186,7 @@ impl CheckerState {
         if self.constSubst.get(name) {
             cv: u64 => {
                 // the parameter becomes a literal that keeps its type
-                let t = self.constSubstTypes.get(name) ?? TY_USIZE
+                let t = self.constSubstTypes.get(name) or TY_USIZE
                 self.prog.exprRes[eid] = mkExprRes(ResKind.None, NO_ID, NO_ID, false)
                 if t == TY_BOOL {
                     ast.exprs[eid].kind = ExprKind.BoolLit
@@ -5565,7 +5615,7 @@ impl CheckerState {
                     ast.exprs[eid].kind = ExprKind.IntLit
                     ast.exprs[eid].textId = ast.internStr(move s)
                     self.prog.exprRes[eid] = mkExprRes(ResKind.None, NO_ID, NO_ID, false)
-                    return self.constSubstTypes.get(name) ?? TY_USIZE
+                    return self.constSubstTypes.get(name) or TY_USIZE
                 }
                 none => {}
             }
@@ -6830,7 +6880,7 @@ impl CheckerState {
         let cname = if hasDot { String.fromSlice(name, dot + 1, name.len) } else { name.clone }
         let ckey = self.pkgKey(pkg, cname)
         if (!hasDot || self.hasImport(pkg)) && self.prog.constMap.has(ckey) {
-            let cidC = self.prog.constMap.get(ckey) ?? 0
+            let cidC = self.prog.constMap.get(ckey) or 0
             let cv = self.evalConstIntDepth(mut ast, self.prog.consts[cidC].valExpr, 0, mut diags)
             if cv.1 {
                 var vs = String.new
@@ -7271,7 +7321,7 @@ impl CheckerState {
     // come from the arms of the source each time, since a check can change a body.
     mut fn expandInlineIf(mut ast: Ast, eid: u32, mut diags: DiagBag) bool {
         let ex = ast.exprs[eid]
-        let src = self.inlineArms.get(eid) ?? ex.itemsStart.u64 << 32 | ex.itemsLen.u64
+        let src = self.inlineArms.get(eid) or ex.itemsStart.u64 << 32 | ex.itemsLen.u64
         if !self.inlineArms.has(eid) {
             self.inlineArms.set(eid, src)
             if ast.exprs[ex.lhsId].kind != ExprKind.Ident {
@@ -7371,7 +7421,7 @@ impl CheckerState {
         let name = ast.strs[scrut.textId].clone
         let v = self.findVar(name)
         let oldValue = self.constSubst.get(name)
-        let oldType = self.constSubstTypes.get(name) ?? TY_USIZE
+        let oldType = self.constSubstTypes.get(name) or TY_USIZE
         self.setConstSubst(move name.clone, caseBoundValue(ast, ast.caseItems[ast.u32Pool[arm.itemsStart]].textId).0)
         self.constSubstTypes.set(move name.clone, st)
         let loopIdx = if v.1 { self.vars[v.0].loopIdx } else { NO_ID }
@@ -7765,7 +7815,7 @@ impl CheckerState {
                             let cname = ast.strs[ci.auxTextId].clone
                             let ckey = self.pkgKey(pkg, cname)
                             if self.hasImport(pkg) && self.prog.constMap.has(ckey) {
-                                let cidC = self.prog.constMap.get(ckey) ?? 0
+                                let cidC = self.prog.constMap.get(ckey) or 0
                                 let cv = self.evalConstIntDepth(mut ast, self.prog.consts[cidC].valExpr, 0, mut diags)
                                 if cv.1 {
                                     var vs = f"{cv.0}"

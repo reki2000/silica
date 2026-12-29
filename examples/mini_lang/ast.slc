@@ -23,7 +23,7 @@ impl Arena {
     fn eval(id: u32, env: Map[String, u64]) u64 {
         if exprs[id] {
             IntLit{val} => val
-            Var{name} => env.get(name) ?? 0
+            Var{name} => env.get(name) or 0
             Add{lhs, rhs} => eval(lhs, env) + eval(rhs, env)
             Mul{lhs, rhs} => eval(lhs, env) * eval(rhs, env)
         }

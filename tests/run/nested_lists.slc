@@ -28,7 +28,7 @@ pub fn main() {
     assertEq(buckets[0].items.len.u64, 2)
     assertEq(buckets[0].items[0].u64, 10)
     assertEq(buckets[0].items[1].u64, 20)
-    assertEq((buckets[0].tags.get("a") ?? 0).u64, 77)
-    assertEq((buckets[0].tags.get("b") ?? 0).u64, 88)
+    assertEq((buckets[0].tags.get("a") or 0).u64, 77)
+    assertEq((buckets[0].tags.get("b") or 0).u64, 88)
     os.println("NESTED_LIST_MUT_OK")
 }

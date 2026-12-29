@@ -11,7 +11,7 @@ Prioritized core principles:
 2. **Pragmatic static safety (ownership without lifetime complexity)**:
    Explicit `mut`/`move`, automatic deterministic `drop`, and second-class borrows (slices and `view`s) statically prevent memory errors and aliasing bugs without lifetime annotation noise. Low-level operations are isolated in `unsafe`.
 3. **Minimal symbols & keywords with low real-world boilerplate**:
-   Unify overlapping mechanisms to keep symbols and reserved words small (`T | E` + `None` unions, flow-sensitive narrowing, unified `if` branching with `=>` / `_ =>`, contextual `is` and built-in `None` without reserving new keywords) while eliminating frequent boilerplate (colon-free type annotations, optional semicolons, `()` omission on reads, `..` cascades, and `??` default coalescing).
+   Unify overlapping mechanisms to keep symbols and reserved words small (`T | E` + `None` unions, flow-sensitive narrowing, unified `if` branching with `=>` / `_ =>`, contextual `is` and built-in `None` without reserving new keywords) while eliminating frequent boilerplate (optional semicolons, `()` omission on reads, `..` cascades, and `or` default/failure coalescing).
 4. **"What you see is what runs" transparency & unambiguous grammar for fast compilation**:
    No implicit numeric conversions or hidden runtime costs (no implicit union-to-union retagging or silent copies); memory layout, control flow, and ownership transfers remain visible in source. An unambiguous grammar (minimal lookahead, local type inference, single-pass linear analysis) keeps compile times fast and the compiler simple enough to self-host (`self/`). `--debug` enables thorough runtime checks with zero release overhead.
 
@@ -311,9 +311,9 @@ impl Bus for CpuBus {
 - **Tuples, Unions & Error Propagation**:
   - Destructuring: `let (hi, lo) = cpu.mulU32(a, b)`, indexing `t.0`, `t.1`, and named tuple fields `(index: u32, doubled: u32)` accessible via `.index` or `.0`. A tuple converts by position to one without names, and back; two tuples whose names or order differ do not convert (`E0201`). `let (h, w) = size()` with `fn size() (w: u32, h: u32)` warns (`W0203`).
   - The result of a generic declaration must keep its cases apart: `pop` on a `List[u32 | None]` is an error, since `none` could be the element or the end of the list. The same goes for `T | None` and `T | IoErr` when `T` has that member already. Store a tuple with one name: `List[(v: u32 | None)]`, `l.push((v: none))`.
-  - Unions: `T | E` (a member, or a union whose members are all in the target, converts by itself; not for a `mut` argument, and not inside `List` and other types), `x is Pattern` (with `&&` binding propagation into the RHS of `&&` and the `then` block: `if e is Binary{lhs, rhs} && lhs == rhs { ... }`), `x is A | B`, `x is Error`, `None` type / `none` value, and `??` coalescing on any union containing `None` (`A | B | None ?? fallback` yields `A | B`; diverging RHS `?? return ...`, `?? break`, `?? continue`, and `?? os.exit(code)` are supported).
+  - Unions: `T | E` (a member, or a union whose members are all in the target, converts by itself; not for a `mut` argument, and not inside `List` and other types), `x is Pattern` (with `&&` binding propagation into the RHS of `&&` and the `then` block: `if e is Binary{lhs, rhs} && lhs == rhs { ... }`), `x is A | B`, `x is Error`, `None` type / `none` value, and `or` coalescing on any union containing `None` or `error` types (`A | B | None or fallback` yields `A | B`; diverging RHS `or return ...`, `or break`, `or continue`, and `or os.exit(code)` are supported, as well as failure binding `expr or e => ArmBody` where `e` has the union of stripped `None`/`error` members).
   - **Niche optimization**: `T | None` automatically omits the tag byte for `u1..u7`, `u9..u15`, `u17..u31`, `u33..u63`, `bool`, `Own[T]`, and `fn(...)` (e.g., `sizeOf(u31 | None) == 4`, `sizeOf(bool | None) == 1`, `sizeOf(Own[T] | None) == 8`).
-  - Error types: Declare them with `error enum IoErr { NotFound, Denied }` and `error struct ParseErr { line: u32, msg: String }` (`error` is a contextual top-level keyword). `type AppErr = IoErr | ParseErr` groups them, and a smaller group goes to a larger one by itself. Test or match all error members at once with `x is Error` or `e: Error =>`. Pass an error on with `let v = f()` and `if v is Error { return v }`; `v` is the value after it. Pass `None` on with `f() ?? return none`. There is no `?` operator (`E0101`).
+  - Error types: Declare them with `error enum IoErr { NotFound, Denied }` and `error struct ParseErr { line: u32, msg: String }` (`error` is a contextual top-level keyword). `type AppErr = IoErr | ParseErr` groups them, and a smaller group goes to a larger one by itself. Test or match all error members at once with `x is Error` or `e: Error =>`. Handle or propagate errors in one expression with `parse(s) or e => return e` (or `or e => { log(e); fallback }`), and `None` with `find(k) or return none`. There is no `?` or `??` operator (`E0101`).
 - **Unified `if` (statement or expression; boolean, pattern/value, or tagless)**:
   - Simple boolean form: `if cond { ... } else if cond2 { ... } else { ... }`.
   - Pattern / value / union-type form (when the first arm inside `{ ... }` has `=>`): supports integers, characters, strings (`"auto" | "break" => ...`), and constants, ranges of them (`1..=5`, `'a'..='z'`, `0..<LIMIT`), multi-pattern `|` lists (`1 | 2 => 10`), single-line comma-separated arms (`if n { 1 | 2 => 10, 3 => 20, _ => 0 }`), `Enum.Variant` or `.Variant`, struct destructuring (`Binary{lhs, rhs, ..} =>`, `Binary{lhs: l, ..} =>`), tuple patterns (`(a: u32, b: u32) =>`), union type arms (`T =>`, `v: T =>`, `A | B =>`, `pkg.T =>`, `[4]u8 =>`, `buf: [4]u8 =>`), `none`, `bits(...)` patterns, pattern guards (`pat if cond => ...`), and `_ =>` (default/catch-all, narrowing the scrutinee to remaining uncovered members). Multi-statement arm bodies (or `let`/`var`/`for`/`defer`) use `{ ... }`.
@@ -380,7 +380,7 @@ A `let` variable, a parameter without `mut` or `move`, a loop variable, and a na
   | Any other type | borrow | `move s` or `s.clone` (`E0305`) |
 
   - `move` can be left out when a function returns a variable of its own, also in a tuple (`return (a, b)`), and when a block gives a variable declared in it.
-  - `??` takes the value out of its operand without `move`.
+  - `or` takes the value out of its operand without `move` (when binding `x or e => ...` on an existing variable, `e` borrows `x` unless written `move x or e => ...`, matching `if` pattern bindings).
   - The compiler leaves out the copy of `let c = s` if `s` does not change while `c` is in use. A copy of more than 64 bytes that stays gives a warning (`W0204`); write `s.clone` if it is intended.
 - **Explicit copies**: These methods copy plain data:
   - `value.clone` copies an array or a struct: `saved = regs.clone`.
@@ -427,7 +427,7 @@ fn deviceMain(move rx: thread.PipeReceiver[ToDevice], move tx: thread.PipeSender
     var pipe = move rx
     var out = move tx
     for {
-        let m = pipe.recv() ?? break      // waits; `none` when the sender is gone
+        let m = pipe.recv() or break      // waits; `none` when the sender is gone
         if m {
             Data => feed(pipe.data)        // the bytes that came with the message
             Mark{n} => out.send(Reached{n})

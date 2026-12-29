@@ -13,7 +13,7 @@ pub struct Params {
 
 pub fn main() {
     var cfg = gpu.DeviceConfig.defaults
-    var dev = gpu.open(cfg) ?? os.exit(1)
+    var dev = gpu.open(cfg) or os.exit(1)
     var dst = gpu.Buffer[u32].storageRW(mut dev, 4, "dst")
     var ring = gpu.Ring[u32].new(mut dev, 4, 2, "stage")
     var pr = gpu.ParamRing[Params].new(mut dev, 4, 2, "params")
@@ -21,16 +21,16 @@ pub fn main() {
 
     ring.nextFrame()
     pr.nextFrame()
-    var lease = ring.alloc(2) ?? os.exit(1)
+    var lease = ring.alloc(2) or os.exit(1)
     let s = lease.slice()
     s[0] = 0x11223344
     s[1] = 0x55667788
     let span = ring.commit(move lease)
     assertTrue(ring.alloc(100) == none)
-    let _off = pr.push(Params{count: 2, _pad0: 0, _pad1: 0, _pad2: 0}) ?? os.exit(1)
-    let _o1 = pr.push(Params{count: 3, _pad0: 0, _pad1: 0, _pad2: 0}) ?? os.exit(1)
-    let _o2 = pr.push(Params{count: 4, _pad0: 0, _pad1: 0, _pad2: 0}) ?? os.exit(1)
-    let _o3 = pr.push(Params{count: 5, _pad0: 0, _pad1: 0, _pad2: 0}) ?? os.exit(1)
+    let _off = pr.push(Params{count: 2, _pad0: 0, _pad1: 0, _pad2: 0}) or os.exit(1)
+    let _o1 = pr.push(Params{count: 3, _pad0: 0, _pad1: 0, _pad2: 0}) or os.exit(1)
+    let _o2 = pr.push(Params{count: 4, _pad0: 0, _pad1: 0, _pad2: 0}) or os.exit(1)
+    let _o3 = pr.push(Params{count: 5, _pad0: 0, _pad1: 0, _pad2: 0}) or os.exit(1)
     assertTrue(pr.push(Params{count: 6, _pad0: 0, _pad1: 0, _pad2: 0}) == none)
 
     var enc = dev.encoder()

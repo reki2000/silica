@@ -2362,12 +2362,32 @@ impl ParserState {
     mut fn parseCoalesce(sm: SourceMap, toks: List[Token], mut ast: Ast, mut diags: DiagBag, allowStructLit: bool) u32 {
         let left = self.parseBinary(sm, toks, mut ast, mut diags, 1, allowStructLit)
         if self.at(toks, TokKind.QuestionQuestion) {
+            self.errCurPlain(toks, mut diags, "`??` was removed; use `or` instead")
             self.advance(toks)
             let right = self.parseCoalesce(sm, toks, mut ast, mut diags, allowStructLit)
             let sp = makeSpan(self.fileId, ast.exprs[left].sp.start, ast.exprs[right].sp.end)
             var ex = mkEmptyExpr(ExprKind.Coalesce, sp)
             ex.lhsId = left
             ex.rhsId = right
+            return ast.addExpr(ex)
+        }
+        if self.at(toks, TokKind.Or) {
+            self.advance(toks)
+            var bindName: u32 = NO_ID
+            var right: u32 = NO_ID
+            if (self.at(toks, TokKind.Ident) || self.at(toks, TokKind.Underscore)) && self.peek(toks, 1).kind == TokKind.FatArrow {
+                let bt = self.advance(toks)
+                bindName = ast.internStr(move tokText(sm, bt))
+                self.advance(toks) // =>
+                right = self.parseSwitchArmBody(sm, toks, mut ast, mut diags)
+            } else {
+                right = self.parseCoalesce(sm, toks, mut ast, mut diags, allowStructLit)
+            }
+            let sp = makeSpan(self.fileId, ast.exprs[left].sp.start, ast.exprs[right].sp.end)
+            var ex = mkEmptyExpr(ExprKind.Coalesce, sp)
+            ex.lhsId = left
+            ex.rhsId = right
+            ex.textId = bindName
             return ast.addExpr(ex)
         }
         left
@@ -2615,7 +2635,7 @@ impl ParserState {
                     if cur.afterNl {
                         return expr
                     }
-                    self.errCurPlain(toks, mut diags, "Silica has no `?` operator; write `x ?? return none`, or `if x is Error { return x }` for an error")
+                    self.errCurPlain(toks, mut diags, "Silica has no `?` operator; write `x or return none`, or `x or e => return e` for an error")
                     self.advance(toks)
                 }
                 TokKind.LBrace => {
@@ -3666,7 +3686,7 @@ impl ParserState {
         if k == TokKind.Return {
             self.advance(toks)
             var val: u32 = NO_ID
-            if !self.cur(toks).afterNl && !self.at(toks, TokKind.Comma) && !self.at(toks, TokKind.Semicolon) && !self.at(toks, TokKind.RBrace) && !self.at(toks, TokKind.EOF) {
+            if !self.cur(toks).afterNl && !self.at(toks, TokKind.Comma) && !self.at(toks, TokKind.Semicolon) && !self.at(toks, TokKind.RBrace) && !self.at(toks, TokKind.RParen) && !self.at(toks, TokKind.RBracket) && !self.at(toks, TokKind.EOF) {
                 val = self.parseExpr(sm, toks, mut ast, mut diags, true)
             }
             var st = mkEmptyStmt(StmtKind.Return, self.spanFrom(toks, start))
@@ -3674,10 +3694,22 @@ impl ParserState {
             stmts.push(ast.addStmt(st))
         } else if k == TokKind.Break {
             self.advance(toks)
-            stmts.push(ast.addStmt(mkEmptyStmt(StmtKind.Break, start)))
+            var st = mkEmptyStmt(StmtKind.Break, start)
+            if self.at(toks, TokKind.Ident) && !self.cur(toks).afterNl {
+                let lt = self.advance(toks)
+                st.labelId = ast.internStr(move tokText(sm, lt))
+                st.sp = self.spanFrom(toks, start)
+            }
+            stmts.push(ast.addStmt(st))
         } else if k == TokKind.Continue {
             self.advance(toks)
-            stmts.push(ast.addStmt(mkEmptyStmt(StmtKind.Continue, start)))
+            var st = mkEmptyStmt(StmtKind.Continue, start)
+            if self.at(toks, TokKind.Ident) && !self.cur(toks).afterNl {
+                let lt = self.advance(toks)
+                st.labelId = ast.internStr(move tokText(sm, lt))
+                st.sp = self.spanFrom(toks, start)
+            }
+            stmts.push(ast.addStmt(st))
         } else if k == TokKind.Become {
             self.advance(toks)
             let call = self.parseExpr(sm, toks, mut ast, mut diags, true)
