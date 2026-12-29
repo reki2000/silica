@@ -40,19 +40,17 @@ pub fn emitCHeader(ast Ast, prog CheckedProg) String {
         let st = prog.structs[si]
         if !declHasAttrName(ast, st.declId, "repr") { continue }
         let sname = prog.strs[st.nameId].clone
-        out.pushByte('\n')
+        out.push('\n')
         if st.fieldsLen == 0 {
-            out.pushStr("typedef struct "); out.pushString(sname.clone); out.pushByte(' '); out.pushString(sname); out.pushStr(";\n")
+            out.push(f"typedef struct {sname} {sname};\n")
             continue
         }
-        out.pushStr("typedef struct "); out.pushString(sname.clone); out.pushStr(" {\n")
+        out.push(f"typedef struct {sname} {{\n")
         for j in 0..<st.fieldsLen {
             let f = prog.structFields[(st.fieldsStart + j).usize]
-            out.pushStr("    ")
-            out.pushString(cDeclStr(prog, f.typeId, cIdent(prog.strs[f.nameId])))
-            out.pushStr(";\n")
+            out.push(f"    {cDeclStr(prog, f.typeId, cIdent(prog.strs[f.nameId]))};\n")
         }
-        out.pushStr("} "); out.pushString(sname); out.pushStr(";\n")
+        out.push(f"}} {sname};\n")
     }
 
     // Exported functions
@@ -60,40 +58,32 @@ pub fn emitCHeader(ast Ast, prog CheckedProg) String {
     for fi in 0..<prog.funcs.len {
         let fnInfo = prog.funcs[fi]
         if !fnInfo.isExport && !fnInfo.isExportWasm { continue }
-        if !anyFn { out.pushByte('\n'); anyFn = true }
-        out.pushString(cTypeStr(prog, fnInfo.retType))
-        out.pushByte(' ')
-        out.pushString(prog.strs[fnInfo.nameId])
-        out.pushByte('(')
+        if !anyFn { out.push('\n'); anyFn = true }
+        out.push(f"{cTypeStr(prog, fnInfo.retType)} {prog.strs[fnInfo.nameId]}(")
         if fnInfo.paramsLen == 0 {
-            out.pushStr("void")
+            out.push("void")
         } else {
             for j in 0..<fnInfo.paramsLen {
-                if j > 0 { out.pushStr(", ") }
+                if j > 0 { out.push(", ") }
                 let p = prog.funcParams[(fnInfo.paramsStart + j).usize]
                 let pname = cIdent(prog.strs[p.nameId])
                 if p.mode == ParamMode.Mut {
-                    out.pushString(cTypeStr(prog, p.typeId))
-                    out.pushStr("* ")
-                    out.pushString(pname)
+                    out.push(f"{cTypeStr(prog, p.typeId)}* {pname}")
                 } else {
-                    out.pushString(cDeclStr(prog, p.typeId, pname))
+                    out.push(cDeclStr(prog, p.typeId, pname))
                 }
             }
         }
-        out.pushStr(");\n")
+        out.push(");\n")
     }
 
-    out.pushStr("\n#ifdef __cplusplus\n}\n#endif\n")
+    out.push("\n#ifdef __cplusplus\n}\n#endif\n")
     out
 }
 
 fn dartNativeType(prog CheckedProg, tid u32, isMut bool) String {
     if isMut {
-        var s = String.from("ffi.Pointer<")
-        s.pushString(dartNativeType(prog, tid, false))
-        s.pushByte('>')
-        return s
+        return f"ffi.Pointer<{dartNativeType(prog, tid, false)}>"
     }
     if tid == NO_ID || tid.usize >= prog.types.infos.len { return String.from("ffi.Void") }
     let ti = prog.types.infos[tid]
@@ -119,10 +109,7 @@ fn dartNativeType(prog CheckedProg, tid u32, isMut bool) String {
             if ti.width <= 32 { String.from("ffi.Float") } else { String.from("ffi.Double") }
         }
         TyKind.Ptr | TyKind.Own => {
-            var s = String.from("ffi.Pointer<")
-            s.pushString(dartNativeType(prog, ti.elem, false))
-            s.pushByte('>')
-            s
+            f"ffi.Pointer<{dartNativeType(prog, ti.elem, false)}>"
         }
         TyKind.Struct => prog.strs[prog.structs[ti.declId].nameId].clone
         _ => String.from("ffi.Int64")
@@ -153,44 +140,36 @@ pub fn emitDartFfi(ast Ast, prog CheckedProg) String {
         let st = prog.structs[si]
         if !declHasAttrName(ast, st.declId, "repr") { continue }
         let sname = prog.strs[st.nameId].clone
-        out.pushStr("final class "); out.pushString(sname); out.pushStr(" extends ffi.Struct {\n")
+        out.push(f"final class {sname} extends ffi.Struct {{\n")
         for j in 0..<st.fieldsLen {
             let f = prog.structFields[(st.fieldsStart + j).usize]
             let nt = dartNativeType(prog, f.typeId, false)
             let dt = dartValueType(prog, f.typeId, false)
             if prog.types.kindOf(f.typeId) == TyKind.Int || prog.types.kindOf(f.typeId) == TyKind.Float || prog.types.kindOf(f.typeId) == TyKind.Bool {
-                out.pushStr("  @"); out.pushString(nt); out.pushStr("()\n")
+                out.push(f"  @{nt}()\n")
             }
-            out.pushStr("  external "); out.pushString(dt); out.pushByte(' '); out.pushString(prog.strs[f.nameId]); out.pushStr(";\n")
+            out.push(f"  external {dt} {prog.strs[f.nameId]};\n")
         }
-        out.pushStr("}\n\n")
+        out.push("}\n\n")
     }
 
     for fi in 0..<prog.funcs.len {
         let fnInfo = prog.funcs[fi]
         if !fnInfo.isExport && !fnInfo.isExportWasm { continue }
         let fname = prog.strs[fnInfo.nameId].clone
-        out.pushStr("@ffi.Native<")
-        out.pushString(dartNativeType(prog, fnInfo.retType, false))
-        out.pushStr(" Function(")
+        out.push(f"@ffi.Native<{dartNativeType(prog, fnInfo.retType, false)} Function(")
         for j in 0..<fnInfo.paramsLen {
-            if j > 0 { out.pushStr(", ") }
+            if j > 0 { out.push(", ") }
             let p = prog.funcParams[(fnInfo.paramsStart + j).usize]
-            out.pushString(dartNativeType(prog, p.typeId, p.mode == ParamMode.Mut))
+            out.push(dartNativeType(prog, p.typeId, p.mode == ParamMode.Mut))
         }
-        out.pushStr(")>(symbol: '"); out.pushString(fname.clone); out.pushStr("')\nexternal ")
-        out.pushString(dartValueType(prog, fnInfo.retType, false))
-        out.pushByte(' ')
-        out.pushString(fname)
-        out.pushByte('(')
+        out.push(f")>(symbol: '{fname}')\nexternal {dartValueType(prog, fnInfo.retType, false)} {fname}(")
         for j in 0..<fnInfo.paramsLen {
-            if j > 0 { out.pushStr(", ") }
+            if j > 0 { out.push(", ") }
             let p = prog.funcParams[(fnInfo.paramsStart + j).usize]
-            out.pushString(dartValueType(prog, p.typeId, p.mode == ParamMode.Mut))
-            out.pushByte(' ')
-            out.pushString(prog.strs[p.nameId])
+            out.push(f"{dartValueType(prog, p.typeId, p.mode == ParamMode.Mut)} {prog.strs[p.nameId]}")
         }
-        out.pushStr(");\n\n")
+        out.push(");\n\n")
     }
     out
 }
@@ -204,12 +183,7 @@ fn wgslTypeStr(prog CheckedProg, tid u32) String {
         TyKind.BitStruct => String.from("u32")
         TyKind.Struct => prog.strs[prog.structs[ti.declId].nameId].clone
         TyKind.Array => {
-            var s = String.from("array<")
-            s.pushString(wgslTypeStr(prog, ti.elem))
-            s.pushStr(", ")
-            s.pushU64(ti.arrLen)
-            s.pushByte('>')
-            s
+            f"array<{wgslTypeStr(prog, ti.elem)}, {ti.arrLen}>"
         }
         _ => String.from("u32")
     }
@@ -221,29 +195,25 @@ pub fn emitWgsl(ast Ast, prog CheckedProg) String {
         let bs = prog.bitstructs[bi]
         if bs.width != 32 { continue }
         let bname = prog.strs[bs.nameId].clone
-        out.pushStr("// bitstruct "); out.pushString(bname.clone); out.pushStr(" : u32\n")
+        out.push(f"// bitstruct {bname} : u32\n")
         for j in 0..<bs.fieldsLen {
             let bf = prog.bitFields[(bs.fieldsStart + j).usize]
             if bf.isWild { continue }
             let mask = fullMaskU64(bf.width)
-            out.pushStr("fn "); out.pushString(bname.clone); out.pushStr("_get_"); out.pushString(prog.strs[bf.nameId])
-            out.pushStr("(raw: u32) -> u32 { return (raw >> "); out.pushU64(bf.lsb.u64)
-            out.pushStr("u) & "); out.pushU64(mask); out.pushStr("u; }\n")
+            out.push(f"fn {bname}_get_{prog.strs[bf.nameId]}(raw: u32) -> u32 {{ return (raw >> {bf.lsb.u64}u) & {mask}u; }}\n")
         }
-        out.pushByte('\n')
+        out.push('\n')
     }
     for si in 0..<prog.structs.len {
         let st = prog.structs[si]
         let layout = declAttrFirstArg(ast, st.declId, "gpuLayout")
         if layout.len == 0 { continue }
-        out.pushStr("// @gpuLayout("); out.pushString(layout); out.pushStr(")\nstruct ")
-        out.pushString(prog.strs[st.nameId]); out.pushStr(" {\n")
+        out.push(f"// @gpuLayout({layout})\nstruct {prog.strs[st.nameId]} {{\n")
         for j in 0..<st.fieldsLen {
             let f = prog.structFields[(st.fieldsStart + j).usize]
-            out.pushStr("    "); out.pushString(prog.strs[f.nameId]); out.pushStr(": ")
-            out.pushString(wgslTypeStr(prog, f.typeId)); out.pushStr(",\n")
+            out.push(f"    {prog.strs[f.nameId]}: {wgslTypeStr(prog, f.typeId)},\n")
         }
-        out.pushStr("}\n\n")
+        out.push("}\n\n")
     }
     out
 }

@@ -243,9 +243,7 @@ impl LexerState {
             return false
         }
         self.scanUtf8Step(src)
-        var msg = String.from("unknown escape sequence ")
-        msg.pushString(String.fromSlice(src, escStart, self.pos))
-        diags.error("E0101", makeSpan(self.fileId, escStart.u32, self.pos.u32), move msg)
+        diags.error("E0101", makeSpan(self.fileId, escStart.u32, self.pos.u32), move f"unknown escape sequence {String.fromSlice(src, escStart, self.pos)}")
         false
     }
 
@@ -605,10 +603,7 @@ impl LexerState {
                 }
             _ => {
                 self.scanUtf8Step(src)
-                var msg = String.from("unexpected character '")
-                msg.pushString(String.fromSlice(src, start, self.pos))
-                msg.pushByte('\'')
-                diags.error("E0101", makeSpan(self.fileId, start.u32, self.pos.u32), move msg)
+                diags.error("E0101", makeSpan(self.fileId, start.u32, self.pos.u32), move f"unexpected character '{String.fromSlice(src, start, self.pos)}'")
                 self.makeTok(TokKind.Invalid, start, afterNl)
             }
         }

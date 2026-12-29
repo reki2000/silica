@@ -23,18 +23,15 @@ impl LspState {
         if sp.end == sp.start { return "null".toString }
         let f = findName(self.an, sp)
         if f.text.isEmpty { return "null".toString }
-        var md = String.from("```silica\n")
-        md.pushString(f.text)
-        md.pushStr("\n```")
+        var md = f"```silica\n{f.text}\n```"
         if !f.doc.isEmpty {
-            md.pushStr("\n\n")
-            md.pushString(f.doc)
+            md.push(f"\n\n{f.doc}")
         }
         var out = String.from("{\"contents\":{\"kind\":\"markdown\",\"value\":")
         pushJsonStr(mut out, md)
-        out.pushStr("},\"range\":")
+        out.push("},\"range\":")
         pushRange(mut out, self.an.sm, sp)
-        out.pushByte('}')
+        out.push('}')
         out
     }
 
@@ -47,9 +44,9 @@ impl LspState {
         if f.def.fileId == NO_ID { return "null".toString }
         var out = String.from("{\"uri\":")
         pushJsonStr(mut out, self.uriOf(self.an.sm.files[f.def.fileId].path))
-        out.pushStr(",\"range\":")
+        out.push(",\"range\":")
         pushRange(mut out, self.an.sm, f.def)
-        out.pushByte('}')
+        out.push('}')
         out
     }
 
@@ -59,7 +56,7 @@ impl LspState {
         let ids = fileDecls(self.an.ast, fid)
         var out = String.from("[")
         for i in 0..<ids.len { pushDeclSymbol(mut out, self.an, ids[i], false) }
-        out.pushByte(']')
+        out.push(']')
         out
     }
 
@@ -73,9 +70,9 @@ impl LspState {
         let fid = sm.addFile(move path.clone, move self.open[i].text.clone)
         var out = String.from("[{\"range\":")
         pushRange(mut out, sm, makeSpan(fid, 0, self.open[i].text.len.u32))
-        out.pushStr(",\"newText\":")
+        out.push(",\"newText\":")
         pushJsonStr(mut out, text)
-        out.pushStr("}]")
+        out.push("}]")
         out
     }
 
@@ -86,8 +83,8 @@ impl LspState {
         let at = offsetAt(src, line, col)
         // the word that is being written may be nothing yet, so the check sees it with a mark
         var text = String.fromSlice(src, 0, at)
-        text.pushStr(COMPLETION_MARK)
-        text.pushString(sliceAfter(src, at))
+        text.push(COMPLETION_MARK)
+        text.push(sliceAfter(src, at))
         self.open[i].text = move text
         let an = analyze(path, self.open)
         self.open[i].text = move src
@@ -389,7 +386,7 @@ fn declText(an Analysis, did u32) String {
         if text.byteAt(i) == '\n' { lines += 1 }
         if lines == 40 {
             var cut = String.fromSlice(text, 0, i)
-            cut.pushStr("\n    // ...\n}")
+            cut.push("\n    // ...\n}")
             return cut
         }
     }
@@ -417,8 +414,8 @@ fn docAbove(sm SourceMap, sp Span) String {
         var i usize = 0
         for i < text.len && text.byteAt(i) == '/' { i += 1 }
         if i < text.len && text.byteAt(i) == ' ' { i += 1 }
-        if !out.isEmpty { out.pushByte('\n') }
-        out.pushString(sliceAfter(text, i))
+        if !out.isEmpty { out.push('\n') }
+        out.push(sliceAfter(text, i))
     }
     out
 }
@@ -701,7 +698,7 @@ fn typeText(an Analysis, tid u32) String {
 
 fn pushTypes(mut out String, an Analysis, start u32, len u32, sep Str) {
     for i in 0..<len {
-        if i > 0 { out.pushStr(sep) }
+        if i > 0 { out.push(sep) }
         pushType(mut out, an, an.prog.types.elemPool[(start + i).usize])
     }
 }
@@ -712,76 +709,74 @@ fn pushType(mut out String, an Analysis, tid u32) {
     let ti = an.prog.types.infos[tid]
     if ti.kind {
         TyKind.List => {
-            out.pushStr("List[")
+            out.push("List[")
             pushType(mut out, an, ti.elem)
-            out.pushByte(']')
+            out.push(']')
         }
         TyKind.Own => {
-            out.pushStr("Own[")
+            out.push("Own[")
             pushType(mut out, an, ti.elem)
-            out.pushByte(']')
+            out.push(']')
         }
         TyKind.Map => {
-            out.pushStr("Map[")
+            out.push("Map[")
             pushType(mut out, an, ti.key)
-            out.pushStr(", ")
+            out.push(", ")
             pushType(mut out, an, ti.val)
-            out.pushByte(']')
+            out.push(']')
         }
         TyKind.Option => {
             pushType(mut out, an, ti.elem)
-            out.pushStr(" | None")
+            out.push(" | None")
         }
         TyKind.Union => pushTypes(mut out, an, ti.elemsStart, ti.elemsLen, " | ")
         TyKind.Tuple => {
-            out.pushByte('(')
+            out.push('(')
             pushTypes(mut out, an, ti.elemsStart, ti.elemsLen, ", ")
-            out.pushByte(')')
+            out.push(')')
         }
         TyKind.Array => {
-            out.pushByte('[')
-            out.pushU64(ti.arrLen)
-            out.pushByte(']')
+            out.push(f"[{ti.arrLen}]")
             pushType(mut out, an, ti.elem)
         }
         TyKind.Slice => {
-            out.pushStr(if ti.isMut { "mut []" } else { "[]" })
+            out.push(if ti.isMut { "mut []" } else { "[]" })
             pushType(mut out, an, ti.elem)
         }
         TyKind.Ptr => {
-            out.pushStr(if ti.isMut { "*mut " } else { "*const " })
+            out.push(if ti.isMut { "*mut " } else { "*const " })
             pushType(mut out, an, ti.elem)
         }
         TyKind.FnPtr => {
-            out.pushStr("fn(")
+            out.push("fn(")
             var i u32 = 0
             for i + 1 < ti.elemsLen {
-                if i > 0 { out.pushStr(", ") }
+                if i > 0 { out.push(", ") }
                 let mode = an.prog.types.elemPool[(ti.elemsStart + i).usize]
-                if mode == 1 { out.pushStr("mut ") }
-                if mode == 2 { out.pushStr("move ") }
+                if mode == 1 { out.push("mut ") }
+                if mode == 2 { out.push("move ") }
                 pushType(mut out, an, an.prog.types.elemPool[(ti.elemsStart + i + 1).usize])
                 i += 2
             }
-            out.pushByte(')')
+            out.push(')')
             if ti.elem != TY_VOID {
-                out.pushByte(' ')
+                out.push(' ')
                 pushType(mut out, an, ti.elem)
             }
         }
         _ => {
             let did = declOfType(an.prog, tid)
             if did == NO_ID || an.ast.decls[did].name == NO_ID {
-                out.pushString(an.prog.types.mangleOf(tid))
+                out.push(an.prog.types.mangleOf(tid))
                 return
             }
-            out.pushString(an.ast.strs[an.ast.decls[did].name])
+            out.push(an.ast.strs[an.ast.decls[did].name])
             if ti.kind != TyKind.Struct { return }
             let st = an.prog.structs[ti.declId]
             if st.argsLen == 0 { return }
-            out.pushByte('[')
+            out.push('[')
             for i in 0..<st.argsLen {
-                if i > 0 { out.pushStr(", ") }
+                if i > 0 { out.push(", ") }
                 let v = an.prog.structArgs[(st.argsStart + i).usize]
                 // the pool has the name and the type of each parameter, and a type parameter has no type
                 if an.ast.u32Pool[(an.ast.decls[did].tparamsStart + i * 2 + 1).usize] == NO_ID {
@@ -790,7 +785,7 @@ fn pushType(mut out String, an Analysis, tid u32) {
                     out.pushU64(v)
                 }
             }
-            out.pushByte(']')
+            out.push(']')
         }
     }
 }
@@ -798,18 +793,16 @@ fn pushType(mut out String, an Analysis, tid u32) {
 // ---- the outline ----
 
 fn pushSymbol(mut out String, sm SourceMap, name String, detail String, kind u32, sp Span, nameSp Span) {
-    if out.len > 0 && out.byteAt(out.len - 1) == '}' { out.pushByte(',') }
-    out.pushStr("{\"name\":")
+    if out.len > 0 && out.byteAt(out.len - 1) == '}' { out.push(',') }
+    out.push("{\"name\":")
     pushJsonStr(mut out, name)
     if !detail.isEmpty {
-        out.pushStr(",\"detail\":")
+        out.push(",\"detail\":")
         pushJsonStr(mut out, detail)
     }
-    out.pushStr(",\"kind\":")
-    out.pushU64(kind.u64)
-    out.pushStr(",\"range\":")
+    out.push(f",\"kind\":{kind.u64},\"range\":")
     pushRange(mut out, sm, sp)
-    out.pushStr(",\"selectionRange\":")
+    out.push(",\"selectionRange\":")
     pushRange(mut out, sm, nameSp)
 }
 
@@ -824,9 +817,9 @@ fn pushDeclSymbol(mut out String, an Analysis, did u32, isMethod bool) {
         let target = an.ast.strs[d.targetName].clone
         let title = if d.name == NO_ID { f"impl {target}" } else { f"impl {nameAt(an.ast, d.name)} for {target}" }
         pushSymbol(mut out, an.sm, title, String.new, 3, d.sp, wordAfter(an.sm, d.sp, target))
-        out.pushStr(",\"children\":[")
+        out.push(",\"children\":[")
         for i in 0..<d.itemsLen { pushDeclSymbol(mut out, an, an.ast.u32Pool[(d.itemsStart + i).usize], true) }
-        out.pushStr("]}")
+        out.push("]}")
         return
     }
     if nameAt(an.ast, d.name).isEmpty { return }
@@ -838,30 +831,30 @@ fn pushDeclSymbol(mut out String, an Analysis, did u32, isMethod bool) {
         _ => 23
     }
     pushSymbol(mut out, an.sm, nameAt(an.ast, d.name), String.new, kind, d.sp, declNameSpan(an, did))
-    out.pushStr(",\"children\":[")
+    out.push(",\"children\":[")
     for i in 0..<d.itemsLen {
         let id = an.ast.u32Pool[(d.itemsStart + i).usize]
         if d.kind {
             DeclKind.Struct => {
                 let x = an.ast.fields[id]
                 pushSymbol(mut out, an.sm, nameAt(an.ast, x.name), spanText(an.sm, an.ast.types[x.typeId].sp), 8, x.sp, x.sp)
-                out.pushByte('}')
+                out.push('}')
             }
             DeclKind.Enum | DeclKind.Error => {
                 let x = an.ast.variants[id]
                 pushSymbol(mut out, an.sm, nameAt(an.ast, x.name), String.new, 22, x.sp, x.sp)
-                out.pushByte('}')
+                out.push('}')
             }
             DeclKind.BitStruct => {
                 let x = an.ast.bitFields[id]
                 if x.name == NO_ID || x.isWild { continue }
                 pushSymbol(mut out, an.sm, nameAt(an.ast, x.name), String.new, 8, x.sp, x.sp)
-                out.pushByte('}')
+                out.push('}')
             }
             _ => {}
         }
     }
-    out.pushStr("]}")
+    out.push("]}")
 }
 
 // ---- completion ----
@@ -882,16 +875,14 @@ const SLICE_NAMES Str = "len isEmpty copyFrom copyWithin splitAt splitAtMut swap
 
 fn pushItem(mut out String, name String, detail String, kind u32) {
     if name.isEmpty { return }
-    if !out.isEmpty { out.pushByte(',') }
-    out.pushStr("{\"label\":")
+    if !out.isEmpty { out.push(',') }
+    out.push("{\"label\":")
     pushJsonStr(mut out, name)
     if !detail.isEmpty {
-        out.pushStr(",\"detail\":")
+        out.push(",\"detail\":")
         pushJsonStr(mut out, detail)
     }
-    out.pushStr(",\"kind\":")
-    out.pushU64(kind.u64)
-    out.pushByte('}')
+    out.push(f",\"kind\":{kind.u64}}}")
 }
 
 // Adds each name of a list that is separated by spaces.
@@ -1060,8 +1051,7 @@ fn completeMember(mut out String, an Analysis, fid u32, base u32) {
         TyKind.Int | TyKind.Float | TyKind.UntypedInt | TyKind.UntypedFloat => pushItems(mut out, NUMBER_NAMES, 2)
         TyKind.Tuple => {
             for i in 0..<ti.elemsLen {
-                var n = String.new
-                n.pushU64(i.u64)
+                var n = f"{i.u64}"
                 pushItem(mut out, n, typeText(an, an.prog.types.elemPool[(ti.elemsStart + i).usize]), 5)
             }
         }

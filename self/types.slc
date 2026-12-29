@@ -158,9 +158,9 @@ impl TypeArena {
         }
         var m = String.new
         if signed {
-            m.pushByte('i')
+            m.push('i')
         } else {
-            m.pushByte('u')
+            m.push('u')
         }
         m.pushU64(width.u64)
         var ti = mkTypeInfo(TyKind.Int)
@@ -172,15 +172,15 @@ impl TypeArena {
     mut fn makeEndian(width u8, signed bool, big bool) u32 {
         var m = String.new
         if signed {
-            m.pushByte('i')
+            m.push('i')
         } else {
-            m.pushByte('u')
+            m.push('u')
         }
         m.pushU64(width.u64)
         if big {
-            m.pushStr("be")
+            m.push("be")
         } else {
-            m.pushStr("le")
+            m.push("le")
         }
         var ti = mkTypeInfo(TyKind.Endian)
         ti.width = width
@@ -197,8 +197,7 @@ impl TypeArena {
     }
 
     mut fn makeOption(elem u32) u32 {
-        var m = String.from("Opt_")
-        m.pushString(self.mangles[elem])
+        var m = f"Opt_{self.mangles[elem]}"
         var ti = mkTypeInfo(TyKind.Option)
         ti.elem = elem
         self.internType(ti, move m)
@@ -263,8 +262,7 @@ impl TypeArena {
         }
         var mname = String.from("Union")
         for i in 0..<flat.len {
-            mname.pushByte('_')
-            mname.pushString(self.mangles[flat[i]])
+            mname.push(f"_{self.mangles[flat[i]]}")
         }
         if self.intern.get(mname) {
             existing u32 => return existing
@@ -297,18 +295,14 @@ impl TypeArena {
     }
 
     mut fn makeList(elem u32) u32 {
-        var m = String.from("List_")
-        m.pushString(self.mangles[elem])
+        var m = f"List_{self.mangles[elem]}"
         var ti = mkTypeInfo(TyKind.List)
         ti.elem = elem
         self.internType(ti, move m)
     }
 
     mut fn makeMap(key u32, val u32) u32 {
-        var m = String.from("Map_")
-        m.pushString(self.mangles[key])
-        m.pushByte('_')
-        m.pushString(self.mangles[val])
+        var m = f"Map_{self.mangles[key]}_{self.mangles[val]}"
         var ti = mkTypeInfo(TyKind.Map)
         ti.key = key
         ti.val = val
@@ -325,14 +319,12 @@ impl TypeArena {
         }
         var m = String.from("Tup")
         for i in 0..<elems.len {
-            m.pushByte('_')
-            m.pushString(self.mangles[elems[i]])
+            m.push(f"_{self.mangles[elems[i]]}")
         }
         var key = m.clone
-        key.pushStr("__N")
+        key.push("__N")
         for i in 0..<labels.len {
-            key.pushByte('_')
-            key.pushString(labels[i])
+            key.push(f"_{labels[i]}")
         }
         if self.intern.get(key) {
             existing u32 => return existing
@@ -373,8 +365,7 @@ impl TypeArena {
     mut fn makeTuple(elems List[u32]) u32 {
         var m = String.from("Tup")
         for i in 0..<elems.len {
-            m.pushByte('_')
-            m.pushString(self.mangles[elems[i]])
+            m.push(f"_{self.mangles[elems[i]]}")
         }
         if self.intern.get(m) {
             existing u32 =>
@@ -392,10 +383,7 @@ impl TypeArena {
     }
 
     mut fn makeArray(elem u32, arrLen u64) u32 {
-        var m = String.from("Arr_")
-        m.pushU64(arrLen)
-        m.pushByte('_')
-        m.pushString(self.mangles[elem])
+        var m = f"Arr_{arrLen}_{self.mangles[elem]}"
         var ti = mkTypeInfo(TyKind.Array)
         ti.elem = elem
         ti.arrLen = arrLen
@@ -407,7 +395,7 @@ impl TypeArena {
         if isMut {
             m = String.from("MutSlice_")
         }
-        m.pushString(self.mangles[elem])
+        m.push(self.mangles[elem])
         var ti = mkTypeInfo(TyKind.Slice)
         ti.elem = elem
         ti.isMut = isMut
@@ -420,15 +408,10 @@ impl TypeArena {
         for i + 1 < params.len {
             let mode = params[i]
             let pt = params[i + 1]
-            m.pushByte('m')
-            m.pushU64(mode.u64)
-            m.pushByte('_')
-            m.pushString(self.mangles[pt])
-            m.pushByte('_')
+            m.push(f"m{mode.u64}_{self.mangles[pt]}_")
             i += 2
         }
-        m.pushStr("R_")
-        m.pushString(self.mangles[ret])
+        m.push(f"R_{self.mangles[ret]}")
         if self.intern.get(m) {
             existing u32 => return existing
             none => {}
@@ -449,7 +432,7 @@ impl TypeArena {
         if isMut {
             m = String.from("MutPtr_")
         }
-        m.pushString(self.mangles[elem])
+        m.push(self.mangles[elem])
         var ti = mkTypeInfo(TyKind.Ptr)
         ti.elem = elem
         ti.isMut = isMut
@@ -457,8 +440,7 @@ impl TypeArena {
     }
 
     mut fn makeOwn(elem u32) u32 {
-        var m = String.from("Own_")
-        m.pushString(self.mangles[elem])
+        var m = f"Own_{self.mangles[elem]}"
         var ti = mkTypeInfo(TyKind.Own)
         ti.elem = elem
         self.internType(ti, move m)
@@ -489,40 +471,40 @@ impl TypeArena {
     }
 
     mut fn resolveBuiltinName(name String) u32 {
-        if {
-            name == "void" => return TY_VOID
-            name == "bool" => return TY_BOOL
-            name == "u8" => return TY_U8
-            name == "u16" => return TY_U16
-            name == "u32" => return TY_U32
-            name == "u64" => return TY_U64
-            name == "i8" => return TY_I8
-            name == "i16" => return TY_I16
-            name == "i32" => return TY_I32
-            name == "i64" => return TY_I64
-            name == "usize" => return TY_USIZE
-            name == "isize" => return TY_ISIZE
-            name == "f32" => return TY_F32
-            name == "f64" => return TY_F64
-            name == "Str" => return TY_STR
-            name == "String" => return TY_STRING
-            name == "None" => return TY_NONE
-            name == "u16le" => return self.makeEndian(16, false, false)
-            name == "u16be" => return self.makeEndian(16, false, true)
-            name == "u32le" => return self.makeEndian(32, false, false)
-            name == "u32be" => return self.makeEndian(32, false, true)
-            name == "u64le" => return self.makeEndian(64, false, false)
-            name == "u64be" => return self.makeEndian(64, false, true)
-            name == "u8x16" => return self.makeVec(TY_U8, 16, "u8x16")
-            name == "u16x8" => return self.makeVec(TY_U16, 8, "u16x8")
-            name == "u32x4" => return self.makeVec(TY_U32, 4, "u32x4")
-            name == "u64x2" => return self.makeVec(TY_U64, 2, "u64x2")
-            name == "i8x16" => return self.makeVec(TY_I8, 16, "i8x16")
-            name == "i16x8" => return self.makeVec(TY_I16, 8, "i16x8")
-            name == "i32x4" => return self.makeVec(TY_I32, 4, "i32x4")
-            name == "i64x2" => return self.makeVec(TY_I64, 2, "i64x2")
-            name == "f32x4" => return self.makeVec(TY_F32, 4, "f32x4")
-            name == "f64x2" => return self.makeVec(TY_F64, 2, "f64x2")
+        if name {
+            "void" => return TY_VOID
+            "bool" => return TY_BOOL
+            "u8" => return TY_U8
+            "u16" => return TY_U16
+            "u32" => return TY_U32
+            "u64" => return TY_U64
+            "i8" => return TY_I8
+            "i16" => return TY_I16
+            "i32" => return TY_I32
+            "i64" => return TY_I64
+            "usize" => return TY_USIZE
+            "isize" => return TY_ISIZE
+            "f32" => return TY_F32
+            "f64" => return TY_F64
+            "Str" => return TY_STR
+            "String" => return TY_STRING
+            "None" => return TY_NONE
+            "u16le" => return self.makeEndian(16, false, false)
+            "u16be" => return self.makeEndian(16, false, true)
+            "u32le" => return self.makeEndian(32, false, false)
+            "u32be" => return self.makeEndian(32, false, true)
+            "u64le" => return self.makeEndian(64, false, false)
+            "u64be" => return self.makeEndian(64, false, true)
+            "u8x16" => return self.makeVec(TY_U8, 16, "u8x16")
+            "u16x8" => return self.makeVec(TY_U16, 8, "u16x8")
+            "u32x4" => return self.makeVec(TY_U32, 4, "u32x4")
+            "u64x2" => return self.makeVec(TY_U64, 2, "u64x2")
+            "i8x16" => return self.makeVec(TY_I8, 16, "i8x16")
+            "i16x8" => return self.makeVec(TY_I16, 8, "i16x8")
+            "i32x4" => return self.makeVec(TY_I32, 4, "i32x4")
+            "i64x2" => return self.makeVec(TY_I64, 2, "i64x2")
+            "f32x4" => return self.makeVec(TY_F32, 4, "f32x4")
+            "f64x2" => return self.makeVec(TY_F64, 2, "f64x2")
             _ => {}
         }
         if name.len >= 2 {

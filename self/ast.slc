@@ -188,21 +188,21 @@ struct AttrNode {
 
 struct DeclNode {
     kind DeclKind
-    isPub bool
-    isUnsafe bool
-    name u32       // decl name, or impl iface name (NO_ID if inherent impl)
-    targetName u32 // impl target / view `of` target / extern ABI string
-    typeId u32     // bitstruct backing / const type / fn ret type (NO_ID if omitted)
-    attrsStart u32
-    attrsLen u32
-    tparamsStart u32 // strs IDs in u32Pool
-    tparamsLen u32
-    targsStart u32 // types IDs in u32Pool (for impl Target[T])
-    targsLen u32
-    itemsStart u32 // fields / variants / bitFields / viewFields / params / decls IDs in u32Pool
-    itemsLen u32
-    bodyId u32 // block or expr id (for fn / const), NO_ID for sig
-    isExprBody bool
+    isPub bool = false
+    isUnsafe bool = false
+    name u32 = NO_ID       // decl name, or impl iface name (NO_ID if inherent impl)
+    targetName u32 = NO_ID // impl target / view `of` target / extern ABI string
+    typeId u32 = NO_ID     // bitstruct backing / const type / fn ret type (NO_ID if omitted)
+    attrsStart u32 = 0
+    attrsLen u32 = 0
+    tparamsStart u32 = 0 // strs IDs in u32Pool
+    tparamsLen u32 = 0
+    targsStart u32 = 0 // types IDs in u32Pool (for impl Target[T])
+    targsLen u32 = 0
+    itemsStart u32 = 0 // fields / variants / bitFields / viewFields / params / decls IDs in u32Pool
+    itemsLen u32 = 0
+    bodyId u32 = NO_ID // block or expr id (for fn / const), NO_ID for sig
+    isExprBody bool = false
     sp Span
 }
 
@@ -253,48 +253,48 @@ struct ParamNode {
 
 struct TypeNode {
     kind TypeKind
-    isMut bool
-    isInferred bool
-    pkgName u32   // qualifier package name str id (NO_ID if unqualified)
-    name u32      // Named ident or Array raw length text str id
-    elemId u32    // Array / Slice / Ptr / Option element type
-    keyId u32     // Array length expr id (NO_ID if literal/inferred)
-    argsStart u32 // type args or tuple element typeIds in u32Pool
-    argsLen u32
-    labelId u32 // optional named tuple element label str id, or NO_ID
+    isMut bool = false
+    isInferred bool = false
+    pkgName u32 = NO_ID // qualifier package name str id (NO_ID if unqualified)
+    name u32 = NO_ID    // Named ident or Array raw length text str id
+    elemId u32 = NO_ID  // Array / Slice / Ptr / Option element type
+    keyId u32 = NO_ID   // Array length expr id (NO_ID if literal/inferred)
+    argsStart u32 = 0   // type args or tuple element typeIds in u32Pool
+    argsLen u32 = 0
+    labelId u32 = NO_ID // optional named tuple element label str id, or NO_ID
     sp Span
 }
 
 struct StmtNode {
     kind StmtKind
-    isMut bool
-    name u32     // Let/Var/ForIn val var (NO_ID if absent)
-    keyName u32  // ForIn key var or NO_ID
-    typeId u32   // Let/Var type or NO_ID
-    lhsId u32    // Assign LHS / ForIn iter / ForClause init / LetTuple names start / LetBits CaseItemNode id
-    rhsId u32    // init / cond / return / become / assign RHS / ForIn body
-    extraId u32  // ForClause post stmt / LetTuple names len
-    auxStart u32 // ForClause body block expr id
-    assignOp AssignOp
-    labelId u32 // loop label on While/ForIn/ForClause/Break/Continue, or NO_ID
+    isMut bool = false
+    name u32 = NO_ID     // Let/Var/ForIn val var (NO_ID if absent)
+    keyName u32 = NO_ID  // ForIn key var or NO_ID
+    typeId u32 = NO_ID   // Let/Var type or NO_ID
+    lhsId u32 = NO_ID    // Assign LHS / ForIn iter / ForClause init / LetTuple names start / LetBits CaseItemNode id
+    rhsId u32 = NO_ID    // init / cond / return / become / assign RHS / ForIn body
+    extraId u32 = NO_ID  // ForClause post stmt / LetTuple names len
+    auxStart u32 = NO_ID // ForClause body block expr id
+    assignOp AssignOp = AssignOp.Eq
+    labelId u32 = NO_ID // loop label on While/ForIn/ForClause/Break/Continue, or NO_ID
     sp Span
 }
 
 struct ExprNode {
     kind ExprKind
-    textId u32    // lit value / ident / field / method / member / struct name / asm template
-    auxTextId u32 // raw lit text (StringLit/CharLit) or index text (TupleIndex)
-    uOp UnaryOp
-    bOp BinOp
-    boolVal bool // BoolLit value / IsTest `is not` / Switch `inline if`
-    hasParens bool
-    lhsId u32      // operand / left / callee / target / cond / scrutinee / opt / bitcast src
-    rhsId u32      // right / index / hi / then / block tail / fallback / asm opts len
-    extraId u32    // else / lo / typeId / tuple idx / asm opts start
-    itemsStart u32 // IDs in u32Pool
-    itemsLen u32
-    tagless bool
-    inclusive bool
+    textId u32 = NO_ID    // lit value / ident / field / method / member / struct name / asm template
+    auxTextId u32 = NO_ID // raw lit text (StringLit/CharLit) or index text (TupleIndex)
+    uOp UnaryOp = UnaryOp.Neg
+    bOp BinOp = BinOp.Add
+    boolVal bool = false // BoolLit value / IsTest `is not` / Switch `inline if`
+    hasParens bool = false
+    lhsId u32 = NO_ID   // operand / left / callee / target / cond / scrutinee / opt / bitcast src
+    rhsId u32 = NO_ID   // right / index / hi / then / block tail / fallback / asm opts len
+    extraId u32 = NO_ID // else / lo / typeId / tuple idx / asm opts start
+    itemsStart u32 = 0  // IDs in u32Pool
+    itemsLen u32 = 0
+    tagless bool = false
+    inclusive bool = false
     sp Span
 }
 

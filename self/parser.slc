@@ -120,7 +120,7 @@ fn dedentMultiline(body String, sp Span, mut diags DiagBag) String {
             cur = String.new
             i += 1
         } else {
-            cur.pushByte(b)
+            cur.push(b)
             i += 1
         }
     }
@@ -151,7 +151,7 @@ fn dedentMultiline(body String, sp Span, mut diags DiagBag) String {
     var out = String.new
     var reported = false
     for li in 0..<lines.len {
-        if li > 0 { out.pushByte('\n') }
+        if li > 0 { out.push('\n') }
         let ln = lines[li].clone
         var wsEnd usize = 0
         for wsEnd < ln.len && (ln.byteAt(wsEnd) == ' ' || ln.byteAt(wsEnd) == '\t') {
@@ -168,16 +168,16 @@ fn dedentMultiline(body String, sp Span, mut diags DiagBag) String {
                 }
             }
             if matches {
-                out.pushString(String.fromSlice(ln, baseIndent.len, ln.len))
+                out.push(String.fromSlice(ln, baseIndent.len, ln.len))
             } else {
                 if !reported {
                     diags.errorStr("E0101", sp, "multiline string line has less indentation than the first line")
                     reported = true
                 }
-                out.pushString(ln)
+                out.push(ln)
             }
         } else {
-            out.pushString(ln)
+            out.push(ln)
         }
     }
     out
@@ -190,35 +190,35 @@ fn unescapeStringBody(body String) String {
     for i < end {
         let c = body.byteAt(i)
         if c != '\\' || i + 1 >= end {
-            out.pushByte(c)
+            out.push(c)
             i += 1
         } else {
             i += 1
             let e = body.byteAt(i)
             if {
-                e == 'n' => out.pushByte('\n')
-                e == 'r' => out.pushByte('\r')
-                e == 't' => out.pushByte('\t')
-                e == '\\' => out.pushByte('\\')
-                e == '"' => out.pushByte('"')
-                e == '\'' => out.pushByte('\'')
-                e == '0' => out.pushByte(0)
+                e == 'n' => out.push('\n')
+                e == 'r' => out.push('\r')
+                e == 't' => out.push('\t')
+                e == '\\' => out.push('\\')
+                e == '"' => out.push('"')
+                e == '\'' => out.push('\'')
+                e == '0' => out.push(0)
                 e == 'x' && i + 2 < end =>
                     if hexValU8(body.byteAt(i + 1)) {
                         h1 u8 =>
                             if hexValU8(body.byteAt(i + 2)) {
                                 h2 u8 => {
-                                    out.pushByte((h1 << 4) | h2)
+                                    out.push((h1 << 4) | h2)
                                     i += 2
                                 }
                                 none =>
-                                    out.pushStr("\\x")
+                                    out.push("\\x")
                             }
                         none =>
-                            out.pushStr("\\x")
+                            out.push("\\x")
                     }
                 _ =>
-                    out.pushByte(e)
+                    out.push(e)
             }
             i += 1
         }
@@ -293,13 +293,13 @@ fn isBuiltinTypeName(s String) bool {
     if parseBuiltinIntType(s) {
         return true
     }
-    if {
-        s == "void" || s == "bool" || s == "usize" || s == "isize" || s == "f32" || s == "f64" => true
-        s == "u16le" || s == "u16be" || s == "u32le" || s == "u32be" || s == "u64le" || s == "u64be" => true
-        s == "u8x16" || s == "u16x8" || s == "u32x4" || s == "u64x2" => true
-        s == "i8x16" || s == "i16x8" || s == "i32x4" || s == "i64x2" => true
-        s == "f32x4" || s == "f64x2" => true
-        s == "Own" || s == "List" || s == "Map" || s == "String" || s == "Str" => true
+    if s {
+        "void" | "bool" | "usize" | "isize" | "f32" | "f64" => true
+        "u16le" | "u16be" | "u32le" | "u32be" | "u64le" | "u64be" => true
+        "u8x16" | "u16x8" | "u32x4" | "u64x2" => true
+        "i8x16" | "i16x8" | "i32x4" | "i64x2" => true
+        "f32x4" | "f64x2" => true
+        "Own" | "List" | "Map" | "String" | "Str" => true
         _ => false
     }
 }
@@ -358,9 +358,7 @@ fn checkUpperName(sm SourceMap, tok Token, what Str, mut diags DiagBag) {
         return
     }
     var msg = what.toString
-    msg.pushStr(" `")
-    msg.pushString(txt)
-    msg.pushStr("` must start with an uppercase letter")
+    msg.push(f" `{txt}` must start with an uppercase letter")
     diags.error("E0101", tokSpan(tok), move msg)
 }
 
@@ -370,86 +368,14 @@ fn checkSnakeName(sm SourceMap, tok Token, what Str, mut diags DiagBag) {
         return
     }
     var msg = what.toString
-    msg.pushStr(" `")
-    msg.pushString(txt)
-    msg.pushStr("` must be snake_case")
+    msg.push(f" `{txt}` must be snake_case")
     diags.error("E0101", tokSpan(tok), move msg)
 }
 
-fn mkEmptyExpr(kind ExprKind, sp Span) ExprNode {
-    ExprNode{
-        kind: kind,
-        textId: NO_ID,
-        auxTextId: NO_ID,
-        uOp: UnaryOp.Neg,
-        bOp: BinOp.Add,
-        boolVal: false,
-        hasParens: false,
-        lhsId: NO_ID,
-        rhsId: NO_ID,
-        extraId: NO_ID,
-        itemsStart: 0,
-        itemsLen: 0,
-        tagless: false,
-        inclusive: false,
-        sp: sp,
-    }
-}
-
-fn mkEmptyStmt(kind StmtKind, sp Span) StmtNode {
-    StmtNode{
-        kind: kind,
-        isMut: false,
-        name: NO_ID,
-        keyName: NO_ID,
-        typeId: NO_ID,
-        lhsId: NO_ID,
-        rhsId: NO_ID,
-        extraId: NO_ID,
-        auxStart: NO_ID,
-        assignOp: AssignOp.Eq,
-        labelId: NO_ID,
-        sp: sp,
-    }
-}
-
-fn mkEmptyDecl(kind DeclKind, sp Span) DeclNode {
-    DeclNode{
-        kind: kind,
-        isPub: false,
-        isUnsafe: false,
-        name: NO_ID,
-        targetName: NO_ID,
-        typeId: NO_ID,
-        attrsStart: 0,
-        attrsLen: 0,
-        tparamsStart: 0,
-        tparamsLen: 0,
-        targsStart: 0,
-        targsLen: 0,
-        itemsStart: 0,
-        itemsLen: 0,
-        bodyId: NO_ID,
-        isExprBody: false,
-        sp: sp,
-    }
-}
-
-fn mkEmptyType(kind TypeKind, sp Span) TypeNode {
-    TypeNode{
-        kind: kind,
-        isMut: false,
-        isInferred: false,
-        pkgName: NO_ID,
-        name: NO_ID,
-        elemId: NO_ID,
-        keyId: NO_ID,
-        argsStart: 0,
-        argsLen: 0,
-        labelId: NO_ID,
-        sp: sp,
-    }
-}
+fn mkEmptyExpr(kind ExprKind, sp Span) ExprNode = ExprNode{kind, sp, ..}
+fn mkEmptyStmt(kind StmtKind, sp Span) StmtNode = StmtNode{kind, sp, ..}
+fn mkEmptyDecl(kind DeclKind, sp Span) DeclNode = DeclNode{kind, sp, ..}
+fn mkEmptyType(kind TypeKind, sp Span) TypeNode = TypeNode{kind, sp, ..}
 
 struct ParserState {
     fileId u32
@@ -546,16 +472,14 @@ impl ParserState {
     mut fn errCur(sm SourceMap, toks List[Token], mut diags DiagBag, msg Str) {
         let tok = self.cur(toks)
         var full = msg.toString
-        full.pushStr(", found ")
+        full.push(", found ")
         if tok.kind == TokKind.EOF {
-            full.pushStr("end of file")
+            full.push("end of file")
         } else {
-            full.pushStr(tokKindName(tok.kind))
+            full.push(tokKindName(tok.kind))
             if tok.kind == TokKind.Ident || tok.kind == TokKind.IntLit || tok.kind == TokKind.FloatLit ||
                 tok.kind == TokKind.StringLit || tok.kind == TokKind.CharLit {
-                full.pushStr(" \"")
-                full.pushString(tokText(sm, tok))
-                full.pushByte('"')
+                full.push(f" \"{tokText(sm, tok)}\"")
             }
         }
         self.err(toks, mut diags, tokSpan(tok), move full)
@@ -570,13 +494,13 @@ impl ParserState {
             return (self.advance(toks), true)
         }
         var msg = String.from("expected ")
-        msg.pushStr(what)
+        msg.push(what)
         let tok = self.cur(toks)
-        msg.pushStr(", found ")
+        msg.push(", found ")
         if tok.kind == TokKind.EOF {
-            msg.pushStr("end of file")
+            msg.push("end of file")
         } else {
-            msg.pushStr(tokKindName(tok.kind))
+            msg.push(tokKindName(tok.kind))
         }
         self.err(toks, mut diags, tokSpan(tok), move msg)
         (tok, false)
@@ -585,7 +509,7 @@ impl ParserState {
     // Reports syntax that Stage 0 accepts but this compiler does not implement.
     fn unsupported(mut diags DiagBag, sp Span, what Str) {
         var msg = what.toString
-        msg.pushStr(" not supported by the self-hosted compiler yet")
+        msg.push(" not supported by the self-hosted compiler yet")
         diags.error("E0199", sp, move msg)
     }
 
@@ -795,7 +719,7 @@ impl ParserState {
         let first = self.expect(sm, toks, mut diags, TokKind.Ident, "import path identifier")
         if first.1 {
             checkSnakeName(sm, first.0, "import package name", mut diags)
-            path.pushString(tokText(sm, first.0))
+            path.push(tokText(sm, first.0))
         }
         for self.matchTok(toks, TokKind.Dot) {
             let seg = self.expect(sm, toks, mut diags, TokKind.Ident, "import path identifier")
@@ -803,8 +727,7 @@ impl ParserState {
                 break
             }
             checkSnakeName(sm, seg.0, "import package name", mut diags)
-            path.pushByte('.')
-            path.pushString(tokText(sm, seg.0))
+            path.push(f".{tokText(sm, seg.0)}")
         }
         self.matchTok(toks, TokKind.Semicolon)
         ast.internStr(move path)
@@ -3074,25 +2997,25 @@ impl ParserState {
             if b == '\\' && i + 1 < endIdx {
                 let nb = body.byteAt(i + 1)
                 if nb {
-                    'n' => lit.pushByte('\n')
-                    'r' => lit.pushByte('\r')
-                    't' => lit.pushByte('\t')
-                    '\\' => lit.pushByte('\\')
-                    '"' => lit.pushByte('"')
-                    '\'' => lit.pushByte('\'')
-                    '0' => lit.pushByte(0)
-                    _ => lit.pushByte(nb)
+                    'n' => lit.push('\n')
+                    'r' => lit.push('\r')
+                    't' => lit.push('\t')
+                    '\\' => lit.push('\\')
+                    '"' => lit.push('"')
+                    '\'' => lit.push('\'')
+                    '0' => lit.push(0)
+                    _ => lit.push(nb)
                 }
                 i += 2
                 continue
             }
             if b == '{' && i + 1 < endIdx && body.byteAt(i + 1) == '{' {
-                lit.pushByte('{')
+                lit.push('{')
                 i += 2
                 continue
             }
             if b == '}' && i + 1 < endIdx && body.byteAt(i + 1) == '}' {
-                lit.pushByte('}')
+                lit.push('}')
                 i += 2
                 continue
             }
@@ -3139,7 +3062,7 @@ impl ParserState {
                 let exprEnd = if colonPos < i { colonPos } else { i }
                 var exprSrc = String.new
                 for k in exprStart..<exprEnd {
-                    exprSrc.pushByte(body.byteAt(k))
+                    exprSrc.push(body.byteAt(k))
                 }
                 // the tokens get their places in the file, so that errors and types have them too
                 var subToks = List[Token].new
@@ -3233,7 +3156,7 @@ impl ParserState {
                 if i < endIdx && body.byteAt(i) == '}' { i += 1 }
                 continue
             }
-            lit.pushByte(b)
+            lit.push(b)
             i += 1
         }
         if lit.len > 0 {
@@ -3695,8 +3618,7 @@ impl ParserState {
         if self.matchTok(toks, TokKind.Dot) {
             let part = self.expect(sm, toks, mut diags, TokKind.Ident, what)
             if part.1 {
-                name.pushByte('.')
-                name.pushString(tokText(sm, part.0))
+                name.push(f".{tokText(sm, part.0)}")
             }
         }
         name
@@ -3716,9 +3638,7 @@ impl ParserState {
             return ast.internStr(move String.from("0"))
         }
         if neg {
-            var s = String.from("-")
-            s.pushString(tokText(sm, lr.0))
-            return ast.internStr(move s)
+            return ast.internStr(move f"-{tokText(sm, lr.0)}")
         }
         ast.internStr(move tokText(sm, lr.0))
     }
@@ -3810,11 +3730,11 @@ impl ParserState {
             if self.isBitLitHead(sm, cur, next) {
                 var sb = String.new
                 let first = self.advance(toks)
-                sb.pushString(tokText(sm, first))
+                sb.push(tokText(sm, first))
                 var prevEnd = first.end
                 for self.isBitLitTok(sm, self.cur(toks)) && self.cur(toks).start == prevEnd {
                     let nt = self.advance(toks)
-                    sb.pushString(tokText(sm, nt))
+                    sb.push(tokText(sm, nt))
                     prevEnd = nt.end
                 }
                 segs.push(ast.addBitSeg(BitSegNode{

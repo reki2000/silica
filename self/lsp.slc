@@ -81,31 +81,22 @@ fn readMessage() String | None {
 }
 
 fn send(body String) {
-    var out = String.from("Content-Length: ")
-    out.pushU64(body.len.u64)
-    out.pushStr("\r\n\r\n")
-    out.pushString(body)
+    var out = f"Content-Length: {body.len.u64}\r\n\r\n{body}"
     os.print(out)
     os.flush()
 }
 
 fn sendResult(id String, result String) {
-    var out = String.from("{\"jsonrpc\":\"2.0\",\"id\":")
-    out.pushString(id)
-    out.pushStr(",\"result\":")
-    out.pushString(result)
-    out.pushByte('}')
+    var out = f"{{\"jsonrpc\":\"2.0\",\"id\":{id},\"result\":{result}}}"
     send(out)
 }
 
 fn sendFailure(id String, code Str, msg Str) {
-    var out = String.from("{\"jsonrpc\":\"2.0\",\"id\":")
-    out.pushString(id)
-    out.pushStr(",\"error\":{\"code\":")
-    out.pushStr(code)
-    out.pushStr(",\"message\":")
+    var out = f"{{\"jsonrpc\":\"2.0\",\"id\":{id},\"error\":{{\"code\":"
+    out.push(code)
+    out.push(",\"message\":")
     pushJsonStr(mut out, msg.toString)
-    out.pushStr("}}")
+    out.push("}}")
     send(out)
 }
 
@@ -126,12 +117,9 @@ impl LspState {
         if method.isEmpty { return } // the answer to a request, and this server sends none
         if method == "initialize" {
             self.root = uriToPath(msg.textOf(msg.get(params, "rootUri")))
-            var r = String.from("{\"capabilities\":{\"textDocumentSync\":{\"openClose\":true,\"change\":1,\"save\":true},")
-            r.pushStr("\"hoverProvider\":true,\"definitionProvider\":true,\"documentSymbolProvider\":true,")
-            r.pushStr("\"documentFormattingProvider\":true,\"completionProvider\":{\"triggerCharacters\":[\".\",\">\"]}},")
-            r.pushStr("\"serverInfo\":{\"name\":\"slc\",\"version\":\"")
-            r.pushStr(slc_version())
-            r.pushStr("\"}}")
+            var r = String.from("{\"capabilities\":{\"textDocumentSync\":{\"openClose\":true,\"change\":1,\"save\":true},\"hoverProvider\":true,\"definitionProvider\":true,\"documentSymbolProvider\":true,\"documentFormattingProvider\":true,\"completionProvider\":{\"triggerCharacters\":[\".\",\">\"]}},\"serverInfo\":{\"name\":\"slc\",\"version\":\"")
+            r.push(slc_version())
+            r.push("\"}}")
             sendResult(id, r)
             return
         }
@@ -145,12 +133,12 @@ impl LspState {
         let line = msg.u32Of(msg.get(pos, "line"))
         let col = msg.u32Of(msg.get(pos, "character"))
         let known = self.openIndex(path) != NO_ID
-        if {
-            method == "textDocument/hover" => sendResult(id, if known { self.hover(path, line, col) } else { "null".toString })
-            method == "textDocument/definition" => sendResult(id, if known { self.definition(path, line, col) } else { "null".toString })
-            method == "textDocument/documentSymbol" => sendResult(id, if known { self.symbols(path) } else { "[]".toString })
-            method == "textDocument/completion" => sendResult(id, if known { self.completion(path, line, col) } else { "[]".toString })
-            method == "textDocument/formatting" => sendResult(id, if known { self.formatting(path) } else { "null".toString })
+        if method {
+            "textDocument/hover" => sendResult(id, if known { self.hover(path, line, col) } else { "null".toString })
+            "textDocument/definition" => sendResult(id, if known { self.definition(path, line, col) } else { "null".toString })
+            "textDocument/documentSymbol" => sendResult(id, if known { self.symbols(path) } else { "[]".toString })
+            "textDocument/completion" => sendResult(id, if known { self.completion(path, line, col) } else { "[]".toString })
+            "textDocument/formatting" => sendResult(id, if known { self.formatting(path) } else { "null".toString })
             _ => sendFailure(id, "-32601", "the server does not know this method")
         }
     }
@@ -233,8 +221,8 @@ impl LspState {
                 uris.push(uri.clone)
                 lists.push(String.new)
             }
-            if !lists[at].isEmpty { lists[at].pushByte(',') }
-            lists[at].pushString(diagJson(self.an.sm, self.an.diags.items[i]))
+            if !lists[at].isEmpty { lists[at].push(',') }
+            lists[at].push(diagJson(self.an.sm, self.an.diags.items[i]))
         }
 
         // the files that had diagnostics before, and the changed one, may have none now
@@ -286,9 +274,7 @@ impl LspState {
 fn publish(uri String, list String) {
     var out = String.from("{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/publishDiagnostics\",\"params\":{\"uri\":")
     pushJsonStr(mut out, uri)
-    out.pushStr(",\"diagnostics\":")
-    out.pushString(list)
-    out.pushStr("}}")
+    out.push(f",\"diagnostics\":{list}}}}}")
     send(out)
 }
 
@@ -297,11 +283,11 @@ fn diagJson(sm SourceMap, d Diag) String {
     if sp.fileId == NO_ID { sp = makeSpan(0, 0, 0) }
     var out = String.from("{\"range\":")
     pushRange(mut out, sm, sp)
-    out.pushStr(if d.isWarn { ",\"severity\":2,\"source\":\"slc\",\"code\":" } else { ",\"severity\":1,\"source\":\"slc\",\"code\":" })
+    out.push(if d.isWarn { ",\"severity\":2,\"source\":\"slc\",\"code\":" } else { ",\"severity\":1,\"source\":\"slc\",\"code\":" })
     pushJsonStr(mut out, d.code)
-    out.pushStr(",\"message\":")
+    out.push(",\"message\":")
     pushJsonStr(mut out, d.msg)
-    out.pushByte('}')
+    out.push('}')
     out
 }
 
@@ -316,19 +302,15 @@ fn pushPos(mut out String, sm SourceMap, fid u32, offset u32) {
         let c = sm.files[fid].src.byteAt(i.usize)
         if (c & 0xC0) != 0x80 { col += if c >= 0xF0 { 2 } else { 1 } }
     }
-    out.pushStr("{\"line\":")
-    out.pushU64(line.u64)
-    out.pushStr(",\"character\":")
-    out.pushU64(col.u64)
-    out.pushByte('}')
+    out.push(f"{{\"line\":{line.u64},\"character\":{col.u64}}}")
 }
 
 fn pushRange(mut out String, sm SourceMap, sp Span) {
-    out.pushStr("{\"start\":")
+    out.push("{\"start\":")
     pushPos(mut out, sm, sp.fileId, sp.start)
-    out.pushStr(",\"end\":")
+    out.push(",\"end\":")
     pushPos(mut out, sm, sp.fileId, if sp.end > sp.start { sp.end } else { sp.start })
-    out.pushByte('}')
+    out.push('}')
 }
 
 fn offsetAt(src String, line u32, col u32) usize {
@@ -355,10 +337,10 @@ fn uriToPath(uri String) String {
     for i < uri.len {
         let c = uri.byteAt(i)
         if c == '%' && i + 2 < uri.len && isHexDigit(uri.byteAt(i + 1)) && isHexDigit(uri.byteAt(i + 2)) {
-            out.pushByte((hexValue(uri.byteAt(i + 1)) * 16 + hexValue(uri.byteAt(i + 2))).u8)
+            out.push((hexValue(uri.byteAt(i + 1)) * 16 + hexValue(uri.byteAt(i + 2))).u8)
             i += 3
         } else {
-            out.pushByte(c)
+            out.push(c)
             i += 1
         }
     }
@@ -370,16 +352,16 @@ fn uriToPath(uri String) String {
 fn pathToUri(path String) String {
     let digits = "0123456789ABCDEF"
     var out = String.from("file://")
-    if path.len > 0 && path.byteAt(0) != '/' { out.pushByte('/') }
+    if path.len > 0 && path.byteAt(0) != '/' { out.push('/') }
     for i in 0..<path.len {
         let c = path.byteAt(i)
         if {
-            c == '\\' => out.pushByte('/')
-            isIdentCont(c) || c == '/' || c == '.' || c == '-' || c == '~' => out.pushByte(c)
+            c == '\\' => out.push('/')
+            isIdentCont(c) || c == '/' || c == '.' || c == '-' || c == '~' => out.push(c)
             _ => {
-                out.pushByte('%')
-                out.pushByte(digits.byteAt((c >> 4).usize))
-                out.pushByte(digits.byteAt((c & 15).usize))
+                out.push('%')
+                out.push(digits.byteAt((c >> 4).usize))
+                out.push(digits.byteAt((c & 15).usize))
             }
         }
     }
@@ -429,8 +411,7 @@ fn headOf(text String) FileHead {
                 var imp = tokText(sm, toks[i + 1])
                 var k = i + 2
                 for k + 1 < toks.len && toks[k].kind == TokKind.Dot {
-                    imp.pushByte('.')
-                    imp.pushString(tokText(sm, toks[k + 1]))
+                    imp.push(f".{tokText(sm, toks[k + 1])}")
                     k += 2
                 }
                 if !startsWithStr(imp, "std.") { h.firstImport = move imp }

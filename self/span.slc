@@ -123,38 +123,32 @@ impl DiagBag {
         var out = String.new
         for i in 0..<self.items.len {
             if self.items[i].isWarn {
-                out.pushStr("warning[")
+                out.push("warning[")
             } else {
-                out.pushStr("error[")
+                out.push("error[")
             }
-            out.pushString(self.items[i].code)
-            out.pushStr("]: ")
-            out.pushString(self.items[i].msg)
-            out.pushByte(10)
+            out.push(f"{self.items[i].code}]: {self.items[i].msg}")
+            out.push(10)
 
             let sp = self.items[i].sp
             if sp.fileId != NO_ID && sp.fileId.usize < sm.files.len {
                 let lc = sm.lineCol(sp.fileId, sp.start)
                 let line = lc.0
                 let col = lc.1
-                out.pushStr("  --> ")
-                out.pushString(sm.files[sp.fileId].path)
-                out.pushByte(58) // ':'
+                out.push(f"  --> {sm.files[sp.fileId].path}")
+                out.push(58) // ':'
                 out.pushU64(line.u64)
-                out.pushByte(58) // ':'
+                out.push(58) // ':'
                 out.pushU64(col.u64)
-                out.pushByte(10)
+                out.push(10)
 
                 let text = sm.lineText(sp.fileId, line)
-                out.pushStr("   |\n ")
-                out.pushU64(line.u64)
-                out.pushStr(" | ")
-                out.pushString(text)
-                out.pushByte(10)
+                out.push(f"   |\n {line.u64} | {text}")
+                out.push(10)
 
-                out.pushStr("   | ")
+                out.push("   | ")
                 for _c in 1..<col {
-                    out.pushByte(32)
+                    out.push(32)
                 }
                 var width u32 = 1
                 if sp.end > sp.start {
@@ -164,9 +158,9 @@ impl DiagBag {
                     width = 64
                 }
                 for _w in 0..<width {
-                    out.pushByte(94) // '^'
+                    out.push(94) // '^'
                 }
-                out.pushByte(10)
+                out.push(10)
             }
         }
         out

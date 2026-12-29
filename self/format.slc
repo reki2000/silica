@@ -428,10 +428,10 @@ pub fn formatSource(path String, src String, mut diags DiagBag) (String, bool) {
         }
 
         if nl > 0 {
-            out.pushByte('\n')
+            out.push('\n')
             line += 1
             if nl >= 2 && i > 0 && (items[i - 1].isComment || items[i - 1].kind != TokKind.LBrace) && (itComment || itKind != TokKind.RBrace) {
-                out.pushByte('\n')
+                out.push('\n')
                 line += 1
             }
             lineStart = out.len
@@ -442,11 +442,11 @@ pub fn formatSource(path String, src String, mut diags DiagBag) (String, bool) {
                 if prevKind == TokKind.Eq || prevKind == TokKind.FatArrow { lineInd = curInd }
             }
             for _s in 0..<curInd {
-                out.pushStr("    ")
+                out.push("    ")
             }
         } else if i > 0 {
             if needSpaceBetween(items[i - 1], items[i], prev2Kind) {
-                out.pushByte(' ')
+                out.push(' ')
             }
         }
 
@@ -458,9 +458,9 @@ pub fn formatSource(path String, src String, mut diags DiagBag) (String, bool) {
             for k in 0..<formatted.len {
                 if formatted.byteAt(k) == '\n' { line += 1 }
             }
-            out.pushString(formatted)
+            out.push(formatted)
         } else {
-            out.pushString(items[i].text)
+            out.push(items[i].text)
         }
 
         if !itComment {
@@ -469,7 +469,7 @@ pub fn formatSource(path String, src String, mut diags DiagBag) (String, bool) {
             prevKind = itKind
         }
     }
-    out.pushByte('\n')
+    out.push('\n')
     (alignComments(out, trailing), true)
 }
 
@@ -504,7 +504,7 @@ fn formatMultilineString(text String, parentInd usize) String {
             cur = String.new
             i += 1
         } else {
-            cur.pushByte(b)
+            cur.push(b)
             i += 1
         }
     }
@@ -529,23 +529,23 @@ fn formatMultilineString(text String, parentInd usize) String {
         }
     }
     var out = String.fromSlice(text, 0, prefLen)
-    out.pushByte('\n')
+    out.push('\n')
     for li in 0..<lines.len {
         let ln = lines[li].clone
         var ws usize = 0
         for ws < ln.len && (ln.byteAt(ws) == ' ' || ln.byteAt(ws) == '\t') { ws += 1 }
         if ws < ln.len {
-            for _ in 0..<(parentInd + 1) { out.pushStr("    ") }
+            for _ in 0..<(parentInd + 1) { out.push("    ") }
             if foundBase && ln.len >= baseLen {
-                out.pushString(String.fromSlice(ln, baseLen, ln.len))
+                out.push(String.fromSlice(ln, baseLen, ln.len))
             } else {
-                out.pushString(ln)
+                out.push(ln)
             }
         }
-        out.pushByte('\n')
+        out.push('\n')
     }
-    for _ in 0..<parentInd { out.pushStr("    ") }
-    out.pushStr("\"\"\"")
+    for _ in 0..<parentInd { out.push("    ") }
+    out.push("\"\"\"")
     out
 }
 
@@ -578,12 +578,12 @@ fn alignComments(src String, comments List[TrailingComment]) String {
             width = width.max(comments[last].width)
         }
         for i in first..=last {
-            out.pushString(String.fromSlice(src, done, comments[i].at))
-            for _ in comments[i].width..<width { out.pushByte(' ') }
+            out.push(String.fromSlice(src, done, comments[i].at))
+            for _ in comments[i].width..<width { out.push(' ') }
             done = comments[i].at
         }
         first = last + 1
     }
-    out.pushString(String.fromSlice(src, done, src.len))
+    out.push(String.fromSlice(src, done, src.len))
     out
 }

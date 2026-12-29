@@ -450,10 +450,10 @@ fn loadAndParse(target String, mut sm SourceMap, mut ast Ast, mut diags DiagBag)
 
 // Gives the directory of the package `imp` for a program in `rootDir`.
 fn importDir(rootDir String, imp String) String {
-    if {
-        imp == "std.thread" => findStdlibDir("thread")
-        imp == "std.gpu" => findStdlibDir("gpu")
-        imp == "std.alu" => findStdlibDir("alu")
+    if imp {
+        "std.thread" => findStdlibDir("thread")
+        "std.gpu" => findStdlibDir("gpu")
+        "std.alu" => findStdlibDir("alu")
         _ => joinPath(rootDir, importToRelPath(imp))
     }
 }

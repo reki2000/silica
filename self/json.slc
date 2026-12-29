@@ -192,17 +192,17 @@ impl JsonReader {
             self.pos += 1
             if c == '"' { return s }
             if c != '\\' {
-                s.pushByte(c)
+                s.push(c)
                 continue
             }
             let e = self.peek(src)
             self.pos += 1
             if e {
-                'n' => s.pushByte('\n')
-                't' => s.pushByte('\t')
-                'r' => s.pushByte('\r')
-                'b' => s.pushByte(8)
-                'f' => s.pushByte(12)
+                'n' => s.push('\n')
+                't' => s.push('\t')
+                'r' => s.push('\r')
+                'b' => s.push(8)
+                'f' => s.push(12)
                 'u' => {
                     var cp = self.hex4(src)
                     if cp >= 0xD800 && cp < 0xDC00 && self.peek(src) == '\\' {
@@ -212,7 +212,7 @@ impl JsonReader {
                     }
                     pushUtf8(mut s, cp)
                 }
-                _ => s.pushByte(e)
+                _ => s.push(e)
             }
         }
         self.ok = false
@@ -224,43 +224,43 @@ fn hexValue(c u8) u32 = if { c <= '9' => (c - '0').u32, c <= 'F' => (c - 'A' + 1
 
 fn pushUtf8(mut out String, cp u32) {
     if {
-        cp < 0x80 => out.pushByte(cp.u8)
+        cp < 0x80 => out.push(cp.u8)
         cp < 0x800 => {
-            out.pushByte((0xC0 | (cp >> 6)).u8)
-            out.pushByte((0x80 | (cp & 0x3F)).u8)
+            out.push((0xC0 | (cp >> 6)).u8)
+            out.push((0x80 | (cp & 0x3F)).u8)
         }
         cp < 0x10000 => {
-            out.pushByte((0xE0 | (cp >> 12)).u8)
-            out.pushByte((0x80 | ((cp >> 6) & 0x3F)).u8)
-            out.pushByte((0x80 | (cp & 0x3F)).u8)
+            out.push((0xE0 | (cp >> 12)).u8)
+            out.push((0x80 | ((cp >> 6) & 0x3F)).u8)
+            out.push((0x80 | (cp & 0x3F)).u8)
         }
         _ => {
-            out.pushByte((0xF0 | ((cp >> 18) & 7)).u8)
-            out.pushByte((0x80 | ((cp >> 12) & 0x3F)).u8)
-            out.pushByte((0x80 | ((cp >> 6) & 0x3F)).u8)
-            out.pushByte((0x80 | (cp & 0x3F)).u8)
+            out.push((0xF0 | ((cp >> 18) & 7)).u8)
+            out.push((0x80 | ((cp >> 12) & 0x3F)).u8)
+            out.push((0x80 | ((cp >> 6) & 0x3F)).u8)
+            out.push((0x80 | (cp & 0x3F)).u8)
         }
     }
 }
 
 pub fn pushJsonStr(mut out String, s String) {
     let digits = "0123456789abcdef"
-    out.pushByte('"')
+    out.push('"')
     for i in 0..<s.len {
         let c = s.byteAt(i)
         if {
             c == '"' || c == '\\' => {
-                out.pushByte('\\')
-                out.pushByte(c)
+                out.push('\\')
+                out.push(c)
             }
-            c == '\n' => out.pushStr("\\n")
+            c == '\n' => out.push("\\n")
             c < 32 => {
-                out.pushStr("\\u00")
-                out.pushByte(digits.byteAt((c >> 4).usize))
-                out.pushByte(digits.byteAt((c & 15).usize))
+                out.push("\\u00")
+                out.push(digits.byteAt((c >> 4).usize))
+                out.push(digits.byteAt((c & 15).usize))
             }
-            _ => out.pushByte(c)
+            _ => out.push(c)
         }
     }
-    out.pushByte('"')
+    out.push('"')
 }

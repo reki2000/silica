@@ -6,10 +6,10 @@ package slc
 
 fn quote3(a Str, x String, b Str, y String, c Str) String {
     var s = String.from(a)
-    s.pushString(x)
-    s.pushStr(b)
-    s.pushString(y)
-    s.pushStr(c)
+    s.push(x)
+    s.push(b)
+    s.push(y)
+    s.push(c)
     s
 }
 
@@ -81,10 +81,9 @@ fn checkUniqueNames(ast Ast, prog CheckedProg, mut diags DiagBag) {
             }
             let name = ast.strs[d.name].clone
             var key = String.from(space)
-            key.pushByte(':')
-            if f.pkgName != NO_ID { key.pushString(ast.strs[f.pkgName]) }
-            key.pushByte(':')
-            key.pushString(name)
+            key.push(':')
+            if f.pkgName != NO_ID { key.push(ast.strs[f.pkgName]) }
+            key.push(f":{name}")
             if seenBefore(mut seen, move key) {
                 diags.error("E0201", d.sp, move quote3("duplicate ", String.from(space), " `", name, "`"))
             }
@@ -198,7 +197,7 @@ fn checkBitLayout(ast Ast, prog CheckedProg, bid u32, mut diags DiagBag) {
     let missing = lowMask(total) & ~covered
     if missing != 0 {
         var msg = quote1("bitstruct `", name, "` does not cover each bit; add a `_` field for the mask ")
-        msg.pushStr("0x")
+        msg.push("0x")
         msg.pushHex(missing)
         diags.error("E0205", d.sp, move msg)
     }
@@ -333,9 +332,7 @@ fn gpuTypeError(prog CheckedProg, tid u32, sp Span, mut diags DiagBag) (u64, u64
 
 fn opError(prog CheckedProg, sp Span, what Str, tid u32, mut diags DiagBag) {
     var msg = String.from(what)
-    msg.pushStr(", got `")
-    msg.pushString(prog.types.mangleOf(tid))
-    msg.pushByte('`')
+    msg.push(f", got `{prog.types.mangleOf(tid)}`")
     diags.error("E0201", sp, move msg)
 }
 
@@ -432,12 +429,7 @@ fn checkValues(ast Ast, prog CheckedProg, mut diags DiagBag) {
                     v = c.intVal
                 }
                 if known && v >= at.arrLen {
-                    var msg = String.from("index ")
-                    msg.pushU64(v)
-                    msg.pushStr(" is outside an array of ")
-                    msg.pushU64(at.arrLen)
-                    msg.pushStr(" elements")
-                    diags.error("E0201", ex.sp, move msg)
+                    diags.error("E0201", ex.sp, move f"index {v} is outside an array of {at.arrLen} elements")
                 }
             }
             ExprKind.Field => {

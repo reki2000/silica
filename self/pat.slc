@@ -93,11 +93,7 @@ fn buildBitpatCube(ast Ast, prog CheckedProg, ci CaseItemNode, scrutWidth u8, mu
         }
     }
     if totalW != scrutWidth.u32 {
-        var msg = String.from("`bits(...)` pattern width ")
-        msg.pushU64(totalW.u64)
-        msg.pushStr(" does not match scrutinee width ")
-        msg.pushU64(scrutWidth.u64)
-        diags.error("E0401", ci.sp, move msg)
+        diags.error("E0401", ci.sp, move f"`bits(...)` pattern width {totalW.u64} does not match scrutinee width {scrutWidth.u64}")
         return (BitCube{mask: 0, val: 0}, false)
     }
     let wmask = if scrutWidth >= 64 { 0xFFFFFFFFFFFFFFFF.u64 } else { (1.u64 << scrutWidth.u64) - 1 }

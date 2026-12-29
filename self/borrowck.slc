@@ -368,9 +368,9 @@ fn showPath(p String) String {
     for i <= p.len {
         let e = segmentEnd(p, i)
         let isIndex = i > 0 && e > i && (p.byteAt(i) == '*' || (p.byteAt(i) >= '0' && p.byteAt(i) <= '9'))
-        if isIndex { s.pushByte('[') } else if i > 0 { s.pushByte('.') }
-        for k in i..<e { s.pushByte(p.byteAt(k)) }
-        if isIndex { s.pushByte(']') }
+        if isIndex { s.push('[') } else if i > 0 { s.push('.') }
+        for k in i..<e { s.push(p.byteAt(k)) }
+        if isIndex { s.push(']') }
         i = e + 1
     }
     s
@@ -393,7 +393,7 @@ impl BorrowChecker {
     mut fn error(code Str, sp Span, move msg String, mut diags DiagBag) {
         // the body of a loop is checked twice
         var key = code.toString
-        key.pushU64(sp.fileId.u64); key.pushByte(':'); key.pushU64(sp.start.u64); key.pushByte(':'); key.pushU64(sp.end.u64)
+        key.push(f"{sp.fileId.u64}:{sp.start.u64}:{sp.end.u64}")
         if self.seen.has(key) { return }
         self.seen.set(move key, 1)
         diags.error(code, sp, move msg)
@@ -465,10 +465,8 @@ impl BorrowChecker {
         for i in self.scopeMarks[firstScope].usize..<self.vars.len {
             let v = self.vars[i]
             if !v.isLinear || self.isGone(v.id) { continue }
-            var msg = String.from("`@linear` value `")
-            msg.pushString(self.strs[v.name])
-            msg.pushStr("` must be consumed before ")
-            msg.pushStr(when)
+            var msg = f"`@linear` value `{self.strs[v.name]}` must be consumed before "
+            msg.push(when)
             self.error("E0315", if file == NO_ID { v.sp } else { sp }, move msg, mut diags)
         }
     }
@@ -506,16 +504,15 @@ impl BorrowChecker {
 
     mut fn subPath(path u32, name String) u32 {
         var s = self.strs[path].clone
-        s.pushByte('/')
-        s.pushString(name)
+        s.push(f"/{name}")
         self.intern(move s)
     }
 
     mut fn derefPath(path u32) u32 {
         let shown = showPath(self.strs[path])
         var s = String.from("(*")
-        for i in 0..<shown.len { s.pushByte(if shown.byteAt(i) == '/' { '.' } else { shown.byteAt(i) }) }
-        s.pushByte(')')
+        for i in 0..<shown.len { s.push(if shown.byteAt(i) == '/' { '.' } else { shown.byteAt(i) }) }
+        s.push(')')
         self.intern(move s)
     }
 
@@ -565,8 +562,7 @@ impl BorrowChecker {
             ExprKind.TupleIndex => {
                 var base = self.place(ast, prog, ex.lhsId)
                 if base.ok {
-                    var n = String.new
-                    n.pushU64(ex.extraId.u64)
+                    var n = f"{ex.extraId.u64}"
                     base.path = self.subPath(base.path, n)
                 }
                 base
@@ -592,9 +588,7 @@ impl BorrowChecker {
     fn show(path u32) String = showPath(self.strs[path])
 
     mut fn movedError(sp Span, path u32, mut diags DiagBag) {
-        var msg = String.from("use of moved value `")
-        msg.pushString(self.show(path))
-        msg.pushByte('`')
+        var msg = f"use of moved value `{self.show(path)}`"
         self.error("E0305", sp, move msg, mut diags)
     }
 
@@ -701,18 +695,15 @@ impl BorrowChecker {
             }
             if !fixed { return }
         }
-        var msg = String.from("cannot change `")
-        msg.pushString(name)
-        msg.pushStr(if name.eqStr("self") { "` in a method without `mut`; declare it with `mut fn`" } else if isParam { "`, which is only read here; a parameter needs `mut` for this" } else { "`, which is not declared with `var`" })
+        var msg = f"cannot change `{name}"
+        msg.push(if name.eqStr("self") { "` in a method without `mut`; declare it with `mut fn`" } else if isParam { "`, which is only read here; a parameter needs `mut` for this" } else { "`, which is not declared with `var`" })
         self.error("E0303", ast.exprs[eid].sp, move msg, mut diags)
     }
 
     // Marks the place `eid` as moved when a use of its value is a move.
     mut fn consume(ast Ast, prog CheckedProg, eid u32, p Place, mut diags DiagBag) {
         if p.ok && typeHas(ast, prog, prog.exprTypes[eid], TypeTrait.OwnsMemory, 0) && self.isReadOnly(ast, prog, eid) {
-            var msg = String.from("cannot move `")
-            msg.pushString(self.show(p.path))
-            msg.pushStr("`, which is only borrowed here; clone it, or take its owner with `move`")
+            var msg = f"cannot move `{self.show(p.path)}`, which is only borrowed here; clone it, or take its owner with `move`"
             self.error("E0305", ast.exprs[eid].sp, move msg, mut diags)
         }
         if typeHas(ast, prog, prog.exprTypes[eid], TypeTrait.MovesOnUse, 0) { self.markMoved(p, ast.exprs[eid].sp) }
@@ -730,16 +721,16 @@ impl BorrowChecker {
                 let b = self.borrowAccs[j]
                 if (!accs[i].write && !b.acc.write) || !self.accessOverlaps(accs[i], b.acc) { continue }
                 var msg = String.from(if accs[i].write { "cannot change `" } else { "cannot read `" })
-                msg.pushString(self.show(accs[i].path))
-                msg.pushStr(if b.acc.write { "` while the mutable borrow" } else { "` while the borrow" })
+                msg.push(self.show(accs[i].path))
+                msg.push(if b.acc.write { "` while the mutable borrow" } else { "` while the borrow" })
                 for k in 0..<self.borrows.len {
                     if self.borrows[k].id != b.borrow { continue }
                     let vi = self.varIndex(self.borrows[k].varId)
                     if vi < self.vars.len {
-                        msg.pushStr(" `"); msg.pushString(self.strs[self.vars[vi].name]); msg.pushByte('`')
+                        msg.push(f" `{self.strs[self.vars[vi].name]}`")
                     }
                 }
-                msg.pushStr(" of `"); msg.pushString(self.show(b.acc.path)); msg.pushStr("` is still in use")
+                msg.push(f" of `{self.show(b.acc.path)}` is still in use")
                 self.error("E0302", sp, move msg, mut diags)
                 return
             }
@@ -1169,9 +1160,7 @@ impl BorrowChecker {
                         if hit || !(accs[i].write || accs[j].write) || (copied && !accs[j].write) { continue }
                         if !self.accessOverlaps(accs[i], accs[j]) { continue }
                         hit = true
-                        var msg = String.from("conflicting borrows in one call: `")
-                        msg.pushString(self.show(accs[i].path)); msg.pushStr("` overlaps with `"); msg.pushString(self.show(accs[j].path))
-                        msg.pushStr("`, and the call can change it")
+                        var msg = f"conflicting borrows in one call: `{self.show(accs[i].path)}` overlaps with `{self.show(accs[j].path)}`, and the call can change it"
                         self.error("E0302", ast.exprs[parts[b].eid].sp, move msg, mut diags)
                     }
                 }
@@ -1735,9 +1724,7 @@ impl BorrowChecker {
                 for i in 0..<self.vars.len {
                     let v = self.vars[i]
                     if !v.ownsDrop || self.isGone(v.id) { continue }
-                    var msg = String.from("`become` discards the frame while `")
-                    msg.pushString(self.strs[v.name])
-                    msg.pushStr("` may still own memory; `move` it before the call")
+                    var msg = f"`become` discards the frame while `{self.strs[v.name]}` may still own memory; `move` it before the call"
                     self.error("E0306", s.sp, move msg, mut diags)
                 }
                 self.diverged = true
