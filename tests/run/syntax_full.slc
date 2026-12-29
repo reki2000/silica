@@ -5,7 +5,7 @@ const FAST u8 = 0x20
 const PSMCT32 u32 = 0
 const PSMT8 u32 = 0x13
 
-error IoErr {
+error enum IoErr {
     NotFound
     Denied
 }

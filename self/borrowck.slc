@@ -1518,6 +1518,8 @@ impl BorrowChecker {
         }
         let ex = ast.exprs[eid]
         let er = prog.exprRes[eid]
+        // such an expression makes a new value from the one that it gives
+        if ex.kind == ExprKind.If || ex.kind == ExprKind.Switch || ex.kind == ExprKind.Block || ex.kind == ExprKind.Unsafe || ex.kind == ExprKind.Coalesce { consumed = true }
         if ex.kind {
             ExprKind.Ident => {
                 if er.kind == ResKind.Func { self.checkCall(ast, prog, eid, false, mut diags) } else { self.checkPlace(ast, prog, eid, consumed, mut diags) }
@@ -1790,7 +1792,8 @@ impl BorrowChecker {
                 last = self.lastUseFrom(ast, body, 0, NO_ID, self.strs[v.name])
                 if last == NO_ID { continue }
             }
-            self.addBorrow(v.id, if isBlock { self.frame + 1 } else { self.frame }, last, v.sp, if holds { held } else { part })
+            let frame = if isBlock { self.frame + 1 } else { self.frame }
+            if holds { self.addBorrow(v.id, frame, last, v.sp, held) } else { self.addBorrow(v.id, frame, last, v.sp, part) }
         }
     }
 

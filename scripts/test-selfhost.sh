@@ -473,8 +473,8 @@ check_portable_and_modes "$TMPDIR/stage1_expanded.slc"
 cat >"$TMPDIR/stage1_unions.slc" <<'EOF'
 package main
 
-error IoErr { NotFound, Denied }
-error ParseErr { BadInt }
+error enum IoErr { NotFound, Denied }
+error enum ParseErr { BadInt }
 
 fn readNum(x u32) u32 | IoErr {
     if x == 0 { return IoErr.NotFound }
@@ -975,7 +975,7 @@ check_run_output "$TMPDIR/release_assert.slc" "OK"
 SAN_CC="${CC_PORTABLE:-cc}"
 echo 'int main(void) { return 0; }' >"$TMPDIR/san.c"
 if "$SAN_CC" -fsanitize=address,undefined "$TMPDIR/san.c" -o "$TMPDIR/san" 2>/dev/null && "$TMPDIR/san" 2>/dev/null; then
-    for name in moves unions gpu_ring error_unions os_strings own_option container_growth math_functions borrowed_strings; do
+    for name in moves unions gpu_ring error_unions os_strings own_option container_growth math_functions borrowed_strings union_widening; do
         if "$SLC" build --emit-c --portable-c "$ROOT_DIR/tests/run/$name.slc" -o "$TMPDIR/san_$name.c" >/dev/null 2>"$TMPDIR/err.txt" &&
             "$SAN_CC" -std=gnu11 -w -g -fsanitize=address,undefined -fno-sanitize-recover=undefined "$TMPDIR/san_$name.c" -lm -pthread -o "$TMPDIR/san_$name" 2>"$TMPDIR/err.txt" &&
             "$TMPDIR/san_$name" >/dev/null 2>"$TMPDIR/err.txt"; then

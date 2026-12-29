@@ -28,7 +28,7 @@ fn f(x u32, y u32) Point {
 === syntax
 package a
 enum C { A, B }
-error E1 { Bad }
+error enum E1 { Bad }
 const LIM u32 = 3
 const BIG u32 = 300
 struct S { n u32, l List[u32] }
@@ -586,3 +586,8 @@ pub fn main() {
     let r = if move e { A{s, ..} => s, _ => "n".toString }
     os.println(r)
 }
+=== widen_union
+package a
+struct A { v u32 }
+struct B { v u32 }
+fn f(x A | B) u32 | A | B = x

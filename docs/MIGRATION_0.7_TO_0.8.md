@@ -27,9 +27,9 @@ All built-in functions, stdlib/container methods, and multi-word attributes move
 | `alu.add_u8`..`alu.sub_i64` | `alu.addU8`..`alu.subI64` |
 | `@gpu_layout(...)`, `@unsafe_send` | `@gpuLayout(...)`, `@unsafeSend` |
 
-### 1.2 Payload `enum` and `error` Variants Removed (`E0101`)
+### 1.2 Payload `enum` Variants and `error X {}` Removed (`E0101`)
 
-`enum` and `error` now declare **constant / tag enumerations only** (with an optional backing integer type `enum Color : u8 { ... }`). Variants with payloads such as `enum Expr { Add(u32, u32) }` are rejected with `E0101`.
+`enum` now declares **constant / tag enumerations only** (with an optional backing integer type `enum Color : u8 { ... }`). Variants with payloads such as `enum Expr { Add(u32, u32) }` are rejected with `E0101`.
 
 Replace payload enums with **`struct`s + a transparent `type` union alias** and **`struct` destructuring patterns**:
 
@@ -73,6 +73,16 @@ let x Expr = Add{lhs: 1, rhs: 2}
 
 > **Note:** If you previously had `impl Expr { fn eval() ... }` on a payload enum, convert those methods into free functions taking `Expr` (`fn eval(e Expr) ...`), which remain callable with UFCS (`x.eval()`).
 
+`error X { ... }` is now `error enum X { ... }`. An error that carries data is an `error struct`:
+
+```silica
+error enum IoErr { NotFound, Denied }
+error struct ParseErr { line u32, msg String }
+type AppErr = IoErr | ParseErr
+```
+
+A union converts by itself to a larger one, so `u32 | ParseErr` can be returned as `u32 | AppErr`.
+
 ### 1.3 `var x = mut place` Is Forbidden (`E0101`)
 
 Local mutable borrows must use `let`:
@@ -113,6 +123,8 @@ A `Str` cannot be stored in a `struct`, `enum`, `List`, `Map` or `Own`, and it c
 
 - After `let s = p.name`, which borrows, `s` cannot be returned or stored. Write `s.clone` or `let s = move p.name`.
 - A name that a pattern binds borrows the matched value. An arm cannot replace that value before the last use of the name, and a guard cannot change it.
+
+- A block, an `if` or a `??` that gives an owned value moves it, also in an argument: after `f(if c { s } else { t })`, `s` cannot be used.
 
 ### 1.7 Warning `W0202` on Redundant Literal Conversions
 

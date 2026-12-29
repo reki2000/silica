@@ -1,15 +1,15 @@
 package main
 
-error IoErr {
+error enum IoErr {
     NotFound
     Denied
 }
 
-error ParseErr {
+error enum ParseErr {
     BadLine
 }
 
-error AppErr {
+error enum AppErr {
     Io
     Parse
 }

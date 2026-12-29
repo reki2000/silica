@@ -16,7 +16,7 @@ Silica is a **memory-safe, C-speed systems language**: Rust's ownership + Go's c
 
 1. **Syntax**: `name Type` (no colons in params/fields/bindings); `[T]` for generics (never `<T>`); `camelCase` for all built-ins/stdlib (`sizeOf`, `assertEq`, `os.readFile`); no leading-zero decimals (`0o10`); no `@attr` in expressions; never start a continuation line with `-`, `*`, or `&` (`E0412`).
 2. **Parser-enforced naming (`E0101`)**:
-   - `struct`, `enum`, `error`, `type`, `bitstruct`, `view`, `interface`, variants, and type params `[T]` **must start with uppercase ASCII (`A`–`Z`)**.
+   - `struct`, `enum`, `type`, `bitstruct`, `view`, `interface`, variants, and type params `[T]` **must start with uppercase ASCII (`A`–`Z`)**.
    - `package` and every `import` segment **must be strict `snake_case`** (`a-z`, `0-9`, `_`; no leading/trailing `_`, no `__`).
 3. **Only `if` and `for`**: No `switch`/`match`/`case`/`while`. Multi-way branches use `if` with `=>` and `_ =>` (`else` is boolean-only):
    ```silica
@@ -61,7 +61,8 @@ import other_pkg                          // qualified: other_pkg.Foo; stdlib: s
 const LUT [_]u8 = [1, 2, 3]               // `_` infers length; `[0; 256]` fills repeated value
 struct Config { host Str = "localhost", port u16 = 8080 }
 type Result[T] = T | IoErr                // transparent generic alias
-error IoErr { NotFound, Denied }
+error enum IoErr { NotFound, Denied }     // errors for `?`, `is Error`, `e Error =>`
+error struct ParseErr { line u32, msg String } // `T | ParseErr` converts to `T | IoErr | ParseErr`
 bitstruct Flags : u8 { z u1 = 0, n u1 = 0, h u1 = 0, c u1 = 0, _ u4 = 0 }
 
 interface Bus { fn read8(a u16) u8; mut fn write8(a u16, v u8) }

@@ -8,7 +8,7 @@ pub struct P[T, N usize] { a T, b [N]u32; c [4 * 2]u8
     for u8
 }
 enum E : i32 { A, B, C = -3, None }
-error ParseError { Eof, Bad }
+error enum ParseError { Eof, Bad }
 type Result[T] = T | ParseError
 bitstruct B : u8 { op u4[7:4], _ u1 = 0, fn u3 }
 view V of P { mut a, b as W }
@@ -231,7 +231,7 @@ package my_pkg_2
 import std.my_sub_1
 struct Box[T, n usize] { val T }
 enum Color { Red, DarkBlue }
-error IoErr { Eof }
+error enum IoErr { Eof }
 bitstruct Flags : u8 { a u8 }
 view Head of Box { val }
 interface Reader { fn read() u32 }

@@ -13,6 +13,7 @@ struct StructInfo {
     fieldsStart u32
     fieldsLen u32
     dropFnId u32
+    isError bool
     argsStart u32 // in `structArgs`: a type or a value for each parameter of a generic struct
     argsLen u32
 }
@@ -260,7 +261,11 @@ impl CheckedProg {
             return false
         }
         let ti = self.types.infos[tid]
-        ti.kind == TyKind.Enum && ti.declId != NO_ID && ti.declId.usize < self.enums.len && self.enums[ti.declId].isError
+        if ti.kind {
+            TyKind.Enum => ti.declId.usize < self.enums.len && self.enums[ti.declId].isError
+            TyKind.Struct => ti.declId.usize < self.structs.len && self.structs[ti.declId].isError
+            _ => false
+        }
     }
 
     fn isExitCall(eid u32) bool {
@@ -1711,7 +1716,7 @@ impl CheckerState {
         }
         tiIdx = 0
         ciIdx = 0
-        self.prog.structs.push(StructInfo{nameId: nid, declId: did, typeId: tid, fieldsStart: 0, fieldsLen: 0, dropFnId: dfid, argsStart: argsStart, argsLen: tpLen / 2})
+        self.prog.structs.push(StructInfo{nameId: nid, declId: did, typeId: tid, fieldsStart: 0, fieldsLen: 0, dropFnId: dfid, isError: ast.decls[did].isError, argsStart: argsStart, argsLen: tpLen / 2})
         self.monoStructs.set(move mname.clone, sid)
 
         // the substitutions of the code around do not apply to the declaration
@@ -2397,12 +2402,12 @@ impl CheckerState {
                                 let tid = self.prog.types.makeStruct(sid, cname.clone)
                                 let nid = self.prog.internStr(move cname)
                                 let dfid = self.declDropFn(ast, did)
-                                self.prog.structs.push(StructInfo{nameId: nid, declId: did, typeId: tid, fieldsStart: 0, fieldsLen: 0, dropFnId: dfid, argsStart: 0, argsLen: 0})
+                                self.prog.structs.push(StructInfo{nameId: nid, declId: did, typeId: tid, fieldsStart: 0, fieldsLen: 0, dropFnId: dfid, isError: ast.decls[did].isError, argsStart: 0, argsLen: 0})
                                 self.prog.structMap.set(move key, sid)
                             }
                         }
                     }
-                    DeclKind.Enum | DeclKind.Error => {
+                    DeclKind.Enum => {
                         if ast.decls[did].name != NO_ID {
                             let nm = ast.strs[ast.decls[did].name].clone
                             let key = self.pkgKey(self.curPkg, nm)
@@ -2410,7 +2415,7 @@ impl CheckerState {
                             let eid = self.prog.enums.len.u32
                             let tid = self.prog.types.makeEnum(eid, cname.clone)
                             let nid = self.prog.internStr(move cname)
-                            self.prog.enums.push(EnumInfo{nameId: nid, declId: did, typeId: tid, backingType: NO_ID, hasPayloads: false, isError: ast.decls[did].kind == DeclKind.Error, variantsStart: 0, variantsLen: 0})
+                            self.prog.enums.push(EnumInfo{nameId: nid, declId: did, typeId: tid, backingType: NO_ID, hasPayloads: false, isError: ast.decls[did].isError, variantsStart: 0, variantsLen: 0})
                             self.prog.enumMap.set(move key, eid)
                         }
                     }
@@ -3274,7 +3279,7 @@ impl CheckerState {
             return false
         }
         let mr = self.prog.types.unionIndex(u, got)
-        if mr.1 || self.isNarrowedTo(ast, eid, u) {
+        if mr.1 || self.isPartOf(ast, eid, u) {
             self.prog.exprWrap[eid] = u
             return true
         }
@@ -3341,7 +3346,7 @@ impl CheckerState {
             self.coerceExpr(mut ast, eid, opt)
             return true
         }
-        if self.isNarrowedTo(ast, eid, opt) {
+        if self.isPartOf(ast, eid, opt) {
             self.prog.exprWrap[eid] = opt
             return true
         }
@@ -3386,28 +3391,26 @@ impl CheckerState {
         self.prog.types.makeUnion(members)
     }
 
-    // Reports whether `eid` is a variable whose narrowing leaves the members of `to`. Another union
-    // does not convert to a larger or a smaller one.
-    fn isNarrowedTo(ast Ast, eid u32, to u32) bool {
-        let er = self.prog.exprRes[eid]
-        if ast.exprs[eid].kind == ExprKind.Unary && ast.exprs[eid].uOp == UnaryOp.Move { return self.isNarrowedTo(ast, ast.exprs[eid].lhsId, to) }
-        if ast.exprs[eid].kind != ExprKind.Ident || er.kind != ResKind.Local { return false }
-        let mask = self.leftMasks.get(eid) ?? 0
-        let ui = self.prog.types.infos[self.prog.exprTypes[eid]]
-        if mask == 0 || ui.kind != TyKind.Union { return false }
-        let ti = self.prog.types.infos[to]
-        var left u32 = 0
-        for i in 0..<ui.elemsLen {
-            if ((mask >> i) & 1) == 0 { continue }
-            let m = self.prog.types.elemPool[(ui.elemsStart + i).usize]
-            left += 1
-            if ti.kind == TyKind.Option {
-                if m != ti.elem && m != TY_NONE { return false }
-            } else if !self.prog.types.unionIndex(to, m).1 {
-                return false
-            }
+    // Reports whether every member that `eid` can have, a union or a `T | None`, is one of the larger
+    // union `to`. Narrowing can leave fewer members than the type has.
+    fn isPartOf(ast Ast, eid u32, to u32) bool {
+        let from = self.prog.exprTypes[eid]
+        let fi = self.prog.types.infos[from]
+        if fi.kind == TyKind.Option { return self.hasMember(to, fi.elem) && self.hasMember(to, TY_NONE) }
+        if fi.kind != TyKind.Union { return false }
+        var place = eid
+        if ast.exprs[eid].kind == ExprKind.Unary && ast.exprs[eid].uOp == UnaryOp.Move { place = ast.exprs[eid].lhsId }
+        let left = if ast.exprs[place].kind == ExprKind.Ident && self.prog.exprRes[place].kind == ResKind.Local { self.leftMasks.get(place) ?? 0 } else { 0 }
+        for i in 0..<fi.elemsLen {
+            if (left == 0 || ((left >> i) & 1) != 0) && !self.hasMember(to, self.prog.types.elemPool[(fi.elemsStart + i).usize]) { return false }
         }
-        left == if ti.kind == TyKind.Option { 2.u32 } else { ti.elemsLen }
+        true
+    }
+
+    // Reports whether `m` is a member of the union or the `T | None` type `t`.
+    fn hasMember(t u32, m u32) bool {
+        if self.prog.types.kindOf(t) == TyKind.Option { return m == TY_NONE || m == self.prog.types.infos[t].elem }
+        self.prog.types.unionIndex(t, m).1
     }
 
     mut fn optionOf(t u32) u32 {

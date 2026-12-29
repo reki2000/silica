@@ -188,7 +188,7 @@ fn findName(an Analysis, sp Span) Found {
     for i in 0..<an.ast.decls.len {
         let d = an.ast.decls[i].clone
         if !inside(d.sp, sp.fileId, sp.start, sp.end) || d.name == NO_ID { continue }
-        if d.kind != DeclKind.Struct && d.kind != DeclKind.Enum && d.kind != DeclKind.Error && d.kind != DeclKind.BitStruct && d.kind != DeclKind.View { continue }
+        if d.kind != DeclKind.Struct && d.kind != DeclKind.Enum && d.kind != DeclKind.BitStruct && d.kind != DeclKind.View { continue }
         let f = memberOfDecl(an, i.u32, word)
         if f.def.fileId == sp.fileId && f.def.start == sp.start { return f }
     }
@@ -438,7 +438,7 @@ fn memberOfDecl(an Analysis, did u32, word String) Found {
                 name = an.ast.fields[id].name
                 sp = an.ast.fields[id].sp
             }
-            DeclKind.Enum | DeclKind.Error => {
+            DeclKind.Enum => {
                 name = an.ast.variants[id].name
                 sp = an.ast.variants[id].sp
             }
@@ -454,7 +454,7 @@ fn memberOfDecl(an Analysis, did u32, word String) Found {
         }
         if name == NO_ID || an.ast.strs[name] != word { continue }
         var text = trimEnd(spanText(an.sm, sp))
-        if d.kind == DeclKind.Enum || d.kind == DeclKind.Error { text = f"{an.ast.strs[d.name]}.{text}" }
+        if d.kind == DeclKind.Enum { text = f"{an.ast.strs[d.name]}.{text}" }
         // a member on the first line of the declaration has the comment of the declaration above it
         let isFirst = an.sm.lineCol(sp.fileId, sp.start).0 == an.sm.lineCol(sp.fileId, d.sp.start).0
         return Found{def: wordAfter(an.sm, sp, word), text: move text, doc: if isFirst { String.new } else { docAbove(an.sm, sp) }}
@@ -826,7 +826,7 @@ fn pushDeclSymbol(mut out String, an Analysis, did u32, isMethod bool) {
     let kind u32 = if d.kind {
         DeclKind.Fn => if isMethod { 6 } else { 12 }
         DeclKind.Const => 14
-        DeclKind.Enum | DeclKind.Error => 10
+        DeclKind.Enum => 10
         DeclKind.Interface => 11
         _ => 23
     }
@@ -840,7 +840,7 @@ fn pushDeclSymbol(mut out String, an Analysis, did u32, isMethod bool) {
                 pushSymbol(mut out, an.sm, nameAt(an.ast, x.name), spanText(an.sm, an.ast.types[x.typeId].sp), 8, x.sp, x.sp)
                 out.push('}')
             }
-            DeclKind.Enum | DeclKind.Error => {
+            DeclKind.Enum => {
                 let x = an.ast.variants[id]
                 pushSymbol(mut out, an.sm, nameAt(an.ast, x.name), String.new, 22, x.sp, x.sp)
                 out.push('}')
@@ -898,7 +898,7 @@ fn pushItems(mut out String, names Str, kind u32) {
 
 fn pushDeclItem(mut out String, an Analysis, did u32) {
     let d = an.ast.decls[did].clone
-    let kind u32 = if d.kind { DeclKind.Fn => 3, DeclKind.Const => 21, DeclKind.Enum | DeclKind.Error => 13, DeclKind.Interface => 8, _ => 22 }
+    let kind u32 = if d.kind { DeclKind.Fn => 3, DeclKind.Const => 21, DeclKind.Enum => 13, DeclKind.Interface => 8, _ => 22 }
     pushItem(mut out, nameAt(an.ast, d.name), if d.kind == DeclKind.Fn { declText(an, did) } else { String.new }, kind)
 }
 
@@ -1001,7 +1001,7 @@ fn isStatic(an Analysis, did u32) bool {
 
 fn pushVariants(mut out String, an Analysis, did u32, withName bool) {
     let d = an.ast.decls[did].clone
-    if d.kind != DeclKind.Enum && d.kind != DeclKind.Error { return }
+    if d.kind != DeclKind.Enum { return }
     for i in 0..<d.itemsLen {
         let v = an.ast.variants[an.ast.u32Pool[(d.itemsStart + i).usize]]
         let detail = if withName { nameAt(an.ast, d.name).clone } else { trimEnd(spanText(an.sm, v.sp)) }

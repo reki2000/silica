@@ -1655,11 +1655,6 @@ impl S { mut fn inc() { self.a += 1 } }
 fn g(h fn(u32)) { h(1) }
 fn f() { let n u32 = 0
  g(|x u32| { n += x }) }
-=== widen_union E0201
-package a
-struct A { v u32 }
-struct B { v u32 }
-fn f(x A | B) u32 | A | B = x
 === narrowed_to_wrong_union E0201
 package a
 struct A { v u32 }
@@ -2412,3 +2407,70 @@ impl Pair[A, B] { static fn make(move a A, move b B) Pair[A, B] = Pair{a: move a
 pub fn main() { let o = "x".toString
  let p = Pair[Str, u32].make(move o.asStr, move 1)
  os.println(p.a) }
+=== union_not_all_members E0201
+package a
+struct A { n u32 }
+struct B { n u32 }
+struct C { n u32 }
+fn f(x A | B | C) A | B = x
+=== option_not_all_members E0201
+package a
+struct A { n u32 }
+fn f(x u32 | None) u32 | A = x
+=== union_widening_mut E0201
+package a
+struct A { n u32 }
+struct B { n u32 }
+fn g(mut x A | B | None) { x = none }
+fn f() { var x A | B = A{n: 1}
+ g(mut x) }
+=== union_widening_in_list E0201
+package a
+struct A { n u32 }
+struct B { n u32 }
+fn f(l List[A | B]) usize = g(l)
+fn g(l List[A | B | None]) usize = l.len
+=== error_struct_dropped E0412
+package a
+error struct Bad { line u32 }
+fn f() u32 | Bad = Bad{line: 1}
+fn g() { f() }
+=== block_value_moves E0305
+package a
+fn h(x String) usize = x.len
+fn f(c bool) usize {
+    let s = "abc".toString
+    let n = h(if c { s } else { String.new })
+    n + s.len
+}
+=== block_value_moves_into_union E0305
+package a
+fn h(x String | None) usize = if x { s String => s.len, none => 0 }
+fn f(c bool) usize {
+    let s = "abc".toString
+    let n = h(if c { s } else { none })
+    n + s.len
+}
+=== block_value_moves_in_loop E0305
+package a
+fn h(x String) usize = x.len
+fn f(c bool) usize {
+    let s = "abc".toString
+    var n usize = 0
+    for i in 0..<3 { n += h(if c { s } else { String.new }) }
+    n
+}
+=== second_pattern_name_borrows E0302
+package a
+struct P { a String, b String }
+struct Q { n u32 }
+fn f() {
+    var x P | Q = P{a: "a".toString, b: "b".toString}
+    if x {
+        P{a, b} => {
+            x = Q{n: 1}
+            os.println(b)
+        }
+        _ => {}
+    }
+}

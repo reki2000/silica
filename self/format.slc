@@ -163,7 +163,6 @@ fn opensLiteral(items List[FmtItem], v FmtView, p usize) bool {
     if p > 1 {
         let d = kindAt(items, v, p - 2)
         if d == TokKind.Struct || d == TokKind.Enum || d == TokKind.BitStruct || d == TokKind.Interface || d == TokKind.Impl || d == TokKind.For { return false }
-        if d == TokKind.Ident && items[v.at[p - 2]].text == "error" { return false }
     }
     let n = kindAt(items, v, p + 1)
     let n2 = kindAt(items, v, p + 2)

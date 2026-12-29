@@ -517,10 +517,12 @@ impl ParserState {
         self.at(toks, TokKind.Ident) && tokEqStr(sm, self.cur(toks), word)
     }
 
-    // At a declaration introduced by a contextual keyword: `view Name`, `error Name`, or `type Name`.
+    // At a declaration introduced by a contextual keyword: `view Name`, `type Name`, `error struct`, or `error enum`.
     fn atDeclWord(sm SourceMap, toks List[Token]) bool {
         let next = self.peek(toks, 1)
-        next.kind == TokKind.Ident && !next.afterNl && (self.atWord(sm, toks, "view") || self.atWord(sm, toks, "error") || self.atWord(sm, toks, "type"))
+        if next.afterNl { return false }
+        if self.atWord(sm, toks, "error") { return next.kind == TokKind.Struct || next.kind == TokKind.Enum || next.kind == TokKind.Ident }
+        next.kind == TokKind.Ident && (self.atWord(sm, toks, "view") || self.atWord(sm, toks, "type"))
     }
 
     fn atTopDeclStart(sm SourceMap, toks List[Token]) bool {
@@ -808,11 +810,18 @@ impl ParserState {
                     if self.atWord(sm, toks, "type") {
                         return self.parseTypeAliasDecl(sm, toks, mut ast, mut diags, start, attrSl, isPub)
                     }
-                    let edid = self.parseEnumDecl(sm, toks, mut ast, mut diags, start, attrSl, isPub)
-                    if edid != NO_ID {
-                        ast.decls[edid].kind = DeclKind.Error
+                    if self.peek(toks, 1).kind == TokKind.Ident {
+                        self.errCurPlain(toks, mut diags, "write `error struct` or `error enum` to declare an error type")
+                    } else {
+                        self.advance(toks) // error
                     }
-                    return edid
+                    let did = if self.at(toks, TokKind.Struct) {
+                        self.parseStructDecl(sm, toks, mut ast, mut diags, start, attrSl, isPub)
+                    } else {
+                        self.parseEnumDecl(sm, toks, mut ast, mut diags, start, attrSl, isPub)
+                    }
+                    ast.decls[did].isError = true
+                    return did
                 }
                 self.errCur(sm, toks, mut diags, "expected top-level declaration")
                 self.syncTopLevel(sm, toks)

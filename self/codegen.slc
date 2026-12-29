@@ -46,6 +46,7 @@ struct Codegen {
     hasMain bool
     mainCode bool // `main` returns the exit code
     curRet u32
+    isLent bool // the next value stays with its owner, although it is copied into a larger type
     spawnId u32
     spawnDefs String
 
@@ -2904,19 +2905,29 @@ impl Codegen {
         f"(({optCname(prog, wrap)}){{ .has = true, .val = {self.emitUnwrappedVal(ast, prog, prog.types.infos[wrap].elem, eid)} }})"
     }
 
-    // Reports whether a value of the union `src` goes into a smaller union `dst`.
+    // Reports whether a value of the union `src` goes into another union `dst`.
     fn isSubsetWrap(prog CheckedProg, dst u32, src u32) bool {
-        dst != src && prog.types.kindOf(src) == TyKind.Union && prog.types.infos[dst].elem != src && !prog.types.unionIndex(dst, src).1
+        dst != src && (prog.types.kindOf(src) == TyKind.Union || prog.types.kindOf(src) == TyKind.Option) && prog.types.infos[dst].elem != src && !prog.types.unionIndex(dst, src).1
     }
 
-    // Emits a union variable, of which only the members of `dst` are left, as a value of `dst`.
+    // Emits a union, whose members are all in `dst` or were narrowed away, as a value of `dst`.
     mut fn emitUnionSubset(ast Ast, prog CheckedProg, dst u32, eid u32) String {
         let src = prog.exprTypes[eid]
         let si = prog.types.infos[src]
         let isOpt = prog.types.kindOf(dst) == TyKind.Option
         let v = self.nextTemp("us")
         let r = self.nextTemp("ud")
-        var s = f"({{ {cDeclStr(prog, src, v.clone)} = {self.emitUnwrappedVal(ast, prog, src, eid)}; {cDeclStr(prog, dst, r.clone)} = {{0}}; switch ({v}.tag) {{ "
+        var s = f"({{ {cDeclStr(prog, src, v.clone)} = {self.emitUnwrappedVal(ast, prog, src, eid)}; {cDeclStr(prog, dst, r.clone)} = {{0}}; "
+        if si.kind == TyKind.Option {
+            let some = prog.types.unionIndex(dst, si.elem).0.u64
+            let empty = prog.types.unionIndex(dst, TY_NONE).0.u64
+            let val = optValExpr(prog, src, v.clone)
+            s.push(f"if ({optHasExpr(prog, src, v.clone)}) {{ {r}.tag = {some}U; ")
+            if self.isArray(prog, si.elem) { s.push(f"memcpy(&{r}.u.m{some}, &{val}, sizeof({r}.u.m{some}));") } else { s.push(f"{r}.u.m{some} = {val};") }
+            s.push(f" }} else {r}.tag = {empty}U; {r}; }})")
+            return s
+        }
+        s.push(f"switch ({v}.tag) {{ ")
         for i in 0..<si.elemsLen {
             let m = prog.types.elemPool[(si.elemsStart + i).usize]
             let to = prog.types.unionIndex(dst, m)
@@ -2936,7 +2947,9 @@ impl Codegen {
 
     mut fn emitUnwrappedVal(ast Ast, prog CheckedProg, dstTid u32, eid u32) String {
         if prog.exprBorrow[eid] != NO_ID { return self.emitInitVal(ast, prog, dstTid, eid) }
-        if dstTid != NO_ID && self.needsDrop(dstTid) && prog.types.infos[dstTid].kind != TyKind.Array {
+        let isLent = self.isLent
+        self.isLent = false
+        if !isLent && dstTid != NO_ID && self.needsDrop(dstTid) && prog.types.infos[dstTid].kind != TyKind.Array {
             if self.needsDrop(prog.exprTypes[eid]) && self.isMovablePlace(ast, prog, eid) {
                 let inner = if ast.exprs[eid].kind == ExprKind.Unary && ast.exprs[eid].uOp == UnaryOp.Move { ast.exprs[eid].lhsId } else { eid }
                 var s = takeFnName(prog, dstTid)
@@ -3134,9 +3147,11 @@ impl Codegen {
             }
             return
         }
+        let isLent = self.isLent
+        self.isLent = false
         writeIndent(mut out, ind)
         out.push(f"memcpy({dst}, {self.emitAddrImpl(ast, prog, eid, false)}, sizeof({dst}));\n")
-        if self.needsDrop(tid) && self.isMovablePlace(ast, prog, eid) {
+        if !isLent && self.needsDrop(tid) && self.isMovablePlace(ast, prog, eid) {
             writeIndent(mut out, ind)
             out.push(f"memset({self.emitAddrImpl(ast, prog, eid, true)}, 0, sizeof({cDeclStr(prog, tid, String.new)}));\n")
         }
@@ -5371,8 +5386,11 @@ impl Codegen {
         if passByRefRead(prog, ptid) {
             if prog.exprWrap[aid] != NO_ID {
                 let tv = self.nextTemp("st")
+                let isLent = !self.isOwnedRvalue(ast, prog, aid) && !prog.isTemporary(ast, aid)
+                self.isLent = isLent
                 decls.push(f"{cDeclStr(prog, ptid, tv.clone)} = {self.emitInitVal(ast, prog, ptid, aid)}; ")
-                if self.needsDrop(ptid) {
+                self.isLent = false
+                if self.needsDrop(ptid) && !isLent {
                     let id = self.internStr(move tv.clone)
                     temps.push(TempDrop{cNameId: id, typeId: ptid})
                 }
@@ -7213,6 +7231,7 @@ pub fn emitCOpts(sm SourceMap, ast Ast, mut prog CheckedProg, portable bool, deb
         hasMain: false,
         mainCode: false,
         curRet: TY_VOID,
+        isLent: false,
         spawnId: 0,
         spawnDefs: String.new,
         dropFlags: List[u8].new,

@@ -4,7 +4,6 @@ enum DeclKind {
     Const
     Struct
     Enum
-    Error
     BitStruct
     View
     Interface
@@ -190,6 +189,7 @@ struct DeclNode {
     kind DeclKind
     isPub bool = false
     isUnsafe bool = false
+    isError bool = false   // `error struct` or `error enum`
     name u32 = NO_ID       // decl name, or impl iface name (NO_ID if inherent impl)
     targetName u32 = NO_ID // impl target / view `of` target / extern ABI string
     typeId u32 = NO_ID     // bitstruct backing / const type / fn ret type (NO_ID if omitted)
