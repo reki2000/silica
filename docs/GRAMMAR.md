@@ -179,7 +179,7 @@ AsmOperand := ( "in" | "out" | "inout" | "lateout" ) "(" StringLit ")" Expr
 
 ```ebnf
 If        := "if" Cond Block ( "else" ( If | Block ) )?
-           | "inline"? "if" Cond "{" ( Pattern % "|" ( "if" Expr )? "=>" ArmBody ) % Sep DefaultArm? "}"
+           | ( "inline"? "if" | "if" "mut" ) Cond "{" ( Pattern % "|" ( "if" Expr )? "=>" ArmBody ) % Sep DefaultArm? "}"
            | "if" "{" ( Expr % "," "=>" ArmBody ) % Sep DefaultArm? "}"
 DefaultArm := "_" "=>" ArmBody
 ArmBody   := Block | Expr | Expr AssignOp Expr | "return" Expr? | "break" Ident? | "continue" Ident? | "become" Expr | /* empty before `,`, `;`, `}` */

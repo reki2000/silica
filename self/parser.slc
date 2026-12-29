@@ -3497,11 +3497,15 @@ impl ParserState {
         if self.at(toks, TokKind.LBrace) {
             return self.parseSwitchBody(sm, toks, mut ast, mut diags, start, NO_ID)
         }
+        let isMut = self.matchTok(toks, TokKind.Mut)
         let cond = self.parseExpr(sm, toks, mut ast, mut diags, false)
         // `if value { pat: val, else: val2 }`
         if self.looksLikeArmsBlock(toks) {
-            return self.parseSwitchBody(sm, toks, mut ast, mut diags, start, cond)
+            let sw = self.parseSwitchBody(sm, toks, mut ast, mut diags, start, cond)
+            ast.exprs[sw].isMut = isMut
+            return sw
         }
+        if isMut { self.err(toks, mut diags, start, move String.from("`if mut` needs arms with patterns, as in `if mut x { P{a} => a += 1, _ => {} }`")) }
         self.finishIf(sm, toks, mut ast, mut diags, start, cond)
     }
 

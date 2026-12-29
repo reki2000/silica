@@ -295,6 +295,7 @@ struct ExprNode {
     itemsLen u32 = 0
     tagless bool = false
     inclusive bool = false
+    isMut bool = false // Switch `if mut value`, whose names change the parts of the value
     sp Span
 }
 

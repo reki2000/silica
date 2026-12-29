@@ -2517,3 +2517,120 @@ package a
 fn g(mut p (u32, u32)) { p.0 = 1 }
 fn f() { var s (w u32, h u32) = (1, 2)
  g(mut s) }
+=== union_impl_builtin_member E0201
+package a
+struct A { n u32 }
+type X = A | u32
+impl X { fn f() u32 = 1 }
+=== union_impl_none_member E0201
+package a
+struct A { n u32 }
+type X = A | None
+impl X { fn f() u32 = 1 }
+=== union_impl_generic_alias E0201
+package a
+struct A { n u32 }
+struct B { n u32 }
+type X[T] = A | T
+impl X { fn f() u32 = 1 }
+=== impl_of_plain_alias E0201
+package a
+struct A { n u32 }
+type X = A
+impl X { fn f() u32 = 1 }
+=== union_impl_same_method_twice E0201
+package a
+struct A { n u32 }
+struct B { n u32 }
+type X = A | B
+type Y = B | A
+impl X { fn f() u32 = 1 }
+impl Y { fn f() u32 = 2 }
+=== union_impl_mut_method_ends_narrowing E0201
+package a
+struct A { n u32 }
+struct B { n u32 }
+struct C { n u32 }
+type E = A | B | C
+impl E { mut fn reset() { self = A{n: 1} } }
+fn f(x E) {
+    var e = x
+    if e is B || e is C {
+        e.reset()
+        let y B | C = e
+    }
+}
+=== union_impl_mut_method_in_loop E0201
+package a
+struct A { n u32 }
+struct B { n u32 }
+type E = A | B
+impl E { mut fn reset() { self = A{n: 1} } }
+fn f(x E) u32 {
+    var e = x
+    var r u32 = 0
+    if e is B {
+        for i in 0..<2 {
+            let y B = e
+            e.reset()
+        }
+    }
+    r
+}
+=== union_impl_mut_method_of_read_param E0303
+package a
+struct A { n u32 }
+struct B { n u32 }
+type E = A | B
+impl E { mut fn reset() { self = A{n: 1} } }
+fn f(e E) { e.reset() }
+=== union_impl_unknown_method E0201
+package a
+struct A { n u32 }
+struct B { n u32 }
+type E = A | B
+fn f(e E) u32 { if e is A { return e.zork() }
+ 0 }
+=== if_mut_changes_value_in_use E0302
+package a
+struct P { a String; n u32 }
+type U = P | u32 | None
+fn f(mut u U) {
+    if mut u { P{a} => { u = none; a.push("x") }, _ => {} }
+}
+fn m() { var u U = none; f(mut u) }
+=== if_mut_of_read_param E0303
+package a
+struct P { a String; n u32 }
+type U = P | u32 | None
+fn f(u U) { if mut u { P{n} => n = 1, _ => {} } }
+fn m() { f(none) }
+=== if_mut_of_call_result E0201
+package a
+struct P { a String; n u32 }
+fn mk() P = P{a: String.new, n: 1}
+fn m() { if mut mk() { P{n} => n = 1 } }
+=== if_mut_of_let E0303
+package a
+struct P { a String; n u32 }
+fn m() { let p = P{a: String.new, n: 1}; if mut p { P{n} => n = 1 } }
+=== if_mut_field_and_name E0302
+package a
+struct P { a String; n u32 }
+fn m() { var p = P{a: String.new, n: 1}; if mut p { P{n} => { p.n = 3; n = 1 } } }
+=== if_mut_of_integer E0201
+package a
+fn m() { var p = 3.u32; if mut p { 3 => {}, _ => {} } }
+=== if_mut_without_patterns E0101
+package a
+fn m() { var p = true; if mut p { p = false } }
+=== if_mut_name_for_two_members E0201
+package a
+error struct E1 {}
+error struct E2 {}
+fn m() { var p u32 | E1 | E2 = 3; if mut p { e Error => {}, _ => {} } }
+=== if_mut_guard_changes_name E0303
+package a
+struct P { a String; n u32 }
+fn ch(mut n u32) bool { n = 2; true }
+fn m() { var p u32 | None = 3; if mut p { n u32 if ch(mut n) => {}, _ => {} } }

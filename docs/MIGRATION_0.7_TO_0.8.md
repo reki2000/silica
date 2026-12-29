@@ -71,7 +71,7 @@ fn eval(e Expr) i64 {
 let x Expr = Add{lhs: 1, rhs: 2}
 ```
 
-> **Note:** If you previously had `impl Expr { fn eval() ... }` on a payload enum, convert those methods into free functions taking `Expr` (`fn eval(e Expr) ...`), which remain callable with UFCS (`x.eval()`).
+`impl Expr { fn eval() ... }` stays as it is when all members are structs of the package. With other members, `None` included, use a free function: `fn eval(e Expr) ...`, which can be called as `x.eval()` too. To change a payload in place, write `if mut e { Lit{val} => val += 1, _ => {} }`.
 
 `error X { ... }` is now `error enum X { ... }`. An error that carries data is an `error struct`:
 

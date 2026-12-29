@@ -227,6 +227,18 @@ type Result[T] = T | IoErr
 
 `type` aliases are completely transparent: `Expr` and `IntLit | Binary | Empty` are the same type, and `struct` patterns (`Binary{op, lhs, ..} => ...`) destructure union members directly.
 
+An `impl` on such an alias gives the union methods. All members must be structs of the same package, without `None` (`E0201`). The type of the variable picks the method: `e.eval()` with `e Expr` calls the method of `Expr`, and with `e IntLit` the one of `IntLit`. Inside an arm that narrows `e`, the methods of `Expr` can still be called.
+
+```silica
+impl Expr {
+    fn eval() u64 = if self {
+        IntLit{val} => val
+        Binary{lhs, rhs, ..} => (lhs + rhs).u64
+        Empty => 0
+    }
+}
+```
+
 ### `view`, `interface`, `impl` & Generics
 
 ```silica
@@ -305,6 +317,14 @@ impl Bus for CpuBus {
 - **Unified `if` (statement or expression; boolean, pattern/value, or tagless)**:
   - Simple boolean form: `if cond { ... } else if cond2 { ... } else { ... }`.
   - Pattern / value / union-type form (when the first arm inside `{ ... }` has `=>`): supports integers, characters, strings (`"auto" | "break" => ...`), and constants, ranges of them (`1..=5`, `'a'..='z'`, `0..<LIMIT`), multi-pattern `|` lists (`1 | 2 => 10`), single-line comma-separated arms (`if n { 1 | 2 => 10, 3 => 20, _ => 0 }`), `Enum.Variant` or `.Variant`, struct destructuring (`Binary{lhs, rhs, ..} =>`, `Binary{lhs: l, ..} =>`), tuple patterns (`(a u32, b u32) =>`), union type arms (`T =>`, `v T =>`, `A | B =>`, `pkg.T =>`, `[4]u8 =>`, `buf [4]u8 =>`), `none`, `bits(...)` patterns, pattern guards (`pat if cond => ...`), and `_ =>` (default/catch-all, narrowing the scrutinee to remaining uncovered members). Multi-statement arm bodies (or `let`/`var`/`for`/`defer`) use `{ ... }`.
+  - `if mut value { ... }` lets the names of the patterns change the parts of the value in place. The value must be a variable or a part of one, of a union, struct or tuple type, that may change (`E0303`):
+    ```silica
+    if mut shape {
+        Circle{r} => r += 1        // changes `shape`
+        b Box => b.name.push("!")
+        none => {}
+    }
+    ```
   - Tagless conditional form: `if { cond1 => val1, cond2 => val2, _ => val3 }`.
   - `bits(...)` patterns check total width (`E0401`), unreachable/shadowed arms (`E0409`), and exhaustiveness (`E0410`):
     ```silica
@@ -363,7 +383,7 @@ A `let` variable, a parameter without `mut` or `move`, a loop variable, and a na
   - The owner cannot change or move while the borrow is in use (`E0302`): after `let v = o.asStr`, `o.push("x")` is an error if `v` is used later. The result of a call borrows each argument that it can come from, as in `let v = trim(o)`.
   - A function can return a `Str` that is a literal or comes from its arguments, but not one of a local `String` (`E0301`).
   - A temporary value can be an argument (`f(name())`), but a borrow of it cannot be kept: `let v Str = name()` and `g(f(name()))`, where `f` returns a `Str`, are `E0305`.
-- **Names that a pattern binds** act like `let`, also after `is`. Plain data is copied. A part that owns memory is borrowed, so the matched value cannot change before the last use of the name (`E0302`). A guard cannot change the matched value.
+- **Names that a pattern binds** act like `let`, also after `is`. Plain data is copied. A part that owns memory is borrowed, so the matched value cannot change before the last use of the name (`E0302`). A guard cannot change the matched value. With `if mut value`, each name is a mutable borrow of its part, plain data too, as with `let x = mut place`.
 - **Last-use borrow release (NLL)**: Local borrows (including tuple bindings from `splitAt` / `splitAtMut`) end after their last use in the enclosing block, allowing subsequent mutations of the owner without extra `{ ... }` scopes.
 - **Single-receiver borrow returns**: Methods (`fn` / `mut fn`, and free functions with at most one borrowed parameter) may return `[]T`, `mut []T`, or a `view`, and any function may return a `Str` (e.g., `mut fn cpuBus() CpuBus = self`). Returning a borrow derived from a local variable or with an ambiguous origin is rejected (`E0301`).
 - **Disjoint slicing, swapping & endian reinterpret views**:

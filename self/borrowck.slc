@@ -978,7 +978,7 @@ impl BorrowChecker {
             let cap = prog.closureCaps[i]
             if cap.fid != prog.exprRes[eid].targetId { continue }
             let p = self.capturePlace(prog, cap.nameId)
-            if self.borrowOf(p, exprChangesVar(ast, ast.exprs[eid].lhsId, prog.strs[cap.nameId]), mut out) { found = true }
+            if self.borrowOf(p, exprChangesVar(ast, ast.exprs[eid].lhsId, prog.strs[cap.nameId], Map[String, bool].new), mut out) { found = true }
         }
         found
     }
@@ -1332,7 +1332,7 @@ impl BorrowChecker {
                 let cap = prog.closureCaps[i]
                 if cap.fid != prog.exprRes[part.eid].targetId { continue }
                 let p = self.capturePlace(prog, cap.nameId)
-                if p.ok { out.push(Access{varId: p.varId, path: p.path, write: exprChangesVar(ast, ex.lhsId, prog.strs[cap.nameId])}) }
+                if p.ok { out.push(Access{varId: p.varId, path: p.path, write: exprChangesVar(ast, ex.lhsId, prog.strs[cap.nameId], Map[String, bool].new)}) }
             }
             return
         }
@@ -1754,7 +1754,7 @@ impl BorrowChecker {
             let mark = self.vars.len
             self.definePatBinds(ast, prog, ex.rhsId, ex.sp, false)
             self.taintBinds(ast, prog, ex.lhsId, mark)
-            self.borrowBinds(ast, prog, ex.lhsId, mark, body)
+            self.borrowBinds(ast, prog, ex.lhsId, mark, body, false)
         }
     }
 
@@ -1770,13 +1770,13 @@ impl BorrowChecker {
     }
 
     // The names of a pattern borrow the matched value until their last use in `body`.
-    mut fn borrowBinds(ast Ast, prog CheckedProg, scrut u32, mark usize, body u32) {
+    mut fn borrowBinds(ast Ast, prog CheckedProg, scrut u32, mark usize, body u32, isMut bool) {
         if mark == self.vars.len { return }
         let ex = ast.exprs[scrut]
         var part = List[Access].new // what a part that is not copied borrows
         if ex.kind != ExprKind.Unary || ex.uOp != UnaryOp.Move {
             let p = self.place(ast, prog, scrut)
-            let _ = self.borrowOf(p, false, mut part)
+            let _ = self.borrowOf(p, isMut, mut part)
         }
         var held = List[Access].new // what a `Str` or a slice in the value borrows
         if typeIsSecondClass(prog, prog.exprTypes[scrut], 0) { let _ = self.localBorrow(ast, prog, scrut, mut held) }
@@ -1784,8 +1784,8 @@ impl BorrowChecker {
         for i in mark..<self.vars.len {
             let v = self.vars[i]
             let holds = typeIsSecondClass(prog, v.typeId, 0)
-            if !holds && !typeHas(ast, prog, v.typeId, TypeTrait.MovesOnUse, 0) { continue }
-            let n = if holds { held.len } else { part.len }
+            if !isMut && !holds && !typeHas(ast, prog, v.typeId, TypeTrait.MovesOnUse, 0) { continue }
+            let n = if holds && !isMut { held.len } else { part.len }
             if n == 0 { continue }
             var last = BC_FOREVER
             if isBlock {
@@ -1793,7 +1793,8 @@ impl BorrowChecker {
                 if last == NO_ID { continue }
             }
             let frame = if isBlock { self.frame + 1 } else { self.frame }
-            if holds { self.addBorrow(v.id, frame, last, v.sp, held) } else { self.addBorrow(v.id, frame, last, v.sp, part) }
+            if holds && held.len > 0 { self.addBorrow(v.id, frame, last, v.sp, held) }
+            if !holds || isMut { self.addBorrow(v.id, frame, last, v.sp, part) }
         }
     }
 
@@ -1805,7 +1806,11 @@ impl BorrowChecker {
             self.check(ast, prog, ex.lhsId, false, mut diags)
             let sex = ast.exprs[ex.lhsId]
             let sp = self.place(ast, prog, ex.lhsId)
-            owned = !sp.ok || !sp.direct || (sex.kind == ExprKind.Unary && sex.uOp == UnaryOp.Move)
+            if ex.isMut {
+                self.needMut(ast, prog, ex.lhsId, mut diags)
+                self.checkPlaceAccess(sp, true, sex.sp, mut diags)
+            }
+            owned = !ex.isMut && (!sp.ok || !sp.direct || (sex.kind == ExprKind.Unary && sex.uOp == UnaryOp.Move))
             let sk = prog.types.kindOf(prog.exprTypes[ex.lhsId])
             if sk != TyKind.Enum && sk != TyKind.Union && sk != TyKind.Option { complete = false }
         }
@@ -1864,11 +1869,17 @@ impl BorrowChecker {
                 self.pushFrame()
                 let p = if ex.tagless { noPlace() } else { self.place(ast, prog, ex.lhsId) }
                 if p.ok { self.addBorrowOf(p, arm.sp) }
-                if !ex.tagless { self.borrowBinds(ast, prog, ex.lhsId, mark, NO_ID) }
+                if !ex.tagless { self.borrowBinds(ast, prog, ex.lhsId, mark, NO_ID, false) }
                 self.check(ast, prog, arm.guardId, false, mut diags)
                 self.popFrame()
             }
-            if !ex.tagless { self.borrowBinds(ast, prog, ex.lhsId, mark, arm.bodyId) }
+            if ex.isMut {
+                for i in mark..<self.vars.len {
+                    self.vars[i].isMut = true
+                    self.vars[i].mode = ParamMode.Mut
+                }
+            }
+            if !ex.tagless { self.borrowBinds(ast, prog, ex.lhsId, mark, arm.bodyId, ex.isMut) }
             self.check(ast, prog, arm.bodyId, consumed, mut diags)
             self.recordValue(ast, prog, arm.bodyId, mark, mut diags)
             let div = self.diverged

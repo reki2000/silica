@@ -891,71 +891,73 @@ fn stmtNamesVar(ast Ast, sid u32, name String) bool {
     }
 }
 
-// Reports whether `eid` assigns to the variable `name` or passes it as `mut` or `move`.
-fn exprChangesVar(ast Ast, eid u32, name String) bool {
+// Reports whether `eid` assigns to the variable `name`, passes it as `mut` or `move`, or calls one
+// of `mutFns` on it.
+fn exprChangesVar(ast Ast, eid u32, name String, mutFns Map[String, bool]) bool {
     if eid == NO_ID || eid.usize >= ast.exprs.len { return false }
     let ex = ast.exprs[eid]
     if ex.kind {
         ExprKind.Block => {
             for i in 0..<ex.itemsLen {
-                if stmtChangesVar(ast, ast.u32Pool[(ex.itemsStart + i).usize], name) { return true }
+                if stmtChangesVar(ast, ast.u32Pool[(ex.itemsStart + i).usize], name, mutFns) { return true }
             }
-            exprChangesVar(ast, ex.rhsId, name)
+            exprChangesVar(ast, ex.rhsId, name, mutFns)
         }
         ExprKind.Unary => {
-            ((ex.uOp == UnaryOp.Move || ex.uOp == UnaryOp.AddrMut) && exprNamesVar(ast, ex.lhsId, name)) || exprChangesVar(ast, ex.lhsId, name)
+            ((ex.uOp == UnaryOp.Move || ex.uOp == UnaryOp.AddrMut) && exprNamesVar(ast, ex.lhsId, name)) || exprChangesVar(ast, ex.lhsId, name, mutFns)
         }
         ExprKind.Switch => {
+            if ex.isMut && exprNamesVar(ast, ex.lhsId, name) { return true }
             for i in 0..<ex.itemsLen {
                 let arm = ast.arms[ast.u32Pool[(ex.itemsStart + i).usize]]
                 for j in 0..<arm.itemsLen {
                     let ci = ast.caseItems[ast.u32Pool[(arm.itemsStart + j).usize]]
-                    if ci.kind == CaseItemKind.Cond && exprChangesVar(ast, ci.exprId, name) { return true }
+                    if ci.kind == CaseItemKind.Cond && exprChangesVar(ast, ci.exprId, name, mutFns) { return true }
                 }
-                if exprChangesVar(ast, arm.bodyId, name) { return true }
+                if exprChangesVar(ast, arm.bodyId, name, mutFns) { return true }
             }
-            exprChangesVar(ast, ex.lhsId, name)
+            exprChangesVar(ast, ex.lhsId, name, mutFns)
         }
         ExprKind.Call | ExprKind.MethodCall | ExprKind.TypeAssoc | ExprKind.EnumShorthand => {
             for i in 0..<ex.itemsLen {
                 let ca = ast.callArgs[ast.u32Pool[(ex.itemsStart + i).usize]]
                 if ca.mode != ParamMode.Read && exprNamesVar(ast, ca.exprId, name) { return true }
-                if exprChangesVar(ast, ca.exprId, name) { return true }
+                if exprChangesVar(ast, ca.exprId, name, mutFns) { return true }
             }
-            exprChangesVar(ast, ex.lhsId, name)
+            (ex.kind == ExprKind.MethodCall && exprNamesVar(ast, ex.lhsId, name) && mutFns.has(ast.strs[ex.textId])) || exprChangesVar(ast, ex.lhsId, name, mutFns)
         }
         ExprKind.StructLit => {
             for i in 0..<ex.itemsLen {
-                if exprChangesVar(ast, ast.structInits[ast.u32Pool[(ex.itemsStart + i).usize]].exprId, name) { return true }
+                if exprChangesVar(ast, ast.structInits[ast.u32Pool[(ex.itemsStart + i).usize]].exprId, name, mutFns) { return true }
             }
             false
         }
         ExprKind.ArrayLit | ExprKind.TupleLit => {
             for i in 0..<ex.itemsLen {
-                if exprChangesVar(ast, ast.u32Pool[(ex.itemsStart + i).usize], name) { return true }
+                if exprChangesVar(ast, ast.u32Pool[(ex.itemsStart + i).usize], name, mutFns) { return true }
             }
             false
         }
         ExprKind.Cascade => {
             for i in 0..<ex.itemsLen {
                 let st = ast.cascadeSteps[ast.u32Pool[(ex.itemsStart + i).usize]]
-                if exprChangesVar(ast, st.exprId, name) || exprChangesVar(ast, st.rhsId, name) { return true }
+                if exprChangesVar(ast, st.exprId, name, mutFns) || exprChangesVar(ast, st.rhsId, name, mutFns) { return true }
             }
-            exprChangesVar(ast, ex.lhsId, name)
+            exprChangesVar(ast, ex.lhsId, name, mutFns)
         }
         ExprKind.FString => {
             for i in 0..<ex.itemsLen {
                 let p = ast.fstringParts[ast.u32Pool[(ex.itemsStart + i).usize]]
-                if p.isExpr && exprChangesVar(ast, p.exprId, name) { return true }
+                if p.isExpr && exprChangesVar(ast, p.exprId, name, mutFns) { return true }
             }
             false
         }
         ExprKind.IntLit | ExprKind.FloatLit | ExprKind.CharLit | ExprKind.StringLit | ExprKind.BoolLit | ExprKind.NoneLit | ExprKind.Ident | ExprKind.SelfRef | ExprKind.TypeArg => false
         ExprKind.If | ExprKind.SliceRange =>
-            exprChangesVar(ast, ex.lhsId, name) || exprChangesVar(ast, ex.rhsId, name) || exprChangesVar(ast, ex.extraId, name)
+            exprChangesVar(ast, ex.lhsId, name, mutFns) || exprChangesVar(ast, ex.rhsId, name, mutFns) || exprChangesVar(ast, ex.extraId, name, mutFns)
         ExprKind.Binary | ExprKind.Coalesce | ExprKind.Range | ExprKind.Index =>
-            exprChangesVar(ast, ex.lhsId, name) || exprChangesVar(ast, ex.rhsId, name)
-        _ => exprChangesVar(ast, ex.lhsId, name)
+            exprChangesVar(ast, ex.lhsId, name, mutFns) || exprChangesVar(ast, ex.rhsId, name, mutFns)
+        _ => exprChangesVar(ast, ex.lhsId, name, mutFns)
     }
 }
 
@@ -963,15 +965,15 @@ fn exprNamesVar(ast Ast, eid u32, name String) bool {
     eid != NO_ID && ast.exprs[eid].kind == ExprKind.Ident && ast.strs[ast.exprs[eid].textId] == name
 }
 
-fn stmtChangesVar(ast Ast, sid u32, name String) bool {
+fn stmtChangesVar(ast Ast, sid u32, name String, mutFns Map[String, bool]) bool {
     if sid == NO_ID || sid.usize >= ast.stmts.len { return false }
     let s = ast.stmts[sid]
     if s.kind {
-        StmtKind.Assign => exprNamesVar(ast, s.lhsId, name) || exprChangesVar(ast, s.lhsId, name) || exprChangesVar(ast, s.rhsId, name)
-        StmtKind.While | StmtKind.ForIn => exprChangesVar(ast, s.lhsId, name) || exprChangesVar(ast, s.rhsId, name)
-        StmtKind.ForClause => stmtChangesVar(ast, s.lhsId, name) || exprChangesVar(ast, s.rhsId, name) || stmtChangesVar(ast, s.extraId, name) || exprChangesVar(ast, s.auxStart, name)
+        StmtKind.Assign => exprNamesVar(ast, s.lhsId, name) || exprChangesVar(ast, s.lhsId, name, mutFns) || exprChangesVar(ast, s.rhsId, name, mutFns)
+        StmtKind.While | StmtKind.ForIn => exprChangesVar(ast, s.lhsId, name, mutFns) || exprChangesVar(ast, s.rhsId, name, mutFns)
+        StmtKind.ForClause => stmtChangesVar(ast, s.lhsId, name, mutFns) || exprChangesVar(ast, s.rhsId, name, mutFns) || stmtChangesVar(ast, s.extraId, name, mutFns) || exprChangesVar(ast, s.auxStart, name, mutFns)
         StmtKind.Break | StmtKind.Continue => false
-        _ => exprChangesVar(ast, s.rhsId, name)
+        _ => exprChangesVar(ast, s.rhsId, name, mutFns)
     }
 }
 
@@ -1053,6 +1055,7 @@ struct CheckerState {
     constSubst Map[String, u64]
     constSubstTypes Map[String, u32]
     loopWants List[u32] // the type that a use wants for each open loop variable, or NO_ID
+    patMut bool         // the names of the pattern that is checked now change what they match
     siteSp Span         // the use of a generic declaration whose types are resolved now
     hasSite bool
     mutArg u32               // the last argument with `mut`, which cannot get another type
@@ -2865,6 +2868,9 @@ impl CheckerState {
                                                             let bt = self.prog.types.resolveBuiltinName(tname)
                                                             if bt != NO_ID {
                                                                 ownerTid = bt
+                                                            } else if self.typeAliasMap.has(tkey) {
+                                                                ownerTid = self.unionImplTarget(mut ast, did, tkey, mut diags)
+                                                                if ownerTid == NO_ID { continue }
                                                             }
                                                         }
                                                     }
@@ -4239,6 +4245,7 @@ impl CheckerState {
             }
             ExprKind.MethodCall => {
                 res = self.checkMethodCall(mut ast, eid, ex, expected, mut diags)
+                self.dropReceiverNarrowing(ast, eid)
             }
             ExprKind.TypeAssoc => {
                 res = self.checkTypeAssoc(mut ast, eid, ex, mut diags)
@@ -4973,6 +4980,66 @@ impl CheckerState {
         }
     }
 
+    // Gives the union that the alias `key` names, for the `impl` block `did`. The methods belong to
+    // the package of all members, so that no other package can add some.
+    mut fn unionImplTarget(mut ast Ast, did u32, key String, mut diags DiagBag) u32 {
+        let sp = ast.decls[did].sp
+        let aid = self.typeAliasMap.get(key) ?? return NO_ID
+        let node = ast.decls[aid].typeId
+        let t = if ast.decls[aid].tparamsLen > 0 { TY_ERROR } else { self.resolveType(mut ast, node, mut diags) }
+        let ti = self.prog.types.infos[t]
+        var isOk = ti.kind == TyKind.Union
+        for i in 0..<if isOk { ti.elemsLen } else { 0.u32 } {
+            let mi = self.prog.types.infos[self.prog.types.elemPool[(ti.elemsStart + i).usize]]
+            if mi.kind != TyKind.Struct || self.pkgOfDecl(ast, self.prog.structs[mi.declId].declId) != self.curPkg { isOk = false }
+        }
+        if isOk { return t }
+        self.err(mut diags, sp, move f"`impl {ast.strs[ast.decls[did].targetName]}` needs a type whose members are all structs of this package")
+        NO_ID
+    }
+
+    // Gives the package that has the declaration `did`.
+    fn pkgOfDecl(ast Ast, did u32) String {
+        for i in 0..<ast.files.len {
+            if ast.files[i].fileId == ast.decls[did].sp.fileId && ast.files[i].pkgName != NO_ID { return ast.strs[ast.files[i].pkgName].clone }
+        }
+        String.new
+    }
+
+    // Gives the type whose method `name` a call on `eid` of the type `t` takes. A variable that is
+    // narrowed to one member still has the methods of its whole union.
+    mut fn receiverType(ast Ast, eid u32, t u32, name String) u32 {
+        let er = self.prog.exprRes[eid]
+        if ast.exprs[eid].kind != ExprKind.Ident || er.kind != ResKind.Local || er.targetId < 2 || self.hasMethod(t, name) { return t }
+        let v = ast.strs[ast.exprs[eid].textId]
+        var i = self.vars.len
+        for i > 0 {
+            i -= 1
+            if self.prog.strs[self.vars[i].nameId] != v || self.vars[i].narrowKind != 0 { continue }
+            let whole = self.vars[i].typeId
+            if !self.hasMethod(whole, name) { return t }
+            self.prog.exprRes[eid] = mkExprRes(ResKind.Local, 0, if self.vars[i].isMut { 1 } else { 0 }, false)
+            self.prog.exprTypes[eid] = whole
+            return whole
+        }
+        t
+    }
+
+    fn hasMethod(t u32, name String) bool {
+        let key = f"{self.prog.types.mangleOf(t)}.{name}"
+        self.prog.methodMap.has(key) || self.genericMethods.has(key)
+    }
+
+    // Ends the narrowing of the receiver of a call that can change it.
+    mut fn dropReceiverNarrowing(ast Ast, eid u32) {
+        let er = self.prog.exprRes[eid]
+        if er.kind != ResKind.Method && (er.kind != ResKind.Func || !er.isUfcs) { return }
+        let fi = self.prog.funcs[er.targetId]
+        let recv = ast.exprs[eid].lhsId
+        if fi.paramsLen == 0 || self.prog.funcParams[fi.paramsStart].mode != ParamMode.Mut || recv == NO_ID || ast.exprs[recv].kind != ExprKind.Ident { return }
+        if self.isUnionLike(self.prog.exprTypes[recv]) { self.dropNarrowing(ast.strs[ast.exprs[recv].textId]) }
+    }
+
     // Reports whether `eid` names a local variable that is not narrowed to one type yet.
     fn isNarrowable(ast Ast, eid u32) bool {
         let er = self.prog.exprRes[eid]
@@ -5043,10 +5110,17 @@ impl CheckerState {
     // Ends the narrowing of each variable that the loop with the body `eid` can change.
     mut fn dropLoopNarrowing(ast Ast, eid u32) {
         var i usize = 0
+        var mutFns = Map[String, bool].new // the functions that change a union which they get as `self`
+        for j in 0..<self.prog.funcs.len {
+            let fi = self.prog.funcs[j]
+            if fi.paramsLen == 0 { continue }
+            let p = self.prog.funcParams[fi.paramsStart]
+            if p.mode == ParamMode.Mut && self.isUnionLike(p.typeId) { mutFns.set(self.prog.strs[fi.nameId].clone, true) }
+        }
         for i < self.vars.len {
             if self.vars[i].narrowKind != 0 {
                 let name = self.prog.strs[self.vars[i].nameId].clone
-                if exprChangesVar(ast, eid, name) {
+                if exprChangesVar(ast, eid, name, mutFns) {
                     self.dropNarrowing(name)
                 }
             }
@@ -5400,6 +5474,20 @@ impl CheckerState {
             ParamMode.Mut => "the parameter changes its argument; write `mut` before it"
             ParamMode.Move => "the parameter takes its argument over; write `move` before it"
         }))
+    }
+
+    // Whether `eid` is a variable or a part of one, and not a new value.
+    fn isStored(ast Ast, eid u32) bool {
+        let ex = ast.exprs[eid]
+        if ex.kind {
+            ExprKind.Ident | ExprKind.SelfRef | ExprKind.PtrField => true
+            ExprKind.Unary => ex.uOp == UnaryOp.Deref
+            ExprKind.Field | ExprKind.TupleIndex | ExprKind.Index => {
+                let k = self.prog.types.kindOf(self.prog.exprTypes[ex.lhsId])
+                k == TyKind.Ptr || k == TyKind.Slice || k == TyKind.View || self.isStored(ast, ex.lhsId)
+            }
+            _ => false
+        }
     }
 
     // Reports an assignment to a place that is read-only.
@@ -6445,7 +6533,7 @@ impl CheckerState {
                         return TY_USIZE
                     }
                 }
-                if self.isTypeKey(ekey) { return self.checkQualifiedAssoc(mut ast, eid, mut diags) }
+                if self.isTypeKey(ekey) || self.typeAliasMap.has(ekey) { return self.checkQualifiedAssoc(mut ast, eid, mut diags) }
             }
         } else if recvEx.kind == ExprKind.Index {
             var gkey = String.new
@@ -6515,7 +6603,7 @@ impl CheckerState {
                     }
                     none => {}
                 }
-                if self.isTypeKey(ekey) { return self.checkQualifiedAssoc(mut ast, eid, mut diags) }
+                if self.isTypeKey(ekey) || self.typeAliasMap.has(ekey) { return self.checkQualifiedAssoc(mut ast, eid, mut diags) }
             }
         }
 
@@ -6534,6 +6622,7 @@ impl CheckerState {
                 return self.prog.types.infos[fr.1].elem
             }
         }
+        rt = self.receiverType(ast, ex.lhsId, rt, method)
         // Inherent method lookup
         var mkey = self.prog.types.mangleOf(rt)
         mkey.push(f".{method}")
@@ -6764,7 +6853,10 @@ impl CheckerState {
             if multi {
                 self.err(mut diags, ci.sp, move String.from("multi-pattern `case` cannot introduce pattern bindings"))
             }
-            self.defineVar(move ast.strs[ci.textId].clone, elem, false, false)
+            if self.patMut && self.isUnionLike(elem) && self.isUnionLike(scrut) {
+                self.err(mut diags, ci.sp, move String.from("a name in `if mut` stands for one member; write an arm for each type"))
+            }
+            self.defineVar(move ast.strs[ci.textId].clone, elem, self.patMut, false)
         }
         if elem == TY_ERROR {
             return false
@@ -7045,7 +7137,7 @@ impl CheckerState {
                     }
                     none => {}
                 }
-                if self.isTypeKey(ekey) { return self.checkQualifiedAssoc(mut ast, eid, mut diags) }
+                if self.isTypeKey(ekey) || self.typeAliasMap.has(ekey) { return self.checkQualifiedAssoc(mut ast, eid, mut diags) }
             }
         } else if targetEx.kind == ExprKind.Field && ast.exprs[targetEx.lhsId].kind == ExprKind.Ident {
             let pkg = ast.strs[ast.exprs[targetEx.lhsId].textId].clone
@@ -7070,7 +7162,7 @@ impl CheckerState {
                     }
                     none => {}
                 }
-                if self.isTypeKey(ekey) { return self.checkQualifiedAssoc(mut ast, eid, mut diags) }
+                if self.isTypeKey(ekey) || self.typeAliasMap.has(ekey) { return self.checkQualifiedAssoc(mut ast, eid, mut diags) }
             }
         }
 
@@ -7139,7 +7231,7 @@ impl CheckerState {
             }
         }
         // 3. 0-arg inherent method
-        var mkey = self.prog.types.mangleOf(tt)
+        var mkey = self.prog.types.mangleOf(self.receiverType(ast, ex.lhsId, tt, field))
         mkey.push(f".{field}")
         if self.prog.methodMap.get(mkey) {
             fid u32 => {
@@ -7367,7 +7459,7 @@ impl CheckerState {
             let _ = self.prog.pushU32(ft)
             let bn = ast.strs[pf.bindName].clone
             if !inOr && bn != "_" {
-                self.defineVar(move bn, ft, false, false)
+                self.defineVar(move bn, ft, self.patMut, false)
             }
         }
         self.prog.caseRes[cid] = CaseRes{enumId: mask, variantId: sid, bindsStart: bstart, bindsLen: ci.segsLen}
@@ -7415,7 +7507,7 @@ impl CheckerState {
                     self.prog.caseRes[cid] = CaseRes{enumId: 1, variantId: 0, bindsStart: bstart, bindsLen: 1}
                     if !inOr {
                         let bname = ast.strs[ci.textId].clone
-                        if bname != "_" { self.defineVar(move bname, bt, false, false) }
+                        if bname != "_" { self.defineVar(move bname, bt, self.patMut, false) }
                     }
                     true
                 } else {
@@ -7568,6 +7660,13 @@ impl CheckerState {
 
         let st = self.checkExpr(mut ast, ex.lhsId, NO_ID, mut diags)
         let sti = self.prog.types.infos[st]
+        if ex.isMut && st != TY_ERROR && !self.isUnionLike(st) && sti.kind != TyKind.Struct && sti.kind != TyKind.Tuple {
+            self.err(mut diags, ex.sp, move String.from("`if mut` needs a union, a struct or a tuple, whose parts the patterns name"))
+        } else if ex.isMut && !self.isStored(ast, ex.lhsId) {
+            self.err(mut diags, ast.exprs[ex.lhsId].sp, move String.from("`if mut` needs a variable or a part of one"))
+        } else if ex.isMut {
+            self.checkWritable(ast, ex.lhsId, mut diags)
+        }
         var hasDefault = false
         var coveredValue = false
         var coveredNone = false
@@ -7590,6 +7689,7 @@ impl CheckerState {
                 hasDefault = true
             }
             self.pushScope()
+            self.patMut = ex.isMut
             for j in 0..<arm.itemsLen {
                 let cid = ast.u32Pool[(arm.itemsStart + j).usize]
                 if isUnion && ast.caseItems[cid].kind == CaseItemKind.Int && ast.caseItems[cid].typeId != NO_ID {
@@ -7857,6 +7957,7 @@ pub fn checkFiles(sm SourceMap, mut ast Ast, mut diags DiagBag) CheckedProg {
         monoStructs: Map[String, u32].new,
         monoFuncs: Map[String, u32].new,
         typeSubst: Map[String, u32].new,
+        patMut: false,
         siteSp: makeSpan(0, 0, 0),
         hasSite: false,
         constSubst: Map[String, u64].new,
