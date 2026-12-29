@@ -2,9 +2,9 @@ package main
 
 // Methods of a union that a `type` names.
 
-struct Lit { val i64 }
-struct Neg { of i64 }
-struct Name { text String }
+struct Lit { val: i64 }
+struct Neg { of: i64 }
+struct Name { text: String }
 
 type Expr = Lit | Neg | Name
 
@@ -14,7 +14,7 @@ impl Lit {
 
 impl Expr {
     static fn zero() Expr = Lit{val: 0}
-    static fn named(s Str) Expr = Name{text: s.toString}
+    static fn named(s: Str) Expr = Name{text: s.toString}
 
     fn eval() i64 {
         if self {
@@ -26,7 +26,7 @@ impl Expr {
 
     fn show() String {
         if self {
-            l Lit => f"({l.show})"
+            l: Lit => f"({l.show})"
             Neg{of} => f"-{of}"
             Name{text} => text.clone
         }
@@ -34,18 +34,18 @@ impl Expr {
 
     mut fn reset() { self = Lit{val: 1} }
     move fn text() String = if move self { Name{text} => move text, _ => String.new }
-    fn plus(n i64) i64 = self.eval + n
+    fn plus(n: i64) i64 = self.eval + n
 }
 
-fn twice(e Expr) i64 = e.eval * 2
+fn twice(e: Expr) i64 = e.eval * 2
 
 interface Shown { fn show() String }
 impl Shown for Expr {}
-fn showAll(a Shown) String = a.show
+fn showAll(a: Shown) String = a.show
 
 fn main() {
-    let a Expr = Lit{val: 3}
-    let b Expr = Neg{of: 4}
+    let a: Expr = Lit{val: 3}
+    let b: Expr = Neg{of: 4}
     assertEq(a.eval + b.eval, -1)
     assertEq(b.eval(), -4)
     assertEq(twice(a), 6)

@@ -1,9 +1,9 @@
 package main
 
 struct State {
-    regs [32]u64
-    saved [32]u64
-    n u32
+    regs: [32]u64
+    saved: [32]u64
+    n: u32
 }
 
 impl State {
@@ -13,7 +13,7 @@ impl State {
         n += 1
     }
     // The argument is read before the call, so it may be a part of the receiver.
-    mut fn moveTo(value u64, i u32) {
+    mut fn moveTo(value: u64, i: u32) {
         regs[1] = 0
         n = 9
         regs[i] = value
@@ -21,35 +21,35 @@ impl State {
     mut fn restore() { regs.copyFrom(saved) }
 }
 
-fn total(a []u32) u32 {
-    var n u32 = 0
+fn total(a: []u32) u32 {
+    var n: u32 = 0
     for v in a { n += v }
     n
 }
 
-fn first(a [32]u64) u64 = a[1]
+fn first(a: [32]u64) u64 = a[1]
 
-fn fill(mut dst []u32, src []u32) { dst.copyFrom(src) }
+fn fill(mut dst: []u32, src: []u32) { dst.copyFrom(src) }
 
 struct Regs {
-    a [16]u64
+    a: [16]u64
 }
 
 impl Regs {
     fn sum() u64 = a[0] + a[1]
 }
 
-fn mix(mut dst []u64, src [16]u64) u64 {
+fn mix(mut dst: []u64, src: [16]u64) u64 {
     dst[0] = 100
     src[0]
 }
 
-fn mix2(mut dst Regs, src Regs) u64 {
+fn mix2(mut dst: Regs, src: Regs) u64 {
     dst.a[0] = 100
     src.a[0]
 }
 
-fn take(move s Regs) u64 {
+fn take(move s: Regs) u64 {
     var t = move s
     t.a[0] = 50
     t.sum
@@ -71,7 +71,7 @@ fn valuesOfTheirOwn() {
 
 pub fn main() {
     valuesOfTheirOwn()
-    var s State
+    var s: State
     s.regs[1] = 7
     s.save()
     s.saved[1].assertEq(7)
@@ -96,8 +96,8 @@ pub fn main() {
     (u.regs[1] + u.saved[1] + regs[1]).assertEq(116)
 
     // Slices, with a length that is known only at run time.
-    var a [8]u32 = [1, 2, 3, 4, 5, 6, 7, 8]
-    var b [8]u32
+    var a: [8]u32 = [1, 2, 3, 4, 5, 6, 7, 8]
+    var b: [8]u32
     let n = a[2].usize
     b[1..<1 + n].copyFrom(a[4..<4 + n])
     b[0].u64.assertEq(0)
@@ -117,11 +117,11 @@ pub fn main() {
     a[4].u64.assertEq(5)
 
     // An array of structs, and rows of a grid.
-    var rows [4][3]u32
+    var rows: [4][3]u32
     rows[1] = [1, 2, 3]
     rows[2].copyFrom(rows[1].clone)
     rows[2][2].u64.assertEq(3)
-    var all [2]State
+    var all: [2]State
     all[0] = s.clone
     all.copyWithin(0, 1, 1)
     all[1].regs[1].assertEq(7)

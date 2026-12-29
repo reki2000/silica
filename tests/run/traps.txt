@@ -3,33 +3,33 @@ Programs that stop with a message in a debug build. Each starts with a line `===
 package main
 pub fn main() {
     let a = [1.u32, 2, 3]
-    let i usize = 3
+    let i: usize = 3
     let _ = a[i]
 }
 === array_oob_write | index out of bounds
 package main
 pub fn main() {
     var a = [1.u32, 2, 3]
-    let i usize = 4
+    let i: usize = 4
     a[i] = 9
 }
 === array_oob_compound_assign | index out of bounds
 package main
 pub fn main() {
     var a = [1.u32, 2, 3]
-    let i usize = 3
+    let i: usize = 3
     a[i] += 1
 }
 === slice_oob_read | index out of bounds
 package main
-fn get(s []u32, i usize) u32 = s[i]
+fn get(s: []u32, i: usize) u32 = s[i]
 pub fn main() {
     let a = [1.u32, 2]
     let _ = get(a[0..<2], 2)
 }
 === slice_oob_write | index out of bounds
 package main
-fn put(mut s []u32, i usize) { s[i] = 7 }
+fn put(mut s: []u32, i: usize) { s[i] = 7 }
 pub fn main() {
     var a = [1.u32, 2]
     put(mut a[0..<2], 2)
@@ -38,15 +38,15 @@ pub fn main() {
 package main
 pub fn main() {
     let a = [1.u32, 2, 3]
-    let lo usize = 2
-    let hi usize = 1
+    let lo: usize = 2
+    let hi: usize = 1
     let _ = a[lo..<hi]
 }
 === slice_range_hi_gt_len | slice bounds out of range
 package main
 pub fn main() {
     let a = [1.u32, 2, 3]
-    let hi usize = 4
+    let hi: usize = 4
     let _ = a[0..<hi]
 }
 === simd_load_short_slice | bounds check failed
@@ -57,7 +57,7 @@ pub fn main() {
 }
 === simd_store_short_slice | bounds check failed
 package main
-fn putVec(mut s []u8) {
+fn putVec(mut s: []u8) {
     let v = u8x16.splat(5)
     v.store(mut s)
 }
@@ -67,44 +67,44 @@ pub fn main() {
 }
 === div_by_zero | division by zero
 package main
-fn d(a u32, b u32) u32 = a / b
+fn d(a: u32, b: u32) u32 = a / b
 pub fn main() {
     let _ = d(10, 0)
 }
 === mod_by_zero | modulo by zero
 package main
-fn m(a u32, b u32) u32 = a % b
+fn m(a: u32, b: u32) u32 = a % b
 pub fn main() {
     let _ = m(10, 0)
 }
 === sdiv_overflow_i8 | division overflow
 package main
-fn d(a i8, b i8) i8 = a / b
+fn d(a: i8, b: i8) i8 = a / b
 pub fn main() {
-    let x i8 = -128
-    let y i8 = -1
+    let x: i8 = -128
+    let y: i8 = -1
     let _ = d(x, y)
 }
 === sdiv_overflow_i64 | division overflow
 package main
-fn d(a i64, b i64) i64 = a / b
+fn d(a: i64, b: i64) i64 = a / b
 pub fn main() {
-    let x i64 = -9223372036854775807 - 1
-    let y i64 = -1
+    let x: i64 = -9223372036854775807 - 1
+    let y: i64 = -1
     let _ = d(x, y)
 }
 === smod_overflow_i32 | modulo overflow
 package main
-fn m(a i32, b i32) i32 = a % b
+fn m(a: i32, b: i32) i32 = a % b
 pub fn main() {
-    let x i32 = -2147483647 - 1
-    let y i32 = -1
+    let x: i32 = -2147483647 - 1
+    let y: i32 = -1
     let _ = m(x, y)
 }
 === null_deref | null pointer
 package main
 pub fn main() {
-    let z usize = 0
+    let z: usize = 0
     unsafe {
         let p = bitcast(*const u32, z)
         let _ = *p
@@ -112,9 +112,9 @@ pub fn main() {
 }
 === null_ptr_field | null pointer
 package main
-struct S { x u32 }
+struct S { x: u32 }
 pub fn main() {
-    let z usize = 0
+    let z: usize = 0
     unsafe {
         let p = bitcast(*const S, z)
         let _ = p->x
@@ -123,7 +123,7 @@ pub fn main() {
 === null_ptr_index | null pointer
 package main
 pub fn main() {
-    let z usize = 0
+    let z: usize = 0
     unsafe {
         let p = bitcast(*const u32, z)
         let _ = p[0]
@@ -132,13 +132,13 @@ pub fn main() {
 === debug_assert | debugAssert failed
 package main
 pub fn main() {
-    let x u32 = 1
+    let x: u32 = 1
     debugAssert(x == 2)
 }
 === debug_assert_eq | debugAssertEq failed
 package main
 pub fn main() {
-    let x u32 = 3
+    let x: u32 = 3
     debugAssertEq(x.u64, 4)
 }
 === list_oob_loc | list index out of bounds

@@ -5,7 +5,7 @@ pub fn main() {
     var src = String.new
     if os.argc > 1 {
         if os.readFile(os.argv(1)) {
-            content String =>
+            content: String =>
                 src = move content
             none => {
                 os.eprintln("failed to read input file")
@@ -15,7 +15,7 @@ pub fn main() {
     } else {
         assertTrue(os.writeFile(defaultIn, "x * 3 + 7"))
         if os.readFile(defaultIn) {
-            content String =>
+            content: String =>
                 src = move content
             none => {
                 os.eprintln("failed to read temp input")
@@ -26,7 +26,7 @@ pub fn main() {
 
     var arena = newArena()
     if parseSource(move src, mut arena) {
-        root u32 => {
+        root: u32 => {
             var env = Map[String, u64].new
             env.set(String.from("x"), 6)
             let expected = arena.eval(root, env)

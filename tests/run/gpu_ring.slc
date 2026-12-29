@@ -5,15 +5,15 @@ import std.gpu
 @repr(c)
 @gpuLayout(uniform)
 pub struct DrawParams {
-    primCount u32
-    stride u32
-    _pad0 u32
-    _pad1 u32
+    primCount: u32
+    stride: u32
+    _pad0: u32
+    _pad1: u32
 }
 
 pub fn main() {
-    var backing [1024]u8
-    var pbacking [1024]u8
+    var backing: [1024]u8
+    var pbacking: [1024]u8
     var ring = gpu.MappedRing[u32].fromRaw(&mut backing[0], 16, 2)
     var pr = gpu.MappedParamRing[DrawParams].fromRaw(&mut pbacking[0], 2, 2)
 

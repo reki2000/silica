@@ -3,9 +3,9 @@ package ui
 
 import std.thread
 
-fn fill(p *mut u8) {}
+fn fill(p: *mut u8) {}
 
 pub fn main() {
-    var b u8 = 0
+    var b: u8 = 0
     let h = spawn fill(&mut b)
 }

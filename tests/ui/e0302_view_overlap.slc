@@ -2,12 +2,12 @@
 package test
 
 struct Ppu {
-    mode u8
+    mode: u8
 }
 
 struct Pocket8 {
-    ppu Ppu
-    ram [4]u8
+    ppu: Ppu
+    ram: [4]u8
 }
 
 view CpuBus of Pocket8 {
@@ -16,7 +16,7 @@ view CpuBus of Pocket8 {
 }
 
 impl Ppu {
-    mut fn tick(mut bus CpuBus) {}
+    mut fn tick(mut bus: CpuBus) {}
 }
 
 pub fn main() {

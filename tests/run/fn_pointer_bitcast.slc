@@ -3,15 +3,15 @@ package main
 // An array argument at each place of a call, and a function pointer that goes through a data
 // pointer.
 
-pub fn onDone(v u32) u32 = v + 1
+pub fn onDone(v: u32) u32 = v + 1
 
 struct S {
-    sum u32
+    sum: u32
 }
 
 impl S {
-    mut fn put(k u32, p [4]u32) { sum += p[k & 3] }
-    mut fn outer(n u32) { put(0, [n, 2, 3, 4]) }
+    mut fn put(k: u32, p: [4]u32) { sum += p[k & 3] }
+    mut fn outer(n: u32) { put(0, [n, 2, 3, 4]) }
 }
 
 pub fn main() {

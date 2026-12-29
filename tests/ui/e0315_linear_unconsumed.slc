@@ -3,7 +3,7 @@ package test
 
 @linear
 struct Token {
-    id u32
+    id: u32
 }
 
 pub fn main() {

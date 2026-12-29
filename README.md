@@ -20,28 +20,28 @@ package sm83
 
 import std.alu
 
-bitstruct Flags : u8 {
-    z u1
-    n u1
-    h u1
-    c u1
-    _ u4 = 0
+bitstruct Flags: u8 {
+    z: u1
+    n: u1
+    h: u1
+    c: u1
+    _: u4 = 0
 }
 
 struct Sm83 {
-    a u8
-    f Flags
-    pc u16
+    a: u8
+    f: Flags
+    pc: u16
 }
 
 struct Pocket8 {
-    cpu Sm83
-    ram [65536]u8
+    cpu: Sm83
+    ram: [65536]u8
 }
 
 interface Bus {
-    fn read8(addr u16) u8
-    mut fn write8(addr u16, val u8)
+    fn read8(addr: u16) u8
+    mut fn write8(addr: u16, val: u8)
 }
 
 // Exposes only `ram`, disjoint from `pm.cpu`
@@ -50,22 +50,22 @@ view CpuBus of Pocket8 {
 }
 
 impl Bus for CpuBus {
-    fn read8(addr u16) u8 = ram[addr]
-    mut fn write8(addr u16, val u8) { ram[addr] = val }
+    fn read8(addr: u16) u8 = ram[addr]
+    mut fn write8(addr: u16, val: u8) { ram[addr] = val }
 }
 
 impl Sm83 {
-    mut fn step(mut bus Bus) u32 {
+    mut fn step(mut bus: Bus) u32 {
         let op = bus.read8(pc)
         pc += 1
         if op {
-            bits(00, dst u3, 110) => {
+            bits(00, dst: u3, 110) => {
                 let imm = bus.read8(pc)
                 pc += 1
                 bus.write8(dst.u16, imm)
                 8
             }
-            bits(10_000, src u3) => {
+            bits(10_000, src: u3) => {
                 let v = bus.read8(src.u16)
                 let r = alu.addU8(a, v, 0)
                 a = r.val
@@ -77,7 +77,7 @@ impl Sm83 {
     }
 }
 
-pub fn tick(mut pm Pocket8) u32 = pm.cpu.step(mut pm)
+pub fn tick(mut pm: Pocket8) u32 = pm.cpu.step(mut pm)
 ```
 
 ## Quick Start

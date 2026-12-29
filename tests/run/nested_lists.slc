@@ -1,10 +1,10 @@
 package main
 
 struct Bucket {
-    count u32
-    label String
-    items List[u32]
-    tags Map[String, u32]
+    count: u32
+    label: String
+    items: List[u32]
+    tags: Map[String, u32]
 }
 
 pub fn main() {

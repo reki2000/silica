@@ -1,19 +1,19 @@
 package main
 
-const ROOT f64 = math.sqrt(2.0)
-const HALF f64 = ROOT / 2.0 // uses a constant that needs a function
-const TURN f32 = math.pi / 2.0
-const SINE f32 = TURN.sin
-const WIDE u32 = math.floor(ROOT * 10.0).u32
-const SMALL i32 = math.min(-3, 2)
-const A usize = 4
-const LARGE usize = math.max(A, 7)
-const ROTATED u8 = 0x81.u8.rol(1)
-const CHECK bool = ROOT > 1.4
-const LENGTHS [2]usize = [LARGE, A.max(9)]
+const ROOT: f64 = math.sqrt(2.0)
+const HALF: f64 = ROOT / 2.0 // uses a constant that needs a function
+const TURN: f32 = math.pi / 2.0
+const SINE: f32 = TURN.sin
+const WIDE: u32 = math.floor(ROOT * 10.0).u32
+const SMALL: i32 = math.min(-3, 2)
+const A: usize = 4
+const LARGE: usize = math.max(A, 7)
+const ROTATED: u8 = 0x81.u8.rol(1)
+const CHECK: bool = ROOT > 1.4
+const LENGTHS: [2]usize = [LARGE, A.max(9)]
 
 struct Wide {
-    data [LARGE]u8
+    data: [LARGE]u8
 }
 
 fn testConsts() {
@@ -26,11 +26,11 @@ fn testConsts() {
     assertTrue(CHECK)
     assertEq(LENGTHS[1], 9)
     assertEq(sizeOf(Wide), 7)
-    let buf [A.max(LARGE)]u8 = [0, 1, 2, 3, 4, 5, 6]
+    let buf: [A.max(LARGE)]u8 = [0, 1, 2, 3, 4, 5, 6]
     assertEq(buf.len, 7)
     assertEq(if 7.u32 { 0..<LARGE => 0, LARGE => 1, _ => 2 }, 1)
 
-    let x f32 = 2.0
+    let x: f32 = 2.0
     assertTrue(near((x * math.pi).f64 / 10.0, 0.6283185307))
     assertTrue(near(math.sin(math.pi / 6.0), 0.5))
     assertTrue(near(math.log(math.e), 1.0))
@@ -38,35 +38,35 @@ fn testConsts() {
     assertTrue(near(math.pi, 3.1415926536))
 }
 
-fn next(mut n i32) i32 {
+fn next(mut n: i32) i32 {
     n += 1
     n
 }
 
 fn testIntegers() {
-    let a i32 = -5
-    let b u64 = 0xFFFFFFFFFFFFFFFF
+    let a: i32 = -5
+    let b: u64 = 0xFFFFFFFFFFFFFFFF
     assertEq(a.min(3), -5)
     assertEq(a.max(3), 3)
     assertEq(b.max(1), b)
     assertEq(math.min(b, 1), 1)
     assertEq(math.max(1, a), 1)
-    let c u4 = 9
+    let c: u4 = 9
     assertEq(c.min(12).max(3).u32, 9)
     // each operand is evaluated once
-    var n i32 = 0
+    var n: i32 = 0
     assertEq(next(mut n).max(next(mut n)), 2)
     assertEq(n, 2)
     assertEq(a.max(a.min(2).max(-7)), -5)
 }
 
 // A function of the program comes before the built-in one of the same name.
-fn hypot(a f64, b f64) f64 = a + b
+fn hypot(a: f64, b: f64) f64 = a + b
 
-fn near(a f64, b f64) bool = (a - b).abs < 0.000001
+fn near(a: f64, b: f64) bool = (a - b).abs < 0.000001
 
 fn main() {
-    let x f64 = 0.5
+    let x: f64 = 0.5
     assertTrue(near(x.sin, 0.4794255386))
     assertTrue(near(x.cos, 0.8775825619))
     assertTrue(near(x.tan, 0.5463024898))
@@ -87,13 +87,13 @@ fn main() {
     assertTrue(math.fma(2.0, 3.0, 4.0) == 10.0)
 
     // `f32`: the first argument with a type gives the type of the call
-    let y f32 = 0.5
-    let p f32 = math.pow(2.0, y)
+    let y: f32 = 0.5
+    let p: f32 = math.pow(2.0, y)
     assertTrue(near(p.f64, 1.4142135624))
     assertTrue(near(y.sin.f64, 0.4794255386))
     assertTrue(near(y.atan2(2.0).exp.f64, 1.2775940531))
     assertTrue(y.fma(2.0, 1.0) == 2.0)
-    let one f32 = 1.0
+    let one: f32 = 1.0
     assertTrue(one.sin.f64 != math.sin(1.0))
 
     // `min` and `max` give the second value when one is NaN

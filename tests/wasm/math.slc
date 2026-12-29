@@ -2,7 +2,7 @@ package main
 
 // Gives the number of the first check that fails, or 0.
 @export(wasm)
-pub fn mathCheck(x f64, y f32) u32 {
+pub fn mathCheck(x: f64, y: f32) u32 {
     if (x.sin - 0.4794255386).abs > 0.000001 { return 1 }
     if (y.exp.f64 - 1.6487212707).abs > 0.000001 { return 2 }
     if (x.exp2 - 1.4142135624).abs > 0.000001 { return 3 }

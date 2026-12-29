@@ -1,13 +1,13 @@
 package main
 
-fn half(x u32) u32 = x / 2
-fn signed(x i32) i32 = x - 1
-fn byte(x u8) u8 = x
-fn size(x usize) usize = x
+fn half(x: u32) u32 = x / 2
+fn signed(x: i32) i32 = x - 1
+fn byte(x: u8) u8 = x
+fn size(x: usize) usize = x
 
 struct Grid {
-    cells [16]u32
-    limit i64
+    cells: [16]u32
+    limit: i64
 }
 
 impl Grid {
@@ -61,7 +61,7 @@ pub fn main() {
     assertEq(sum, 169)
 
     // the type reaches an inner loop through a variable
-    var cells [8]u32 = [0; 8]
+    var cells: [8]u32 = [0; 8]
     for row in 0..<2 {
         let start = half(row * 8)
         for col in 0..<4 { cells[start + col] = 1 }

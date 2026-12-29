@@ -1,16 +1,16 @@
 package main
 
 struct Point {
-    x u32
-    y u32
+    x: u32
+    y: u32
 }
 
 struct Node {
-    val u32
-    next Own[Node] | None
+    val: u32
+    next: Own[Node] | None
 }
 
-fn makeOptOwn(v u32, someFlag bool) Own[u64] | None {
+fn makeOptOwn(v: u32, someFlag: bool) Own[u64] | None {
     if someFlag {
         return Own[u64].new(v.u64)
     }
@@ -19,11 +19,11 @@ fn makeOptOwn(v u32, someFlag bool) Own[u64] | None {
 
 pub fn main() {
     // 1. Unified for cond / infinite for + struct field shorthand
-    var x u32 = 0
+    var x: u32 = 0
     for x < 4 {
         x += 1
     }
-    var y u32 = 0
+    var y: u32 = 0
     for {
         y += 2
         if y == 6 {

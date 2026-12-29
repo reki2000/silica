@@ -1,17 +1,17 @@
 package main
 
-struct Alpha { v u32 }
-impl Alpha { static fn mk(x u32) Alpha = Alpha{v: x}
+struct Alpha { v: u32 }
+impl Alpha { static fn mk(x: u32) Alpha = Alpha{v: x}
     static fn one() Alpha = Alpha{v: 1}
     fn get() u32 = v }
 enum Eps { A, B }
 impl Eps { static fn first() Eps = Eps.A
     static fn second() Eps = Eps.B }
-bitstruct Bf : u8 { hi u4, lo u4 }
-fn next(mut n u32) u32 { n += 1; n }
+bitstruct Bf: u8 { hi: u4, lo: u4 }
+fn next(mut n: u32) u32 { n += 1; n }
 fn main() i32 {
-    var a [3]Bf = [Bf{hi: 0, lo: 0}, Bf{hi: 0, lo: 0}, Bf{hi: 0, lo: 0}]
-    var n u32 = 0
+    var a: [3]Bf = [Bf{hi: 0, lo: 0}, Bf{hi: 0, lo: 0}, Bf{hi: 0, lo: 0}]
+    var n: u32 = 0
     a[next(mut n)].hi = 3
     a[1].hi += 2
     assertEq(n, 1)

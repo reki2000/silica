@@ -2,7 +2,7 @@ package main
 
 import std.alu
 
-fn next(mut n u32) u8 { n += 1; n.u8 }
+fn next(mut n: u32) u8 { n += 1; n.u8 }
 
 fn main() i32 {
     let a = alu.addU16(0x7FFF, 1, 0)
@@ -13,10 +13,10 @@ fn main() i32 {
     assertTrue(c.val == 0 && c.c == 1 && c.z == 1 && c.h == 1)
     let d = alu.subU64(0x8000000000000000, 1, 0)
     assertTrue(d.val == 0x7FFFFFFFFFFFFFFF && d.v == 1 && d.c == 0 && d.h == 1)
-    let e i8 = -128
+    let e: i8 = -128
     let f = alu.subI8(e, 1, 0)
     assertTrue(f.val == 127 && f.v == 1 && f.n == 0)
-    var n u32 = 0
+    var n: u32 = 0
     let g = alu.subU8(next(mut n), next(mut n), 0)
     assertTrue(g.val == 0xFF && g.c == 1 && g.h == 1 && n == 2)
     let h = alu.addU8(3, alu.addU8(4, 5, 0).val, 1)
