@@ -10,8 +10,8 @@ struct S {
 }
 
 impl S {
-    mut fn put(k u32, p [4]u32) { self.sum += p[k & 3] }
-    mut fn outer(n u32) { self.put(0, [n, 2, 3, 4]) }
+    mut fn put(k u32, p [4]u32) { sum += p[k & 3] }
+    mut fn outer(n u32) { put(0, [n, 2, 3, 4]) }
 }
 
 pub fn main() {

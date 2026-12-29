@@ -15,10 +15,10 @@ struct Counter {
 
 impl Counter {
     mut fn step() u32 {
-        self.n += 1
-        self.n
+        n += 1
+        n
     }
-    fn join(a u32, b u32) u32 = self.n * 100 + a * 10 + b
+    fn join(a u32, b u32) u32 = n * 100 + a * 10 + b
 }
 
 @inline(never)

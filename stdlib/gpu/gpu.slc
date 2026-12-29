@@ -262,29 +262,29 @@ impl DirtyPages {
     }
 
     pub fn stateOf(page u32) PageState {
-        if page >= self.pageCount {
+        if page >= pageCount {
             return PageState.Synced
         }
         let w = (page >> 6).usize
         let b = (page & 63).u64
         let mask = 1.u64 << b
-        if (self.cpuBits[w] & mask) != 0 {
+        if (cpuBits[w] & mask) != 0 {
             return PageState.CpuDirty
         }
-        if (self.gpuBits[w] & mask) != 0 {
+        if (gpuBits[w] & mask) != 0 {
             return PageState.GpuNewer
         }
         PageState.Synced
     }
 
     pub mut fn markCPUDirty(byteOffset usize, byteLen usize) {
-        if byteLen == 0 || self.pageCount == 0 {
+        if byteLen == 0 || pageCount == 0 {
             return
         }
-        let first = (byteOffset >> self.pageShift.usize).u32
-        var last = ((byteOffset + byteLen - 1) >> self.pageShift.usize).u32
-        if last >= self.pageCount {
-            last = self.pageCount - 1
+        let first = (byteOffset >> pageShift.usize).u32
+        var last = ((byteOffset + byteLen - 1) >> pageShift.usize).u32
+        if last >= pageCount {
+            last = pageCount - 1
         }
         if first > last {
             return
@@ -293,8 +293,8 @@ impl DirtyPages {
         for p <= last {
             let w = (p >> 6).usize
             let mask = 1.u64 << (p & 63).u64
-            self.cpuBits[w] = self.cpuBits[w] | mask
-            self.gpuBits[w] = self.gpuBits[w] & (~mask)
+            cpuBits[w] = cpuBits[w] | mask
+            gpuBits[w] = gpuBits[w] & (~mask)
             if p == last {
                 break
             }
@@ -303,13 +303,13 @@ impl DirtyPages {
     }
 
     pub mut fn markGPUNewer(byteOffset usize, byteLen usize) {
-        if byteLen == 0 || self.pageCount == 0 {
+        if byteLen == 0 || pageCount == 0 {
             return
         }
-        let first = (byteOffset >> self.pageShift.usize).u32
-        var last = ((byteOffset + byteLen - 1) >> self.pageShift.usize).u32
-        if last >= self.pageCount {
-            last = self.pageCount - 1
+        let first = (byteOffset >> pageShift.usize).u32
+        var last = ((byteOffset + byteLen - 1) >> pageShift.usize).u32
+        if last >= pageCount {
+            last = pageCount - 1
         }
         if first > last {
             return
@@ -318,8 +318,8 @@ impl DirtyPages {
         for p <= last {
             let w = (p >> 6).usize
             let mask = 1.u64 << (p & 63).u64
-            self.gpuBits[w] = self.gpuBits[w] | mask
-            self.cpuBits[w] = self.cpuBits[w] & (~mask)
+            gpuBits[w] = gpuBits[w] | mask
+            cpuBits[w] = cpuBits[w] & (~mask)
             if p == last {
                 break
             }
@@ -328,8 +328,8 @@ impl DirtyPages {
     }
 
     pub fn hasCPUDirty() bool {
-        for i in 0..<self.cpuBits.len {
-            if self.cpuBits[i] != 0 {
+        for i in 0..<cpuBits.len {
+            if cpuBits[i] != 0 {
                 return true
             }
         }
@@ -337,19 +337,19 @@ impl DirtyPages {
     }
 
     pub fn hasGPUNewerIn(byteOffset usize, byteLen usize) bool {
-        if byteLen == 0 || self.pageCount == 0 {
+        if byteLen == 0 || pageCount == 0 {
             return false
         }
-        let first = (byteOffset >> self.pageShift.usize).u32
-        var last = ((byteOffset + byteLen - 1) >> self.pageShift.usize).u32
-        if last >= self.pageCount {
-            last = self.pageCount - 1
+        let first = (byteOffset >> pageShift.usize).u32
+        var last = ((byteOffset + byteLen - 1) >> pageShift.usize).u32
+        if last >= pageCount {
+            last = pageCount - 1
         }
         var p = first
         for p <= last {
             let w = (p >> 6).usize
             let mask = 1.u64 << (p & 63).u64
-            if (self.gpuBits[w] & mask) != 0 {
+            if (gpuBits[w] & mask) != 0 {
                 return true
             }
             if p == last {
@@ -364,8 +364,8 @@ impl DirtyPages {
         var found = false
         var startP u32 = 0
         var endP u32 = 0
-        for wi in 0..<self.cpuBits.len {
-            if self.cpuBits[wi] == 0 {
+        for wi in 0..<cpuBits.len {
+            if cpuBits[wi] == 0 {
                 if found {
                     break
                 }
@@ -374,20 +374,20 @@ impl DirtyPages {
             let base = (wi.u32) << 6
             for bi in 0..<64 {
                 let p = base + bi.u32
-                if p >= self.pageCount {
+                if p >= pageCount {
                     break
                 }
                 let mask = 1.u64 << bi.u64
-                if (self.cpuBits[wi] & mask) != 0 {
+                if (cpuBits[wi] & mask) != 0 {
                     if !found {
                         found = true
                         startP = p
                     }
                     endP = p + 1
-                    self.cpuBits[wi] = self.cpuBits[wi] & (~mask)
+                    cpuBits[wi] = cpuBits[wi] & (~mask)
                 } else if found {
-                    let off = startP.usize << self.pageShift.usize
-                    let len = (endP - startP).usize << self.pageShift.usize
+                    let off = startP.usize << pageShift.usize
+                    let len = (endP - startP).usize << pageShift.usize
                     return PageSpan{byteOffset: off, byteLen: len}
                 }
             }
@@ -395,18 +395,18 @@ impl DirtyPages {
         if !found {
             return none
         }
-        let off = startP.usize << self.pageShift.usize
-        let len = (endP - startP).usize << self.pageShift.usize
+        let off = startP.usize << pageShift.usize
+        let len = (endP - startP).usize << pageShift.usize
         PageSpan{byteOffset: off, byteLen: len}
     }
 
     pub mut fn popNextGPUNewer(firstPage u32, lastPage u32) PageSpan | None {
-        if self.pageCount == 0 || firstPage >= self.pageCount {
+        if pageCount == 0 || firstPage >= pageCount {
             return none
         }
         var lim = lastPage
-        if lim >= self.pageCount {
-            lim = self.pageCount - 1
+        if lim >= pageCount {
+            lim = pageCount - 1
         }
         if firstPage > lim {
             return none
@@ -418,13 +418,13 @@ impl DirtyPages {
         for p <= lim {
             let w = (p >> 6).usize
             let mask = 1.u64 << (p & 63).u64
-            if (self.gpuBits[w] & mask) != 0 {
+            if (gpuBits[w] & mask) != 0 {
                 if !found {
                     found = true
                     startP = p
                 }
                 endP = p + 1
-                self.gpuBits[w] = self.gpuBits[w] & (~mask)
+                gpuBits[w] = gpuBits[w] & (~mask)
             } else if found {
                 break
             }
@@ -436,17 +436,17 @@ impl DirtyPages {
         if !found {
             return none
         }
-        let off = startP.usize << self.pageShift.usize
-        let len = (endP - startP).usize << self.pageShift.usize
+        let off = startP.usize << pageShift.usize
+        let len = (endP - startP).usize << pageShift.usize
         PageSpan{byteOffset: off, byteLen: len}
     }
 
     pub mut fn resetAll(state PageState) {
         let cpuFill u64 = if state == PageState.CpuDirty { 0xFFFFFFFFFFFFFFFF } else { 0 }
         let gpuFill u64 = if state == PageState.GpuNewer { 0xFFFFFFFFFFFFFFFF } else { 0 }
-        for i in 0..<self.cpuBits.len {
-            self.cpuBits[i] = cpuFill
-            self.gpuBits[i] = gpuFill
+        for i in 0..<cpuBits.len {
+            cpuBits[i] = cpuFill
+            gpuBits[i] = gpuFill
         }
     }
 }
@@ -479,12 +479,12 @@ pub struct Poll[T] {
 
 impl Poll[T] {
     pub static fn make(state PollState, move val T) Poll[T] = Poll{state: state, val: move val}
-    pub fn isReady() bool = self.state == PollState.Ready
-    pub fn isPending() bool = self.state == PollState.Pending
-    pub fn isFailed() bool = self.state == PollState.Failed
+    pub fn isReady() bool = state == PollState.Ready
+    pub fn isPending() bool = state == PollState.Pending
+    pub fn isFailed() bool = state == PollState.Failed
     pub move fn take() T | None {
-        if self.state == PollState.Ready {
-            move self.val
+        if state == PollState.Ready {
+            move val
         } else {
             none
         }
@@ -625,12 +625,12 @@ pub fn open(cfg DeviceConfig) Device | None {
 }
 
 impl Device {
-    pub fn isUMA() bool = unsafe { slc_gpu_rt_dev_is_uma(self.hIdx, self.hGen) }
-    pub fn canBlock() bool = unsafe { slc_gpu_rt_dev_can_block(self.hIdx, self.hGen) }
-    pub fn hasTimestamps() bool = unsafe { slc_gpu_rt_dev_has_ts(self.hIdx, self.hGen) }
-    pub mut fn poll(wait bool) bool = unsafe { slc_gpu_rt_dev_poll(self.hIdx, self.hGen, wait) }
-    pub mut fn waitSubmission(sub Submission) bool = unsafe { slc_gpu_rt_dev_wait_sub(self.hIdx, self.hGen, sub.seq) }
-    pub mut fn setMetrics(enabled bool) { unsafe { slc_gpu_rt_dev_set_metrics(self.hIdx, self.hGen, enabled) } }
+    pub fn isUMA() bool = unsafe { slc_gpu_rt_dev_is_uma(hIdx, hGen) }
+    pub fn canBlock() bool = unsafe { slc_gpu_rt_dev_can_block(hIdx, hGen) }
+    pub fn hasTimestamps() bool = unsafe { slc_gpu_rt_dev_has_ts(hIdx, hGen) }
+    pub mut fn poll(wait bool) bool = unsafe { slc_gpu_rt_dev_poll(hIdx, hGen, wait) }
+    pub mut fn waitSubmission(sub Submission) bool = unsafe { slc_gpu_rt_dev_wait_sub(hIdx, hGen, sub.seq) }
+    pub mut fn setMetrics(enabled bool) { unsafe { slc_gpu_rt_dev_set_metrics(hIdx, hGen, enabled) } }
 
     pub mut fn takeMetrics() Metrics {
         var submits u64 = 0
@@ -642,8 +642,8 @@ impl Device {
         var dispatches u64 = 0
         unsafe {
             slc_gpu_rt_dev_take_metrics(
-                self.hIdx,
-                self.hGen,
+                hIdx,
+                hGen,
                 &mut submits,
                 &mut uploadCalls,
                 &mut uploadBytes,
@@ -667,12 +667,12 @@ impl Device {
     pub mut fn encoder() Encoder {
         var idx u32 = 0
         var gen u32 = 0
-        unsafe { slc_gpu_rt_encoder_new(self.hIdx, self.hGen, &mut idx, &mut gen) }
+        unsafe { slc_gpu_rt_encoder_new(hIdx, hGen, &mut idx, &mut gen) }
         Encoder{hIdx: idx, hGen: gen}
     }
 
     pub mut fn submit(move enc Encoder) Submission {
-        let seq = unsafe { slc_gpu_rt_submit(self.hIdx, self.hGen, enc.hIdx, enc.hGen) }
+        let seq = unsafe { slc_gpu_rt_submit(hIdx, hGen, enc.hIdx, enc.hGen) }
         Submission{seq: seq}
     }
 
@@ -680,7 +680,7 @@ impl Device {
         var idx u32 = 0
         var gen u32 = 0
         unsafe {
-            slc_gpu_rt_create_texture(self.hIdx, self.hGen, cfg.width, cfg.height, cfg.mipLevels, cfg.format.u32, cfg.usage.raw, cfg.label, &mut idx, &mut gen)
+            slc_gpu_rt_create_texture(hIdx, hGen, cfg.width, cfg.height, cfg.mipLevels, cfg.format.u32, cfg.usage.raw, cfg.label, &mut idx, &mut gen)
         }
         Texture{hIdx: idx, hGen: gen, width: cfg.width, height: cfg.height}
     }
@@ -688,14 +688,14 @@ impl Device {
     pub mut fn sampler(filter Filter) Sampler {
         var idx u32 = 0
         var gen u32 = 0
-        unsafe { slc_gpu_rt_create_sampler(self.hIdx, self.hGen, filter.u32, &mut idx, &mut gen) }
+        unsafe { slc_gpu_rt_create_sampler(hIdx, hGen, filter.u32, &mut idx, &mut gen) }
         Sampler{hIdx: idx, hGen: gen}
     }
 
     pub mut fn surfaceFromCanvas(selector Str) Surface | None {
         var idx u32 = 0
         var gen u32 = 0
-        let ok = unsafe { slc_gpu_rt_surface_canvas(self.hIdx, self.hGen, selector, &mut idx, &mut gen) }
+        let ok = unsafe { slc_gpu_rt_surface_canvas(hIdx, hGen, selector, &mut idx, &mut gen) }
         if !ok {
             return none
         }
@@ -705,7 +705,7 @@ impl Device {
     pub mut fn kernelSet(wgsl Str, entries []Str, bindings []BindEntry, label Str) KernelSet | None {
         var idx u32 = 0
         var gen u32 = 0
-        let ok = unsafe { slc_gpu_rt_ks_begin(self.hIdx, self.hGen, wgsl, label, &mut idx, &mut gen) }
+        let ok = unsafe { slc_gpu_rt_ks_begin(hIdx, hGen, wgsl, label, &mut idx, &mut gen) }
         if !ok {
             return none
         }
@@ -750,8 +750,8 @@ impl Buffer[T] {
         Buffer{hIdx: idx, hGen: gen, count: 1, stride: esz}
     }
 
-    pub fn len() usize = self.count
-    pub fn byteSize() usize = self.count * self.stride
+    pub fn len() usize = count
+    pub fn byteSize() usize = count * stride
 }
 
 impl Ring[T] {
@@ -764,7 +764,7 @@ impl Ring[T] {
     }
 
     pub mut fn nextFrame() {
-        unsafe { slc_gpu_rt_ring_next_frame(self.hIdx, self.hGen) }
+        unsafe { slc_gpu_rt_ring_next_frame(hIdx, hGen) }
     }
 
     pub mut fn alloc(count usize) Lease[T] | None {
@@ -772,7 +772,7 @@ impl Ring[T] {
         var lgen u32 = 0
         var ptr usize = 0
         var off u32 = 0
-        let ok = unsafe { slc_gpu_rt_ring_alloc(self.hIdx, self.hGen, count, self.stride, &mut lidx, &mut lgen, &mut ptr, &mut off) }
+        let ok = unsafe { slc_gpu_rt_ring_alloc(hIdx, hGen, count, stride, &mut lidx, &mut lgen, &mut ptr, &mut off) }
         if !ok {
             return none
         }
@@ -784,12 +784,12 @@ impl Ring[T] {
         var cnt u32 = 0
         var bidx u32 = 0
         var bgen u32 = 0
-        unsafe { slc_gpu_rt_ring_commit(self.hIdx, self.hGen, lease.hIdx, lease.hGen, &mut eoff, &mut cnt, &mut bidx, &mut bgen) }
+        unsafe { slc_gpu_rt_ring_commit(hIdx, hGen, lease.hIdx, lease.hGen, &mut eoff, &mut cnt, &mut bidx, &mut bgen) }
         Span[T].make(eoff, cnt, bidx, bgen)
     }
 
     pub mut fn pushSlice(src []T) Span[T] | None {
-        var lease = self.alloc(src.len)
+        var lease = alloc(src.len)
         if lease == none {
             return none
         }
@@ -797,13 +797,13 @@ impl Ring[T] {
         for i in 0..<src.len {
             dst[i] = src[i]
         }
-        self.commit(move lease)
+        commit(move lease)
     }
 }
 
 impl Lease[T] {
     pub static fn make(hIdx u32, hGen u32, ptr usize, count usize, elemOffset u32) Lease[T] = Lease{hIdx: hIdx, hGen: hGen, ptr: ptr, count: count, elemOffset: elemOffset}
-    pub mut fn slice() mut []T = unsafe { sliceFromRaw(bitcast(*mut T, self.ptr), self.count) }
+    pub mut fn slice() mut []T = unsafe { sliceFromRaw(bitcast(*mut T, ptr), count) }
 }
 
 impl ParamRing[T] {
@@ -817,12 +817,12 @@ impl ParamRing[T] {
     }
 
     pub mut fn nextFrame() {
-        unsafe { slc_gpu_rt_ring_next_frame(self.hIdx, self.hGen) }
+        unsafe { slc_gpu_rt_ring_next_frame(hIdx, hGen) }
     }
 
     pub mut fn push(val T) u32 | None {
         var off u32 = 0
-        let ok = unsafe { slc_gpu_rt_param_push(self.hIdx, self.hGen, bitcast(*const u8, &val), sizeOf(T), &mut off) }
+        let ok = unsafe { slc_gpu_rt_param_push(hIdx, hGen, bitcast(*const u8, &val), sizeOf(T), &mut off) }
         if !ok {
             return none
         }
@@ -844,7 +844,7 @@ impl ReadbackRing[T] {
         var mgen u32 = 0
         var ptr usize = 0
         let st = unsafe {
-            slc_gpu_rt_readback_poll(self.hIdx, self.hGen, dev.hIdx, dev.hGen, ticket.slot, ticket.seq, ticket.count, self.stride, false, &mut midx, &mut mgen, &mut ptr)
+            slc_gpu_rt_readback_poll(hIdx, hGen, dev.hIdx, dev.hGen, ticket.slot, ticket.seq, ticket.count, stride, false, &mut midx, &mut mgen, &mut ptr)
         }
         let state = if st == 0 { PollState.Ready } else if st == 1 { PollState.Pending } else { PollState.Failed }
         let mapped = MappedRead[T].make(midx, mgen, ptr, ticket.count)
@@ -856,7 +856,7 @@ impl ReadbackRing[T] {
         var mgen u32 = 0
         var ptr usize = 0
         let st = unsafe {
-            slc_gpu_rt_readback_poll(self.hIdx, self.hGen, dev.hIdx, dev.hGen, ticket.slot, ticket.seq, ticket.count, self.stride, true, &mut midx, &mut mgen, &mut ptr)
+            slc_gpu_rt_readback_poll(hIdx, hGen, dev.hIdx, dev.hGen, ticket.slot, ticket.seq, ticket.count, stride, true, &mut midx, &mut mgen, &mut ptr)
         }
         let state = if st == 0 { PollState.Ready } else if st == 1 { PollState.Pending } else { PollState.Failed }
         let mapped = MappedRead[T].make(midx, mgen, ptr, ticket.count)
@@ -866,27 +866,27 @@ impl ReadbackRing[T] {
 
 impl MappedRead[T] {
     pub static fn make(hIdx u32, hGen u32, ptr usize, count usize) MappedRead[T] = MappedRead{hIdx: hIdx, hGen: hGen, ptr: ptr, count: count}
-    pub fn slice() []T = unsafe { sliceFromRaw(bitcast(*const T, self.ptr), self.count) }
+    pub fn slice() []T = unsafe { sliceFromRaw(bitcast(*const T, ptr), count) }
 }
 
 impl Surface {
     pub mut fn resize(width u32, height u32) {
-        unsafe { slc_gpu_rt_surface_resize(self.hIdx, self.hGen, width, height) }
+        unsafe { slc_gpu_rt_surface_resize(hIdx, hGen, width, height) }
     }
 
-    pub fn flutterTextureID() i64 = unsafe { slc_gpu_rt_surface_flutter_id(self.hIdx, self.hGen) }
+    pub fn flutterTextureID() i64 = unsafe { slc_gpu_rt_surface_flutter_id(hIdx, hGen) }
 }
 
 impl Encoder {
     pub mut fn beginCompute(label Str) ComputePass {
         var idx u32 = 0
         var gen u32 = 0
-        unsafe { slc_gpu_rt_enc_begin_compute(self.hIdx, self.hGen, label, &mut idx, &mut gen) }
+        unsafe { slc_gpu_rt_enc_begin_compute(hIdx, hGen, label, &mut idx, &mut gen) }
         ComputePass{hIdx: idx, hGen: gen}
     }
 
     pub mut fn runKernels(ks KernelSet, steps []DispatchStep) {
-        var pass = self.beginCompute("runKernels")
+        var pass = beginCompute("runKernels")
         for i in 0..<steps.len {
             let st = steps[i]
             pass.kernelDyn(ks, st.kernelIdx, st.dynParamOffset)
@@ -899,8 +899,8 @@ impl Encoder {
         let esz = sizeOf(T)
         unsafe {
             slc_gpu_rt_enc_copy_span_to_buf(
-                self.hIdx,
-                self.hGen,
+                hIdx,
+                hGen,
                 src.bufIdx,
                 src.bufGen,
                 (src.elemOffset.usize * esz).u64,
@@ -914,19 +914,19 @@ impl Encoder {
 
     pub mut fn copyBytes[T](src Buffer[T], srcByteOff u64, mut dst Buffer[T], dstByteOff u64, byteLen u64) {
         unsafe {
-            slc_gpu_rt_enc_copy_span_to_buf(self.hIdx, self.hGen, src.hIdx, src.hGen, srcByteOff, dst.hIdx, dst.hGen, dstByteOff, byteLen)
+            slc_gpu_rt_enc_copy_span_to_buf(hIdx, hGen, src.hIdx, src.hGen, srcByteOff, dst.hIdx, dst.hGen, dstByteOff, byteLen)
         }
     }
 
     pub mut fn presentTexture(src Texture, mut surf Surface, cfg PresentConfig) {
         unsafe {
-            slc_gpu_rt_enc_present_tex(self.hIdx, self.hGen, src.hIdx, src.hGen, surf.hIdx, surf.hGen, cfg.filter.u32, cfg.preserveAspect, cfg.swapRB, cfg.clearRGBA)
+            slc_gpu_rt_enc_present_tex(hIdx, hGen, src.hIdx, src.hGen, surf.hIdx, surf.hGen, cfg.filter.u32, cfg.preserveAspect, cfg.swapRB, cfg.clearRGBA)
         }
     }
 
     pub mut fn presentBuffer(src Buffer[u32], elemOffset u32, width u32, height u32, stridePixels u32, mut surf Surface, cfg PresentConfig) {
         unsafe {
-            slc_gpu_rt_enc_present_buf(self.hIdx, self.hGen, src.hIdx, src.hGen, elemOffset, width, height, stridePixels, surf.hIdx, surf.hGen, cfg.filter.u32, cfg.preserveAspect, cfg.swapRB, cfg.clearRGBA)
+            slc_gpu_rt_enc_present_buf(hIdx, hGen, src.hIdx, src.hGen, elemOffset, width, height, stridePixels, surf.hIdx, surf.hGen, cfg.filter.u32, cfg.preserveAspect, cfg.swapRB, cfg.clearRGBA)
         }
     }
 
@@ -935,7 +935,7 @@ impl Encoder {
         var seq u64 = 0
         let esz = sizeOf(T)
         unsafe {
-            slc_gpu_rt_enc_copy_to_readback(self.hIdx, self.hGen, src.hIdx, src.hGen, (elemOffset * esz).u64, (count * esz).u64, ring.hIdx, ring.hGen, &mut slot, &mut seq)
+            slc_gpu_rt_enc_copy_to_readback(hIdx, hGen, src.hIdx, src.hGen, (elemOffset * esz).u64, (count * esz).u64, ring.hIdx, ring.hGen, &mut slot, &mut seq)
         }
         ReadTicket[T].make(slot, seq, count)
     }
@@ -943,15 +943,15 @@ impl Encoder {
 
 impl ComputePass {
     pub mut fn kernel(ks KernelSet, kernelIdx u32) {
-        unsafe { slc_gpu_rt_pass_kernel(self.hIdx, self.hGen, ks.hIdx, ks.hGen, kernelIdx, false, 0) }
+        unsafe { slc_gpu_rt_pass_kernel(hIdx, hGen, ks.hIdx, ks.hGen, kernelIdx, false, 0) }
     }
 
     pub mut fn kernelDyn(ks KernelSet, kernelIdx u32, dynOffset u32) {
-        unsafe { slc_gpu_rt_pass_kernel(self.hIdx, self.hGen, ks.hIdx, ks.hGen, kernelIdx, true, dynOffset) }
+        unsafe { slc_gpu_rt_pass_kernel(hIdx, hGen, ks.hIdx, ks.hGen, kernelIdx, true, dynOffset) }
     }
 
     pub mut fn dispatch(wgX u32, wgY u32, wgZ u32) {
-        unsafe { slc_gpu_rt_pass_dispatch(self.hIdx, self.hGen, wgX, wgY, wgZ) }
+        unsafe { slc_gpu_rt_pass_dispatch(hIdx, hGen, wgX, wgY, wgZ) }
     }
 
     pub mut fn dispatch1D(totalInvocations u32, wgSize u32) {
@@ -959,7 +959,7 @@ impl ComputePass {
             return
         }
         let wgX = (totalInvocations + wgSize - 1) / wgSize
-        self.dispatch(wgX, 1, 1)
+        dispatch(wgX, 1, 1)
     }
 
     pub mut fn dispatch2D(width u32, height u32, wgX u32, wgY u32) {
@@ -968,11 +968,11 @@ impl ComputePass {
         }
         let gx = (width + wgX - 1) / wgX
         let gy = (height + wgY - 1) / wgY
-        self.dispatch(gx, gy, 1)
+        dispatch(gx, gy, 1)
     }
 
     pub move fn end() {
-        unsafe { slc_gpu_rt_pass_end(self.hIdx, self.hGen) }
+        unsafe { slc_gpu_rt_pass_end(hIdx, hGen) }
     }
 }
 
@@ -1066,7 +1066,7 @@ impl MappedLease[T] {
         byteOffset: byteOffset,
     }
 
-    pub mut fn slice() mut []T = unsafe { sliceFromRaw(bitcast(*mut T, self.ptr), self.count) }
+    pub mut fn slice() mut []T = unsafe { sliceFromRaw(bitcast(*mut T, ptr), count) }
 }
 
 @gpuPod
@@ -1094,33 +1094,33 @@ impl MappedRing[T] {
     }
 
     pub mut fn nextFrame() {
-        self.curFrame = (self.curFrame + 1.u32) % self.frames
-        self.cursor = 0
+        curFrame = (curFrame + 1.u32) % frames
+        cursor = 0
     }
 
     pub mut fn reset() {
-        self.cursor = 0
+        cursor = 0
     }
 
     pub mut fn alloc(count usize) MappedLease[T] | None {
-        let rem = self.capBytes - self.cursor
-        if self.stride != 0 && count > rem / self.stride {
+        let rem = capBytes - cursor
+        if stride != 0 && count > rem / stride {
             return none
         }
-        let bytes = count * self.stride
+        let bytes = count * stride
         if bytes > rem {
             return none
         }
-        let frameOff = self.curFrame.usize * self.capBytes
-        let off = self.cursor
-        self.cursor += bytes
-        let eoff = if self.stride == 0 { 0.u32 } else { (off / self.stride).u32 }
-        MappedLease[T].make(self.base + frameOff + off, count, eoff, off)
+        let frameOff = curFrame.usize * capBytes
+        let off = cursor
+        cursor += bytes
+        let eoff = if stride == 0 { 0.u32 } else { (off / stride).u32 }
+        MappedLease[T].make(base + frameOff + off, count, eoff, off)
     }
 
-    pub fn usedBytes() usize = self.cursor
-    pub fn frameByteOffset() usize = self.curFrame.usize * self.capBytes
-    pub fn currentFrame() u32 = self.curFrame
+    pub fn usedBytes() usize = cursor
+    pub fn frameByteOffset() usize = curFrame.usize * capBytes
+    pub fn currentFrame() u32 = curFrame
 }
 
 @gpuPod(uniform)
@@ -1149,24 +1149,24 @@ impl MappedParamRing[T] {
     }
 
     pub mut fn nextFrame() {
-        self.curFrame = (self.curFrame + 1.u32) % self.frames
-        self.cursor = 0
+        curFrame = (curFrame + 1.u32) % frames
+        cursor = 0
     }
 
     pub mut fn push(val T) u32 | None {
-        if self.stride > self.capBytes - self.cursor {
+        if stride > capBytes - cursor {
             return none
         }
-        let frameOff = self.curFrame.usize * self.capBytes
-        let off = self.cursor
-        let dst = bitcast(*mut T, self.base + frameOff + off)
+        let frameOff = curFrame.usize * capBytes
+        let off = cursor
+        let dst = bitcast(*mut T, base + frameOff + off)
         unsafe { *dst = val }
-        self.cursor += self.stride
+        cursor += stride
         off.u32
     }
 
-    pub fn usedBytes() usize = self.cursor
-    pub fn frameByteOffset() usize = self.curFrame.usize * self.capBytes
+    pub fn usedBytes() usize = cursor
+    pub fn frameByteOffset() usize = curFrame.usize * capBytes
 }
 
 pub struct CmdTape {
@@ -1177,31 +1177,31 @@ impl CmdTape {
     pub static fn new(cap usize) CmdTape = CmdTape{buf: List[u32].withCap(cap)}
 
     pub mut fn clear() {
-        self.buf.clear()
+        buf.clear()
     }
 
     pub mut fn push(w u32) {
-        self.buf.push(w)
+        buf.push(w)
     }
 
     pub mut fn push2(w0 u32, w1 u32) {
-        self.buf.push(w0)
-        self.buf.push(w1)
+        buf.push(w0)
+        buf.push(w1)
     }
 
     pub mut fn push3(w0 u32, w1 u32, w2 u32) {
-        self.buf.push(w0)
-        self.buf.push(w1)
-        self.buf.push(w2)
+        buf.push(w0)
+        buf.push(w1)
+        buf.push(w2)
     }
 
     pub mut fn push4(w0 u32, w1 u32, w2 u32, w3 u32) {
-        self.buf.push(w0)
-        self.buf.push(w1)
-        self.buf.push(w2)
-        self.buf.push(w3)
+        buf.push(w0)
+        buf.push(w1)
+        buf.push(w2)
+        buf.push(w3)
     }
 
-    pub fn words() []u32 = self.buf.asSlice
-    pub fn len() usize = self.buf.len
+    pub fn words() []u32 = buf.asSlice
+    pub fn len() usize = buf.len
 }
