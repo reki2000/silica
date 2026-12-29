@@ -2774,6 +2774,7 @@ impl Codegen {
             if fnInfo.isExtern || fnInfo.bodyId == NO_ID {
                 continue
             }
+            self.tempId = 0
             out.pushString(self.formatFuncSig(prog, fi.u32))
             out.pushStr(" {\n")
             self.curRet = fnInfo.retType
