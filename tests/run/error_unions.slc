@@ -80,6 +80,22 @@ fn sumSkipNone(arr [4](u64 | None)) u64 {
     total
 }
 
+fn half(n u32) u32 | None = if n % 2 == 0 { n / 2 } else { none }
+
+// the string that has the first parts already must not leak
+fn describe(n u32) String | None {
+    return f"a text that needs memory on the heap: {n} {half(n)?}"
+}
+
+fn describeAll() usize {
+    var total usize = 0
+    for i in 0.u32..<4 {
+        let s = f"a text that needs memory on the heap: {i} {half(i) ?? continue}"
+        total += s.len
+    }
+    total
+}
+
 pub fn main() {
     // 1. ? propagation (success, IoErr, ParseErr) + is Error flow narrowing
     let r1 = loadChained(true, true)
@@ -131,6 +147,11 @@ pub fn main() {
     let a [4](u64 | None) = [10, 20, none, 40]
     assertEq(sumUntilNone(a), 30)
     assertEq(sumSkipNone(a), 70)
+
+    // 5. leaving from inside an f-string
+    assertTrue(describe(3) == none)
+    assertTrue(describe(4) != none)
+    assertEq(describeAll(), 82)
 
     os.println("ERROR_TRY_DIVERGE_OK")
 }
