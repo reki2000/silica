@@ -21,9 +21,9 @@ fn res(s: Str, c: bool) Str | E { if c { return s }; E.Bad }
 fn half(n: u32) u32 | None = if n % 2 == 0 { n / 2 } else { none }
 fn both(s: Str, n: u32) usize = s.len + n.usize
 fn dup(s: Str) [2]u32 = [s.len.u32, 1]
-fn early(n: u32) usize | None = both(trim(name()), half(n)?)
-fn early2(n: u32) String | None { return f"{trim(name())} {half(n)?} {trim(name())}" }
-fn fails(c: bool) usize | E { return size(res(trim(name()), c)?) }
+fn early(n: u32) usize | None = both(trim(name()), half(n) ?? return none)
+fn early2(n: u32) String | None { return f"{trim(name())} {half(n) ?? return none} {trim(name())}" }
+fn fails(c: bool) usize | E { return size(opt(trim(name()), c) ?? return E.Bad) }
 pub fn main() {
     let n = name().len
     assertEq(size(trim(name())), n)

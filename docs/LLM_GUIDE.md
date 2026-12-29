@@ -35,7 +35,7 @@ Silica is a **memory-safe, C-speed systems language**: Rust's ownership + Go's c
    - Local mutable borrow uses **`let p = mut items[i]`** (NLL-tracked, non-escaping). `var p = mut ...` is `E0101`.
    - `String` borrows implicitly as `Str` (`.asStr`); `[N]T` converts implicitly to `[]T` / `mut []T`. `Str`, slices and `view`s cannot be stored in a `struct`, `List`, `Map` or `Own` (`E0301`): store a `String`. Return a `Str` only if it is a literal or comes from an argument. A temporary value lives until its expression ends: `size(trim(name()))` is fine, `let v = trim(name())` is `E0305`. The owner cannot change while the borrow is used later (`E0302`).
    - `let s = p.name` borrows: use `s.clone` to return or store it. Names bound by a pattern borrow the matched value in the same way.
-7. **6 string literal forms & fused `push`**: `"..."`, `r"..."`, `f"..."`, `"""..."""`, `r"""..."""`, `f"""..."""`. When a newline follows opening `"""`, the first non-blank line sets the dedent base. `out.push(f"...")` fuses directly into `out` with zero temporary allocation when no part reads `out` or can leave the function (`?`).
+7. **6 string literal forms & fused `push`**: `"..."`, `r"..."`, `f"..."`, `"""..."""`, `r"""..."""`, `f"""..."""`. When a newline follows opening `"""`, the first non-blank line sets the dedent base. `out.push(f"...")` fuses directly into `out` with zero temporary allocation when no part reads `out` or can leave the function (`?? return`).
 
 ## 3. High-Value Idioms (Write This, Not That)
 
@@ -61,7 +61,7 @@ import other_pkg                          // qualified: other_pkg.Foo; stdlib: s
 const LUT: [_]u8 = [1, 2, 3]               // `_` infers length; `[0; 256]` fills repeated value
 struct Config { host: Str = "localhost", port: u16 = 8080 }
 type Result[T] = T | IoErr                // transparent generic alias
-error enum IoErr { NotFound, Denied }     // errors for `?`, `is Error`, `e: Error =>`
+error enum IoErr { NotFound, Denied }     // errors for `is Error`, `e: Error =>`
 error struct ParseErr { line: u32, msg: String } // `T | ParseErr` converts to `T | IoErr | ParseErr`
 bitstruct Flags: u8 { z: u1 = 0, n: u1 = 0, h: u1 = 0, c: u1 = 0, _: u4 = 0 }
 
@@ -103,7 +103,8 @@ if mut shape { Circle{r} => r = 1.0, _ => {} }  // the names change `shape` in p
 if tok { "auto" | "break" => 1, _ => 0 }  // string literal patterns
 
 let x = maybeFn() ?? defaultVal           // unwrap None/E (also `?? return` / `?? break` / `?? continue`)
-let y = fallibleFn()?                     // early-return propagate Error or None
+let y = fallibleFn()
+if y is Error { return y }                // pass an error on; `y` is the value after it (no `?` operator)
 
 outer: for i in 0..<n {                   // `..=` inclusive; `for i, v in xs`; `for cond`; `for { ... }`
     for j in 0..<m {

@@ -1368,12 +1368,9 @@ fn f(e: u8) u32 = if e { _ => 1
 === case_noexh E0410
 package a
 fn f(e: u8) u32 = if e { 3 => 2 }
-=== try_nonunion E0201
+=== question_operator E0101
 package a
-fn f(x: u32) u32 | None = x?
-=== try_noret E0201
-package a
-fn f(x: u32 | None) u32 = x?
+fn f(x: u32 | None) u32 | None = x?
 === coalesce_type E0201
 package a
 fn f(x: u32 | None) u32 = x ?? true

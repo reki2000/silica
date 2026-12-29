@@ -29,10 +29,12 @@ fn parseNum(s: String, ok: bool) u64 | ParseErr {
 }
 
 fn loadChained(ioOk: bool, parseOk: bool) u64 | IoErr | ParseErr {
-    // Own a heap String before ? so ASan+LSan verifies automatic drop on early return!
-    let scratch = String.from("temp-buffer-dropped-on-try")
-    let text = readText(ioOk)?
-    let n = parseNum(text, parseOk)?
+    // Own a heap String before the early return so ASan+LSan verifies automatic drop on early return!
+    let scratch = String.from("temp-buffer-dropped-on-return")
+    let text = readText(ioOk)
+    if text is Error { return text }
+    let n = parseNum(text, parseOk)
+    if n is Error { return n }
     n + scratch.len.u64 - scratch.len.u64
 }
 
@@ -47,7 +49,7 @@ fn loadWrapped(ioOk: bool, parseOk: bool) u64 | AppErr {
 fn tryNicheOwn(has: bool) u64 | None {
     let scratch = Own[u64].new(123)
     let opt: Own[u64] | None = if has { Own[u64].new(88) } else { none }
-    let v = opt?
+    let v = opt ?? return none
     *v + *scratch - *scratch
 }
 

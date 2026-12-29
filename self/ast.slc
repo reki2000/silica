@@ -65,7 +65,6 @@ enum ExprKind {
     SizeOf
     OffsetOf
     IsTest
-    Try
     ReturnExpr
     BreakExpr
     ContinueExpr
@@ -621,7 +620,7 @@ impl Ast {
         }
         var e = self.exprs[eid]
         if e.kind {
-            ExprKind.Unary | ExprKind.Field | ExprKind.PtrField | ExprKind.TupleIndex | ExprKind.Unsafe | ExprKind.Bitcast | ExprKind.IsTest | ExprKind.Try | ExprKind.ReturnExpr =>
+            ExprKind.Unary | ExprKind.Field | ExprKind.PtrField | ExprKind.TupleIndex | ExprKind.Unsafe | ExprKind.Bitcast | ExprKind.IsTest | ExprKind.ReturnExpr =>
                 e.lhsId = self.cloneExpr(e.lhsId)
             ExprKind.Binary | ExprKind.Coalesce | ExprKind.Range => {
                 e.lhsId = self.cloneExpr(e.lhsId)

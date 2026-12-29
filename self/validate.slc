@@ -611,7 +611,7 @@ fn breaksLoop(ast: Ast, eid: u32) bool {
             }
             false
         }
-        ExprKind.Unsafe | ExprKind.ThreadScope | ExprKind.Unary | ExprKind.Try => breaksLoop(ast, ex.lhsId)
+        ExprKind.Unsafe | ExprKind.ThreadScope | ExprKind.Unary => breaksLoop(ast, ex.lhsId)
         ExprKind.Coalesce | ExprKind.Binary => breaksLoop(ast, ex.lhsId) || breaksLoop(ast, ex.rhsId)
         _ => false
     }

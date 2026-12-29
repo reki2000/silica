@@ -25,7 +25,8 @@ fn parse(n: u32) u32 | ParseErr {
 
 fn run(n: u32) u32 | AppErr {
     if n == 9 { return IoErr.Denied }
-    let x = parse(n)?
+    let x = parse(n)
+    if x is Error { return x }
     x + 1
 }
 
