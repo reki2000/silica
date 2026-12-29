@@ -874,6 +874,43 @@ else
     fail "large copies: $(cat "$TMPDIR/err.txt")"
 fi
 
+# a cascade whose value nothing takes neither copies nor moves its target
+cat >"$TMPDIR/cascades.slc" <<'EOF'
+package main
+
+struct Big { v: [40]u32; x: u32 }
+
+struct Named { name: String; x: u32 }
+
+fn set(c: bool) {
+    var b = Big{v: [0; 40], x: 0}
+    var n = Named{name: String.new, x: 0}
+    if c { b ..x = 1 } else { b ..x = 2 }
+    if n.x {
+        0 => n ..x = 1
+        _ => {}
+    }
+    unsafe { n ..x = 2 }
+    for _ in 0..<2 { if c { n ..x = 3 } }
+    defer { if c { n ..x = 4 } }
+    { b ..x = n.x }
+    if c { n ..x = 5 }
+}
+
+pub fn main() {
+    var b = Big{v: [0; 40], x: 0}
+    let taken = if true { b ..x = 1 } else { Big{v: [0; 40], x: 2} } // warning
+    b.x = 3
+    set(taken.x == 1)
+}
+EOF
+"$SLC" check "$TMPDIR/cascades.slc" >/dev/null 2>"$TMPDIR/err.txt" || true
+if [ "$(grep -c '^warning\[W0204\]' "$TMPDIR/err.txt")" = 1 ] && ! grep -q '^error' "$TMPDIR/err.txt"; then
+    pass
+else
+    fail "cascades as statements: $(cat "$TMPDIR/err.txt")"
+fi
+
 # the sources of the repository are in canonical form
 mkdir -p "$TMPDIR/formatted"
 cp -R self stdlib examples tests/run "$TMPDIR/formatted/"

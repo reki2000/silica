@@ -362,6 +362,7 @@ struct BorrowChecker {
     recs: List[ValueRec]
     recAccs: List[Access]
     argId: u32       // an argument, which can be a borrow of a temporary value
+    discardId: u32   // an expression whose value nothing takes
     keepsTemps: bool // an expression around this one ends after each use of its temporary values
     leaving: bool    // the value leaves the function, so that no variable is used after it
     // a variable with a smaller index stays usable, so that its value needs `move` to leave it
@@ -1599,6 +1600,7 @@ impl BorrowChecker {
         if eid == NO_ID || eid.usize >= ast.exprs.len { return }
         let isArg = self.argId == eid
         self.argId = NO_ID
+        let discarded = self.discardId == eid
         var consumed = isConsumed
         if prog.exprBorrow[eid] != NO_ID {
             // the value stays where it is
@@ -1715,6 +1717,7 @@ impl BorrowChecker {
             ExprKind.Unsafe => {
                 let prev = self.inUnsafe
                 self.inUnsafe = true
+                if discarded { self.discardId = ex.lhsId }
                 self.check(ast, prog, ex.lhsId, consumed, mut diags)
                 self.inUnsafe = prev
             }
@@ -1725,6 +1728,7 @@ impl BorrowChecker {
                 self.pushScope()
                 self.pushFrame()
                 self.defineIsTestBinds(ast, prog, ex.lhsId, ex.rhsId)
+                if discarded { self.discardId = ex.rhsId }
                 self.check(ast, prog, ex.rhsId, consumed, mut diags)
                 self.popFrame()
                 self.popScope(mut diags)
@@ -1732,6 +1736,7 @@ impl BorrowChecker {
                 let thenDiv = self.diverged
                 self.flow = copyFlow(base)
                 self.diverged = false
+                if discarded { self.discardId = ex.extraId }
                 self.check(ast, prog, ex.extraId, consumed, mut diags)
                 if self.diverged {
                     self.flow = copyFlow(thenFlow)
@@ -1740,8 +1745,9 @@ impl BorrowChecker {
                     self.flow = mergeFlow(thenFlow, self.flow)
                 }
             }
-            ExprKind.Switch => self.checkSwitch(ast, prog, ex, consumed, mut diags)
-            ExprKind.Cascade => self.checkCascade(ast, prog, ex, consumed, mut diags)
+            ExprKind.Switch => self.checkSwitch(ast, prog, ex, consumed, discarded, mut diags)
+            // the value of a cascade is its target, which stays when nothing takes the value
+            ExprKind.Cascade => self.checkCascade(ast, prog, ex, consumed && !discarded, mut diags)
             ExprKind.Closure => {
                 for i in 0..<prog.closureCaps.len {
                     if prog.closureCaps[i].fid == er.targetId {
@@ -1906,7 +1912,7 @@ impl BorrowChecker {
         }
     }
 
-    mut fn checkSwitch(ast: Ast, prog: CheckedProg, ex: ExprNode, consumed: bool, mut diags: DiagBag) {
+    mut fn checkSwitch(ast: Ast, prog: CheckedProg, ex: ExprNode, consumed: bool, discarded: bool, mut diags: DiagBag) {
         var owned = false
         // Each kind of value but an integer needs an arm for each value.
         var complete = !ex.tagless
@@ -1988,6 +1994,7 @@ impl BorrowChecker {
                 }
             }
             if !ex.tagless { self.borrowBinds(ast, prog, ex.lhsId, mark, arm.bodyId, ex.isMut) }
+            if discarded { self.discardId = arm.bodyId }
             self.check(ast, prog, arm.bodyId, consumed, mut diags)
             self.recordValue(ast, prog, arm.bodyId, mark, mut diags)
             let div = self.diverged
@@ -2033,6 +2040,7 @@ impl BorrowChecker {
             self.check(ast, prog, eid, consumed, mut diags)
             return
         }
+        let discarded = self.discardId == eid
         self.pushScope()
         self.pushFrame()
         let mark = self.vars.len
@@ -2046,6 +2054,7 @@ impl BorrowChecker {
         if !self.diverged && blk.rhsId != NO_ID {
             let isBody = self.scopeMarks.len == 2
             self.leaving = leaving || isBody
+            if discarded { self.discardId = blk.rhsId }
             self.check(ast, prog, blk.rhsId, consumed, mut diags)
             if isBody { self.checkResultBorrow(ast, prog, blk.rhsId, mut diags) } else { self.recordValue(ast, prog, blk.rhsId, mark, mut diags) }
         }
@@ -2227,7 +2236,10 @@ impl BorrowChecker {
             }
             StmtKind.Break => self.leaveLoop(true, s.sp, mut diags)
             StmtKind.Continue => self.leaveLoop(false, s.sp, mut diags)
-            StmtKind.Defer => self.checkBlock(ast, prog, s.rhsId, false, mut diags)
+            StmtKind.Defer => {
+                self.discardId = s.rhsId
+                self.checkBlock(ast, prog, s.rhsId, false, mut diags)
+            }
             StmtKind.While => self.checkLoop(ast, prog, s.lhsId, s.rhsId, NO_ID, false, mut diags)
             StmtKind.ForIn => self.checkForIn(ast, prog, sid, s, mut diags)
             StmtKind.ForClause => {
@@ -2240,6 +2252,7 @@ impl BorrowChecker {
             }
             StmtKind.Assign => self.checkAssign(ast, prog, blk, idx, s, mut diags)
             StmtKind.Expr => {
+                self.discardId = s.rhsId
                 self.check(ast, prog, s.rhsId, false, mut diags)
                 if s.rhsId == NO_ID { return }
                 if ast.exprs[s.rhsId].kind == ExprKind.Spawn {
@@ -2426,6 +2439,7 @@ impl BorrowChecker {
                 after = if ends { mergeFlow(after, self.flow) } else { copyFlow(self.flow) }
                 ends = true
             }
+            self.discardId = body
             self.checkBlock(ast, prog, body, false, mut diags)
             var back = copyFlow(self.flow)
             var goesBack = !self.diverged
@@ -2693,6 +2707,7 @@ pub fn checkBorrows(ast: Ast, prog: CheckedProg, mut diags: DiagBag) List[u32] {
             recs: List[ValueRec].new,
             recAccs: List[Access].new,
             argId: NO_ID,
+            discardId: NO_ID,
             keepsTemps: false,
             leaving: false,
             stays: 0,
@@ -2716,6 +2731,7 @@ pub fn checkBorrows(ast: Ast, prog: CheckedProg, mut diags: DiagBag) List[u32] {
             if cap.fid != fi.u32 { continue }
             let _ = bc.define(ast, prog, move prog.strs[cap.nameId].clone, cap.typeId, ast.exprs[info.bodyId].sp, false, false, true, if cap.isMut { ParamMode.Mut } else { ParamMode.Read })
         }
+        if info.retType == TY_VOID { bc.discardId = info.bodyId }
         if ast.exprs[info.bodyId].kind == ExprKind.Block {
             bc.checkBlock(ast, prog, info.bodyId, true, mut diags)
         } else {
