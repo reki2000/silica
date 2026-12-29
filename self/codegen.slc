@@ -6111,6 +6111,9 @@ impl Codegen {
                 var s = String.from("({ slc_string ")
                 s.pushString(fs.clone)
                 s.pushStr(" = slc_string_new(); ")
+                // a part that leaves the function or the loop drops the string
+                self.pushScope(false)
+                self.bindLocal(move fs.clone, move fs.clone, TY_STRING, false, false, true, false)
                 for i in 0..<plen {
                     let pid = ast.u32Pool[(pstart + i).usize]
                     let part = ast.fstringParts[pid]
@@ -6197,6 +6200,7 @@ impl Codegen {
                         _ => {}
                     }
                 }
+                self.popScopeNoEmit()
                 s.pushString(fs)
                 s.pushStr("; })")
                 s
