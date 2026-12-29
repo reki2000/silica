@@ -117,6 +117,8 @@ A `Str` cannot be stored in a `struct`, `enum`, `List`, `Map` or `Own`, and it c
 | returning a `Str` of a local `String` | return the `String` |
 | `let v: Str = name()` with `fn name() String` | `let s = name()`, then `s` or `s.asStr` |
 
+A temporary `String` lives until the end of its expression, so `size(trim(name()))` needs no change.
+
 `gpu.DeviceConfig` and `gpu.TextureConfig` have `String` labels for this reason.
 
 ### 1.6 Borrowed Values Stay Where They Are (`E0302`, `E0305`)

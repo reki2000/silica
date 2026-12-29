@@ -2047,11 +2047,6 @@ fn mk() String = "x".toString
 fn id(s: Str) Str = s
 pub fn main() { let v = id(mk())
  os.println(v) }
-=== str_result_of_temporary E0305
-package a
-fn mk() String = "x".toString
-fn id(s: Str) Str = s
-pub fn main() { os.println(id(mk())) }
 === str_return_temporary E0305
 package a
 fn mk() String = "x".toString
@@ -2700,3 +2695,74 @@ fn run(f: fn()) { f() }
 fn f(mut r: R) { run(|| { let a = r.a
  r.a = String.new
  printU64(a.len.u64) }) }
+=== temporary_outlived_by_let E0305
+package a
+fn name() String = "x".toString
+fn trim(s: Str) Str = s
+fn opt(s: Str) Str | None { s }
+fn size(s: Str) usize = s.len
+fn count(n: usize, s: Str) usize { if n == 0 { return s.len }; become count(n - 1, s) }
+fn f() { let v: Str = trim(trim(name())); printU64(v.len.u64) }
+=== temporary_outlived_by_assign E0305
+package a
+fn name() String = "x".toString
+fn trim(s: Str) Str = s
+fn opt(s: Str) Str | None { s }
+fn size(s: Str) usize = s.len
+fn count(n: usize, s: Str) usize { if n == 0 { return s.len }; become count(n - 1, s) }
+fn f() { var v: Str = "a"; v = trim(name()); printU64(v.len.u64) }
+=== temporary_outlived_by_return E0301 E0305
+package a
+fn name() String = "x".toString
+fn trim(s: Str) Str = s
+fn opt(s: Str) Str | None { s }
+fn size(s: Str) usize = s.len
+fn count(n: usize, s: Str) usize { if n == 0 { return s.len }; become count(n - 1, s) }
+fn f() Str { return trim(name()) }
+=== temporary_outlived_by_arm E0305
+package a
+fn name() String = "x".toString
+fn trim(s: Str) Str = s
+fn opt(s: Str) Str | None { s }
+fn size(s: Str) usize = s.len
+fn count(n: usize, s: Str) usize { if n == 0 { return s.len }; become count(n - 1, s) }
+fn f() { if opt(name()) { s: Str => printU64(s.len.u64), none => {} } }
+=== temporary_outlived_by_is E0305
+package a
+fn name() String = "x".toString
+fn trim(s: Str) Str = s
+fn opt(s: Str) Str | None { s }
+fn size(s: Str) usize = s.len
+fn count(n: usize, s: Str) usize { if n == 0 { return s.len }; become count(n - 1, s) }
+fn f() bool = size(name()) == 1 && opt(name()) is s: Str && s.len > 1
+=== temporary_outlived_by_block E0305
+package a
+fn name() String = "x".toString
+fn trim(s: Str) Str = s
+fn opt(s: Str) Str | None { s }
+fn size(s: Str) usize = s.len
+fn count(n: usize, s: Str) usize { if n == 0 { return s.len }; become count(n - 1, s) }
+fn f(c: bool) usize = size(if c { trim(name()) } else { "x" })
+=== temporary_outlived_by_for E0305
+package a
+fn name() String = "x".toString
+fn trim(s: Str) Str = s
+fn opt(s: Str) Str | None { s }
+fn size(s: Str) usize = s.len
+fn count(n: usize, s: Str) usize { if n == 0 { return s.len }; become count(n - 1, s) }
+fn f() { for b in trim(name()).asBytes { printU64(b.u64) } }
+=== temporary_outlived_by_become E0306
+package a
+fn name() String = "x".toString
+fn trim(s: Str) Str = s
+fn opt(s: Str) Str | None { s }
+fn size(s: Str) usize = s.len
+fn count(n: usize, s: Str) usize { if n == 0 { return s.len }; become count(n - 1, s) }
+fn f() usize { become count(3, trim(name())) }
+=== temporary_in_diverging_return E0301 E0305
+package a
+fn name() String = "x".toString
+fn trim(s: Str) Str = s
+fn opt(s: Str) Str | None { s }
+fn size(s: Str) usize = s.len
+fn f() Str { let n = size(opt("a") ?? return trim(name())); if n > 1 { "x" } else { "y" } }

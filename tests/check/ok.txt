@@ -616,3 +616,8 @@ fn run(f: fn()) { f() }
 fn f(mut r: R) usize { let a = r.a
  run(|| { printU64(r.a.len.u64) })
  a.len }
+=== str_result_of_temporary
+package a
+fn mk() String = "x".toString
+fn id(s: Str) Str = s
+pub fn main() { os.println(id(mk())) }

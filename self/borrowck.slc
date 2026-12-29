@@ -34,6 +34,18 @@ fn typeIsSecondClass(prog: CheckedProg, tid: u32, depth: u32) bool {
     }
 }
 
+// Reports whether the temporary values of the operands live on in the expression around `eid`, as
+// long as its own value borrows them. A block, a pattern or a closure ends them.
+fn passesTemps(ast: Ast, eid: u32) bool {
+    if ast.exprs[eid].kind {
+        ExprKind.Ident | ExprKind.Call | ExprKind.MethodCall | ExprKind.TypeAssoc | ExprKind.EnumShorthand | ExprKind.Field |
+            ExprKind.Index | ExprKind.TupleIndex | ExprKind.SliceRange | ExprKind.Binary | ExprKind.Coalesce | ExprKind.Try |
+            ExprKind.FString | ExprKind.TupleLit | ExprKind.ArrayLit => true
+        ExprKind.IsTest => ast.exprs[eid].rhsId == NO_ID
+        _ => false
+    }
+}
+
 // Reports whether a `Str` or a slice can show a part of a value of the type. A view can show any
 // struct, which `toView` allows for.
 fn typeLends(prog: CheckedProg, tid: u32, toView: bool, depth: u32) bool {
@@ -349,8 +361,9 @@ struct BorrowChecker {
     recIds: Map[u32, u32] // the index in `recs` of the value `eid`
     recs: List[ValueRec]
     recAccs: List[Access]
-    argId: u32    // an argument, which can be a borrow of a temporary value
-    leaving: bool // the value leaves the function, so that no variable is used after it
+    argId: u32       // an argument, which can be a borrow of a temporary value
+    keepsTemps: bool // an expression around this one ends after each use of its temporary values
+    leaving: bool    // the value leaves the function, so that no variable is used after it
     // a variable with a smaller index stays usable, so that its value needs `move` to leave it
     stays: usize
     elisions: List[Elision]
@@ -1215,12 +1228,13 @@ impl BorrowChecker {
         }
     }
 
-    // Reports a call whose result shows a temporary value, which ends with the call.
+    // Reports a call whose result shows a temporary value, if the result outlives the expression.
     mut fn checkTemporarySource(ast: Ast, prog: CheckedProg, eid: u32, parts: List[CallPart], mut diags: DiagBag) {
         let t = prog.exprTypes[eid]
         if !typeIsSecondClass(prog, t, 0) { return }
         for i in 0..<parts.len {
             let pe = parts[i].eid
+            if self.keepsTemps && prog.types.kindOf(t) != TyKind.View && parts[i].viewId == NO_ID { continue }
             if ast.exprs[pe].kind == ExprKind.Closure || self.isConst(prog, pe) { continue }
             if prog.exprBorrow[pe] == NO_ID && (isBorrowValue(prog, pe) || !self.partLends(ast, prog, t, parts[i])) { continue }
             if self.borrowPlace(ast, prog, pe).ok { continue }
@@ -1596,6 +1610,8 @@ impl BorrowChecker {
         }
         let ex = ast.exprs[eid]
         let er = prog.exprRes[eid]
+        let keepsTemps = self.keepsTemps
+        self.keepsTemps = passesTemps(ast, eid) && (keepsTemps || !typeIsSecondClass(prog, prog.exprTypes[eid], 0))
         // such an expression makes a new value from the one that it gives
         let stays = self.stays
         if ex.kind == ExprKind.If || ex.kind == ExprKind.Switch || ex.kind == ExprKind.Block || ex.kind == ExprKind.Unsafe || ex.kind == ExprKind.Coalesce {
@@ -1763,6 +1779,7 @@ impl BorrowChecker {
             _ => {}
         }
         self.stays = stays
+        self.keepsTemps = keepsTemps
     }
 
     mut fn checkPlace(ast: Ast, prog: CheckedProg, eid: u32, consumed: bool, mut diags: DiagBag) {
@@ -2681,6 +2698,7 @@ pub fn checkBorrows(ast: Ast, prog: CheckedProg, mut diags: DiagBag) List[u32] {
             recs: List[ValueRec].new,
             recAccs: List[Access].new,
             argId: NO_ID,
+            keepsTemps: false,
             leaving: false,
             stays: 0,
             elisions: List[Elision].new,
