@@ -4,13 +4,13 @@ package jit_vm
 // threaded dispatcher. Demonstrates peephole optimization (instruction fusion + immediate
 // folding via tuple patterns & guards), jump target remapping, and zero-overhead tail-call dispatch.
 
-struct LoadImm { dst u8, imm i64 }
-struct Add { dst u8, lhs u8, rhs u8 }
-struct AddImm { dst u8, src u8, imm i64 }
-struct Mul { dst u8, lhs u8, rhs u8 }
-struct Dec { reg u8 }
-struct Jnz { reg u8, target u32 }
-struct Halt { reg u8 }
+struct LoadImm { dst: u8, imm: i64 }
+struct Add { dst: u8, lhs: u8, rhs: u8 }
+struct AddImm { dst: u8, src: u8, imm: i64 }
+struct Mul { dst: u8, lhs: u8, rhs: u8 }
+struct Dec { reg: u8 }
+struct Jnz { reg: u8, target: u32 }
+struct Halt { reg: u8 }
 
 type ByteOp = LoadImm | Add | AddImm | Mul | Dec | Jnz | Halt
 
@@ -26,25 +26,25 @@ enum IrKind: u8 {
 }
 
 struct IrOp {
-    kind IrKind
-    dst u8 = 0
-    lhs u8 = 0
-    rhs u8 = 0
-    imm i64 = 0
+    kind: IrKind
+    dst: u8 = 0
+    lhs: u8 = 0
+    rhs: u8 = 0
+    imm: i64 = 0
 }
 
 // Compiles high-level bytecode into a compact flat IR:
 //   1. Fuses `Dec{reg}` + `Jnz{reg, target}` into a single `IrKind.DecJnz` superinstruction.
 //   2. Folds consecutive `AddImm{dst: r, src: r, imm: k1}` + `AddImm{dst: r, src: r, imm: k2}` into `k1 + k2`.
 //   3. Remaps branch targets from bytecode PCs to compacted IR indices.
-fn jitCompile(code []ByteOp) List[IrOp] {
+fn jitCompile(code: []ByteOp) List[IrOp] {
     var out = List[IrOp].new
     var pcMap = List[u32].new
     for _ in 0..<code.len {
         pcMap.push(0)
     }
 
-    var i usize = 0
+    var i: usize = 0
     for i < code.len {
         pcMap[i] = out.len.u32
         let op = code[i]
@@ -93,49 +93,49 @@ fn jitCompile(code []ByteOp) List[IrOp] {
 }
 
 @interp
-fn opLoadImm(code *const IrOp, pc usize, regs *mut i64) i64 {
+fn opLoadImm(code: *const IrOp, pc: usize, regs: *mut i64) i64 {
     let ins = unsafe { code[pc] }
     unsafe { regs[ins.dst] = ins.imm }
     become execDispatch(code, pc + 1, regs)
 }
 
 @interp
-fn opAdd(code *const IrOp, pc usize, regs *mut i64) i64 {
+fn opAdd(code: *const IrOp, pc: usize, regs: *mut i64) i64 {
     let ins = unsafe { code[pc] }
     unsafe { regs[ins.dst] = regs[ins.lhs] + regs[ins.rhs] }
     become execDispatch(code, pc + 1, regs)
 }
 
 @interp
-fn opAddImm(code *const IrOp, pc usize, regs *mut i64) i64 {
+fn opAddImm(code: *const IrOp, pc: usize, regs: *mut i64) i64 {
     let ins = unsafe { code[pc] }
     unsafe { regs[ins.dst] = regs[ins.lhs] + ins.imm }
     become execDispatch(code, pc + 1, regs)
 }
 
 @interp
-fn opMul(code *const IrOp, pc usize, regs *mut i64) i64 {
+fn opMul(code: *const IrOp, pc: usize, regs: *mut i64) i64 {
     let ins = unsafe { code[pc] }
     unsafe { regs[ins.dst] = regs[ins.lhs] * regs[ins.rhs] }
     become execDispatch(code, pc + 1, regs)
 }
 
 @interp
-fn opDec(code *const IrOp, pc usize, regs *mut i64) i64 {
+fn opDec(code: *const IrOp, pc: usize, regs: *mut i64) i64 {
     let ins = unsafe { code[pc] }
     unsafe { regs[ins.dst] = regs[ins.dst] - 1 }
     become execDispatch(code, pc + 1, regs)
 }
 
 @interp
-fn opJnz(code *const IrOp, pc usize, regs *mut i64) i64 {
+fn opJnz(code: *const IrOp, pc: usize, regs: *mut i64) i64 {
     let ins = unsafe { code[pc] }
     let nextPc = if unsafe { regs[ins.dst] != 0 } { ins.imm.usize } else { pc + 1 }
     become execDispatch(code, nextPc, regs)
 }
 
 @interp
-fn opDecJnz(code *const IrOp, pc usize, regs *mut i64) i64 {
+fn opDecJnz(code: *const IrOp, pc: usize, regs: *mut i64) i64 {
     let ins = unsafe { code[pc] }
     let v = unsafe { regs[ins.dst] - 1 }
     unsafe { regs[ins.dst] = v }
@@ -144,7 +144,7 @@ fn opDecJnz(code *const IrOp, pc usize, regs *mut i64) i64 {
 }
 
 @interp
-fn execDispatch(code *const IrOp, pc usize, regs *mut i64) i64 {
+fn execDispatch(code: *const IrOp, pc: usize, regs: *mut i64) i64 {
     let ins = unsafe { code[pc] }
     if ins.kind {
         .LoadImm => become opLoadImm(code, pc, regs)
@@ -158,15 +158,15 @@ fn execDispatch(code *const IrOp, pc usize, regs *mut i64) i64 {
     }
 }
 
-fn runIr(ir List[IrOp]) i64 {
-    var regs [8]i64 = [0; 8]
+fn runIr(ir: List[IrOp]) i64 {
+    var regs: [8]i64 = [0; 8]
     let slice = ir.asSlice
     unsafe { execDispatch(&slice[0], 0, &mut regs[0]) }
 }
 
 pub fn main() {
     // Program 1: sum 1..=100 (5050), exercising AddImm folding and Dec+Jnz fusion.
-    let sumProg [8]ByteOp = [
+    let sumProg: [8]ByteOp = [
         LoadImm{dst: 0, imm: 0},         // r0 = acc
         LoadImm{dst: 1, imm: 0},         // r1 = counter
         AddImm{dst: 1, src: 1, imm: 50}, // folded with next AddImm -> +100
@@ -182,7 +182,7 @@ pub fn main() {
     assertEq(sum, 5050)
 
     // Program 2: factorial 10! (3628800).
-    let factProg [6]ByteOp = [
+    let factProg: [6]ByteOp = [
         LoadImm{dst: 0, imm: 1},     // r0 = acc
         LoadImm{dst: 1, imm: 10},    // r1 = n
         Mul{dst: 0, lhs: 0, rhs: 1}, // pc 2: r0 *= r1

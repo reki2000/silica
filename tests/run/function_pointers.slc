@@ -1,54 +1,54 @@
 package main
 
 struct Point {
-    x i32
-    y i32
+    x: i32
+    y: i32
 }
 
 struct Device {
-    base u32
+    base: u32
     /// called with the state of the device
-    read fn(u32, u32) u32
-    done fn(mut Point, i32)
+    read: fn(u32, u32) u32
+    done: fn(mut Point, i32)
 }
 
-const OPS [3]fn(u32, u32) u32 = [&add, &sub, &mul]
+const OPS: [3]fn(u32, u32) u32 = [&add, &sub, &mul]
 
-fn add(a u32, b u32) u32 = a + b
-fn sub(a u32, b u32) u32 = a - b
-fn mul(a u32, b u32) u32 = a * b
+fn add(a: u32, b: u32) u32 = a + b
+fn sub(a: u32, b: u32) u32 = a - b
+fn mul(a: u32, b: u32) u32 = a * b
 
-fn sum(p Point) i32 = p.x + p.y
-fn shift(mut p Point, by i32) { p.x += by }
-fn length(move s String) usize = s.len
-fn first(v [4]u32) u32 = v[0]
-fn pair(n u32) [2]u32 = [n, n + 1]
+fn sum(p: Point) i32 = p.x + p.y
+fn shift(mut p: Point, by: i32) { p.x += by }
+fn length(move s: String) usize = s.len
+fn first(v: [4]u32) u32 = v[0]
+fn pair(n: u32) [2]u32 = [n, n + 1]
 fn hello() { os.println("hello") }
 
-fn pick(n u32) fn(u32, u32) u32 = if n == 0 { &add } else { &mul }
+fn pick(n: u32) fn(u32, u32) u32 = if n == 0 { &add } else { &mul }
 
-fn fold(values []u32, start u32, f fn(u32, u32) u32) u32 {
+fn fold(values: []u32, start: u32, f: fn(u32, u32) u32) u32 {
     var all = start
     for v in values { all = f(all, v) }
     all
 }
 
-fn apply[T](v T, f fn(T) T) T = f(v)
-fn twice(n i32) i32 = n * 2
+fn apply[T](v: T, f: fn(T) T) T = f(v)
+fn twice(n: i32) i32 = n * 2
 
-fn replace(mut d Device) u32 {
+fn replace(mut d: Device) u32 {
     d.read = &mul
     d.base
 }
 
-fn show(n u32) { os.println(f"{n}") }
+fn show(n: u32) { os.println(f"{n}") }
 
 fn main() {
-    let f fn(u32, u32) u32 = &add
+    let f: fn(u32, u32) u32 = &add
     show(f(1, 2))
     show(OPS[1](9, 4))
     show(pick(1)(6, 7))
-    let values [4]u32 = [1, 2, 3, 4]
+    let values: [4]u32 = [1, 2, 3, 4]
     show(fold(values[0..<4], 1, &mul))
 
     var p = Point{x: 3, y: 4}
@@ -63,20 +63,20 @@ fn main() {
     let q = &mut d
     show(unsafe { q->read(2, 2) })
 
-    let count fn(move String) usize = &length
+    let count: fn(move String) usize = &length
     show(count(move String.from("four")).u32)
     let one = &first
     show(one([8, 0, 0, 0]))
     let two = &pair
     show(two(5)[1])
-    let nothing fn() = &hello
+    let nothing: fn() = &hello
     nothing()
     show(apply(21, &twice).u32)
 
     var list = List[fn(u32, u32) u32].new
     list.push(&add)
     list.push(pick(1))
-    var n u32 = 3
+    var n: u32 = 3
     for g in list { n = g(n, n) }
     show(n)
     // the function is read before the arguments change it

@@ -1,17 +1,17 @@
 package main
 
-fn greet(name Str) String {
+fn greet(name: Str) String {
     f"hello {name}"
 }
 
 pub fn main() {
-    let pc u16 = 0x00A4
-    let addr u32 = 0x089000FF
-    let flags u8 = 0b01010011
-    let neg i32 = -42
-    let mnem Str = "ADDIU"
-    let fps f64 = 59.94
-    let ok bool = true
+    let pc: u16 = 0x00A4
+    let addr: u32 = 0x089000FF
+    let flags: u8 = 0b01010011
+    let neg: i32 = -42
+    let mnem: Str = "ADDIU"
+    let fps: f64 = 59.94
+    let ok: bool = true
 
     // Hex, binary, decimal zero-padding
     let s1 = f"pc={pc:04x} addr={addr:08X} f={flags:08b}"

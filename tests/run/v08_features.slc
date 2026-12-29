@@ -1,15 +1,15 @@
 package main
 
 struct Point {
-    x u32 = 10
-    y u32 = 20
-    label String = String.from("def")
+    x: u32 = 10
+    y: u32 = 20
+    label: String = String.from("def")
 }
 
-bitstruct Ctrl : u8 {
-    en u1 = 1
-    mode u3 = 5
-    _ u4 = 0
+bitstruct Ctrl: u8 {
+    en: u1 = 1
+    mode: u3 = 5
+    _: u4 = 0
 }
 
 enum Color: u8 {
@@ -24,38 +24,38 @@ enum SignedTag: i16 {
     Pos = 5
 }
 
-struct Add { lhs u32, rhs u32 }
-struct Lit { val u32 }
+struct Add { lhs: u32, rhs: u32 }
+struct Lit { val: u32 }
 struct Empty {}
 type Expr = Add | Lit | Empty
 
-struct IoErr { code u32 }
+struct IoErr { code: u32 }
 type Result[T] = T | IoErr
 
-fn makeRes(ok bool) Result[u32] {
+fn makeRes(ok: bool) Result[u32] {
     if ok { 42 } else { IoErr{code: 7} }
 }
 
-fn findPair(n u32) (index u32, doubled u32) | None {
+fn findPair(n: u32) (index: u32, doubled: u32) | None {
     if n == 0 { return none }
     (n, n * 2)
 }
 
-fn takeStr(s Str) usize = s.len
+fn takeStr(s: Str) usize = s.len
 
-fn sumSlice(s []u32) u32 {
-    var acc u32 = 0
+fn sumSlice(s: []u32) u32 {
+    var acc: u32 = 0
     for v in s { acc += v }
     acc
 }
 
-fn bumpSlice(mut s []u32) {
+fn bumpSlice(mut s: []u32) {
     for i in 0..<s.len { s[i] += 1 }
 }
 
-fn doubleFn(x u32) u32 = x * 2
+fn doubleFn(x: u32) u32 = x * 2
 
-fn evalExpr(e Expr) u32 {
+fn evalExpr(e: Expr) u32 {
     if e {
         Add{lhs, rhs} if lhs == rhs => lhs * 10
         Add{lhs: l, ..} => l + 1
@@ -64,7 +64,7 @@ fn evalExpr(e Expr) u32 {
     }
 }
 
-fn keywordScore(s Str) u32 {
+fn keywordScore(s: Str) u32 {
     if s {
         "auto" | "break" => 1
         "return" => 2
@@ -93,7 +93,7 @@ pub fn main() {
     let inlineM = """keep  spaces"""
     assertEq(inlineM, "keep  spaces")
 
-    let num u32 = 7
+    let num: u32 = 7
     let fm1 = f"""
         val={num}
         ok
@@ -164,21 +164,21 @@ pub fn main() {
     assertEq(evalExpr(Empty{}), 0)
 
     let pairRes = if (2.u32, 5.u32) {
-        (a u32, b u32) if a + b == 7 => a * b
+        (a: u32, b: u32) if a + b == 7 => a * b
         _ => 0
     }
     assertEq(pairRes, 10)
 
     // 7. expr is Pattern + && binding propagation
-    let e1 Expr = Add{lhs: 4, rhs: 6}
-    var got u32 = 0
+    let e1: Expr = Add{lhs: 4, rhs: 6}
+    var got: u32 = 0
     if e1 is Add{lhs, rhs} && lhs + rhs == 10 {
         got = lhs * rhs
     }
     assertEq(got, 24)
 
     let rOk = makeRes(true)
-    if rOk is v u32 && v > 40 {
+    if rOk is v: u32 && v > 40 {
         assertEq(v, 42)
     } else {
         assertTrue(false)
@@ -200,11 +200,11 @@ pub fn main() {
 
     // 9. Named tuples + structural compatibility
     let optPair = findPair(5)
-    if optPair is p(index u32, doubled u32) && p.index == 5 {
+    if optPair is p: (index: u32, doubled: u32) && p.index == 5 {
         assertEq(p.doubled, 10)
         assertEq(p.0, 5)
         assertEq(p.1, 10)
-        let plain (u32, u32) = p
+        let plain: (u32, u32) = p
         assertEq(plain.0 + plain.1, 15)
     } else {
         assertTrue(false)
@@ -218,21 +218,21 @@ pub fn main() {
     assertEq(sizeOf(Own[u64] | None), 8)
     assertEq(sizeOf(fn(u32) u32 | None), 8)
 
-    let idSome u31 | None = 12345
-    let idNone u31 | None = none
+    let idSome: u31 | None = 12345
+    let idNone: u31 | None = none
     assertEq(idSome ?? 0, 12345.u31)
     assertEq(idNone ?? 99, 99.u31)
 
-    let bSome bool | None = true
-    let bFalse bool | None = false
-    let bNone bool | None = none
+    let bSome: bool | None = true
+    let bFalse: bool | None = false
+    let bNone: bool | None = none
     assertTrue(bSome ?? false)
     assertTrue(!(bFalse ?? true))
     assertTrue(bNone == none)
 
-    let fnSome fn(u32) u32 | None = &doubleFn
-    let fnNone fn(u32) u32 | None = none
-    if fnSome is f fn(u32) u32 {
+    let fnSome: fn(u32) u32 | None = &doubleFn
+    let fnNone: fn(u32) u32 | None = none
+    if fnSome is f: fn(u32) u32 {
         assertEq(f(6), 12)
     } else {
         assertTrue(false)
@@ -240,7 +240,7 @@ pub fn main() {
     assertTrue(fnNone == none)
 
     // 11. Labeled break / continue
-    var found u32 = 0
+    var found: u32 = 0
     outer: for i in 0..<5.u32 {
         for j in 0..<5.u32 {
             if j == 2 { continue outer }
@@ -253,7 +253,7 @@ pub fn main() {
     assertEq(found, 31)
 
     // 12. Implicit [N]T -> []T and mut []T
-    var arr [4]u32 = [1, 2, 3, 4]
+    var arr: [4]u32 = [1, 2, 3, 4]
     assertEq(sumSlice(arr), 10)
     bumpSlice(mut arr)
     assertEq(sumSlice(arr), 14)

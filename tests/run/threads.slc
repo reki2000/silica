@@ -4,34 +4,34 @@ package threads
 import std.thread
 
 struct Core {
-    name String
-    cells List[u32]
+    name: String
+    cells: List[u32]
 }
 
 impl Core {
-    move fn work(times u32) Core {
+    move fn work(times: u32) Core {
         var me = move self
         for i in 0..<times { me.cells.push(i) }
         me
     }
 }
 
-fn hello(n u32) {
+fn hello(n: u32) {
     n.u64.assertEq(9)
 }
 
-fn feed(move tx thread.PipeSender[u32]) u32 {
+fn feed(move tx: thread.PipeSender[u32]) u32 {
     var out = move tx
-    var n u32 = 0
+    var n: u32 = 0
     for out.send(n) { n += 1 }
     n
 }
 
-fn count(move ticks thread.LatchReceiver[u64], move ready thread.PipeSender[u8]) u64 {
+fn count(move ticks: thread.LatchReceiver[u64], move ready: thread.PipeSender[u8]) u64 {
     var t = move ticks
     var r = move ready
     r.send(1)
-    var last u64 = 0
+    var last: u64 = 0
     for {
         let v = t.recv() ?? break
         check((v > last))
@@ -40,29 +40,29 @@ fn count(move ticks thread.LatchReceiver[u64], move ready thread.PipeSender[u8])
     last
 }
 
-fn check(ok bool) {
+fn check(ok: bool) {
     (if ok { 1.u64 } else { 0.u64 }).assertEq(1)
 }
 
 struct Job {
-    id u64
-    parts [4]u32
+    id: u64
+    parts: [4]u32
 }
 
-fn runJob(job Job, move start thread.PipeReceiver[u8]) u64 {
+fn runJob(job: Job, move start: thread.PipeReceiver[u8]) u64 {
     var go = move start
     let _ = go.recv()
     job.id + job.parts[3].u64
 }
 
 // The thread reads the job after this function has returned.
-fn startJob(id u64, move start thread.PipeReceiver[u8]) thread.JoinHandle[u64] {
+fn startJob(id: u64, move start: thread.PipeReceiver[u8]) thread.JoinHandle[u64] {
     let job = Job{id: id, parts: [1, 2, 3, 4]}
     spawn runJob(job, move start)
 }
 
-fn useStack(n u64) u64 {
-    var a [64]u64
+fn useStack(n: u64) u64 {
+    var a: [64]u64
     for i in 0..<a.len { a[i] = n * i.u64 }
     a[(n % 64).usize]
 }
@@ -110,7 +110,7 @@ pub fn main() {
     var s = move a
     var r = move b
     check((r.tryRecv() is None))
-    let bytes [16]u8 = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
+    let bytes: [16]u8 = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
     check(s.trySendWith(1, bytes[0..<16]))
     check(s.trySendWith(2, bytes[0..<3]))
     check((!s.trySend(3)))

@@ -4,69 +4,69 @@ package main
 
 fn mk() String = "abcdefghijklmnopqrstuvwxyz".toString
 
-fn sum(s Str) u64 {
-    var n u64 = 0
+fn sum(s: Str) u64 {
+    var n: u64 = 0
     for i in 0..<s.len { n += s.byteAt(i).u64 }
     n
 }
 
 struct Count {
-    n u64
+    n: u64
 }
 
 impl Count {
-    fn add(s Str, t Str) u64 = n + sum(s) + sum(t)
+    fn add(s: Str, t: Str) u64 = n + sum(s) + sum(t)
 }
 
-fn apply(f fn(Str) u64) u64 = f(mk())
+fn apply(f: fn(Str) u64) u64 = f(mk())
 
 fn arr() [40]u32 = [3; 40]
 
-fn total(s []u32) u32 {
-    var n u32 = 0
+fn total(s: []u32) u32 {
+    var n: u32 = 0
     for x in s { n += x }
     n
 }
 
 struct Pair {
-    a String
-    b String
+    a: String
+    b: String
 }
 
-fn part(p Pair) Str {
+fn part(p: Pair) Str {
     let s = p.b
     s
 }
 
-fn partOpt(p Pair) Str | None {
-    let s Str = p.b
+fn partOpt(p: Pair) Str | None {
+    let s: Str = p.b
     s
 }
 
-fn pick(c bool, p Pair) Str {
-    let r Str = if c { p.a } else { p.b }
+fn pick(c: bool, p: Pair) Str {
+    let r: Str = if c { p.a } else { p.b }
     r
 }
 
-fn long(s Str, limits []u32) Str | None = if s.len.u32 > limits[0] { s } else { none }
+fn long(s: Str, limits: []u32) Str | None = if s.len.u32 > limits[0] { s } else { none }
 
 error enum Bad {
     Odd
 }
 
-fn even(n u32) u32 | Bad {
+fn even(n: u32) u32 | Bad {
     if n % 2 == 1 { return Bad.Odd }
     n
 }
 
-fn describe(mut o String, n u32) None | Bad {
+fn describe(mut o: String, n: u32) None | Bad {
     o.push(f"[{even(n)?}]")
     none
 }
 
 struct Line {
-    out String
-    name String
+    out: String
+    name: String
 }
 
 impl Line {
@@ -79,11 +79,11 @@ impl Line {
 }
 
 struct Text {
-    s String
+    s: String
 }
 
 struct Number {
-    n u32
+    n: u32
 }
 
 type Item = Text | Number
@@ -99,16 +99,16 @@ pub fn main() {
     // borrows of a part, in a variable, a tuple and an array
     let p = Pair{a: "first".toString, b: mk()}
     assertTrue(part(p) == p.b)
-    if partOpt(p) is s Str { assertEq(s.len.u64, 26) }
+    if partOpt(p) is s: Str { assertEq(s.len.u64, 26) }
     assertTrue(pick(true, p) == "first")
-    let names [2]Str = ["a", p.a]
+    let names: [2]Str = ["a", p.a]
     assertTrue(names[1] == "first")
     let t = (p.a.asStr, 1.u32)
     assertTrue(t.0 == "first")
-    let limit [1]u32 = [10]
+    let limit: [1]u32 = [10]
     assertTrue((long(p.b, limit) ?? "") == p.b)
     assertTrue((long(p.a, limit) ?? "none") == "none")
-    var v Str = "lit"
+    var v: Str = "lit"
     v = p.a
     assertTrue(v == "first")
 
@@ -132,7 +132,7 @@ pub fn main() {
     assertTrue(e == "[2]")
 
     // a new value for the matched variable, after the last use of the names
-    var it Item = Text{s: mk()}
+    var it: Item = Text{s: mk()}
     if it {
         Text{s} => {
             let n = s.len.u32

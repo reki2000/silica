@@ -2,7 +2,7 @@ package container_growth
 
 // Lists and maps while they grow, keys of every short length, and ranges up to the limit of a type.
 
-fn key(len usize, seed usize) String {
+fn key(len: usize, seed: usize) String {
     var s = String.new
     for i in 0..<len { s.pushByte(97 + ((i * 7 + seed) % 26).u8) }
     s
@@ -55,12 +55,12 @@ fn testIntKeys() {
 
 fn testRanges() {
     var n = 0
-    let top u8 = 255
+    let top: u8 = 255
     for i in 250..<top { if i == 252 { continue }
         n += 1 }
     assertEq(n, 4)
-    let low i8 = -128
-    var sum i32 = 0
+    let low: i8 = -128
+    var sum: i32 = 0
     for i in low..<127 { sum += i.i32 }
     assertEq(sum, -255)
     n = 0
@@ -69,10 +69,10 @@ fn testRanges() {
     assertEq(n, 0)
 }
 
-struct Point { x i32, y i32 }
+struct Point { x: i32, y: i32 }
 
-fn total(l List[u32]) u32 {
-    var sum u32 = 0
+fn total(l: List[u32]) u32 {
+    var sum: u32 = 0
     for x in l { sum += x }
     sum
 }

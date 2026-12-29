@@ -3,26 +3,26 @@ package main
 // Integers convert to wider types where no value changes, and `sizeOf` takes the type of its place.
 
 struct P {
-    a u8
-    b i16
-    n u32
+    a: u8
+    b: i16
+    n: u32
 }
 
 struct Ex {
-    v u64
+    v: u64
 }
 
 struct Ey {}
 
 type E = Ex | Ey
 
-bitstruct F : u8 {
-    lo u3
-    hi u5
+bitstruct F: u8 {
+    lo: u3
+    hi: u5
 }
 
-const C8 u8 = 200
-const C32 u32 = C8
+const C8: u8 = 200
+const C32: u32 = C8
 
 interface Sized {
     fn size() u32
@@ -44,21 +44,21 @@ impl Low {
     }
 }
 
-fn wide(x u32) u32 = x
-fn signed(x i64) i64 = x
-fn early(x u8) u32 {
+fn wide(x: u32) u32 = x
+fn signed(x: i64) i64 = x
+fn early(x: u8) u32 {
     if x > 3 { return x }
     x
 }
-fn pick(c bool, x u8) u32 = if c { x } else { 7 }
-fn arms(n u32, x u8, y u16) u32 = if n { 0 => x, 1 => y, _ => n }
-fn width[T](x T) u32 = sizeOf(T)
-fn apply(f fn(u32) u32, x u8) u32 = f(x)
-fn bumpLow(mut l Low) u32 = l.bump()
+fn pick(c: bool, x: u8) u32 = if c { x } else { 7 }
+fn arms(n: u32, x: u8, y: u16) u32 = if n { 0 => x, 1 => y, _ => n }
+fn width[T](x: T) u32 = sizeOf(T)
+fn apply(f: fn(u32) u32, x: u8) u32 = f(x)
+fn bumpLow(mut l: Low) u32 = l.bump()
 
 pub fn main() {
     var p = P{a: 250, b: -3, n: 5}
-    var q u32 = p.a
+    var q: u32 = p.a
     q += p.a
     assertEq(q, 500)
     assertEq(wide(p.a), 250)
@@ -74,16 +74,16 @@ pub fn main() {
     assertEq(bitcast(F, 0xff.u8).hi | q, 511)
 
     // values with a wider place
-    let e E = Ex{v: p.a}
+    let e: E = Ex{v: p.a}
     if e {
         Ex{v} => assertEq(v, 250)
         Ey => assertTrue(false)
     }
-    let arr [2]u32 = [p.a, 3]
+    let arr: [2]u32 = [p.a, 3]
     assertEq(arr[0], 250)
-    var total u64 = 0
+    var total: u64 = 0
     for i in 0..<4 {
-        let k u32 = i
+        let k: u32 = i
         total += i
         total += k
     }
@@ -97,11 +97,11 @@ pub fn main() {
     assertEq(C32, 200)
 
     // sizes
-    let bytes i32 = sizeOf(u64) * 2
+    let bytes: i32 = sizeOf(u64) * 2
     assertEq(bytes, 16)
     assertEq(q & (sizeOf(u32) - 1), 0)
     let plain = sizeOf(u32)
-    let same usize = plain
+    let same: usize = plain
     assertEq(same, 4)
     assertEq(offsetOf(P, n) + p.n, 9)
     assertEq(7.u8.size, 1)

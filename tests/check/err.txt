@@ -3,9 +3,9 @@ Programs that `slc check` rejects. Each starts with a line `=== name codes`, whi
 package a
 
 struct S {
-    name String
-    n u32
-    a [2]String
+    name: String
+    n: u32
+    a: [2]String
 }
 
 fn arr() [2]String = ["x".toString, "yz".toString]
@@ -20,8 +20,8 @@ package a
 import std.io
 import cpu.alu
 
-pub const MAX_RAM u32 = 0x10000
-const LUT [4]u8 = [1, 2, 3, 4]
+pub const MAX_RAM: u32 = 0x10000
+const LUT: [4]u8 = [1, 2, 3, 4]
 
 @repr(c)
 @export(flutter)
@@ -29,18 +29,18 @@ const LUT [4]u8 = [1, 2, 3, 4]
 @state
 @noncopy
 pub struct Regs[T, U] {
-    a u8
-    f Flags
-    pc u16
-    mem Own[Own[u8]]
-    buf [256]u8
-    ro []u8
-    rw mut []u8
-    pcPtr *const u16
-    mutPtr *mut u8
-    pair (u8, u16)
-    opt T | None
-    extra U
+    a: u8
+    f: Flags
+    pc: u16
+    mem: Own[Own[u8]]
+    buf: [256]u8
+    ro: []u8
+    rw: mut []u8
+    pcPtr: *const u16
+    mutPtr: *mut u8
+    pair: (u8, u16)
+    opt: T | None
+    extra: U
 }
 
 pub enum Expr {
@@ -55,18 +55,18 @@ pub enum AluOp {
     Neg = -1,
 }
 
-pub bitstruct Flags : u8 {
-    z u1
-    n u1
-    h u1
-    c u1
-    _ u4 = 0
+pub bitstruct Flags: u8 {
+    z: u1
+    n: u1
+    h: u1
+    c: u1
+    _: u4 = 0
 }
 
-pub bitstruct ExplicitFlags : u8 {
-    z u1 [7]
-    n u1 [6],
-    _ u6 [5:0] = 0
+pub bitstruct ExplicitFlags: u8 {
+    z: u1 [7]
+    n: u1 [6],
+    _: u6 [5:0] = 0
 }
 
 view AluView of GameBoy {
@@ -78,17 +78,17 @@ view AluView of GameBoy {
 
 interface Stepper {
     mut fn step() u32
-    fn reset(val u8)
+    fn reset(val: u8)
 }
 
 impl Stepper for GameBoy {
     mut fn step() u32 = 4
-    fn reset(val u8) {
+    fn reset(val: u8) {
     }
 }
 
 impl[T] Arena[T] {
-    mut fn swap[U](mut a U, move b T) {}
+    mut fn swap[U](mut a: U, move b: T) {}
 }
 
 impl Arena[u8] {
@@ -96,17 +96,17 @@ impl Arena[u8] {
 }
 
 extern "C" {
-    fn malloc(sz usize) *mut void
-    fn free(p *mut void)
+    fn malloc(sz: usize) *mut void
+    fn free(p: *mut void)
 }
 
-pub unsafe fn rawPeek(p *const u8) u8 {
+pub unsafe fn rawPeek(p: *const u8) u8 {
     *p
 }
 === expressions_precedence_asi_and_generics E0201
 package a
 
-fn testAll(gb *mut GameBoy, Tokens []Token, i usize, opt1 u32 | None, opt2 u32 | None, a u32, b u32) u32 {
+fn testAll(gb: *mut GameBoy, Tokens: []Token, i: usize, opt1: u32 | None, opt2: u32 | None, a: u32, b: u32) u32 {
     let list1 = List[Expr].new
     let map1 = Map[String, u64].new
     let list2 = List[u8].withCap(16)
@@ -145,7 +145,7 @@ fn testAll(gb *mut GameBoy, Tokens []Token, i usize, opt1 u32 | None, opt2 u32 |
     let g = arr
     [0]
 
-    var cpu Allegrex
+    var cpu: Allegrex
     let (x, y) = (a, b)
     var (p, q) = (a, b)
 
@@ -160,12 +160,12 @@ fn testAll(gb *mut GameBoy, Tokens []Token, i usize, opt1 u32 | None, opt2 u32 |
     a + b
 }
 
-fn exprBody(x u32) u32 =
+fn exprBody(x: u32) u32 =
     x + 1
 === for_loops_switch_and_patterns E0201 E0410
 package a
 
-fn loopsAndSwitches(op u8, opt u32 | None, e Expr, cond1 bool, cond2 bool, arr [4]u8) u32 {
+fn loopsAndSwitches(op: u8, opt: u32 | None, e: Expr, cond1: bool, cond2: bool, arr: [4]u8) u32 {
     for i in 0..<4 {
         continue
     }
@@ -180,7 +180,7 @@ fn loopsAndSwitches(op u8, opt u32 | None, e Expr, cond1 bool, cond2 bool, arr [
     }
     for let k = 0; k < 2; k += 1 {
     }
-    var j u32 = 0
+    var j: u32 = 0
     for j = 0; j < 3; j += 1 {
     }
 
@@ -193,7 +193,7 @@ fn loopsAndSwitches(op u8, opt u32 | None, e Expr, cond1 bool, cond2 bool, arr [
     }
 
     if opt {
-    v u8 => v
+    v: u8 => v
     none => 0
     }
 
@@ -209,9 +209,9 @@ fn loopsAndSwitches(op u8, opt u32 | None, e Expr, cond1 bool, cond2 bool, arr [
         1
     -128..=-1 =>
         2
-    bits(01??, dst u3, _ u1) =>
+    bits(01??, dst: u3, _: u1) =>
         dst.u32
-    bits(_01, _ u5) =>
+    bits(_01, _: u5) =>
         3
     _ =>
         4
@@ -220,8 +220,8 @@ fn loopsAndSwitches(op u8, opt u32 | None, e Expr, cond1 bool, cond2 bool, arr [
 === asm_and_stop_binary_on_nl E0412
 package a
 
-fn run(x u32) u32 {
-    var outVal u32 = 0
+fn run(x: u32) u32 {
+    var outVal: u32 = 0
     unsafe {
         asm("add %1, %0", in("eax") x, out("eax") outVal, options(nostack, preservesFlags),)
     }
@@ -233,7 +233,7 @@ fn run(x u32) u32 {
 package a
 
 struct Bad {
-    x u8 y u16
+    x: u8 y u16
 }
 
 fn first() u8 {
@@ -246,17 +246,17 @@ fn second() u8 = 42
 === move_expr_keyword_fields_and_become E0201
 package a
 
-bitstruct Insn : u32 {
-    op u26
-    fn u6
+bitstruct Insn: u32 {
+    op: u26
+    fn: u6
 }
 
 struct Holder {
-    s String
+    s: String
 }
 
 @interp
-fn step(ins Insn, mut h Holder, move s String) u64 {
+fn step(ins: Insn, mut h: Holder, move s: String) u64 {
     h.s = move s
     let h2 = Holder{s: move h.s}
     let f = ins.fn
@@ -266,9 +266,9 @@ fn step(ins Insn, mut h Holder, move s String) u64 {
 }
 === union_and_type_test_parsing E0101
 package a
-struct IoErr { code u32 }
-struct ParseErr { line u32 }
-fn f(a u32 | None, b []u8 | IoErr, c List[u32 | None], d (u32 | None) | IoErr) u32 | IoErr {
+struct IoErr { code: u32 }
+struct ParseErr { line: u32 }
+fn f(a: u32 | None, b: []u8 | IoErr, c: List[u32 | None], d: (u32 | None) | IoErr) u32 | IoErr {
     if a is IoErr && b is []u8 {
         return 1
     }
@@ -277,26 +277,26 @@ fn f(a u32 | None, b []u8 | IoErr, c List[u32 | None], d (u32 | None) | IoErr) u
     }
     if a {
     IoErr => 1
-    v u32 => v
+    v: u32 => v
     IoErr | ParseErr => 3
     pkg.Err => 4
     [4]u8 => 5
-    buf [4]u8 => 6
-    l gpu.Lease[u32] => 7
+    buf: [4]u8 => 6
+    l: gpu.Lease[u32] => 7
     gpu.Err[u32] => 8
     _ => 0
     }
 }
 === unified_if_branching_parsing E0201
 package a
-struct IoErr { code u32 }
+struct IoErr { code: u32 }
 
-fn f(x u32 | IoErr, op u8, a i32) u32 {
+fn f(x: u32 | IoErr, op: u8, a: i32) u32 {
     // 1. Simple if expression
     let s = if a > 0 { 1 } else { 2 }
 
     // 2. Pattern if with nested plain if right before outer _ =>
-    var out u32 = 0
+    var out: u32 = 0
     if x {
     u32 =>
         if x > 10 {
@@ -315,7 +315,7 @@ fn f(x u32 | IoErr, op u8, a i32) u32 {
 
     // 4. Bit-pattern if expression + else if pattern
     let b = if op {
-    bits(00, lo u6) => lo.u32
+    bits(00, lo: u6) => lo.u32
     _ => s + sign + out
     }
 
@@ -331,80 +331,80 @@ fn f(x u32 | IoErr, op u8, a i32) u32 {
 package a pub struct enum bitstruct interface impl for fn unsafe extern let var return become if else break continue move mut const self true false none in is match case inout _ _foo fooBar _0
 === bit_struct_validation E0205
 package a
-bitstruct BadGap : u8 {
-    hi u4 [7:4]
-    lo u3 [2:0]
+bitstruct BadGap: u8 {
+    hi: u4 [7:4]
+    lo: u3 [2:0]
 }
 === bit_struct_validation_2 E0205
 package a
-bitstruct BadOverlap : u8 {
-    a u5 [7:3]
-    b u4 [3:0]
+bitstruct BadOverlap: u8 {
+    a: u5 [7:3]
+    b: u4 [3:0]
 }
 === bit_struct_validation_3 E0205
 package a
-bitstruct BadAuto : u8 {
-    a u5
-    b u4
+bitstruct BadAuto: u8 {
+    a: u5
+    b: u4
 }
 === view_and_field_method_collision E0206
 package a
-struct S { a u8 }
+struct S { a: u8 }
 view V of S { nope }
 === view_and_field_method_collision_2 E0206
 package a
-struct S { a u8 }
+struct S { a: u8 }
 view V of S { a, mut a }
 === view_and_field_method_collision_3 E0206
 package a
 view V of u32 { a }
 === view_and_field_method_collision_4 E0206
 package a
-struct Inner { x u8 }
-struct Outer { inner Inner }
+struct Inner { x: u8 }
+struct Outer { inner: Inner }
 view InnerMut of Inner { mut x }
 view OuterRo of Outer { inner as InnerMut }
 === view_and_field_method_collision_5 E0201
 package a
-struct S { val u8 }
+struct S { val: u8 }
 impl S {
     fn val() u8 = self.val
 }
 === view_and_field_method_collision_6 E0201
 package a
-bitstruct B : u8 { hi u4, lo u4 }
+bitstruct B: u8 { hi: u4, lo: u4 }
 impl B {
     fn raw() u8 = 0
 }
 === view_and_field_method_collision_7 E0201
 package a
-struct S { a u8 }
+struct S { a: u8 }
 view V of S { a }
 impl V {
     fn a() u8 = 0
 }
 === strict_integers_endian_ptr_and_removed_bit_slice E0201
 package a
-pub fn f(x u16) u8 = x
+pub fn f(x: u16) u8 = x
 === strict_integers_endian_ptr_and_removed_bit_slice_2 E0201
 package a
-pub fn f(a u16be, b u16be) u16be = a + b
+pub fn f(a: u16be, b: u16be) u16be = a + b
 === strict_integers_endian_ptr_and_removed_bit_slice_3 E0201
 package a
-pub fn f(x u16) u8 = x[15..<8]
+pub fn f(x: u16) u8 = x[15..<8]
 === strict_integers_endian_ptr_and_removed_bit_slice_4 E0201
 package a
-pub fn f(x u16) bool = x[3]
+pub fn f(x: u16) bool = x[3]
 === strict_integers_endian_ptr_and_removed_bit_slice_5 E0201
 package a
-struct Box { x u8 }
-pub fn f(p *const Box) u8 = p.x
+struct Box { x: u8 }
+pub fn f(p: *const Box) u8 = p.x
 === v02_builtins_cascade_and_tagless_switch E0410
 package a
 import std.alu
-struct Regs { a u8, b u8 }
+struct Regs { a: u8, b: u8 }
 
-pub fn builtins(a u8, b u8) u16 {
+pub fn builtins(a: u8, b: u8) u16 {
     let add = alu.addU8(a, b, 0)
     let sub = alu.subU8(add.val, 1, add.c)
     let hc = bits.carryAt(3, a, b, sub.c)
@@ -425,18 +425,18 @@ pub fn cascadeRval() Regs {
     return Regs{a: 1, b: 2} ..a = 3 ..b += 4
 }
 
-pub fn cascadeBad(r Regs) {
+pub fn cascadeBad(r: Regs) {
     r ..a = 9
 }
 
-pub fn taglessOk(x i32) u32 =
+pub fn taglessOk(x: i32) u32 =
     if {
     x < 0 => 0
     x == 0 => 1
     _ => 2
     }
 
-pub fn taglessMissingDefault(x i32) u32 =
+pub fn taglessMissingDefault(x: i32) u32 =
     if {
     x < 0 => 0
     x >= 0 => 1
@@ -448,14 +448,14 @@ pub fn f() {
 }
 === v03_invalid_map_key_and_exhaustive_checks_2 E0410
 package a
-pub fn f(o u32 | None) u32 =
+pub fn f(o: u32 | None) u32 =
     if o {
-    v u32 => v
+    v: u32 => v
     }
 === v03_invalid_map_key_and_exhaustive_checks_3 E0410
 package a
 enum E { A, B }
-pub fn f(e E) u8 =
+pub fn f(e: E) u8 =
     if e {
     E.A => 1
     }
@@ -465,95 +465,95 @@ enum E { A, B }
 pub fn f() E = E.A(1)
 === v03_invalid_map_key_and_exhaustive_checks_5 E0201
 package a
-const X u32 = 1
+const X: u32 = 1
 pub fn f() u32 = move X
 === v03_invalid_map_key_and_exhaustive_checks_6 E0201
 package a
-struct S { x u8, arr [4]u8 }
+struct S { x: u8, arr: [4]u8 }
 view V of S { x }
-pub fn badPtr(p *const S) {
+pub fn badPtr(p: *const S) {
     unsafe { p->arr ..[0] = 1 }
 }
-pub fn badView(v V) {
+pub fn badView(v: V) {
     v ..x = 1
 }
 === generic_struct_lit_expected_and_generic_fn_addr_2 E0201
 package a
-fn id[T](x T) T = x
+fn id[T](x: T) T = x
 fn main() {
-    let f fn(u32) u32 = &id
+    let f: fn(u32) u32 = &id
     let _ = f(1)
 }
 === gpu_layout_validation_2 E0501
 package a
 @gpuLayout(storage)
 pub struct Bad {
-    x u32
+    x: u32
 }
 === gpu_layout_validation_3 E0501
 package a
 @repr(c)
 @gpuLayout(storage)
 pub struct Bad {
-    flag bool
+    flag: bool
 }
 === gpu_layout_validation_4 E0501
 package a
 @repr(c)
 @gpuLayout(storage)
 pub struct Bad {
-    s Str
+    s: Str
 }
 === gpu_layout_validation_5 E0501
 package a
 @repr(c)
 @gpuLayout(storage)
 pub struct Bad {
-    x u8
+    x: u8
 }
 === gpu_layout_validation_6 E0501
 package a
 @repr(c)
 @gpuLayout(storage)
 pub struct Bad {
-    x u16
+    x: u16
 }
 === gpu_layout_validation_7 E0501
 package a
 @repr(c)
 @gpuLayout(storage)
 pub struct Bad {
-    x u64
+    x: u64
 }
 === gpu_layout_validation_8 E0501
 package a
 @repr(c)
 @gpuLayout(storage)
 pub struct Bad {
-    p *const u32
+    p: *const u32
 }
 === gpu_layout_validation_9 E0501
 package a
 @repr(c)
 @gpuLayout(storage)
 pub struct Bad {
-    a u32
-    b [2]f32
+    a: u32
+    b: [2]f32
 }
 === gpu_layout_validation_10 E0501
 package a
 @repr(c)
 @gpuLayout(uniform)
 pub struct Bad {
-    a u32
-    b u32
-    c u32
+    a: u32
+    b: u32
+    c: u32
 }
 === gpu_layout_validation_11 E0501
 package a
 import std.gpu
 pub struct NotPod {
-    flag bool
+    flag: bool
 }
 pub fn main() {
     var cfg = gpu.DeviceConfig.defaults
@@ -566,9 +566,9 @@ import std.gpu
 @repr(c)
 @gpuLayout(storage)
 pub struct StorageOnly {
-    a u32
-    b u32
-    c u32
+    a: u32
+    b: u32
+    c: u32
 }
 pub fn main() {
     var cfg = gpu.DeviceConfig.defaults
@@ -577,33 +577,33 @@ pub fn main() {
 }
 === second_class_option_tuple_and_enum E0301
 package a
-struct Bad { opt []u8 | None }
+struct Bad { opt: []u8 | None }
 === second_class_option_tuple_and_enum_2 E0301
 package a
-struct Bad2 { t (u8, []u8) }
+struct Bad2 { t: (u8, []u8) }
 === second_class_option_tuple_and_enum_3 E0301
 package a
-struct Holder { rows [4]mut []u8 }
+struct Holder { rows: [4]mut []u8 }
 === second_class_option_tuple_and_enum_4 E0301
 package a
 struct BadSliceHolder {
-    borrowed []u8
+    borrowed: []u8
 }
 === second_class_option_tuple_and_enum_5 E0301
 package a
-struct S { x u8 }
+struct S { x: u8 }
 view V of S { mut x }
-struct Bad3 { p (u8, V) | None }
+struct Bad3 { p: (u8, V) | None }
 === ptr_field_view_disjoint_and_conflict_2 E0308
 package a
-struct Box { x u8 }
-pub fn bad(p *mut Box) u8 = p->x
+struct Box { x: u8 }
+pub fn bad(p: *mut Box) u8 = p->x
 === read_view_downgrades_writes E0302
 package a
 
 struct S {
-    a u8
-    b u8
+    a: u8
+    b: u8
 }
 
 view V of S {
@@ -611,8 +611,8 @@ view V of S {
     mut b
 }
 
-fn readBoth(v1 V, v2 V) {}
-fn readAndWrite(v1 V, mut v2 V) {}
+fn readBoth(v1: V, v2: V) {}
+fn readAndWrite(v1: V, mut v2: V) {}
 
 pub fn ok() {
     var s = S{a: 1, b: 2}
@@ -661,7 +661,7 @@ pub fn bad() {
 === list_map_and_string_ownership_6 E0302
 package a
 
-fn useSlice(s []u8) {}
+fn useSlice(s: []u8) {}
 
 pub fn bad() {
     var xs = List[u8].new
@@ -692,22 +692,22 @@ pub fn bad() {
 === for_in_borrow_and_for_clause_4 E0305
 package a
 
-fn consume(move x Own[u64]) {}
+fn consume(move x: Own[u64]) {}
 
-pub fn bad(n usize, move x Own[u64]) {
-    for var i usize = 0; i < n; i += 1 {
+pub fn bad(n: usize, move x: Own[u64]) {
+    for var i: usize = 0; i < n; i += 1 {
         consume(move x)
     }
 }
 === cascade_checks E0302
 package a
 
-struct Cpu { a u8 }
-struct Ppu { mode u8 }
+struct Cpu { a: u8 }
+struct Ppu { mode: u8 }
 struct GameBoy {
-    cpu Cpu
-    ppu Ppu
-    ram [4]u8
+    cpu: Cpu
+    ppu: Ppu
+    ram: [4]u8
 }
 
 view CpuBus of GameBoy {
@@ -716,11 +716,11 @@ view CpuBus of GameBoy {
 }
 
 impl Cpu {
-    mut fn stepOne(mut bus CpuBus) {}
+    mut fn stepOne(mut bus: CpuBus) {}
 }
 
 impl Ppu {
-    mut fn tick(mut bus CpuBus) {}
+    mut fn tick(mut bus: CpuBus) {}
 }
 
 pub fn ok() {
@@ -734,8 +734,8 @@ pub fn bad() {
 }
 === cascade_checks_3 E0308
 package a
-struct Gb { ram [4]u8 }
-pub fn bad(gb *mut Gb) {
+struct Gb { ram: [4]u8 }
+pub fn bad(gb: *mut Gb) {
     gb->ram
         ..[0] = 1
         ..[1] = 2
@@ -743,9 +743,9 @@ pub fn bad(gb *mut Gb) {
 === if_let_and_tagless_switch_move_merge E0305
 package a
 
-fn consume(move x Own[u64]) {}
+fn consume(move x: Own[u64]) {}
 
-pub fn bad(opt u32 | None, move x Own[u64]) {
+pub fn bad(opt: u32 | None, move x: Own[u64]) {
     if opt != none {
         consume(move x)
     }
@@ -754,9 +754,9 @@ pub fn bad(opt u32 | None, move x Own[u64]) {
 === if_let_and_tagless_switch_move_merge_3 E0305
 package a
 
-fn consume(move x Own[u64]) {}
+fn consume(move x: Own[u64]) {}
 
-pub fn bad(a bool, b bool, move x Own[u64]) {
+pub fn bad(a: bool, b: bool, move x: Own[u64]) {
     if {
     a =>
         consume(move x)
@@ -768,9 +768,9 @@ pub fn bad(a bool, b bool, move x Own[u64]) {
 === if_let_and_tagless_switch_move_merge_4 E0305
 package a
 
-fn consume(move x Own[u64]) {}
+fn consume(move x: Own[u64]) {}
 
-pub fn bad(a bool, move x Own[u64]) {
+pub fn bad(a: bool, move x: Own[u64]) {
     if {
     a =>
         consume(move x)
@@ -809,8 +809,8 @@ package a
 @interp
 fn next() u64 = 0
 @interp
-pub fn bad(cond bool, move src Own[u64]) u64 {
-    var x Own[u64]
+pub fn bad(cond: bool, move src: Own[u64]) u64 {
+    var x: Own[u64]
     if cond {
         x = move src
     }
@@ -819,16 +819,16 @@ pub fn bad(cond bool, move src Own[u64]) u64 {
 === become_live_drop_types_and_uninit_6 E0306
 package a
 @interp
-fn target(p *const u64) u64 = unsafe { *p }
+fn target(p: *const u64) u64 = unsafe { *p }
 @interp
 pub fn bad() u64 {
-    var local u64 = 42
+    var local: u64 = 42
     let r = &local
     become target(r)
 }
 === become_live_drop_types_and_uninit_8 E0302
 package a
-fn useBytes(b []u8) {}
+fn useBytes(b: []u8) {}
 pub fn badStr() {
     var s = String.from("abcd")
     let b = s.asBytes
@@ -836,14 +836,14 @@ pub fn badStr() {
     useBytes(b)
 }
 pub fn okEndian() u32 {
-    var buf [8]u8 = [0, 0, 0, 0, 0, 0, 0, 0]
+    var buf: [8]u8 = [0, 0, 0, 0, 0, 0, 0, 0]
     buf.writeU32le(0, 123)
     buf.readU32le(0)
 }
 === coalesce_diverge_keeps_checking E0305
 package a
-fn eat(move s String) {}
-fn f(x u32 | None) {
+fn eat(move s: String) {}
+fn f(x: u32 | None) {
     let s = String.from("a")
     let _ = x ?? return
     eat(move s)
@@ -851,11 +851,11 @@ fn f(x u32 | None) {
 }
 === coalesce_diverge_keeps_checking_2 E0305
 package a
-fn eat(move s String) {}
+fn eat(move s: String) {}
 fn f() {
     for i in 0..<3 {
         let s = String.from("a")
-        let x u32 | None = i.u32
+        let x: u32 | None = i.u32
         let _ = x ?? continue
         eat(move s)
         eat(move s)
@@ -889,7 +889,7 @@ pub fn bad() {
 === gpu_slice_borrow_and_unsafe_3 E0302
 package a
 import std.gpu
-fn dropGuard(move g gpu.MappedRead[u32]) {}
+fn dropGuard(move g: gpu.MappedRead[u32]) {}
 pub fn bad() {
     var cfg = gpu.DeviceConfig.defaults
     var dev = gpu.open(cfg) ?? os.exit(1)
@@ -920,15 +920,15 @@ pub fn bad() {
 === gpu_slice_borrow_and_unsafe_5 E0301
 package a
 pub struct Holder {
-    data []u32
+    data: []u32
 }
 === gpu_slice_borrow_and_unsafe_6 E0308
 package a
-pub fn bad(p *const u32) []u32 = sliceFromRaw(p, 4)
+pub fn bad(p: *const u32) []u32 = sliceFromRaw(p, 4)
 === gpu_slice_borrow_and_unsafe_7 E0302
 package a
 import std.gpu
-pub fn bad(raw *mut u8) {
+pub fn bad(raw: *mut u8) {
     var ring = gpu.MappedRing[u32].fromRaw(raw, 8, 2)
     var lease = ring.alloc(2) ?? os.exit(1)
     let s1 = lease.slice()
@@ -939,7 +939,7 @@ pub fn bad(raw *mut u8) {
 === unsafe_required_extern_asm_and_ptr_index E0308
 package a
 extern "C" {
-    fn danger(x u64) u64
+    fn danger(x: u64) u64
 }
 pub fn foo() u64 = danger(1)
 === unsafe_required_extern_asm_and_ptr_index_2 E0308
@@ -949,11 +949,11 @@ pub fn foo() {
 }
 === unsafe_required_extern_asm_and_ptr_index_3 E0308
 package a
-pub fn foo(p *const u8) u8 = p[0]
+pub fn foo(p: *const u8) u8 = p[0]
 === branch_move_merge_and_loop_edge_cases E0305
 package a
-fn consume(move x Own[u64]) {}
-pub fn test(cond bool, move x Own[u64]) {
+fn consume(move x: Own[u64]) {}
+pub fn test(cond: bool, move x: Own[u64]) {
     if cond {
         consume(move x)
     }
@@ -961,8 +961,8 @@ pub fn test(cond bool, move x Own[u64]) {
 }
 === branch_move_merge_and_loop_edge_cases_4 E0305
 package a
-fn consume(move x Own[u64]) {}
-pub fn test(cond bool, move x Own[u64]) {
+fn consume(move x: Own[u64]) {}
+pub fn test(cond: bool, move x: Own[u64]) {
     for cond {
         consume(move x)
     }
@@ -970,12 +970,12 @@ pub fn test(cond bool, move x Own[u64]) {
 === branch_move_merge_and_loop_edge_cases_6 E0306
 package a
 @interp
-fn target(p *const u64) u64 = unsafe { *p }
+fn target(p: *const u64) u64 = unsafe { *p }
 @interp
-pub fn foo(cond bool, done bool, initP *const u64) u64 {
-    var p *const u64 = initP
+pub fn foo(cond: bool, done: bool, initP: *const u64) u64 {
+    var p: *const u64 = initP
     for cond {
-        var local u64 = 7
+        var local: u64 = 7
         if done {
             become target(p)
         }
@@ -985,8 +985,8 @@ pub fn foo(cond bool, done bool, initP *const u64) u64 {
 }
 === local_borrow_nll_and_call_conflicts E0302
 package a
-struct Ppu { mode u8 }
-fn usePtr(p *const Ppu) {}
+struct Ppu { mode: u8 }
+fn usePtr(p: *const Ppu) {}
 pub fn conflict() {
     var ppu = Ppu{mode: 0}
     let r = &ppu
@@ -995,18 +995,18 @@ pub fn conflict() {
 }
 === local_borrow_nll_and_call_conflicts_3 E0302
 package a
-fn useSlice(s []u8) {}
+fn useSlice(s: []u8) {}
 pub fn sliceConflict() {
-    var buf [8]u8 = [0, 1, 2, 3, 4, 5, 6, 7]
+    var buf: [8]u8 = [0, 1, 2, 3, 4, 5, 6, 7]
     let s = buf[0..<4]
     buf[2] = 9
     useSlice(s)
 }
 === local_borrow_nll_and_call_conflicts_4 E0302
 package a
-fn usePtr(p *const u64) {}
+fn usePtr(p: *const u64) {}
 pub fn test() {
-    var x u64 = 1
+    var x: u64 = 1
     let r = &x
     let s = r
     x = 2
@@ -1014,39 +1014,39 @@ pub fn test() {
 }
 === local_borrow_nll_and_call_conflicts_5 E0302
 package a
-fn takePtrs(a *const u64, b *mut u64) {}
-fn takeRefs(a u64, mut b u64) {}
-fn takeTwoInPtrs(a *const u64, b *const u64) {}
+fn takePtrs(a: *const u64, b: *mut u64) {}
+fn takeRefs(a: u64, mut b: u64) {}
+fn takeTwoInPtrs(a: *const u64, b: *const u64) {}
 pub fn badPtrs() {
-    var x u64 = 1
+    var x: u64 = 1
     takePtrs(&x, &mut x)
 }
 pub fn badRefs() {
-    var x u64 = 1
+    var x: u64 = 1
     takeRefs(x, mut x)
 }
 pub fn okPtrs() {
-    var x u64 = 1
+    var x: u64 = 1
     takeTwoInPtrs(&x, &x)
 }
 === local_borrow_nll_and_call_conflicts_6 E0302
 package a
-fn swapElem(a u8, mut b u8) {}
-pub fn bad(i usize) {
-    var arr [4]u8 = [1, 2, 3, 4]
+fn swapElem(a: u8, mut b: u8) {}
+pub fn bad(i: usize) {
+    var arr: [4]u8 = [1, 2, 3, 4]
     swapElem(arr[0], mut arr[i])
 }
 pub fn ok() {
-    var arr [4]u8 = [1, 2, 3, 4]
+    var arr: [4]u8 = [1, 2, 3, 4]
     swapElem(arr[0], mut arr[1])
 }
 === tuple_enum_ctor_and_const E0305
 package a
 
-const TABLE [4]u32 = [1, 2, 3, 4]
+const TABLE: [4]u32 = [1, 2, 3, 4]
 
-struct TextMsg { txt String }
-struct PairMsg { x String, y String }
+struct TextMsg { txt: String }
+struct PairMsg { x: String, y: String }
 struct EmptyMsg {}
 type Msg = TextMsg | PairMsg | EmptyMsg
 
@@ -1057,7 +1057,7 @@ pub fn ok() {
     let (s, n) = t
     os.println(s)
     n.u64.printU64
-    let m Msg = TextMsg{txt: String.from("ok")}
+    let m: Msg = TextMsg{txt: String.from("ok")}
     if m {
     TextMsg{txt} => os.println(txt)
     PairMsg{x, y} => {
@@ -1070,7 +1070,7 @@ pub fn ok() {
 
 pub fn badEnumMove() {
     let s = String.from("hi")
-    let m Msg = TextMsg{txt: move s}
+    let m: Msg = TextMsg{txt: move s}
     os.println(s)
     if m {
     TextMsg{txt} => os.println(txt)
@@ -1080,8 +1080,8 @@ pub fn badEnumMove() {
 }
 === union_borrowck E0305
 package a
-fn takeS(move s String) {}
-pub fn bad(x String | None) {
+fn takeS(move s: String) {}
+pub fn bad(x: String | None) {
     if x is String {
         takeS(move x)
         takeS(move x)
@@ -1090,14 +1090,14 @@ pub fn bad(x String | None) {
 === union_borrowck_3 E0301
 package a
 struct Bad {
-    s []u8 | None
+    s: []u8 | None
 }
 pub fn main() {}
 === union_borrowck_4 E0302
 package a
-fn consumeList(move l List[u32]) {}
+fn consumeList(move l: List[u32]) {}
 pub fn bad() {
-    var x List[u32] | None = List[u32].new
+    var x: List[u32] | None = List[u32].new
     if x != none {
         let s = x.asSlice
         consumeList(move x)
@@ -1107,69 +1107,69 @@ pub fn bad() {
 === union_borrowck_5 E0306
 package a
 @interp
-fn next(s []u8 | None) {}
+fn next(s: []u8 | None) {}
 @interp
 pub fn bad() {
-    var buf [4]u8
+    var buf: [4]u8
     become next(buf[0..<2])
 }
 === slice_write E0201
 package a
-fn f(s []u32) { s[0] = 2 }
+fn f(s: []u32) { s[0] = 2 }
 === mut_arg_missing E0201
 package a
-fn g(mut x u32) { x = 1 }
-fn f() { var y u32 = 0
+fn g(mut x: u32) { x = 1 }
+fn f() { var y: u32 = 0
  g(y) }
 === mut_arg_extra E0201
 package a
-fn g(x u32) u32 = x
-fn f() { var y u32 = 0
+fn g(x: u32) u32 = x
+fn f() { var y: u32 = 0
  let _ = g(mut y) }
 === move_missing E0201
 package a
-fn g(move x String) usize = x.len
+fn g(move x: String) usize = x.len
 fn f() { let y = String.new
  let _ = g(y) }
 === const_ptr_write E0201
 package a
-fn f(p *const u32) { unsafe { *p = 1 } }
+fn f(p: *const u32) { unsafe { *p = 1 } }
 === const_ptr_field E0201
 package a
-struct S { a u32 }
+struct S { a: u32 }
 impl S { fn get() u32 = self.a }
-fn f(p *const S) { unsafe { p->a = 1 } }
+fn f(p: *const S) { unsafe { p->a = 1 } }
 === const_assign E0201
 package a
-const C u32 = 1
+const C: u32 = 1
 fn f() { C = 2 }
 === slice_coerce E0201
 package a
-fn g(mut s []u32) { s[0] = 1 }
-fn f(a []u32) { g(mut a) }
+fn g(mut s: []u32) { s[0] = 1 }
+fn f(a: []u32) { g(mut a) }
 === arity E0201
 package a
-fn g(x u32) u32 = x
+fn g(x: u32) u32 = x
 fn f() { let _ = g() }
 === arity2 E0201
 package a
-fn g(x u32) u32 = x
+fn g(x: u32) u32 = x
 fn f() { let _ = g(1, 2) }
 === marity E0201
 package a
-struct S { a u32 }
+struct S { a: u32 }
 impl S { fn get() u32 = self.a }
-fn f(v S) { let _ = v.get(1) }
+fn f(v: S) { let _ = v.get(1) }
 === argtype E0201
 package a
-struct S { a u32 }
+struct S { a: u32 }
 impl S { fn get() u32 = self.a }
-fn g(x u32) u32 = x
-fn f(s S) { let _ = g(s) }
+fn g(x: u32) u32 = x
+fn f(s: S) { let _ = g(s) }
 === argint E0201
 package a
-fn g(x u8) u8 = x
-fn f(s u32) { let _ = g(s) }
+fn g(x: u8) u8 = x
+fn f(s: u32) { let _ = g(s) }
 === rettype E0201
 package a
 fn f() u32 { true }
@@ -1181,53 +1181,53 @@ package a
 fn f() u32 { }
 === noret2 E0201
 package a
-fn f(x bool) u32 { if x { return 1 } }
+fn f(x: bool) u32 { if x { return 1 } }
 === cond E0201
 package a
-fn f(x u32) { if x { } }
+fn f(x: u32) { if x { } }
 === cond1 E0201
 package a
-fn f(x u32) { if x + 1 { } else { } }
+fn f(x: u32) { if x + 1 { } else { } }
 === while E0201
 package a
-fn f(x u32) { for x { } }
+fn f(x: u32) { for x { } }
 === and E0201
 package a
-fn f(x u32) bool = x && true
+fn f(x: u32) bool = x && true
 === not E0201
 package a
-fn f(x u32) bool = !x
+fn f(x: u32) bool = !x
 === neg_unsigned E0201
 package a
-fn f(x bool) bool = -x
+fn f(x: bool) bool = -x
 === add_bool E0201
 package a
-fn f(x bool) bool = x + x
+fn f(x: bool) bool = x + x
 === add_mixed E0201
 package a
-fn f(x i32, y u32) u32 = x + y
+fn f(x: i32, y: u32) u32 = x + y
 === cmp_struct E0201
 package a
-struct S { a u32 }
+struct S { a: u32 }
 impl S { fn get() u32 = self.a }
-fn f(x S, y S) bool = x == y
+fn f(x: S, y: S) bool = x == y
 === lt_bool E0201
 package a
-fn f(x bool, y bool) bool = x < y
+fn f(x: bool, y: bool) bool = x < y
 === add_struct E0201
 package a
-struct S { a u32 }
+struct S { a: u32 }
 impl S { fn get() u32 = self.a }
-fn f(x S, y S) S = x + y
+fn f(x: S, y: S) S = x + y
 === add_str E0201
 package a
-fn f(x String, y String) String = x + y
+fn f(x: String, y: String) String = x + y
 === and_float E0201
 package a
-fn f(x f32) f32 = x & x
+fn f(x: f32) f32 = x & x
 === shl_float E0201
 package a
-fn f(x f32) f32 = x << 1
+fn f(x: f32) f32 = x << 1
 === lit_range E0201
 package a
 fn f() u8 = 256
@@ -1236,74 +1236,74 @@ package a
 fn f() u8 = -1
 === let_range E0201
 package a
-fn f() { let x u8 = 300
+fn f() { let x: u8 = 300
  let _ = x }
 === lit_float_int E0201
 package a
 fn f() u32 = 1.5
 === unknown_field E0201
 package a
-struct S { a u32 }
+struct S { a: u32 }
 impl S { fn get() u32 = self.a }
-fn f(s S) u32 = s.zz
+fn f(s: S) u32 = s.zz
 === missing_field E0201
 package a
-struct S { a u32 }
+struct S { a: u32 }
 impl S { fn get() u32 = self.a }
 fn f() S = S{}
 === dup_field E0201
 package a
-struct S { a u32 }
+struct S { a: u32 }
 impl S { fn get() u32 = self.a }
 fn f() S = S{a: 1, a: 2}
 === unknown_init E0201
 package a
-struct S { a u32 }
+struct S { a: u32 }
 impl S { fn get() u32 = self.a }
 fn f() S = S{a: 1, b: 2}
 === init_type E0201
 package a
-struct S { a u32 }
+struct S { a: u32 }
 impl S { fn get() u32 = self.a }
 fn f() S = S{a: true}
 === unknown_type E0201
 package a
-fn f(x Foo) { }
+fn f(x: Foo) { }
 === dup_fn E0201
 package a
 fn g() { }
 fn g() { }
 === dup_struct E0201
 package a
-struct S { a u32 }
+struct S { a: u32 }
 impl S { fn get() u32 = self.a }
-struct S { b u32 }
+struct S { b: u32 }
 === dup_field_decl E0201
 package a
-struct T { b u32, b u32 }
+struct T { b: u32, b: u32 }
 === dup_param E0201
 package a
-fn g(a u32, a u32) { }
+fn g(a: u32, a: u32) { }
 === dup_variant E0201
 package a
 enum E { A, A }
 === dup_method E0201
 package a
-struct S { a u32 }
+struct S { a: u32 }
 impl S { fn get() u32 = self.a }
 impl S { fn get() u32 = 1 }
 === index_type E0201
 package a
-fn f(a [4]u32) u32 = a[true]
+fn f(a: [4]u32) u32 = a[true]
 === index_const E0201
 package a
-fn f(a [4]u32) u32 = a[4]
+fn f(a: [4]u32) u32 = a[4]
 === index_nonarr E0201
 package a
-fn f(a u32) u32 = a[0]
+fn f(a: u32) u32 = a[0]
 === arr_len E0201
 package a
-fn f() { let a [3]u32 = [1, 2]
+fn f() { let a: [3]u32 = [1, 2]
  let _ = a }
 === arr_mixed E0201
 package a
@@ -1311,10 +1311,10 @@ fn f() { let a = [1.u32, true]
  let _ = a }
 === if_mixed E0201
 package a
-fn f(x bool) u32 = if x { 1.u32 } else { true }
+fn f(x: bool) u32 = if x { 1.u32 } else { true }
 === if_noelse E0201
 package a
-fn f(x bool) u32 = if x { 1.u32 }
+fn f(x: bool) u32 = if x { 1.u32 }
 === break_out E0201
 package a
 fn f() { break }
@@ -1328,21 +1328,21 @@ fn f() { let x = g()
  let _ = x }
 === call_nonfn E0201
 package a
-fn f(x u32) u32 = x(1)
+fn f(x: u32) u32 = x(1)
 === assign_type E0201
 package a
-fn f() { var x u32 = 1
+fn f() { var x: u32 = 1
  x = true }
 === let_type E0201
 package a
-fn f() { let x u32 = true
+fn f() { let x: u32 = true
  let _ = x }
 === opt_use E0201
 package a
-fn f(x u32 | None) u32 = x
+fn f(x: u32 | None) u32 = x
 === opt_add E0201
 package a
-fn f(x u32 | None) u32 = x + 1
+fn f(x: u32 | None) u32 = x + 1
 === enum_unknown E0201
 package a
 enum E { A }
@@ -1354,45 +1354,45 @@ fn f() E = E.A(1)
 === case_dup E0409
 package a
 enum E { A, B }
-fn f(e E) u32 = if e { .A => 1
+fn f(e: E) u32 = if e { .A => 1
  .A => 2
  .B => 3 }
 === case_range E0201
 package a
-fn f(e u8) u32 = if e { 300 => 1
+fn f(e: u8) u32 = if e { 300 => 1
  _ => 2 }
 === case_after_default E0409
 package a
-fn f(e u8) u32 = if e { _ => 1
+fn f(e: u8) u32 = if e { _ => 1
  3 => 2 }
 === case_noexh E0410
 package a
-fn f(e u8) u32 = if e { 3 => 2 }
+fn f(e: u8) u32 = if e { 3 => 2 }
 === try_nonunion E0201
 package a
-fn f(x u32) u32 | None = x?
+fn f(x: u32) u32 | None = x?
 === try_noret E0201
 package a
-fn f(x u32 | None) u32 = x?
+fn f(x: u32 | None) u32 = x?
 === coalesce_type E0201
 package a
-fn f(x u32 | None) u32 = x ?? true
+fn f(x: u32 | None) u32 = x ?? true
 === is_nonunion E0201
 package a
-fn f(x u32) bool = x is u32
+fn f(x: u32) bool = x is u32
 === tuple_arity E0201
 package a
-fn f(x (u32, u32)) u32 { let (a, b, c) = x
+fn f(x: (u32, u32)) u32 { let (a, b, c) = x
  a + b + c }
 === tuple_index E0201
 package a
-fn f(x (u32, u32)) u32 = x.2
+fn f(x: (u32, u32)) u32 = x.2
 === deref_int E0201
 package a
-fn f(x u32) u32 { unsafe { *x } }
+fn f(x: u32) u32 { unsafe { *x } }
 === arrow_int E0201
 package a
-fn f(x u32) u32 { unsafe { x->a } }
+fn f(x: u32) u32 { unsafe { x->a } }
 === push_type E0201
 package a
 fn f() { var l = List[u32].new
@@ -1414,42 +1414,42 @@ fn f() { var l = List[u32].new
  l.push() }
 === generic_arity E0201
 package a
-struct G[T] { x T }
-fn f(g G[u32, u32]) { }
+struct G[T] { x: T }
+fn f(g: G[u32, u32]) { }
 === conv_struct E0201
 package a
-struct S { a u32 }
+struct S { a: u32 }
 impl S { fn get() u32 = self.a }
-fn f(s S) u32 = s.u32
+fn f(s: S) u32 = s.u32
 === bitcast_size E0201
 package a
-fn f(x u64) f32 = bitcast[f32](x)
+fn f(x: u64) f32 = bitcast[f32](x)
 === interp_become E0201
 package a
-fn g(x u32) u64 = 1
+fn g(x: u32) u64 = 1
 fn f() u32 { become g(1) }
 === import_unused E0201
 package a
 fn f() { foo.bar() }
 === fstr E0201
 package a
-struct S { a u32 }
+struct S { a: u32 }
 impl S { fn get() u32 = self.a }
-fn f(s S) String = f"{s}"
+fn f(s: S) String = f"{s}"
 === range_float E0201
 package a
 fn f() { for i in 0.5..<2.5 { let _ = i } }
 === iter_int E0201
 package a
-fn f(x u32) { for i in x { let _ = i } }
+fn f(x: u32) { for i in x { let _ = i } }
 === const_nonconst E0201
 package a
 fn g() u32 = 1
-const C u32 = g()
+const C: u32 = g()
 fn f() u32 = C
 === const_type E0201
 package a
-const C u32 = true
+const C: u32 = true
 fn f() u32 = C
 === return_void E0201
 package a
@@ -1457,34 +1457,34 @@ fn f() { return 1 }
 === alu_not_integer E0201
 package a
 import std.alu
-fn f(x f32) { let _ = alu.addU8(x, x, 0) }
+fn f(x: f32) { let _ = alu.addU8(x, x, 0) }
 === alu_other_type E0201
 package a
 import std.alu
-fn f(x u8, y u16) { let _ = alu.addU8(x, y, 0) }
+fn f(x: u8, y: u16) { let _ = alu.addU8(x, y, 0) }
 === carry_bit_range E0201
 package a
-fn f(x u8) u1 = bits.carryAt(8, x, x, 0)
+fn f(x: u8) u1 = bits.carryAt(8, x, x, 0)
 === extract_order E0201
 package a
-fn f(x u8) u32 = bits.extract(x, 2, 4).u32
+fn f(x: u8) u32 = bits.extract(x, 2, 4).u32
 === concat_width E0201
 package a
-fn f(x u64) u64 = bits.concat(x, x)
+fn f(x: u64) u64 = bits.concat(x, x)
 === self_through_type E0201
 package a
-struct S { v u32 }
+struct S { v: u32 }
 impl S { fn get() u32 = self.v }
 fn f() u32 = S.get()
 === static_through_value E0201
 package a
-struct S { v u32 }
+struct S { v: u32 }
 impl S { static fn one() S = S{v: 1} }
-fn f(s S) S = s.one()
+fn f(s: S) S = s.one()
 === move_list_nested E0305
 package a
-struct Box { s String, n u32 }
-fn take(move s String) usize = s.len
+struct Box { s: String, n: u32 }
+fn take(move s: String) usize = s.len
 fn big() String = String.from("a string that is long enough to be on the heap, always")
 fn f() usize { var l = List[List[String]].new
  var m = List[String].new
@@ -1494,216 +1494,216 @@ fn f() usize { var l = List[List[String]].new
  x.len + l[0].len }
 === move_param E0305
 package a
-struct Box { s String, n u32 }
-fn take(move s String) usize = s.len
+struct Box { s: String, n: u32 }
+fn take(move s: String) usize = s.len
 fn big() String = String.from("a string that is long enough to be on the heap, always")
-fn f(s String) usize = take(move s)
+fn f(s: String) usize = take(move s)
 === move_field_read E0305
 package a
-struct Box { s String, n u32 }
-fn take(move s String) usize = s.len
+struct Box { s: String, n: u32 }
+fn take(move s: String) usize = s.len
 fn big() String = String.from("a string that is long enough to be on the heap, always")
-fn f(b Box) usize = take(move b.s)
+fn f(b: Box) usize = take(move b.s)
 === move_slice_elem E0305
 package a
-struct Box { s String, n u32 }
-fn take(move s String) usize = s.len
+struct Box { s: String, n: u32 }
+fn take(move s: String) usize = s.len
 fn big() String = String.from("a string that is long enough to be on the heap, always")
-fn f(l []String) usize = take(move l[0])
+fn f(l: []String) usize = take(move l[0])
 === move_enum_payload E0305
 package a
-struct Word { s String }
-struct Num { n u32 }
+struct Word { s: String }
+struct Num { n: u32 }
 type Tok = Word | Num
-fn take(move s String) usize = s.len
+fn take(move s: String) usize = s.len
 fn big() String = String.from("a string that is long enough to be on the heap, always")
-fn f() usize { let t Tok = Word{s: big()}
+fn f() usize { let t: Tok = Word{s: big()}
  if t { Word{s} => take(move s)
  Num{n} => n.usize } }
 === move_union_param E0305
 package a
-struct Box { s String, n u32 }
-fn take(move s String) usize = s.len
+struct Box { s: String, n: u32 }
+fn take(move s: String) usize = s.len
 fn big() String = String.from("a string that is long enough to be on the heap, always")
-fn f(t String | u32) usize { if t { s String => take(move s)
- n u32 => n.usize } }
+fn f(t: String | u32) usize { if t { s: String => take(move s)
+ n: u32 => n.usize } }
 === move_forin E0305
 package a
-struct Box { s String, n u32 }
-fn take(move s String) usize = s.len
+struct Box { s: String, n: u32 }
+fn take(move s: String) usize = s.len
 fn big() String = String.from("a string that is long enough to be on the heap, always")
 fn f() usize { var l = List[String].new
  l.push(move big())
- var n usize = 0
+ var n: usize = 0
  for s in l { n += take(move s) }
  n }
 === move_swapout E0201
 package a
-struct Box { s String, n u32 }
-fn take(move s String) usize = s.len
+struct Box { s: String, n: u32 }
+fn take(move s: String) usize = s.len
 fn big() String = String.from("a string that is long enough to be on the heap, always")
-impl Box { mut fn swap(move s String) String { let old = move self.s
+impl Box { mut fn swap(move s: String) String { let old = move self.s
  self.s = move s
  old } }
 fn f() usize { var b = Box{s: big(), n: 1}
  b.swap(big()).len + b.s.len }
 === let_assign E0303
 package a
-struct S { a u32 }
+struct S { a: u32 }
 impl S { mut fn inc() { self.a += 1 } }
-fn f() { let x u32 = 1
+fn f() { let x: u32 = 1
  x = 2 }
 === let_compound E0303
 package a
-struct S { a u32 }
+struct S { a: u32 }
 impl S { mut fn inc() { self.a += 1 } }
-fn f() { let x u32 = 1
+fn f() { let x: u32 = 1
  x += 2 }
 === let_field E0303
 package a
-struct S { a u32 }
+struct S { a: u32 }
 impl S { mut fn inc() { self.a += 1 } }
-fn f(s S) { let t = s
+fn f(s: S) { let t = s
  t.a = 2 }
 === let_array_element E0303
 package a
-struct S { a u32 }
+struct S { a: u32 }
 impl S { mut fn inc() { self.a += 1 } }
 fn f() { let a = [1.u32, 2]
  a[0] = 2 }
 === let_mut_method E0303
 package a
-struct S { a u32 }
+struct S { a: u32 }
 impl S { mut fn inc() { self.a += 1 } }
-fn f(s S) { let t = s
+fn f(s: S) { let t = s
  t.inc() }
 === let_push E0303
 package a
-struct S { a u32 }
+struct S { a: u32 }
 impl S { mut fn inc() { self.a += 1 } }
 fn f() { let l = List[u32].new
  l.push(1) }
 === let_mut_argument E0303
 package a
-struct S { a u32 }
+struct S { a: u32 }
 impl S { mut fn inc() { self.a += 1 } }
-fn g(mut x u32) { x = 1 }
-fn f() { let x u32 = 1
+fn g(mut x: u32) { x = 1 }
+fn f() { let x: u32 = 1
  g(mut x) }
 === let_addr_mut E0303
 package a
-struct S { a u32 }
+struct S { a: u32 }
 impl S { mut fn inc() { self.a += 1 } }
-fn g(p *mut u32) {}
-fn f() { let x u32 = 1
+fn g(p: *mut u32) {}
+fn f() { let x: u32 = 1
  g(&mut x) }
 === let_mut_slice E0303
 package a
-struct S { a u32 }
+struct S { a: u32 }
 impl S { mut fn inc() { self.a += 1 } }
-fn g(mut s []u32) { s[0] = 1 }
+fn g(mut s: []u32) { s[0] = 1 }
 fn f() { let a = [1.u32, 2]
  g(mut a[..<]) }
 === let_own E0303
 package a
-struct S { a u32 }
+struct S { a: u32 }
 impl S { mut fn inc() { self.a += 1 } }
 fn f() { let o = Own[u32].new(1)
  *o = 2 }
 === let_tuple E0303
 package a
-struct S { a u32 }
+struct S { a: u32 }
 impl S { mut fn inc() { self.a += 1 } }
 fn f() { let (a, b) = (1.u32, 2.u32)
  a = b }
 === let_cascade E0303
 package a
-struct S { a u32 }
+struct S { a: u32 }
 impl S { mut fn inc() { self.a += 1 } }
-fn f(s S) { let t = s
+fn f(s: S) { let t = s
  t ..a = 2 }
 === parameter_assign E0303
 package a
-struct S { a u32 }
+struct S { a: u32 }
 impl S { mut fn inc() { self.a += 1 } }
-fn f(x u32) { x = 2 }
+fn f(x: u32) { x = 2 }
 === parameter_field E0303
 package a
-struct S { a u32 }
+struct S { a: u32 }
 impl S { mut fn inc() { self.a += 1 } }
-fn f(s S) { s.a = 2 }
+fn f(s: S) { s.a = 2 }
 === self_in_read_method E0303
 package a
-struct S { a u32 }
+struct S { a: u32 }
 impl S { mut fn inc() { self.a += 1 } }
 impl S { fn f() { self.a = 2 } }
 === loop_variable E0303
 package a
-struct S { a u32 }
+struct S { a: u32 }
 impl S { mut fn inc() { self.a += 1 } }
 fn f() { for i in 0.u32..<3 { i = 2 } }
 === pattern_binding E0303
 package a
-struct S { a u32 }
+struct S { a: u32 }
 impl S { mut fn inc() { self.a += 1 } }
-fn f(x u32 | None) { if x { v u32 => v = 1
+fn f(x: u32 | None) { if x { v: u32 => v = 1
  none => {} } }
 === let_in_closure E0303
 package a
-struct S { a u32 }
+struct S { a: u32 }
 impl S { mut fn inc() { self.a += 1 } }
-fn g(h fn(u32)) { h(1) }
-fn f() { let n u32 = 0
- g(|x u32| { n += x }) }
+fn g(h: fn(u32)) { h(1) }
+fn f() { let n: u32 = 0
+ g(|x: u32| { n += x }) }
 === narrowed_to_wrong_union E0201
 package a
-struct A { v u32 }
-struct B { v u32 }
-fn f(x u32 | A | B | None) { if x is A || x is u32 { let e A | B = x } }
+struct A { v: u32 }
+struct B { v: u32 }
+fn f(x: u32 | A | B | None) { if x is A || x is u32 { let e: A | B = x } }
 === not_narrowed_or E0201
 package a
-struct A { v u32 }
-struct B { v u32 }
-fn f(x u32 | A | B, c bool) { if x is A || c { let e A | B = x } }
+struct A { v: u32 }
+struct B { v: u32 }
+fn f(x: u32 | A | B, c: bool) { if x is A || c { let e: A | B = x } }
 === list_clone_noncopy E0201
 package a
 @noncopy
-struct S { v u32 }
-fn f(l List[S]) usize { let c = l.clone
+struct S { v: u32 }
+fn f(l: List[S]) usize { let c = l.clone
  c.len }
 === list_clone_owner E0201
 package a
-struct S { v String }
-fn f(l List[S]) usize { let c = l.clone
+struct S { v: String }
+fn f(l: List[S]) usize { let c = l.clone
  c.len }
 === read_line_argument E0201
 package a
 fn f() String | None = os.readLine("x")
 === math_method_arguments E0201
 package a
-fn f(x f64) f64 = x.pow(2.0, 3.0)
+fn f(x: f64) f64 = x.pow(2.0, 3.0)
 === math_field_arguments E0201
 package a
-fn f(x f32) f32 = x.atan2
+fn f(x: f32) f32 = x.atan2
 === math_function_arguments E0201
 package a
-fn f(x f64) f64 = math.fma(x, 2.0)
+fn f(x: f64) f64 = math.fma(x, 2.0)
 === math_integer E0201
 package a
-fn f(x u32) u32 = math.sin(x)
+fn f(x: u32) u32 = math.sin(x)
 === clamp_arguments E0201
 package a
-fn f(x f64) f64 = x.clamp(1.0)
+fn f(x: f64) f64 = x.clamp(1.0)
 === math_mixed_integers E0201
 package a
-fn f(x u32, y i32) u32 = x.max(y)
+fn f(x: u32, y: i32) u32 = x.max(y)
 === math_const_in_array E0201
 package a
-const T [2]f64 = [0.0, math.sin(1.0)]
+const T: [2]f64 = [0.0, math.sin(1.0)]
 === math_const_behind_name E0201
 package a
-const S f64 = math.sin(1.0)
-const T [2]f64 = [0.0, S * 2.0]
+const S: f64 = math.sin(1.0)
+const T: [2]f64 = [0.0, S * 2.0]
 === math_unknown_const E0201
 package a
 fn f() f64 = math.phi
@@ -1714,21 +1714,21 @@ pub fn main() {
 }
 === snake_case_endian_view E0201
 package a
-fn f(b []u8) usize = b.as_u16le.len
+fn f(b: []u8) usize = b.as_u16le.len
 === snake_case_endian_read E0201
 package a
-fn f(b []u8) u16 = b.read_u16le(0)
+fn f(b: []u8) u16 = b.read_u16le(0)
 === snake_case_lane_conversion E0201
 package a
-fn f(v u32x4) f32x4 = v.to_f32x4
+fn f(v: u32x4) f32x4 = v.to_f32x4
 === snake_case_attribute E0201
 package a
 @unsafe_send
-struct S { p *const u8 }
+struct S { p: *const u8 }
 === const_arg_not_constant E0201
 package a
-struct S { n u32 }
-impl S { fn go[W u32](x u32) u32 = x << W }
+struct S { n: u32 }
+impl S { fn go[W: u32](x: u32) u32 = x << W }
 pub fn main() {
     let s = S{n: 1}
     let w = 3.u32
@@ -1736,32 +1736,32 @@ pub fn main() {
 }
 === const_arg_not_inferred E0201
 package a
-struct S { n u32 }
-impl S { fn go[W u32](x u32) u32 = x << W }
+struct S { n: u32 }
+impl S { fn go[W: u32](x: u32) u32 = x << W }
 pub fn main() {
     let s = S{n: 1}
     printU64(s.go(1).u64)
 }
 === const_arg_does_not_fit E0201
 package a
-fn go[W u8](x u32) u32 = x << W.u32
+fn go[W: u8](x: u32) u32 = x << W.u32
 pub fn main() { printU64(go[256](1).u64) }
 === const_arg_too_many E0201
 package a
-struct S { n u32 }
-impl S { fn go[W u32](x u32) u32 = x << W }
+struct S { n: u32 }
+impl S { fn go[W: u32](x: u32) u32 = x << W }
 pub fn main() {
     let s = S{n: 1}
     printU64(s.go[1, 2](1).u64)
 }
 === loop_bound_does_not_fit E0201
 package a
-fn byte(x u8) u8 = x
+fn byte(x: u8) u8 = x
 pub fn main() { for i in 0..<256 { printU64(byte(i).u64) } }
 === loop_variable_two_types E0201
 package a
-fn f(x u32) u32 = x
-fn g(x u16) u16 = x
+fn f(x: u32) u32 = x
+fn g(x: u16) u16 = x
 pub fn main() { for i in 0..<4 { printU64(f(i).u64 + g(i).u64) } }
 === array_fill_owned E0201
 package a
@@ -1779,19 +1779,19 @@ pub fn main() {
 === let_bits_literal E0201
 package a
 pub fn main() {
-    let bits(1, a u7) = 200.u8
+    let bits(1, a: u7) = 200.u8
     printU64(a.u64)
 }
 === let_bits_width E0401
 package a
 pub fn main() {
-    let bits(a u7) = 200.u16
+    let bits(a: u7) = 200.u16
     printU64(a.u64)
 }
 === bits_number_width E0101
 package a
 pub fn main() {
-    let bits(a 0, b 65) = 1.u8
+    let bits(a: 0, b: 65) = 1.u8
     printU64(b.u64)
 }
 === inline_if_expression E0201
@@ -1832,61 +1832,61 @@ pub fn main() {
 }
 === const_arg_hidden_by_variable E0201
 package a
-const N u32 = 3
-fn w[N u32]() u32 = N
+const N: u32 = 3
+fn w[N: u32]() u32 = N
 pub fn main() {
     let N = 5.u32
     printU64(w[N]().u64)
 }
 === convert_to_parameter_not_a_number E0201
 package a
-struct P { v u32 }
-fn f[T](x u32) T = x.T
+struct P { v: u32 }
+fn f[T](x: u32) T = x.T
 pub fn main() { let _ = f[P](1) }
 === convert_call_to_parameter_not_a_number E0201
 package a
-fn f[T](x u32) T = T(x)
+fn f[T](x: u32) T = T(x)
 pub fn main() { let _ = f[bool](1) }
 === widen_product E0201
 package a
 
-fn put(mut x u32) { x = 9 }
-fn f(x u32, w i32, b u8) {
-    let p u64 = x * x
+fn put(mut x: u32) { x = 9 }
+fn f(x: u32, w: i32, b: u8) {
+    let p: u64 = x * x
 }
 === widen_complement E0201
 package a
 
-fn put(mut x u32) { x = 9 }
-fn f(x u32, w i32, b u8) {
-    let q u32 = ~b
+fn put(mut x: u32) { x = 9 }
+fn f(x: u32, w: i32, b: u8) {
+    let q: u32 = ~b
 }
 === widen_signed_to_unsigned E0201
 package a
 
-fn put(mut x u32) { x = 9 }
-fn f(x u32, w i32, b u8) {
-    let r u32 = w
+fn put(mut x: u32) { x = 9 }
+fn f(x: u32, w: i32, b: u8) {
+    let r: u32 = w
 }
 === widen_narrow_size E0201
 package a
 
-fn put(mut x u32) { x = 9 }
-fn f(x u32, w i32, b u8) {
-    let t u8 = sizeOf(u32)
+fn put(mut x: u32) { x = 9 }
+fn f(x: u32, w: i32, b: u8) {
+    let t: u8 = sizeOf(u32)
 }
 === widen_mut_argument E0201
 package a
 
-fn put(mut x u32) { x = 9 }
-fn f(x u32, w i32, b u8) {
+fn put(mut x: u32) { x = 9 }
+fn f(x: u32, w: i32, b: u8) {
     var c = b
     put(mut c)
 }
 === arm_types_differ E0201
 package a
 
-fn f(op u32, a u32, b u64) u64 {
+fn f(op: u32, a: u32, b: u64) u64 {
     let q = if op { 1 => a, _ => b }
     q
 }
@@ -1903,22 +1903,22 @@ fn f() Str { let o = "x".toString
 pub fn main() { os.println(f()) }
 === str_return_through_call E0301
 package a
-fn id(s Str) Str = s
+fn id(s: Str) Str = s
 fn f() Str { let o = "x".toString
  id(o) }
 pub fn main() { os.println(f()) }
 === slice_return_through_call E0301
 package a
-fn id(s []u32) []u32 = s
-fn f() []u32 { let o [2]u32 = [1, 2]
+fn id(s: []u32) []u32 = s
+fn f() []u32 { let o: [2]u32 = [1, 2]
  id(o[0..<2]) }
 pub fn main() { printU64(f()[0].u64) }
 === str_return_union E0301
 package a
 fn f() Str | None { let o = "x".toString
- let v Str = o
+ let v: Str = o
  v }
-pub fn main() { if f() is s Str { os.println(s) } }
+pub fn main() { if f() is s: Str { os.println(s) } }
 === str_return_element E0301
 package a
 fn f() Str { var l = List[String].new
@@ -1928,14 +1928,14 @@ fn f() Str { var l = List[String].new
 pub fn main() { os.println(f()) }
 === str_return_pattern E0301
 package a
-struct A { s String }
+struct A { s: String }
 type E = A | None
-fn f() Str { let e E = A{s: "x".toString}
+fn f() Str { let e: E = A{s: "x".toString}
  if e { A{s} => s.asStr, _ => "" } }
 pub fn main() { os.println(f()) }
 === str_in_struct E0301
 package a
-struct H { s Str }
+struct H { s: Str }
 pub fn main() { let h = H{s: "lit"}
  os.println(h.s) }
 === str_in_list E0301
@@ -1948,8 +1948,8 @@ pub fn main() { var m = Map[u32, Str].new
  m.set(1, "lit") }
 === str_in_generic_struct E0301
 package a
-struct Box[T] { v T }
-impl Box[T] { static fn make(move v T) Box[T] = Box{v: move v} }
+struct Box[T] { v: T }
+impl Box[T] { static fn make(move v: T) Box[T] = Box{v: move v} }
 pub fn main() { let b = Box[Str].make(move "lit")
  os.println(b.v) }
 === str_push_while_borrowed E0302
@@ -1961,19 +1961,19 @@ pub fn main() { var o = "x".toString
 === str_implicit_push_while_borrowed E0302
 package a
 pub fn main() { var o = "x".toString
- let v Str = o
+ let v: Str = o
  o.push("y")
  os.println(v) }
 === str_call_result_while_borrowed E0302
 package a
-fn id(s Str) Str = s
+fn id(s: Str) Str = s
 pub fn main() { var o = "x".toString
  let v = id(o)
  o.push("y")
  os.println(v) }
 === str_second_source_while_borrowed E0302
 package a
-fn pick(a Str, b Str) Str = b
+fn pick(a: Str, b: Str) Str = b
 pub fn main() { let c = "x".toString
  var o = "x".toString
  let v = pick(c, o)
@@ -1988,7 +1988,7 @@ pub fn main() { var o = "x".toString
 === str_in_array_while_borrowed E0302
 package a
 pub fn main() { var o = "x".toString
- let t [2]Str = [o.asStr, "b"]
+ let t: [2]Str = [o.asStr, "b"]
  o.push("y")
  os.println(t[0]) }
 === str_through_if_while_borrowed E0302
@@ -1999,19 +1999,19 @@ pub fn main() { var o = "x".toString
  os.println(v) }
 === str_through_pattern_while_borrowed E0302
 package a
-fn first(s Str) Str | None = s
+fn first(s: Str) Str | None = s
 pub fn main() { var o = "x".toString
- if first(o) { v Str => { o.push("y")
+ if first(o) { v: Str => { o.push("y")
  os.println(v) }, _ => {} } }
 === str_through_is_while_borrowed E0302
 package a
-fn first(s Str) Str | None = s
+fn first(s: Str) Str | None = s
 pub fn main() { var o = "x".toString
- if first(o) is v Str { o.push("y")
+ if first(o) is v: Str { o.push("y")
  os.println(v) } }
 === str_through_opt_variable E0302
 package a
-fn first(s Str) Str | None = s
+fn first(s: Str) Str | None = s
 pub fn main() { var o = "x".toString
  let r = first(o)
  let v = r ?? ""
@@ -2019,7 +2019,7 @@ pub fn main() { var o = "x".toString
  os.println(v) }
 === str_move_while_borrowed E0302
 package a
-fn take(move s String) usize = s.len
+fn take(move s: String) usize = s.len
 pub fn main() { let o = "x".toString
  let v = o.asStr
  printU64(take(move o).u64)
@@ -2027,14 +2027,14 @@ pub fn main() { let o = "x".toString
 === str_assign_while_borrowed E0302
 package a
 pub fn main() { var o = "x".toString
- var v Str = ""
+ var v: Str = ""
  v = o
  o.push("y")
  os.println(v) }
 === str_of_temporary E0305
 package a
 fn mk() String = "x".toString
-pub fn main() { let v Str = mk()
+pub fn main() { let v: Str = mk()
  os.println(v) }
 === str_view_of_temporary E0305
 package a
@@ -2044,13 +2044,13 @@ pub fn main() { let v = mk().asStr
 === str_call_of_temporary E0305
 package a
 fn mk() String = "x".toString
-fn id(s Str) Str = s
+fn id(s: Str) Str = s
 pub fn main() { let v = id(mk())
  os.println(v) }
 === str_result_of_temporary E0305
 package a
 fn mk() String = "x".toString
-fn id(s Str) Str = s
+fn id(s: Str) Str = s
 pub fn main() { os.println(id(mk())) }
 === str_return_temporary E0305
 package a
@@ -2059,109 +2059,109 @@ fn f() Str = mk()
 pub fn main() { os.println(f()) }
 === str_outlives_block E0301
 package a
-pub fn main() { var v Str = ""
+pub fn main() { var v: Str = ""
  { let o = "x".toString
  v = o }
  os.println(v) }
 === let_borrow_return E0305
 package a
-struct P { a String }
-fn f(p P) String { let s = p.a
+struct P { a: String }
+fn f(p: P) String { let s = p.a
  s }
 pub fn main() { let p = P{a: "x".toString}
  os.println(f(p)) }
 === let_borrow_store E0305
 package a
-struct P { a String }
+struct P { a: String }
 pub fn main() { let p = P{a: "x".toString}
  let s = p.a
  var l = List[String].new
  l.push(s) }
 === let_borrow_move E0305
 package a
-struct P { a String }
+struct P { a: String }
 pub fn main() { let p = P{a: "x".toString}
  let s = p.a
  let t = move s
  os.println(t) }
 === mut_slice_needs_mut_array E0201
 package a
-fn bump(mut s []u32) { s[0] = 9 }
-pub fn main() { var a [2]u32 = [1, 2]
+fn bump(mut s: []u32) { s[0] = 9 }
+pub fn main() { var a: [2]u32 = [1, 2]
  bump(a) }
 === mut_slice_needs_mut_range E0201
 package a
-fn bump(mut s []u32) { s[0] = 9 }
-pub fn main() { var a [2]u32 = [1, 2]
+fn bump(mut s: []u32) { s[0] = 9 }
+pub fn main() { var a: [2]u32 = [1, 2]
  bump(a[0..<1]) }
 === mut_slice_needs_mut_slice E0201
 package a
-fn bump(mut s []u32) { s[0] = 9 }
-fn two(mut s []u32) { bump(s) }
-pub fn main() { var a [2]u32 = [1, 2]
+fn bump(mut s: []u32) { s[0] = 9 }
+fn two(mut s: []u32) { bump(s) }
+pub fn main() { var a: [2]u32 = [1, 2]
  two(mut a) }
 === mut_slice_of_let E0303
 package a
-fn bump(mut s []u32) { s[0] = 9 }
-pub fn main() { let a [2]u32 = [1, 2]
+fn bump(mut s: []u32) { s[0] = 9 }
+pub fn main() { let a: [2]u32 = [1, 2]
  bump(mut a) }
 === mut_slice_of_read_param E0303
 package a
-fn bump(mut s []u32) { s[0] = 9 }
-fn f(a [2]u32) { bump(mut a) }
-pub fn main() { let a [2]u32 = [1, 2]
+fn bump(mut s: []u32) { s[0] = 9 }
+fn f(a: [2]u32) { bump(mut a) }
+pub fn main() { let a: [2]u32 = [1, 2]
  f(a) }
 === mut_slice_local_of_let E0303
 package a
-pub fn main() { let a [2]u32 = [1, 2]
- let s mut []u32 = a
+pub fn main() { let a: [2]u32 = [1, 2]
+ let s: mut []u32 = a
  s[0] = 9 }
 === mut_slice_of_read_slice E0201
 package a
-fn bump(mut s []u32) { s[0] = 9 }
-fn f(s []u32) { bump(mut s) }
-pub fn main() { let a [2]u32 = [1, 2]
+fn bump(mut s: []u32) { s[0] = 9 }
+fn f(s: []u32) { bump(mut s) }
+pub fn main() { let a: [2]u32 = [1, 2]
  f(a) }
 === mut_slice_overlap E0302
 package a
-fn two(mut s []u32, t []u32) { s[0] = t[1] }
-pub fn main() { var a [2]u32 = [1, 2]
+fn two(mut s: []u32, t: []u32) { s[0] = t[1] }
+pub fn main() { var a: [2]u32 = [1, 2]
  two(mut a, a) }
 === mut_slice_state E0201
 package a
 @state
-struct S { n u32 }
+struct S { n: u32 }
 pub fn main() { let s = S{n: 1}
- var b [4]u8 = [0; 4]
+ var b: [4]u8 = [0; 4]
  let _ = s.saveState(b[0..<4]) }
 === pattern_replace_matched E0302
 package a
-struct A { s String }
-struct B { y u32 }
+struct A { s: String }
+struct B { y: u32 }
 type E = A | B
-pub fn main() { var e E = A{s: "x".toString}
+pub fn main() { var e: E = A{s: "x".toString}
  if e { A{s} => { e = B{y: 1}
  os.println(s) }, _ => {} } }
 === pattern_replace_matched_is E0302
 package a
-struct A { s String }
-struct B { y u32 }
+struct A { s: String }
+struct B { y: u32 }
 type E = A | B
-pub fn main() { var e E = A{s: "x".toString}
+pub fn main() { var e: E = A{s: "x".toString}
  if e is A{s} { e = B{y: 1}
  os.println(s) } }
 === pattern_replace_matched_bound E0302
 package a
-struct B { y u32 }
-pub fn main() { var e String | B = "x".toString
- if e { s String => { e = B{y: 1}
+struct B { y: u32 }
+pub fn main() { var e: String | B = "x".toString
+ if e { s: String => { e = B{y: 1}
  os.println(s) }, _ => {} } }
 === pattern_replace_matched_method E0302
 package a
-struct A { s String }
-struct B { y u32 }
+struct A { s: String }
+struct B { y: u32 }
 type E = A | B
-struct H { e E }
+struct H { e: E }
 impl H {
  mut fn reset() { e = B{y: 1} }
  mut fn go() { if e { A{s} => { reset()
@@ -2171,43 +2171,43 @@ pub fn main() { var h = H{e: A{s: "x".toString}}
  h.go() }
 === pattern_replace_matched_nested E0302
 package a
-struct A { s String }
-struct B { y u32 }
+struct A { s: String }
+struct B { y: u32 }
 type E = A | B
-pub fn main() { var e E = A{s: "x".toString}
+pub fn main() { var e: E = A{s: "x".toString}
  if e { A{s} => { for i in 0..<2 { e = B{y: 1}
  os.println(s) } }, _ => {} } }
 === pattern_replace_matched_tuple E0302
 package a
-pub fn main() { var e (String, u32) = ("x".toString, 1)
- if e { (s String, n u32) => { e = ("y".toString, n)
+pub fn main() { var e: (String, u32) = ("x".toString, 1)
+ if e { (s: String, n: u32) => { e = ("y".toString, n)
  os.println(s) } , _ => {} } }
 === guard_changes_matched E0302
 package a
-struct A { x u32 }
-struct B { y u32 }
+struct A { x: u32 }
+struct B { y: u32 }
 type E = A | B
-pub fn main() { var e E = A{x: 1}
+pub fn main() { var e: E = A{x: 1}
  if e { A{x} if { e = B{y: 7}
  true } => printU64(x.u64)
  _ => {} } }
 === closure_store E0301
 package a
-fn each(f fn(Str)) { let o = "x".toString
+fn each(f: fn(Str)) { let o = "x".toString
  f(o) }
-pub fn main() { var v Str = ""
- each(|s Str| { v = s })
+pub fn main() { var v: Str = ""
+ each(|s: Str| { v = s })
  os.println(v) }
 === out_param E0301
 package a
-fn set(mut d Str, s Str) { d = s }
-pub fn main() { var v Str = ""
+fn set(mut d: Str, s: Str) { d = s }
+pub fn main() { var v: Str = ""
  { let o = "x".toString
  set(mut v, o) }
  os.println(v) }
 === loop_carried E0302
 package a
-fn f(mut o String) { var v Str = ""
+fn f(mut o: String) { var v: Str = ""
  for i in 0..<3 { o.push("x")
  os.println(v)
  v = o } }
@@ -2216,13 +2216,13 @@ pub fn main() { var o = "x".toString
 === arr_elem_assign E0302
 package a
 pub fn main() { var o = "x".toString
- var t [2]Str = ["a", "b"]
+ var t: [2]Str = ["a", "b"]
  t[0] = o
  o.push("y")
  os.println(t[0]) }
 === arr_elem_scope E0301
 package a
-pub fn main() { var t [2]Str = ["a", "b"]
+pub fn main() { var t: [2]Str = ["a", "b"]
  { let o = "x".toString
  t[0] = o }
  os.println(t[0]) }
@@ -2234,13 +2234,13 @@ pub fn main() { let v = { let o = "x".toString
 === arm_value_owned E0301
 package a
 fn mk() String | None = "x".toString
-pub fn main() { let v = if mk() { s String => s.asStr, _ => "" }
+pub fn main() { let v = if mk() { s: String => s.asStr, _ => "" }
  os.println(v) }
 === arm_value_ref E0302
 package a
-struct A { s String }
+struct A { s: String }
 type E = A | None
-pub fn main() { var e E = A{s: "x".toString}
+pub fn main() { var e: E = A{s: "x".toString}
  let v = if e { A{s} => s.asStr, _ => "" }
  e = none
  os.println(v) }
@@ -2248,13 +2248,13 @@ pub fn main() { var e E = A{s: "x".toString}
 package a
 pub fn main() { var l = List[String].new
  l.push("a".toString)
- var v Str = ""
+ var v: Str = ""
  for s in l { v = s }
  l.clear()
  os.println(v) }
 === let_then_str E0302
 package a
-struct P { a String }
+struct P { a: String }
 pub fn main() { var p = P{a: "x".toString}
  let s = p.a
  let v = s.asStr
@@ -2274,7 +2274,7 @@ pub fn main() { var o = "x".toString
  o.push("abc") }
 === method_ret E0302
 package a
-struct N { name String }
+struct N { name: String }
 impl N { fn nm() Str = name
  mut fn set() { name = "z".toString } }
 pub fn main() { var n = N{name: "x".toString}
@@ -2283,44 +2283,44 @@ pub fn main() { var n = N{name: "x".toString}
  os.println(v) }
 === split_tuple E0302
 package a
-fn two(s Str) (Str, Str) = (s, s)
+fn two(s: Str) (Str, Str) = (s, s)
 pub fn main() { var o = "x".toString
  let (a, b) = two(o)
  o.push("y")
  os.println(b); os.println(a) }
 === nested_if E0201
 package a
-fn f(c bool) Str { let o = "x".toString
+fn f(c: bool) Str { let o = "x".toString
  if c { return "" }
  if o.len > 1 { if c { "a" } else { o } } else { "b" } }
 pub fn main() { os.println(f(true)) }
 === nested_pat E0302
 package a
-struct A { s String }
-struct B { a A | None }
+struct A { s: String }
+struct B { a: A | None }
 pub fn main() { var b = B{a: A{s: "x".toString}}
  if b.a { A{s} => { b = B{a: none}
  os.println(s) }, _ => {} } }
 === guard_mutcall E0302
 package a
-struct A { x u32 }
-struct B { y u32 }
+struct A { x: u32 }
+struct B { y: u32 }
 type E = A | B
-fn chg(mut e E) bool { e = B{y: 1}
+fn chg(mut e: E) bool { e = B{y: 1}
  true }
-pub fn main() { var e E = A{x: 1}
+pub fn main() { var e: E = A{x: 1}
  if e { A{x} if chg(mut e) => printU64(x.u64), _ => {} } }
 === is_and E0302
 package a
-struct A { s String }
+struct A { s: String }
 type E = A | None
-fn chg(mut e E) bool { e = none
+fn chg(mut e: E) bool { e = none
  true }
-pub fn main() { var e E = A{s: "x".toString}
+pub fn main() { var e: E = A{s: "x".toString}
  if e is A{s} && chg(mut e) && s.len > 0 { } }
 === mut_borrow_store E0301
 package a
-pub fn main() { var t [2]Str = ["a", "b"]
+pub fn main() { var t: [2]Str = ["a", "b"]
  { let o = "x".toString
  let d = mut t[0]
  d = o }
@@ -2332,140 +2332,140 @@ fn f() (Str, u32) { let o = "x".toString
 pub fn main() { os.println(f().0) }
 === closure_ret E0302
 package a
-fn call(f fn() Str) Str = f()
+fn call(f: fn() Str) Str = f()
 pub fn main() { var o = "x".toString
  let v = call(|| o.asStr)
  o.push("y")
  os.println(v) }
 === copyfrom E0301
 package a
-pub fn main() { var t [1]Str = ["a"]
+pub fn main() { var t: [1]Str = ["a"]
  { let o = "x".toString
- let q [1]Str = [o]
+ let q: [1]Str = [o]
  t.copyFrom(q) }
  os.println(t[0]) }
 === slice_of_local_arr E0301
 package a
-fn f() []u32 { let a [2]u32 = [1, 2]
- let s []u32 = a
+fn f() []u32 { let a: [2]u32 = [1, 2]
+ let s: []u32 = a
  s }
 pub fn main() { printU64(f()[0].u64) }
 === mut_slice_field E0303
 package a
-struct S { a [2]u32 }
-fn bump(mut s []u32) { s[0] = 1 }
-fn f(s S) { bump(mut s.a) }
+struct S { a: [2]u32 }
+fn bump(mut s: []u32) { s[0] = 1 }
+fn f(s: S) { bump(mut s.a) }
 pub fn main() { let s = S{a: [1, 2]}
  f(s) }
 === mut_ufcs E0303
 package a
-fn bump(mut s []u32) { s[0] = 1 }
-pub fn main() { let a [2]u32 = [1, 2]
+fn bump(mut s: []u32) { s[0] = 1 }
+pub fn main() { let a: [2]u32 = [1, 2]
  a.bump() }
 === mut_indirect E0201
 package a
-fn bump(mut s []u32) { s[0] = 1 }
-pub fn main() { var a [2]u32 = [1, 2]
+fn bump(mut s: []u32) { s[0] = 1 }
+pub fn main() { var a: [2]u32 = [1, 2]
  let f = &bump
  f(a) }
 === mut_ret E0303
 package a
-fn f(a [2]u32) mut []u32 = a
-pub fn main() { let a [2]u32 = [1, 2]
+fn f(a: [2]u32) mut []u32 = a
+pub fn main() { let a: [2]u32 = [1, 2]
  f(a)[0] = 9 }
 === savestate_let E0303
 package a
 @state
-struct S { n u32 }
+struct S { n: u32 }
 pub fn main() { let s = S{n: 1}
- let b [4]u8 = [0; 4]
+ let b: [4]u8 = [0; 4]
  let _ = s.saveState(mut b[0..<4]) }
 === savestate_ro E0201
 package a
 @state
-struct S { n u32 }
-fn f(s S, b []u8) { let _ = s.saveState(mut b) }
+struct S { n: u32 }
+fn f(s: S, b: []u8) { let _ = s.saveState(mut b) }
 pub fn main() {}
 === spawn_local E0310
 package a
 import std.thread
-fn w(s Str) { os.println(s) }
+fn w(s: Str) { os.println(s) }
 pub fn main() { let o = "x".toString
  let h = spawn w(o)
  h.join() }
 === become_str E0306
 package a
-fn g(s Str) u32 = s.len.u32
-fn f() u32 { let o [4]u8 = [0; 4]
+fn g(s: Str) u32 = s.len.u32
+fn f() u32 { let o: [4]u8 = [0; 4]
  become h(o) }
-fn h(s []u8) u32 = s.len.u32
+fn h(s: []u8) u32 = s.len.u32
 pub fn main() { let _ = f() }
 === generic_pair E0301
 package a
-struct Pair[A, B] { a A, b B }
-impl Pair[A, B] { static fn make(move a A, move b B) Pair[A, B] = Pair{a: move a, b: move b} }
+struct Pair[A, B] { a: A, b: B }
+impl Pair[A, B] { static fn make(move a: A, move b: B) Pair[A, B] = Pair{a: move a, b: move b} }
 pub fn main() { let o = "x".toString
  let p = Pair[Str, u32].make(move o.asStr, move 1)
  os.println(p.a) }
 === union_not_all_members E0201
 package a
-struct A { n u32 }
-struct B { n u32 }
-struct C { n u32 }
-fn f(x A | B | C) A | B = x
+struct A { n: u32 }
+struct B { n: u32 }
+struct C { n: u32 }
+fn f(x: A | B | C) A | B = x
 === option_not_all_members E0201
 package a
-struct A { n u32 }
-fn f(x u32 | None) u32 | A = x
+struct A { n: u32 }
+fn f(x: u32 | None) u32 | A = x
 === union_widening_mut E0201
 package a
-struct A { n u32 }
-struct B { n u32 }
-fn g(mut x A | B | None) { x = none }
-fn f() { var x A | B = A{n: 1}
+struct A { n: u32 }
+struct B { n: u32 }
+fn g(mut x: A | B | None) { x = none }
+fn f() { var x: A | B = A{n: 1}
  g(mut x) }
 === union_widening_in_list E0201
 package a
-struct A { n u32 }
-struct B { n u32 }
-fn f(l List[A | B]) usize = g(l)
-fn g(l List[A | B | None]) usize = l.len
+struct A { n: u32 }
+struct B { n: u32 }
+fn f(l: List[A | B]) usize = g(l)
+fn g(l: List[A | B | None]) usize = l.len
 === error_struct_dropped E0412
 package a
-error struct Bad { line u32 }
+error struct Bad { line: u32 }
 fn f() u32 | Bad = Bad{line: 1}
 fn g() { f() }
 === block_value_moves E0305
 package a
-fn h(x String) usize = x.len
-fn f(c bool) usize {
+fn h(x: String) usize = x.len
+fn f(c: bool) usize {
     let s = "abc".toString
     let n = h(if c { s } else { String.new })
     n + s.len
 }
 === block_value_moves_into_union E0305
 package a
-fn h(x String | None) usize = if x { s String => s.len, none => 0 }
-fn f(c bool) usize {
+fn h(x: String | None) usize = if x { s: String => s.len, none => 0 }
+fn f(c: bool) usize {
     let s = "abc".toString
     let n = h(if c { s } else { none })
     n + s.len
 }
 === block_value_moves_in_loop E0305
 package a
-fn h(x String) usize = x.len
-fn f(c bool) usize {
+fn h(x: String) usize = x.len
+fn f(c: bool) usize {
     let s = "abc".toString
-    var n usize = 0
+    var n: usize = 0
     for i in 0..<3 { n += h(if c { s } else { String.new }) }
     n
 }
 === second_pattern_name_borrows E0302
 package a
-struct P { a String, b String }
-struct Q { n u32 }
+struct P { a: String, b: String }
+struct Q { n: u32 }
 fn f() {
-    var x P | Q = P{a: "a".toString, b: "b".toString}
+    var x: P | Q = P{a: "a".toString, b: "b".toString}
     if x {
         P{a, b} => {
             x = Q{n: 1}
@@ -2476,102 +2476,102 @@ fn f() {
 }
 === collapsed_pop E0201
 package a
-fn f(mut l List[u32 | None]) { let _ = l.pop() }
+fn f(mut l: List[u32 | None]) { let _ = l.pop() }
 === collapsed_get E0201
 package a
-fn f(m Map[u32, String | None]) bool = m.get(1) == none
+fn f(m: Map[u32, String | None]) bool = m.get(1) == none
 === collapsed_generic_result E0201
 package a
-fn wrap[T](x T) T | None = x
-fn f(x u32 | None) { let _ = wrap(x) }
+fn wrap[T](x: T) T | None = x
+fn f(x: u32 | None) { let _ = wrap(x) }
 === collapsed_generic_error E0201
 package a
 error enum Bad { A }
-fn res[T](x T) T | Bad = x
-fn f(b u32 | Bad) { let _ = res(b) }
+fn res[T](x: T) T | Bad = x
+fn f(b: u32 | Bad) { let _ = res(b) }
 === collapsed_generic_field E0201
 package a
-struct Box[T] { v T | None }
-fn f(x u32 | None) { let _ Box[u32 | None] = Box{v: x} }
+struct Box[T] { v: T | None }
+fn f(x: u32 | None) { let _: Box[u32 | None] = Box{v: x} }
 === collapsed_alias E0201
 package a
 error enum Bad { A }
 type R[T] = T | Bad
-fn f(b Bad) R[Bad] = b
+fn f(b: Bad) R[Bad] = b
 === tuple_names_swapped E0201
 package a
-fn size() (w u32, h u32) = (w: 1, h: 2)
-fn f() { let _ (h u32, w u32) = size() }
+fn size() (w: u32, h: u32) = (w: 1, h: 2)
+fn f() { let _: (h: u32, w: u32) = size() }
 === tuple_literal_names_swapped E0201
 package a
-fn size() (w u32, h u32) = (h: 1, w: 2)
+fn size() (w: u32, h: u32) = (h: 1, w: 2)
 === tuple_names_in_list E0201
 package a
-fn f(mut l List[(a u32, b u32)], p (x u32, y u32)) { l.push(p) }
+fn f(mut l: List[(a: u32, b: u32)], p: (x: u32, y: u32)) { l.push(p) }
 === tuple_names_of_lists E0201
 package a
-fn g(l List[(x u32, y u32)]) usize = l.len
-fn f(l List[(a u32, b u32)]) usize = g(l)
+fn g(l: List[(x: u32, y: u32)]) usize = l.len
+fn f(l: List[(a: u32, b: u32)]) usize = g(l)
 === tuple_names_mut E0201
 package a
-fn g(mut p (u32, u32)) { p.0 = 1 }
-fn f() { var s (w u32, h u32) = (1, 2)
+fn g(mut p: (u32, u32)) { p.0 = 1 }
+fn f() { var s: (w: u32, h: u32) = (1, 2)
  g(mut s) }
 === union_impl_builtin_member E0201
 package a
-struct A { n u32 }
+struct A { n: u32 }
 type X = A | u32
 impl X { fn f() u32 = 1 }
 === union_impl_none_member E0201
 package a
-struct A { n u32 }
+struct A { n: u32 }
 type X = A | None
 impl X { fn f() u32 = 1 }
 === union_impl_generic_alias E0201
 package a
-struct A { n u32 }
-struct B { n u32 }
+struct A { n: u32 }
+struct B { n: u32 }
 type X[T] = A | T
 impl X { fn f() u32 = 1 }
 === impl_of_plain_alias E0201
 package a
-struct A { n u32 }
+struct A { n: u32 }
 type X = A
 impl X { fn f() u32 = 1 }
 === union_impl_same_method_twice E0201
 package a
-struct A { n u32 }
-struct B { n u32 }
+struct A { n: u32 }
+struct B { n: u32 }
 type X = A | B
 type Y = B | A
 impl X { fn f() u32 = 1 }
 impl Y { fn f() u32 = 2 }
 === union_impl_mut_method_ends_narrowing E0201
 package a
-struct A { n u32 }
-struct B { n u32 }
-struct C { n u32 }
+struct A { n: u32 }
+struct B { n: u32 }
+struct C { n: u32 }
 type E = A | B | C
 impl E { mut fn reset() { self = A{n: 1} } }
-fn f(x E) {
+fn f(x: E) {
     var e = x
     if e is B || e is C {
         e.reset()
-        let y B | C = e
+        let y: B | C = e
     }
 }
 === union_impl_mut_method_in_loop E0201
 package a
-struct A { n u32 }
-struct B { n u32 }
+struct A { n: u32 }
+struct B { n: u32 }
 type E = A | B
 impl E { mut fn reset() { self = A{n: 1} } }
-fn f(x E) u32 {
+fn f(x: E) u32 {
     var e = x
-    var r u32 = 0
+    var r: u32 = 0
     if e is B {
         for i in 0..<2 {
-            let y B = e
+            let y: B = e
             e.reset()
         }
     }
@@ -2579,44 +2579,44 @@ fn f(x E) u32 {
 }
 === union_impl_mut_method_of_read_param E0303
 package a
-struct A { n u32 }
-struct B { n u32 }
+struct A { n: u32 }
+struct B { n: u32 }
 type E = A | B
 impl E { mut fn reset() { self = A{n: 1} } }
-fn f(e E) { e.reset() }
+fn f(e: E) { e.reset() }
 === union_impl_unknown_method E0201
 package a
-struct A { n u32 }
-struct B { n u32 }
+struct A { n: u32 }
+struct B { n: u32 }
 type E = A | B
-fn f(e E) u32 { if e is A { return e.zork() }
+fn f(e: E) u32 { if e is A { return e.zork() }
  0 }
 === if_mut_changes_value_in_use E0302
 package a
-struct P { a String; n u32 }
+struct P { a: String; n: u32 }
 type U = P | u32 | None
-fn f(mut u U) {
+fn f(mut u: U) {
     if mut u { P{a} => { u = none; a.push("x") }, _ => {} }
 }
-fn m() { var u U = none; f(mut u) }
+fn m() { var u: U = none; f(mut u) }
 === if_mut_of_read_param E0303
 package a
-struct P { a String; n u32 }
+struct P { a: String; n: u32 }
 type U = P | u32 | None
-fn f(u U) { if mut u { P{n} => n = 1, _ => {} } }
+fn f(u: U) { if mut u { P{n} => n = 1, _ => {} } }
 fn m() { f(none) }
 === if_mut_of_call_result E0201
 package a
-struct P { a String; n u32 }
+struct P { a: String; n: u32 }
 fn mk() P = P{a: String.new, n: 1}
 fn m() { if mut mk() { P{n} => n = 1 } }
 === if_mut_of_let E0303
 package a
-struct P { a String; n u32 }
+struct P { a: String; n: u32 }
 fn m() { let p = P{a: String.new, n: 1}; if mut p { P{n} => n = 1 } }
 === if_mut_field_and_name E0302
 package a
-struct P { a String; n u32 }
+struct P { a: String; n: u32 }
 fn m() { var p = P{a: String.new, n: 1}; if mut p { P{n} => { p.n = 3; n = 1 } } }
 === if_mut_of_integer E0201
 package a
@@ -2628,75 +2628,75 @@ fn m() { var p = true; if mut p { p = false } }
 package a
 error struct E1 {}
 error struct E2 {}
-fn m() { var p u32 | E1 | E2 = 3; if mut p { e Error => {}, _ => {} } }
+fn m() { var p: u32 | E1 | E2 = 3; if mut p { e: Error => {}, _ => {} } }
 === if_mut_guard_changes_name E0303
 package a
-struct P { a String; n u32 }
-fn ch(mut n u32) bool { n = 2; true }
-fn m() { var p u32 | None = 3; if mut p { n u32 if ch(mut n) => {}, _ => {} } }
+struct P { a: String; n: u32 }
+fn ch(mut n: u32) bool { n = 2; true }
+fn m() { var p: u32 | None = 3; if mut p { n: u32 if ch(mut n) => {}, _ => {} } }
 === assign_owned_without_move E0305
 package a
-fn f(move s String, mut out String) { out = s }
+fn f(move s: String, mut out: String) { out = s }
 === var_owned_without_move E0305
 package a
-fn f(move s String) { var t = s
+fn f(move s: String) { var t = s
  t.push("x") }
 === literal_owned_without_move E0305
 package a
-struct R { a String }
-fn f(move s String) R = R{a: s}
+struct R { a: String }
+fn f(move s: String) R = R{a: s}
 === branch_owned_without_move E0305
 package a
-fn f(move s String, c bool) usize { let t = if c { s } else { String.new }
+fn f(move s: String, c: bool) usize { let t = if c { s } else { String.new }
  t.len }
 === union_from_owned_without_move E0305
 package a
-fn f(move s String) { let t String | None = s }
+fn f(move s: String) { let t: String | None = s }
 === field_owned_without_move E0305
 package a
-struct R { a String }
-fn f(mut r R, mut out String) { out = r.a }
+struct R { a: String }
+fn f(mut r: R, mut out: String) { out = r.a }
 === let_of_variable_borrows E0302
 package a
-fn f(move s String) usize { let t = s
+fn f(move s: String) usize { let t = s
  let u = move s
  t.len + u.len }
 === let_of_variable_cannot_leave E0305
 package a
-fn f(move s String) String { let t = s
+fn f(move s: String) String { let t = s
  t }
 === mut_borrow_while_part_in_use E0302
 package a
-struct R { a String }
-fn f(mut r R) usize { let a = r.a
+struct R { a: String }
+fn f(mut r: R) usize { let a = r.a
  let m = mut r
  m.a = String.new
  a.len }
 === closure_changes_borrowed E0302
 package a
-struct R { a String }
-fn run(f fn()) { f() }
-fn f(mut r R) usize { let a = r.a
+struct R { a: String }
+fn run(f: fn()) { f() }
+fn f(mut r: R) usize { let a = r.a
  run(|| { r.a.push("x") })
  a.len }
 === closure_assigns_borrowed E0302
 package a
-struct R { a String }
-fn run(f fn()) { f() }
-fn f(mut r R) usize { let a = r.a
+struct R { a: String }
+fn run(f: fn()) { f() }
+fn f(mut r: R) usize { let a = r.a
  run(|| { r.a = String.new })
  a.len }
 === nested_closure_changes_borrowed E0302
 package a
-struct R { a String }
-fn run(f fn()) { f() }
-fn f(mut r R) usize { let a = r.a
+struct R { a: String }
+fn run(f: fn()) { f() }
+fn f(mut r: R) usize { let a = r.a
  run(|| { run(|| { r.a = String.new }) })
  a.len }
 === borrow_in_closure E0302
 package a
-struct R { a String }
-fn run(f fn()) { f() }
-fn f(mut r R) { run(|| { let a = r.a
+struct R { a: String }
+fn run(f: fn()) { f() }
+fn f(mut r: R) { run(|| { let a = r.a
  r.a = String.new
  printU64(a.len.u64) }) }

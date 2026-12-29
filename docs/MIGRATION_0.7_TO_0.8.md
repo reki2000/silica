@@ -29,7 +29,7 @@ All built-in functions, stdlib/container methods, and multi-word attributes move
 
 ### 1.2 Payload `enum` Variants and `error X {}` Removed (`E0101`)
 
-`enum` now declares **constant / tag enumerations only** (with an optional backing integer type `enum Color : u8 { ... }`). Variants with payloads such as `enum Expr { Add(u32, u32) }` are rejected with `E0101`.
+`enum` now declares **constant / tag enumerations only** (with an optional backing integer type `enum Color: u8 { ... }`). Variants with payloads such as `enum Expr { Add(u32, u32) }` are rejected with `E0101`.
 
 Replace payload enums with **`struct`s + a transparent `type` union alias** and **`struct` destructuring patterns**:
 
@@ -54,13 +54,13 @@ let x = Expr.Add(1, 2)
 
 **After (v0.8):**
 ```silica
-struct Lit { val i64 }
-struct Add { lhs usize, rhs usize }
+struct Lit { val: i64 }
+struct Add { lhs: usize, rhs: usize }
 struct Empty {}
 
 type Expr = Lit | Add | Empty
 
-fn eval(e Expr) i64 {
+fn eval(e: Expr) i64 {
     if e {
         Lit{val} => val
         Add{lhs, rhs} => (lhs + rhs).i64
@@ -68,16 +68,16 @@ fn eval(e Expr) i64 {
     }
 }
 
-let x Expr = Add{lhs: 1, rhs: 2}
+let x: Expr = Add{lhs: 1, rhs: 2}
 ```
 
-`impl Expr { fn eval() ... }` stays as it is when all members are structs of the package. With other members, `None` included, use a free function: `fn eval(e Expr) ...`, which can be called as `x.eval()` too. To change a payload in place, write `if mut e { Lit{val} => val += 1, _ => {} }`.
+`impl Expr { fn eval() ... }` stays as it is when all members are structs of the package. With other members, `None` included, use a free function: `fn eval(e: Expr) ...`, which can be called as `x.eval()` too. To change a payload in place, write `if mut e { Lit{val} => val += 1, _ => {} }`.
 
 `error X { ... }` is now `error enum X { ... }`. An error that carries data is an `error struct`:
 
 ```silica
 error enum IoErr { NotFound, Denied }
-error struct ParseErr { line u32, msg String }
+error struct ParseErr { line: u32, msg: String }
 type AppErr = IoErr | ParseErr
 ```
 
@@ -98,7 +98,7 @@ var v = move items[i]  // OK: moves ownership into a mutable variable
 A call shows each argument that it can change, slices and whole arrays too:
 
 ```silica
-fn fill(mut dst []u32, src []u32) { dst.copyFrom(src) }   // was: dst mut []u32
+fn fill(mut dst: []u32, src: []u32) { dst.copyFrom(src) }   // was: dst mut []u32
 fill(mut b[4..<8], a[0..<4])                              // was: fill(b[4..<8], a[0..<4])
 s.saveState(mut buf)                                      // was: s.saveState(buf)
 ```
@@ -111,11 +111,11 @@ A `Str` cannot be stored in a `struct`, `enum`, `List`, `Map` or `Own`, and it c
 
 | Before | Now |
 | :--- | :--- |
-| `struct Config { label Str }`, `label: "x"` | `struct Config { label String }`, `label: "x".toString` |
+| `struct Config { label: Str }`, `label: "x"` | `struct Config { label: String }`, `label: "x".toString` |
 | `Map[Str, u64]` | `Map[String, u64]` |
 | `let v = o.asStr; o.push("x"); use(v)` | use `v` before the change, or `let v = o.clone` |
 | returning a `Str` of a local `String` | return the `String` |
-| `let v Str = name()` with `fn name() String` | `let s = name()`, then `s` or `s.asStr` |
+| `let v: Str = name()` with `fn name() String` | `let s = name()`, then `s` or `s.asStr` |
 
 `gpu.DeviceConfig` and `gpu.TextureConfig` have `String` labels for this reason.
 
@@ -131,9 +131,9 @@ A `Str` cannot be stored in a `struct`, `enum`, `List`, `Map` or `Own`, and it c
 `pop`, `get` and `remove` are errors when the element already has `None`, and so is each generic `T | None` or `T | E` whose `T` has that member. The result could not tell the cases apart. Put the element in a tuple with one name:
 
 ```silica
-var l = List[(v u32 | None)].new      // was: List[u32 | None]
+var l = List[(v: u32 | None)].new      // was: List[u32 | None]
 l.push((v: none))
-if l.pop() { e (v u32 | None) => use(e.v), none => {} }
+if l.pop() { e: (v: u32 | None) => use(e.v), none => {} }
 ```
 
 ### 1.8 Warning `W0202` on Redundant Literal Conversions
@@ -143,6 +143,19 @@ Because integers now widen implicitly where no value changes, redundant literal 
 ### 1.9 Struct Parameters Passed by Value in `extern "C"` and `@export` Functions
 
 Read-only struct parameters in `extern "C"` and `@export` functions are now passed by value to match the C ABI (instead of as `const T*`). Taking a Silica function pointer (`&f`) to an exported function that takes a struct by value is rejected (`E0201`).
+
+### 1.10 A Colon Between a Name and Its Type (`E0101`)
+
+| Before | Now |
+| :--- | :--- |
+| `const N u32 = 4`, `let a Str = s` | `const N: u32 = 4`, `let a: Str = s` |
+| `struct P { x f32 }`, `bitstruct F : u8 { z u1 }` | `struct P { x: f32 }`, `bitstruct F: u8 { z: u1 }` |
+| `fn f[T, N usize](mut a [N]T) u32` | `fn f[T, N: usize](mut a: [N]T) u32` |
+| `v u32 => v`, `x is v u32` | `v: u32 => v`, `x is v: u32` |
+| `(w u32, h u32)`, `\|x u32\| x + 1` | `(w: u32, h: u32)`, `\|x: u32\| x + 1` |
+| `bits(op 6, imm i16)` | `bits(op: 6, imm: i16)` |
+
+A return type, and the type of a tuple element without a name, have no colon. `slc fmt <dir>` adds the colons to each file of the directory (not of the ones below it) that has no other syntax error, so correct the other `E0101` errors first.
 
 ---
 
@@ -185,8 +198,8 @@ out.push(f"#{idx:04x} = {name}\n")   // writes straight into `out`
 
 ```silica
 struct Config {
-    host Str = "localhost"
-    port u16 = 8080
+    host: Str = "localhost"
+    port: u16 = 8080
 }
 
 let c1 = Config{..}                // all defaults
@@ -200,7 +213,7 @@ Named `bitstruct` fields also support `= IntLit` defaults alongside `..` and `..
 
 - **String literal patterns**: `if tok { "auto" | "break" => 1, _ => 0 }`.
 - **Struct destructuring**: `Add{lhs, rhs} => ...`, `Add{lhs: l, ..} => ...`.
-- **Tuple patterns & guards**: `if (a, b) { (x u32, y u32) if x == y => x, _ => 0 }`.
+- **Tuple patterns & guards**: `if (a, b) { (x: u32, y: u32) if x == y => x, _ => 0 }`.
 - **`expr is Pattern` + `&&` binding propagation**:
   ```silica
   if expr is Add{lhs, rhs} && lhs == rhs {
@@ -211,8 +224,8 @@ Named `bitstruct` fields also support `= IntLit` defaults alongside `..` and `..
 ### 2.6 `type` Aliases, `enum : BackingType`, Named Tuples & Niche Optimization
 
 - **Transparent `type` aliases**: `type Expr = Lit | Add`, `type Result[T] = T | IoErr`.
-- **`enum` backing integer types**: `enum Color : u8 { Red = 1, Green = 2 }` (`sizeOf(Color) == 1`).
-- **Named tuples**: `fn find(k u32) (index u32, val u32) | None` — access via `.index` / `.val` or `.0` / `.1`, and values are written `(index: 1, val: 2)`. A tuple without names converts to one with names and back; tuples with different names do not.
+- **`enum` backing integer types**: `enum Color: u8 { Red = 1, Green = 2 }` (`sizeOf(Color) == 1`).
+- **Named tuples**: `fn find(k: u32) (index: u32, val: u32) | None` — access via `.index` / `.val` or `.0` / `.1`, and values are written `(index: 1, val: 2)`. A tuple without names converts to one with names and back; tuples with different names do not.
 - **Automatic niche optimization**: `T | None` omits the tag byte for `u1..u7`, `u9..u15`, `u17..u31`, `u33..u63`, `bool`, `Own[T]`, and `fn(...)`. Prefer `u31 | None` (4 bytes) over magic sentinel constants like `NO_ID = 0xFFFFFFFF`.
 
 ### 2.7 Other Post-v0.7 Additions Included in v0.8
@@ -221,7 +234,7 @@ Named `bitstruct` fields also support `= IntLit` defaults alongside `..` and `..
 - **Polymorphic `assertEq` / `debugAssertEq`**: works on integers, `bool`, `enum`, and `Str`/`String`.
 - **Implicit `[N]T` → `[]T` / `mut []T`** slice conversion at call sites and bindings.
 - **Implicit integer widening**: `u8` → `u32`, `i32` → `i64`, `u32` → `usize`, etc., except on potentially wrapping expressions (`+`, `-`, `*`, `<<`, `~`, unary `-`).
-- **Bit destructuring (`let bits(...)`)**: `let bits(op 6, rs 5, rt 5, imm i16) = ins`.
+- **Bit destructuring (`let bits(...)`)**: `let bits(op: 6, rs: 5, rt: 5, imm: i16) = ins`.
 - **Compile-time specialization (`inline if`)**: `inline if format { 0..=15 => unpack[format](src), _ => ... }`.
 - **Array fill literals**: `[0; 256]`.
 - **Const generic method arguments**: `list.pick[3](x)` and generic numeric conversions `x.T` / `T(x)`.

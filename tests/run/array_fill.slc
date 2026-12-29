@@ -1,29 +1,29 @@
 package main
 
 struct Cell {
-    a u8
-    b [2]u32
+    a: u8
+    b: [2]u32
 }
 
-const N usize = 6
-const TABLE [N]u16 = [0xffff; N]
-const GRID [_][_]u8 = [[7; 3]; 2]
+const N: usize = 6
+const TABLE: [N]u16 = [0xffff; N]
+const GRID: [_][_]u8 = [[7; 3]; 2]
 
-fn zeros[T, LEN usize](v T) [LEN]T = [v; LEN]
+fn zeros[T, LEN: usize](v: T) [LEN]T = [v; LEN]
 
-fn next(mut n u32) u32 {
+fn next(mut n: u32) u32 {
     n += 1
     n
 }
 
-fn total(xs []u32) u32 {
+fn total(xs: []u32) u32 {
     var s = 0.u32
     for x in xs { s += x }
     s
 }
 
 pub fn main() {
-    let a [4]u32 = [7; 4]
+    let a: [4]u32 = [7; 4]
     assertEq(a[0] + a[3], 14)
     let b = [1.u8; 300]
     assertEq(b.len, 300)
@@ -39,18 +39,18 @@ pub fn main() {
     assertEq(n, 1)
     assertEq(c[0] + c[4], 2)
 
-    let row [3]u32 = [1, 2, 3]
+    let row: [3]u32 = [1, 2, 3]
     let rows = [row; 4]
     assertEq(rows[3][2], 3)
-    let same [2][3]u32 = [[next(mut n); 3]; 2]
+    let same: [2][3]u32 = [[next(mut n); 3]; 2]
     assertEq(n, 2)
     assertEq(same[1][2], 2)
 
     let cells = [Cell{a: 1, b: [n; 2]}; 3]
     assertEq(cells[2].b[1], 2)
-    let opts [3]u32 | None = [4, 4, 4]
+    let opts: [3]u32 | None = [4, 4, 4]
     assertTrue(opts is not None)
-    let maybe [3](u32 | None) = [none; 3]
+    let maybe: [3](u32 | None) = [none; 3]
     assertTrue(maybe[2] is None)
     assertEq(zeros[u32, 5](9)[4], 9)
     let threes = [3.u32; 4]

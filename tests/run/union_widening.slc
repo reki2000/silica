@@ -3,8 +3,8 @@ package main
 // `error struct`, a small union that becomes a larger one, and arguments that become a union.
 
 error struct ParseErr {
-    line u32
-    msg String
+    line: u32
+    msg: String
 }
 
 error enum IoErr {
@@ -14,60 +14,60 @@ error enum IoErr {
 
 type AppErr = IoErr | ParseErr
 
-struct A { n u32 }
-struct B { s String }
-struct C { x u64 }
+struct A { n: u32 }
+struct B { s: String }
+struct C { x: u64 }
 
-fn parse(n u32) u32 | ParseErr {
+fn parse(n: u32) u32 | ParseErr {
     if n > 3 { return ParseErr{line: n, msg: f"bad {n}"} }
     n
 }
 
-fn run(n u32) u32 | AppErr {
+fn run(n: u32) u32 | AppErr {
     if n == 9 { return IoErr.Denied }
     let x = parse(n)?
     x + 1
 }
 
-fn all(n u32) u32 | AppErr | None {
+fn all(n: u32) u32 | AppErr | None {
     if n == 0 { return none }
     run(n)
 }
 
-fn show(r u32 | AppErr | None) String {
+fn show(r: u32 | AppErr | None) String {
     if r {
-        v u32 => f"ok {v}"
-        e ParseErr => f"parse {e.line} {e.msg}"
-        e IoErr => f"io {e == IoErr.Denied}"
+        v: u32 => f"ok {v}"
+        e: ParseErr => f"parse {e.line} {e.msg}"
+        e: IoErr => f"io {e == IoErr.Denied}"
         none => "none".toString
     }
 }
 
-fn small(n u32) A | B {
+fn small(n: u32) A | B {
     if n == 0 { return A{n: 7} }
     B{s: f"b{n}"}
 }
 
-fn opt(n u32) String | None = if n > 0 { f"o{n}" } else { none }
+fn opt(n: u32) String | None = if n > 0 { f"o{n}" } else { none }
 
-fn big(v String | A | B | C | None) String {
+fn big(v: String | A | B | C | None) String {
     if v {
-        s String => s.clone
-        a A => f"A{a.n}"
-        b B => f"B{b.s}"
-        c C => f"C{c.x}"
+        s: String => s.clone
+        a: A => f"A{a.n}"
+        b: B => f"B{b.s}"
+        c: C => f"C{c.x}"
         none => "none".toString
     }
 }
 
-fn up(n u32) A | B | C {
+fn up(n: u32) A | B | C {
     let s = small(n)
     s
 }
 
-fn size(x String | None) u64 = if x { s String => s.len.u64, none => 0 }
-fn sizeOfParam(x String) u64 = size(x)
-fn sizeAll(x [2]String | None) u64 = if x { a [2]String => (a[0].len + a[1].len).u64, none => 0 }
+fn size(x: String | None) u64 = if x { s: String => s.len.u64, none => 0 }
+fn sizeOfParam(x: String) u64 = size(x)
+fn sizeAll(x: [2]String | None) u64 = if x { a: [2]String => (a[0].len + a[1].len).u64, none => 0 }
 
 fn main() {
     os.println(show(all(0)))
@@ -79,19 +79,19 @@ fn main() {
     os.println(big(small(2)))
     os.println(big(opt(0)))
     os.println(big(opt(3)))
-    var v A | B | C | None = small(4)
+    var v: A | B | C | None = small(4)
     v = up(5)
     if v {
-        b B => os.println(b.s)
+        b: B => os.println(b.s)
         _ => {}
     }
     let o = opt(8)
-    let w String | A | None = move o
-    if w { s String => os.println(s), _ => {} }
+    let w: String | A | None = move o
+    if w { s: String => os.println(s), _ => {} }
     if run(4) is Error { os.println("err") }
     let l = small(1)
     let r = run(6)
-    if r { e Error => os.println(show(e)), _ => {} }
+    if r { e: Error => os.println(show(e)), _ => {} }
 
     // a value that a call only reads stays where it is
     let s = "abc".toString
@@ -101,7 +101,7 @@ fn main() {
     let names = ["a".toString, "bc".toString]
     assertEq(sizeAll(names), 3)
     assertEq(sizeAll(names), 3)
-    let flag bool | None = false
-    let any bool | u32 | None = flag
+    let flag: bool | None = false
+    let any: bool | u32 | None = flag
     assertTrue(any is bool)
 }

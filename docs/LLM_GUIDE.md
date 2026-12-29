@@ -8,13 +8,13 @@ Silica is a **memory-safe, C-speed systems language**: Rust's ownership + Go's c
 
 | Compared to | Same | Different (Watch Out) |
 | :--- | :--- | :--- |
-| **Rust** | Move ownership, deterministic `drop`, NLL borrowck, exhaustive patterns + guards, niche `Option` (`u31 \| None` = 4B), `unsafe` blocks | **No lifetimes (`'a`)** (borrows are second-class), **no `<T>`** (uses `[T]`), **no `match`** (unified `if`), **no payload `enum`** (use `struct` + `type` union), `mut` at **both** decl and call (`f(mut x)`), `var` instead of `let mut` |
-| **Go** | `name Type`, `package`/dir imports, only `for` loops, optional `;`, `camelCase` stdlib | No GC, no dynamic interface dispatch (monomorphized), no `switch`, wrapping math, explicit `mut`/`move` |
+| **Rust** | Move ownership, deterministic `drop`, NLL borrowck, exhaustive patterns + guards, niche `Option` (`u31 \| None` = 4B), `unsafe` blocks | **No lifetimes (`'a`)** (borrows are second-class), **no `<T>`** (uses `[T]`), **no `match`** (unified `if`), **no payload `enum`** (use `struct` + `type` union), `mut` at **both** decl and call (`f(mut x)`), `var` instead of `let: mut` |
+| **Go** | `package`/dir imports, only `for` loops, optional `;`, `camelCase` stdlib | No GC, no dynamic interface dispatch (monomorphized), no `switch`, wrapping math, explicit `mut`/`move` |
 | **Zig / C** | `u1`..`u64`/`i2`..`i64`, `u16be`..`u64le`, `bitstruct`, SIMD, `@repr(c)`, C ABI struct-by-value, zero hidden allocs | Memory-safe by default (borrowck + auto-`drop`), wrapping arithmetic (no signed overflow UB), generics `[T, N usize]` + `inline if` instead of `comptime`/macros |
 
 ## 2. Critical Rules (Prevent 90% of Compile Errors)
 
-1. **Syntax**: `name Type` (no colons in params/fields/bindings); `[T]` for generics (never `<T>`); `camelCase` for all built-ins/stdlib (`sizeOf`, `assertEq`, `os.readFile`); no leading-zero decimals (`0o10`); no `@attr` in expressions; never start a continuation line with `-`, `*`, or `&` (`E0412`).
+1. **Syntax**: `name: Type` everywhere (params, fields, bindings, patterns, tuples), and no `:` before a return type; `[T]` for generics (never `<T>`); `camelCase` for all built-ins/stdlib (`sizeOf`, `assertEq`, `os.readFile`); no leading-zero decimals (`0o10`); no `@attr` in expressions; never start a continuation line with `-`, `*`, or `&` (`E0412`).
 2. **Parser-enforced naming (`E0101`)**:
    - `struct`, `enum`, `type`, `bitstruct`, `view`, `interface`, variants, and type params `[T]` **must start with uppercase ASCII (`A`–`Z`)**.
    - `package` and every `import` segment **must be strict `snake_case`** (`a-z`, `0-9`, `_`; no leading/trailing `_`, no `__`).
@@ -24,14 +24,14 @@ Silica is a **memory-safe, C-speed systems language**: Rust's ownership + Go's c
    if { x < 0 => -1, x > 0 => 1, _ => 0 }
    ```
 4. **Methods & `self`**: No explicit `self` param — use `fn` (read), `mut fn`, `move fn`, `static fn`. Omit `()` on zero-arg read calls (`xs.len`, `s.isEmpty`, `x.abs`). Omit `self.` in concise `impl`s; explicit `self.` is fine in large `impl`s or when a local shadows a field.
-5. **`enum` is constant-only (no payloads)**: `enum Color : u8 { Red = 1, Green = 2 }`. For sum types with data, combine `struct`s with a transparent `type` union alias and destructure directly:
+5. **`enum` is constant-only (no payloads)**: `enum Color: u8 { Red = 1, Green = 2 }`. For sum types with data, combine `struct`s with a transparent `type` union alias and destructure directly:
    ```silica
    struct Lit { val i64 }
    struct Add { lhs u32, rhs u32 }
    type Expr = Lit | Add
    ```
 6. **Ownership & borrows (no lifetimes)**:
-   - Default param is read borrow; `mut` is required at **both** decl and call (`step(mut cpu)`), for slices too (`fn fill(mut s []u32)`, `fill(mut buf[0..<4])`; not `s mut []u32`); `move` transfers owned types (`String`, `List`, `Map`, `Own`, `@noncopy`).
+   - Default param is read borrow; `mut` is required at **both** decl and call (`step(mut cpu)`), for slices too (`fn fill(mut s: []u32)`, `fill(mut buf[0..<4])`; not `s: mut []u32`); `move` transfers owned types (`String`, `List`, `Map`, `Own`, `@noncopy`).
    - Local mutable borrow uses **`let p = mut items[i]`** (NLL-tracked, non-escaping). `var p = mut ...` is `E0101`.
    - `String` borrows implicitly as `Str` (`.asStr`); `[N]T` converts implicitly to `[]T` / `mut []T`. `Str`, slices and `view`s cannot be stored in a `struct`, `List`, `Map` or `Own` (`E0301`): store a `String`. Return a `Str` only if it is a literal or comes from an argument. The owner cannot change while the borrow is used later (`E0302`).
    - `let s = p.name` borrows: use `s.clone` to return or store it. Names bound by a pattern borrow the matched value in the same way.
@@ -46,11 +46,11 @@ Silica is a **memory-safe, C-speed systems language**: Rust's ownership + Go's c
 | `let x = xs[i]; ... xs[i] = x` | `let x = mut xs[i]; x.n += 1` | NLL-tracked in-place mutable borrow |
 | Specifying every struct field | `Config{port: 9000, ..}` / `Config{port: 9001, ..base}` | Uses field `= expr` defaults or partial copy-update |
 | Nested `if` to match + test fields | `if e is Add{lhs, rhs} && lhs == rhs { ... }` | `is Pattern` binds into RHS of `&&` and then-block |
-| `(ins >> 21) & 31` bit masking | `let bits(op 6, rs 5, rt 5, imm i16) = ins` | Top-bit-first destructuring; `_ 5` skips; bare width keeps `ins`'s type |
+| `(ins >> 21) & 31` bit masking | `let bits(op: 6, rs: 5, rt: 5, imm: i16) = ins` | Top-bit-first destructuring; `_: 5` skips; bare width keeps `ins`'s type |
 | `(a << 24) \| (b << 16) \| ...` | `bits.concat(a, b, g, r).u32` | Exact-width concatenation (`u8`, `u5`, etc.) |
-| `read8` / `read16` / `read32` | `fn read[T](a u32) T` with `x.T` / `T(x)` | Generic numeric conversions |
+| `read8` / `read16` / `read32` | `fn read[T](a: u32) T` with `x.T` / `T(x)` | Generic numeric conversions |
 | Copy-pasted loops per format | `inline if fmt { 0..=15 => run[fmt](src), _ => ... }` | Compile-time specialization (`fmt` becomes const in arm) |
-| `x + b.u32` (`b u8`), `1.u32 << n` | `x + b`, `1 << n` | Implicit lossless widening (except results of `+ - * << ~` and unary `-`) |
+| `x + b.u32` (`b: u8`), `1.u32 << n` | `x + b`, `1 << n` | Implicit lossless widening (except results of `+ - * << ~` and unary `-`) |
 
 ## 4. Declarations & Types
 
@@ -58,18 +58,18 @@ Silica is a **memory-safe, C-speed systems language**: Rust's ownership + Go's c
 package my_pkg
 import other_pkg                          // qualified: other_pkg.Foo; stdlib: std.alu, std.thread, std.gpu
 
-const LUT [_]u8 = [1, 2, 3]               // `_` infers length; `[0; 256]` fills repeated value
-struct Config { host Str = "localhost", port u16 = 8080 }
+const LUT: [_]u8 = [1, 2, 3]               // `_` infers length; `[0; 256]` fills repeated value
+struct Config { host: Str = "localhost", port: u16 = 8080 }
 type Result[T] = T | IoErr                // transparent generic alias
-error enum IoErr { NotFound, Denied }     // errors for `?`, `is Error`, `e Error =>`
-error struct ParseErr { line u32, msg String } // `T | ParseErr` converts to `T | IoErr | ParseErr`
-bitstruct Flags : u8 { z u1 = 0, n u1 = 0, h u1 = 0, c u1 = 0, _ u4 = 0 }
+error enum IoErr { NotFound, Denied }     // errors for `?`, `is Error`, `e: Error =>`
+error struct ParseErr { line: u32, msg: String } // `T | ParseErr` converts to `T | IoErr | ParseErr`
+bitstruct Flags: u8 { z: u1 = 0, n: u1 = 0, h: u1 = 0, c: u1 = 0, _: u4 = 0 }
 
-interface Bus { fn read8(a u16) u8; mut fn write8(a u16, v u8) }
+interface Bus { fn read8(a: u16) u8; mut fn write8(a: u16, v: u8) }
 view CpuBus of Machine { mut ram }        // disjoint field borrow (`m.cpu.step(mut m)` avoids E0302)
 impl Bus for CpuBus {
-    fn read8(a u16) u8 = ram[a]
-    mut fn write8(a u16, v u8) { ram[a] = v }
+    fn read8(a: u16) u8 = ram[a]
+    mut fn write8(a: u16, v: u8) { ram[a] = v }
 }
 ```
 
@@ -83,15 +83,15 @@ impl Bus for CpuBus {
 | Strings | `Str`, `String` | `Str` is Copy for literals, borrow-tracked when derived from `String`. |
 | Arrays / Slices | `[N]T`, `[]T`, `mut []T` | Copied at any size if `T` is plain data (`W0204` warns about a large copy; `.clone` silences it). Slices and `Str` are second-class. |
 | Containers | `List[T]`, `Map[K, V]`, `Own[T]` | Owned; deterministic recursive `drop` at scope exit. `let t = s` borrows; `var t = s`, `x = s`, `P{a: s}` need `move s` or `s.clone`; returning a local variable does not. |
-| Unions / Tuples | `T \| E`, `T \| None`, `(a T, b U)` | Flattened unions (`none` literal); named tuples access `.a` or `.0`; values `(1, 2)`, `(a: 1, b: 2)`; names must match, or be absent on one side. `impl Expr { ... }` works on a union alias if all members are structs of the package. `List[u32 \| None].pop` is an error: use `List[(v u32 \| None)]`. |
+| Unions / Tuples | `T \| E`, `T \| None`, `(a: T, b: U)` | Flattened unions (`none` literal); named tuples access `.a` or `.0`; values `(1, 2)`, `(a: 1, b: 2)`; names must match, or be absent on one side. `impl Expr { ... }` works on a union alias if all members are structs of the package. `List[u32 \| None].pop` is an error: use `List[(v: u32 \| None)]`. |
 | Pointers / Fns | `*const T`, `*mut T`, `fn(T) R` | Pointer deref/`->`/index requires `unsafe`. Capturing closures `\|x\| ...` are call-arg only. |
 
 ## 5. Control Flow, Patterns & Safety
 
 ```silica
 if op {
-    bits(00, dst u3, 110) => 8            // exhaustive bit-pattern matching
-    bits(10_000, src u3) => 4
+    bits(00, dst: u3, 110) => 8            // exhaustive bit-pattern matching
+    bits(10_000, src: u3) => 4
     _ => 4
 }
 if shape {

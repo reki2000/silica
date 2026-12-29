@@ -2,39 +2,39 @@ package sm83
 
 import std.alu
 
-bitstruct Flags : u8 {
-    z u1
-    n u1
-    h u1
-    c u1
-    _ u4 = 0
+bitstruct Flags: u8 {
+    z: u1
+    n: u1
+    h: u1
+    c: u1
+    _: u4 = 0
 }
 
-bitstruct RegPair : u16 {
-    hi u8
-    lo u8
+bitstruct RegPair: u16 {
+    hi: u8
+    lo: u8
 }
 
 struct Sm83 {
-    a u8
-    f Flags
-    bc RegPair
-    de RegPair
-    hl RegPair
-    sp u16
-    pc u16
-    halted bool
+    a: u8
+    f: Flags
+    bc: RegPair
+    de: RegPair
+    hl: RegPair
+    sp: u16
+    pc: u16
+    halted: bool
 }
 
 struct Ppu {
-    vram [256]u8
-    mode u8
+    vram: [256]u8
+    mode: u8
 }
 
 struct Pocket8 {
-    cpu Sm83
-    ppu Ppu
-    ram [65536]u8
+    cpu: Sm83
+    ppu: Ppu
+    ram: [65536]u8
 }
 
 view CpuBus of Pocket8 {
@@ -43,21 +43,21 @@ view CpuBus of Pocket8 {
 }
 
 interface Bus {
-    fn read8(addr u16) u8
-    mut fn write8(addr u16, val u8)
+    fn read8(addr: u16) u8
+    mut fn write8(addr: u16, val: u8)
 }
 
 impl Bus for CpuBus {
-    fn read8(addr u16) u8 =
+    fn read8(addr: u16) u8 =
         if addr { 0x8000..=0x80FF => ppu.vram[addr.u8], _ => ram[addr] }
 
-    mut fn write8(addr u16, val u8) {
+    mut fn write8(addr: u16, val: u8) {
         if addr { 0x8000..=0x80FF => ppu.vram[addr.u8] = val, _ => ram[addr] = val }
     }
 }
 
 impl Sm83 {
-    fn getReg8(id u3, bus Bus) u8 =
+    fn getReg8(id: u3, bus: Bus) u8 =
         if id {
             0 => bc.hi
             1 => bc.lo
@@ -69,7 +69,7 @@ impl Sm83 {
             7 => a
         }
 
-    mut fn setReg8(id u3, val u8, mut bus Bus) {
+    mut fn setReg8(id: u3, val: u8, mut bus: Bus) {
         if id {
             0 => bc.hi = val
             1 => bc.lo = val
@@ -83,24 +83,24 @@ impl Sm83 {
     }
 
     // Reads the byte at `pc` and goes past it.
-    mut fn fetch8(bus Bus) u8 {
+    mut fn fetch8(bus: Bus) u8 {
         let v = bus.read8(pc)
         pc += 1
         v
     }
 
     // Puts the result of an operation into `a`, and its flags with `n` into `f`.
-    mut fn setA(r alu.Flags[u8], n u1) {
+    mut fn setA(r: alu.Flags[u8], n: u1) {
         a = r.val
         f ..z = r.z ..n = n ..h = r.h ..c = r.c
     }
 
     // Returns the clocks of an instruction, more if it accesses the memory.
-    static fn clocks(memory bool) u32 = if memory { 8 } else { 4 }
+    static fn clocks(memory: bool) u32 = if memory { 8 } else { 4 }
 
-    fn taken(cond u2) bool = if cond { 0 => f.z == 0, 1 => f.z == 1, 2 => f.c == 0, 3 => f.c == 1 }
+    fn taken(cond: u2) bool = if cond { 0 => f.z == 0, 1 => f.z == 1, 2 => f.c == 0, 3 => f.c == 1 }
 
-    mut fn stepOne(mut bus Bus) u32 {
+    mut fn stepOne(mut bus: Bus) u32 {
         let op = fetch8(bus)
         if op {
             0x00 => 4
@@ -113,36 +113,36 @@ impl Sm83 {
                 pc = bits.concat(fetch8(bus), low)
                 16
             }
-            bits(00, dst u3, 110) => {
+            bits(00, dst: u3, 110) => {
                 let imm = fetch8(bus)
                 setReg8(dst, imm, mut bus)
                 8
             }
-            bits(01, dst u3, src u3) => {
+            bits(01, dst: u3, src: u3) => {
                 let v = getReg8(src, bus)
                 setReg8(dst, v, mut bus)
                 Sm83.clocks(dst == 6 || src == 6)
             }
-            bits(10_000, src u3) => {
+            bits(10_000, src: u3) => {
                 setA(alu.addU8(a, getReg8(src, bus), 0), 0)
                 Sm83.clocks(src == 6)
             }
-            bits(10_001, src u3) => {
+            bits(10_001, src: u3) => {
                 setA(alu.addU8(a, getReg8(src, bus), f.c), 0)
                 Sm83.clocks(src == 6)
             }
-            bits(10_010, src u3) => {
+            bits(10_010, src: u3) => {
                 setA(alu.subU8(a, getReg8(src, bus), 0), 1)
                 Sm83.clocks(src == 6)
             }
-            bits(00, dst u3, 100) => {
+            bits(00, dst: u3, 100) => {
                 // INC keeps the carry
                 let r = alu.addU8(getReg8(dst, bus), 1, 0)
                 setReg8(dst, r.val, mut bus)
                 f ..z = r.z ..n = 0 ..h = r.h
                 if dst == 6 { 12 } else { 4 }
             }
-            bits(00_1, cond u2, 000) => {
+            bits(00_1, cond: u2, 000) => {
                 let rel = fetch8(bus).i8
                 if taken(cond) {
                     pc += rel.i16.u16
@@ -156,9 +156,9 @@ impl Sm83 {
     }
 }
 
-pub fn runInstruction(mut pm Pocket8) u32 = pm.cpu.stepOne(mut pm)
+pub fn runInstruction(mut pm: Pocket8) u32 = pm.cpu.stepOne(mut pm)
 
-pub fn maskIndicesSimd(indices [16]u8, mut outMasked [16]u8) {
+pub fn maskIndicesSimd(indices: [16]u8, mut outMasked: [16]u8) {
     let idxV = u8x16.load(indices)
     let maskV = u8x16.splat(3)
     let masked = idxV & maskV
@@ -166,41 +166,41 @@ pub fn maskIndicesSimd(indices [16]u8, mut outMasked [16]u8) {
 }
 
 extern "C" {
-    fn calloc(n usize, size usize) *mut u8
-    fn free(p *mut u8)
+    fn calloc(n: usize, size: usize) *mut u8
+    fn free(p: *mut u8)
 }
 
 @export(flutter)
 pub fn p8Create() *mut Pocket8 = unsafe { bitcast(*mut Pocket8, calloc(1, sizeOf(Pocket8))) }
 
 @export(flutter)
-pub fn p8Destroy(pm *mut Pocket8) {
+pub fn p8Destroy(pm: *mut Pocket8) {
     unsafe { free(bitcast(*mut u8, pm)) }
 }
 
 @export(flutter)
-pub fn p8LoadRom(pm *mut Pocket8, data *const u8, len usize) {
+pub fn p8LoadRom(pm: *mut Pocket8, data: *const u8, len: usize) {
     unsafe {
         for i in 0..<len.min(65536) { pm->ram[i] = data[i] }
     }
 }
 
 @export(flutter)
-pub fn p8Step(pm *mut Pocket8) u32 = unsafe { runInstruction(mut *pm) }
+pub fn p8Step(pm: *mut Pocket8) u32 = unsafe { runInstruction(mut *pm) }
 
 @export(flutter)
-pub fn p8GetA(pm *const Pocket8) u8 = unsafe { pm->cpu.a }
+pub fn p8GetA(pm: *const Pocket8) u8 = unsafe { pm->cpu.a }
 
 @export(flutter)
-pub fn p8GetPc(pm *const Pocket8) u16 = unsafe { pm->cpu.pc }
+pub fn p8GetPc(pm: *const Pocket8) u16 = unsafe { pm->cpu.pc }
 
 @export(flutter)
-pub fn p8GetFlags(pm *const Pocket8) u8 = unsafe { pm->cpu.f.raw }
+pub fn p8GetFlags(pm: *const Pocket8) u8 = unsafe { pm->cpu.f.raw }
 
 @export(flutter)
-pub fn p8ColorizeRow(indices *const u8, palette *const u32, outRgba *mut u32) {
-    var rawIdx [16]u8 = [0; 16]
-    var masked [16]u8 = [0; 16]
+pub fn p8ColorizeRow(indices: *const u8, palette: *const u32, outRgba: *mut u32) {
+    var rawIdx: [16]u8 = [0; 16]
+    var masked: [16]u8 = [0; 16]
     unsafe {
         for i in 0..<16 { rawIdx[i] = indices[i] }
         maskIndicesSimd(rawIdx, mut masked)
@@ -210,7 +210,7 @@ pub fn p8ColorizeRow(indices *const u8, palette *const u32, outRgba *mut u32) {
 
 pub fn main() {
     let pm = p8Create()
-    let rom [6]u8 = [
+    let rom: [6]u8 = [
         0x3E, 0x0F,
         0x06, 0x01,
         0x80,
@@ -240,9 +240,9 @@ pub fn main() {
     assertEq(f & 0x10, 0)
     assertEq(pc, 6)
 
-    let idx [16]u8 = [0, 1, 2, 3, 4, 5, 6, 7, 3, 2, 1, 0, 0, 1, 2, 3]
-    let pal [4]u32 = [0xFF000000, 0xFF555555, 0xFFAAAAAA, 0xFFFFFFFF]
-    var out [16]u32 = [0; 16]
+    let idx: [16]u8 = [0, 1, 2, 3, 4, 5, 6, 7, 3, 2, 1, 0, 0, 1, 2, 3]
+    let pal: [4]u32 = [0xFF000000, 0xFF555555, 0xFFAAAAAA, 0xFFFFFFFF]
+    var out: [16]u32 = [0; 16]
     unsafe {
         p8ColorizeRow(&idx[0], &pal[0], &mut out[0])
     }

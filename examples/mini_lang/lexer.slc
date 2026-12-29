@@ -1,13 +1,13 @@
 package minilang
 
 struct Parser {
-    src String
-    pos usize = 0
+    src: String
+    pos: usize = 0
 }
 
-fn isSpace(b u8) bool = if b { ' ' | '\t' | '\n' | '\r' => true, _ => false }
-fn isDigit(b u8) bool = if b { '0'..='9' => true, _ => false }
-fn isAlpha(b u8) bool = if b { 'A'..='Z' | 'a'..='z' | '_' => true, _ => false }
+fn isSpace(b: u8) bool = if b { ' ' | '\t' | '\n' | '\r' => true, _ => false }
+fn isDigit(b: u8) bool = if b { '0'..='9' => true, _ => false }
+fn isAlpha(b: u8) bool = if b { 'A'..='Z' | 'a'..='z' | '_' => true, _ => false }
 
 impl Parser {
     // The byte at `pos`, or 0 at the end.
@@ -17,10 +17,10 @@ impl Parser {
         for isSpace(peek()) { pos += 1 }
     }
 
-    mut fn parseFactor(mut arena Arena) u32 | None {
+    mut fn parseFactor(mut arena: Arena) u32 | None {
         skipWs()
         if isDigit(peek()) {
-            var val u64 = 0
+            var val: u64 = 0
             for isDigit(peek()) {
                 val = val * 10 + (peek() - '0').u64
                 pos += 1
@@ -35,7 +35,7 @@ impl Parser {
         none
     }
 
-    mut fn parseTerm(mut arena Arena) u32 | None {
+    mut fn parseTerm(mut arena: Arena) u32 | None {
         var left = parseFactor(mut arena)?
         skipWs()
         for peek() == '*' {
@@ -47,7 +47,7 @@ impl Parser {
         left
     }
 
-    mut fn parseExpr(mut arena Arena) u32 | None {
+    mut fn parseExpr(mut arena: Arena) u32 | None {
         var left = parseTerm(mut arena)?
         skipWs()
         for peek() == '+' {
@@ -60,7 +60,7 @@ impl Parser {
     }
 }
 
-pub fn parseSource(move src String, mut arena Arena) u32 | None {
+pub fn parseSource(move src: String, mut arena: Arena) u32 | None {
     var p = Parser{src: move src, ..}
     p.parseExpr(mut arena)
 }

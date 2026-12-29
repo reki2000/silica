@@ -1,34 +1,34 @@
 package main
 
-const LAST u32 = 6
+const LAST: u32 = 6
 
 struct Vif {
-    sum u64
+    sum: u64
 }
 
 impl Vif {
-    mut fn put[FORMAT u32, PLAIN bool](x u32) { sum += (x * FORMAT + if PLAIN { 100 } else { 0 }).u64 }
+    mut fn put[FORMAT: u32, PLAIN: bool](x: u32) { sum += (x * FORMAT + if PLAIN { 100 } else { 0 }).u64 }
 }
 
-fn width[N u32]() u32 = N * 10
+fn width[N: u32]() u32 = N * 10
 
-fn decode(ins u32) u32 {
-    let bits(op u6, rs u5, _ u5, imm i16) = ins
+fn decode(ins: u32) u32 {
+    let bits(op: u6, rs: u5, _: u5, imm: i16) = ins
     op.u32 * 1000 + rs.u32 * 100 + (imm.i32 + 40000).u32
 }
 
-fn plain(ins u32) u32 {
-    var bits (op 6, rs 5, _ 5, imm 16) = ins
+fn plain(ins: u32) u32 {
+    var bits(op: 6, rs: 5, _: 5, imm: 16) = ins
     op += 1
     op * 1000 + rs * 100 + imm
 }
 
-fn arm(x u8) i32 = if x {
-    bits(1, a i3, b 4) => a.i32 * 100 + b.i32
-    bits(0, _ 7) => -1
+fn arm(x: u8) i32 = if x {
+    bits(1, a: i3, b: 4) => a.i32 * 100 + b.i32
+    bits(0, _: 7) => -1
 }
 
-fn sel(f u32) u32 = inline if f {
+fn sel(f: u32) u32 = inline if f {
     0..=3 | LAST => width[f]() + f
     9 => {
         let f = 77.u32
@@ -37,7 +37,7 @@ fn sel(f u32) u32 = inline if f {
     _ => f + 1000
 }
 
-fn neg(v i8) i32 = inline if v {
+fn neg(v: i8) i32 = inline if v {
     -2..=1 => {
         let a = [0.u8; 4]
         v.i32 * 2 + a.len.i32
@@ -45,7 +45,7 @@ fn neg(v i8) i32 = inline if v {
     _ => 0
 }
 
-fn nested(a u8, b u8) u32 = inline if a {
+fn nested(a: u8, b: u8) u32 = inline if a {
     0..<2 => inline if b {
         0..<3 => width[a * 3 + b]()
         _ => 1
@@ -53,11 +53,11 @@ fn nested(a u8, b u8) u32 = inline if a {
     _ => 2
 }
 
-fn generic[K u32](x u32) u32 = inline if x { 0..=2 => width[x + K](), _ => K }
+fn generic[K: u32](x: u32) u32 = inline if x { 0..=2 => width[x + K](), _ => K }
 
-const STEP u32 = 7
-fn addStep[M u32]() u32 = M + STEP
-fn renamed[STEP u32]() u32 = addStep[STEP]()
+const STEP: u32 = 7
+fn addStep[M: u32]() u32 = M + STEP
+fn renamed[STEP: u32]() u32 = addStep[STEP]()
 
 pub fn main() {
     assertEq(decode(0x8FA8FFF0), 35 * 1000 + 29 * 100 + 39984)

@@ -17,7 +17,7 @@ enum StmtKind {
     Let
     Var
     LetTuple
-    LetBits // `let bits(op u6, imm u10) = x`
+    LetBits // `let bits(op: u6, imm: u10) = x`
     Return
     Become
     Break
@@ -165,190 +165,190 @@ enum CascadeStepKind {
 }
 
 // No source text can give this name.
-const CASCADE_TARGET Str = "cascade target"
+const CASCADE_TARGET: Str = "cascade target"
 
 // All *_start / *_len slices refer to contiguous ID lists stored in Ast.u32Pool.
 
 struct AstFile {
-    fileId u32
-    pkgName u32
-    importsStart u32
-    importsLen u32
-    declsStart u32
-    declsLen u32
+    fileId: u32
+    pkgName: u32
+    importsStart: u32
+    importsLen: u32
+    declsStart: u32
+    declsLen: u32
 }
 
 struct AttrNode {
-    name u32
-    argsStart u32
-    argsLen u32
-    sp Span
+    name: u32
+    argsStart: u32
+    argsLen: u32
+    sp: Span
 }
 
 struct DeclNode {
-    kind DeclKind
-    isPub bool = false
-    isUnsafe bool = false
-    isError bool = false   // `error struct` or `error enum`
-    name u32 = NO_ID       // decl name, or impl iface name (NO_ID if inherent impl)
-    targetName u32 = NO_ID // impl target / view `of` target / extern ABI string
-    typeId u32 = NO_ID     // bitstruct backing / const type / fn ret type (NO_ID if omitted)
-    attrsStart u32 = 0
-    attrsLen u32 = 0
-    tparamsStart u32 = 0 // strs IDs in u32Pool
-    tparamsLen u32 = 0
-    targsStart u32 = 0 // types IDs in u32Pool (for impl Target[T])
-    targsLen u32 = 0
-    itemsStart u32 = 0 // fields / variants / bitFields / viewFields / params / decls IDs in u32Pool
-    itemsLen u32 = 0
-    bodyId u32 = NO_ID // block or expr id (for fn / const), NO_ID for sig
-    isExprBody bool = false
-    sp Span
+    kind: DeclKind
+    isPub: bool = false
+    isUnsafe: bool = false
+    isError: bool = false   // `error struct` or `error enum`
+    name: u32 = NO_ID       // decl name, or impl iface name (NO_ID if inherent impl)
+    targetName: u32 = NO_ID // impl target / view `of` target / extern ABI string
+    typeId: u32 = NO_ID     // bitstruct backing / const type / fn ret type (NO_ID if omitted)
+    attrsStart: u32 = 0
+    attrsLen: u32 = 0
+    tparamsStart: u32 = 0 // strs IDs in u32Pool
+    tparamsLen: u32 = 0
+    targsStart: u32 = 0 // types IDs in u32Pool (for impl Target[T])
+    targsLen: u32 = 0
+    itemsStart: u32 = 0 // fields / variants / bitFields / viewFields / params / decls IDs in u32Pool
+    itemsLen: u32 = 0
+    bodyId: u32 = NO_ID // block or expr id (for fn / const), NO_ID for sig
+    isExprBody: bool = false
+    sp: Span
 }
 
 struct FieldNode {
-    name u32
-    typeId u32
-    defaultExpr u32 // NO_ID if omitted
-    sp Span
+    name: u32
+    typeId: u32
+    defaultExpr: u32 // NO_ID if omitted
+    sp: Span
 }
 
 struct VariantNode {
-    name u32
-    hasValue bool
-    hasNeg bool
-    valStrId u32      // raw int text str id (NO_ID if absent)
-    payloadsStart u32 // typeId slice in u32Pool
-    payloadsLen u32
-    sp Span
+    name: u32
+    hasValue: bool
+    hasNeg: bool
+    valStrId: u32      // raw int text str id (NO_ID if absent)
+    payloadsStart: u32 // typeId slice in u32Pool
+    payloadsLen: u32
+    sp: Span
 }
 
 struct BitFieldNode {
-    name u32
-    isWild bool
-    typeId u32
-    hasRange bool
-    msbId u32 // raw int text str id (NO_ID if omitted)
-    lsbId u32 // raw int text str id (NO_ID if omitted)
-    hasFixed bool
-    fixedId u32 // raw int text str id (NO_ID if omitted)
-    sp Span
+    name: u32
+    isWild: bool
+    typeId: u32
+    hasRange: bool
+    msbId: u32 // raw int text str id (NO_ID if omitted)
+    lsbId: u32 // raw int text str id (NO_ID if omitted)
+    hasFixed: bool
+    fixedId: u32 // raw int text str id (NO_ID if omitted)
+    sp: Span
 }
 
 struct ViewFieldNode {
-    isMut bool
-    name u32
-    subView u32 // NO_ID if omitted
-    sp Span
+    isMut: bool
+    name: u32
+    subView: u32 // NO_ID if omitted
+    sp: Span
 }
 
 struct ParamNode {
-    isSelf bool
-    mode ParamMode
-    hasExplicitMode bool
-    name u32
-    typeId u32 // NO_ID if untyped self
-    sp Span
+    isSelf: bool
+    mode: ParamMode
+    hasExplicitMode: bool
+    name: u32
+    typeId: u32 // NO_ID if untyped self
+    sp: Span
 }
 
 struct TypeNode {
-    kind TypeKind
-    isMut bool = false
-    isInferred bool = false
-    pkgName u32 = NO_ID // qualifier package name str id (NO_ID if unqualified)
-    name u32 = NO_ID    // Named ident or Array raw length text str id
-    elemId u32 = NO_ID  // Array / Slice / Ptr / Option element type
-    keyId u32 = NO_ID   // Array length expr id (NO_ID if literal/inferred)
-    argsStart u32 = 0   // type args or tuple element typeIds in u32Pool
-    argsLen u32 = 0
-    labelId u32 = NO_ID // optional named tuple element label str id, or NO_ID
-    sp Span
+    kind: TypeKind
+    isMut: bool = false
+    isInferred: bool = false
+    pkgName: u32 = NO_ID // qualifier package name str id (NO_ID if unqualified)
+    name: u32 = NO_ID    // Named ident or Array raw length text str id
+    elemId: u32 = NO_ID  // Array / Slice / Ptr / Option element type
+    keyId: u32 = NO_ID   // Array length expr id (NO_ID if literal/inferred)
+    argsStart: u32 = 0   // type args or tuple element typeIds in u32Pool
+    argsLen: u32 = 0
+    labelId: u32 = NO_ID // optional named tuple element label str id, or NO_ID
+    sp: Span
 }
 
 struct StmtNode {
-    kind StmtKind
-    isMut bool = false
-    name u32 = NO_ID     // Let/Var/ForIn val var (NO_ID if absent)
-    keyName u32 = NO_ID  // ForIn key var or NO_ID
-    typeId u32 = NO_ID   // Let/Var type or NO_ID
-    lhsId u32 = NO_ID    // Assign LHS / ForIn iter / ForClause init / LetTuple names start / LetBits CaseItemNode id
-    rhsId u32 = NO_ID    // init / cond / return / become / assign RHS / ForIn body
-    extraId u32 = NO_ID  // ForClause post stmt / LetTuple names len
-    auxStart u32 = NO_ID // ForClause body block expr id
-    assignOp AssignOp = AssignOp.Eq
-    labelId u32 = NO_ID // loop label on While/ForIn/ForClause/Break/Continue, or NO_ID
-    sp Span
+    kind: StmtKind
+    isMut: bool = false
+    name: u32 = NO_ID     // Let/Var/ForIn val var (NO_ID if absent)
+    keyName: u32 = NO_ID  // ForIn key var or NO_ID
+    typeId: u32 = NO_ID   // Let/Var type or NO_ID
+    lhsId: u32 = NO_ID    // Assign LHS / ForIn iter / ForClause init / LetTuple names start / LetBits CaseItemNode id
+    rhsId: u32 = NO_ID    // init / cond / return / become / assign RHS / ForIn body
+    extraId: u32 = NO_ID  // ForClause post stmt / LetTuple names len
+    auxStart: u32 = NO_ID // ForClause body block expr id
+    assignOp: AssignOp = AssignOp.Eq
+    labelId: u32 = NO_ID // loop label on While/ForIn/ForClause/Break/Continue, or NO_ID
+    sp: Span
 }
 
 struct ExprNode {
-    kind ExprKind
-    textId u32 = NO_ID    // lit value / ident / field / method / member / struct name / asm template / start of tuple names in u32Pool
-    auxTextId u32 = NO_ID // raw lit text (StringLit/CharLit) or index text (TupleIndex)
-    uOp UnaryOp = UnaryOp.Neg
-    bOp BinOp = BinOp.Add
-    boolVal bool = false // BoolLit value / IsTest `is not` / Switch `inline if`
-    hasParens bool = false
-    lhsId u32 = NO_ID   // operand / left / callee / target / cond / scrutinee / opt / bitcast src
-    rhsId u32 = NO_ID   // right / index / hi / then / block tail / fallback / asm opts len
-    extraId u32 = NO_ID // else / lo / typeId / tuple idx / asm opts start
-    itemsStart u32 = 0  // IDs in u32Pool
-    itemsLen u32 = 0
-    tagless bool = false
-    inclusive bool = false
-    isMut bool = false // Switch `if mut value`, whose names change the parts of the value
-    sp Span
+    kind: ExprKind
+    textId: u32 = NO_ID    // lit value / ident / field / method / member / struct name / asm template / start of tuple names in u32Pool
+    auxTextId: u32 = NO_ID // raw lit text (StringLit/CharLit) or index text (TupleIndex)
+    uOp: UnaryOp = UnaryOp.Neg
+    bOp: BinOp = BinOp.Add
+    boolVal: bool = false // BoolLit value / IsTest `is not` / Switch `inline if`
+    hasParens: bool = false
+    lhsId: u32 = NO_ID   // operand / left / callee / target / cond / scrutinee / opt / bitcast src
+    rhsId: u32 = NO_ID   // right / index / hi / then / block tail / fallback / asm opts len
+    extraId: u32 = NO_ID // else / lo / typeId / tuple idx / asm opts start
+    itemsStart: u32 = 0  // IDs in u32Pool
+    itemsLen: u32 = 0
+    tagless: bool = false
+    inclusive: bool = false
+    isMut: bool = false // Switch `if mut value`, whose names change the parts of the value
+    sp: Span
 }
 
 struct CallArgNode {
-    mode ParamMode
-    exprId u32
-    sp Span
+    mode: ParamMode
+    exprId: u32
+    sp: Span
 }
 
 struct StructInitNode {
-    fieldName u32
-    exprId u32
-    sp Span
+    fieldName: u32
+    exprId: u32
+    sp: Span
 }
 
 struct SwitchArmNode {
-    isDefault bool
-    itemsStart u32 // CaseItemNode IDs in u32Pool
-    itemsLen u32
-    guardId u32 // optional `if cond` guard expr id, or NO_ID
-    bodyId u32  // Block expr id
-    sp Span
+    isDefault: bool
+    itemsStart: u32 // CaseItemNode IDs in u32Pool
+    itemsLen: u32
+    guardId: u32 // optional `if cond` guard expr id, or NO_ID
+    bodyId: u32  // Block expr id
+    sp: Span
 }
 
 struct CaseItemNode {
-    kind CaseItemKind
-    textId u32    // enum name (NO_ID for `.Variant`) / type pattern binding / lo bound text
-    auxTextId u32 // variant name / hi bound text
-    halfOpen bool // IntRange `lo..<hi`
-    segsStart u32 // BitSegNode IDs or EnumPat binding str IDs in u32Pool
-    segsLen u32
-    exprId u32 // tagless cond expr
-    typeId u32 // TypePat type, or a bare name that can be a type
-    sp Span
+    kind: CaseItemKind
+    textId: u32    // enum name (NO_ID for `.Variant`) / type pattern binding / lo bound text
+    auxTextId: u32 // variant name / hi bound text
+    halfOpen: bool // IntRange `lo..<hi`
+    segsStart: u32 // BitSegNode IDs or EnumPat binding str IDs in u32Pool
+    segsLen: u32
+    exprId: u32 // tagless cond expr
+    typeId: u32 // TypePat type, or a bare name that can be a type
+    sp: Span
 }
 
 struct StructPatField {
-    fieldName u32
-    bindName u32 // `_` or variable name
-    sp Span
+    fieldName: u32
+    bindName: u32 // `_` or variable name
+    sp: Span
 }
 
 struct BitSegNode {
-    kind BitSegKind
-    textId u32 // raw pattern text or bound ident
-    typeId u32 // NO_ID for Raw, and for a field whose size is a number
-    width u32  // the size of the field if it is a number
-    sp Span
+    kind: BitSegKind
+    textId: u32 // raw pattern text or bound ident
+    typeId: u32 // NO_ID for Raw, and for a field whose size is a number
+    width: u32  // the size of the field if it is a number
+    sp: Span
 }
 
 // Gives the bits that a part of `bits(...)` covers, or 0 if its type is not an integer type.
-fn bitSegWidth(ast Ast, seg BitSegNode) u32 {
-    var w u32 = 0
+fn bitSegWidth(ast: Ast, seg: BitSegNode) u32 {
+    var w: u32 = 0
     if seg.kind == BitSegKind.Raw {
         let txt = ast.strs[seg.textId].clone
         for k in 0..<txt.len { if txt.byteAt(k) != '_' { w += 1 } }
@@ -368,61 +368,63 @@ fn bitSegWidth(ast Ast, seg BitSegNode) u32 {
 
 // One step of a cascade. The target of the cascade is the hidden variable CASCADE_TARGET in `exprId`.
 struct CascadeStepNode {
-    kind CascadeStepKind
-    assignOp AssignOp
-    exprId u32 // the place of an assignment, or the call
-    rhsId u32
-    sp Span
+    kind: CascadeStepKind
+    assignOp: AssignOp
+    exprId: u32 // the place of an assignment, or the call
+    rhsId: u32
+    sp: Span
 }
 
 struct AsmOpNode {
-    dir u8       // 0=in, 1=out, 2=inout, 3=lateout
-    regStrId u32 // constraint string str id
-    exprId u32
-    sp Span
+    dir: u8       // 0=in, 1=out, 2=inout, 3=lateout
+    regStrId: u32 // constraint string str id
+    exprId: u32
+    sp: Span
 }
 
 struct FStringPartNode {
-    isExpr bool
-    litId u32
-    exprId u32
-    align u8 // 0=default, '<', '>'
-    zeroPad bool
-    width u32
-    hasPrec bool
-    prec u32
-    base u8 // 0=default, 'x', 'X', 'b'
-    sp Span
+    isExpr: bool
+    litId: u32
+    exprId: u32
+    align: u8 // 0=default, '<', '>'
+    zeroPad: bool
+    width: u32
+    hasPrec: bool
+    prec: u32
+    base: u8 // 0=default, 'x', 'X', 'b'
+    sp: Span
 }
 
 struct Ast {
-    files List[AstFile]
-    decls List[DeclNode]
-    stmts List[StmtNode]
-    exprs List[ExprNode]
-    types List[TypeNode]
-    params List[ParamNode]
-    fields List[FieldNode]
-    variants List[VariantNode]
-    bitFields List[BitFieldNode]
-    viewFields List[ViewFieldNode]
-    attrs List[AttrNode]
-    arms List[SwitchArmNode]
-    caseItems List[CaseItemNode]
-    bitSegs List[BitSegNode]
-    cascadeSteps List[CascadeStepNode]
-    callArgs List[CallArgNode]
-    structInits List[StructInitNode]
-    asmOps List[AsmOpNode]
-    fstringParts List[FStringPartNode]
-    structPatFields List[StructPatField]
-    u32Pool List[u32]
-    strs List[String]
+    files: List[AstFile]
+    noColon: List[Span] // the places where the `:` between a name and its type is missing
+    decls: List[DeclNode]
+    stmts: List[StmtNode]
+    exprs: List[ExprNode]
+    types: List[TypeNode]
+    params: List[ParamNode]
+    fields: List[FieldNode]
+    variants: List[VariantNode]
+    bitFields: List[BitFieldNode]
+    viewFields: List[ViewFieldNode]
+    attrs: List[AttrNode]
+    arms: List[SwitchArmNode]
+    caseItems: List[CaseItemNode]
+    bitSegs: List[BitSegNode]
+    cascadeSteps: List[CascadeStepNode]
+    callArgs: List[CallArgNode]
+    structInits: List[StructInitNode]
+    asmOps: List[AsmOpNode]
+    fstringParts: List[FStringPartNode]
+    structPatFields: List[StructPatField]
+    u32Pool: List[u32]
+    strs: List[String]
 }
 
 pub fn newAst() Ast {
     Ast{
         files: List[AstFile].new,
+        noColon: List[Span].new,
         decls: List[DeclNode].new,
         stmts: List[StmtNode].new,
         exprs: List[ExprNode].new,
@@ -448,19 +450,19 @@ pub fn newAst() Ast {
 }
 
 impl Ast {
-    mut fn internStr(move s String) u32 {
+    mut fn internStr(move s: String) u32 {
         let id = self.strs.len.u32
         self.strs.push(move s)
         id
     }
 
-    mut fn pushU32(v u32) u32 {
+    mut fn pushU32(v: u32) u32 {
         let id = self.u32Pool.len.u32
         self.u32Pool.push(v)
         id
     }
 
-    mut fn commitU32s(items List[u32]) (u32, u32) {
+    mut fn commitU32s(items: List[u32]) (u32, u32) {
         let start = self.u32Pool.len.u32
         for i in 0..<items.len {
             self.u32Pool.push(items[i])
@@ -468,127 +470,127 @@ impl Ast {
         (start, items.len.u32)
     }
 
-    mut fn addFile(f AstFile) u32 {
+    mut fn addFile(f: AstFile) u32 {
         let id = self.files.len.u32
         self.files.push(f)
         id
     }
 
-    mut fn addAttr(a AttrNode) u32 {
+    mut fn addAttr(a: AttrNode) u32 {
         let id = self.attrs.len.u32
         self.attrs.push(a)
         id
     }
 
-    mut fn addFstringPart(p FStringPartNode) u32 {
+    mut fn addFstringPart(p: FStringPartNode) u32 {
         let id = self.fstringParts.len.u32
         self.fstringParts.push(p)
         id
     }
 
-    mut fn addStructPatField(p StructPatField) u32 {
+    mut fn addStructPatField(p: StructPatField) u32 {
         let id = self.structPatFields.len.u32
         self.structPatFields.push(p)
         id
     }
 
-    mut fn addDecl(d DeclNode) u32 {
+    mut fn addDecl(d: DeclNode) u32 {
         let id = self.decls.len.u32
         self.decls.push(d)
         id
     }
 
-    mut fn addField(f FieldNode) u32 {
+    mut fn addField(f: FieldNode) u32 {
         let id = self.fields.len.u32
         self.fields.push(f)
         id
     }
 
-    mut fn addVariant(v VariantNode) u32 {
+    mut fn addVariant(v: VariantNode) u32 {
         let id = self.variants.len.u32
         self.variants.push(v)
         id
     }
 
-    mut fn addBitField(bf BitFieldNode) u32 {
+    mut fn addBitField(bf: BitFieldNode) u32 {
         let id = self.bitFields.len.u32
         self.bitFields.push(bf)
         id
     }
 
-    mut fn addViewField(vf ViewFieldNode) u32 {
+    mut fn addViewField(vf: ViewFieldNode) u32 {
         let id = self.viewFields.len.u32
         self.viewFields.push(vf)
         id
     }
 
-    mut fn addParam(p ParamNode) u32 {
+    mut fn addParam(p: ParamNode) u32 {
         let id = self.params.len.u32
         self.params.push(p)
         id
     }
 
-    mut fn addType(t TypeNode) u32 {
+    mut fn addType(t: TypeNode) u32 {
         let id = self.types.len.u32
         self.types.push(t)
         id
     }
 
-    mut fn addStmt(s StmtNode) u32 {
+    mut fn addStmt(s: StmtNode) u32 {
         let id = self.stmts.len.u32
         self.stmts.push(s)
         id
     }
 
-    mut fn addExpr(e ExprNode) u32 {
+    mut fn addExpr(e: ExprNode) u32 {
         let id = self.exprs.len.u32
         self.exprs.push(e)
         id
     }
 
-    mut fn addCallArg(a CallArgNode) u32 {
+    mut fn addCallArg(a: CallArgNode) u32 {
         let id = self.callArgs.len.u32
         self.callArgs.push(a)
         id
     }
 
-    mut fn addStructInit(si StructInitNode) u32 {
+    mut fn addStructInit(si: StructInitNode) u32 {
         let id = self.structInits.len.u32
         self.structInits.push(si)
         id
     }
 
-    mut fn addArm(arm SwitchArmNode) u32 {
+    mut fn addArm(arm: SwitchArmNode) u32 {
         let id = self.arms.len.u32
         self.arms.push(arm)
         id
     }
 
-    mut fn addCaseItem(item CaseItemNode) u32 {
+    mut fn addCaseItem(item: CaseItemNode) u32 {
         let id = self.caseItems.len.u32
         self.caseItems.push(item)
         id
     }
 
-    mut fn addBitSeg(seg BitSegNode) u32 {
+    mut fn addBitSeg(seg: BitSegNode) u32 {
         let id = self.bitSegs.len.u32
         self.bitSegs.push(seg)
         id
     }
 
-    mut fn addCascadeStep(st CascadeStepNode) u32 {
+    mut fn addCascadeStep(st: CascadeStepNode) u32 {
         let id = self.cascadeSteps.len.u32
         self.cascadeSteps.push(st)
         id
     }
 
-    mut fn addAsmOp(op AsmOpNode) u32 {
+    mut fn addAsmOp(op: AsmOpNode) u32 {
         let id = self.asmOps.len.u32
         self.asmOps.push(op)
         id
     }
 
-    mut fn cloneStmt(sid u32) u32 {
+    mut fn cloneStmt(sid: u32) u32 {
         if sid == NO_ID || sid.usize >= self.stmts.len {
             return NO_ID
         }
@@ -613,7 +615,7 @@ impl Ast {
         self.addStmt(s)
     }
 
-    mut fn cloneExpr(eid u32) u32 {
+    mut fn cloneExpr(eid: u32) u32 {
         if eid == NO_ID || eid.usize >= self.exprs.len {
             return NO_ID
         }

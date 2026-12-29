@@ -2,42 +2,42 @@ package main
 
 import std.thread
 
-fn sumSlice(xs []u32) u32 {
-    var acc u32 = 0
+fn sumSlice(xs: []u32) u32 {
+    var acc: u32 = 0
     for v in xs {
         acc += v
     }
     acc
 }
 
-fn fillSlice(mut dst []u32, base u32) {
+fn fillSlice(mut dst: []u32, base: u32) {
     for i in 0..<dst.len {
         dst[i] = base + i.u32
     }
 }
 
 struct Counters {
-    a u32
-    b u32
+    a: u32
+    b: u32
 }
 
-fn bump(mut x u32, by u32) {
+fn bump(mut x: u32, by: u32) {
     x += by
 }
 
 struct Names {
-    all List[String]
+    all: List[String]
 }
 
 impl Names {
     fn size() u64 {
-        var n u64 = 0
+        var n: u64 = 0
         for s in all { n += s.len.u64 }
         n
     }
 }
 
-fn sizeOfValue(names Names, extra u64) u64 = names.size() + extra
+fn sizeOfValue(names: Names, extra: u64) u64 = names.size() + extra
 
 pub fn main() {
     // the threads read a value that they do not own
@@ -53,9 +53,9 @@ pub fn main() {
     names.size().assertEq(5)
 
     // 1. Parallel read-borrows of the same array
-    let data [6]u32 = [1, 2, 3, 4, 5, 6]
-    var s1 u32 = 0
-    var s2 u32 = 0
+    let data: [6]u32 = [1, 2, 3, 4, 5, 6]
+    var s1: u32 = 0
+    var s2: u32 = 0
     thread.scope {
         let h1 = spawn sumSlice(data[0..<3])
         let h2 = spawn sumSlice(data[3..<6])
@@ -65,7 +65,7 @@ pub fn main() {
     (s1 + s2).u64.assertEq(21)
 
     // 2. Parallel disjoint mutable borrows via splitAtMut
-    var buf [8]u32
+    var buf: [8]u32
     let (left, right) = buf.splitAtMut(4)
     thread.scope {
         let h1 = spawn fillSlice(mut left, 10)

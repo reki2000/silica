@@ -3,7 +3,7 @@ package ui
 
 import std.thread
 
-fn count(cells List[u8]) {}
+fn count(cells: List[u8]) {}
 
 pub fn main() {
     let cells = List[u8].new

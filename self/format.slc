@@ -5,13 +5,13 @@ package slc
 // blank lines (at most 1), and leaves files with syntax errors untouched.
 
 struct FmtItem {
-    text String
-    kind TokKind
-    isComment bool
-    isLineComment bool
-    nl u32   // 0, 1, or 2 (blank line)
-    gap bool // the source has space before the item
-    fit Fit
+    text: String
+    kind: TokKind
+    isComment: bool
+    isLineComment: bool
+    nl: u32   // 0, 1, or 2 (blank line)
+    gap: bool // the source has space before the item
+    fit: Fit
 }
 
 // What the tokens around an item say about the space before it.
@@ -21,8 +21,8 @@ enum Fit {
     Tight
 }
 
-fn scanGapItems(src String, start usize, end usize, mut out List[FmtItem]) u32 {
-    var nl u32 = 0
+fn scanGapItems(src: String, start: usize, end: usize, mut out: List[FmtItem]) u32 {
+    var nl: u32 = 0
     var i = start
     for i < end {
         let b = src.byteAt(i)
@@ -50,7 +50,7 @@ fn scanGapItems(src String, start usize, end usize, mut out List[FmtItem]) u32 {
             nl = 0
             i = j
         } else if b == '/' && i + 1 < end && src.byteAt(i + 1) == '*' {
-            var depth u32 = 0
+            var depth: u32 = 0
             var j = i
             for j < end {
                 if j + 1 < end && src.byteAt(j) == '/' && src.byteAt(j + 1) == '*' {
@@ -82,7 +82,7 @@ fn scanGapItems(src String, start usize, end usize, mut out List[FmtItem]) u32 {
     nl
 }
 
-fn isSpaceAroundOp(k TokKind) bool {
+fn isSpaceAroundOp(k: TokKind) bool {
     if k {
         TokKind.Eq | TokKind.PlusEq | TokKind.MinusEq | TokKind.PipeEq | TokKind.AmpEq |
             TokKind.CaretEq | TokKind.ShlEq | TokKind.ShrEq |
@@ -94,7 +94,7 @@ fn isSpaceAroundOp(k TokKind) bool {
     }
 }
 
-fn isUnaryContext(prev TokKind) bool {
+fn isUnaryContext(prev: TokKind) bool {
     if prev {
         TokKind.Invalid | TokKind.LParen | TokKind.LBracket | TokKind.LBrace |
             TokKind.Comma | TokKind.Colon | TokKind.Semicolon | TokKind.Return |
@@ -111,16 +111,16 @@ fn isUnaryContext(prev TokKind) bool {
 }
 
 // Reports whether a line that ends with this token goes on in the next one.
-fn continuesLine(prev TokKind) bool =
+fn continuesLine(prev: TokKind) bool =
     isSpaceAroundOp(prev) || prev == TokKind.Minus || prev == TokKind.Star || prev == TokKind.Amp
 
 // Items without comments, with the partner of each bracket.
 struct FmtView {
-    at List[usize]   // index into the items
-    pair List[usize] // position of the closing bracket for each opening one, else 0
+    at: List[usize]   // index into the items
+    pair: List[usize] // position of the closing bracket for each opening one, else 0
 }
 
-fn viewItems(items List[FmtItem]) FmtView {
+fn viewItems(items: List[FmtItem]) FmtView {
     var v = FmtView{at: List[usize].new, pair: List[usize].new}
     var open = List[usize].new
     for i in 0..<items.len {
@@ -129,7 +129,7 @@ fn viewItems(items List[FmtItem]) FmtView {
         if k == TokKind.LParen || k == TokKind.LBracket || k == TokKind.LBrace { open.push(v.at.len) }
         if k == TokKind.RParen || k == TokKind.RBracket || k == TokKind.RBrace {
             if open.pop() {
-                o usize => v.pair[o] = v.at.len
+                o: usize => v.pair[o] = v.at.len
                 none => {}
             }
         }
@@ -140,25 +140,45 @@ fn viewItems(items List[FmtItem]) FmtView {
 }
 
 // The kind of the token at position `p`, or `Invalid` past the end.
-fn kindAt(items List[FmtItem], v FmtView, p usize) TokKind = if p < v.at.len { items[v.at[p]].kind } else { TokKind.Invalid }
+fn kindAt(items: List[FmtItem], v: FmtView, p: usize) TokKind = if p < v.at.len { items[v.at[p]].kind } else { TokKind.Invalid }
 
-fn isContextual(text String) bool = text == "in" || text == "is" || text == "as" || text == "of"
+fn isContextual(text: String) bool = text == "in" || text == "is" || text == "as" || text == "of"
 
 // Reports whether a type can follow at position `p` on the same line, after the `[N]` of an array.
-fn typeFollows(items List[FmtItem], v FmtView, p usize) bool {
+fn typeFollows(items: List[FmtItem], v: FmtView, p: usize) bool {
     let k = kindAt(items, v, p)
     if k == TokKind.Invalid || items[v.at[p]].nl > 0 { return false }
     if k == TokKind.Ident { return !isContextual(items[v.at[p]].text) }
     k == TokKind.Fn || isPtrType(items, v, p)
 }
 
-fn isPtrType(items List[FmtItem], v FmtView, p usize) bool {
+fn isPtrType(items: List[FmtItem], v: FmtView, p: usize) bool {
     let n = kindAt(items, v, p + 1)
     kindAt(items, v, p) == TokKind.Star && (n == TokKind.Mut || n == TokKind.Const)
 }
 
+// Reports whether `name:` after the `{` at position `p` has a type: in a declaration, or in the
+// pattern of an arm.
+fn declaresNames(items: List[FmtItem], v: FmtView, p: usize) bool {
+    var q = p
+    for q > 0 && items[v.at[q]].nl == 0 {
+        q -= 1
+        let k = kindAt(items, v, q)
+        if k == TokKind.Struct || k == TokKind.BitStruct { return true }
+        if k == TokKind.LBrace || k == TokKind.RBrace || k == TokKind.Semicolon { break }
+    }
+    q = p + 3
+    for q < v.at.len && q < v.pair[p] {
+        let k = kindAt(items, v, q)
+        if k == TokKind.FatArrow { return true }
+        if k == TokKind.Comma || k == TokKind.Semicolon || startsLine(items, v, q) { return false }
+        q = if k == TokKind.LParen || k == TokKind.LBracket || k == TokKind.LBrace { v.pair[q] + 1 } else { q + 1 }
+    }
+    false
+}
+
 // Reports whether the `{` at position `p` opens a struct literal.
-fn opensLiteral(items List[FmtItem], v FmtView, p usize) bool {
+fn opensLiteral(items: List[FmtItem], v: FmtView, p: usize) bool {
     if p == 0 || items[v.at[p]].nl > 0 || kindAt(items, v, p - 1) != TokKind.Ident && kindAt(items, v, p - 1) != TokKind.RBracket { return false }
     if p > 1 {
         let d = kindAt(items, v, p - 2)
@@ -166,18 +186,19 @@ fn opensLiteral(items List[FmtItem], v FmtView, p usize) bool {
     }
     let n = kindAt(items, v, p + 1)
     let n2 = kindAt(items, v, p + 2)
-    if n == TokKind.Ident && (n2 == TokKind.Colon || n2 == TokKind.Comma) { return true }
+    if n == TokKind.Ident && n2 == TokKind.Colon { return !declaresNames(items, v, p) }
+    if n == TokKind.Ident && n2 == TokKind.Comma { return true }
     // `P{}` and `P{x}` can be a name and a block too, so the source decides
     !items[v.at[p]].gap && (n == TokKind.RBrace || (n == TokKind.Ident && n2 == TokKind.RBrace))
 }
 
-fn fitAt(mut items List[FmtItem], v FmtView, p usize, fit Fit) {
+fn fitAt(mut items: List[FmtItem], v: FmtView, p: usize, fit: Fit) {
     if p < v.at.len { items[v.at[p]].fit = fit }
 }
 
 // Decides the spaces that need more than the two tokens next to them: types, struct literals,
 // blocks and unary operators.
-fn fitItems(mut items List[FmtItem]) {
+fn fitItems(mut items: List[FmtItem]) {
     let v = viewItems(items)
     for p in 1..<v.at.len {
         let k = kindAt(items, v, p)
@@ -191,7 +212,7 @@ fn fitItems(mut items List[FmtItem]) {
                     continue
                 }
                 if pk == TokKind.IntLit { items[i].fit = Fit.Tight } // `pair.0[1]`
-                // `x [2][3]T` is a name and a type, `x[2][3]` is an element
+                // `fn f() [2][3]T` has a type, `f()[2][3]` is an element
                 var end = v.pair[p]
                 var isType = end == p + 1
                 for kindAt(items, v, end + 1) == TokKind.LBracket && items[v.at[end + 1]].nl == 0 {
@@ -202,8 +223,7 @@ fn fitItems(mut items List[FmtItem]) {
                     isType = true
                     fitAt(mut items, v, end + 1, Fit.Tight)
                 }
-                let isTupleArray = kindAt(items, v, end + 1) == TokKind.LParen && pk == TokKind.Ident && items[i].gap
-                if (isType || isTupleArray) && (pk == TokKind.Ident || pk == TokKind.RParen) { items[i].fit = Fit.Space }
+                if isType && pk == TokKind.RParen { items[i].fit = Fit.Space }
             }
             TokKind.Dot => {
                 // `.Variant` starts a value, `a.b` goes on with one
@@ -213,17 +233,12 @@ fn fitItems(mut items List[FmtItem]) {
                 }
             }
             TokKind.Fn => {
-                let isDecl = kindAt(items, v, p + 1) == TokKind.Ident
-                fitSignature(mut items, v, p, isDecl)
+                fitSignature(mut items, v, p)
             }
             TokKind.Let | TokKind.Var => {
                 if kindAt(items, v, p + 1) == TokKind.Ident && kindAt(items, v, p + 2) == TokKind.LParen {
-                    // `let bits(op 6, _ 26) = x` takes an integer apart, `let x (A, B) = y` has a tuple type
-                    fitAt(mut items, v, p + 2, if k == TokKind.Let && items[v.at[p + 1]].text == "bits" { Fit.Tight } else { Fit.Space })
+                    fitAt(mut items, v, p + 2, Fit.Tight) // `let bits(op: 6, _: 26) = x`
                 }
-            }
-            TokKind.Colon => {
-                if p > 1 && kindAt(items, v, p - 2) == TokKind.BitStruct { items[i].fit = Fit.Space }
             }
             TokKind.LBrace => {
                 let isLit = opensLiteral(items, v, p)
@@ -235,7 +250,7 @@ fn fitItems(mut items List[FmtItem]) {
             }
             TokKind.Star | TokKind.Minus | TokKind.Amp => {
                 if isPtrType(items, v, p) {
-                    if pk == TokKind.Ident || pk == TokKind.RParen { items[i].fit = Fit.Space }
+                    if pk == TokKind.RParen { items[i].fit = Fit.Space }
                     fitAt(mut items, v, p + 1, Fit.Tight)
                 } else if items[i].nl > 0 || pk == TokKind.Mut || pk == TokKind.Move || (pk == TokKind.Ident && isContextual(items[v.at[p - 1]].text)) {
                     fitAt(mut items, v, p + 1, Fit.Tight)
@@ -246,28 +261,20 @@ fn fitItems(mut items List[FmtItem]) {
     }
 }
 
-// Sets the space before a return type and, in a declaration, before the tuple types of parameters.
-fn fitSignature(mut items List[FmtItem], v FmtView, fnAt usize, isDecl bool) {
+// Sets the space before a return type that is a tuple.
+fn fitSignature(mut items: List[FmtItem], v: FmtView, fnAt: usize) {
     var p = fnAt + 1
-    if isDecl { p += 1 }
+    if kindAt(items, v, p) == TokKind.Ident { p += 1 }
     if kindAt(items, v, p) == TokKind.LBracket { p = v.pair[p] + 1 }
     if kindAt(items, v, p) != TokKind.LParen { return }
     let end = v.pair[p]
     if startsLine(items, v, end + 1) { return }
     if kindAt(items, v, end + 1) == TokKind.LParen { fitAt(mut items, v, end + 1, Fit.Space) }
-    if !isDecl { return }
-    for q in p + 1..<end {
-        let before = kindAt(items, v, q - 1)
-        if kindAt(items, v, q) == TokKind.Ident && kindAt(items, v, q + 1) == TokKind.LParen &&
-            (before == TokKind.LParen || before == TokKind.Comma || before == TokKind.Mut || before == TokKind.Move) {
-            fitAt(mut items, v, q + 1, Fit.Space)
-        }
-    }
 }
 
-fn startsLine(items List[FmtItem], v FmtView, p usize) bool = p < v.at.len && items[v.at[p]].nl > 0
+fn startsLine(items: List[FmtItem], v: FmtView, p: usize) bool = p < v.at.len && items[v.at[p]].nl > 0
 
-fn needSpaceBetween(prev FmtItem, cur FmtItem, prev2Kind TokKind) bool {
+fn needSpaceBetween(prev: FmtItem, cur: FmtItem, prev2Kind: TokKind) bool {
     if prev.isComment || cur.isComment {
         return true
     }
@@ -283,7 +290,6 @@ fn needSpaceBetween(prev FmtItem, cur FmtItem, prev2Kind TokKind) bool {
         return false
     }
     if ck == TokKind.Colon {
-        // `bitstruct Name : Backing` has space before `:`, others (`case x:`, `else:`, `a: 1`) don't
         return false
     }
     if pk == TokKind.Colon {
@@ -357,7 +363,7 @@ fn needSpaceBetween(prev FmtItem, cur FmtItem, prev2Kind TokKind) bool {
     true
 }
 
-pub fn formatSource(path String, src String, mut diags DiagBag) (String, bool) {
+pub fn formatSource(path: String, src: String, mut diags: DiagBag) (String, bool) {
     var sm = newSourceMap()
     let fid = sm.addFile(move path.clone, move src.clone)
     var toks = List[Token].new
@@ -365,6 +371,19 @@ pub fn formatSource(path String, src String, mut diags DiagBag) (String, bool) {
     var localDiags = newDiagBag()
     tokenizeFile(fid, src, mut toks, mut localDiags)
     let _af = parseFile(sm, fid, toks, mut ast, mut localDiags)
+    if ast.noColon.len > 0 && localDiags.errCount == 1 {
+        // all that is wrong with the source is a `:` before a type
+        var fixed = String.new
+        var from: usize = 0
+        for i in 0..<ast.noColon.len {
+            let at = ast.noColon[i].start.usize
+            fixed.push(String.fromSlice(src, from, at))
+            fixed.push(':')
+            from = at
+        }
+        fixed.push(String.fromSlice(src, from, src.len))
+        return formatSource(path, fixed, mut diags)
+    }
     if localDiags.hasErrors {
         for i in 0..<localDiags.items.len {
             diags.items.push(Diag{
@@ -379,7 +398,7 @@ pub fn formatSource(path String, src String, mut diags DiagBag) (String, bool) {
     }
 
     var items = List[FmtItem].new
-    var prevEnd usize = 0
+    var prevEnd: usize = 0
     for i in 0..<toks.len {
         let tok = toks[i]
         let nl = scanGapItems(src, prevEnd, tok.start.usize, mut items)
@@ -407,7 +426,7 @@ pub fn formatSource(path String, src String, mut diags DiagBag) (String, bool) {
 
     var out = String.new
     var openers = List[u32].new // for each open bracket, the indentation of the line it is on
-    var lineInd u32 = 0
+    var lineInd: u32 = 0
     var prevKind = TokKind.Invalid
     var prev2Kind = TokKind.Invalid
     var trailing = List[TrailingComment].new
@@ -472,8 +491,8 @@ pub fn formatSource(path String, src String, mut diags DiagBag) (String, bool) {
     (alignComments(out, trailing), true)
 }
 
-fn formatMultilineString(text String, parentInd usize) String {
-    var prefLen usize = 0
+fn formatMultilineString(text: String, parentInd: usize) String {
+    var prefLen: usize = 0
     if text.len >= 7 && (text.byteAt(0) == 'r' || text.byteAt(0) == 'f') &&
         text.byteAt(1) == '"' && text.byteAt(2) == '"' && text.byteAt(3) == '"' {
         prefLen = 4
@@ -515,11 +534,11 @@ fn formatMultilineString(text String, parentInd usize) String {
     if !lastBlank {
         return text.clone
     }
-    var baseLen usize = 0
+    var baseLen: usize = 0
     var foundBase = false
     for li in 0..<lines.len {
         let ln = lines[li].clone
-        var ws usize = 0
+        var ws: usize = 0
         for ws < ln.len && (ln.byteAt(ws) == ' ' || ln.byteAt(ws) == '\t') { ws += 1 }
         if ws < ln.len {
             baseLen = ws
@@ -531,7 +550,7 @@ fn formatMultilineString(text String, parentInd usize) String {
     out.push('\n')
     for li in 0..<lines.len {
         let ln = lines[li].clone
-        var ws usize = 0
+        var ws: usize = 0
         for ws < ln.len && (ln.byteAt(ws) == ' ' || ln.byteAt(ws) == '\t') { ws += 1 }
         if ws < ln.len {
             for _ in 0..<(parentInd + 1) { out.push("    ") }
@@ -550,12 +569,12 @@ fn formatMultilineString(text String, parentInd usize) String {
 
 // A `//` comment after code on the same line.
 struct TrailingComment {
-    line usize
-    at usize    // the byte offset in the output
-    width usize // the characters before it on the line
+    line: usize
+    at: usize    // the byte offset in the output
+    width: usize // the characters before it on the line
 }
 
-fn charCount(s String, from usize) usize {
+fn charCount(s: String, from: usize) usize {
     var n = 0.usize
     for i in from..<s.len {
         if s.byteAt(i) & 0xC0 != 0x80 { n += 1 }
@@ -564,7 +583,7 @@ fn charCount(s String, from usize) usize {
 }
 
 // Aligns the comments of lines that follow each other.
-fn alignComments(src String, comments List[TrailingComment]) String {
+fn alignComments(src: String, comments: List[TrailingComment]) String {
     if comments.isEmpty { return src.clone }
     var out = String.new
     var done = 0.usize

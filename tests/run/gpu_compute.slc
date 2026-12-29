@@ -2,36 +2,36 @@ package gpu_compute
 
 import std.gpu
 
-bitstruct PrimFlags : u32 {
-    textured u1
-    gouraud u1
-    alphaTest u1
-    blendMode u2
-    psm u4
-    _ u23 = 0
+bitstruct PrimFlags: u32 {
+    textured: u1
+    gouraud: u1
+    alphaTest: u1
+    blendMode: u2
+    psm: u4
+    _: u23 = 0
 }
 
 @repr(c)
 @gpuLayout(storage)
 pub struct GpuPrim {
-    xy0 [2]f32
-    xy1 [2]f32
-    rgba0 u32
-    rgba1 u32
-    flags PrimFlags
-    _pad u32
+    xy0: [2]f32
+    xy1: [2]f32
+    rgba0: u32
+    rgba1: u32
+    flags: PrimFlags
+    _pad: u32
 }
 
 @repr(c)
 @gpuLayout(uniform)
 pub struct BatchParams {
-    fbBaseWords u32
-    fbStridePx u32
-    primStart u32
-    primCount u32
+    fbBaseWords: u32
+    fbStridePx: u32
+    primStart: u32
+    primCount: u32
 }
 
-const DEMO_WGSL Str = "@group(0) @binding(0) var<storage, read_write> vram: array<u32>;\n@group(0) @binding(1) var<storage, read> prims: array<GpuPrim>;\n@group(0) @binding(2) var<uniform> params: BatchParams;\n@compute @workgroup_size(64, 1, 1)\nfn main_cs(@builtin(global_invocation_id) gid: vec3<u32>) {}\n"
+const DEMO_WGSL: Str = "@group(0) @binding(0) var<storage, read_write> vram: array<u32>;\n@group(0) @binding(1) var<storage, read> prims: array<GpuPrim>;\n@group(0) @binding(2) var<uniform> params: BatchParams;\n@compute @workgroup_size(64, 1, 1)\nfn main_cs(@builtin(global_invocation_id) gid: vec3<u32>) {}\n"
 
 @export(wasm)
 pub fn gpuSmokeWasm() u32 {
@@ -76,8 +76,8 @@ pub fn main() {
     var paramRing = gpu.ParamRing[BatchParams].new(mut dev, 8, 3, "params")
     var readback = gpu.ReadbackRing[u32].new(mut dev, 16, 3, "readback")
 
-    let entries [1]Str = ["main_cs"]
-    let binds [3]gpu.BindEntry = [
+    let entries: [1]Str = ["main_cs"]
+    let binds: [3]gpu.BindEntry = [
         gpu.bindRW(0, vramBuf),
         gpu.bindRingRO(1, primRing),
         gpu.bindDynParam(2, paramRing),
