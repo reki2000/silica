@@ -2615,11 +2615,8 @@ impl ParserState {
                     if cur.afterNl {
                         return expr
                     }
-                    let qtok = self.advance(toks)
-                    let sp = makeSpan(self.fileId, ast.exprs[expr].sp.start, qtok.end)
-                    var ex = mkEmptyExpr(ExprKind.Try, sp)
-                    ex.lhsId = expr
-                    expr = ast.addExpr(ex)
+                    self.errCurPlain(toks, mut diags, "Silica has no `?` operator; write `x ?? return none`, or `if x is Error { return x }` for an error")
+                    self.advance(toks)
                 }
                 TokKind.LBrace => {
                     let tgt = ast.exprs[expr]

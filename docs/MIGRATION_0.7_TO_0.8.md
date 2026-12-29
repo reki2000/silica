@@ -159,6 +159,15 @@ Read-only struct parameters in `extern "C"` and `@export` functions are now pass
 
 A return type, and the type of a tuple element without a name, have no colon. `slc fmt <dir>` adds the colons to each file of the directory (not of the ones below it) that has no other syntax error, so correct the other `E0101` errors first.
 
+### 1.11 No `?` Operator (`E0101`)
+
+| Before | Now |
+| :--- | :--- |
+| `let v = find(k)?` (`T \| None`) | `let v = find(k) ?? return none` |
+| `let v = parse(s)?` (`T \| ParseErr`) | `let v = parse(s)`, then `if v is Error { return v }` |
+
+After the `if`, `v` is the value without the errors. Each way out of a function now shows `return`.
+
 ---
 
 ## 2. New Features & Recommended Idioms
@@ -180,7 +189,7 @@ When a newline immediately follows the opening `"""`, the opening newline is str
 
 ### 2.2 Unified `String.push(...)` & Zero-Allocation `f"..."` Fusion
 
-`String.push(...)` accepts `Str`, `String`, `u8` (e.g. `' '`), or `f"..."`. Calling `out.push(f"...")` (or `out.pushString(f"...")`) fuses formatting directly into `&out` with **zero temporary heap allocation**. The result is the same as with a string that is made first, so a part that reads `out`, or that can leave the function (`?`), makes a temporary string:
+`String.push(...)` accepts `Str`, `String`, `u8` (e.g. `' '`), or `f"..."`. Calling `out.push(f"...")` (or `out.pushString(f"...")`) fuses formatting directly into `&out` with **zero temporary heap allocation**. The result is the same as with a string that is made first, so a part that reads `out`, or that can leave the function (`?? return`), makes a temporary string:
 
 ```silica
 var out = String.new

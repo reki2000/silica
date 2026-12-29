@@ -14,7 +14,8 @@ fn runWithEarlyTry(mut log: List[u32], shouldFail: bool) u32 | Fail {
         pushEvent(mut log, tmp.len.u32)
     }
     let res: u32 | Fail = if shouldFail { Fail.Boom } else { 7 }
-    let v = res?
+    if res is Error { return res }
+    let v = res
     pushEvent(mut log, v)
     v
 }

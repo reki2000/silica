@@ -54,13 +54,13 @@ error enum Bad {
     Odd
 }
 
-fn even(n: u32) u32 | Bad {
-    if n % 2 == 1 { return Bad.Odd }
+fn even(n: u32) u32 | None {
+    if n % 2 == 1 { return none }
     n
 }
 
 fn describe(mut o: String, n: u32) None | Bad {
-    o.push(f"[{even(n)?}]")
+    o.push(f"[{even(n) ?? return Bad.Odd}]")
     none
 }
 

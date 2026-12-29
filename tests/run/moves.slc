@@ -120,7 +120,7 @@ fn coalesce2F() usize { let t: String | None = none
     s.len }
 
 fn tryG() usize | None { let t: String | None = big()
-    let s = t?
+    let s = t ?? return none
     s.len }
 fn tryF() usize = tryG() ?? 0
 

@@ -36,11 +36,11 @@ impl Parser {
     }
 
     mut fn parseTerm(mut arena: Arena) u32 | None {
-        var left = parseFactor(mut arena)?
+        var left = parseFactor(mut arena) ?? return none
         skipWs()
         for peek() == '*' {
             pos += 1
-            let right = parseFactor(mut arena)?
+            let right = parseFactor(mut arena) ?? return none
             left = arena.add(move Mul{lhs: left, rhs: right})
             skipWs()
         }
@@ -48,11 +48,11 @@ impl Parser {
     }
 
     mut fn parseExpr(mut arena: Arena) u32 | None {
-        var left = parseTerm(mut arena)?
+        var left = parseTerm(mut arena) ?? return none
         skipWs()
         for peek() == '+' {
             pos += 1
-            let right = parseTerm(mut arena)?
+            let right = parseTerm(mut arena) ?? return none
             left = arena.add(move Add{lhs: left, rhs: right})
             skipWs()
         }

@@ -151,7 +151,6 @@ enum ResKind {
     Diverge
     IndirectCall
     IsTestOp
-    TryOp
     StateOp
 }
 
@@ -811,7 +810,7 @@ fn astExprUsesIdent(ast: Ast, eid: u32, name: String) bool {
     if ex.kind {
         ExprKind.Ident => ex.textId != NO_ID && ast.strs[ex.textId] == name
         ExprKind.SelfRef => name == "self"
-        ExprKind.Unary | ExprKind.Field | ExprKind.PtrField | ExprKind.TupleIndex | ExprKind.Unsafe | ExprKind.Bitcast | ExprKind.IsTest | ExprKind.Try | ExprKind.ReturnExpr |
+        ExprKind.Unary | ExprKind.Field | ExprKind.PtrField | ExprKind.TupleIndex | ExprKind.Unsafe | ExprKind.Bitcast | ExprKind.IsTest | ExprKind.ReturnExpr |
             ExprKind.Closure | ExprKind.Spawn | ExprKind.ThreadScope =>
             astExprUsesIdent(ast, ex.lhsId, name)
         ExprKind.Binary | ExprKind.Coalesce | ExprKind.Range | ExprKind.Index =>
@@ -4698,54 +4697,6 @@ impl CheckerState {
                 }
                 self.prog.exprRes[eid] = mkExprRes(ResKind.IsTestOp, lt, mask, ex.boolVal)
                 res = TY_BOOL
-            }
-            ExprKind.Try => {
-                let lt = self.checkExpr(mut ast, ex.lhsId, NO_ID, mut diags)
-                if lt == TY_ERROR {
-                    res = TY_ERROR
-                } else {
-                    let lk = self.prog.types.kindOf(lt)
-                    if lk == TyKind.Option {
-                        let rk = self.prog.types.kindOf(self.curRet)
-                        let retHasNone = rk == TyKind.Option || (rk == TyKind.Union && self.prog.types.unionIndex(self.curRet, TY_NONE).1)
-                        if !retHasNone {
-                            self.err(mut diags, ex.sp, move String.from("`?` on `T | None` requires the enclosing function to return a union containing `None`"))
-                        }
-                        self.prog.exprRes[eid] = mkExprRes(ResKind.TryOp, lt, 0, false)
-                        res = self.prog.types.infos[lt].elem
-                    } else if lk == TyKind.Union {
-                        let ui = self.prog.types.infos[lt]
-                        var propMask: u32 = 0
-                        var remain = List[u32].new
-                        let rk = self.prog.types.kindOf(self.curRet)
-                        for i in 0..<ui.elemsLen {
-                            let mt = self.prog.types.elemPool[(ui.elemsStart + i).usize]
-                            if mt == TY_NONE || self.prog.isErrorType(mt) {
-                                propMask |= 1 << i
-                                var okRet = false
-                                if self.curRet == mt { okRet = true }
-                                else if rk == TyKind.Option && (mt == TY_NONE || mt == self.prog.types.infos[self.curRet].elem) { okRet = true }
-                                else if rk == TyKind.Union && self.prog.types.unionIndex(self.curRet, mt).1 { okRet = true }
-                                if !okRet {
-                                    self.err(mut diags, ex.sp, move String.from("`?` cannot propagate error/None member to the enclosing return type"))
-                                }
-                            } else {
-                                remain.push(mt)
-                            }
-                        }
-                        self.prog.exprRes[eid] = mkExprRes(ResKind.TryOp, lt, propMask, false)
-                        if remain.len == 0 {
-                            res = TY_VOID
-                        } else if remain.len == 1 {
-                            res = remain[0]
-                        } else {
-                            res = self.prog.types.makeUnion(remain)
-                        }
-                    } else {
-                        self.err(mut diags, ex.sp, move String.from("`?` requires a union or optional value"))
-                        res = TY_ERROR
-                    }
-                }
             }
             ExprKind.ReturnExpr => {
                 if self.inDefer {

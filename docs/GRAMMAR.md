@@ -38,7 +38,7 @@ A statement ends at `;`, at a newline, or before the `}` or arm that closes its 
 | `.` `..` `->` | continues |
 | A binary operator that cannot start an expression: `+` `/` `%` `<<` `>>` `^` `\|` `==` `!=` `<` `<=` `>` `>=` `&&` `\|\|` `??` `..<` `..=` | continues |
 | `-` `*` `&` | starts a new statement, because each is also a prefix operator |
-| `(` `[` `{` `?` `is` | starts a new statement |
+| `(` `[` `{` `is` | starts a new statement |
 
 Inside `( )` and `[ ]`, every binary operator continues the expression. To split a line at `-`, `*`, or `&`, put the operator at the end of the line. If such a line is a new statement without effect, the compiler reports `E0412` and names the operator.
 
@@ -149,8 +149,7 @@ Postfix   := Primary ( CallArgs
                      | "->" Member
                      | "[" Expr "]"                      // index
                      | "[" Coalesce? "..<" Coalesce? "]" // slice
-                     | TypeArgs                          // explicit type arguments
-                     | "?" )*
+                     | TypeArgs )*                       // explicit type arguments
 CallArgs  := "(" ( ( "mut" | "move" )? Expr ) % "," ")"
 
 Primary   := IntLit | FloatLit | StringLit | FString | CharLit | "true" | "false" | "none" | "self"

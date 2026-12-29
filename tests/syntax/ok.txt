@@ -158,7 +158,7 @@ fn f() {
 package a
 fn f() u32 {
     let a = f"x={x:04x} {{}} {g("q")}"
-    let b = x? + 1
+    let b = x + 1
     let c = x ?? return 3
     let d = P{a: 1, b}
     let e = p->a + (*p).b + *q

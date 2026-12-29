@@ -483,14 +483,15 @@ fn readNum(x: u32) u32 | IoErr {
 }
 
 fn parseAndDouble(x: u32) u32 | IoErr | ParseErr {
-    let v = readNum(x)?
+    let v = readNum(x)
+    if v is Error { return v }
     if v == 20 { return ParseErr.BadInt }
     v * 2
 }
 
 fn optChain(x: u32) u32 | None {
     let opt: u32 | None = if x == 0 { none } else { x }
-    let v = opt?
+    let v = opt ?? return none
     v + 5
 }
 

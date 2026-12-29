@@ -58,7 +58,7 @@ pub fn runLsp() {
 fn readMessage() String | None {
     var size: usize = 0
     for {
-        let line = os.readLine()?
+        let line = os.readLine() ?? return none
         if line.isEmpty {
             if size > 0 { break }
             continue

@@ -39,7 +39,7 @@ fn typeIsSecondClass(prog: CheckedProg, tid: u32, depth: u32) bool {
 fn passesTemps(ast: Ast, eid: u32) bool {
     if ast.exprs[eid].kind {
         ExprKind.Ident | ExprKind.Call | ExprKind.MethodCall | ExprKind.TypeAssoc | ExprKind.EnumShorthand | ExprKind.Field |
-            ExprKind.Index | ExprKind.TupleIndex | ExprKind.SliceRange | ExprKind.Binary | ExprKind.Coalesce | ExprKind.Try |
+            ExprKind.Index | ExprKind.TupleIndex | ExprKind.SliceRange | ExprKind.Binary | ExprKind.Coalesce |
             ExprKind.FString | ExprKind.TupleLit | ExprKind.ArrayLit => true
         ExprKind.IsTest => ast.exprs[eid].rhsId == NO_ID
         _ => false
@@ -1022,7 +1022,7 @@ impl BorrowChecker {
                 }
                 found
             }
-            ExprKind.TupleIndex | ExprKind.Index | ExprKind.Try | ExprKind.Cascade | ExprKind.Unsafe => self.localBorrow(ast, prog, ex.lhsId, mut out)
+            ExprKind.TupleIndex | ExprKind.Index | ExprKind.Cascade | ExprKind.Unsafe => self.localBorrow(ast, prog, ex.lhsId, mut out)
             ExprKind.TupleLit | ExprKind.ArrayLit => {
                 var found = false
                 for i in 0..<ex.itemsLen {
@@ -1139,7 +1139,7 @@ impl BorrowChecker {
                 let p = self.place(ast, prog, eid)
                 p.ok && p.varId != NO_ID && self.taintOf(p.varId)
             }
-            ExprKind.TupleIndex | ExprKind.Index | ExprKind.Try | ExprKind.Bitcast | ExprKind.Cascade | ExprKind.Unsafe => self.escapes(ast, prog, ex.lhsId)
+            ExprKind.TupleIndex | ExprKind.Index | ExprKind.Bitcast | ExprKind.Cascade | ExprKind.Unsafe => self.escapes(ast, prog, ex.lhsId)
             ExprKind.Field | ExprKind.Call | ExprKind.MethodCall | ExprKind.TypeAssoc | ExprKind.EnumShorthand => {
                 if er.kind == ResKind.Field { return self.escapes(ast, prog, ex.lhsId) }
                 let t = prog.exprTypes[eid]
@@ -1665,7 +1665,7 @@ impl BorrowChecker {
                 }
             }
             ExprKind.Coalesce => {
-                // `??` and `?` take the value out of their operand
+                // `??` takes the value out of its operand
                 let staysOfRight = self.stays
                 self.stays = 0
                 self.check(ast, prog, ex.lhsId, consumed || typeHas(ast, prog, prog.exprTypes[ex.lhsId], TypeTrait.OwnsMemory, 0), mut diags)
@@ -1680,11 +1680,6 @@ impl BorrowChecker {
             }
             ExprKind.Call | ExprKind.MethodCall | ExprKind.TypeAssoc | ExprKind.EnumShorthand => self.checkCall(ast, prog, eid, false, mut diags)
             ExprKind.Bitcast | ExprKind.IsTest => self.check(ast, prog, ex.lhsId, false, mut diags)
-            ExprKind.Try => {
-                self.stays = 0
-                self.check(ast, prog, ex.lhsId, true, mut diags)
-                self.checkLinearConsumed(0, 0, ex.sp, "leaving the function with `?`", mut diags)
-            }
             ExprKind.ReturnExpr => {
                 self.checkReturned(ast, prog, ex.lhsId, mut diags)
                 self.checkLinearConsumed(0, 0, ex.sp, "returning", mut diags)
