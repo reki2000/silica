@@ -109,7 +109,7 @@ package a
 enum Color { red }
 === lowercase_error_name
 package a
-error ioErr { Failed }
+error enum ioErr { Failed }
 === lowercase_bitstruct_name
 package a
 bitstruct flags : u8 { a u8 }
@@ -193,3 +193,6 @@ fn f() {
 === mut_slice_param_old_form
 package a
 fn bump(s mut []u32) { s[0] = 1 }
+=== error_without_kind
+package a
+error Bad { A }

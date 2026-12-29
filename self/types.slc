@@ -144,6 +144,29 @@ impl TypeArena {
         self.mangles[tid].clone
     }
 
+    // The type for a message: as `mangleOf`, but a tuple and a union look like in the source.
+    fn nameOf(tid u32) String {
+        if self.kindOf(tid) == TyKind.Option { return f"{self.nameOf(self.infos[tid].elem)} | None" }
+        if self.kindOf(tid) == TyKind.Union {
+            var u = String.new
+            for i in 0..<self.infos[tid].elemsLen {
+                if i > 0 { u.push(" | ") }
+                u.push(self.nameOf(self.elemPool[(self.infos[tid].elemsStart + i).usize]))
+            }
+            return u
+        }
+        if self.kindOf(tid) != TyKind.Tuple { return self.mangleOf(tid) }
+        let ti = self.infos[tid]
+        var s = String.from("(")
+        for i in 0..<ti.elemsLen {
+            if i > 0 { s.push(", ") }
+            if ti.labelsStart != NO_ID && !self.labelNames[(ti.labelsStart + i).usize].isEmpty { s.push(f"{self.labelNames[(ti.labelsStart + i).usize]} ") }
+            s.push(self.nameOf(self.elemPool[(ti.elemsStart + i).usize]))
+        }
+        s.push(")")
+        s
+    }
+
     mut fn makeInt(width u8, signed bool) u32 {
         if {
             !signed && width == 8 => return TY_U8
@@ -321,12 +344,12 @@ impl TypeArena {
         for i in 0..<elems.len {
             m.push(f"_{self.mangles[elems[i]]}")
         }
-        var key = m.clone
-        key.push("__N")
+        // the length keeps `a_b, c` and `a, b_c` apart
+        m.push("__N")
         for i in 0..<labels.len {
-            key.push(f"_{labels[i]}")
+            m.push(f"_{labels[i].len}{labels[i]}")
         }
-        if self.intern.get(key) {
+        if self.intern.get(m) {
             existing u32 => return existing
             none => {}
         }
@@ -344,12 +367,24 @@ impl TypeArena {
         ti.labelsStart = lstart
         let id = self.infos.len.u32
         self.infos.push(ti)
-        self.mangles.push(move m)
+        self.mangles.push(m.clone)
         self.dropCache.push(0)
-        self.intern.set(move key, id)
+        self.intern.set(move m, id)
         id
     }
 
+    // The member of the union `u` that the tuple `t` converts to, or NO_ID.
+    fn tupleMember(u u32, t u32) u32 {
+        let ui = self.infos[u]
+        for i in 0..<ui.elemsLen {
+            let m = self.elemPool[(ui.elemsStart + i).usize]
+            if self.kindOf(m) == TyKind.Tuple && self.tuplesCompatible(m, t) { return m }
+        }
+        NO_ID
+    }
+
+    // Reports whether one tuple converts to the other: the elements have the same types, and no
+    // element has a name that differs from the one on the other side.
     fn tuplesCompatible(a u32, b u32) bool {
         if a == b { return true }
         if a == NO_ID || b == NO_ID || a.usize >= self.infos.len || b.usize >= self.infos.len { return false }
@@ -357,7 +392,11 @@ impl TypeArena {
         let bi = self.infos[b]
         if ai.kind != TyKind.Tuple || bi.kind != TyKind.Tuple || ai.elemsLen != bi.elemsLen { return false }
         for i in 0..<ai.elemsLen {
-            if self.elemPool[(ai.elemsStart + i).usize] != self.elemPool[(bi.elemsStart + i).usize] { return false }
+            if !self.tuplesCompatible(self.elemPool[(ai.elemsStart + i).usize], self.elemPool[(bi.elemsStart + i).usize]) { return false }
+            if ai.labelsStart == NO_ID || bi.labelsStart == NO_ID { continue }
+            let x = self.labelNames[(ai.labelsStart + i).usize]
+            let y = self.labelNames[(bi.labelsStart + i).usize]
+            if !x.isEmpty && !y.isEmpty && x != y { return false }
         }
         true
     }

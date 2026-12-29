@@ -50,7 +50,7 @@ fn pick(c bool, p Pair) Str {
 
 fn long(s Str, limits []u32) Str | None = if s.len.u32 > limits[0] { s } else { none }
 
-error Bad {
+error enum Bad {
     Odd
 }
 

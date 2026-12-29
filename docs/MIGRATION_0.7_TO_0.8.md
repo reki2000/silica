@@ -27,9 +27,9 @@ All built-in functions, stdlib/container methods, and multi-word attributes move
 | `alu.add_u8`..`alu.sub_i64` | `alu.addU8`..`alu.subI64` |
 | `@gpu_layout(...)`, `@unsafe_send` | `@gpuLayout(...)`, `@unsafeSend` |
 
-### 1.2 Payload `enum` and `error` Variants Removed (`E0101`)
+### 1.2 Payload `enum` Variants and `error X {}` Removed (`E0101`)
 
-`enum` and `error` now declare **constant / tag enumerations only** (with an optional backing integer type `enum Color : u8 { ... }`). Variants with payloads such as `enum Expr { Add(u32, u32) }` are rejected with `E0101`.
+`enum` now declares **constant / tag enumerations only** (with an optional backing integer type `enum Color : u8 { ... }`). Variants with payloads such as `enum Expr { Add(u32, u32) }` are rejected with `E0101`.
 
 Replace payload enums with **`struct`s + a transparent `type` union alias** and **`struct` destructuring patterns**:
 
@@ -71,7 +71,17 @@ fn eval(e Expr) i64 {
 let x Expr = Add{lhs: 1, rhs: 2}
 ```
 
-> **Note:** If you previously had `impl Expr { fn eval() ... }` on a payload enum, convert those methods into free functions taking `Expr` (`fn eval(e Expr) ...`), which remain callable with UFCS (`x.eval()`).
+`impl Expr { fn eval() ... }` stays as it is when all members are structs of the package. With other members, `None` included, use a free function: `fn eval(e Expr) ...`, which can be called as `x.eval()` too. To change a payload in place, write `if mut e { Lit{val} => val += 1, _ => {} }`.
+
+`error X { ... }` is now `error enum X { ... }`. An error that carries data is an `error struct`:
+
+```silica
+error enum IoErr { NotFound, Denied }
+error struct ParseErr { line u32, msg String }
+type AppErr = IoErr | ParseErr
+```
+
+A union converts by itself to a larger one, so `u32 | ParseErr` can be returned as `u32 | AppErr`.
 
 ### 1.3 `var x = mut place` Is Forbidden (`E0101`)
 
@@ -114,11 +124,23 @@ A `Str` cannot be stored in a `struct`, `enum`, `List`, `Map` or `Own`, and it c
 - After `let s = p.name`, which borrows, `s` cannot be returned or stored. Write `s.clone` or `let s = move p.name`.
 - A name that a pattern binds borrows the matched value. An arm cannot replace that value before the last use of the name, and a guard cannot change it.
 
-### 1.7 Warning `W0202` on Redundant Literal Conversions
+- A block, an `if` or a `??` that gives an owned value moves it, also in an argument: after `f(if c { s } else { t })`, `s` cannot be used.
+
+### 1.7 Results That Lose a Case (`E0201`)
+
+`pop`, `get` and `remove` are errors when the element already has `None`, and so is each generic `T | None` or `T | E` whose `T` has that member. The result could not tell the cases apart. Put the element in a tuple with one name:
+
+```silica
+var l = List[(v u32 | None)].new      // was: List[u32 | None]
+l.push((v: none))
+if l.pop() { e (v u32 | None) => use(e.v), none => {} }
+```
+
+### 1.8 Warning `W0202` on Redundant Literal Conversions
 
 Because integers now widen implicitly where no value changes, redundant literal casts such as `x & (1.u32 << n)` (where `x` is already `u32`) emit `W0202`. Remove the suffix (`x & (1 << n)`).
 
-### 1.8 Struct Parameters Passed by Value in `extern "C"` and `@export` Functions
+### 1.9 Struct Parameters Passed by Value in `extern "C"` and `@export` Functions
 
 Read-only struct parameters in `extern "C"` and `@export` functions are now passed by value to match the C ABI (instead of as `const T*`). Taking a Silica function pointer (`&f`) to an exported function that takes a struct by value is rejected (`E0201`).
 
@@ -153,7 +175,9 @@ out.push(f"#{idx:04x} = {name}\n")   // writes straight into `out`
 
 ### 2.3 Single-Element Local Borrows & `String` → `Str` View
 
-- `let x = place` borrows a Move or >64-byte place expression for reading without moving it.
+- `let x = place` borrows a value that owns memory (or is `@noncopy`) for reading, also when the place is a variable: after `let t = s`, `s` still has the value. Write `let t = move s` to take it over.
+- `var x = s`, `x = s`, `P{a: s}` and `[s]` with such a value need `move s` or `s.clone` (`E0305`). `return s` of a variable of the function does not.
+- Arrays and structs over 64 bytes of plain data are copied, as smaller ones are, and no longer move. The compiler leaves out a copy that nobody can notice, and warns about the other ones over 64 bytes (`W0204`; write `.clone` if the copy is intended).
 - `let x = mut place` creates an NLL-tracked, non-escaping mutable local borrow (`let p = mut items[i]; p.x += 1`).
 - `String` borrows implicitly as `Str` (or explicitly via `.asStr`), and is borrow-tracked (section 1.5).
 
@@ -188,7 +212,7 @@ Named `bitstruct` fields also support `= IntLit` defaults alongside `..` and `..
 
 - **Transparent `type` aliases**: `type Expr = Lit | Add`, `type Result[T] = T | IoErr`.
 - **`enum` backing integer types**: `enum Color : u8 { Red = 1, Green = 2 }` (`sizeOf(Color) == 1`).
-- **Named tuples**: `fn find(k u32) (index u32, val u32) | None` — access via `.index` / `.val` or `.0` / `.1`, structurally compatible with `(u32, u32)`.
+- **Named tuples**: `fn find(k u32) (index u32, val u32) | None` — access via `.index` / `.val` or `.0` / `.1`, and values are written `(index: 1, val: 2)`. A tuple without names converts to one with names and back; tuples with different names do not.
 - **Automatic niche optimization**: `T | None` omits the tag byte for `u1..u7`, `u9..u15`, `u17..u31`, `u33..u63`, `bool`, `Own[T]`, and `fn(...)`. Prefer `u31 | None` (4 bytes) over magic sentinel constants like `NO_ID = 0xFFFFFFFF`.
 
 ### 2.7 Other Post-v0.7 Additions Included in v0.8

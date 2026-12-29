@@ -13,6 +13,7 @@ struct StructInfo {
     fieldsStart u32
     fieldsLen u32
     dropFnId u32
+    isError bool
     argsStart u32 // in `structArgs`: a type or a value for each parameter of a generic struct
     argsLen u32
 }
@@ -209,7 +210,7 @@ struct CheckedProg {
     exprWrap List[u32]   // `T | None` type that the value is wrapped into, or NO_ID
     exprRes List[ExprRes]
     stmtTypes List[u32]
-    stmtIsBorrow List[u8] // 0=owned/copy, 1=read borrow (`let x = place`), 2=mut borrow (`let x = mut place`)
+    stmtIsBorrow List[u8] // 0=owned/copy, 1=read borrow (`let x = place`), 2=mut borrow (`let x = mut place`), 3=a copy that shows its source
     stmtAux List[u32]
     caseRes List[CaseRes]
     stateErrTid u32
@@ -260,7 +261,11 @@ impl CheckedProg {
             return false
         }
         let ti = self.types.infos[tid]
-        ti.kind == TyKind.Enum && ti.declId != NO_ID && ti.declId.usize < self.enums.len && self.enums[ti.declId].isError
+        if ti.kind {
+            TyKind.Enum => ti.declId.usize < self.enums.len && self.enums[ti.declId].isError
+            TyKind.Struct => ti.declId.usize < self.structs.len && self.structs[ti.declId].isError
+            _ => false
+        }
     }
 
     fn isExitCall(eid u32) bool {
@@ -886,71 +891,73 @@ fn stmtNamesVar(ast Ast, sid u32, name String) bool {
     }
 }
 
-// Reports whether `eid` assigns to the variable `name` or passes it as `mut` or `move`.
-fn exprChangesVar(ast Ast, eid u32, name String) bool {
+// Reports whether `eid` assigns to the variable `name`, passes it as `mut` or `move`, or calls one
+// of `mutFns` on it.
+fn exprChangesVar(ast Ast, eid u32, name String, mutFns Map[String, bool]) bool {
     if eid == NO_ID || eid.usize >= ast.exprs.len { return false }
     let ex = ast.exprs[eid]
     if ex.kind {
         ExprKind.Block => {
             for i in 0..<ex.itemsLen {
-                if stmtChangesVar(ast, ast.u32Pool[(ex.itemsStart + i).usize], name) { return true }
+                if stmtChangesVar(ast, ast.u32Pool[(ex.itemsStart + i).usize], name, mutFns) { return true }
             }
-            exprChangesVar(ast, ex.rhsId, name)
+            exprChangesVar(ast, ex.rhsId, name, mutFns)
         }
         ExprKind.Unary => {
-            ((ex.uOp == UnaryOp.Move || ex.uOp == UnaryOp.AddrMut) && exprNamesVar(ast, ex.lhsId, name)) || exprChangesVar(ast, ex.lhsId, name)
+            ((ex.uOp == UnaryOp.Move || ex.uOp == UnaryOp.AddrMut) && exprNamesVar(ast, ex.lhsId, name)) || exprChangesVar(ast, ex.lhsId, name, mutFns)
         }
         ExprKind.Switch => {
+            if ex.isMut && exprNamesVar(ast, ex.lhsId, name) { return true }
             for i in 0..<ex.itemsLen {
                 let arm = ast.arms[ast.u32Pool[(ex.itemsStart + i).usize]]
                 for j in 0..<arm.itemsLen {
                     let ci = ast.caseItems[ast.u32Pool[(arm.itemsStart + j).usize]]
-                    if ci.kind == CaseItemKind.Cond && exprChangesVar(ast, ci.exprId, name) { return true }
+                    if ci.kind == CaseItemKind.Cond && exprChangesVar(ast, ci.exprId, name, mutFns) { return true }
                 }
-                if exprChangesVar(ast, arm.bodyId, name) { return true }
+                if exprChangesVar(ast, arm.bodyId, name, mutFns) { return true }
             }
-            exprChangesVar(ast, ex.lhsId, name)
+            exprChangesVar(ast, ex.lhsId, name, mutFns)
         }
         ExprKind.Call | ExprKind.MethodCall | ExprKind.TypeAssoc | ExprKind.EnumShorthand => {
             for i in 0..<ex.itemsLen {
                 let ca = ast.callArgs[ast.u32Pool[(ex.itemsStart + i).usize]]
                 if ca.mode != ParamMode.Read && exprNamesVar(ast, ca.exprId, name) { return true }
-                if exprChangesVar(ast, ca.exprId, name) { return true }
+                if exprChangesVar(ast, ca.exprId, name, mutFns) { return true }
             }
-            exprChangesVar(ast, ex.lhsId, name)
+            (ex.kind == ExprKind.MethodCall && exprNamesVar(ast, ex.lhsId, name) && mutFns.has(ast.strs[ex.textId])) || exprChangesVar(ast, ex.lhsId, name, mutFns)
         }
         ExprKind.StructLit => {
             for i in 0..<ex.itemsLen {
-                if exprChangesVar(ast, ast.structInits[ast.u32Pool[(ex.itemsStart + i).usize]].exprId, name) { return true }
+                if exprChangesVar(ast, ast.structInits[ast.u32Pool[(ex.itemsStart + i).usize]].exprId, name, mutFns) { return true }
             }
             false
         }
         ExprKind.ArrayLit | ExprKind.TupleLit => {
             for i in 0..<ex.itemsLen {
-                if exprChangesVar(ast, ast.u32Pool[(ex.itemsStart + i).usize], name) { return true }
+                if exprChangesVar(ast, ast.u32Pool[(ex.itemsStart + i).usize], name, mutFns) { return true }
             }
             false
         }
         ExprKind.Cascade => {
             for i in 0..<ex.itemsLen {
                 let st = ast.cascadeSteps[ast.u32Pool[(ex.itemsStart + i).usize]]
-                if exprChangesVar(ast, st.exprId, name) || exprChangesVar(ast, st.rhsId, name) { return true }
+                if exprChangesVar(ast, st.exprId, name, mutFns) || exprChangesVar(ast, st.rhsId, name, mutFns) { return true }
             }
-            exprChangesVar(ast, ex.lhsId, name)
+            exprChangesVar(ast, ex.lhsId, name, mutFns)
         }
         ExprKind.FString => {
             for i in 0..<ex.itemsLen {
                 let p = ast.fstringParts[ast.u32Pool[(ex.itemsStart + i).usize]]
-                if p.isExpr && exprChangesVar(ast, p.exprId, name) { return true }
+                if p.isExpr && exprChangesVar(ast, p.exprId, name, mutFns) { return true }
             }
             false
         }
         ExprKind.IntLit | ExprKind.FloatLit | ExprKind.CharLit | ExprKind.StringLit | ExprKind.BoolLit | ExprKind.NoneLit | ExprKind.Ident | ExprKind.SelfRef | ExprKind.TypeArg => false
         ExprKind.If | ExprKind.SliceRange =>
-            exprChangesVar(ast, ex.lhsId, name) || exprChangesVar(ast, ex.rhsId, name) || exprChangesVar(ast, ex.extraId, name)
+            exprChangesVar(ast, ex.lhsId, name, mutFns) || exprChangesVar(ast, ex.rhsId, name, mutFns) || exprChangesVar(ast, ex.extraId, name, mutFns)
         ExprKind.Binary | ExprKind.Coalesce | ExprKind.Range | ExprKind.Index =>
-            exprChangesVar(ast, ex.lhsId, name) || exprChangesVar(ast, ex.rhsId, name)
-        _ => exprChangesVar(ast, ex.lhsId, name)
+            exprChangesVar(ast, ex.lhsId, name, mutFns) || exprChangesVar(ast, ex.rhsId, name, mutFns)
+        _ => exprChangesVar(ast, ex.lhsId, name, mutFns)
     }
 }
 
@@ -958,15 +965,15 @@ fn exprNamesVar(ast Ast, eid u32, name String) bool {
     eid != NO_ID && ast.exprs[eid].kind == ExprKind.Ident && ast.strs[ast.exprs[eid].textId] == name
 }
 
-fn stmtChangesVar(ast Ast, sid u32, name String) bool {
+fn stmtChangesVar(ast Ast, sid u32, name String, mutFns Map[String, bool]) bool {
     if sid == NO_ID || sid.usize >= ast.stmts.len { return false }
     let s = ast.stmts[sid]
     if s.kind {
-        StmtKind.Assign => exprNamesVar(ast, s.lhsId, name) || exprChangesVar(ast, s.lhsId, name) || exprChangesVar(ast, s.rhsId, name)
-        StmtKind.While | StmtKind.ForIn => exprChangesVar(ast, s.lhsId, name) || exprChangesVar(ast, s.rhsId, name)
-        StmtKind.ForClause => stmtChangesVar(ast, s.lhsId, name) || exprChangesVar(ast, s.rhsId, name) || stmtChangesVar(ast, s.extraId, name) || exprChangesVar(ast, s.auxStart, name)
+        StmtKind.Assign => exprNamesVar(ast, s.lhsId, name) || exprChangesVar(ast, s.lhsId, name, mutFns) || exprChangesVar(ast, s.rhsId, name, mutFns)
+        StmtKind.While | StmtKind.ForIn => exprChangesVar(ast, s.lhsId, name, mutFns) || exprChangesVar(ast, s.rhsId, name, mutFns)
+        StmtKind.ForClause => stmtChangesVar(ast, s.lhsId, name, mutFns) || exprChangesVar(ast, s.rhsId, name, mutFns) || stmtChangesVar(ast, s.extraId, name, mutFns) || exprChangesVar(ast, s.auxStart, name, mutFns)
         StmtKind.Break | StmtKind.Continue => false
-        _ => exprChangesVar(ast, s.rhsId, name)
+        _ => exprChangesVar(ast, s.rhsId, name, mutFns)
     }
 }
 
@@ -1047,7 +1054,10 @@ struct CheckerState {
     typeSubst Map[String, u32]
     constSubst Map[String, u64]
     constSubstTypes Map[String, u32]
-    loopWants List[u32]      // the type that a use wants for each open loop variable, or NO_ID
+    loopWants List[u32] // the type that a use wants for each open loop variable, or NO_ID
+    patMut bool         // the names of the pattern that is checked now change what they match
+    siteSp Span         // the use of a generic declaration whose types are resolved now
+    hasSite bool
     mutArg u32               // the last argument with `mut`, which cannot get another type
     warned Map[u32, u32]     // the starts of the conversions with a warning
     loopTypes Map[u32, u32]  // the type found for the variable of a `for` statement
@@ -1524,10 +1534,10 @@ impl CheckerState {
                                 if ast.decls[did].kind == DeclKind.Const && ast.decls[did].name != NO_ID {
                                     if ast.strs[ast.decls[did].name] == nm {
                                         let savedPkg = self.curPkg.clone
-                                        self.curPkg = pkg
+                                        self.curPkg = move pkg
                                         let _astArg2 = ast.decls[did].bodyId
                                         let r = self.evalConstIntDepth(mut ast, _astArg2, depth + 1, mut diags)
-                                        self.curPkg = savedPkg
+                                        self.curPkg = move savedPkg
                                         return r
                                     }
                                 }
@@ -1684,7 +1694,7 @@ impl CheckerState {
 
         if self.monoStructs.get(mname) {
             existingSid u32 => {
-                self.curPkg = savedPkg
+                self.curPkg = move savedPkg
                 self.curImports = move savedImports
                 return self.prog.structs[existingSid].typeId
             }
@@ -1711,7 +1721,7 @@ impl CheckerState {
         }
         tiIdx = 0
         ciIdx = 0
-        self.prog.structs.push(StructInfo{nameId: nid, declId: did, typeId: tid, fieldsStart: 0, fieldsLen: 0, dropFnId: dfid, argsStart: argsStart, argsLen: tpLen / 2})
+        self.prog.structs.push(StructInfo{nameId: nid, declId: did, typeId: tid, fieldsStart: 0, fieldsLen: 0, dropFnId: dfid, isError: ast.decls[did].isError, argsStart: argsStart, argsLen: tpLen / 2})
         self.monoStructs.set(move mname.clone, sid)
 
         // the substitutions of the code around do not apply to the declaration
@@ -1748,7 +1758,7 @@ impl CheckerState {
         for j in 0..<itemsLen {
             let fid = ast.u32Pool[(itemsStart + j).usize]
             let fnNode = ast.fields[fid]
-            fieldTids.push(self.resolveType(mut ast, fnNode.typeId, mut diags))
+            fieldTids.push(self.resolveAt(mut ast, fnNode.typeId, sp, mut diags))
             fieldNids.push(self.prog.internStr(move ast.strs[fnNode.name].clone))
         }
         let fstart = self.prog.structFields.len.u32
@@ -1777,7 +1787,7 @@ impl CheckerState {
             }
         }
         self.installSubst(outer)
-        self.curPkg = savedPkg
+        self.curPkg = move savedPkg
         self.curImports = move savedImports
         tid
     }
@@ -1819,7 +1829,7 @@ impl CheckerState {
 
         if self.monoFuncs.get(mangled) {
             existingFid u32 => {
-                self.curPkg = savedPkg
+                self.curPkg = move savedPkg
                 self.curImports = move savedImports
                 return existingFid
             }
@@ -1869,7 +1879,7 @@ impl CheckerState {
             let pn = ast.params[pid]
             var pt = ownerTid
             if !pn.isSelf || pn.typeId != NO_ID {
-                pt = self.resolveType(mut ast, pn.typeId, mut diags)
+                pt = self.resolveAt(mut ast, pn.typeId, sp, mut diags)
             }
             let pnm = if pn.name != NO_ID { ast.strs[pn.name].clone } else { String.from("self") }
             paramNids.push(self.prog.internStr(move pnm))
@@ -1885,7 +1895,7 @@ impl CheckerState {
         }
         var retTid = TY_VOID
         if dTypeId != NO_ID {
-            retTid = self.resolveType(mut ast, dTypeId, mut diags)
+            retTid = self.resolveAt(mut ast, dTypeId, sp, mut diags)
         }
 
         let clonedBody = if dBodyId != NO_ID { ast.cloneExpr(dBodyId) } else { NO_ID }
@@ -1923,7 +1933,7 @@ impl CheckerState {
         }
 
         if ownSubst { self.installSubst(outer) }
-        self.curPkg = savedPkg
+        self.curPkg = move savedPkg
         self.curImports = move savedImports
         fidx
     }
@@ -2107,6 +2117,41 @@ impl CheckerState {
         }
     }
 
+    // Reports whether the type node `tid` is the parameter of a generic declaration.
+    fn isTypeParam(ast Ast, tid u32) bool {
+        let tn = ast.types[tid]
+        tn.kind == TypeKind.Named && tn.pkgName == NO_ID && tn.name != NO_ID && self.typeSubst.has(ast.strs[tn.name])
+    }
+
+    // Reports whether a value can be a member of both types.
+    fn sharesMember(a u32, b u32) bool {
+        let ai = self.prog.types.infos[a]
+        if ai.kind == TyKind.Option { return self.sharesMember(ai.elem, b) || self.sharesMember(TY_NONE, b) }
+        if ai.kind == TyKind.Union {
+            for i in 0..<ai.elemsLen {
+                if self.sharesMember(self.prog.types.elemPool[(ai.elemsStart + i).usize], b) { return true }
+            }
+            return false
+        }
+        a == b || (self.isUnionLike(b) && self.hasMember(b, a))
+    }
+
+    // Resolves a type of a generic declaration for its use at `sp`.
+    mut fn resolveAt(mut ast Ast, tid u32, sp Span, mut diags DiagBag) u32 {
+        let prev = self.siteSp
+        let had = self.hasSite
+        self.siteSp = sp
+        self.hasSite = true
+        let t = self.resolveType(mut ast, tid, mut diags)
+        self.siteSp = prev
+        self.hasSite = had
+        t
+    }
+
+    fn collapseError(arg u32, sp Span, mut diags DiagBag) {
+        self.err(mut diags, if self.hasSite { self.siteSp } else { sp }, move f"the result cannot tell the members of `{self.prog.types.nameOf(arg)}` from its own; put the value in a tuple with one name, as in `(v {self.prog.types.nameOf(arg)})`")
+    }
+
     mut fn resolveType(mut ast Ast, tid u32, mut diags DiagBag) u32 {
         if tid == NO_ID || tid.usize >= ast.types.len {
             return TY_VOID
@@ -2118,6 +2163,7 @@ impl CheckerState {
                 if elem == TY_ERROR {
                     return TY_ERROR
                 }
+                if self.isTypeParam(ast, tn.elemId) && self.sharesMember(elem, TY_NONE) { self.collapseError(elem, tn.sp, mut diags) }
                 self.prog.types.makeOption(elem)
             }
             TypeKind.Union => {
@@ -2127,6 +2173,12 @@ impl CheckerState {
                     let mt = self.resolveType(mut ast, _astArg7, mut diags)
                     if mt == TY_ERROR { return TY_ERROR }
                     members.push(mt)
+                }
+                for i in 0..<members.len {
+                    if !self.isTypeParam(ast, ast.u32Pool[tn.argsStart.usize + i]) { continue }
+                    for j in 0..<members.len {
+                        if i != j && self.sharesMember(members[i], members[j]) { self.collapseError(members[i], tn.sp, mut diags); break }
+                    }
                 }
                 self.prog.types.makeUnion(members)
             }
@@ -2328,10 +2380,10 @@ impl CheckerState {
                         }
                         self.setFileCtxById(mut ast, adFileId)
                         self.aliasDepth += 1
-                        let resolved = self.resolveType(mut ast, adTypeId, mut diags)
+                        let resolved = self.resolveAt(mut ast, adTypeId, if self.hasSite { self.siteSp } else { tn.sp }, mut diags)
                         self.aliasDepth -= 1
                         self.installSubst(savedSubst)
-                        self.curPkg = savedPkg
+                        self.curPkg = move savedPkg
                         self.curImports = move savedImports
                         return resolved
                     }
@@ -2397,12 +2449,12 @@ impl CheckerState {
                                 let tid = self.prog.types.makeStruct(sid, cname.clone)
                                 let nid = self.prog.internStr(move cname)
                                 let dfid = self.declDropFn(ast, did)
-                                self.prog.structs.push(StructInfo{nameId: nid, declId: did, typeId: tid, fieldsStart: 0, fieldsLen: 0, dropFnId: dfid, argsStart: 0, argsLen: 0})
+                                self.prog.structs.push(StructInfo{nameId: nid, declId: did, typeId: tid, fieldsStart: 0, fieldsLen: 0, dropFnId: dfid, isError: ast.decls[did].isError, argsStart: 0, argsLen: 0})
                                 self.prog.structMap.set(move key, sid)
                             }
                         }
                     }
-                    DeclKind.Enum | DeclKind.Error => {
+                    DeclKind.Enum => {
                         if ast.decls[did].name != NO_ID {
                             let nm = ast.strs[ast.decls[did].name].clone
                             let key = self.pkgKey(self.curPkg, nm)
@@ -2410,7 +2462,7 @@ impl CheckerState {
                             let eid = self.prog.enums.len.u32
                             let tid = self.prog.types.makeEnum(eid, cname.clone)
                             let nid = self.prog.internStr(move cname)
-                            self.prog.enums.push(EnumInfo{nameId: nid, declId: did, typeId: tid, backingType: NO_ID, hasPayloads: false, isError: ast.decls[did].kind == DeclKind.Error, variantsStart: 0, variantsLen: 0})
+                            self.prog.enums.push(EnumInfo{nameId: nid, declId: did, typeId: tid, backingType: NO_ID, hasPayloads: false, isError: ast.decls[did].isError, variantsStart: 0, variantsLen: 0})
                             self.prog.enumMap.set(move key, eid)
                         }
                     }
@@ -2816,6 +2868,9 @@ impl CheckerState {
                                                             let bt = self.prog.types.resolveBuiltinName(tname)
                                                             if bt != NO_ID {
                                                                 ownerTid = bt
+                                                            } else if self.typeAliasMap.has(tkey) {
+                                                                ownerTid = self.unionImplTarget(mut ast, did, tkey, mut diags)
+                                                                if ownerTid == NO_ID { continue }
                                                             }
                                                         }
                                                     }
@@ -3140,6 +3195,56 @@ impl CheckerState {
         self.prog.exprTypes[eid] = to
     }
 
+    // Makes each value of the tuple type `from` that `eid` can give a value of the type `to`, which
+    // has the same elements, but not the same names.
+    mut fn convertTuple(ast Ast, eid u32, from u32, to u32) {
+        if eid == NO_ID || self.prog.exprTypes[eid] != from || self.prog.isExitCall(eid) { return }
+        let ex = ast.exprs[eid]
+        if ex.kind {
+            ExprKind.Block => self.convertTuple(ast, ex.rhsId, from, to)
+            ExprKind.Unsafe => self.convertTuple(ast, ex.lhsId, from, to)
+            ExprKind.If => {
+                self.convertTuple(ast, ex.rhsId, from, to)
+                self.convertTuple(ast, ex.extraId, from, to)
+            }
+            ExprKind.Switch => {
+                for i in 0..<ex.itemsLen { self.convertTuple(ast, ast.arms[ast.u32Pool[(ex.itemsStart + i).usize]].bodyId, from, to) }
+            }
+            ExprKind.TupleLit => {
+                let fi = self.prog.types.infos[from]
+                let ti = self.prog.types.infos[to]
+                for i in 0..<ex.itemsLen {
+                    let fe = self.prog.types.elemPool[(fi.elemsStart + i).usize]
+                    let te = self.prog.types.elemPool[(ti.elemsStart + i).usize]
+                    if fe != te { self.convertTuple(ast, ast.u32Pool[(ex.itemsStart + i).usize], fe, te) }
+                }
+            }
+            _ => {
+                self.prog.exprWrap[eid] = to
+                return
+            }
+        }
+        self.prog.exprTypes[eid] = to
+    }
+
+    // The tuple type that a literal with `n` elements gets where a value of the type `t` is expected.
+    fn tupleOf(t u32, n u32) u32 {
+        if t == NO_ID { return NO_ID }
+        let ti = self.prog.types.infos[t]
+        if ti.kind {
+            TyKind.Tuple => if ti.elemsLen == n { t } else { NO_ID }
+            TyKind.Option => self.tupleOf(ti.elem, n)
+            TyKind.Union => {
+                for i in 0..<ti.elemsLen {
+                    let m = self.prog.types.elemPool[(ti.elemsStart + i).usize]
+                    if self.prog.types.kindOf(m) == TyKind.Tuple && self.prog.types.infos[m].elemsLen == n { return m }
+                }
+                NO_ID
+            }
+            _ => NO_ID
+        }
+    }
+
     mut fn unifyAssign(mut ast Ast, expected u32, eid u32, sp Span, mut diags DiagBag) bool {
         if eid == NO_ID {
             return true
@@ -3158,8 +3263,8 @@ impl CheckerState {
             self.warnNeedless(ast, eid, mut diags)
             return true
         }
-        // Named tuples are structurally compatible with unnamed/other-named tuples of the same element types
-        if self.prog.types.tuplesCompatible(expected, got) {
+        if eid != self.mutArg && self.prog.types.tuplesCompatible(expected, got) {
+            self.convertTuple(ast, eid, got, expected)
             return true
         }
         // `String` borrows implicitly as `Str`
@@ -3215,7 +3320,7 @@ impl CheckerState {
     }
 
     fn typeMismatch(expected u32, got u32, sp Span, mut diags DiagBag) {
-        self.err(mut diags, sp, move f"type mismatch: expected `{self.prog.types.mangleOf(expected)}`, got `{self.prog.types.mangleOf(got)}`")
+        self.err(mut diags, sp, move f"type mismatch: expected `{self.prog.types.nameOf(expected)}`, got `{self.prog.types.nameOf(got)}`")
     }
 
     // Unifies an expression with the `T | None` type `opt`. Every value that the expression can
@@ -3274,7 +3379,15 @@ impl CheckerState {
             return false
         }
         let mr = self.prog.types.unionIndex(u, got)
-        if mr.1 || self.isNarrowedTo(ast, eid, u) {
+        if self.prog.types.kindOf(got) == TyKind.Tuple && !mr.1 {
+            let m = self.prog.types.tupleMember(u, got)
+            if m != NO_ID {
+                if ex.kind == ExprKind.TupleLit { self.convertTuple(ast, eid, got, m) }
+                self.prog.exprWrap[eid] = u
+                return true
+            }
+        }
+        if mr.1 || self.isPartOf(ast, eid, u) {
             self.prog.exprWrap[eid] = u
             return true
         }
@@ -3341,13 +3454,14 @@ impl CheckerState {
             self.coerceExpr(mut ast, eid, opt)
             return true
         }
-        if self.isNarrowedTo(ast, eid, opt) {
+        if self.isPartOf(ast, eid, opt) {
             self.prog.exprWrap[eid] = opt
             return true
         }
         let elem = self.prog.types.infos[opt].elem
         self.coerceExpr(mut ast, eid, elem)
         if self.prog.exprTypes[eid] == elem || self.prog.types.tuplesCompatible(elem, self.prog.exprTypes[eid]) {
+            if ex.kind == ExprKind.TupleLit { self.convertTuple(ast, eid, self.prog.exprTypes[eid], elem) }
             self.prog.exprWrap[eid] = opt
             return true
         }
@@ -3376,9 +3490,12 @@ impl CheckerState {
     }
 
     // Returns the `T | None` result of `pop`, `get`, and `remove`.
-    mut fn optionalResult(t u32) u32 {
+    mut fn optionalResult(t u32, sp Span, mut diags DiagBag) u32 {
         let tk = self.prog.types.kindOf(t)
-        if tk == TyKind.Option || self.prog.types.hasNone(t) { return t }
+        if tk == TyKind.Option || self.prog.types.hasNone(t) {
+            self.collapseError(t, sp, mut diags)
+            return t
+        }
         if tk != TyKind.Union { return self.prog.types.makeOption(t) }
         var members = List[u32].new
         members.push(t)
@@ -3386,28 +3503,26 @@ impl CheckerState {
         self.prog.types.makeUnion(members)
     }
 
-    // Reports whether `eid` is a variable whose narrowing leaves the members of `to`. Another union
-    // does not convert to a larger or a smaller one.
-    fn isNarrowedTo(ast Ast, eid u32, to u32) bool {
-        let er = self.prog.exprRes[eid]
-        if ast.exprs[eid].kind == ExprKind.Unary && ast.exprs[eid].uOp == UnaryOp.Move { return self.isNarrowedTo(ast, ast.exprs[eid].lhsId, to) }
-        if ast.exprs[eid].kind != ExprKind.Ident || er.kind != ResKind.Local { return false }
-        let mask = self.leftMasks.get(eid) ?? 0
-        let ui = self.prog.types.infos[self.prog.exprTypes[eid]]
-        if mask == 0 || ui.kind != TyKind.Union { return false }
-        let ti = self.prog.types.infos[to]
-        var left u32 = 0
-        for i in 0..<ui.elemsLen {
-            if ((mask >> i) & 1) == 0 { continue }
-            let m = self.prog.types.elemPool[(ui.elemsStart + i).usize]
-            left += 1
-            if ti.kind == TyKind.Option {
-                if m != ti.elem && m != TY_NONE { return false }
-            } else if !self.prog.types.unionIndex(to, m).1 {
-                return false
-            }
+    // Reports whether every member that `eid` can have, a union or a `T | None`, is one of the larger
+    // union `to`. Narrowing can leave fewer members than the type has.
+    fn isPartOf(ast Ast, eid u32, to u32) bool {
+        let from = self.prog.exprTypes[eid]
+        let fi = self.prog.types.infos[from]
+        if fi.kind == TyKind.Option { return self.hasMember(to, fi.elem) && self.hasMember(to, TY_NONE) }
+        if fi.kind != TyKind.Union { return false }
+        var place = eid
+        if ast.exprs[eid].kind == ExprKind.Unary && ast.exprs[eid].uOp == UnaryOp.Move { place = ast.exprs[eid].lhsId }
+        let left = if ast.exprs[place].kind == ExprKind.Ident && self.prog.exprRes[place].kind == ResKind.Local { self.leftMasks.get(place) ?? 0 } else { 0 }
+        for i in 0..<fi.elemsLen {
+            if (left == 0 || ((left >> i) & 1) != 0) && !self.hasMember(to, self.prog.types.elemPool[(fi.elemsStart + i).usize]) { return false }
         }
-        left == if ti.kind == TyKind.Option { 2.u32 } else { ti.elemsLen }
+        true
+    }
+
+    // Reports whether `m` is a member of the union or the `T | None` type `t`.
+    fn hasMember(t u32, m u32) bool {
+        if self.prog.types.kindOf(t) == TyKind.Option { return m == TY_NONE || m == self.prog.types.infos[t].elem }
+        self.prog.types.unionIndex(t, m).1
     }
 
     mut fn optionOf(t u32) u32 {
@@ -3693,11 +3808,12 @@ impl CheckerState {
     }
 
     fn isLocalReadBorrow(ast Ast, eid u32, tid u32) bool {
-        if eid == NO_ID || tid == TY_ERROR || tid == TY_VOID { return false }
+        if eid == NO_ID || tid == TY_ERROR || tid == TY_VOID || self.prog.exprTypes[eid] != tid || self.prog.exprWrap[eid] != NO_ID { return false }
         if !typeHas(ast, self.prog, tid, TypeTrait.MovesOnUse, 0) { return false }
         let ex = ast.exprs[eid]
         if ex.kind {
-            ExprKind.Index | ExprKind.PtrField | ExprKind.TupleIndex => true
+            ExprKind.Ident => self.prog.exprRes[eid].kind == ResKind.Local
+            ExprKind.SelfRef | ExprKind.Index | ExprKind.PtrField | ExprKind.TupleIndex => true
             ExprKind.Field => self.prog.exprRes[eid].kind == ResKind.Field
             ExprKind.Unary => ex.uOp == UnaryOp.Deref
             ExprKind.Unsafe | ExprKind.Block => ex.itemsLen == 0 && ex.rhsId != NO_ID && self.isLocalReadBorrow(ast, ex.rhsId, tid)
@@ -3782,6 +3898,11 @@ impl CheckerState {
                         }
                         let _ = self.prog.pushU32(et)
                         let nm = ast.strs[ast.u32Pool[(s.lhsId + i).usize]].clone
+                        for j in 0..<if ti.labelsStart == NO_ID { 0.u32 } else { ti.elemsLen } {
+                            if j != i && self.prog.types.labelNames[(ti.labelsStart + j).usize] == nm {
+                                diags.warn("W0203", s.sp, move f"`{nm}` takes element {i} of the tuple, but the element with this name is {j}")
+                            }
+                        }
                         if nm != "_" {
                             self.defineVar(move nm, et, s.isMut, false)
                         }
@@ -4125,6 +4246,7 @@ impl CheckerState {
             }
             ExprKind.MethodCall => {
                 res = self.checkMethodCall(mut ast, eid, ex, expected, mut diags)
+                self.dropReceiverNarrowing(ast, eid)
             }
             ExprKind.TypeAssoc => {
                 res = self.checkTypeAssoc(mut ast, eid, ex, mut diags)
@@ -4374,22 +4496,26 @@ impl CheckerState {
             }
             ExprKind.TupleLit => {
                 var etids = List[u32].new
+                var isBad = false
+                var labels = List[String].new
+                let want = self.tupleOf(expected, ex.itemsLen)
                 for i in 0..<ex.itemsLen {
                     let elId = ast.u32Pool[(ex.itemsStart + i).usize]
-                    var exp = NO_ID
-                    if expected != NO_ID && self.prog.types.kindOf(expected) == TyKind.Tuple {
-                        let eti = self.prog.types.infos[expected]
-                        if i < eti.elemsLen {
-                            exp = self.prog.types.elemPool[(eti.elemsStart + i).usize]
-                        }
-                    }
+                    let lid = if ex.textId == NO_ID { NO_ID } else { ast.u32Pool[(ex.textId + i).usize] }
+                    labels.push(if lid == NO_ID { String.new } else { ast.strs[lid].clone })
+                    let exp = if want == NO_ID { NO_ID } else { self.prog.types.elemPool[(self.prog.types.infos[want].elemsStart + i).usize] }
                     var et = self.checkExpr(mut ast, elId, exp, mut diags)
                     if exp == NO_ID && self.prog.types.isUntyped(et) {
                         et = self.materializeUntyped(mut ast, elId)
                     }
+                    if exp != NO_ID && et != exp && self.isUnionLike(exp) {
+                        let elSp = ast.exprs[elId].sp
+                        et = if self.unifyAssign(mut ast, exp, elId, elSp, mut diags) { exp } else { TY_ERROR }
+                    }
+                    if et == TY_ERROR { isBad = true }
                     etids.push(et)
                 }
-                res = self.prog.types.makeTuple(etids)
+                res = if isBad { TY_ERROR } else { self.prog.types.makeTupleNamed(etids, labels) }
             }
             ExprKind.Block => {
                 res = self.checkBlock(mut ast, eid, expected, mut diags)
@@ -4855,6 +4981,66 @@ impl CheckerState {
         }
     }
 
+    // Gives the union that the alias `key` names, for the `impl` block `did`. The methods belong to
+    // the package of all members, so that no other package can add some.
+    mut fn unionImplTarget(mut ast Ast, did u32, key String, mut diags DiagBag) u32 {
+        let sp = ast.decls[did].sp
+        let aid = self.typeAliasMap.get(key) ?? return NO_ID
+        let node = ast.decls[aid].typeId
+        let t = if ast.decls[aid].tparamsLen > 0 { TY_ERROR } else { self.resolveType(mut ast, node, mut diags) }
+        let ti = self.prog.types.infos[t]
+        var isOk = ti.kind == TyKind.Union
+        for i in 0..<if isOk { ti.elemsLen } else { 0.u32 } {
+            let mi = self.prog.types.infos[self.prog.types.elemPool[(ti.elemsStart + i).usize]]
+            if mi.kind != TyKind.Struct || self.pkgOfDecl(ast, self.prog.structs[mi.declId].declId) != self.curPkg { isOk = false }
+        }
+        if isOk { return t }
+        self.err(mut diags, sp, move f"`impl {ast.strs[ast.decls[did].targetName]}` needs a type whose members are all structs of this package")
+        NO_ID
+    }
+
+    // Gives the package that has the declaration `did`.
+    fn pkgOfDecl(ast Ast, did u32) String {
+        for i in 0..<ast.files.len {
+            if ast.files[i].fileId == ast.decls[did].sp.fileId && ast.files[i].pkgName != NO_ID { return ast.strs[ast.files[i].pkgName].clone }
+        }
+        String.new
+    }
+
+    // Gives the type whose method `name` a call on `eid` of the type `t` takes. A variable that is
+    // narrowed to one member still has the methods of its whole union.
+    mut fn receiverType(ast Ast, eid u32, t u32, name String) u32 {
+        let er = self.prog.exprRes[eid]
+        if ast.exprs[eid].kind != ExprKind.Ident || er.kind != ResKind.Local || er.targetId < 2 || self.hasMethod(t, name) { return t }
+        let v = ast.strs[ast.exprs[eid].textId]
+        var i = self.vars.len
+        for i > 0 {
+            i -= 1
+            if self.prog.strs[self.vars[i].nameId] != v || self.vars[i].narrowKind != 0 { continue }
+            let whole = self.vars[i].typeId
+            if !self.hasMethod(whole, name) { return t }
+            self.prog.exprRes[eid] = mkExprRes(ResKind.Local, 0, if self.vars[i].isMut { 1 } else { 0 }, false)
+            self.prog.exprTypes[eid] = whole
+            return whole
+        }
+        t
+    }
+
+    fn hasMethod(t u32, name String) bool {
+        let key = f"{self.prog.types.mangleOf(t)}.{name}"
+        self.prog.methodMap.has(key) || self.genericMethods.has(key)
+    }
+
+    // Ends the narrowing of the receiver of a call that can change it.
+    mut fn dropReceiverNarrowing(ast Ast, eid u32) {
+        let er = self.prog.exprRes[eid]
+        if er.kind != ResKind.Method && (er.kind != ResKind.Func || !er.isUfcs) { return }
+        let fi = self.prog.funcs[er.targetId]
+        let recv = ast.exprs[eid].lhsId
+        if fi.paramsLen == 0 || self.prog.funcParams[fi.paramsStart].mode != ParamMode.Mut || recv == NO_ID || ast.exprs[recv].kind != ExprKind.Ident { return }
+        if self.isUnionLike(self.prog.exprTypes[recv]) { self.dropNarrowing(ast.strs[ast.exprs[recv].textId]) }
+    }
+
     // Reports whether `eid` names a local variable that is not narrowed to one type yet.
     fn isNarrowable(ast Ast, eid u32) bool {
         let er = self.prog.exprRes[eid]
@@ -4925,10 +5111,17 @@ impl CheckerState {
     // Ends the narrowing of each variable that the loop with the body `eid` can change.
     mut fn dropLoopNarrowing(ast Ast, eid u32) {
         var i usize = 0
+        var mutFns = Map[String, bool].new // the functions that change a union which they get as `self`
+        for j in 0..<self.prog.funcs.len {
+            let fi = self.prog.funcs[j]
+            if fi.paramsLen == 0 { continue }
+            let p = self.prog.funcParams[fi.paramsStart]
+            if p.mode == ParamMode.Mut && self.isUnionLike(p.typeId) { mutFns.set(self.prog.strs[fi.nameId].clone, true) }
+        }
         for i < self.vars.len {
             if self.vars[i].narrowKind != 0 {
                 let name = self.prog.strs[self.vars[i].nameId].clone
-                if exprChangesVar(ast, eid, name) {
+                if exprChangesVar(ast, eid, name, mutFns) {
                     self.dropNarrowing(name)
                 }
             }
@@ -5282,6 +5475,20 @@ impl CheckerState {
             ParamMode.Mut => "the parameter changes its argument; write `mut` before it"
             ParamMode.Move => "the parameter takes its argument over; write `move` before it"
         }))
+    }
+
+    // Whether `eid` is a variable or a part of one, and not a new value.
+    fn isStored(ast Ast, eid u32) bool {
+        let ex = ast.exprs[eid]
+        if ex.kind {
+            ExprKind.Ident | ExprKind.SelfRef | ExprKind.PtrField => true
+            ExprKind.Unary => ex.uOp == UnaryOp.Deref
+            ExprKind.Field | ExprKind.TupleIndex | ExprKind.Index => {
+                let k = self.prog.types.kindOf(self.prog.exprTypes[ex.lhsId])
+                k == TyKind.Ptr || k == TyKind.Slice || k == TyKind.View || self.isStored(ast, ex.lhsId)
+            }
+            _ => false
+        }
     }
 
     // Reports an assignment to a place that is read-only.
@@ -5731,7 +5938,7 @@ impl CheckerState {
             var ret = TY_VOID
             if method {
                 "push" => { lop = 2; ret = TY_VOID }
-                "pop" => { lop = 3; ret = self.optionalResult(rti.elem) }
+                "pop" => { lop = 3; ret = self.optionalResult(rti.elem, sp, mut diags) }
                 "len" => { lop = 4; ret = TY_USIZE }
                 "isEmpty" => { lop = 5; ret = TY_BOOL }
                 "clear" => { lop = 6; ret = TY_VOID }
@@ -5764,9 +5971,9 @@ impl CheckerState {
             var ret = TY_VOID
             if method {
                 "set" => { mop = 1; ret = TY_VOID }
-                "get" => { mop = 2; ret = self.optionalResult(rti.val) }
+                "get" => { mop = 2; ret = self.optionalResult(rti.val, sp, mut diags) }
                 "has" => { mop = 3; ret = TY_BOOL }
-                "remove" => { mop = 4; ret = self.optionalResult(rti.val) }
+                "remove" => { mop = 4; ret = self.optionalResult(rti.val, sp, mut diags) }
                 "len" => { mop = 5; ret = TY_USIZE }
                 "clear" => { mop = 6; ret = TY_VOID }
                 _ => {}
@@ -6327,7 +6534,7 @@ impl CheckerState {
                         return TY_USIZE
                     }
                 }
-                if self.isTypeKey(ekey) { return self.checkQualifiedAssoc(mut ast, eid, mut diags) }
+                if self.isTypeKey(ekey) || self.typeAliasMap.has(ekey) { return self.checkQualifiedAssoc(mut ast, eid, mut diags) }
             }
         } else if recvEx.kind == ExprKind.Index {
             var gkey = String.new
@@ -6397,7 +6604,7 @@ impl CheckerState {
                     }
                     none => {}
                 }
-                if self.isTypeKey(ekey) { return self.checkQualifiedAssoc(mut ast, eid, mut diags) }
+                if self.isTypeKey(ekey) || self.typeAliasMap.has(ekey) { return self.checkQualifiedAssoc(mut ast, eid, mut diags) }
             }
         }
 
@@ -6416,6 +6623,7 @@ impl CheckerState {
                 return self.prog.types.infos[fr.1].elem
             }
         }
+        rt = self.receiverType(ast, ex.lhsId, rt, method)
         // Inherent method lookup
         var mkey = self.prog.types.mangleOf(rt)
         mkey.push(f".{method}")
@@ -6646,7 +6854,10 @@ impl CheckerState {
             if multi {
                 self.err(mut diags, ci.sp, move String.from("multi-pattern `case` cannot introduce pattern bindings"))
             }
-            self.defineVar(move ast.strs[ci.textId].clone, elem, false, false)
+            if self.patMut && self.isUnionLike(elem) && self.isUnionLike(scrut) {
+                self.err(mut diags, ci.sp, move String.from("a name in `if mut` stands for one member; write an arm for each type"))
+            }
+            self.defineVar(move ast.strs[ci.textId].clone, elem, self.patMut, false)
         }
         if elem == TY_ERROR {
             return false
@@ -6927,7 +7138,7 @@ impl CheckerState {
                     }
                     none => {}
                 }
-                if self.isTypeKey(ekey) { return self.checkQualifiedAssoc(mut ast, eid, mut diags) }
+                if self.isTypeKey(ekey) || self.typeAliasMap.has(ekey) { return self.checkQualifiedAssoc(mut ast, eid, mut diags) }
             }
         } else if targetEx.kind == ExprKind.Field && ast.exprs[targetEx.lhsId].kind == ExprKind.Ident {
             let pkg = ast.strs[ast.exprs[targetEx.lhsId].textId].clone
@@ -6952,7 +7163,7 @@ impl CheckerState {
                     }
                     none => {}
                 }
-                if self.isTypeKey(ekey) { return self.checkQualifiedAssoc(mut ast, eid, mut diags) }
+                if self.isTypeKey(ekey) || self.typeAliasMap.has(ekey) { return self.checkQualifiedAssoc(mut ast, eid, mut diags) }
             }
         }
 
@@ -7021,7 +7232,7 @@ impl CheckerState {
             }
         }
         // 3. 0-arg inherent method
-        var mkey = self.prog.types.mangleOf(tt)
+        var mkey = self.prog.types.mangleOf(self.receiverType(ast, ex.lhsId, tt, field))
         mkey.push(f".{field}")
         if self.prog.methodMap.get(mkey) {
             fid u32 => {
@@ -7249,7 +7460,7 @@ impl CheckerState {
             let _ = self.prog.pushU32(ft)
             let bn = ast.strs[pf.bindName].clone
             if !inOr && bn != "_" {
-                self.defineVar(move bn, ft, false, false)
+                self.defineVar(move bn, ft, self.patMut, false)
             }
         }
         self.prog.caseRes[cid] = CaseRes{enumId: mask, variantId: sid, bindsStart: bstart, bindsLen: ci.segsLen}
@@ -7297,7 +7508,7 @@ impl CheckerState {
                     self.prog.caseRes[cid] = CaseRes{enumId: 1, variantId: 0, bindsStart: bstart, bindsLen: 1}
                     if !inOr {
                         let bname = ast.strs[ci.textId].clone
-                        if bname != "_" { self.defineVar(move bname, bt, false, false) }
+                        if bname != "_" { self.defineVar(move bname, bt, self.patMut, false) }
                     }
                     true
                 } else {
@@ -7450,6 +7661,13 @@ impl CheckerState {
 
         let st = self.checkExpr(mut ast, ex.lhsId, NO_ID, mut diags)
         let sti = self.prog.types.infos[st]
+        if ex.isMut && st != TY_ERROR && !self.isUnionLike(st) && sti.kind != TyKind.Struct && sti.kind != TyKind.Tuple {
+            self.err(mut diags, ex.sp, move String.from("`if mut` needs a union, a struct or a tuple, whose parts the patterns name"))
+        } else if ex.isMut && !self.isStored(ast, ex.lhsId) {
+            self.err(mut diags, ast.exprs[ex.lhsId].sp, move String.from("`if mut` needs a variable or a part of one"))
+        } else if ex.isMut {
+            self.checkWritable(ast, ex.lhsId, mut diags)
+        }
         var hasDefault = false
         var coveredValue = false
         var coveredNone = false
@@ -7472,6 +7690,7 @@ impl CheckerState {
                 hasDefault = true
             }
             self.pushScope()
+            self.patMut = ex.isMut
             for j in 0..<arm.itemsLen {
                 let cid = ast.u32Pool[(arm.itemsStart + j).usize]
                 if isUnion && ast.caseItems[cid].kind == CaseItemKind.Int && ast.caseItems[cid].typeId != NO_ID {
@@ -7739,6 +7958,9 @@ pub fn checkFiles(sm SourceMap, mut ast Ast, mut diags DiagBag) CheckedProg {
         monoStructs: Map[String, u32].new,
         monoFuncs: Map[String, u32].new,
         typeSubst: Map[String, u32].new,
+        patMut: false,
+        siteSp: makeSpan(0, 0, 0),
+        hasSite: false,
         constSubst: Map[String, u64].new,
         constSubstTypes: Map[String, u32].new,
         loopWants: List[u32].new,
@@ -7758,7 +7980,8 @@ pub fn checkFiles(sm SourceMap, mut ast Ast, mut diags DiagBag) CheckedProg {
     if !diags.hasErrors { validateProgram(ast, cs.prog, mut diags) }
     if !diags.hasErrors {
         checkPatternsAndDiscards(ast, cs.prog, mut diags)
-        checkBorrows(ast, cs.prog, mut diags)
+        let elided = checkBorrows(ast, cs.prog, mut diags)
+        for i in 0..<elided.len { cs.prog.stmtIsBorrow[elided[i]] = 3 }
     }
     cs.prog
 }

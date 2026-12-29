@@ -1655,11 +1655,6 @@ impl S { mut fn inc() { self.a += 1 } }
 fn g(h fn(u32)) { h(1) }
 fn f() { let n u32 = 0
  g(|x u32| { n += x }) }
-=== widen_union E0201
-package a
-struct A { v u32 }
-struct B { v u32 }
-fn f(x A | B) u32 | A | B = x
 === narrowed_to_wrong_union E0201
 package a
 struct A { v u32 }
@@ -2412,3 +2407,296 @@ impl Pair[A, B] { static fn make(move a A, move b B) Pair[A, B] = Pair{a: move a
 pub fn main() { let o = "x".toString
  let p = Pair[Str, u32].make(move o.asStr, move 1)
  os.println(p.a) }
+=== union_not_all_members E0201
+package a
+struct A { n u32 }
+struct B { n u32 }
+struct C { n u32 }
+fn f(x A | B | C) A | B = x
+=== option_not_all_members E0201
+package a
+struct A { n u32 }
+fn f(x u32 | None) u32 | A = x
+=== union_widening_mut E0201
+package a
+struct A { n u32 }
+struct B { n u32 }
+fn g(mut x A | B | None) { x = none }
+fn f() { var x A | B = A{n: 1}
+ g(mut x) }
+=== union_widening_in_list E0201
+package a
+struct A { n u32 }
+struct B { n u32 }
+fn f(l List[A | B]) usize = g(l)
+fn g(l List[A | B | None]) usize = l.len
+=== error_struct_dropped E0412
+package a
+error struct Bad { line u32 }
+fn f() u32 | Bad = Bad{line: 1}
+fn g() { f() }
+=== block_value_moves E0305
+package a
+fn h(x String) usize = x.len
+fn f(c bool) usize {
+    let s = "abc".toString
+    let n = h(if c { s } else { String.new })
+    n + s.len
+}
+=== block_value_moves_into_union E0305
+package a
+fn h(x String | None) usize = if x { s String => s.len, none => 0 }
+fn f(c bool) usize {
+    let s = "abc".toString
+    let n = h(if c { s } else { none })
+    n + s.len
+}
+=== block_value_moves_in_loop E0305
+package a
+fn h(x String) usize = x.len
+fn f(c bool) usize {
+    let s = "abc".toString
+    var n usize = 0
+    for i in 0..<3 { n += h(if c { s } else { String.new }) }
+    n
+}
+=== second_pattern_name_borrows E0302
+package a
+struct P { a String, b String }
+struct Q { n u32 }
+fn f() {
+    var x P | Q = P{a: "a".toString, b: "b".toString}
+    if x {
+        P{a, b} => {
+            x = Q{n: 1}
+            os.println(b)
+        }
+        _ => {}
+    }
+}
+=== collapsed_pop E0201
+package a
+fn f(mut l List[u32 | None]) { let _ = l.pop() }
+=== collapsed_get E0201
+package a
+fn f(m Map[u32, String | None]) bool = m.get(1) == none
+=== collapsed_generic_result E0201
+package a
+fn wrap[T](x T) T | None = x
+fn f(x u32 | None) { let _ = wrap(x) }
+=== collapsed_generic_error E0201
+package a
+error enum Bad { A }
+fn res[T](x T) T | Bad = x
+fn f(b u32 | Bad) { let _ = res(b) }
+=== collapsed_generic_field E0201
+package a
+struct Box[T] { v T | None }
+fn f(x u32 | None) { let _ Box[u32 | None] = Box{v: x} }
+=== collapsed_alias E0201
+package a
+error enum Bad { A }
+type R[T] = T | Bad
+fn f(b Bad) R[Bad] = b
+=== tuple_names_swapped E0201
+package a
+fn size() (w u32, h u32) = (w: 1, h: 2)
+fn f() { let _ (h u32, w u32) = size() }
+=== tuple_literal_names_swapped E0201
+package a
+fn size() (w u32, h u32) = (h: 1, w: 2)
+=== tuple_names_in_list E0201
+package a
+fn f(mut l List[(a u32, b u32)], p (x u32, y u32)) { l.push(p) }
+=== tuple_names_of_lists E0201
+package a
+fn g(l List[(x u32, y u32)]) usize = l.len
+fn f(l List[(a u32, b u32)]) usize = g(l)
+=== tuple_names_mut E0201
+package a
+fn g(mut p (u32, u32)) { p.0 = 1 }
+fn f() { var s (w u32, h u32) = (1, 2)
+ g(mut s) }
+=== union_impl_builtin_member E0201
+package a
+struct A { n u32 }
+type X = A | u32
+impl X { fn f() u32 = 1 }
+=== union_impl_none_member E0201
+package a
+struct A { n u32 }
+type X = A | None
+impl X { fn f() u32 = 1 }
+=== union_impl_generic_alias E0201
+package a
+struct A { n u32 }
+struct B { n u32 }
+type X[T] = A | T
+impl X { fn f() u32 = 1 }
+=== impl_of_plain_alias E0201
+package a
+struct A { n u32 }
+type X = A
+impl X { fn f() u32 = 1 }
+=== union_impl_same_method_twice E0201
+package a
+struct A { n u32 }
+struct B { n u32 }
+type X = A | B
+type Y = B | A
+impl X { fn f() u32 = 1 }
+impl Y { fn f() u32 = 2 }
+=== union_impl_mut_method_ends_narrowing E0201
+package a
+struct A { n u32 }
+struct B { n u32 }
+struct C { n u32 }
+type E = A | B | C
+impl E { mut fn reset() { self = A{n: 1} } }
+fn f(x E) {
+    var e = x
+    if e is B || e is C {
+        e.reset()
+        let y B | C = e
+    }
+}
+=== union_impl_mut_method_in_loop E0201
+package a
+struct A { n u32 }
+struct B { n u32 }
+type E = A | B
+impl E { mut fn reset() { self = A{n: 1} } }
+fn f(x E) u32 {
+    var e = x
+    var r u32 = 0
+    if e is B {
+        for i in 0..<2 {
+            let y B = e
+            e.reset()
+        }
+    }
+    r
+}
+=== union_impl_mut_method_of_read_param E0303
+package a
+struct A { n u32 }
+struct B { n u32 }
+type E = A | B
+impl E { mut fn reset() { self = A{n: 1} } }
+fn f(e E) { e.reset() }
+=== union_impl_unknown_method E0201
+package a
+struct A { n u32 }
+struct B { n u32 }
+type E = A | B
+fn f(e E) u32 { if e is A { return e.zork() }
+ 0 }
+=== if_mut_changes_value_in_use E0302
+package a
+struct P { a String; n u32 }
+type U = P | u32 | None
+fn f(mut u U) {
+    if mut u { P{a} => { u = none; a.push("x") }, _ => {} }
+}
+fn m() { var u U = none; f(mut u) }
+=== if_mut_of_read_param E0303
+package a
+struct P { a String; n u32 }
+type U = P | u32 | None
+fn f(u U) { if mut u { P{n} => n = 1, _ => {} } }
+fn m() { f(none) }
+=== if_mut_of_call_result E0201
+package a
+struct P { a String; n u32 }
+fn mk() P = P{a: String.new, n: 1}
+fn m() { if mut mk() { P{n} => n = 1 } }
+=== if_mut_of_let E0303
+package a
+struct P { a String; n u32 }
+fn m() { let p = P{a: String.new, n: 1}; if mut p { P{n} => n = 1 } }
+=== if_mut_field_and_name E0302
+package a
+struct P { a String; n u32 }
+fn m() { var p = P{a: String.new, n: 1}; if mut p { P{n} => { p.n = 3; n = 1 } } }
+=== if_mut_of_integer E0201
+package a
+fn m() { var p = 3.u32; if mut p { 3 => {}, _ => {} } }
+=== if_mut_without_patterns E0101
+package a
+fn m() { var p = true; if mut p { p = false } }
+=== if_mut_name_for_two_members E0201
+package a
+error struct E1 {}
+error struct E2 {}
+fn m() { var p u32 | E1 | E2 = 3; if mut p { e Error => {}, _ => {} } }
+=== if_mut_guard_changes_name E0303
+package a
+struct P { a String; n u32 }
+fn ch(mut n u32) bool { n = 2; true }
+fn m() { var p u32 | None = 3; if mut p { n u32 if ch(mut n) => {}, _ => {} } }
+=== assign_owned_without_move E0305
+package a
+fn f(move s String, mut out String) { out = s }
+=== var_owned_without_move E0305
+package a
+fn f(move s String) { var t = s
+ t.push("x") }
+=== literal_owned_without_move E0305
+package a
+struct R { a String }
+fn f(move s String) R = R{a: s}
+=== branch_owned_without_move E0305
+package a
+fn f(move s String, c bool) usize { let t = if c { s } else { String.new }
+ t.len }
+=== union_from_owned_without_move E0305
+package a
+fn f(move s String) { let t String | None = s }
+=== field_owned_without_move E0305
+package a
+struct R { a String }
+fn f(mut r R, mut out String) { out = r.a }
+=== let_of_variable_borrows E0302
+package a
+fn f(move s String) usize { let t = s
+ let u = move s
+ t.len + u.len }
+=== let_of_variable_cannot_leave E0305
+package a
+fn f(move s String) String { let t = s
+ t }
+=== mut_borrow_while_part_in_use E0302
+package a
+struct R { a String }
+fn f(mut r R) usize { let a = r.a
+ let m = mut r
+ m.a = String.new
+ a.len }
+=== closure_changes_borrowed E0302
+package a
+struct R { a String }
+fn run(f fn()) { f() }
+fn f(mut r R) usize { let a = r.a
+ run(|| { r.a.push("x") })
+ a.len }
+=== closure_assigns_borrowed E0302
+package a
+struct R { a String }
+fn run(f fn()) { f() }
+fn f(mut r R) usize { let a = r.a
+ run(|| { r.a = String.new })
+ a.len }
+=== nested_closure_changes_borrowed E0302
+package a
+struct R { a String }
+fn run(f fn()) { f() }
+fn f(mut r R) usize { let a = r.a
+ run(|| { run(|| { r.a = String.new }) })
+ a.len }
+=== borrow_in_closure E0302
+package a
+struct R { a String }
+fn run(f fn()) { f() }
+fn f(mut r R) { run(|| { let a = r.a
+ r.a = String.new
+ printU64(a.len.u64) }) }

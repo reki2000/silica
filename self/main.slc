@@ -127,6 +127,7 @@ fn runSelfTest() {
         itemsLen: 0,
         tagless: false,
         inclusive: false,
+        isMut: false,
         sp: makeSpan(fid, 0, 1),
     })
     assertEq(eId.u64, 0)

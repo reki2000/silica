@@ -54,7 +54,7 @@ test("declarations", async () => {
     pub: "storage.modifier", fn: "storage.type.function", step: "entity.name.function", Bus: "entity.name.type", u32: "support.type.primitive",
   });
   await expect("bitstruct Flags : u8 { z u1 }", { Flags: "entity.name.type", u1: "support.type.primitive" });
-  await expect("error IoErr { NotFound }", { error: "storage.type", IoErr: "entity.name.type" });
+  await expect("error enum IoErr { NotFound }", { error: "storage.type", enum: "storage.type", IoErr: "entity.name.type" });
   await expect("view CpuBus of Machine { mut ram }", { view: "storage.type", of: "keyword.other", mut: "storage.modifier" });
   await expect("const MAX_N u32 = 0xFF", { MAX_N: "variable.other.constant", "0xFF": "constant.numeric.hex" });
   await expect("@repr(c)", { "@repr": "entity.other.attribute-name" });

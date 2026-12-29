@@ -46,14 +46,13 @@ Inside `( )` and `[ ]`, every binary operator continues the expression. To split
 ```ebnf
 File          := "package" Ident ";"? Import* TopDecl*
 Import        := "import" Ident % "." ";"?
-TopDecl       := Attr* "pub"? ( Const | Struct | Enum | Error | TypeAlias | BitStruct | View
+TopDecl       := Attr* "pub"? ( Const | Struct | Enum | TypeAlias | BitStruct | View
                               | Interface | Impl | Fn | Extern )
 Attr          := "@" Ident ( "(" Expr % "," ")" )?
 
 Const         := "const" Ident Type "=" Expr
-Struct        := "struct" Ident TypeParams? "{" ( Member Type ( "=" Expr )? ) % Sep "}"
-Enum          := "enum" Ident ( ":" Type )? "{" Variant % Sep "}"
-Error         := "error" Ident "{" Variant % Sep "}"
+Struct        := "error"? "struct" Ident TypeParams? "{" ( Member Type ( "=" Expr )? ) % Sep "}"
+Enum          := "error"? "enum" Ident ( ":" Type )? "{" Variant % Sep "}"
 TypeAlias     := "type" Ident TypeParams? "=" Type
 Variant       := Member ( "=" "-"? IntLit )?
 BitStruct     := "bitstruct" Ident ":" Type "{" BitField % Sep "}"
@@ -77,7 +76,7 @@ Param         := ( "mut" | "move" )? Ident Type
 Attributes are not allowed on `const`.
 
 **Naming rules** (enforced by the parser with `E0101`):
-- **Type declarations, enum variants, and generic type parameters** must start with an uppercase ASCII letter (`A`–`Z`): `struct`, `enum`, `error`, `bitstruct`, `view`, `interface`, enum/error variants, and type parameters in `[T, ...]` (const generic parameters like `N usize` are exempt).
+- **Type declarations, enum variants, and generic type parameters** must start with an uppercase ASCII letter (`A`–`Z`): `struct`, `enum`, `bitstruct`, `view`, `interface`, enum/error variants, and type parameters in `[T, ...]` (const generic parameters like `N usize` are exempt).
 - **Package names** (in `package` and each `import` path segment) must be strict `snake_case`: start with a lowercase ASCII letter (`a`–`z`), contain only `a`–`z`, `0`–`9`, and `_`, with no trailing `_` and no consecutive `__`.
 
 ## 4. Types
@@ -89,7 +88,7 @@ TypeAtom  := Ident ( "." Ident )? TypeArgs?
            | "mut"? "[" "]" TypeAtom                     // slice
            | "*" ( "const" | "mut" ) TypeAtom            // raw pointer
            | "fn" "(" ( ( "mut" | "move" )? Type ) % "," ")" TypeAtom?   // function pointer; `mut []T` is a slice
-           | "(" ( Ident? Type ) % "," ")"               // tuple (elements optionally named), or a group: `[](u32 | None)`
+           | "(" ( Ident? Type ) % "," ")"               // tuple (elements optionally named), or a group: `[](u32 | None)`; `(v T)` is a tuple
 TypeArgs  := "[" ( Type | Expr ) % "," "]"
 ```
 
@@ -180,7 +179,7 @@ AsmOperand := ( "in" | "out" | "inout" | "lateout" ) "(" StringLit ")" Expr
 
 ```ebnf
 If        := "if" Cond Block ( "else" ( If | Block ) )?
-           | "inline"? "if" Cond "{" ( Pattern % "|" ( "if" Expr )? "=>" ArmBody ) % Sep DefaultArm? "}"
+           | ( "inline"? "if" | "if" "mut" ) Cond "{" ( Pattern % "|" ( "if" Expr )? "=>" ArmBody ) % Sep DefaultArm? "}"
            | "if" "{" ( Expr % "," "=>" ArmBody ) % Sep DefaultArm? "}"
 DefaultArm := "_" "=>" ArmBody
 ArmBody   := Block | Expr | Expr AssignOp Expr | "return" Expr? | "break" Ident? | "continue" Ident? | "become" Expr | /* empty before `,`, `;`, `}` */

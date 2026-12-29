@@ -1,6 +1,6 @@
 package main
 
-error Fail { Boom }
+error enum Fail { Boom }
 
 fn pushEvent(mut log List[u32], ev u32) {
     log.push(ev)

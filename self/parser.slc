@@ -517,10 +517,12 @@ impl ParserState {
         self.at(toks, TokKind.Ident) && tokEqStr(sm, self.cur(toks), word)
     }
 
-    // At a declaration introduced by a contextual keyword: `view Name`, `error Name`, or `type Name`.
+    // At a declaration introduced by a contextual keyword: `view Name`, `type Name`, `error struct`, or `error enum`.
     fn atDeclWord(sm SourceMap, toks List[Token]) bool {
         let next = self.peek(toks, 1)
-        next.kind == TokKind.Ident && !next.afterNl && (self.atWord(sm, toks, "view") || self.atWord(sm, toks, "error") || self.atWord(sm, toks, "type"))
+        if next.afterNl { return false }
+        if self.atWord(sm, toks, "error") { return next.kind == TokKind.Struct || next.kind == TokKind.Enum || next.kind == TokKind.Ident }
+        next.kind == TokKind.Ident && (self.atWord(sm, toks, "view") || self.atWord(sm, toks, "type"))
     }
 
     fn atTopDeclStart(sm SourceMap, toks List[Token]) bool {
@@ -808,11 +810,18 @@ impl ParserState {
                     if self.atWord(sm, toks, "type") {
                         return self.parseTypeAliasDecl(sm, toks, mut ast, mut diags, start, attrSl, isPub)
                     }
-                    let edid = self.parseEnumDecl(sm, toks, mut ast, mut diags, start, attrSl, isPub)
-                    if edid != NO_ID {
-                        ast.decls[edid].kind = DeclKind.Error
+                    if self.peek(toks, 1).kind == TokKind.Ident {
+                        self.errCurPlain(toks, mut diags, "write `error struct` or `error enum` to declare an error type")
+                    } else {
+                        self.advance(toks) // error
                     }
-                    return edid
+                    let did = if self.at(toks, TokKind.Struct) {
+                        self.parseStructDecl(sm, toks, mut ast, mut diags, start, attrSl, isPub)
+                    } else {
+                        self.parseEnumDecl(sm, toks, mut ast, mut diags, start, attrSl, isPub)
+                    }
+                    ast.decls[did].isError = true
+                    return did
                 }
                 self.errCur(sm, toks, mut diags, "expected top-level declaration")
                 self.syncTopLevel(sm, toks)
@@ -1796,7 +1805,7 @@ impl ParserState {
                 if elems.len == 0 {
                     self.errCurPlain(toks, mut diags, "empty tuple type is not supported; use `void`")
                 }
-                if elems.len == 1 && !hasComma {
+                if elems.len == 1 && !hasComma && ast.types[elems[0]].labelId == NO_ID {
                     return elems[0]
                 }
                 let eSl = ast.commitU32s(elems)
@@ -2728,12 +2737,50 @@ impl ParserState {
         ast.addExpr(ex)
     }
 
+    // At `(name Type`, which starts a tuple type inside `target[...]`.
+    fn atNamedTupleType(sm SourceMap, toks List[Token]) bool {
+        let name = self.peek(toks, 1)
+        let next = self.peek(toks, 2)
+        if !self.at(toks, TokKind.LParen) || name.kind != TokKind.Ident || next.afterNl { return false }
+        if next.kind {
+            TokKind.Ident => !tokEqStr(sm, next, "is") && !tokEqStr(sm, next, "as")
+            TokKind.Mut | TokKind.Fn => true
+            TokKind.LBracket => {
+                // `(v [2]T` is a type, `(v[2])` is not
+                var depth u32 = 1
+                var i usize = 3
+                for depth > 0 {
+                    let k = self.peek(toks, i).kind
+                    if k == TokKind.EOF { return false }
+                    if k == TokKind.LBracket { depth += 1 } else if k == TokKind.RBracket { depth -= 1 }
+                    i += 1
+                }
+                let elem = self.peek(toks, i)
+                elem.kind == TokKind.Ident && !elem.afterNl && !tokEqStr(sm, elem, "is") && !tokEqStr(sm, elem, "as")
+            }
+            _ => false
+        }
+    }
+
+    // Reads the `w:` before an element of the tuple `(w: 3, h: 4)`.
+    mut fn tupleName(sm SourceMap, toks List[Token], mut ast Ast, mut labels List[u32]) bool {
+        let isNamed = self.at(toks, TokKind.Ident) && self.peek(toks, 1).kind == TokKind.Colon
+        if isNamed {
+            labels.push(ast.internStr(move tokText(sm, self.advance(toks))))
+            self.advance(toks) // :
+        } else {
+            labels.push(NO_ID)
+        }
+        isNamed
+    }
+
     mut fn parsePrimary(sm SourceMap, toks List[Token], mut ast Ast, mut diags DiagBag, allowStructLit bool) u32 {
         let start = tokSpan(self.cur(toks))
         let kind = self.cur(toks).kind
         if self.inBrackets && (kind == TokKind.Mut || kind == TokKind.LBracket || kind == TokKind.Fn) {
             return self.parseBracketType(sm, toks, mut ast, mut diags)
         }
+        if self.inBrackets && self.atNamedTupleType(sm, toks) { return self.parseBracketType(sm, toks, mut ast, mut diags) }
         if kind {
             TokKind.Dot =>
                 self.parseEnumShorthand(sm, toks, mut ast, mut diags)
@@ -2817,11 +2864,14 @@ impl ParserState {
                     self.err(toks, mut diags, self.spanFrom(toks, start), move String.from("empty tuple literal is not supported"))
                     return ast.addExpr(mkEmptyExpr(ExprKind.TupleLit, self.spanFrom(toks, start)))
                 }
+                var labels = List[u32].new // the name of each element, or NO_ID
+                let isNamed = self.tupleName(sm, toks, mut ast, mut labels)
                 let first = self.parseExpr(sm, toks, mut ast, mut diags, true)
-                if self.matchTok(toks, TokKind.Comma) {
+                if self.matchTok(toks, TokKind.Comma) || isNamed {
                     var elems = List[u32].new
                     elems.push(first)
                     for !self.at(toks, TokKind.RParen) && !self.at(toks, TokKind.EOF) {
+                        let _ = self.tupleName(sm, toks, mut ast, mut labels)
                         elems.push(self.parseExpr(sm, toks, mut ast, mut diags, true))
                         if !self.matchTok(toks, TokKind.Comma) {
                             break
@@ -2831,6 +2881,9 @@ impl ParserState {
                     self.parenDepth -= 1
                     let eSl = ast.commitU32s(elems)
                     var ex = mkEmptyExpr(ExprKind.TupleLit, self.spanFrom(toks, start))
+                    for i in 0..<labels.len {
+                        if labels[i] != NO_ID { ex.textId = ast.commitU32s(labels).0; break }
+                    }
                     ex.itemsStart = eSl.0
                     ex.itemsLen = eSl.1
                     return ast.addExpr(ex)
@@ -3444,11 +3497,15 @@ impl ParserState {
         if self.at(toks, TokKind.LBrace) {
             return self.parseSwitchBody(sm, toks, mut ast, mut diags, start, NO_ID)
         }
+        let isMut = self.matchTok(toks, TokKind.Mut)
         let cond = self.parseExpr(sm, toks, mut ast, mut diags, false)
         // `if value { pat: val, else: val2 }`
         if self.looksLikeArmsBlock(toks) {
-            return self.parseSwitchBody(sm, toks, mut ast, mut diags, start, cond)
+            let sw = self.parseSwitchBody(sm, toks, mut ast, mut diags, start, cond)
+            ast.exprs[sw].isMut = isMut
+            return sw
         }
+        if isMut { self.err(toks, mut diags, start, move String.from("`if mut` needs arms with patterns, as in `if mut x { P{a} => a += 1, _ => {} }`")) }
         self.finishIf(sm, toks, mut ast, mut diags, start, cond)
     }
 

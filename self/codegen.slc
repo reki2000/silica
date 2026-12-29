@@ -38,6 +38,7 @@ struct Codegen {
     target String
     webgpu bool // the GPU runtime calls the WebGPU of a browser
     tempId u32
+    patMut bool // the names of the pattern that is written now are references
     usedOsRead bool
     usedOsReadLine bool
     usedOsReadBytes bool
@@ -46,6 +47,7 @@ struct Codegen {
     hasMain bool
     mainCode bool // `main` returns the exit code
     curRet u32
+    isLent bool // the next value stays with its owner, although it is copied into a larger type
     spawnId u32
     spawnDefs String
 
@@ -539,6 +541,12 @@ fn optValExpr(prog CheckedProg, optTid u32, valC String) String {
         return f"(({valC}) != 0U)"
     }
     f"({valC})"
+}
+
+// The address of the value in the option `valC`.
+fn optValAddr(prog CheckedProg, optTid u32, valC String) String {
+    if optionNiche(prog, optTid) == 2 { return f"((bool*)&({valC}))" }
+    f"(&{optValExpr(prog, optTid, valC)})"
 }
 
 fn optSomeExpr(prog CheckedProg, optTid u32, valC String) String {
@@ -2861,6 +2869,7 @@ impl Codegen {
             return self.emitAddrImpl(ast, prog, eid, true)
         }
         let wrap = prog.exprWrap[eid]
+        if wrap != NO_ID && prog.types.kindOf(wrap) == TyKind.Tuple { return self.emitUnwrappedVal(ast, prog, wrap, eid) }
         if wrap != NO_ID && self.isSubsetWrap(prog, wrap, prog.exprTypes[eid]) {
             return self.emitUnionSubset(ast, prog, wrap, eid)
         }
@@ -2868,7 +2877,8 @@ impl Codegen {
             return self.emitArrayVal(ast, prog, dstTid, eid)
         }
         if wrap != NO_ID && prog.types.infos[wrap].kind == TyKind.Union {
-            let srcT = prog.exprTypes[eid]
+            var srcT = prog.exprTypes[eid]
+            if prog.types.kindOf(srcT) == TyKind.Tuple { srcT = prog.types.tupleMember(wrap, srcT) }
             if srcT == wrap || ast.exprs[eid].kind == ExprKind.NoneLit {
                 let nr = prog.types.unionIndex(wrap, TY_NONE)
                 return f"(({cTypeStr(prog, wrap)}){{ .tag = {nr.0.u64}U }})"
@@ -2904,19 +2914,29 @@ impl Codegen {
         f"(({optCname(prog, wrap)}){{ .has = true, .val = {self.emitUnwrappedVal(ast, prog, prog.types.infos[wrap].elem, eid)} }})"
     }
 
-    // Reports whether a value of the union `src` goes into a smaller union `dst`.
+    // Reports whether a value of the union `src` goes into another union `dst`.
     fn isSubsetWrap(prog CheckedProg, dst u32, src u32) bool {
-        dst != src && prog.types.kindOf(src) == TyKind.Union && prog.types.infos[dst].elem != src && !prog.types.unionIndex(dst, src).1
+        dst != src && (prog.types.kindOf(src) == TyKind.Union || prog.types.kindOf(src) == TyKind.Option) && prog.types.infos[dst].elem != src && !prog.types.unionIndex(dst, src).1
     }
 
-    // Emits a union variable, of which only the members of `dst` are left, as a value of `dst`.
+    // Emits a union, whose members are all in `dst` or were narrowed away, as a value of `dst`.
     mut fn emitUnionSubset(ast Ast, prog CheckedProg, dst u32, eid u32) String {
         let src = prog.exprTypes[eid]
         let si = prog.types.infos[src]
         let isOpt = prog.types.kindOf(dst) == TyKind.Option
         let v = self.nextTemp("us")
         let r = self.nextTemp("ud")
-        var s = f"({{ {cDeclStr(prog, src, v.clone)} = {self.emitUnwrappedVal(ast, prog, src, eid)}; {cDeclStr(prog, dst, r.clone)} = {{0}}; switch ({v}.tag) {{ "
+        var s = f"({{ {cDeclStr(prog, src, v.clone)} = {self.emitUnwrappedVal(ast, prog, src, eid)}; {cDeclStr(prog, dst, r.clone)} = {{0}}; "
+        if si.kind == TyKind.Option {
+            let some = prog.types.unionIndex(dst, si.elem).0.u64
+            let empty = prog.types.unionIndex(dst, TY_NONE).0.u64
+            let val = optValExpr(prog, src, v.clone)
+            s.push(f"if ({optHasExpr(prog, src, v.clone)}) {{ {r}.tag = {some}U; ")
+            if self.isArray(prog, si.elem) { s.push(f"memcpy(&{r}.u.m{some}, &{val}, sizeof({r}.u.m{some}));") } else { s.push(f"{r}.u.m{some} = {val};") }
+            s.push(f" }} else {r}.tag = {empty}U; {r}; }})")
+            return s
+        }
+        s.push(f"switch ({v}.tag) {{ ")
         for i in 0..<si.elemsLen {
             let m = prog.types.elemPool[(si.elemsStart + i).usize]
             let to = prog.types.unionIndex(dst, m)
@@ -2936,7 +2956,16 @@ impl Codegen {
 
     mut fn emitUnwrappedVal(ast Ast, prog CheckedProg, dstTid u32, eid u32) String {
         if prog.exprBorrow[eid] != NO_ID { return self.emitInitVal(ast, prog, dstTid, eid) }
-        if dstTid != NO_ID && self.needsDrop(dstTid) && prog.types.infos[dstTid].kind != TyKind.Array {
+        let from = prog.exprTypes[eid]
+        if from != dstTid && dstTid != NO_ID && prog.types.kindOf(dstTid) == TyKind.Tuple && prog.types.kindOf(from) == TyKind.Tuple {
+            // the names of the elements make another C type with the same layout
+            let v = self.nextTemp("tn")
+            let r = self.nextTemp("tr")
+            return f"({{ {cDeclStr(prog, from, v.clone)} = {self.emitUnwrappedVal(ast, prog, from, eid)}; {cDeclStr(prog, dstTid, r.clone)}; memcpy(&{r}, &{v}, sizeof({r})); {r}; }})"
+        }
+        let isLent = self.isLent
+        self.isLent = false
+        if !isLent && dstTid != NO_ID && self.needsDrop(dstTid) && prog.types.infos[dstTid].kind != TyKind.Array {
             if self.needsDrop(prog.exprTypes[eid]) && self.isMovablePlace(ast, prog, eid) {
                 let inner = if ast.exprs[eid].kind == ExprKind.Unary && ast.exprs[eid].uOp == UnaryOp.Move { ast.exprs[eid].lhsId } else { eid }
                 var s = takeFnName(prog, dstTid)
@@ -3134,9 +3163,11 @@ impl Codegen {
             }
             return
         }
+        let isLent = self.isLent
+        self.isLent = false
         writeIndent(mut out, ind)
         out.push(f"memcpy({dst}, {self.emitAddrImpl(ast, prog, eid, false)}, sizeof({dst}));\n")
-        if self.needsDrop(tid) && self.isMovablePlace(ast, prog, eid) {
+        if !isLent && self.needsDrop(tid) && self.isMovablePlace(ast, prog, eid) {
             writeIndent(mut out, ind)
             out.push(f"memset({self.emitAddrImpl(ast, prog, eid, true)}, 0, sizeof({cDeclStr(prog, tid, String.new)}));\n")
         }
@@ -3236,7 +3267,7 @@ impl Codegen {
                         let elem = prog.types.infos[tid].elem
                         if !isMutB { out.push("const ") }
                         out.push(f"{cTypeStr(prog, elem)}* {cnm} = {self.emitAddrImpl(ast, prog, sRhs, isMutB)};\n")
-                        self.bindLocal(move rawName, move cnm, tid, true, true, false, false)
+                        self.bindLocal(move rawName, move cnm, tid, false, true, false, false)
                     } else {
                         if !isMutB { out.push("const ") }
                         out.push(f"{cTypeStr(prog, tid)}* {cnm} = {self.emitAddrImpl(ast, prog, sRhs, isMutB)};\n")
@@ -3849,6 +3880,19 @@ impl Codegen {
         }
     }
 
+    // Declares the name `name` of a pattern as a reference to the part at `addr`.
+    mut fn emitPatRef(prog CheckedProg, name String, move cName String, t u32, addr String, mut out String, ind u32) {
+        writeIndent(mut out, ind)
+        if self.isArray(prog, t) {
+            // a reference to an array points to its first element
+            out.push(f"SLC_UNUSED {cTypeStr(prog, prog.types.infos[t].elem)}* {cName} = *{addr};\n")
+            self.bindLocal(move name.clone, move cName, t, false, true, false, false)
+        } else {
+            out.push(f"SLC_UNUSED {cTypeStr(prog, t)}* {cName} = {addr};\n")
+            self.bindLocal(move name.clone, move cName, t, true, false, false, false)
+        }
+    }
+
     mut fn emitPatBindsDecl(ast Ast, prog CheckedProg, cid u32, valC String, valTid u32, scOwned bool, mut out String, ind u32) {
         let ci = ast.caseItems[cid]
         let cr = prog.caseRes[cid]
@@ -3861,6 +3905,11 @@ impl Codegen {
                         let bt = prog.u32Pool[cr.bindsStart]
                         var bcn = cIdent(braw.clone); bcn.push('_'); self.tempId += 1; bcn.pushU64(self.tempId.u64)
                         let acc = self.patMemberAccess(prog, valC, valTid, cr.enumId)
+                        if self.patMut {
+                            let isOpt = vti.kind == TyKind.Option
+                            self.emitPatRef(prog, braw, move bcn, bt, if isOpt { optValAddr(prog, valTid, valC) } else { f"(&{acc})" }, mut out, ind)
+                            return
+                        }
                         writeIndent(mut out, ind)
                         out.push(f"SLC_UNUSED {cDeclStr(prog, bt, bcn.clone)} = ")
                         if scOwned && self.needsDrop(bt) && !self.isArray(prog, bt) {
@@ -3882,6 +3931,10 @@ impl Codegen {
                         let bt = prog.u32Pool[(cr.bindsStart + k).usize]
                         var bcn = cIdent(braw.clone); bcn.push('_'); self.tempId += 1; bcn.pushU64(self.tempId.u64)
                         var fExpr = base.clone; fExpr.push(f".{cIdent(ast.strs[pf.fieldName].clone)}")
+                        if self.patMut {
+                            self.emitPatRef(prog, braw, move bcn, bt, f"(&{fExpr})", mut out, ind)
+                            continue
+                        }
                         writeIndent(mut out, ind)
                         out.push(f"SLC_UNUSED {cDeclStr(prog, bt, bcn.clone)} = ")
                         if self.isArray(prog, bt) {
@@ -4076,15 +4129,21 @@ impl Codegen {
         let scTid = prog.exprTypes[scrutId]
         let scTi = prog.types.infos[scTid]
         let scOwned = self.isOwnedRvalue(ast, prog, scrutId) && self.needsDrop(scTid)
-        let scV = self.nextTemp("sc")
+        let isMut = ast.exprs[eid].isMut
+        var scV = self.nextTemp("sc")
         if scOwned { self.pushScope(false) }
         writeIndent(mut out, ind)
-        out.push(f"SLC_UNUSED {cDeclStr(prog, scTid, scV.clone)} = {self.emitExpr(ast, prog, scrutId)};\n")
+        if isMut {
+            out.push(f"SLC_UNUSED {cTypeStr(prog, scTid)}* {scV} = {self.emitAddrImpl(ast, prog, scrutId, true)};\n")
+            scV = f"(*{scV})"
+        } else {
+            out.push(f"SLC_UNUSED {cDeclStr(prog, scTid, scV.clone)} = {self.emitExpr(ast, prog, scrutId)};\n")
+        }
         if scOwned {
             self.bindLocal(move scV.clone, move scV.clone, scTid, false, false, true, false)
         }
 
-        var anyArmGuard = false
+        var anyArmGuard = isMut // the names of `if mut` need the general form too
         for gi in 0..<aLen {
             if ast.arms[ast.u32Pool[(aStart + gi).usize]].guardId != NO_ID { anyArmGuard = true }
         }
@@ -4374,7 +4433,9 @@ impl Codegen {
                 else { out.push("if ("); out.push(cond); out.push(") {\n") }
                 self.pushArmScope()
                 if arm.itemsLen == 1 && !isDef {
+                    self.patMut = isMut
                     self.emitPatBindsDecl(ast, prog, ast.u32Pool[arm.itemsStart], scV, scTid, scOwned && arm.guardId == NO_ID, mut out, ind + 1)
+                    self.patMut = false
                 }
                 if arm.guardId != NO_ID {
                     writeIndent(mut out, ind + 1)
@@ -4834,7 +4895,7 @@ impl Codegen {
         decls.push(f"{cDeclStr(prog, tid, tv.clone)} = {self.emitExpr(ast, prog, eid)}; ")
         var p = tv.clone
         p.push(".ptr")
-        var n = tv
+        var n = move tv
         n.push(".len")
         (move p, move n)
     }
@@ -4920,6 +4981,15 @@ impl Codegen {
                     // the member of a narrowed union, not the union
                     let v = self.emitExpr(ast, prog, eid)
                     if self.isArray(prog, prog.exprTypes[eid]) { return v }
+                    if er.auxId == 2 && prog.types.kindOf(prog.exprTypes[eid]) == TyKind.Bool {
+                        var nv = v.clone
+                        let lr = self.lookupLocal(ast.strs[ast.exprs[eid].textId])
+                        if lr.1 {
+                            let slot = self.locals[lr.0]
+                            nv = if slot.isPtrParam { f"(*{self.strs[slot.cNameId]})" } else { self.strs[slot.cNameId].clone }
+                            return optValAddr(prog, slot.typeId, nv)
+                        }
+                    }
                     return f"(&{v})"
                 }
                 if er.kind == ResKind.Const && self.isCodeConst(ast, prog, er.targetId) {
@@ -5054,7 +5124,7 @@ impl Codegen {
             }
             let bid = er.auxId
             let bname = prog.strs[prog.bitstructs[bid].nameId].clone
-            var s = bname
+            var s = move bname
             s.push(f"_get_{fname}(")
             if mutable { s.push(self.emitMutLvalue(ast, prog, targetId)) } else { s.push(self.emitExpr(ast, prog, targetId)) }
             s.push(')')
@@ -5333,7 +5403,7 @@ impl Codegen {
         var temps = List[TempDrop].new
         let fnTmp = self.nextTemp("fn")
         decls.push(f"{cDeclStr(prog, fpt, fnTmp.clone)} = {calleeStr}; ")
-        var call = fnTmp
+        var call = move fnTmp
         call.push('(')
         let operands = self.callOperands(ast, NO_ID, argsStart, argsLen)
         let kept = self.countKept(ast, prog, operands)
@@ -5371,8 +5441,11 @@ impl Codegen {
         if passByRefRead(prog, ptid) {
             if prog.exprWrap[aid] != NO_ID {
                 let tv = self.nextTemp("st")
+                let isLent = !self.isOwnedRvalue(ast, prog, aid) && !prog.isTemporary(ast, aid)
+                self.isLent = isLent
                 decls.push(f"{cDeclStr(prog, ptid, tv.clone)} = {self.emitInitVal(ast, prog, ptid, aid)}; ")
-                if self.needsDrop(ptid) {
+                self.isLent = false
+                if self.needsDrop(ptid) && !isLent {
                     let id = self.internStr(move tv.clone)
                     temps.push(TempDrop{cNameId: id, typeId: ptid})
                 }
@@ -5728,18 +5801,18 @@ impl Codegen {
         let elem = prog.types.infos[ltid].elem
         if op {
             0 => {
-                var s = ln; s.push("_new()"); s
+                var s = move ln; s.push("_new()"); s
             }
             1 => {
                 let a0 = ast.callArgs[ast.u32Pool[argsStart]].exprId
-                var s = ln; s.push(f"_with_cap((size_t)({self.emitExpr(ast, prog, a0)}))"); s
+                var s = move ln; s.push(f"_with_cap((size_t)({self.emitExpr(ast, prog, a0)}))"); s
             }
             2 => {
                 let a0 = ast.callArgs[ast.u32Pool[argsStart]].exprId
-                var s = ln; s.push(f"_push({self.emitAddrImpl(ast, prog, recvId, true)}, {self.emitInitVal(ast, prog, elem, a0)})"); s
+                var s = move ln; s.push(f"_push({self.emitAddrImpl(ast, prog, recvId, true)}, {self.emitInitVal(ast, prog, elem, a0)})"); s
             }
             3 => {
-                var s = ln; s.push(f"_pop({self.emitAddrImpl(ast, prog, recvId, true)})"); s
+                var s = move ln; s.push(f"_pop({self.emitAddrImpl(ast, prog, recvId, true)})"); s
             }
             4 => {
                 self.emitRecvRead(ast, prog, ln, "_len(", TY_USIZE, recvId)
@@ -5748,13 +5821,13 @@ impl Codegen {
                 self.emitRecvRead(ast, prog, ln, "_is_empty(", TY_BOOL, recvId)
             }
             6 => {
-                var s = ln; s.push(f"_clear({self.emitAddrImpl(ast, prog, recvId, true)})"); s
+                var s = move ln; s.push(f"_clear({self.emitAddrImpl(ast, prog, recvId, true)})"); s
             }
             8 => {
                 self.emitRecvRead(ast, prog, ln, "_clone(", ltid, recvId)
             }
             _ => {
-                var s = ln; s.push(f"_as_slice({self.emitAddrImpl(ast, prog, recvId, false)})"); s
+                var s = move ln; s.push(f"_as_slice({self.emitAddrImpl(ast, prog, recvId, false)})"); s
             }
         }
     }
@@ -5767,12 +5840,12 @@ impl Codegen {
         let rt = prog.exprTypes[eid]
         if op {
             0 => {
-                var s = mn; s.push("_new()"); s
+                var s = move mn; s.push("_new()"); s
             }
             1 => {
                 let a0 = ast.callArgs[ast.u32Pool[argsStart]].exprId
                 let a1 = ast.callArgs[ast.u32Pool[(argsStart + 1).usize]].exprId
-                var s = mn; s.push(f"_set({self.emitAddrImpl(ast, prog, recvId, true)}, {self.emitInitVal(ast, prog, ti.key, a0)}, {self.emitInitVal(ast, prog, ti.val, a1)})"); s
+                var s = move mn; s.push(f"_set({self.emitAddrImpl(ast, prog, recvId, true)}, {self.emitInitVal(ast, prog, ti.key, a0)}, {self.emitInitVal(ast, prog, ti.val, a1)})"); s
             }
             2 | 3 | 4 => {
                 let a0 = ast.callArgs[ast.u32Pool[argsStart]].exprId
@@ -5780,14 +5853,14 @@ impl Codegen {
                 let mutR = op == 4
                 let kExpr = if ti.key == TY_STRING { self.emitAsStr(ast, prog, a0, mut decls, mut temps) } else { self.emitExpr(ast, prog, a0) }
                 let recv = if mutR { self.emitAddrImpl(ast, prog, recvId, true) } else { self.emitPtrForRead(ast, prog, recvId, mut decls, mut temps) }
-                var s = mn; s.push(f"{fnSuf}{recv}, {kExpr})")
+                var s = move mn; s.push(f"{fnSuf}{recv}, {kExpr})")
                 self.wrapTempsWithDecls(rt, prog, decls, s, temps)
             }
             5 => {
                 self.emitRecvRead(ast, prog, mn, "_len(", TY_USIZE, recvId)
             }
             _ => {
-                var s = mn; s.push(f"_clear({self.emitAddrImpl(ast, prog, recvId, true)})"); s
+                var s = move mn; s.push(f"_clear({self.emitAddrImpl(ast, prog, recvId, true)})"); s
             }
         }
     }
@@ -6355,7 +6428,7 @@ impl Codegen {
                     let slot = self.locals[lr.0]
                     var base = self.strs[slot.cNameId].clone
                     if slot.isPtrParam {
-                        var s = f"(*{base})"; base = s
+                        var s = f"(*{base})"; base = move s
                     }
                     if er.kind == ResKind.Local && er.targetId >= 2 {
                         if er.auxId == 2 {
@@ -6449,7 +6522,7 @@ impl Codegen {
                     } else if optionNiche(prog, ut) != 0 {
                         var dv = f"*({p})"
                         let he = optHasExpr(prog, ut, dv)
-                        if bop == BinOp.Eq { test.push(f"(!{he})") } else { test = he }
+                        if bop == BinOp.Eq { test.push(f"(!{he})") } else { test = move he }
                     } else {
                         test.push(if bop == BinOp.Eq { "(!(" } else { "((" })
                         test.push(f"{p})->has)")
@@ -7205,6 +7278,7 @@ pub fn emitCOpts(sm SourceMap, ast Ast, mut prog CheckedProg, portable bool, deb
         target: if target == "wasm32-webgpu" { String.from("wasm32") } else { target.clone },
         webgpu: target == "wasm32-webgpu",
         tempId: 0,
+        patMut: false,
         usedOsRead: false,
         usedOsReadLine: false,
         usedOsReadBytes: false,
@@ -7213,6 +7287,7 @@ pub fn emitCOpts(sm SourceMap, ast Ast, mut prog CheckedProg, portable bool, deb
         hasMain: false,
         mainCode: false,
         curRet: TY_VOID,
+        isLent: false,
         spawnId: 0,
         spawnDefs: String.new,
         dropFlags: List[u8].new,
