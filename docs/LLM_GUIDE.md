@@ -2,7 +2,17 @@
 
 Concise reference for writing idiomatic Silica (`.slc`), ordered strictly by importance.
 
-## 1. Critical Rules (Prevent 90% of Compile Errors)
+## 1. Mental Model (vs. Rust / Go / Zig / C)
+
+Silica is a **memory-safe, C-speed systems language**: Rust's ownership + Go's clean syntax + Zig/C's hardware-level types, with **zero lifetimes** and **zero GC**.
+
+| Compared to | Same | Different (Watch Out) |
+| :--- | :--- | :--- |
+| **Rust** | Move ownership, deterministic `drop`, NLL borrowck, exhaustive patterns + guards, niche `Option` (`u31 \| None` = 4B), `unsafe` blocks | **No lifetimes (`'a`)** (borrows are second-class), **no `<T>`** (uses `[T]`), **no `match`** (unified `if`), **no payload `enum`** (use `struct` + `type` union), `mut` at **both** decl and call (`f(mut x)`), `var` instead of `let mut` |
+| **Go** | `name Type`, `package`/dir imports, only `for` loops, optional `;`, `camelCase` stdlib | No GC, no dynamic interface dispatch (monomorphized), no `switch`, wrapping math, explicit `mut`/`move` |
+| **Zig / C** | `u1`..`u64`/`i2`..`i64`, `u16be`..`u64le`, `bitstruct`, SIMD, `@repr(c)`, C ABI struct-by-value, zero hidden allocs | Memory-safe by default (borrowck + auto-`drop`), wrapping arithmetic (no signed overflow UB), generics `[T, N usize]` + `inline if` instead of `comptime`/macros |
+
+## 2. Critical Rules (Prevent 90% of Compile Errors)
 
 1. **Syntax**: `name Type` (no colons in params/fields/bindings); `[T]` for generics (never `<T>`); `camelCase` for all built-ins/stdlib (`sizeOf`, `assertEq`, `os.readFile`); no leading-zero decimals (`0o10`); no `@attr` in expressions; never start a continuation line with `-`, `*`, or `&` (`E0412`).
 2. **Parser-enforced naming (`E0101`)**:
@@ -26,7 +36,7 @@ Concise reference for writing idiomatic Silica (`.slc`), ordered strictly by imp
    - `String` borrows implicitly as `Str` (`.asStr`, non-escaping); `[N]T` converts implicitly to `[]T` / `mut []T`.
 7. **6 string literal forms & fused `push`**: `"..."`, `r"..."`, `f"..."`, `"""..."""`, `r"""..."""`, `f"""..."""`. When a newline follows opening `"""`, the first non-blank line sets the dedent base. `out.push(f"...")` fuses directly into `out` with zero temporary allocation.
 
-## 2. High-Value Idioms (Write This, Not That)
+## 3. High-Value Idioms (Write This, Not That)
 
 | Instead of | Write | Why |
 | :--- | :--- | :--- |
@@ -41,7 +51,7 @@ Concise reference for writing idiomatic Silica (`.slc`), ordered strictly by imp
 | Copy-pasted loops per format | `inline if fmt { 0..=15 => run[fmt](src), _ => ... }` | Compile-time specialization (`fmt` becomes const in arm) |
 | `x + b.u32` (`b u8`), `1.u32 << n` | `x + b`, `1 << n` | Implicit lossless widening (except results of `+ - * << ~` and unary `-`) |
 
-## 3. Declarations & Types
+## 4. Declarations & Types
 
 ```silica
 package my_pkg
@@ -74,7 +84,7 @@ impl Bus for CpuBus {
 | Unions / Tuples | `T \| E`, `T \| None`, `(a T, b U)` | Flattened unions (`none` literal); named tuples access `.a` or `.0` (compatible with `(T, U)`). |
 | Pointers / Fns | `*const T`, `*mut T`, `fn(T) R` | Pointer deref/`->`/index requires `unsafe`. Capturing closures `\|x\| ...` are call-arg only. |
 
-## 4. Control Flow, Patterns & Safety
+## 5. Control Flow, Patterns & Safety
 
 ```silica
 if op {
@@ -105,7 +115,7 @@ outer: for i in 0..<n {                   // `..=` inclusive; `for i, v in xs`; 
 - Attributes: `@inline` / `@inline(always)` / `@inline(never)`, `@linear` (must consume, `E0315`), `@state` (deterministic binary `saveState`/`loadState`), `@drop(cFn)`, `@repr(c)`, `@gpuLayout(storage | uniform)`, `@export(c | flutter | wasm)`.
 - `extern "C"` / `@export` pass read-only struct parameters by value to match C ABI.
 
-## 5. Built-in & Stdlib APIs (`camelCase`)
+## 6. Built-in & Stdlib APIs (`camelCase`)
 
 - **Core**: `sizeOf(T)`, `offsetOf(S, f)`, `bitcast(T, x)`, `sliceFromRaw(p, n)` (`unsafe`), `assertTrue(b)`, `assertEq(a, b)` (polymorphic), `debugAssert(b)`, `debugAssertEq(a, b)`, `printU64`/`printI64`/`printHex`.
 - **`String`**: `String.new`, `String.from(s)`, `.len`, `.isEmpty`, `.byteAt(i)`, `.asStr`, `.asBytes`, `.push(x)`, `.pushU64(n)`, `.clone`.
@@ -115,7 +125,7 @@ outer: for i in 0..<n {                   // `..=` inclusive; `for i, v in xs`; 
 - **`os.*`**: `os.println`/`eprintln`, `os.readFile`/`writeFile`, `os.readLine`/`readBytes`/`flush`, `os.args`/`execArgs`, `os.isDir`, `os.exit`.
 - **`std.thread` / `std.gpu`**: `spawn`, `thread.scope { ... }`, `Pipe[T]`, `Latch[T]`; `gpu.Device`, `Buffer[T]`, `Ring[T]`.
 
-## 6. CLI & Diagnostic Quick-Fix Map
+## 7. CLI & Diagnostic Quick-Fix Map
 
 ```sh
 ./bin/slc check <path>          # Type + borrow + exhaustiveness check
@@ -125,7 +135,7 @@ outer: for i in 0..<n {                   // `..=` inclusive; `for i, v in xs`; 
 ./bin/slc bindgen --c|--dart|--wgsl <path>
 ```
 
-- `E0101`: Syntax or naming rule violation (see Section 1).
+- `E0101`: Syntax or naming rule violation (see Section 2).
 - `E0201`: Undefined symbol, type mismatch, implicit narrowing, or `@state` layout error.
 - `E0301`: Second-class borrow (`[]T`, `view`, `String`-derived `Str`, capturing closure) escaping or stored in a struct.
 - `E0302`: Overlapping mutable borrow — hoist read into `let`, or split via `view` / `splitAtMut`.
