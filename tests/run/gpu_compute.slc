@@ -36,7 +36,7 @@ const DEMO_WGSL Str = "@group(0) @binding(0) var<storage, read_write> vram: arra
 @export(wasm)
 pub fn gpuSmokeWasm() u32 {
     var cfg = gpu.DeviceConfig.defaults
-    cfg ..power = gpu.Power.HighPerf ..label = "wasm_gpu"
+    cfg ..power = gpu.Power.HighPerf ..label = "wasm_gpu".toString
     var dev = gpu.open(cfg)
     if dev != none {
         var primRing = gpu.Ring[GpuPrim].new(mut dev, 16, 3, "prims")
@@ -54,7 +54,7 @@ pub fn gpuSmokeWasm() u32 {
 
 pub fn main() {
     var cfg = gpu.DeviceConfig.defaults
-    cfg ..power = gpu.Power.HighPerf ..metrics = true ..label = "demo_gpu"
+    cfg ..power = gpu.Power.HighPerf ..metrics = true ..label = "demo_gpu".toString
     var dev = gpu.open(cfg) ?? os.exit(1)
 
     // 1. DirtyPages coalescing check

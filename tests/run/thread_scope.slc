@@ -10,7 +10,7 @@ fn sumSlice(xs []u32) u32 {
     acc
 }
 
-fn fillSlice(dst mut []u32, base u32) {
+fn fillSlice(mut dst []u32, base u32) {
     for i in 0..<dst.len {
         dst[i] = base + i.u32
     }
@@ -68,8 +68,8 @@ pub fn main() {
     var buf [8]u32
     let (left, right) = buf.splitAtMut(4)
     thread.scope {
-        let h1 = spawn fillSlice(left, 10)
-        let h2 = spawn fillSlice(right, 100)
+        let h1 = spawn fillSlice(mut left, 10)
+        let h2 = spawn fillSlice(mut right, 100)
         h1.join()
         h2.join()
     }

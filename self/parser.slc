@@ -1454,6 +1454,18 @@ impl ParserState {
         self.atMethodSigStart(sm, toks)
     }
 
+    // `mut s []T` declares a parameter of the type `mut []T`, which passes the slice itself by value.
+    fn sliceParamMode(mut ast Ast, tid u32, mode ParamMode, mut diags DiagBag) ParamMode {
+        if tid == NO_ID || ast.types[tid].kind != TypeKind.Slice { return mode }
+        if ast.types[tid].isMut {
+            diags.errorStr("E0101", ast.types[tid].sp, "write `mut` before the name of the parameter: `mut s []T`")
+            return ParamMode.Read
+        }
+        if mode != ParamMode.Mut { return mode }
+        ast.types[tid].isMut = true
+        ParamMode.Read
+    }
+
     mut fn parseParamListWithSelf(sm SourceMap, toks List[Token], mut ast Ast, mut diags DiagBag, addSelf bool, selfMode ParamMode, selfExplicit bool, selfSp Span) (u32, u32) {
         self.expect(sm, toks, mut diags, TokKind.LParen, "`(`")
         self.parenDepth += 1
@@ -1497,6 +1509,7 @@ impl ParserState {
                 }
                 let pname = ast.internStr(move tokText(sm, pr.0))
                 let tid = self.parseType(sm, toks, mut ast, mut diags)
+                mode = self.sliceParamMode(mut ast, tid, mode, mut diags)
                 pids.push(ast.addParam(ParamNode{
                     isSelf: false,
                     mode: mode,
@@ -2867,6 +2880,7 @@ impl ParserState {
                         var ptid = NO_ID
                         if !self.at(toks, TokKind.Comma) && !self.at(toks, TokKind.Pipe) && !self.at(toks, TokKind.EOF) {
                             ptid = self.parseTypeAtom(sm, toks, mut ast, mut diags)
+                            pmode = self.sliceParamMode(mut ast, ptid, pmode, mut diags)
                         }
                         cparams.push(ast.addParam(ParamNode{
                             isSelf: false, mode: pmode, hasExplicitMode: hasExp,

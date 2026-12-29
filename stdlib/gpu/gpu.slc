@@ -122,26 +122,26 @@ pub bitstruct TextureUsage : u32 {
 }
 
 pub struct DeviceConfig {
-    adapterFilter Str
+    adapterFilter String
     backends BackendMask
     power Power
     timestamps bool
     metrics bool
     asyncSubmit bool
     debugValidation bool
-    label Str
+    label String
 }
 
 impl DeviceConfig {
     pub static fn defaults() DeviceConfig = DeviceConfig{
-        adapterFilter: "",
+        adapterFilter: "".toString,
         backends: BackendMask.Default,
         power: Power.HighPerf,
         timestamps: false,
         metrics: false,
         asyncSubmit: false,
         debugValidation: false,
-        label: "silica_gpu",
+        label: "silica_gpu".toString,
     }
 }
 
@@ -151,7 +151,7 @@ pub struct TextureConfig {
     mipLevels u32
     format TextureFormat
     usage TextureUsage
-    label Str
+    label String
 }
 
 impl TextureConfig {
@@ -161,7 +161,7 @@ impl TextureConfig {
         mipLevels: 1,
         format: TextureFormat.Rgba8Unorm,
         usage: TextureUsage{sampled: 1, storageWrite: 1, storageRead: 0, renderTarget: 0, copySrc: 1, copyDst: 1},
-        label: "storageRGBA8",
+        label: "storageRGBA8".toString,
     }
 
     pub static fn sampledRGBA8(width u32, height u32) TextureConfig = TextureConfig{
@@ -170,7 +170,7 @@ impl TextureConfig {
         mipLevels: 1,
         format: TextureFormat.Rgba8Unorm,
         usage: TextureUsage{sampled: 1, storageWrite: 0, storageRead: 0, renderTarget: 0, copySrc: 0, copyDst: 1},
-        label: "sampledRGBA8",
+        label: "sampledRGBA8".toString,
     }
 }
 

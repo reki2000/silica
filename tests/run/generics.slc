@@ -33,7 +33,7 @@ pub fn demo() {
     list[0] = 30
     list.clear()
 
-    var m = Map[Str, u64].new
+    var m = Map[String, u64].new
     m.set("k", 99)
     assertTrue(m.has("k"))
     let _v = m.get("k")

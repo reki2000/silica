@@ -67,7 +67,7 @@ fn repeatN(n u32, f fn()) {
 
 // --- 5. Disjoint splitAtMut helper ---
 
-fn fillBoth(a mut []u32, b mut []u32) {
+fn fillBoth(mut a []u32, mut b []u32) {
     for i in 0..<a.len {
         a[i] = 10 + i.u32
     }
@@ -93,7 +93,7 @@ pub fn main() {
     // 3. splitAt / splitAtMut + NLL last-use release + swapAt
     var nums [6]u32 = [1, 2, 3, 4, 5, 6]
     let (left, right) = nums.splitAtMut(2)
-    fillBoth(left, right)
+    fillBoth(mut left, mut right)
     // After last use of left/right, NLL releases nums immediately
     nums[0].u64.assertEq(10)
     nums[1].u64.assertEq(11)

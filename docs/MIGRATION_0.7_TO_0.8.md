@@ -83,11 +83,42 @@ var p = mut items[i]   // Error E0101: use `let` for a mutable local borrow
 var v = move items[i]  // OK: moves ownership into a mutable variable
 ```
 
-### 1.4 Warning `W0202` on Redundant Literal Conversions
+### 1.4 `mut` on Slice Arguments (`E0101`, `E0201`)
+
+A call shows each argument that it can change, slices and whole arrays too:
+
+```silica
+fn fill(mut dst []u32, src []u32) { dst.copyFrom(src) }   // was: dst mut []u32
+fill(mut b[4..<8], a[0..<4])                              // was: fill(b[4..<8], a[0..<4])
+s.saveState(mut buf)                                      // was: s.saveState(buf)
+```
+
+The array must be a `var` variable or a `mut` parameter (`E0303`). `mut []T` stays for results, tuples, `let` and function pointers.
+
+### 1.5 `Str` Is a Second-Class Borrow (`E0301`, `E0302`, `E0305`)
+
+A `Str` cannot be stored in a `struct`, `enum`, `List`, `Map` or `Own`, and it cannot outlive the `String` that it shows:
+
+| Before | Now |
+| :--- | :--- |
+| `struct Config { label Str }`, `label: "x"` | `struct Config { label String }`, `label: "x".toString` |
+| `Map[Str, u64]` | `Map[String, u64]` |
+| `let v = o.asStr; o.push("x"); use(v)` | use `v` before the change, or `let v = o.clone` |
+| returning a `Str` of a local `String` | return the `String` |
+| `let v Str = name()` with `fn name() String` | `let s = name()`, then `s` or `s.asStr` |
+
+`gpu.DeviceConfig` and `gpu.TextureConfig` have `String` labels for this reason.
+
+### 1.6 Borrowed Values Stay Where They Are (`E0302`, `E0305`)
+
+- After `let s = p.name`, which borrows, `s` cannot be returned or stored. Write `s.clone` or `let s = move p.name`.
+- A name that a pattern binds borrows the matched value. An arm cannot replace that value before the last use of the name, and a guard cannot change it.
+
+### 1.7 Warning `W0202` on Redundant Literal Conversions
 
 Because integers now widen implicitly where no value changes, redundant literal casts such as `x & (1.u32 << n)` (where `x` is already `u32`) emit `W0202`. Remove the suffix (`x & (1 << n)`).
 
-### 1.5 Struct Parameters Passed by Value in `extern "C"` and `@export` Functions
+### 1.8 Struct Parameters Passed by Value in `extern "C"` and `@export` Functions
 
 Read-only struct parameters in `extern "C"` and `@export` functions are now passed by value to match the C ABI (instead of as `const T*`). Taking a Silica function pointer (`&f`) to an exported function that takes a struct by value is rejected (`E0201`).
 
@@ -112,7 +143,7 @@ When a newline immediately follows the opening `"""`, the opening newline is str
 
 ### 2.2 Unified `String.push(...)` & Zero-Allocation `f"..."` Fusion
 
-`String.push(...)` accepts `Str`, `String`, `u8` (e.g. `' '`), or `f"..."`. Calling `out.push(f"...")` (or `out.pushString(f"...")`) fuses formatting directly into `&out` with **zero temporary heap allocation**:
+`String.push(...)` accepts `Str`, `String`, `u8` (e.g. `' '`), or `f"..."`. Calling `out.push(f"...")` (or `out.pushString(f"...")`) fuses formatting directly into `&out` with **zero temporary heap allocation**. The result is the same as with a string that is made first, so a part that reads `out`, or that can leave the function (`?`), makes a temporary string:
 
 ```silica
 var out = String.new
@@ -124,7 +155,7 @@ out.push(f"#{idx:04x} = {name}\n")   // writes straight into `out`
 
 - `let x = place` borrows a Move or >64-byte place expression for reading without moving it.
 - `let x = mut place` creates an NLL-tracked, non-escaping mutable local borrow (`let p = mut items[i]; p.x += 1`).
-- `String` borrows implicitly as `Str` (or explicitly via `.asStr`), borrow-tracked so a `Str` derived from a local `String` cannot escape or be stored in a `struct`.
+- `String` borrows implicitly as `Str` (or explicitly via `.asStr`), and is borrow-tracked (section 1.5).
 
 ### 2.4 `struct` / `bitstruct` Defaults and `..` / `..base` Literals
 

@@ -205,7 +205,8 @@ struct CheckedProg {
     strs List[String]
 
     exprTypes List[u32]
-    exprWrap List[u32] // `T | None` type that the value is wrapped into, or NO_ID
+    exprBorrow List[u32] // the `Str`, `[]T` or `mut []T` that a `String` or an array becomes here, or NO_ID
+    exprWrap List[u32]   // `T | None` type that the value is wrapped into, or NO_ID
     exprRes List[ExprRes]
     stmtTypes List[u32]
     stmtIsBorrow List[u8] // 0=owned/copy, 1=read borrow (`let x = place`), 2=mut borrow (`let x = mut place`)
@@ -820,6 +821,7 @@ fn astExprUsesIdent(ast Ast, eid u32, name String) bool {
             false
         }
         ExprKind.StructLit => {
+            if astExprUsesIdent(ast, ex.lhsId, name) { return true }
             for i in 0..<ex.itemsLen {
                 if astExprUsesIdent(ast, ast.structInits[ast.u32Pool[(ex.itemsStart + i).usize]].exprId, name) { return true }
             }
@@ -857,6 +859,7 @@ fn astExprUsesIdent(ast Ast, eid u32, name String) bool {
                 for j in 0..<arm.itemsLen {
                     if astExprUsesIdent(ast, ast.caseItems[ast.u32Pool[(arm.itemsStart + j).usize]].exprId, name) { return true }
                 }
+                if astExprUsesIdent(ast, arm.guardId, name) { return true }
                 if astExprUsesIdent(ast, arm.bodyId, name) { return true }
             }
             astExprUsesIdent(ast, ex.lhsId, name)
@@ -1083,10 +1086,12 @@ struct SavedSubst {
 fn newCheckedProg(mut ast Ast) CheckedProg {
     var exprTypes = List[u32].withCap(ast.exprs.len)
     var exprWrap = List[u32].withCap(ast.exprs.len)
+    var exprBorrow = List[u32].withCap(ast.exprs.len)
     var exprRes = List[ExprRes].withCap(ast.exprs.len)
     for _i in 0..<ast.exprs.len {
         exprTypes.push(TY_ERROR)
         exprWrap.push(NO_ID)
+        exprBorrow.push(NO_ID)
         exprRes.push(mkExprRes(ResKind.None, NO_ID, NO_ID, false))
     }
     var stmtTypes = List[u32].withCap(ast.stmts.len)
@@ -1127,6 +1132,7 @@ fn newCheckedProg(mut ast Ast) CheckedProg {
         strs: List[String].new,
         exprTypes: move exprTypes,
         exprWrap: move exprWrap,
+        exprBorrow: move exprBorrow,
         exprRes: move exprRes,
         stmtTypes: move stmtTypes,
         stmtIsBorrow: move stmtIsBorrow,
@@ -1621,10 +1627,18 @@ impl CheckerState {
         self.resolveType(mut ast, tid, mut diags)
     }
 
+    // Reports a borrow as the element of a collection, which could outlive what it borrows.
+    fn checkStorable(tid u32, sp Span, mut diags DiagBag) {
+        if typeIsSecondClass(self.prog, tid, 0) {
+            self.errCode(mut diags, "E0301", sp, move f"a `List`, a `Map` or an `Own` cannot hold the borrow `{self.prog.types.mangleOf(tid)}`; store a `String` or a `List`")
+        }
+    }
+
     mut fn syncProgTables(ast Ast) {
         for self.prog.exprTypes.len < ast.exprs.len {
             self.prog.exprTypes.push(TY_ERROR)
             self.prog.exprWrap.push(NO_ID)
+            self.prog.exprBorrow.push(NO_ID)
             self.prog.exprRes.push(mkExprRes(ResKind.None, NO_ID, NO_ID, false))
         }
         for self.prog.stmtTypes.len < ast.stmts.len {
@@ -2195,6 +2209,7 @@ impl CheckerState {
                     }
                     let _astArg10 = ast.u32Pool[tn.argsStart]
                     let et = self.resolveType(mut ast, _astArg10, mut diags)
+                    self.checkStorable(et, tn.sp, mut diags)
                     return self.prog.types.makeList(et)
                 }
                 if name == "Map" {
@@ -2206,6 +2221,8 @@ impl CheckerState {
                     let kt = self.resolveType(mut ast, _astArg11, mut diags)
                     let _astArg12 = ast.u32Pool[(tn.argsStart + 1).usize]
                     let vt = self.resolveType(mut ast, _astArg12, mut diags)
+                    self.checkStorable(kt, tn.sp, mut diags)
+                    self.checkStorable(vt, tn.sp, mut diags)
                     return self.prog.types.makeMap(kt, vt)
                 }
                 if name == "Own" {
@@ -2215,6 +2232,7 @@ impl CheckerState {
                     }
                     let _astArg13 = ast.u32Pool[tn.argsStart]
                     let et = self.resolveType(mut ast, _astArg13, mut diags)
+                    self.checkStorable(et, tn.sp, mut diags)
                     return self.prog.types.makeOwn(et)
                 }
                 if tn.pkgName == NO_ID {
@@ -3100,6 +3118,28 @@ impl CheckerState {
         true
     }
 
+    // Marks each value of the type `from` that `eid` can give as a borrow of the type `to`.
+    mut fn borrowAs(ast Ast, eid u32, from u32, to u32) {
+        if eid == NO_ID || self.prog.exprTypes[eid] != from || self.prog.isExitCall(eid) { return }
+        let ex = ast.exprs[eid]
+        if ex.kind {
+            ExprKind.Block => self.borrowAs(ast, ex.rhsId, from, to)
+            ExprKind.Unsafe => self.borrowAs(ast, ex.lhsId, from, to)
+            ExprKind.If => {
+                self.borrowAs(ast, ex.rhsId, from, to)
+                self.borrowAs(ast, ex.extraId, from, to)
+            }
+            ExprKind.Switch => {
+                for i in 0..<ex.itemsLen { self.borrowAs(ast, ast.arms[ast.u32Pool[(ex.itemsStart + i).usize]].bodyId, from, to) }
+            }
+            _ => {
+                self.prog.exprBorrow[eid] = to
+                return
+            }
+        }
+        self.prog.exprTypes[eid] = to
+    }
+
     mut fn unifyAssign(mut ast Ast, expected u32, eid u32, sp Span, mut diags DiagBag) bool {
         if eid == NO_ID {
             return true
@@ -3124,6 +3164,7 @@ impl CheckerState {
         }
         // `String` borrows implicitly as `Str`
         if expected == TY_STR && got == TY_STRING {
+            self.borrowAs(ast, eid, got, expected)
             return true
         }
         // `[N]T` converts implicitly to `[]T` or `mut []T`
@@ -3131,6 +3172,7 @@ impl CheckerState {
             let eti = self.prog.types.infos[expected]
             let gti = self.prog.types.infos[got]
             if eti.elem == gti.elem {
+                self.borrowAs(ast, eid, got, expected)
                 return true
             }
         }
@@ -3977,6 +4019,7 @@ impl CheckerState {
         }
         let ex = ast.exprs[eid]
         self.prog.exprWrap[eid] = NO_ID
+        self.prog.exprBorrow[eid] = NO_ID
         if expected != NO_ID && self.prog.types.kindOf(expected) == TyKind.Option {
             if ex.kind {
                 ExprKind.NoneLit | ExprKind.Block | ExprKind.Unsafe | ExprKind.If | ExprKind.Switch => {}
@@ -5227,7 +5270,9 @@ impl CheckerState {
     }
 
     // The call shows how it passes each argument: `f(x, mut y, move z)`.
-    mut fn checkArgMode(ast Ast, ca CallArgNode, want ParamMode, mut diags DiagBag) {
+    mut fn checkArgMode(ast Ast, ca CallArgNode, mode ParamMode, pt u32, mut diags DiagBag) {
+        // the callee can change what a `mut []T` shows
+        let want = if self.prog.types.isMutSlice(pt) { ParamMode.Mut } else { mode }
         if want == ParamMode.Mut { self.mutArg = ca.exprId }
         let ex = ast.exprs[ca.exprId]
         let got = if ca.mode == ParamMode.Read && ex.kind == ExprKind.Unary && ex.uOp == UnaryOp.Move { ParamMode.Move } else { ca.mode }
@@ -5310,13 +5355,21 @@ impl CheckerState {
         for i in 0..<argsLen {
             let ca = ast.callArgs[ast.u32Pool[(argsStart + i).usize]]
             let p = self.prog.funcParams[(fi.paramsStart + pOff + i).usize]
-            self.checkArgMode(ast, ca, p.mode, mut diags)
+            self.checkArgMode(ast, ca, p.mode, p.typeId, mut diags)
             let _ = self.checkExpr(mut ast, ca.exprId, p.typeId, mut diags)
             let _ = self.unifyAssign(mut ast, p.typeId, ca.exprId, ca.sp, mut diags)
             if p.mode == ParamMode.Mut && self.prog.exprWrap[ca.exprId] != NO_ID {
                 self.typeMismatch(p.typeId, self.prog.exprTypes[ca.exprId], ca.sp, mut diags)
             }
         }
+    }
+
+    // `x.f()` with a function `f` that is not a method: `x` is the first argument.
+    mut fn checkFreeReceiver(mut ast Ast, fid u32, recvId u32, mut diags DiagBag) {
+        let fi = self.prog.funcs[fid]
+        if fi.paramsLen == 0 { return }
+        let sp = ast.exprs[recvId].sp
+        let _ = self.unifyAssign(mut ast, self.prog.funcParams[fi.paramsStart].typeId, recvId, sp, mut diags)
     }
 
     mut fn checkIndirectCallArgs(mut ast Ast, fpt u32, argsStart u32, argsLen u32, sp Span, mut diags DiagBag) {
@@ -5332,7 +5385,7 @@ impl CheckerState {
                 let pt = self.prog.types.elemPool[(ti.elemsStart + i * 2 + 1).usize]
                 var wantMode = ParamMode.Read
                 if pm == 1 { wantMode = ParamMode.Mut } else if pm == 2 { wantMode = ParamMode.Move }
-                self.checkArgMode(ast, ca, wantMode, mut diags)
+                self.checkArgMode(ast, ca, wantMode, pt, mut diags)
                 let _ = self.checkExpr(mut ast, ca.exprId, pt, mut diags)
                 let _astArg37 = ast.exprs[ca.exprId].sp
                 let _ = self.unifyAssign(mut ast, pt, ca.exprId, _astArg37, mut diags)
@@ -6092,6 +6145,10 @@ impl CheckerState {
             self.err(mut diags, sp, move String.from("cannot copy a type that owns memory"))
             return TY_ERROR
         }
+        if cop != 0 && typeIsSecondClass(self.prog, rti.elem, 0) {
+            self.errCode(mut diags, "E0301", sp, move String.from("cannot copy borrows into an array or a slice; assign each element"))
+            return TY_ERROR
+        }
         self.prog.exprRes[eid] = mkExprRes(ResKind.CopyOp, cop, rt, false)
         if cop == 0 { return rt }
         if rti.kind == TyKind.Slice && !rti.isMut {
@@ -6394,8 +6451,17 @@ impl CheckerState {
             else if rti.kind == TyKind.BitStruct && rti.declId != NO_ID { stDid = self.prog.bitstructs[rti.declId].declId }
             if stDid != NO_ID && self.declHasAttr(ast, stDid, "state") {
                 if ex.itemsLen == 1 {
-                    let a0 = ast.callArgs[ast.u32Pool[ex.itemsStart]].exprId
-                    let _ = self.checkExpr(mut ast, a0, NO_ID, mut diags)
+                    let ca = ast.callArgs[ast.u32Pool[ex.itemsStart]]
+                    let a0 = ca.exprId
+                    let mode = if method == "saveState" { ParamMode.Mut } else { ParamMode.Read }
+                    self.checkArgMode(ast, ca, mode, NO_ID, mut diags)
+                    let at = self.checkExpr(mut ast, a0, NO_ID, mut diags)
+                    // a range of an array is `[]u8`, but the array can still change
+                    let aex = ast.exprs[a0]
+                    let ofArray = aex.kind == ExprKind.SliceRange && self.prog.types.kindOf(self.prog.exprTypes[aex.lhsId]) == TyKind.Array
+                    if method == "saveState" && !ofArray && self.prog.types.kindOf(at) == TyKind.Slice && !self.prog.types.isMutSlice(at) {
+                        self.err(mut diags, ca.sp, move String.from("cannot save into an immutable slice"))
+                    }
                 }
                 let op u32 = if method == "saveState" { 1 } else { 2 }
                 self.prog.exprRes[eid] = mkExprRes(ResKind.StateOp, rt, op, false)
@@ -6420,6 +6486,7 @@ impl CheckerState {
         if self.prog.fnMap.get(ufcsKey) {
             fid u32 => {
                 self.prog.exprRes[eid] = mkExprRes(ResKind.Func, fid, NO_ID, true)
+                self.checkFreeReceiver(mut ast, fid, ex.lhsId, mut diags)
                 self.checkCallArgsAgainst(mut ast, fid, true, ex.itemsStart, ex.itemsLen, ex.sp, mut diags)
                 return self.prog.funcs[fid].retType
             }
@@ -6983,6 +7050,7 @@ impl CheckerState {
         if self.prog.fnMap.get(ufcsFkey) {
             fid u32 => {
                 self.prog.exprRes[eid] = mkExprRes(ResKind.Func, fid, NO_ID, true)
+                self.checkFreeReceiver(mut ast, fid, ex.lhsId, mut diags)
                 self.checkDroppedParens(fid, ex.sp, field, mut diags)
                 return self.prog.funcs[fid].retType
             }

@@ -3,15 +3,15 @@ package test
 
 import std.thread
 
-fn writeSlice(s mut []u32) {
+fn writeSlice(mut s []u32) {
     s[0] = 1
 }
 
 pub fn main() {
     var buf [4]u32
     thread.scope {
-        let h1 = spawn writeSlice(buf[0..<4])
-        let h2 = spawn writeSlice(buf[0..<4])
+        let h1 = spawn writeSlice(mut buf[0..<4])
+        let h2 = spawn writeSlice(mut buf[0..<4])
         h1.join()
         h2.join()
     }

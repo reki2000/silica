@@ -31,10 +31,11 @@ Silica is a **memory-safe, C-speed systems language**: Rust's ownership + Go's c
    type Expr = Lit | Add
    ```
 6. **Ownership & borrows (no lifetimes)**:
-   - Default param is read borrow; `mut` is required at **both** decl and call (`step(mut cpu)`); `move` transfers owned types (`String`, `List`, `Map`, `Own`, `@noncopy`).
+   - Default param is read borrow; `mut` is required at **both** decl and call (`step(mut cpu)`), for slices too (`fn fill(mut s []u32)`, `fill(mut buf[0..<4])`; not `s mut []u32`); `move` transfers owned types (`String`, `List`, `Map`, `Own`, `@noncopy`).
    - Local mutable borrow uses **`let p = mut items[i]`** (NLL-tracked, non-escaping). `var p = mut ...` is `E0101`.
-   - `String` borrows implicitly as `Str` (`.asStr`, non-escaping); `[N]T` converts implicitly to `[]T` / `mut []T`.
-7. **6 string literal forms & fused `push`**: `"..."`, `r"..."`, `f"..."`, `"""..."""`, `r"""..."""`, `f"""..."""`. When a newline follows opening `"""`, the first non-blank line sets the dedent base. `out.push(f"...")` fuses directly into `out` with zero temporary allocation.
+   - `String` borrows implicitly as `Str` (`.asStr`); `[N]T` converts implicitly to `[]T` / `mut []T`. `Str`, slices and `view`s cannot be stored in a `struct`, `List`, `Map` or `Own` (`E0301`): store a `String`. Return a `Str` only if it is a literal or comes from an argument. The owner cannot change while the borrow is used later (`E0302`).
+   - `let s = p.name` borrows: use `s.clone` to return or store it. Names bound by a pattern borrow the matched value in the same way.
+7. **6 string literal forms & fused `push`**: `"..."`, `r"..."`, `f"..."`, `"""..."""`, `r"""..."""`, `f"""..."""`. When a newline follows opening `"""`, the first non-blank line sets the dedent base. `out.push(f"...")` fuses directly into `out` with zero temporary allocation when no part reads `out` or can leave the function (`?`).
 
 ## 3. High-Value Idioms (Write This, Not That)
 
@@ -79,7 +80,7 @@ impl Bus for CpuBus {
 | Float / Bool | `f32`, `f64`, `bool` | Postfix casts `.u32`, `.f64`. |
 | Endian / SIMD | `u16le`..`i64be`, `u8x16`..`f64x2` | Endian uses `.native`. SIMD: `T.load(a)`, `T.splat(v)`, `.store(mut a)`, lane ops. |
 | Strings | `Str`, `String` | `Str` is Copy for literals, borrow-tracked when derived from `String`. |
-| Arrays / Slices | `[N]T`, `[]T`, `mut []T` | `>64B` arrays/structs move on assign (`.clone` copies). Slices are second-class. |
+| Arrays / Slices | `[N]T`, `[]T`, `mut []T` | `>64B` arrays/structs move on assign (`.clone` copies). Slices and `Str` are second-class. |
 | Containers | `List[T]`, `Map[K, V]`, `Own[T]` | Owned; deterministic recursive `drop` at scope exit. |
 | Unions / Tuples | `T \| E`, `T \| None`, `(a T, b U)` | Flattened unions (`none` literal); named tuples access `.a` or `.0` (compatible with `(T, U)`). |
 | Pointers / Fns | `*const T`, `*mut T`, `fn(T) R` | Pointer deref/`->`/index requires `unsafe`. Capturing closures `\|x\| ...` are call-arg only. |

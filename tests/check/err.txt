@@ -1145,8 +1145,8 @@ const C u32 = 1
 fn f() { C = 2 }
 === slice_coerce E0201
 package a
-fn g(s mut []u32) { s[0] = 1 }
-fn f(a []u32) { g(a) }
+fn g(mut s []u32) { s[0] = 1 }
+fn f(a []u32) { g(mut a) }
 === arity E0201
 package a
 fn g(x u32) u32 = x
@@ -1601,9 +1601,9 @@ fn f() { let x u32 = 1
 package a
 struct S { a u32 }
 impl S { mut fn inc() { self.a += 1 } }
-fn g(s mut []u32) { s[0] = 1 }
+fn g(mut s []u32) { s[0] = 1 }
 fn f() { let a = [1.u32, 2]
- g(a[..<]) }
+ g(mut a[..<]) }
 === let_own E0303
 package a
 struct S { a u32 }
@@ -1895,3 +1895,520 @@ fn f(op u32, a u32, b u64) u64 {
     let q = if op { 1 => a, _ => b }
     q
 }
+=== str_return_local E0301
+package a
+fn f() Str { let o = "x".toString
+ o }
+pub fn main() { os.println(f()) }
+=== str_return_local_view E0301
+package a
+fn f() Str { let o = "x".toString
+ let v = o.asStr
+ v }
+pub fn main() { os.println(f()) }
+=== str_return_through_call E0301
+package a
+fn id(s Str) Str = s
+fn f() Str { let o = "x".toString
+ id(o) }
+pub fn main() { os.println(f()) }
+=== slice_return_through_call E0301
+package a
+fn id(s []u32) []u32 = s
+fn f() []u32 { let o [2]u32 = [1, 2]
+ id(o[0..<2]) }
+pub fn main() { printU64(f()[0].u64) }
+=== str_return_union E0301
+package a
+fn f() Str | None { let o = "x".toString
+ let v Str = o
+ v }
+pub fn main() { if f() is s Str { os.println(s) } }
+=== str_return_element E0301
+package a
+fn f() Str { var l = List[String].new
+ l.push("x".toString)
+ for s in l { return s.asStr }
+ "" }
+pub fn main() { os.println(f()) }
+=== str_return_pattern E0301
+package a
+struct A { s String }
+type E = A | None
+fn f() Str { let e E = A{s: "x".toString}
+ if e { A{s} => s.asStr, _ => "" } }
+pub fn main() { os.println(f()) }
+=== str_in_struct E0301
+package a
+struct H { s Str }
+pub fn main() { let h = H{s: "lit"}
+ os.println(h.s) }
+=== str_in_list E0301
+package a
+pub fn main() { var l = List[Str].new
+ l.push("lit") }
+=== str_in_map E0301
+package a
+pub fn main() { var m = Map[u32, Str].new
+ m.set(1, "lit") }
+=== str_in_generic_struct E0301
+package a
+struct Box[T] { v T }
+impl Box[T] { static fn make(move v T) Box[T] = Box{v: move v} }
+pub fn main() { let b = Box[Str].make(move "lit")
+ os.println(b.v) }
+=== str_push_while_borrowed E0302
+package a
+pub fn main() { var o = "x".toString
+ let v = o.asStr
+ o.push("y")
+ os.println(v) }
+=== str_implicit_push_while_borrowed E0302
+package a
+pub fn main() { var o = "x".toString
+ let v Str = o
+ o.push("y")
+ os.println(v) }
+=== str_call_result_while_borrowed E0302
+package a
+fn id(s Str) Str = s
+pub fn main() { var o = "x".toString
+ let v = id(o)
+ o.push("y")
+ os.println(v) }
+=== str_second_source_while_borrowed E0302
+package a
+fn pick(a Str, b Str) Str = b
+pub fn main() { let c = "x".toString
+ var o = "x".toString
+ let v = pick(c, o)
+ o.push("y")
+ os.println(v) }
+=== str_in_tuple_while_borrowed E0302
+package a
+pub fn main() { var o = "x".toString
+ let t = (o.asStr, 1.u32)
+ o.push("y")
+ os.println(t.0) }
+=== str_in_array_while_borrowed E0302
+package a
+pub fn main() { var o = "x".toString
+ let t [2]Str = [o.asStr, "b"]
+ o.push("y")
+ os.println(t[0]) }
+=== str_through_if_while_borrowed E0302
+package a
+pub fn main() { var o = "x".toString
+ let v = if o.len > 0 { o.asStr } else { "" }
+ o.push("y")
+ os.println(v) }
+=== str_through_pattern_while_borrowed E0302
+package a
+fn first(s Str) Str | None = s
+pub fn main() { var o = "x".toString
+ if first(o) { v Str => { o.push("y")
+ os.println(v) }, _ => {} } }
+=== str_through_is_while_borrowed E0302
+package a
+fn first(s Str) Str | None = s
+pub fn main() { var o = "x".toString
+ if first(o) is v Str { o.push("y")
+ os.println(v) } }
+=== str_through_opt_variable E0302
+package a
+fn first(s Str) Str | None = s
+pub fn main() { var o = "x".toString
+ let r = first(o)
+ let v = r ?? ""
+ o.push("y")
+ os.println(v) }
+=== str_move_while_borrowed E0302
+package a
+fn take(move s String) usize = s.len
+pub fn main() { let o = "x".toString
+ let v = o.asStr
+ printU64(take(move o).u64)
+ os.println(v) }
+=== str_assign_while_borrowed E0302
+package a
+pub fn main() { var o = "x".toString
+ var v Str = ""
+ v = o
+ o.push("y")
+ os.println(v) }
+=== str_of_temporary E0305
+package a
+fn mk() String = "x".toString
+pub fn main() { let v Str = mk()
+ os.println(v) }
+=== str_view_of_temporary E0305
+package a
+fn mk() String = "x".toString
+pub fn main() { let v = mk().asStr
+ os.println(v) }
+=== str_call_of_temporary E0305
+package a
+fn mk() String = "x".toString
+fn id(s Str) Str = s
+pub fn main() { let v = id(mk())
+ os.println(v) }
+=== str_result_of_temporary E0305
+package a
+fn mk() String = "x".toString
+fn id(s Str) Str = s
+pub fn main() { os.println(id(mk())) }
+=== str_return_temporary E0305
+package a
+fn mk() String = "x".toString
+fn f() Str = mk()
+pub fn main() { os.println(f()) }
+=== str_outlives_block E0301
+package a
+pub fn main() { var v Str = ""
+ { let o = "x".toString
+ v = o }
+ os.println(v) }
+=== let_borrow_return E0305
+package a
+struct P { a String }
+fn f(p P) String { let s = p.a
+ s }
+pub fn main() { let p = P{a: "x".toString}
+ os.println(f(p)) }
+=== let_borrow_store E0305
+package a
+struct P { a String }
+pub fn main() { let p = P{a: "x".toString}
+ let s = p.a
+ var l = List[String].new
+ l.push(s) }
+=== let_borrow_move E0305
+package a
+struct P { a String }
+pub fn main() { let p = P{a: "x".toString}
+ let s = p.a
+ let t = move s
+ os.println(t) }
+=== mut_slice_needs_mut_array E0201
+package a
+fn bump(mut s []u32) { s[0] = 9 }
+pub fn main() { var a [2]u32 = [1, 2]
+ bump(a) }
+=== mut_slice_needs_mut_range E0201
+package a
+fn bump(mut s []u32) { s[0] = 9 }
+pub fn main() { var a [2]u32 = [1, 2]
+ bump(a[0..<1]) }
+=== mut_slice_needs_mut_slice E0201
+package a
+fn bump(mut s []u32) { s[0] = 9 }
+fn two(mut s []u32) { bump(s) }
+pub fn main() { var a [2]u32 = [1, 2]
+ two(mut a) }
+=== mut_slice_of_let E0303
+package a
+fn bump(mut s []u32) { s[0] = 9 }
+pub fn main() { let a [2]u32 = [1, 2]
+ bump(mut a) }
+=== mut_slice_of_read_param E0303
+package a
+fn bump(mut s []u32) { s[0] = 9 }
+fn f(a [2]u32) { bump(mut a) }
+pub fn main() { let a [2]u32 = [1, 2]
+ f(a) }
+=== mut_slice_local_of_let E0303
+package a
+pub fn main() { let a [2]u32 = [1, 2]
+ let s mut []u32 = a
+ s[0] = 9 }
+=== mut_slice_of_read_slice E0201
+package a
+fn bump(mut s []u32) { s[0] = 9 }
+fn f(s []u32) { bump(mut s) }
+pub fn main() { let a [2]u32 = [1, 2]
+ f(a) }
+=== mut_slice_overlap E0302
+package a
+fn two(mut s []u32, t []u32) { s[0] = t[1] }
+pub fn main() { var a [2]u32 = [1, 2]
+ two(mut a, a) }
+=== mut_slice_state E0201
+package a
+@state
+struct S { n u32 }
+pub fn main() { let s = S{n: 1}
+ var b [4]u8 = [0; 4]
+ let _ = s.saveState(b[0..<4]) }
+=== pattern_replace_matched E0302
+package a
+struct A { s String }
+struct B { y u32 }
+type E = A | B
+pub fn main() { var e E = A{s: "x".toString}
+ if e { A{s} => { e = B{y: 1}
+ os.println(s) }, _ => {} } }
+=== pattern_replace_matched_is E0302
+package a
+struct A { s String }
+struct B { y u32 }
+type E = A | B
+pub fn main() { var e E = A{s: "x".toString}
+ if e is A{s} { e = B{y: 1}
+ os.println(s) } }
+=== pattern_replace_matched_bound E0302
+package a
+struct B { y u32 }
+pub fn main() { var e String | B = "x".toString
+ if e { s String => { e = B{y: 1}
+ os.println(s) }, _ => {} } }
+=== pattern_replace_matched_method E0302
+package a
+struct A { s String }
+struct B { y u32 }
+type E = A | B
+struct H { e E }
+impl H {
+ mut fn reset() { e = B{y: 1} }
+ mut fn go() { if e { A{s} => { reset()
+ os.println(s) }, _ => {} } }
+}
+pub fn main() { var h = H{e: A{s: "x".toString}}
+ h.go() }
+=== pattern_replace_matched_nested E0302
+package a
+struct A { s String }
+struct B { y u32 }
+type E = A | B
+pub fn main() { var e E = A{s: "x".toString}
+ if e { A{s} => { for i in 0..<2 { e = B{y: 1}
+ os.println(s) } }, _ => {} } }
+=== pattern_replace_matched_tuple E0302
+package a
+pub fn main() { var e (String, u32) = ("x".toString, 1)
+ if e { (s String, n u32) => { e = ("y".toString, n)
+ os.println(s) } , _ => {} } }
+=== guard_changes_matched E0302
+package a
+struct A { x u32 }
+struct B { y u32 }
+type E = A | B
+pub fn main() { var e E = A{x: 1}
+ if e { A{x} if { e = B{y: 7}
+ true } => printU64(x.u64)
+ _ => {} } }
+=== closure_store E0301
+package a
+fn each(f fn(Str)) { let o = "x".toString
+ f(o) }
+pub fn main() { var v Str = ""
+ each(|s Str| { v = s })
+ os.println(v) }
+=== out_param E0301
+package a
+fn set(mut d Str, s Str) { d = s }
+pub fn main() { var v Str = ""
+ { let o = "x".toString
+ set(mut v, o) }
+ os.println(v) }
+=== loop_carried E0302
+package a
+fn f(mut o String) { var v Str = ""
+ for i in 0..<3 { o.push("x")
+ os.println(v)
+ v = o } }
+pub fn main() { var o = "x".toString
+ f(mut o) }
+=== arr_elem_assign E0302
+package a
+pub fn main() { var o = "x".toString
+ var t [2]Str = ["a", "b"]
+ t[0] = o
+ o.push("y")
+ os.println(t[0]) }
+=== arr_elem_scope E0301
+package a
+pub fn main() { var t [2]Str = ["a", "b"]
+ { let o = "x".toString
+ t[0] = o }
+ os.println(t[0]) }
+=== block_value E0301
+package a
+pub fn main() { let v = { let o = "x".toString
+ o.asStr }
+ os.println(v) }
+=== arm_value_owned E0301
+package a
+fn mk() String | None = "x".toString
+pub fn main() { let v = if mk() { s String => s.asStr, _ => "" }
+ os.println(v) }
+=== arm_value_ref E0302
+package a
+struct A { s String }
+type E = A | None
+pub fn main() { var e E = A{s: "x".toString}
+ let v = if e { A{s} => s.asStr, _ => "" }
+ e = none
+ os.println(v) }
+=== for_elem E0302
+package a
+pub fn main() { var l = List[String].new
+ l.push("a".toString)
+ var v Str = ""
+ for s in l { v = s }
+ l.clear()
+ os.println(v) }
+=== let_then_str E0302
+package a
+struct P { a String }
+pub fn main() { var p = P{a: "x".toString}
+ let s = p.a
+ let v = s.asStr
+ p.a = "y".toString
+ os.println(v) }
+=== let_move_owner E0302
+package a
+pub fn main() { let o = "x".toString
+ let v = o.asStr
+ let t = move o
+ os.println(v); os.println(t) }
+=== defer_use E0302
+package a
+pub fn main() { var o = "x".toString
+ let v = o.asStr
+ defer { os.println(v) }
+ o.push("abc") }
+=== method_ret E0302
+package a
+struct N { name String }
+impl N { fn nm() Str = name
+ mut fn set() { name = "z".toString } }
+pub fn main() { var n = N{name: "x".toString}
+ let v = n.nm()
+ n.set()
+ os.println(v) }
+=== split_tuple E0302
+package a
+fn two(s Str) (Str, Str) = (s, s)
+pub fn main() { var o = "x".toString
+ let (a, b) = two(o)
+ o.push("y")
+ os.println(b); os.println(a) }
+=== nested_if E0201
+package a
+fn f(c bool) Str { let o = "x".toString
+ if c { return "" }
+ if o.len > 1 { if c { "a" } else { o } } else { "b" } }
+pub fn main() { os.println(f(true)) }
+=== nested_pat E0302
+package a
+struct A { s String }
+struct B { a A | None }
+pub fn main() { var b = B{a: A{s: "x".toString}}
+ if b.a { A{s} => { b = B{a: none}
+ os.println(s) }, _ => {} } }
+=== guard_mutcall E0302
+package a
+struct A { x u32 }
+struct B { y u32 }
+type E = A | B
+fn chg(mut e E) bool { e = B{y: 1}
+ true }
+pub fn main() { var e E = A{x: 1}
+ if e { A{x} if chg(mut e) => printU64(x.u64), _ => {} } }
+=== is_and E0302
+package a
+struct A { s String }
+type E = A | None
+fn chg(mut e E) bool { e = none
+ true }
+pub fn main() { var e E = A{s: "x".toString}
+ if e is A{s} && chg(mut e) && s.len > 0 { } }
+=== mut_borrow_store E0301
+package a
+pub fn main() { var t [2]Str = ["a", "b"]
+ { let o = "x".toString
+ let d = mut t[0]
+ d = o }
+ os.println(t[0]) }
+=== tuple_return E0301
+package a
+fn f() (Str, u32) { let o = "x".toString
+ (o.asStr, 1) }
+pub fn main() { os.println(f().0) }
+=== closure_ret E0302
+package a
+fn call(f fn() Str) Str = f()
+pub fn main() { var o = "x".toString
+ let v = call(|| o.asStr)
+ o.push("y")
+ os.println(v) }
+=== copyfrom E0301
+package a
+pub fn main() { var t [1]Str = ["a"]
+ { let o = "x".toString
+ let q [1]Str = [o]
+ t.copyFrom(q) }
+ os.println(t[0]) }
+=== slice_of_local_arr E0301
+package a
+fn f() []u32 { let a [2]u32 = [1, 2]
+ let s []u32 = a
+ s }
+pub fn main() { printU64(f()[0].u64) }
+=== mut_slice_field E0303
+package a
+struct S { a [2]u32 }
+fn bump(mut s []u32) { s[0] = 1 }
+fn f(s S) { bump(mut s.a) }
+pub fn main() { let s = S{a: [1, 2]}
+ f(s) }
+=== mut_ufcs E0303
+package a
+fn bump(mut s []u32) { s[0] = 1 }
+pub fn main() { let a [2]u32 = [1, 2]
+ a.bump() }
+=== mut_indirect E0201
+package a
+fn bump(mut s []u32) { s[0] = 1 }
+pub fn main() { var a [2]u32 = [1, 2]
+ let f = &bump
+ f(a) }
+=== mut_ret E0303
+package a
+fn f(a [2]u32) mut []u32 = a
+pub fn main() { let a [2]u32 = [1, 2]
+ f(a)[0] = 9 }
+=== savestate_let E0303
+package a
+@state
+struct S { n u32 }
+pub fn main() { let s = S{n: 1}
+ let b [4]u8 = [0; 4]
+ let _ = s.saveState(mut b[0..<4]) }
+=== savestate_ro E0201
+package a
+@state
+struct S { n u32 }
+fn f(s S, b []u8) { let _ = s.saveState(mut b) }
+pub fn main() {}
+=== spawn_local E0310
+package a
+import std.thread
+fn w(s Str) { os.println(s) }
+pub fn main() { let o = "x".toString
+ let h = spawn w(o)
+ h.join() }
+=== become_str E0306
+package a
+fn g(s Str) u32 = s.len.u32
+fn f() u32 { let o [4]u8 = [0; 4]
+ become h(o) }
+fn h(s []u8) u32 = s.len.u32
+pub fn main() { let _ = f() }
+=== generic_pair E0301
+package a
+struct Pair[A, B] { a A, b B }
+impl Pair[A, B] { static fn make(move a A, move b B) Pair[A, B] = Pair{a: move a, b: move b} }
+pub fn main() { let o = "x".toString
+ let p = Pair[Str, u32].make(move o.asStr, move 1)
+ os.println(p.a) }

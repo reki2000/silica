@@ -190,3 +190,6 @@ fn f() {
     var x u32 = 1
     var y = mut x
 }
+=== mut_slice_param_old_form
+package a
+fn bump(s mut []u32) { s[0] = 1 }

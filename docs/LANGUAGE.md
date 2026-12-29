@@ -250,7 +250,7 @@ impl Bus for CpuBus {
 - **Implicit `self.` access**: Inside non-`static` `impl` methods, direct fields and methods of `self` may be accessed without the `self.` prefix (resolution order: locals/params → `self` fields/methods → package constants/functions). This holds for the fields of a `view` too. Implicit `self.` is preferred in concise `impl` blocks, while explicit `self.` is allowed and encouraged in large `impl` blocks (or whenever a local/parameter shadows a field) for clarity.
 - **Inferred array length (`[_]T`)**: In `const`, `let`, and `var` declarations with an initializer (including nested `[_][_]T`), `[_]T` infers the fixed array length `N` from the initializer (rejected with `E0201` in positions without an initializer or on empty `[]`).
 - **Repeated value (`[value; length]`)**: `[0; 256]` is an array of 256 zeros, and `[[0; 4]; 8]` has 8 rows. The length is a constant, also a parameter such as `N`. The value is evaluated once and copied, so its type must not own memory and must not be `@noncopy` or `@linear` (`E0201`).
-- **`@state` serialization**: Annotating a `struct`, `enum`, or `bitstruct` with `@state` enforces compile-time serializability (rejecting raw pointers, function pointers, `usize`/`isize`, heap containers, and non-`@state` user types with `E0201`) and generates `static fn stateSize() usize`, `fn saveState(dst mut []u8) usize | StateErr`, and `mut fn loadState(src []u8) usize | StateErr` using a deterministic, padding-free little-endian wire format (`StateErr` = `BufferTooSmall | InvalidTag`).
+- **`@state` serialization**: Annotating a `struct`, `enum`, or `bitstruct` with `@state` enforces compile-time serializability (rejecting raw pointers, function pointers, `usize`/`isize`, heap containers, and non-`@state` user types with `E0201`) and generates `static fn stateSize() usize`, `fn saveState(mut dst []u8) usize | StateErr` (called as `s.saveState(mut buf)`), and `mut fn loadState(src []u8) usize | StateErr` using a deterministic, padding-free little-endian wire format (`StateErr` = `BufferTooSmall | InvalidTag`).
 - `impl` blocks can be split across multiple files in the same package, and can target primitive and built-in types (`impl u32 { ... }`, `impl Str { ... }`, `impl String { ... }`) to add extension methods, 0-arg getters, and associated `static fn` functions without extra keywords.
 - Interface-typed parameters are monomorphized automatically at every call site (zero dynamic dispatch overhead).
 - User-defined generics use square brackets: `struct Arena[T] { ... }`, `impl Arena[T] { ... }`, `fn swap[T](mut a T, mut b T)`. Arguments are inferred, or given explicitly: `id[u64](5)`, and for a method `list.pick[3](x)`. The brackets may leave out the last arguments that the call itself gives. An argument that is neither written nor inferred is an error (`E0201`).
@@ -329,15 +329,24 @@ impl Bus for CpuBus {
 
 ## 7. Ownership, Borrowing & `view`s
 
-Parameters default to immutable borrow. Writable borrows require `mut` at both declaration and call site; ownership transfer uses `move`:
+Parameters default to immutable borrow. Writable borrows require `mut` at both declaration and call site; ownership transfer uses `move`. This includes slices, so that a call shows each argument that it can change:
 
 ```silica
 fn append(mut dst List[String], move item String) {
     dst.push(move item)
 }
+
+fn fill(mut dst []u32, value u32) {      // `dst` is a `mut []u32`
+    for i in 0..<dst.len { dst[i] = value }
+}
+
+fill(mut buf, 0)                         // `buf` is a `var` array, and the call changes it
+fill(mut buf[4..<8], 1)
 ```
 
-A `let` variable, a parameter without `mut` or `move`, a loop variable, and a name that a pattern binds cannot change (`E0303`). This covers assignment to the variable or to a part of it, a `mut` argument, a call of a `mut fn`, `&mut`, and a `mut []T` slice of an array. What a pointer, a slice or a `view` gives access to follows the mode of that pointer, slice or `view`, so `s[0] = 1` is right for a parameter `s mut []T`.
+A slice parameter that changes its elements is written `mut s []T`. The type `mut []T` stays for results, tuples, `let` and function pointers. A method receiver needs no `mut` at the call.
+
+A `let` variable, a parameter without `mut` or `move`, a loop variable, and a name that a pattern binds cannot change (`E0303`). This covers assignment to the variable or to a part of it, a `mut` argument, a call of a `mut fn`, `&mut`, and a `mut []T` slice of an array. What a pointer, a slice or a `view` gives access to follows the mode of that pointer, slice or `view`, so `s[0] = 1` is right for a parameter `mut s []T`.
 
 - Any type transitively owning `Own[T]`, `List[T]`, `Map[K, V]`, or `String` is Move and receives a generated `slc_drop_*` function called automatically in reverse scope order on block exit, `return`, `?`, `break`, and `continue`.
 - **`defer`**: `defer expr` or `defer { ... }` schedules arbitrary cleanup at the end of the enclosing block in exact LIFO order interleaved with automatic `drop`s (runs on normal exit, `return`, `?`, `break`, and `continue`; `return` is forbidden inside `defer`).
@@ -347,11 +356,15 @@ A `let` variable, a parameter without `mut` or `move`, a loop variable, and a na
   - `list.clone` copies a `List[T]` into a new one. `T` is plain data, `String`, or such a list.
   - `dst.copyFrom(src)` copies an array or a slice over another: `b[0..<n].copyFrom(a[4..<4 + n])`. The lengths must be equal. This is checked at compile time for two arrays and otherwise at run time, in release builds too.
   - `s.copyWithin(from, to, count)` copies elements inside one array or slice. The ranges may overlap, and their bounds are always checked.
-- **Local borrows**: `let x = place` borrows a Move or >64-byte place expression for reading without moving it; `let x = mut place` creates a second-class mutable local borrow (NLL-tracked, non-escaping) to mutate a nested field or collection element (`let p = mut items[i]; p.x += 1`). `var x = mut place` is forbidden (`E0101`).
-- **Implicit slice & `Str` borrows**: Fixed arrays `[N]T` convert implicitly to `[]T` (and `mut []T` when mutable) at call sites and bindings. Owned `String` borrows implicitly as `Str` (or explicitly via `.asStr`), borrow-tracked so local-`String`-derived `Str` values cannot escape or be stored in structs.
-- Slices (`[]T`, `mut []T`) and `view`s are second-class borrows and cannot be stored inside `struct` or `enum` fields (`E0301`).
+- **Local borrows**: `let x = place` borrows a Move or >64-byte place expression for reading without moving it; `let x = mut place` creates a second-class mutable local borrow (NLL-tracked, non-escaping) to mutate a nested field or collection element (`let p = mut items[i]; p.x += 1`). `var x = mut place` is forbidden (`E0101`). A value that owns memory cannot leave the borrow: after `let s = p.name`, `return s` and `list.push(s)` are `E0305`; write `s.clone`, or `let s = move p.name`.
+- **Implicit slice & `Str` borrows**: Fixed arrays `[N]T` convert implicitly to `[]T` (and `mut []T` when mutable) at call sites and bindings. Owned `String` borrows implicitly as `Str` (or explicitly via `.asStr`).
+- **Second-class borrows**: `Str`, slices (`[]T`, `mut []T`) and `view`s cannot be stored in a `struct` or `enum` field, a `List`, a `Map` or an `Own` (`E0301`), not even a literal; store a `String`. They can be in a local variable, a tuple, an array, `T | None` and a constant (`const NAMES [2]Str = ["a", "b"]`).
+  - The owner cannot change or move while the borrow is in use (`E0302`): after `let v = o.asStr`, `o.push("x")` is an error if `v` is used later. The result of a call borrows each argument that it can come from, as in `let v = trim(o)`.
+  - A function can return a `Str` that is a literal or comes from its arguments, but not one of a local `String` (`E0301`).
+  - A temporary value can be an argument (`f(name())`), but a borrow of it cannot be kept: `let v Str = name()` and `g(f(name()))`, where `f` returns a `Str`, are `E0305`.
+- **Names that a pattern binds** act like `let`, also after `is`. Plain data is copied. A part that owns memory is borrowed, so the matched value cannot change before the last use of the name (`E0302`). A guard cannot change the matched value.
 - **Last-use borrow release (NLL)**: Local borrows (including tuple bindings from `splitAt` / `splitAtMut`) end after their last use in the enclosing block, allowing subsequent mutations of the owner without extra `{ ... }` scopes.
-- **Single-receiver borrow returns**: Methods (`fn` / `mut fn`, and free functions with at most one borrowed parameter) may return `[]T`, `mut []T`, or a `view` (e.g., `mut fn cpuBus() CpuBus = self`). Returning a borrow derived from a local variable or with an ambiguous origin is rejected (`E0301`).
+- **Single-receiver borrow returns**: Methods (`fn` / `mut fn`, and free functions with at most one borrowed parameter) may return `[]T`, `mut []T`, or a `view`, and any function may return a `Str` (e.g., `mut fn cpuBus() CpuBus = self`). Returning a borrow derived from a local variable or with an ambiguous origin is rejected (`E0301`).
 - **Disjoint slicing, swapping & endian reinterpret views**:
   - `s.splitAt(mid)` -> `([]T, []T)` and `s.splitAtMut(mid)` -> `(mut []T, mut []T)` split an array or slice at `mid` (bounds-checked in release builds too); the two halves from `splitAtMut` are tracked as disjoint from each other while overlapping `s`.
   - `s.swapAt(i, j)` swaps two elements in place (works for any `T`, including Move and `@linear` types; bounds-checked in release builds too).
@@ -434,7 +447,7 @@ A thread that waits looks at the queue for a short time and then sleeps.
 | `E0201` | Name resolution, type error, implicit integer conversion, endian arithmetic, field/0-arg method collision, unknown `@attr`, or constant out-of-bounds array/slice bounds |
 | `E0205` | `bitstruct` bit-width mismatch, gap, overlap, or out-of-range bit index |
 | `E0206` | Invalid `view` target, missing/duplicate field, or invalid sub-view |
-| `E0301` | Second-class borrow (`[]T`, `mut []T`, `view`) stored in `struct`/`enum` field, escaping capturing closure, dangling local borrow return, or ambiguous borrow return origin |
+| `E0301` | Second-class borrow (`Str`, `[]T`, `mut []T`, `view`) stored in a `struct`/`enum` field or a collection, or outliving its owner, escaping capturing closure, dangling local borrow return, or ambiguous borrow return origin |
 | `E0302` | Borrow / `view` / `thread.scope` disjoint-path exclusivity violation |
 | `E0305` | Ownership / use-after-move violation, or a value that owns memory moves out of a place that is only borrowed (a read parameter, a `[]T`, or a pattern binding of a value without `move`) |
 | `E0306` | `become` (`musttail`) local borrow escape or live un-dropped `Own[T]` |

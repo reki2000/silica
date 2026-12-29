@@ -1,0 +1,144 @@
+package main
+
+// A `Str` borrows a `String`, and what the compiler keeps alive for it.
+
+fn mk() String = "abcdefghijklmnopqrstuvwxyz".toString
+
+fn sum(s Str) u64 {
+    var n u64 = 0
+    for i in 0..<s.len { n += s.byteAt(i).u64 }
+    n
+}
+
+struct Count {
+    n u64
+}
+
+impl Count {
+    fn add(s Str, t Str) u64 = n + sum(s) + sum(t)
+}
+
+fn apply(f fn(Str) u64) u64 = f(mk())
+
+fn arr() [40]u32 = [3; 40]
+
+fn total(s []u32) u32 {
+    var n u32 = 0
+    for x in s { n += x }
+    n
+}
+
+struct Pair {
+    a String
+    b String
+}
+
+fn part(p Pair) Str {
+    let s = p.b
+    s
+}
+
+fn partOpt(p Pair) Str | None {
+    let s Str = p.b
+    s
+}
+
+fn pick(c bool, p Pair) Str {
+    let r Str = if c { p.a } else { p.b }
+    r
+}
+
+fn long(s Str, limits []u32) Str | None = if s.len.u32 > limits[0] { s } else { none }
+
+error Bad {
+    Odd
+}
+
+fn even(n u32) u32 | Bad {
+    if n % 2 == 1 { return Bad.Odd }
+    n
+}
+
+fn describe(mut o String, n u32) None | Bad {
+    o.push(f"[{even(n)?}]")
+    none
+}
+
+struct Line {
+    out String
+    name String
+}
+
+impl Line {
+    fn shown() String = f"<{out}>"
+    mut fn add() {
+        out.push(f"{name},")
+        out.push(f"{out.len},")
+        out.push(f"{shown()}")
+    }
+}
+
+struct Text {
+    s String
+}
+
+struct Number {
+    n u32
+}
+
+type Item = Text | Number
+
+pub fn main() {
+    // a temporary `String` lives until the end of the call
+    assertEq(sum(mk()), 2847)
+    assertEq(Count{n: 1}.add(mk(), mk()), 5695)
+    assertEq(apply(&sum), 2847)
+    assertEq(total(arr()).u64, 120)
+    assertEq(total([1.u32, 2, 3]).u64, 6)
+
+    // borrows of a part, in a variable, a tuple and an array
+    let p = Pair{a: "first".toString, b: mk()}
+    assertTrue(part(p) == p.b)
+    if partOpt(p) is s Str { assertEq(s.len.u64, 26) }
+    assertTrue(pick(true, p) == "first")
+    let names [2]Str = ["a", p.a]
+    assertTrue(names[1] == "first")
+    let t = (p.a.asStr, 1.u32)
+    assertTrue(t.0 == "first")
+    let limit [1]u32 = [10]
+    assertTrue((long(p.b, limit) ?? "") == p.b)
+    assertTrue((long(p.a, limit) ?? "none") == "none")
+    var v Str = "lit"
+    v = p.a
+    assertTrue(v == "first")
+
+    // the source can change after the last use of the borrow
+    var o = "ab".toString
+    let w = o.asStr
+    assertEq(w.len.u64, 2)
+
+    // `push` of a formatted string reads the variable as it was before
+    o.push(f"[{o}][{o.len}]")
+    assertTrue(o == "ab[ab][2]")
+    var l = Line{out: "x".toString, name: "n".toString}
+    l.add()
+    assertTrue(l.out == "xn,3,<xn,3,>")
+
+    // and it adds nothing when a part leaves the function
+    var e = String.new
+    let _ = describe(mut e, 1)
+    assertEq(e.len.u64, 0)
+    let _ = describe(mut e, 2)
+    assertTrue(e == "[2]")
+
+    // a new value for the matched variable, after the last use of the names
+    var it Item = Text{s: mk()}
+    if it {
+        Text{s} => {
+            let n = s.len.u32
+            it = Number{n: n}
+        }
+        _ => {}
+    }
+    if it is Number{n} { assertEq(n.u64, 26) }
+}

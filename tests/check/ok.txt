@@ -457,7 +457,7 @@ package a
 struct S { a u32 }
 impl S { mut fn inc() { self.a += 1 } }
 view V of S { mut a }
-fn slice(s mut []u32) { s[0] = 1 }
+fn slice(mut s []u32) { s[0] = 1 }
 fn part(v V) { v.a = 1 }
 fn ptr(p *mut S) { unsafe { p->a = 1 } }
 fn moved(move l List[u32]) { l.push(1) }
@@ -481,4 +481,108 @@ fn f(x u32 | A | B | None) u32 {
         return if e { A | B => 1 }
     }
     0
+}
+=== str_borrows
+package a
+
+struct Named { name String }
+enum Kind { A, B }
+
+const NAMES [2]Str = ["a", "b"]
+
+fn kindName(k Kind) Str = if k { .A => "a", .B => "b" }
+fn kindNameOf(k Kind, other String, extra List[String]) Str = kindName(k)
+fn id(s Str) Str = s
+fn nameOf(n Named) Str = n.name
+fn localView(n Named) Str {
+    let s = n.name
+    s.asStr
+}
+fn first(l List[String]) Str | None {
+    for s in l { return s.asStr }
+    none
+}
+fn mk() String = "abc".toString
+fn local() Str {
+    let k = Kind.A
+    let s = "lit"
+    if k == .B { return s }
+    kindName(k)
+}
+
+impl Named {
+    fn show() Str = name
+}
+
+pub fn main() {
+    var o = mk()
+    os.println(id(o))
+    os.println(mk())
+    let v = o.asStr
+    os.println(v)
+    o.push("y")
+    let w Str = o
+    os.println(w)
+    o = "z".toString
+    let n = Named{name: "n".toString}
+    let noNames = List[String].new
+    os.println(nameOf(n)); os.println(localView(n)); os.println(n.show())
+    let e [2]Str = ["x", "y"]
+    for s in e { os.println(s) }
+    let t = (o.asStr, 1.u32)
+    os.println(t.0)
+    o.push(NAMES[1])
+    os.println(kindNameOf(.A, n.name, noNames)); os.println(local())
+    var l = List[String].new
+    l.push(o)
+    os.println(first(l) ?? "none")
+}
+=== mut_slices
+package a
+
+fn bump(mut s []u32, by u32) { for i in 0..<s.len { s[i] += by } }
+fn twice(mut s []u32) {
+    bump(mut s, 1)
+    bump(mut s[0..<1], 1)
+}
+fn sum(s []u32) u32 = s[0]
+fn apply(f fn(mut []u32, u32), mut s []u32) { f(mut s, 2) }
+
+pub fn main() {
+    var a [4]u32 = [1, 2, 3, 4]
+    bump(mut a, 1)
+    bump(mut a[1..<3], 5)
+    twice(mut a)
+    apply(&bump, mut a)
+    let (lo, hi) = a.splitAtMut(2)
+    bump(mut lo, 1)
+    bump(mut hi, 1)
+    printU64(sum(a).u64)
+    let s mut []u32 = a
+    s[0] = 1
+}
+=== pattern_borrows
+package a
+
+struct A { s String, n u32 }
+struct B { y u32 }
+type E = A | B
+
+fn next(e E) E = if e { A{s, n} => B{y: n + s.len.u32}, B{y} => A{s: "x".toString, n: y} }
+
+pub fn main() {
+    var e E = A{s: "x".toString, n: 1}
+    if e {
+        A{s, n} => {
+            os.println(s)
+            e = B{y: n}
+        }
+        _ => {}
+    }
+    if e { B{y} => { e = A{s: "q".toString, n: y}
+        printU64(y.u64) }, _ => {} }
+    if e is A{s, n} && s.len > 0 { e = B{y: n} }
+    if e { A{s, n} if s.len > 1 => {}, _ => { e = next(e) } }
+    let r = if move e { A{s, ..} => s, _ => "n".toString }
+    os.println(r)
 }

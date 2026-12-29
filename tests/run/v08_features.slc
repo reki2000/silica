@@ -49,7 +49,7 @@ fn sumSlice(s []u32) u32 {
     acc
 }
 
-fn bumpSlice(s mut []u32) {
+fn bumpSlice(mut s []u32) {
     for i in 0..<s.len { s[i] += 1 }
 }
 
@@ -255,7 +255,7 @@ pub fn main() {
     // 12. Implicit [N]T -> []T and mut []T
     var arr [4]u32 = [1, 2, 3, 4]
     assertEq(sumSlice(arr), 10)
-    bumpSlice(arr)
+    bumpSlice(mut arr)
     assertEq(sumSlice(arr), 14)
 
     os.println("V08_FEATURES_OK")

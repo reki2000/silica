@@ -565,6 +565,9 @@ impl TypeArena {
 
     fn isNumeric(tid u32) bool = self.isInt(tid) || self.isFloat(tid)
 
+    // Reports whether the type is `mut []T`.
+    fn isMutSlice(t u32) bool = t != NO_ID && self.infos[t].kind == TyKind.Slice && self.infos[t].isMut
+
     fn isStringLike(tid u32) bool {
         let k = self.kindOf(tid)
         k == TyKind.Str || k == TyKind.String

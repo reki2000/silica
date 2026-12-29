@@ -90,11 +90,11 @@ pub fn main() {
     sz.u64.assertEq(20)
 
     var small [4]u8
-    let tooSmall = cpu.saveState(small[0..<4])
+    let tooSmall = cpu.saveState(mut small[0..<4])
     assertTrue(tooSmall is StateErr)
 
     var wire [20]u8
-    let written = cpu.saveState(wire[0..<20])
+    let written = cpu.saveState(mut wire[0..<20])
     if written {
         n usize => n.u64.assertEq(20)
         e StateErr => assertTrue(false)

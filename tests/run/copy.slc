@@ -29,7 +29,7 @@ fn total(a []u32) u32 {
 
 fn first(a [32]u64) u64 = a[1]
 
-fn fill(dst mut []u32, src []u32) { dst.copyFrom(src) }
+fn fill(mut dst []u32, src []u32) { dst.copyFrom(src) }
 
 struct Regs {
     a [16]u64
@@ -39,7 +39,7 @@ impl Regs {
     fn sum() u64 = a[0] + a[1]
 }
 
-fn mix(dst mut []u64, src [16]u64) u64 {
+fn mix(mut dst []u64, src [16]u64) u64 {
     dst[0] = 100
     src[0]
 }
@@ -59,7 +59,7 @@ fn take(move s Regs) u64 {
 fn valuesOfTheirOwn() {
     var s = Regs{a: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]}
     let c = s.a.clone
-    mix(s.a[0..<16], c.clone).assertEq(1)
+    mix(mut s.a[0..<16], c.clone).assertEq(1)
     s.a[0] = 1
     mix2(mut s, s.clone).assertEq(1)
     s.a[0].assertEq(100)
@@ -102,7 +102,7 @@ pub fn main() {
     b[1..<1 + n].copyFrom(a[4..<4 + n])
     b[0].u64.assertEq(0)
     total(b[0..<8]).u64.assertEq(18)
-    fill(b[4..<8], a[0..<4])
+    fill(mut b[4..<8], a[0..<4])
     total(b[4..<8]).u64.assertEq(10)
     b.copyFrom(a)
     b.copyFrom([8, 7, 6, 5, 4, 3, 2, 1])

@@ -70,7 +70,7 @@ fn stepRange(
     cellHead []u32,
     cellNext []u32,
     start usize,
-    out mut []Particle,
+    mut out []Particle,
     dt f32,
     attrX f32,
     attrY f32,
@@ -181,10 +181,10 @@ fn stepSimulation(mut sim Sim, dt f32, attrX f32, attrY f32, attrForce f32) {
     let (s2, s3) = right.splitAtMut(q)
 
     thread.scope {
-        let t0 = spawn stepRange(src, head, nextIdx, 0, s0, dt, attrX, attrY, attrForce)
-        let t1 = spawn stepRange(src, head, nextIdx, q, s1, dt, attrX, attrY, attrForce)
-        let t2 = spawn stepRange(src, head, nextIdx, half, s2, dt, attrX, attrY, attrForce)
-        stepRange(src, head, nextIdx, half + q, s3, dt, attrX, attrY, attrForce)
+        let t0 = spawn stepRange(src, head, nextIdx, 0, mut s0, dt, attrX, attrY, attrForce)
+        let t1 = spawn stepRange(src, head, nextIdx, q, mut s1, dt, attrX, attrY, attrForce)
+        let t2 = spawn stepRange(src, head, nextIdx, half, mut s2, dt, attrX, attrY, attrForce)
+        stepRange(src, head, nextIdx, half + q, mut s3, dt, attrX, attrY, attrForce)
         t0.join()
         t1.join()
         t2.join()
@@ -193,7 +193,7 @@ fn stepSimulation(mut sim Sim, dt f32, attrX f32, attrY f32, attrForce f32) {
     sim.particles.copyFrom(sim.next)
 }
 
-fn initParticles(particles mut []Particle) {
+fn initParticles(mut particles []Particle) {
     var rng u32 = 0x12345678
     for i in 0..<particles.len {
         rng = rng * 1664525 + 1013904223
@@ -225,7 +225,7 @@ pub fn boidsCreate(width u32, height u32) *mut SimHandle {
     let sim = unsafe { bitcast(*mut Sim, calloc(1, sizeOf(Sim))) }
 
     var cfg = gpu.DeviceConfig.defaults
-    cfg ..power = gpu.Power.HighPerf ..label = "boids"
+    cfg ..power = gpu.Power.HighPerf ..label = "boids".toString
     var dev = gpu.open(cfg) ?? return unsafe { bitcast(*mut SimHandle, sim) }
 
     let tex = dev.texture(gpu.TextureConfig.storageRGBA8(width, height))
@@ -253,7 +253,7 @@ pub fn boidsCreate(width u32, height u32) *mut SimHandle {
         sim->ring = move ring
         sim->params = move params
         sim->ks = move ks
-        initParticles(sim->particles[0..<PARTICLE_COUNT])
+        initParticles(mut sim->particles[0..<PARTICLE_COUNT])
         bitcast(*mut SimHandle, sim)
     }
 }
