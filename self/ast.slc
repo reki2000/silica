@@ -282,7 +282,7 @@ struct StmtNode {
 
 struct ExprNode {
     kind ExprKind
-    textId u32 = NO_ID    // lit value / ident / field / method / member / struct name / asm template
+    textId u32 = NO_ID    // lit value / ident / field / method / member / struct name / asm template / start of tuple names in u32Pool
     auxTextId u32 = NO_ID // raw lit text (StringLit/CharLit) or index text (TupleIndex)
     uOp UnaryOp = UnaryOp.Neg
     bOp BinOp = BinOp.Add

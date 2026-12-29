@@ -126,11 +126,21 @@ A `Str` cannot be stored in a `struct`, `enum`, `List`, `Map` or `Own`, and it c
 
 - A block, an `if` or a `??` that gives an owned value moves it, also in an argument: after `f(if c { s } else { t })`, `s` cannot be used.
 
-### 1.7 Warning `W0202` on Redundant Literal Conversions
+### 1.7 Results That Lose a Case (`E0201`)
+
+`pop`, `get` and `remove` are errors when the element already has `None`, and so is each generic `T | None` or `T | E` whose `T` has that member. The result could not tell the cases apart. Put the element in a tuple with one name:
+
+```silica
+var l = List[(v u32 | None)].new      // was: List[u32 | None]
+l.push((v: none))
+if l.pop() { e (v u32 | None) => use(e.v), none => {} }
+```
+
+### 1.8 Warning `W0202` on Redundant Literal Conversions
 
 Because integers now widen implicitly where no value changes, redundant literal casts such as `x & (1.u32 << n)` (where `x` is already `u32`) emit `W0202`. Remove the suffix (`x & (1 << n)`).
 
-### 1.8 Struct Parameters Passed by Value in `extern "C"` and `@export` Functions
+### 1.9 Struct Parameters Passed by Value in `extern "C"` and `@export` Functions
 
 Read-only struct parameters in `extern "C"` and `@export` functions are now passed by value to match the C ABI (instead of as `const T*`). Taking a Silica function pointer (`&f`) to an exported function that takes a struct by value is rejected (`E0201`).
 
@@ -200,7 +210,7 @@ Named `bitstruct` fields also support `= IntLit` defaults alongside `..` and `..
 
 - **Transparent `type` aliases**: `type Expr = Lit | Add`, `type Result[T] = T | IoErr`.
 - **`enum` backing integer types**: `enum Color : u8 { Red = 1, Green = 2 }` (`sizeOf(Color) == 1`).
-- **Named tuples**: `fn find(k u32) (index u32, val u32) | None` — access via `.index` / `.val` or `.0` / `.1`, structurally compatible with `(u32, u32)`.
+- **Named tuples**: `fn find(k u32) (index u32, val u32) | None` — access via `.index` / `.val` or `.0` / `.1`, and values are written `(index: 1, val: 2)`. A tuple without names converts to one with names and back; tuples with different names do not.
 - **Automatic niche optimization**: `T | None` omits the tag byte for `u1..u7`, `u9..u15`, `u17..u31`, `u33..u63`, `bool`, `Own[T]`, and `fn(...)`. Prefer `u31 | None` (4 bytes) over magic sentinel constants like `NO_ID = 0xFFFFFFFF`.
 
 ### 2.7 Other Post-v0.7 Additions Included in v0.8

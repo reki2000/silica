@@ -83,7 +83,7 @@ impl Bus for CpuBus {
 | Strings | `Str`, `String` | `Str` is Copy for literals, borrow-tracked when derived from `String`. |
 | Arrays / Slices | `[N]T`, `[]T`, `mut []T` | `>64B` arrays/structs move on assign (`.clone` copies). Slices and `Str` are second-class. |
 | Containers | `List[T]`, `Map[K, V]`, `Own[T]` | Owned; deterministic recursive `drop` at scope exit. |
-| Unions / Tuples | `T \| E`, `T \| None`, `(a T, b U)` | Flattened unions (`none` literal); named tuples access `.a` or `.0` (compatible with `(T, U)`). |
+| Unions / Tuples | `T \| E`, `T \| None`, `(a T, b U)` | Flattened unions (`none` literal); named tuples access `.a` or `.0`; values `(1, 2)`, `(a: 1, b: 2)`; names must match, or be absent on one side. `List[u32 \| None].pop` is an error: use `List[(v u32 \| None)]`. |
 | Pointers / Fns | `*const T`, `*mut T`, `fn(T) R` | Pointer deref/`->`/index requires `unsafe`. Capturing closures `\|x\| ...` are call-arg only. |
 
 ## 5. Control Flow, Patterns & Safety

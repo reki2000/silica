@@ -88,7 +88,7 @@ TypeAtom  := Ident ( "." Ident )? TypeArgs?
            | "mut"? "[" "]" TypeAtom                     // slice
            | "*" ( "const" | "mut" ) TypeAtom            // raw pointer
            | "fn" "(" ( ( "mut" | "move" )? Type ) % "," ")" TypeAtom?   // function pointer; `mut []T` is a slice
-           | "(" ( Ident? Type ) % "," ")"               // tuple (elements optionally named), or a group: `[](u32 | None)`
+           | "(" ( Ident? Type ) % "," ")"               // tuple (elements optionally named), or a group: `[](u32 | None)`; `(v T)` is a tuple
 TypeArgs  := "[" ( Type | Expr ) % "," "]"
 ```
 

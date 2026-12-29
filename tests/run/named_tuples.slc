@@ -1,0 +1,83 @@
+package main
+
+// Tuples with names, conversion by position, and a tuple with one element as a box.
+
+error enum Bad { Empty }
+
+type Size = (w u32, h u32)
+
+struct Cell { at(x u32, y u32), name String }
+
+fn size() Size = (w: 3, h: 4)
+fn swapped(s Size) Size = (w: s.h, h: s.w)
+fn plain() (u32, u32) = (5, 6)
+fn area(s (w u32, h u32)) u32 = s.w * s.h
+fn sum(s (u32, u32)) u32 = s.0 + s.1
+fn pick(c bool) Size = if c { plain() } else { (7, 8) }
+fn find(n u32) (w u32, h u32) | Bad {
+    if n == 0 { return Bad.Empty }
+    if n == 1 { return (1, 2) }
+    if n == 2 { return plain() }
+    (w: n, h: n)
+}
+fn maybe(n u32) (name String, n u32) | None {
+    if n == 0 { return none }
+    (f"n{n}", n)
+}
+fn first[T](l List[T]) T | None {
+    for x in l { return x }
+    none
+}
+fn lenOf(p (name String, n u32)) u32 = p.name.len.u32 + p.n
+
+fn main() {
+    let s = size()
+    assertEq(s.w, 3)
+    assertEq(s.1, 4)
+    assertEq(area(s), 12)
+    assertEq(area(plain()), 30)
+    assertEq(sum(s), 7)
+    assertEq(area((2, 9)), 18)
+    assertEq(area((w: 2, h: 5)), 10)
+    assertEq(swapped(s).w, 4)
+    assertEq(pick(true).h, 6)
+    assertEq(pick(false).h, 8)
+    if find(2) { v(w u32, h u32) => assertEq(v.h, 6), Bad => os.exit(1) }
+    if find(1) { v(w u32, h u32) => assertEq(v.w, 1), Bad => os.exit(1) }
+    if find(0) is not Bad { os.exit(1) }
+    let m = maybe(12) ?? os.exit(1)
+    assertTrue(m.name == "n12")
+
+    // a tuple without names lends its parts to a parameter with names
+    let p = ("abc".toString, 2.u32)
+    assertEq(lenOf(p), 5)
+    assertEq(lenOf(p), 5)
+    let q (name String, n u32) = move p
+    assertEq(lenOf(q), 5)
+
+    // tuples whose names differ are different elements of a list
+    var a = List[(a u32, b u32)].new
+    var b = List[(x u32, y u32)].new
+    a.push((a: 1, b: 2))
+    b.push((3, 4))
+    assertEq(a[0].b + b[0].x, 5)
+
+    // a tuple with one name keeps `none` in a list apart from an empty list
+    var l = List[(v u32 | None)].new
+    l.push((v: none))
+    l.push((v: 5))
+    let e = l.pop() ?? os.exit(1)
+    assertEq(e.v ?? 0, 5)
+    let f = first(l) ?? os.exit(1)
+    assertTrue(f.v == none)
+    let _ = l.pop()
+    assertTrue(l.pop() == none)
+
+    let c = Cell{at: (x: 1, y: 2), name: "c".toString}
+    assertEq(c.at.y, 2)
+    let (w, h) = size()
+    assertEq(w * 10 + h, 34)
+    let n (p(a u32, b u32), c u32) = ((1, 2), 3)
+    assertEq(n.p.b + n.c, 5)
+    os.println("ok")
+}

@@ -2862,6 +2862,7 @@ impl Codegen {
             return self.emitAddrImpl(ast, prog, eid, true)
         }
         let wrap = prog.exprWrap[eid]
+        if wrap != NO_ID && prog.types.kindOf(wrap) == TyKind.Tuple { return self.emitUnwrappedVal(ast, prog, wrap, eid) }
         if wrap != NO_ID && self.isSubsetWrap(prog, wrap, prog.exprTypes[eid]) {
             return self.emitUnionSubset(ast, prog, wrap, eid)
         }
@@ -2869,7 +2870,8 @@ impl Codegen {
             return self.emitArrayVal(ast, prog, dstTid, eid)
         }
         if wrap != NO_ID && prog.types.infos[wrap].kind == TyKind.Union {
-            let srcT = prog.exprTypes[eid]
+            var srcT = prog.exprTypes[eid]
+            if prog.types.kindOf(srcT) == TyKind.Tuple { srcT = prog.types.tupleMember(wrap, srcT) }
             if srcT == wrap || ast.exprs[eid].kind == ExprKind.NoneLit {
                 let nr = prog.types.unionIndex(wrap, TY_NONE)
                 return f"(({cTypeStr(prog, wrap)}){{ .tag = {nr.0.u64}U }})"
@@ -2947,6 +2949,13 @@ impl Codegen {
 
     mut fn emitUnwrappedVal(ast Ast, prog CheckedProg, dstTid u32, eid u32) String {
         if prog.exprBorrow[eid] != NO_ID { return self.emitInitVal(ast, prog, dstTid, eid) }
+        let from = prog.exprTypes[eid]
+        if from != dstTid && dstTid != NO_ID && prog.types.kindOf(dstTid) == TyKind.Tuple && prog.types.kindOf(from) == TyKind.Tuple {
+            // the names of the elements make another C type with the same layout
+            let v = self.nextTemp("tn")
+            let r = self.nextTemp("tr")
+            return f"({{ {cDeclStr(prog, from, v.clone)} = {self.emitUnwrappedVal(ast, prog, from, eid)}; {cDeclStr(prog, dstTid, r.clone)}; memcpy(&{r}, &{v}, sizeof({r})); {r}; }})"
+        }
         let isLent = self.isLent
         self.isLent = false
         if !isLent && dstTid != NO_ID && self.needsDrop(dstTid) && prog.types.infos[dstTid].kind != TyKind.Array {
