@@ -35,7 +35,7 @@ fn testRetown() {
 fn retifF(n u32) [2]u32 = if n == 1 { [1, 2] } else { [3, 4] }
 fn retifG(n u32) [2]u32 { if n { 1 => retifF(n), _ => [n, n] } }
 struct RetifS { a [2]u32 }
-impl RetifS { fn get() [2]u32 = self.a }
+impl RetifS { fn get() [2]u32 = a }
 fn testRetif() {
     retifF(1)[1].u64.assertEq(2)
     retifG(6)[1].u64.assertEq(6)

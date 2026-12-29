@@ -46,7 +46,7 @@ impl Ring[T, N] {
     }
 
     fn last() T {
-        self.items[self.head]
+        items[head]
     }
 }
 
@@ -60,7 +60,7 @@ impl Buf[N] {
     }
 
     fn first() u8 {
-        self.data[0]
+        data[0]
     }
 }
 
@@ -70,11 +70,11 @@ struct Counter {
 
 impl Counter {
     mut fn inc() {
-        self.n += 1
+        n += 1
     }
 
     fn get() u32 {
-        self.n
+        n
     }
 }
 

@@ -37,7 +37,7 @@ impl Counter {
     mut fn run(kind u32) {
         if kind {
             0 => add[1, false](3)
-            1 => self.add[10, true](2)
+            1 => add[10, true](2)
             _ => add[BASE + 1, FLAG](1)
         }
     }

@@ -17,8 +17,8 @@ fn arrFieldF() usize { var a = AArrField{v: [big(), big()]}
     b[0].len + a.v[1].len }
 
 struct HOptField { o String | None }
-impl HOptField { mut fn grab() usize { let x = move self.o
-    self.o = none
+impl HOptField { mut fn grab() usize { let x = move o
+    o = none
     if x { s String => s.len
         none => 0 } } }
 fn optFieldF() usize { var h = HOptField{o: big()}
@@ -175,8 +175,8 @@ fn discardF() usize { let _ = big()
     1 }
 
 struct WOwnself { s String }
-impl WOwnself { move fn into() String = move self.s
-    move fn len2() usize = self.s.len }
+impl WOwnself { move fn into() String = move s
+    move fn len2() usize = s.len }
 fn ownselfF() usize { let w = WOwnself{s: big()}
     let v = WOwnself{s: big()}
     w.into().len + v.len2() }
