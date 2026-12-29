@@ -78,7 +78,7 @@ Top-level constants (`const NAME Type = expr`) support scalars and fixed arrays 
 
 | Kind | Syntax | Ownership |
 | :--- | :--- | :--- |
-| Fixed array | `[N]T` (e.g. `[65536]u8`) | Copy if `T` is Copy and the size is at most 64 bytes, else Move (`.clone` copies it) |
+| Fixed array | `[N]T` (e.g. `[65536]u8`) | Copy if `T` is Copy, else Move (`.clone` copies it) |
 | Slice | `[]T`, `mut []T` | Second-class borrow (cannot be stored in `struct`/`enum`) |
 | Raw pointer | `*const T`, `*mut T` | Copy (`unsafe` required to dereference/index/`->`) |
 | Function pointer | `fn(T1, mut T2, move T3) R` | Copy, and never null; `&f` makes one and `p(...)` calls it |
@@ -372,12 +372,22 @@ A `let` variable, a parameter without `mut` or `move`, a loop variable, and a na
 - Any type transitively owning `Own[T]`, `List[T]`, `Map[K, V]`, or `String` is Move and receives a generated `slc_drop_*` function called automatically in reverse scope order on block exit, `return`, `?`, `break`, and `continue`.
 - **`defer`**: `defer expr` or `defer { ... }` schedules arbitrary cleanup at the end of the enclosing block in exact LIFO order interleaved with automatic `drop`s (runs on normal exit, `return`, `?`, `break`, and `continue`; `return` is forbidden inside `defer`).
 - **Temporary values**: A value that owns memory needs a name before a part of it is read. Write `let a = f()` and then `a[0].len`, as `f()[0].len` is `E0305`. A slice of a temporary value is `E0305` too. Methods and arguments take a temporary value as it is, as in `f().len`, and parts of plain data are fine, as in `position().x`.
-- **Explicit copies**: Arrays and structs over 64 bytes move on assignment, so a large copy always shows in the source. These methods copy plain data, which owns no memory and is not `@noncopy`:
+- **Copy, borrow or `move`**: The size of a type does not change what code means.
+
+  | Type | `let c = s` | `var c = s`, `x = s`, `P{a: s}`, `[s]` |
+  |---|---|---|
+  | Plain data: owns no memory and is not `@noncopy` | copy | copy |
+  | Any other type | borrow | `move s` or `s.clone` (`E0305`) |
+
+  - `move` can be left out when a function returns a variable of its own, also in a tuple (`return (a, b)`), and when a block gives a variable declared in it.
+  - `??` and `?` take the value out of their operand without `move`.
+  - The compiler leaves out the copy of `let c = s` if `s` does not change while `c` is in use. A copy of more than 64 bytes that stays gives a warning (`W0204`); write `s.clone` if it is intended.
+- **Explicit copies**: These methods copy plain data:
   - `value.clone` copies an array or a struct: `saved = regs.clone`.
   - `list.clone` copies a `List[T]` into a new one. `T` is plain data, `String`, or such a list.
   - `dst.copyFrom(src)` copies an array or a slice over another: `b[0..<n].copyFrom(a[4..<4 + n])`. The lengths must be equal. This is checked at compile time for two arrays and otherwise at run time, in release builds too.
   - `s.copyWithin(from, to, count)` copies elements inside one array or slice. The ranges may overlap, and their bounds are always checked.
-- **Local borrows**: `let x = place` borrows a Move or >64-byte place expression for reading without moving it; `let x = mut place` creates a second-class mutable local borrow (NLL-tracked, non-escaping) to mutate a nested field or collection element (`let p = mut items[i]; p.x += 1`). `var x = mut place` is forbidden (`E0101`). A value that owns memory cannot leave the borrow: after `let s = p.name`, `return s` and `list.push(s)` are `E0305`; write `s.clone`, or `let s = move p.name`.
+- **Local borrows**: `let x = place` borrows a value that is not plain data for reading, a variable too, without moving it; `let x = mut place` creates a second-class mutable local borrow (NLL-tracked, non-escaping) to mutate a nested field or collection element (`let p = mut items[i]; p.x += 1`). `var x = mut place` is forbidden (`E0101`). A value that owns memory cannot leave the borrow: after `let s = p.name`, `return s` and `list.push(s)` are `E0305`; write `s.clone`, or `let s = move p.name`.
 - **Implicit slice & `Str` borrows**: Fixed arrays `[N]T` convert implicitly to `[]T` (and `mut []T` when mutable) at call sites and bindings. Owned `String` borrows implicitly as `Str` (or explicitly via `.asStr`).
 - **Second-class borrows**: `Str`, slices (`[]T`, `mut []T`) and `view`s cannot be stored in a `struct` or `enum` field, a `List`, a `Map` or an `Own` (`E0301`), not even a literal; store a `String`. They can be in a local variable, a tuple, an array, `T | None` and a constant (`const NAMES [2]Str = ["a", "b"]`).
   - The owner cannot change or move while the borrow is in use (`E0302`): after `let v = o.asStr`, `o.push("x")` is an error if `v` is used later. The result of a call borrows each argument that it can come from, as in `let v = trim(o)`.

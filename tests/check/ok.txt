@@ -591,3 +591,28 @@ package a
 struct A { v u32 }
 struct B { v u32 }
 fn f(x A | B) u32 | A | B = x
+=== returned_variables_need_no_move
+package a
+struct R { a String }
+fn f(move r R) R { if r.a.len > 0 { return r }
+ r }
+fn g(move r R) (R, u32) { (r, 1) }
+fn h(move r R, c bool) R | None { if c { return none }
+ return r }
+fn k(move r R, c bool) R { if c { r } else { let t = R{a: String.new}
+ t } }
+=== large_plain_data_copies
+package a
+struct Big { v [40]u32 }
+fn f(b Big) Big { let c = b
+ var d = c
+ d.v[0] = 1
+ let e = [d, c]
+ if e[0].v[0] == 1 { d } else { b } }
+=== closure_reads_borrowed
+package a
+struct R { a String }
+fn run(f fn()) { f() }
+fn f(mut r R) usize { let a = r.a
+ run(|| { printU64(r.a.len.u64) })
+ a.len }

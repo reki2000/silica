@@ -661,7 +661,7 @@ for ui in \
     e0301_view_in_struct.slc \
     e0301_return_local_borrow.slc \
     e0302_copy_overlap.slc \
-    e0305_large_array.slc \
+    e0305_owned_array.slc \
     e0305_temporary_part.slc \
     e0305_temporary_slice.slc \
     e0305_use_after_move.slc \
@@ -789,6 +789,37 @@ if [ "$(grep -c '^warning\[W0202\]' "$TMPDIR/err.txt")" = 2 ] && ! grep -q '^err
     pass
 else
     fail "needless conversions: $(cat "$TMPDIR/err.txt")"
+fi
+
+# large copies: not one that the compiler leaves out, nor one with `.clone`
+cat >"$TMPDIR/copies.slc" <<'EOF'
+package main
+
+struct Big { v [40]u32 }
+
+struct Holder { b Big; n u32 }
+
+fn keep(h Holder) u32 {
+    let b = h.b // nothing changes `h`
+    b.v[0]
+}
+
+pub fn main() {
+    var h = Holder{b: Big{v: [1; 40]}, n: 0}
+    let old = h.b // warning: `h.b` changes before the last use
+    h.b.v[0] = 2
+    var next = old // warning
+    next = h.b.clone
+    let now = h.b
+    h.n = keep(h)
+    printU64((old.v[0] + next.v[0] + now.v[0]).u64)
+}
+EOF
+"$SLC" check "$TMPDIR/copies.slc" >/dev/null 2>"$TMPDIR/err.txt" || true
+if [ "$(grep -A1 '^warning\[W0204\]' "$TMPDIR/err.txt" | grep -o '[0-9]*:[0-9]*$' | sort | tr '\n' ' ')" = "14:15 16:16 " ] && ! grep -q '^error' "$TMPDIR/err.txt"; then
+    pass
+else
+    fail "large copies: $(cat "$TMPDIR/err.txt")"
 fi
 
 # the sources of the repository are in canonical form
@@ -975,7 +1006,7 @@ check_run_output "$TMPDIR/release_assert.slc" "OK"
 SAN_CC="${CC_PORTABLE:-cc}"
 echo 'int main(void) { return 0; }' >"$TMPDIR/san.c"
 if "$SAN_CC" -fsanitize=address,undefined "$TMPDIR/san.c" -o "$TMPDIR/san" 2>/dev/null && "$TMPDIR/san" 2>/dev/null; then
-    for name in moves unions gpu_ring error_unions os_strings own_option container_growth math_functions borrowed_strings union_widening named_tuples union_methods if_mut; do
+    for name in moves unions gpu_ring error_unions os_strings own_option container_growth math_functions borrowed_strings union_widening named_tuples union_methods if_mut copies; do
         if "$SLC" build --emit-c --portable-c "$ROOT_DIR/tests/run/$name.slc" -o "$TMPDIR/san_$name.c" >/dev/null 2>"$TMPDIR/err.txt" &&
             "$SAN_CC" -std=gnu11 -w -g -fsanitize=address,undefined -fno-sanitize-recover=undefined "$TMPDIR/san_$name.c" -lm -pthread -o "$TMPDIR/san_$name" 2>"$TMPDIR/err.txt" &&
             "$TMPDIR/san_$name" >/dev/null 2>"$TMPDIR/err.txt"; then

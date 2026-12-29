@@ -4895,7 +4895,7 @@ impl Codegen {
         decls.push(f"{cDeclStr(prog, tid, tv.clone)} = {self.emitExpr(ast, prog, eid)}; ")
         var p = tv.clone
         p.push(".ptr")
-        var n = tv
+        var n = move tv
         n.push(".len")
         (move p, move n)
     }
@@ -5124,7 +5124,7 @@ impl Codegen {
             }
             let bid = er.auxId
             let bname = prog.strs[prog.bitstructs[bid].nameId].clone
-            var s = bname
+            var s = move bname
             s.push(f"_get_{fname}(")
             if mutable { s.push(self.emitMutLvalue(ast, prog, targetId)) } else { s.push(self.emitExpr(ast, prog, targetId)) }
             s.push(')')
@@ -5403,7 +5403,7 @@ impl Codegen {
         var temps = List[TempDrop].new
         let fnTmp = self.nextTemp("fn")
         decls.push(f"{cDeclStr(prog, fpt, fnTmp.clone)} = {calleeStr}; ")
-        var call = fnTmp
+        var call = move fnTmp
         call.push('(')
         let operands = self.callOperands(ast, NO_ID, argsStart, argsLen)
         let kept = self.countKept(ast, prog, operands)
@@ -5801,18 +5801,18 @@ impl Codegen {
         let elem = prog.types.infos[ltid].elem
         if op {
             0 => {
-                var s = ln; s.push("_new()"); s
+                var s = move ln; s.push("_new()"); s
             }
             1 => {
                 let a0 = ast.callArgs[ast.u32Pool[argsStart]].exprId
-                var s = ln; s.push(f"_with_cap((size_t)({self.emitExpr(ast, prog, a0)}))"); s
+                var s = move ln; s.push(f"_with_cap((size_t)({self.emitExpr(ast, prog, a0)}))"); s
             }
             2 => {
                 let a0 = ast.callArgs[ast.u32Pool[argsStart]].exprId
-                var s = ln; s.push(f"_push({self.emitAddrImpl(ast, prog, recvId, true)}, {self.emitInitVal(ast, prog, elem, a0)})"); s
+                var s = move ln; s.push(f"_push({self.emitAddrImpl(ast, prog, recvId, true)}, {self.emitInitVal(ast, prog, elem, a0)})"); s
             }
             3 => {
-                var s = ln; s.push(f"_pop({self.emitAddrImpl(ast, prog, recvId, true)})"); s
+                var s = move ln; s.push(f"_pop({self.emitAddrImpl(ast, prog, recvId, true)})"); s
             }
             4 => {
                 self.emitRecvRead(ast, prog, ln, "_len(", TY_USIZE, recvId)
@@ -5821,13 +5821,13 @@ impl Codegen {
                 self.emitRecvRead(ast, prog, ln, "_is_empty(", TY_BOOL, recvId)
             }
             6 => {
-                var s = ln; s.push(f"_clear({self.emitAddrImpl(ast, prog, recvId, true)})"); s
+                var s = move ln; s.push(f"_clear({self.emitAddrImpl(ast, prog, recvId, true)})"); s
             }
             8 => {
                 self.emitRecvRead(ast, prog, ln, "_clone(", ltid, recvId)
             }
             _ => {
-                var s = ln; s.push(f"_as_slice({self.emitAddrImpl(ast, prog, recvId, false)})"); s
+                var s = move ln; s.push(f"_as_slice({self.emitAddrImpl(ast, prog, recvId, false)})"); s
             }
         }
     }
@@ -5840,12 +5840,12 @@ impl Codegen {
         let rt = prog.exprTypes[eid]
         if op {
             0 => {
-                var s = mn; s.push("_new()"); s
+                var s = move mn; s.push("_new()"); s
             }
             1 => {
                 let a0 = ast.callArgs[ast.u32Pool[argsStart]].exprId
                 let a1 = ast.callArgs[ast.u32Pool[(argsStart + 1).usize]].exprId
-                var s = mn; s.push(f"_set({self.emitAddrImpl(ast, prog, recvId, true)}, {self.emitInitVal(ast, prog, ti.key, a0)}, {self.emitInitVal(ast, prog, ti.val, a1)})"); s
+                var s = move mn; s.push(f"_set({self.emitAddrImpl(ast, prog, recvId, true)}, {self.emitInitVal(ast, prog, ti.key, a0)}, {self.emitInitVal(ast, prog, ti.val, a1)})"); s
             }
             2 | 3 | 4 => {
                 let a0 = ast.callArgs[ast.u32Pool[argsStart]].exprId
@@ -5853,14 +5853,14 @@ impl Codegen {
                 let mutR = op == 4
                 let kExpr = if ti.key == TY_STRING { self.emitAsStr(ast, prog, a0, mut decls, mut temps) } else { self.emitExpr(ast, prog, a0) }
                 let recv = if mutR { self.emitAddrImpl(ast, prog, recvId, true) } else { self.emitPtrForRead(ast, prog, recvId, mut decls, mut temps) }
-                var s = mn; s.push(f"{fnSuf}{recv}, {kExpr})")
+                var s = move mn; s.push(f"{fnSuf}{recv}, {kExpr})")
                 self.wrapTempsWithDecls(rt, prog, decls, s, temps)
             }
             5 => {
                 self.emitRecvRead(ast, prog, mn, "_len(", TY_USIZE, recvId)
             }
             _ => {
-                var s = mn; s.push(f"_clear({self.emitAddrImpl(ast, prog, recvId, true)})"); s
+                var s = move mn; s.push(f"_clear({self.emitAddrImpl(ast, prog, recvId, true)})"); s
             }
         }
     }
@@ -6428,7 +6428,7 @@ impl Codegen {
                     let slot = self.locals[lr.0]
                     var base = self.strs[slot.cNameId].clone
                     if slot.isPtrParam {
-                        var s = f"(*{base})"; base = s
+                        var s = f"(*{base})"; base = move s
                     }
                     if er.kind == ResKind.Local && er.targetId >= 2 {
                         if er.auxId == 2 {
@@ -6522,7 +6522,7 @@ impl Codegen {
                     } else if optionNiche(prog, ut) != 0 {
                         var dv = f"*({p})"
                         let he = optHasExpr(prog, ut, dv)
-                        if bop == BinOp.Eq { test.push(f"(!{he})") } else { test = he }
+                        if bop == BinOp.Eq { test.push(f"(!{he})") } else { test = move he }
                     } else {
                         test.push(if bop == BinOp.Eq { "(!(" } else { "((" })
                         test.push(f"{p})->has)")

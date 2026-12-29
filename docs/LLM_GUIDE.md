@@ -81,8 +81,8 @@ impl Bus for CpuBus {
 | Float / Bool | `f32`, `f64`, `bool` | Postfix casts `.u32`, `.f64`. |
 | Endian / SIMD | `u16le`..`i64be`, `u8x16`..`f64x2` | Endian uses `.native`. SIMD: `T.load(a)`, `T.splat(v)`, `.store(mut a)`, lane ops. |
 | Strings | `Str`, `String` | `Str` is Copy for literals, borrow-tracked when derived from `String`. |
-| Arrays / Slices | `[N]T`, `[]T`, `mut []T` | `>64B` arrays/structs move on assign (`.clone` copies). Slices and `Str` are second-class. |
-| Containers | `List[T]`, `Map[K, V]`, `Own[T]` | Owned; deterministic recursive `drop` at scope exit. |
+| Arrays / Slices | `[N]T`, `[]T`, `mut []T` | Copied at any size if `T` is plain data (`W0204` warns about a large copy; `.clone` silences it). Slices and `Str` are second-class. |
+| Containers | `List[T]`, `Map[K, V]`, `Own[T]` | Owned; deterministic recursive `drop` at scope exit. `let t = s` borrows; `var t = s`, `x = s`, `P{a: s}` need `move s` or `s.clone`; returning a local variable does not. |
 | Unions / Tuples | `T \| E`, `T \| None`, `(a T, b U)` | Flattened unions (`none` literal); named tuples access `.a` or `.0`; values `(1, 2)`, `(a: 1, b: 2)`; names must match, or be absent on one side. `impl Expr { ... }` works on a union alias if all members are structs of the package. `List[u32 \| None].pop` is an error: use `List[(v u32 \| None)]`. |
 | Pointers / Fns | `*const T`, `*mut T`, `fn(T) R` | Pointer deref/`->`/index requires `unsafe`. Capturing closures `\|x\| ...` are call-arg only. |
 
@@ -143,7 +143,7 @@ outer: for i in 0..<n {                   // `..=` inclusive; `for i, v in xs`; 
 - `E0301`: Second-class borrow (`[]T`, `view`, `String`-derived `Str`, capturing closure) escaping or stored in a struct.
 - `E0302`: Overlapping mutable borrow — hoist read into `let`, or split via `view` / `splitAtMut`.
 - `E0303`: Mutating a `let` binding or read parameter — use `var` / `mut` / `mut fn`.
-- `E0305`: Use after `move`, or moving out of a borrowed place — use `.clone` or pass `move`.
+- `E0305`: Use after `move`, a missing `move`, or moving out of a borrowed place — use `.clone` or pass `move`.
 - `E0310`–`E0315`: Thread safety (`@nonsend`, unscoped borrow) or unconsumed `@linear` value (`E0315`).
 - `E0401`/`E0409`/`E0410`: `bits(...)` width mismatch, unreachable arm, or non-exhaustive `if`.
 - `E0412`: Statement without effect, dropped `error`, or newline starting with `-`/`*`/`&`.

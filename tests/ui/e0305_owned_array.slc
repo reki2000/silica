@@ -2,13 +2,13 @@
 package test
 
 struct S {
-    a [32]u64
-    b [32]u64
+    a [2]String
+    b [2]String
 }
 
 pub fn test(mut s S) {
     s.b = s.a
-    s.a[0] = 1
+    s.a[0].push("x")
 }
 
 pub fn main() {}

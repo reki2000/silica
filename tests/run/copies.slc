@@ -1,0 +1,169 @@
+package main
+
+// Plain data is copied at any size. The compiler leaves a copy out only if nobody can tell.
+
+struct Big { v [40]u32; n u32 }
+
+struct Pair { a Big; b Big; name String }
+
+fn mk(x u32) Big {
+    var b = Big{v: [x; 40], n: x}
+    b.v[1] = x + 1
+    b
+}
+
+fn sum(b Big) u32 = b.v[0] + b.v[1] + b.n
+
+fn setAll(mut b Big, x u32) {
+    b.v[0] = x
+    b.v[1] = x
+    b.n = x
+}
+
+fn call(f fn()) { f() }
+
+fn pick(p Pair) Big {
+    let b = p.a
+    b
+}
+
+fn sourceChanges() {
+    var b = mk(1)
+    let old = b
+    b.n = 100
+    assertEq(old.n, 1)
+    assertEq(b.n, 100)
+
+    let old2 = b
+    setAll(mut b, 7)
+    assertEq(old2.n, 100)
+
+    let old3 = b
+    b = mk(9)
+    assertEq(sum(old3), 21)
+
+    let old4 = b
+    call(|| { b.n = 55 })
+    assertEq(old4.n, 9)
+    assertEq(b.n, 55)
+
+    let old5 = b
+    let m = mut b
+    m.n = 56
+    assertEq(old5.n, 55)
+
+    let old6 = b
+    let part = old6.v[0..<4]
+    b.v[0] = 77
+    assertEq(part[0], 9)
+    b.v[0] = 9
+}
+
+fn sourceStays() {
+    var p = Pair{a: mk(1), b: mk(2), name: String.from("p")}
+    let a = p.a
+    p.b.n = 5 // another part
+    p.name.push("q")
+    assertEq(sum(a), 4)
+    p.a.n = 6 // after the last use of `a`
+    let c = p.a
+    let d = c
+    assertEq(d.n, 6)
+    assertEq(pick(p).n, 6)
+}
+
+fn chains() {
+    var b = mk(3)
+    let x = b
+    let y = x.v
+    b.v[2] = 50
+    assertEq(y[2], 3)
+    let z = b
+    assertEq(z.v[2], 50)
+    b.v[2] = 51
+}
+
+fn lists() {
+    var xs = List[Big].new
+    xs.push(mk(1))
+    xs.push(mk(2))
+    let first = xs[0]
+    xs.push(mk(3))
+    xs[0].n = 9
+    assertEq(first.n, 1)
+    let second = xs[1]
+    assertEq(second.n, 2)
+    var total u32 = 0
+    for i in 0..<xs.len {
+        let e = xs[i]
+        total += e.n
+        xs[i].n = 0
+    }
+    assertEq(total, 14)
+    let last = xs[2]
+    xs.clear()
+    assertEq(last.v[0], 3)
+}
+
+fn pointers() {
+    var b = mk(4)
+    let old = b
+    let p = unsafe { &mut b }
+    unsafe { p->n = 40 }
+    assertEq(old.n, 4)
+}
+
+fn deferred() {
+    var b = mk(5)
+    {
+        let old = b
+        defer assertEq(old.n, 5)
+        b.n = 6
+    }
+    assertEq(b.n, 6)
+}
+
+fn assigned() {
+    var b = mk(1)
+    var c = b
+    c.n = 2
+    assertEq(b.n, 1)
+    b = c
+    c.n = 3
+    assertEq(b.n, 2)
+    var arr = b.v
+    arr[0] = 70
+    assertEq(b.v[0], 1)
+}
+
+fn owned() {
+    let s = String.from("abc")
+    let t = s // a borrow: `s` keeps the text
+    assertEq(t.len, 3)
+    assertEq(s.len, 3)
+    var u = move s
+    u.push("d")
+    var w = u.clone
+    w.push("e")
+    u = move w
+    assertTrue(u == "abcde")
+    let q = pairUp(move u)
+    assertEq(q.0.len, 5)
+}
+
+fn pairUp(move a String) (String, String) {
+    let b = a.clone
+    (a, b.clone)
+}
+
+fn main() {
+    sourceChanges()
+    sourceStays()
+    chains()
+    lists()
+    pointers()
+    deferred()
+    assigned()
+    owned()
+    os.println("ok")
+}

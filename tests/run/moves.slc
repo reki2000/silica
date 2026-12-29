@@ -125,7 +125,7 @@ fn tryG() usize | None { let t String | None = big()
 fn tryF() usize = tryG() ?? 0
 
 fn structLitF() usize { let s = big()
-    let b = Box{s: s, n: 1}
+    let b = Box{s: move s, n: 1}
     b.s.len }
 
 fn retIfF(c bool) String { let a = big()

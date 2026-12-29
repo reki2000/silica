@@ -210,7 +210,7 @@ struct CheckedProg {
     exprWrap List[u32]   // `T | None` type that the value is wrapped into, or NO_ID
     exprRes List[ExprRes]
     stmtTypes List[u32]
-    stmtIsBorrow List[u8] // 0=owned/copy, 1=read borrow (`let x = place`), 2=mut borrow (`let x = mut place`)
+    stmtIsBorrow List[u8] // 0=owned/copy, 1=read borrow (`let x = place`), 2=mut borrow (`let x = mut place`), 3=a copy that shows its source
     stmtAux List[u32]
     caseRes List[CaseRes]
     stateErrTid u32
@@ -1534,10 +1534,10 @@ impl CheckerState {
                                 if ast.decls[did].kind == DeclKind.Const && ast.decls[did].name != NO_ID {
                                     if ast.strs[ast.decls[did].name] == nm {
                                         let savedPkg = self.curPkg.clone
-                                        self.curPkg = pkg
+                                        self.curPkg = move pkg
                                         let _astArg2 = ast.decls[did].bodyId
                                         let r = self.evalConstIntDepth(mut ast, _astArg2, depth + 1, mut diags)
-                                        self.curPkg = savedPkg
+                                        self.curPkg = move savedPkg
                                         return r
                                     }
                                 }
@@ -1694,7 +1694,7 @@ impl CheckerState {
 
         if self.monoStructs.get(mname) {
             existingSid u32 => {
-                self.curPkg = savedPkg
+                self.curPkg = move savedPkg
                 self.curImports = move savedImports
                 return self.prog.structs[existingSid].typeId
             }
@@ -1787,7 +1787,7 @@ impl CheckerState {
             }
         }
         self.installSubst(outer)
-        self.curPkg = savedPkg
+        self.curPkg = move savedPkg
         self.curImports = move savedImports
         tid
     }
@@ -1829,7 +1829,7 @@ impl CheckerState {
 
         if self.monoFuncs.get(mangled) {
             existingFid u32 => {
-                self.curPkg = savedPkg
+                self.curPkg = move savedPkg
                 self.curImports = move savedImports
                 return existingFid
             }
@@ -1933,7 +1933,7 @@ impl CheckerState {
         }
 
         if ownSubst { self.installSubst(outer) }
-        self.curPkg = savedPkg
+        self.curPkg = move savedPkg
         self.curImports = move savedImports
         fidx
     }
@@ -2383,7 +2383,7 @@ impl CheckerState {
                         let resolved = self.resolveAt(mut ast, adTypeId, if self.hasSite { self.siteSp } else { tn.sp }, mut diags)
                         self.aliasDepth -= 1
                         self.installSubst(savedSubst)
-                        self.curPkg = savedPkg
+                        self.curPkg = move savedPkg
                         self.curImports = move savedImports
                         return resolved
                     }
@@ -3808,11 +3808,12 @@ impl CheckerState {
     }
 
     fn isLocalReadBorrow(ast Ast, eid u32, tid u32) bool {
-        if eid == NO_ID || tid == TY_ERROR || tid == TY_VOID { return false }
+        if eid == NO_ID || tid == TY_ERROR || tid == TY_VOID || self.prog.exprTypes[eid] != tid || self.prog.exprWrap[eid] != NO_ID { return false }
         if !typeHas(ast, self.prog, tid, TypeTrait.MovesOnUse, 0) { return false }
         let ex = ast.exprs[eid]
         if ex.kind {
-            ExprKind.Index | ExprKind.PtrField | ExprKind.TupleIndex => true
+            ExprKind.Ident => self.prog.exprRes[eid].kind == ResKind.Local
+            ExprKind.SelfRef | ExprKind.Index | ExprKind.PtrField | ExprKind.TupleIndex => true
             ExprKind.Field => self.prog.exprRes[eid].kind == ResKind.Field
             ExprKind.Unary => ex.uOp == UnaryOp.Deref
             ExprKind.Unsafe | ExprKind.Block => ex.itemsLen == 0 && ex.rhsId != NO_ID && self.isLocalReadBorrow(ast, ex.rhsId, tid)
@@ -7979,7 +7980,8 @@ pub fn checkFiles(sm SourceMap, mut ast Ast, mut diags DiagBag) CheckedProg {
     if !diags.hasErrors { validateProgram(ast, cs.prog, mut diags) }
     if !diags.hasErrors {
         checkPatternsAndDiscards(ast, cs.prog, mut diags)
-        checkBorrows(ast, cs.prog, mut diags)
+        let elided = checkBorrows(ast, cs.prog, mut diags)
+        for i in 0..<elided.len { cs.prog.stmtIsBorrow[elided[i]] = 3 }
     }
     cs.prog
 }

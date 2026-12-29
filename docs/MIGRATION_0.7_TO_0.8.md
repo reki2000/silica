@@ -175,7 +175,9 @@ out.push(f"#{idx:04x} = {name}\n")   // writes straight into `out`
 
 ### 2.3 Single-Element Local Borrows & `String` → `Str` View
 
-- `let x = place` borrows a Move or >64-byte place expression for reading without moving it.
+- `let x = place` borrows a value that owns memory (or is `@noncopy`) for reading, also when the place is a variable: after `let t = s`, `s` still has the value. Write `let t = move s` to take it over.
+- `var x = s`, `x = s`, `P{a: s}` and `[s]` with such a value need `move s` or `s.clone` (`E0305`). `return s` of a variable of the function does not.
+- Arrays and structs over 64 bytes of plain data are copied, as smaller ones are, and no longer move. The compiler leaves out a copy that nobody can notice, and warns about the other ones over 64 bytes (`W0204`; write `.clone` if the copy is intended).
 - `let x = mut place` creates an NLL-tracked, non-escaping mutable local borrow (`let p = mut items[i]; p.x += 1`).
 - `String` borrows implicitly as `Str` (or explicitly via `.asStr`), and is borrow-tracked (section 1.5).
 

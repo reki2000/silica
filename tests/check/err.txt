@@ -2634,3 +2634,69 @@ package a
 struct P { a String; n u32 }
 fn ch(mut n u32) bool { n = 2; true }
 fn m() { var p u32 | None = 3; if mut p { n u32 if ch(mut n) => {}, _ => {} } }
+=== assign_owned_without_move E0305
+package a
+fn f(move s String, mut out String) { out = s }
+=== var_owned_without_move E0305
+package a
+fn f(move s String) { var t = s
+ t.push("x") }
+=== literal_owned_without_move E0305
+package a
+struct R { a String }
+fn f(move s String) R = R{a: s}
+=== branch_owned_without_move E0305
+package a
+fn f(move s String, c bool) usize { let t = if c { s } else { String.new }
+ t.len }
+=== union_from_owned_without_move E0305
+package a
+fn f(move s String) { let t String | None = s }
+=== field_owned_without_move E0305
+package a
+struct R { a String }
+fn f(mut r R, mut out String) { out = r.a }
+=== let_of_variable_borrows E0302
+package a
+fn f(move s String) usize { let t = s
+ let u = move s
+ t.len + u.len }
+=== let_of_variable_cannot_leave E0305
+package a
+fn f(move s String) String { let t = s
+ t }
+=== mut_borrow_while_part_in_use E0302
+package a
+struct R { a String }
+fn f(mut r R) usize { let a = r.a
+ let m = mut r
+ m.a = String.new
+ a.len }
+=== closure_changes_borrowed E0302
+package a
+struct R { a String }
+fn run(f fn()) { f() }
+fn f(mut r R) usize { let a = r.a
+ run(|| { r.a.push("x") })
+ a.len }
+=== closure_assigns_borrowed E0302
+package a
+struct R { a String }
+fn run(f fn()) { f() }
+fn f(mut r R) usize { let a = r.a
+ run(|| { r.a = String.new })
+ a.len }
+=== nested_closure_changes_borrowed E0302
+package a
+struct R { a String }
+fn run(f fn()) { f() }
+fn f(mut r R) usize { let a = r.a
+ run(|| { run(|| { r.a = String.new }) })
+ a.len }
+=== borrow_in_closure E0302
+package a
+struct R { a String }
+fn run(f fn()) { f() }
+fn f(mut r R) { run(|| { let a = r.a
+ r.a = String.new
+ printU64(a.len.u64) }) }

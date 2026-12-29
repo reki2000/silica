@@ -140,7 +140,7 @@ pub fn main() {
     assertEq(d2.y, 99)
 
     let d3 = Point{x: 1, y: 2, label: String.from("base")}
-    let d4 = Point{y: 77, label: String.from("copy"), ..d3}
+    let d4 = Point{y: 77, label: String.from("copy"), ..move d3}
     assertEq(d4.x, 1)
     assertEq(d4.y, 77)
     assertEq(d4.label, "copy")
