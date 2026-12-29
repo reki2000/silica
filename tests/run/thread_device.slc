@@ -22,7 +22,7 @@ fn deviceMain(move rx: thread.PipeReceiver[ToDevice], move tx: thread.PipeSender
     var st = move status
     var sum: u64 = salt.u64
     for {
-        let m = pipe.recv() ?? break
+        let m = pipe.recv() or break
         if m {
             Data{} => {
                 for b in pipe.data { sum = sum * 31 + b.u64 }
@@ -58,7 +58,7 @@ pub fn main() {
         if i % 50 == 0 {
             toDevice.send(Mark{n: i.u64})
             for {
-                let e = fromDevice.recv() ?? break
+                let e = fromDevice.recv() or break
                 if e {
                     Interrupt{k, t} => ints += k.u64 ^ t
                     Reached{n} => if n == i.u64 { break }

@@ -258,8 +258,8 @@ pub fn main() {
 
     assertTrue(makeOpt(true) != none)
     assertTrue(makeOpt(false) == none)
-    assertEq((makeOpt(true) ?? os.exit(1)).u64, 77)
-    assertEq((makeOpt(false) ?? 55).u64, 55)
+    assertEq((makeOpt(true) or os.exit(1)).u64, 77)
+    assertEq((makeOpt(false) or 55).u64, 55)
     let s = makeStrOpt(true)
     if s != none {
         assertTrue(s == "owned")
@@ -313,11 +313,11 @@ pub fn main() {
     m.set(String.from("k1"), 100)
     m.set("k2", 200)
     assertTrue(m.has("k1"))
-    assertEq((m.get("k1") ?? 0).u64, 100)
-    assertEq((m.get(String.from("k2")) ?? 0).u64, 200)
+    assertEq((m.get("k1") or 0).u64, 100)
+    assertEq((m.get(String.from("k2")) or 0).u64, 200)
     m.set("k1", 101)
-    assertEq((m.get("k1") ?? 0).u64, 101)
-    assertEq((m.remove("k2") ?? 0).u64, 200)
+    assertEq((m.get("k1") or 0).u64, 101)
+    assertEq((m.remove("k2") or 0).u64, 200)
     assertEq(m.len.u64, 1)
 
     assertTrue(GREETING == "hello")

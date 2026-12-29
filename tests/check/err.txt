@@ -124,14 +124,14 @@ fn testAll(gb: *mut GameBoy, Tokens: []Token, i: usize, opt1: u32 | None, opt2: 
     let t01 = nestedTup.0.1
     let paren = (a + b)
 
-    let coal = opt1 ?? opt2 ?? a || b
+    let coal = opt1 or opt2 or a || b
     let cmp = a < b && b > 0
 
     gb->ram
         ..[10] = 0x55
         ..[11] += 1
     obj
-        ..x = opt1 ?? 0
+        ..x = opt1 or 0
         ..reset()
         ..clear
 
@@ -557,7 +557,7 @@ pub struct NotPod {
 }
 pub fn main() {
     var cfg = gpu.DeviceConfig.defaults
-    var dev = gpu.open(cfg) ?? os.exit(1)
+    var dev = gpu.open(cfg) or os.exit(1)
     var _buf = gpu.Buffer[NotPod].storageRW(mut dev, 4, "b")
 }
 === gpu_layout_validation_12 E0501
@@ -572,7 +572,7 @@ pub struct StorageOnly {
 }
 pub fn main() {
     var cfg = gpu.DeviceConfig.defaults
-    var dev = gpu.open(cfg) ?? os.exit(1)
+    var dev = gpu.open(cfg) or os.exit(1)
     var _pr = gpu.ParamRing[StorageOnly].new(mut dev, 4, 2, "p")
 }
 === second_class_option_tuple_and_enum E0301
@@ -845,7 +845,7 @@ package a
 fn eat(move s: String) {}
 fn f(x: u32 | None) {
     let s = String.from("a")
-    let _ = x ?? return
+    let _ = x or return
     eat(move s)
     eat(move s)
 }
@@ -856,7 +856,7 @@ fn f() {
     for i in 0..<3 {
         let s = String.from("a")
         let x: u32 | None = i.u32
-        let _ = x ?? continue
+        let _ = x or continue
         eat(move s)
         eat(move s)
     }
@@ -866,9 +866,9 @@ package a
 import std.gpu
 pub fn bad() {
     var cfg = gpu.DeviceConfig.defaults
-    var dev = gpu.open(cfg) ?? os.exit(1)
+    var dev = gpu.open(cfg) or os.exit(1)
     var ring = gpu.Ring[u32].new(mut dev, 8, 2, "r")
-    var lease = ring.alloc(2) ?? os.exit(1)
+    var lease = ring.alloc(2) or os.exit(1)
     let s = lease.slice()
     let _span = ring.commit(move lease)
     s[0] = 42
@@ -878,9 +878,9 @@ package a
 import std.gpu
 pub fn bad() {
     var cfg = gpu.DeviceConfig.defaults
-    var dev = gpu.open(cfg) ?? os.exit(1)
+    var dev = gpu.open(cfg) or os.exit(1)
     var ring = gpu.Ring[u32].new(mut dev, 8, 2, "r")
-    var lease = ring.alloc(2) ?? os.exit(1)
+    var lease = ring.alloc(2) or os.exit(1)
     let s = lease.slice()
     let s2 = lease.slice()
     s[0] = 1
@@ -892,7 +892,7 @@ import std.gpu
 fn dropGuard(move g: gpu.MappedRead[u32]) {}
 pub fn bad() {
     var cfg = gpu.DeviceConfig.defaults
-    var dev = gpu.open(cfg) ?? os.exit(1)
+    var dev = gpu.open(cfg) or os.exit(1)
     var buf = gpu.Buffer[u32].storageRW(mut dev, 4, "b")
     var rb = gpu.ReadbackRing[u32].new(mut dev, 4, 2, "rb")
     var enc = dev.encoder()
@@ -911,9 +911,9 @@ package a
 import std.gpu
 pub fn bad() {
     var cfg = gpu.DeviceConfig.defaults
-    var dev = gpu.open(cfg) ?? os.exit(1)
+    var dev = gpu.open(cfg) or os.exit(1)
     var ring = gpu.Ring[u32].new(mut dev, 8, 2, "r")
-    var lease = ring.alloc(2) ?? os.exit(1)
+    var lease = ring.alloc(2) or os.exit(1)
     let _span = ring.commit(move lease)
     let _s = lease.slice()
 }
@@ -930,7 +930,7 @@ package a
 import std.gpu
 pub fn bad(raw: *mut u8) {
     var ring = gpu.MappedRing[u32].fromRaw(raw, 8, 2)
-    var lease = ring.alloc(2) ?? os.exit(1)
+    var lease = ring.alloc(2) or os.exit(1)
     let s1 = lease.slice()
     let s2 = lease.slice()
     s1[0] = 1
@@ -1373,7 +1373,17 @@ package a
 fn f(x: u32 | None) u32 | None = x?
 === coalesce_type E0201
 package a
-fn f(x: u32 | None) u32 = x ?? true
+fn f(x: u32 | None) u32 = x or true
+=== or_non_fail E0201
+package a
+fn f(x: u32) u32 = x or 0
+=== or_borrowed_err_move E0305
+package a
+error struct E { msg: String }
+fn f(x: u32 | E) u32 | E {
+    let n = x or e => return e
+    n
+}
 === is_nonunion E0201
 package a
 fn f(x: u32) bool = x is u32
@@ -2011,7 +2021,7 @@ package a
 fn first(s: Str) Str | None = s
 pub fn main() { var o = "x".toString
  let r = first(o)
- let v = r ?? ""
+ let v = r or ""
  o.push("y")
  os.println(v) }
 === str_move_while_borrowed E0302
@@ -2762,4 +2772,4 @@ fn name() String = "x".toString
 fn trim(s: Str) Str = s
 fn opt(s: Str) Str | None { s }
 fn size(s: Str) usize = s.len
-fn f() Str { let n = size(opt("a") ?? return trim(name())); if n > 1 { "x" } else { "y" } }
+fn f() Str { let n = size(opt("a") or return trim(name())); if n > 1 { "x" } else { "y" } }

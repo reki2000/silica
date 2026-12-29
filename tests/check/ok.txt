@@ -253,7 +253,7 @@ pub fn ok() {
     var m = Map[String, u64].new
     m.set(String.from("x"), 7)
     let name = String.from("x")
-    let v = m.get(name) ?? 0
+    let v = m.get(name) or 0
     var out = String.new
     out.pushString(name)
     out.pushU64(v)
@@ -535,7 +535,7 @@ pub fn main() {
     os.println(kindNameOf(.A, n.name, noNames)); os.println(local())
     var l = List[String].new
     l.push(o)
-    os.println(first(l) ?? "none")
+    os.println(first(l) or "none")
 }
 === mut_slices
 package a

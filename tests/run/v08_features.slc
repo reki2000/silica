@@ -220,14 +220,14 @@ pub fn main() {
 
     let idSome: u31 | None = 12345
     let idNone: u31 | None = none
-    assertEq(idSome ?? 0, 12345.u31)
-    assertEq(idNone ?? 99, 99.u31)
+    assertEq(idSome or 0, 12345.u31)
+    assertEq(idNone or 99, 99.u31)
 
     let bSome: bool | None = true
     let bFalse: bool | None = false
     let bNone: bool | None = none
-    assertTrue(bSome ?? false)
-    assertTrue(!(bFalse ?? true))
+    assertTrue(bSome or false)
+    assertTrue(!(bFalse or true))
     assertTrue(bNone == none)
 
     let fnSome: fn(u32) u32 | None = &doubleFn

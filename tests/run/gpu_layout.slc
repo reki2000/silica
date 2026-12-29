@@ -28,7 +28,7 @@ pub struct UniformParams {
 
 pub fn main() {
     var cfg = gpu.DeviceConfig.defaults
-    var dev = gpu.open(cfg) ?? os.exit(1)
+    var dev = gpu.open(cfg) or os.exit(1)
     var _buf = gpu.Buffer[StorageItem].storageRW(mut dev, 4, "s")
     var _pr = gpu.ParamRing[UniformParams].new(mut dev, 4, 2, "u")
 }

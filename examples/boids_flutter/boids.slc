@@ -226,10 +226,10 @@ pub fn boidsCreate(width: u32, height: u32) *mut SimHandle {
 
     var cfg = gpu.DeviceConfig.defaults
     cfg ..power = gpu.Power.HighPerf ..label = "boids".toString
-    var dev = gpu.open(cfg) ?? return unsafe { bitcast(*mut SimHandle, sim) }
+    var dev = gpu.open(cfg) or return unsafe { bitcast(*mut SimHandle, sim) }
 
     let tex = dev.texture(gpu.TextureConfig.storageRGBA8(width, height))
-    let surf = dev.surfaceFromCanvas("flutter") ?? return unsafe { bitcast(*mut SimHandle, sim) }
+    let surf = dev.surfaceFromCanvas("flutter") or return unsafe { bitcast(*mut SimHandle, sim) }
     let trail = gpu.Buffer[f32].storageRW(mut dev, width.usize * height.usize * 4, "trail")
     let ring = gpu.Ring[Particle].new(mut dev, PARTICLE_COUNT, 3, "particles")
     let params = gpu.ParamRing[FrameParams].new(mut dev, 1, 3, "params")
@@ -241,7 +241,7 @@ pub fn boidsCreate(width: u32, height: u32) *mut SimHandle {
         gpu.bindStorageTex(2, tex),
         gpu.bindDynParam[FrameParams](3, params),
     ]
-    let ks = dev.kernelSet(BOIDS_WGSL, entries[0..<2], bindings[0..<4], "boids_cs") ?? return unsafe { bitcast(*mut SimHandle, sim) }
+    let ks = dev.kernelSet(BOIDS_WGSL, entries[0..<2], bindings[0..<4], "boids_cs") or return unsafe { bitcast(*mut SimHandle, sim) }
 
     unsafe {
         sim->width = width
@@ -269,14 +269,14 @@ pub fn boidsStepAndRender(h: *mut SimHandle, dt: f32, attrX: f32, attrY: f32, at
     stepSimulation(mut sim, clampedDt, attrX, attrY, attrForce)
 
     sim.ring.nextFrame()
-    let _span = sim.ring.pushSlice(sim.particles) ?? return
+    let _span = sim.ring.pushSlice(sim.particles) or return
     sim.params.nextFrame()
     let off = sim.params.push(FrameParams{
         width: sim.width,
         height: sim.height,
         count: PARTICLE_COUNT.u32,
         fade: 0.90,
-    }) ?? return
+    }) or return
 
     var enc = sim.dev.encoder()
     var pass = enc.beginCompute("boids")

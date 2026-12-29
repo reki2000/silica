@@ -60,7 +60,7 @@ fn even(n: u32) u32 | None {
 }
 
 fn describe(mut o: String, n: u32) None | Bad {
-    o.push(f"[{even(n) ?? return Bad.Odd}]")
+    o.push(f"[{even(n) or return Bad.Odd}]")
     none
 }
 
@@ -106,8 +106,8 @@ pub fn main() {
     let t = (p.a.asStr, 1.u32)
     assertTrue(t.0 == "first")
     let limit: [1]u32 = [10]
-    assertTrue((long(p.b, limit) ?? "") == p.b)
-    assertTrue((long(p.a, limit) ?? "none") == "none")
+    assertTrue((long(p.b, limit) or "") == p.b)
+    assertTrue((long(p.a, limit) or "none") == "none")
     var v: Str = "lit"
     v = p.a
     assertTrue(v == "first")

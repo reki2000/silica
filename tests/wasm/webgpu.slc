@@ -37,13 +37,13 @@ struct App {
 
 @export(wasm)
 pub fn appInit(app: *mut App) bool {
-    let host = create() ?? return false
+    let host = create() or return false
     unsafe { app->hosts.push(move host) }
     true
 }
 
 fn create() Host | None {
-    var dev = gpu.open(gpu.DeviceConfig.defaults()) ?? return none
+    var dev = gpu.open(gpu.DeviceConfig.defaults()) or return none
     var pixels = gpu.Buffer[u32].storageRW(mut dev, (WIDTH * HEIGHT).usize, "pixels")
     var ring = gpu.Ring[u32].new(mut dev, 16, 3, "input")
     var params = gpu.ParamRing[Params].new(mut dev, 4, 3, "params")
@@ -51,9 +51,9 @@ fn create() Host | None {
     var tex = dev.texture(gpu.TextureConfig.storageRGBA8(WIDTH, HEIGHT))
     let binds = [gpu.bindRW(0, pixels), gpu.bindRingRO(1, ring), gpu.bindDynParam(2, params), gpu.bindStorageTex(3, tex)]
     let entries = ["fill"]
-    var ks = dev.kernelSet(SHADER, entries[..<], binds[..<], "fill") ?? return none
-    var fromBuffer = dev.surfaceFromCanvas("#buffer") ?? return none
-    var fromTexture = dev.surfaceFromCanvas("#texture") ?? return none
+    var ks = dev.kernelSet(SHADER, entries[..<], binds[..<], "fill") or return none
+    var fromBuffer = dev.surfaceFromCanvas("#buffer") or return none
+    var fromTexture = dev.surfaceFromCanvas("#texture") or return none
     Host{
         dev: move dev, pixels: move pixels, ring: move ring, params: move params, readback: move readback, tex: move tex, ks: move ks,
         fromBuffer: move fromBuffer, fromTexture: move fromTexture, ticket: gpu.ReadTicket[u32].make(0, 0, 0),
@@ -68,7 +68,7 @@ impl Host {
         let _ = self.ring.pushSlice(input[..<])
         // the second record, so that the dynamic offset is not 0
         let _ = self.params.push(Params{width: 0, height: 0, add: 0, _pad: 0})
-        let off = self.params.push(Params{width: WIDTH, height: HEIGHT, add: 100, _pad: 0}) ?? return
+        let off = self.params.push(Params{width: WIDTH, height: HEIGHT, add: 100, _pad: 0}) or return
         var enc = self.dev.encoder()
         {
             var pass = enc.beginCompute("fill")
@@ -85,7 +85,7 @@ impl Host {
     // Returns pixel 5 of the row that the last frame reads back, or 0 when it is not there yet.
     mut fn result() u32 {
         let p = self.readback.poll(mut self.dev, self.ticket)
-        let m = p.take() ?? return 0
+        let m = p.take() or return 0
         m.slice()[5]
     }
 }

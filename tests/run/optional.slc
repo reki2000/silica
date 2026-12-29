@@ -124,7 +124,7 @@ fn main() {
     num(list.len.u64)
     let arr: [3](u32 | None) = [1, none, 3]
     var sum: u32 = 0
-    for x in arr { sum += x ?? 100 }
+    for x in arr { sum += x or 100 }
     num(sum.u64)
 
     if color(1) {
@@ -151,8 +151,8 @@ fn main() {
     num(i.u64)
 
     // `os.exit` does not return, so it needs no value.
-    num((half(6) ?? os.exit(1)).u64)
-    let text = label(1) ?? os.exit(1)
+    num((half(6) or os.exit(1)).u64)
+    let text = label(1) or os.exit(1)
     os.println(text)
     num(must(9).u64)
     let small = if i < 5 { i } else { stop() }
@@ -160,6 +160,6 @@ fn main() {
     num(same.u64)
     let known = label(1) != none && none == none
     os.println(if known { "known" } else { "unknown" })
-    os.println(label(0) ?? os.exit(0))
+    os.println(label(0) or os.exit(0))
     os.println("not reached")
 }

@@ -171,7 +171,7 @@ check_portable_and_modes() {
 
 for src in arrays.slc array_values.slc borrowing_v06.slc cascade.slc evaluation_order.slc loop_exits.slc copy.slc v06_issues.slc threads.slc thread_scope.slc thread_device.slc unions.slc \
     alu.slc array_expressions.slc associated_fns.slc bit_helpers.slc bitstruct_literals.slc call_order.slc container_growth.slc defer.slc error_unions.slc f_strings.slc features.slc fn_pointer_bitcast.slc \
-    generics.slc gpu_buffers.slc gpu_layout.slc gpu_ring.slc impl_builtin_types.slc moves.slc nested_lists.slc os_strings.slc own_option.slc shifts_and_consts.slc simd.slc simd_lanes.slc v08_features.slc; do
+    generics.slc gpu_buffers.slc gpu_layout.slc gpu_ring.slc impl_builtin_types.slc moves.slc nested_lists.slc or_coalesce.slc os_strings.slc own_option.slc shifts_and_consts.slc simd.slc simd_lanes.slc v08_features.slc; do
     check_portable_and_modes "$ROOT_DIR/tests/run/$src"
 done
 check_portable_and_modes "$ROOT_DIR/tests/run/packages/app"
@@ -411,7 +411,7 @@ fn maybe(x: u32) u32 | None = if x == 0 { none } else { x * 10 }
 
 fn earlyRet(x: u32, mut log: List[u32]) u32 {
     defer log.push(1)
-    let v = maybe(x) ?? return 99
+    let v = maybe(x) or return 99
     defer { log.push(2) }
     v + 1
 }
@@ -436,10 +436,10 @@ pub fn main() {
 
     var sum: u32 = 0
     for i in 0..<5 {
-        if i == 1 { let _ = maybe(0) ?? continue }
-        if i == 4 { let _ = maybe(0) ?? break }
+        if i == 1 { let _ = maybe(0) or continue }
+        if i == 4 { let _ = maybe(0) or break }
         defer { sum += 100 }
-        sum += maybe(i.u32 + 1) ?? break
+        sum += maybe(i.u32 + 1) or break
     }
     sum.u64.assertEq(380)
 
@@ -491,7 +491,7 @@ fn parseAndDouble(x: u32) u32 | IoErr | ParseErr {
 
 fn optChain(x: u32) u32 | None {
     let opt: u32 | None = if x == 0 { none } else { x }
-    let v = opt ?? return none
+    let v = opt or return none
     v + 5
 }
 
@@ -522,7 +522,7 @@ pub fn main() {
     errHit.u64.assertEq(77)
     assertTrue(optChain(0) is None)
     assertTrue(optChain(4) is u32)
-    let ov = optChain(4) ?? 0
+    let ov = optChain(4) or 0
     ov.u64.assertEq(9)
 }
 EOF
@@ -921,7 +921,7 @@ if [ -z "$out" ]; then pass; else fail "run slc fmt on these files: $out"; fi
 cat >"$TMPDIR/read_line.slc" <<'EOF'
 package main
 fn main() {
-    for { let line = os.readLine() ?? break
+    for { let line = os.readLine() or break
         os.println(f"[{line}]") }
     assertTrue(os.readLine() is None)
 }
@@ -936,10 +936,10 @@ fi
 cat >"$TMPDIR/read_bytes.slc" <<'EOF'
 package main
 fn main() {
-    let first = os.readLine() ?? "".toString
+    let first = os.readLine() or "".toString
     os.print(f"{first}|")
     os.flush()
-    for { let part = os.readBytes(5) ?? break
+    for { let part = os.readBytes(5) or break
         os.print(f"[{part}]") }
 }
 EOF

@@ -533,9 +533,9 @@ impl BorrowChecker {
     mut fn popScope(mut diags: DiagBag) {
         let depth = self.scopeMarks.len.u32
         if !self.diverged { self.checkLinearConsumed(depth - 1, NO_ID, makeSpan(0, 0, 0), "leaving its scope", mut diags) }
-        let mark = self.scopeMarks.pop() ?? 0
+        let mark = self.scopeMarks.pop() or 0
         for self.vars.len > mark.usize {
-            let v = self.vars.pop() ?? break
+            let v = self.vars.pop() or break
             var kept = List[FlowEntry].new
             for i in 0..<self.flow.len {
                 if self.flow[i].varId != v.id { kept.push(self.flow[i]) }
@@ -721,7 +721,7 @@ impl BorrowChecker {
         if ex.kind {
             ExprKind.Ident | ExprKind.SelfRef => {
                 if ex.kind == ExprKind.Ident && ast.strs[ex.textId].eqStr(CASCADE_TARGET) { return false }
-                let id = self.strIds.get(if ex.kind == ExprKind.SelfRef { String.from("self") } else { ast.strs[ex.textId].clone }) ?? return false
+                let id = self.strIds.get(if ex.kind == ExprKind.SelfRef { String.from("self") } else { ast.strs[ex.textId].clone }) or return false
                 let i = self.lookup(id)
                 i < self.vars.len && self.vars[i].isParam && self.vars[i].mode == ParamMode.Read && prog.types.kindOf(self.vars[i].typeId) != TyKind.View
             }
@@ -1071,7 +1071,7 @@ impl BorrowChecker {
 
     fn recordedBorrow(eid: u32, mut out: List[Access]) bool {
         if eid == NO_ID { return false }
-        let r = self.recs[(self.recIds.get(eid) ?? return false).usize]
+        let r = self.recs[(self.recIds.get(eid) or return false).usize]
         for i in r.start..<r.start + r.len { out.push(self.recAccs[i]) }
         r.isBorrow
     }
@@ -1186,7 +1186,7 @@ impl BorrowChecker {
 
     fn recordedTaint(eid: u32) bool {
         if eid == NO_ID { return false }
-        self.recs[(self.recIds.get(eid) ?? return false).usize].tainted
+        self.recs[(self.recIds.get(eid) or return false).usize].tainted
     }
 
     fn isConst(prog: CheckedProg, eid: u32) bool = prog.exprRes[eid].kind == ResKind.Const
@@ -1667,17 +1667,39 @@ impl BorrowChecker {
                 }
             }
             ExprKind.Coalesce => {
-                // `??` takes the value out of its operand
+                // `or` unwraps its left operand
                 let staysOfRight = self.stays
                 self.stays = 0
-                self.check(ast, prog, ex.lhsId, consumed || typeHas(ast, prog, prog.exprTypes[ex.lhsId], TypeTrait.OwnsMemory, 0), mut diags)
+                let lt = prog.exprTypes[ex.lhsId]
+                let sex = ast.exprs[ex.lhsId]
+                let sp = self.place(ast, prog, ex.lhsId)
+                let errOwned = !sp.ok || !sp.direct || (sex.kind == ExprKind.Unary && sex.uOp == UnaryOp.Move)
+                let lhsConsumed = if ex.textId != NO_ID && !errOwned {
+                    consumed && typeHas(ast, prog, prog.exprTypes[eid], TypeTrait.OwnsMemory, 0)
+                } else {
+                    consumed || typeHas(ast, prog, lt, TypeTrait.OwnsMemory, 0)
+                }
+                self.check(ast, prog, ex.lhsId, lhsConsumed, mut diags)
                 self.stays = staysOfRight
                 let left = copyFlow(self.flow)
                 let diverged = self.diverged
                 self.diverged = false
-                self.check(ast, prog, ex.rhsId, consumed, mut diags)
+                if ex.textId != NO_ID {
+                    self.pushScope()
+                    self.pushFrame()
+                    let failT = prog.exprRes[eid].targetId
+                    let ename = ast.strs[ex.textId].clone
+                    if ename != "_" && failT != NO_ID && failT != TY_ERROR {
+                        let _ = self.define(ast, prog, move ename, failT, ex.sp, errOwned && typeHas(ast, prog, failT, TypeTrait.OwnsMemory, 0), false, !errOwned, ParamMode.Read)
+                    }
+                    self.check(ast, prog, ex.rhsId, consumed, mut diags)
+                    self.popFrame()
+                    self.popScope(mut diags)
+                } else {
+                    self.check(ast, prog, ex.rhsId, consumed, mut diags)
+                }
                 self.flow = if self.diverged { copyFlow(left) } else { mergeFlow(left, self.flow) }
-                // the code after `??` runs whenever the left side has a value
+                // the code after `or` runs whenever the left side has a value
                 self.diverged = diverged
             }
             ExprKind.Call | ExprKind.MethodCall | ExprKind.TypeAssoc | ExprKind.EnumShorthand => self.checkCall(ast, prog, eid, false, mut diags)
@@ -2444,7 +2466,7 @@ impl BorrowChecker {
             var back = copyFlow(self.flow)
             var goesBack = !self.diverged
             for self.loopExits.len > mark {
-                let x = self.loopExits.pop() ?? break
+                let x = self.loopExits.pop() or break
                 var f = List[FlowEntry].new
                 for i in x.start..<x.start + x.len { f.push(self.exitFlow[i]) }
                 if x.isBreak {

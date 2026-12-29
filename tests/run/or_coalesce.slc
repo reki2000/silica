@@ -1,0 +1,175 @@
+package main
+
+error enum IoErr {
+    NotFound
+    Denied
+}
+
+error struct ParseErr {
+    line: u32
+    msg: String
+}
+
+type AppErr = IoErr | ParseErr
+
+fn findVal(ok: bool) u32 | None {
+    if ok { 42 } else { none }
+}
+
+fn parseNum(ok: bool) u32 | ParseErr {
+    if !ok {
+        return ParseErr{line: 7, msg: String.from("bad token on heap for asan leak check")}
+    }
+    10
+}
+
+fn loadEither(kind: u32) u32 | IoErr | ParseErr {
+    if kind == 1 { return IoErr.NotFound }
+    if kind == 2 { return ParseErr{line: 9, msg: String.from("parse error on heap for asan leak check")} }
+    25
+}
+
+fn loadOptErr(kind: u32) u32 | IoErr | None {
+    if kind == 1 { return IoErr.Denied }
+    if kind == 2 { return none }
+    33
+}
+
+fn propParse(ok: bool) u32 | ParseErr {
+    let scratch = String.from("local scratch dropped on early return")
+    let n = parseNum(ok) or e => return e
+    n + scratch.len.u32 - scratch.len.u32
+}
+
+fn propMulti(kind: u32) u32 | AppErr {
+    let n = loadEither(kind) or e => return e
+    n + 1
+}
+
+fn propOptErr(kind: u32) u32 | IoErr | None {
+    let n = loadOptErr(kind) or e => return e
+    n + 2
+}
+
+fn recoverBlock(ok: bool) u32 {
+    var seenLine: u32 = 0
+    let n = parseNum(ok) or e => {
+        seenLine = e.line
+        e.msg.len.u32
+    }
+    n + seenLine
+}
+
+fn borrowExisting(ok: bool) u32 {
+    let res = parseNum(ok)
+    let n = res or e => {
+        e.line + 100
+    }
+    // `res` is still usable because `res or e => ...` borrowed it
+    let again = if res {
+        v: u32 => v
+        pe: ParseErr => pe.line
+    }
+    n + again
+}
+
+fn moveExisting(ok: bool) u32 | ParseErr {
+    let res = parseNum(ok)
+    let n = move res or e => return e
+    n + 5
+}
+
+// Leak check: early exit from `or e => return e` inside an f-string
+fn fstringLeakCheck(ok: bool) String | ParseErr {
+    let prefix = String.from("heap prefix string for f-string leak test")
+    return f"{prefix}: {parseNum(ok) or e => return e}"
+}
+
+// Leak check: early exit from `or e => return e` inside call arguments (both read & move owned args)
+fn consumeRead(s: String, n: u32) u32 = s.len.u32 + n
+fn consumeMove(move s: String, n: u32) u32 = s.len.u32 + n
+
+fn callArgReadLeak(ok: bool) u32 | ParseErr {
+    let n = consumeRead(String.from("temp read arg that must not leak on early exit"), parseNum(ok) or e => return e)
+    n
+}
+
+fn callArgMoveLeak(ok: bool) u32 | ParseErr {
+    let n = consumeMove(move String.from("temp move arg that must not leak on early exit"), parseNum(ok) or e => return e)
+    n
+}
+
+fn loopBreaks() u32 {
+    var total: u32 = 0
+    let arr: [4](u32 | None) = [10, none, 20, 30]
+    for i in 0..<4 {
+        let v = arr[i] or continue
+        total += v
+    }
+    var until: u32 = 0
+    for i in 0..<4 {
+        let v = arr[i] or break
+        until += v
+    }
+    total + until
+}
+
+pub fn main() {
+    // 1. Value fallback, chaining, and line continuation
+    assertEq(findVal(true) or 0, 42)
+    assertEq(findVal(false) or 99, 99)
+    let chained = findVal(false)
+    or findVal(false)
+    or 77
+    assertEq(chained, 77)
+
+    // 2. Error propagation with `or e => return e`
+    assertEq(propParse(true) or 0, 10)
+    let pe = propParse(false)
+    if pe is ParseErr{line, msg} {
+        assertEq(line, 7)
+        assertEq(msg.len, 37)
+    } else {
+        assertTrue(false)
+    }
+
+    // 3. Multi-error union `T | IoErr | ParseErr`
+    assertEq(propMulti(0) or 0, 26)
+    let m1 = propMulti(1)
+    assertTrue(m1 is IoErr)
+    let m2 = propMulti(2)
+    assertTrue(m2 is ParseErr)
+
+    // 4. `T | IoErr | None` -> `e` has type `IoErr | None`
+    assertEq(propOptErr(0) or 0, 35)
+    assertTrue(propOptErr(1) is IoErr)
+    assertTrue(propOptErr(2) == none)
+
+    // 5. Block recovery `or e => { ... }`
+    assertEq(recoverBlock(true), 10)
+    assertEq(recoverBlock(false), 44)
+
+    // 6. Borrow vs move on existing variable
+    assertEq(borrowExisting(true), 20)
+    assertEq(borrowExisting(false), 114)
+    assertEq(moveExisting(true) or 0, 15)
+    assertTrue(moveExisting(false) is ParseErr)
+
+    // 7. Loop break / continue
+    assertEq(loopBreaks(), 70)
+
+    // 8. ASan/LSan leak checks in f-string and call arguments
+    let fsOk = fstringLeakCheck(true)
+    if fsOk is s: String {
+        assertTrue(s.len > 40)
+    } else {
+        assertTrue(false)
+    }
+    assertTrue(fstringLeakCheck(false) is ParseErr)
+    assertEq(callArgReadLeak(true) or 0, 56)
+    assertTrue(callArgReadLeak(false) is ParseErr)
+    assertEq(callArgMoveLeak(true) or 0, 56)
+    assertTrue(callArgMoveLeak(false) is ParseErr)
+
+    os.println("OR_COALESCE_OK")
+}

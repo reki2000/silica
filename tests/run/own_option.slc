@@ -48,7 +48,7 @@ pub fn main() {
     let o2 = makeOptOwn(0, false)
     assertTrue(o2 == none)
     assertTrue(o2 == none)
-    let fb = o2 ?? Own[u64].new(99)
+    let fb = o2 or Own[u64].new(99)
     assertEq(*fb, 99)
 
     // 3. Recursive Own[Node] | None linked list with automatic recursive drop

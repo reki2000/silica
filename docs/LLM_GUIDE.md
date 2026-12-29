@@ -8,9 +8,9 @@ Silica is a **memory-safe, C-speed systems language**: Rust's ownership + Go's c
 
 | Compared to | Same | Different (Watch Out) |
 | :--- | :--- | :--- |
-| **Rust** | Move ownership, deterministic `drop`, NLL borrowck, exhaustive patterns + guards, niche `Option` (`u31 \| None` = 4B), `unsafe` blocks | **No lifetimes (`'a`)** (borrows are second-class), **no `<T>`** (uses `[T]`), **no `match`** (unified `if`), **no payload `enum`** (use `struct` + `type` union), `mut` at **both** decl and call (`f(mut x)`), `var` instead of `let: mut` |
+| **Rust** | Move ownership, deterministic `drop`, NLL borrowck, exhaustive patterns + guards, niche `Option` (`u31 \| None` = 4B), `unsafe` blocks | **No lifetimes (`'a`)** (borrows are second-class), **no `<T>`** (uses `[T]`), **no `match`** (unified `if`), **no payload `enum`** (use `struct` + `type` union), `mut` at **both** decl and call (`f(mut x)`), `var` instead of `let mut` |
 | **Go** | `package`/dir imports, only `for` loops, optional `;`, `camelCase` stdlib | No GC, no dynamic interface dispatch (monomorphized), no `switch`, wrapping math, explicit `mut`/`move` |
-| **Zig / C** | `u1`..`u64`/`i2`..`i64`, `u16be`..`u64le`, `bitstruct`, SIMD, `@repr(c)`, C ABI struct-by-value, zero hidden allocs | Memory-safe by default (borrowck + auto-`drop`), wrapping arithmetic (no signed overflow UB), generics `[T, N usize]` + `inline if` instead of `comptime`/macros |
+| **Zig / C** | `u1`..`u64`/`i2`..`i64`, `u16be`..`u64le`, `bitstruct`, SIMD, `@repr(c)`, C ABI struct-by-value, zero hidden allocs | Memory-safe by default (borrowck + auto-`drop`), wrapping arithmetic (no signed overflow UB), generics `[T, N: usize]` + `inline if` instead of `comptime`/macros |
 
 ## 2. Critical Rules (Prevent 90% of Compile Errors)
 
@@ -26,8 +26,8 @@ Silica is a **memory-safe, C-speed systems language**: Rust's ownership + Go's c
 4. **Methods & `self`**: No explicit `self` param — use `fn` (read), `mut fn`, `move fn`, `static fn`. Omit `()` on zero-arg read calls (`xs.len`, `s.isEmpty`, `x.abs`). Omit `self.` in concise `impl`s; explicit `self.` is fine in large `impl`s or when a local shadows a field.
 5. **`enum` is constant-only (no payloads)**: `enum Color: u8 { Red = 1, Green = 2 }`. For sum types with data, combine `struct`s with a transparent `type` union alias and destructure directly:
    ```silica
-   struct Lit { val i64 }
-   struct Add { lhs u32, rhs u32 }
+   struct Lit { val: i64 }
+   struct Add { lhs: u32, rhs: u32 }
    type Expr = Lit | Add
    ```
 6. **Ownership & borrows (no lifetimes)**:
@@ -35,7 +35,7 @@ Silica is a **memory-safe, C-speed systems language**: Rust's ownership + Go's c
    - Local mutable borrow uses **`let p = mut items[i]`** (NLL-tracked, non-escaping). `var p = mut ...` is `E0101`.
    - `String` borrows implicitly as `Str` (`.asStr`); `[N]T` converts implicitly to `[]T` / `mut []T`. `Str`, slices and `view`s cannot be stored in a `struct`, `List`, `Map` or `Own` (`E0301`): store a `String`. Return a `Str` only if it is a literal or comes from an argument. A temporary value lives until its expression ends: `size(trim(name()))` is fine, `let v = trim(name())` is `E0305`. The owner cannot change while the borrow is used later (`E0302`).
    - `let s = p.name` borrows: use `s.clone` to return or store it. Names bound by a pattern borrow the matched value in the same way.
-7. **6 string literal forms & fused `push`**: `"..."`, `r"..."`, `f"..."`, `"""..."""`, `r"""..."""`, `f"""..."""`. When a newline follows opening `"""`, the first non-blank line sets the dedent base. `out.push(f"...")` fuses directly into `out` with zero temporary allocation when no part reads `out` or can leave the function (`?? return`).
+7. **6 string literal forms & fused `push`**: `"..."`, `r"..."`, `f"..."`, `"""..."""`, `r"""..."""`, `f"""..."""`. When a newline follows opening `"""`, the first non-blank line sets the dedent base. `out.push(f"...")` fuses directly into `out` with zero temporary allocation when no part reads `out` or can leave the function (`or return`).
 
 ## 3. High-Value Idioms (Write This, Not That)
 
@@ -59,7 +59,7 @@ package my_pkg
 import other_pkg                          // qualified: other_pkg.Foo; stdlib: std.alu, std.thread, std.gpu
 
 const LUT: [_]u8 = [1, 2, 3]               // `_` infers length; `[0; 256]` fills repeated value
-struct Config { host: Str = "localhost", port: u16 = 8080 }
+struct Config { host: String = "localhost".toString, port: u16 = 8080 }
 type Result[T] = T | IoErr                // transparent generic alias
 error enum IoErr { NotFound, Denied }     // errors for `is Error`, `e: Error =>`
 error struct ParseErr { line: u32, msg: String } // `T | ParseErr` converts to `T | IoErr | ParseErr`
@@ -102,9 +102,8 @@ if shape {
 if mut shape { Circle{r} => r = 1.0, _ => {} }  // the names change `shape` in place
 if tok { "auto" | "break" => 1, _ => 0 }  // string literal patterns
 
-let x = maybeFn() ?? defaultVal           // unwrap None/E (also `?? return` / `?? break` / `?? continue`)
-let y = fallibleFn()
-if y is Error { return y }                // pass an error on; `y` is the value after it (no `?` operator)
+let x = maybeFn() or defaultVal           // unwrap None/Error (`or return` / `or break` / `or continue`)
+let y = fallibleFn() or e => return e     // bind stripped Error/None member(s) and propagate or recover (no `?`/`??`)
 
 outer: for i in 0..<n {                   // `..=` inclusive; `for i, v in xs`; `for cond`; `for { ... }`
     for j in 0..<m {

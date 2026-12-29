@@ -30,7 +30,7 @@ fn union3Mk(n: u32) String | List[u8] | None { if n == 0 { return big() }
     if n == 1 { return List[u8].new }
     none }
 fn union3F() usize { let a = union3Mk(0)
-    let b = a ?? big()
+    let b = a or big()
     if move b { s: String => take(move s)
         l: List[u8] => l.len } }
 
@@ -112,17 +112,17 @@ fn ownFieldF() usize { let o = Own[Box].new(Box{s: big(), n: 1})
     take(move o.s) }
 
 fn coalesceF() usize { let t: String | None = big()
-    let s = t ?? big()
+    let s = t or big()
     s.len }
 
 fn coalesce2F() usize { let t: String | None = none
-    let s = t ?? big()
+    let s = t or big()
     s.len }
 
 fn tryG() usize | None { let t: String | None = big()
-    let s = t ?? return none
+    let s = t or return none
     s.len }
-fn tryF() usize = tryG() ?? 0
+fn tryF() usize = tryG() or 0
 
 fn structLitF() usize { let s = big()
     let b = Box{s: move s, n: 1}
@@ -142,13 +142,13 @@ fn capF() usize { var l = List[String].new
     l.push(move s)
     s = big()
     l.push(move s)
-    let x = l.pop() ?? return 0
+    let x = l.pop() or return 0
     x.len }
 
 fn mapsetF() usize { var m = Map[String, String].new
     m.set(big(), big())
     m.set(big(), big())
-    let v = m.remove(big()) ?? return 0
+    let v = m.remove(big()) or return 0
     v.len + m.len }
 
 fn cascadeF() usize { var b = Box{s: big(), n: 1}

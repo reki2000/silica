@@ -126,7 +126,7 @@ A temporary `String` lives until the end of its expression, so `size(trim(name()
 - After `let s = p.name`, which borrows, `s` cannot be returned or stored. Write `s.clone` or `let s = move p.name`.
 - A name that a pattern binds borrows the matched value. An arm cannot replace that value before the last use of the name, and a guard cannot change it.
 
-- A block, an `if` or a `??` that gives an owned value moves it, also in an argument: after `f(if c { s } else { t })`, `s` cannot be used.
+- A block, an `if` or an `or` that gives an owned value moves it, also in an argument: after `f(if c { s } else { t })`, `s` cannot be used.
 
 ### 1.7 Results That Lose a Case (`E0201`)
 
@@ -159,14 +159,15 @@ Read-only struct parameters in `extern "C"` and `@export` functions are now pass
 
 A return type, and the type of a tuple element without a name, have no colon. `slc fmt <dir>` adds the colons to each file of the directory (not of the ones below it) that has no other syntax error, so correct the other `E0101` errors first.
 
-### 1.11 No `?` Operator (`E0101`)
+### 1.11 `?` and `??` Replaced by `or` (`E0101`)
 
 | Before | Now |
 | :--- | :--- |
-| `let v = find(k)?` (`T \| None`) | `let v = find(k) ?? return none` |
-| `let v = parse(s)?` (`T \| ParseErr`) | `let v = parse(s)`, then `if v is Error { return v }` |
+| `let x = opt ?? defaultVal` | `let x = opt or defaultVal` |
+| `let v = find(k)?` (`T \| None`) | `let v = find(k) or return none` |
+| `let v = parse(s)?` (`T \| ParseErr`) | `let v = parse(s) or e => return e` |
 
-After the `if`, `v` is the value without the errors. Each way out of a function now shows `return`.
+`or` strips `None` and `error` members from its left-hand side; `or e => ArmBody` binds the failure value (or union of failure members) to `e`. Each way out of a function now shows `return`.
 
 ---
 
@@ -189,7 +190,7 @@ When a newline immediately follows the opening `"""`, the opening newline is str
 
 ### 2.2 Unified `String.push(...)` & Zero-Allocation `f"..."` Fusion
 
-`String.push(...)` accepts `Str`, `String`, `u8` (e.g. `' '`), or `f"..."`. Calling `out.push(f"...")` (or `out.pushString(f"...")`) fuses formatting directly into `&out` with **zero temporary heap allocation**. The result is the same as with a string that is made first, so a part that reads `out`, or that can leave the function (`?? return`), makes a temporary string:
+`String.push(...)` accepts `Str`, `String`, `u8` (e.g. `' '`), or `f"..."`. Calling `out.push(f"...")` (or `out.pushString(f"...")`) fuses formatting directly into `&out` with **zero temporary heap allocation**. The result is the same as with a string that is made first, so a part that reads `out`, or that can leave the function (`or return`), makes a temporary string:
 
 ```silica
 var out = String.new
@@ -209,7 +210,7 @@ out.push(f"#{idx:04x} = {name}\n")   // writes straight into `out`
 
 ```silica
 struct Config {
-    host: Str = "localhost"
+    host: String = "localhost".toString
     port: u16 = 8080
 }
 
@@ -232,7 +233,7 @@ Named `bitstruct` fields also support `= IntLit` defaults alongside `..` and `..
   }
   ```
 
-### 2.6 `type` Aliases, `enum : BackingType`, Named Tuples & Niche Optimization
+### 2.6 `type` Aliases, `enum: BackingType`, Named Tuples & Niche Optimization
 
 - **Transparent `type` aliases**: `type Expr = Lit | Add`, `type Result[T] = T | IoErr`.
 - **`enum` backing integer types**: `enum Color: u8 { Red = 1, Green = 2 }` (`sizeOf(Color) == 1`).

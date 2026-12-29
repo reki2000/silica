@@ -159,7 +159,7 @@ struct CoS {
     a: [2]u32
 }
 
-fn coPick(mut l: List[[2]u32]) [2]u32 = l.pop() ?? [8, 9]
+fn coPick(mut l: List[[2]u32]) [2]u32 = l.pop() or [8, 9]
 
 fn testCo() {
     var l = List[[2]u32].new
@@ -168,9 +168,9 @@ fn testCo() {
     coPick(mut l)[1].u64.assertEq(2)
     let b = coPick(mut l)
     b[1].u64.assertEq(9)
-    let c = l.pop() ?? a
+    let c = l.pop() or a
     c[0].u64.assertEq(1)
-    let s = CoS{a: l.pop() ?? coPick(mut l)}
+    let s = CoS{a: l.pop() or coPick(mut l)}
     s.a[0].u64.assertEq(8)
 }
 
@@ -209,11 +209,11 @@ fn testOwned() {
     l.push(ownedPair("one"))
     l.push(ownedPair("three"))
     l[0] = ownedPair("four")
-    let a = l.pop() ?? ownedPair("x")
+    let a = l.pop() or ownedPair("x")
     a[0].len.u64.assertEq(5)
-    let b = l.pop() ?? ownedPair("x")
+    let b = l.pop() or ownedPair("x")
     b[0].len.u64.assertEq(4)
-    let c = l.pop() ?? ownedPair("x")
+    let c = l.pop() or ownedPair("x")
     c[0].len.u64.assertEq(1)
     var n: u32 = 0
     for s in ownedPair("ab") { n += s.len.u32 }

@@ -49,7 +49,7 @@ fn main() {
     if find(2) { v: (w: u32, h: u32) => assertEq(v.h, 6), Bad => os.exit(1) }
     if find(1) { v: (w: u32, h: u32) => assertEq(v.w, 1), Bad => os.exit(1) }
     if find(0) is not Bad { os.exit(1) }
-    let m = maybe(12) ?? os.exit(1)
+    let m = maybe(12) or os.exit(1)
     assertTrue(m.name == "n12")
 
     // a tuple without names lends its parts to a parameter with names
@@ -70,9 +70,9 @@ fn main() {
     var l = List[(v: u32 | None)].new
     l.push((v: none))
     l.push((v: 5))
-    let e = l.pop() ?? os.exit(1)
-    assertEq(e.v ?? 0, 5)
-    let f = first(l) ?? os.exit(1)
+    let e = l.pop() or os.exit(1)
+    assertEq(e.v or 0, 5)
+    let f = first(l) or os.exit(1)
     assertTrue(f.v == none)
     let _ = l.pop()
     assertTrue(l.pop() == none)
