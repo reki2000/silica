@@ -1,0 +1,8 @@
+// expect-error: E0201
+package test
+
+pub fn main() {
+    // 8 bytes from a 1-byte source would read past it
+    let x = bitcast(u64, 0x41.u8)
+    printU64(x)
+}

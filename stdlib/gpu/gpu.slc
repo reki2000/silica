@@ -1084,7 +1084,7 @@ impl MappedRing[T] {
         let f = if frames == 0 { 1.u32 } else { frames }
         let esz = sizeOf(T)
         MappedRing{
-            base: bitcast(usize, base),
+            base: unsafe { bitcast(usize, base) },
             capBytes: capElems * esz,
             stride: esz,
             frames: f,
@@ -1139,7 +1139,7 @@ impl MappedParamRing[T] {
         let esz = sizeOf(T)
         let stride = (esz + 255.usize) & (~255.usize)
         MappedParamRing{
-            base: bitcast(usize, base),
+            base: unsafe { bitcast(usize, base) },
             capBytes: maxSlots * stride,
             stride: stride,
             frames: f,
@@ -1159,7 +1159,7 @@ impl MappedParamRing[T] {
         }
         let frameOff = curFrame.usize * capBytes
         let off = cursor
-        let dst = bitcast(*mut T, base + frameOff + off)
+        let dst = unsafe { bitcast(*mut T, base + frameOff + off) }
         unsafe { *dst = val }
         cursor += stride
         off.u32

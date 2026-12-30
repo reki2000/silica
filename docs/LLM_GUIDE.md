@@ -120,7 +120,7 @@ outer: for i in 0..<n {                   // `..=` inclusive; `for i, v in xs`; 
 
 ## 6. Built-in & Stdlib APIs (`camelCase`)
 
-- **Core**: `sizeOf(T)`, `offsetOf(S, f)`, `bitcast(T, x)`, `sliceFromRaw(p, n)` (`unsafe`), `assertTrue(b)`, `assertEq(a, b)` (polymorphic), `debugAssert(b)`, `debugAssertEq(a, b)`, `printU64`/`printI64`/`printHex`.
+- **Core**: `sizeOf(T)`, `offsetOf(S, f)`, `bitcast(T, x)` (same size both sides; safe only between plain-data types whose every bit pattern is a value, `unsafe` if a pointer/`bool`/`enum`/union/`Str`/slice is involved, never for owning types), `sliceFromRaw(p, n)` (`unsafe`), `assertTrue(b)`, `assertEq(a, b)` (polymorphic), `debugAssert(b)`, `debugAssertEq(a, b)`, `printU64`/`printI64`/`printHex`.
 - **`String`**: `String.new`, `String.from(s)`, `.len`, `.isEmpty`, `.byteAt(i)`, `.asStr`, `.asBytes`, `.push(x)`, `.pushU64(n)`, `.clone`.
 - **`List[T]` / `Map[K, V]`**: `.new`, `.len`, `.isEmpty`, `.push(v)`, `.pop()`, `.asSlice`, `.clone` / `.get(k)`, `.set(k, v)`, `.has(k)`, `.remove(k)`.
 - **Slices / Copies**: `.len`, `.splitAt(i)`, `.splitAtMut(i)`, `.swapAt(i, j)`, `.copyFrom(src)`, `.copyWithin(dst, src, n)`, `.asU16le`..`.asU64beMut`.

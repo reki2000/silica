@@ -1,0 +1,8 @@
+// expect-error: E0308
+package test
+
+pub fn main() {
+    // 2 is not a `bool` value, so this needs `unsafe`
+    let b = bitcast(bool, 0x02.u8)
+    printU64(if b { 1 } else { 0 })
+}

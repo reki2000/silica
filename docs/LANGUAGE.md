@@ -21,7 +21,7 @@ Prioritized core principles:
 - **`@` only on declarations**: Attributes such as `@repr(c)`, `@export(flutter)`, `@export(wasm)`, `@interp`, `@state`, `@noncopy`, `@linear`, and `@cc(interp)` decorate declarations, never expressions.
 - **A colon after every name**: a `:` always stands between a name and its type or value: `let a: u32`, `struct P { x: f32 }`, `fn f(n: u32) u32`, `P{x: 1}`, `(a: 1, b: 2)`, `enum Color: u8`. A type without a name has none, as the result of a function and the elements of `(u32, Str)`. `slc fmt` adds a missing one.
 - **Optional semicolons (parser-side ASI)**: Statements end at `;` or a newline. A line that starts with `.`, `..`, or a binary operator continues the previous one, except for `-`, `*`, and `&`, which are also prefix operators. A leading `(` on a new line always begins a new statement.
-- **Explicit `unsafe`**: Raw pointer field access (`ptr->field`), dereference (`*ptr`), pointer indexing (`ptr[i]`), `extern "C"` calls, and inline `asm(...)` require an `unsafe` block or `unsafe fn`.
+- **Explicit `unsafe`**: Raw pointer field access (`ptr->field`), dereference (`*ptr`), pointer indexing (`ptr[i]`), `extern "C"` calls, inline `asm(...)`, and a `bitcast` to or from a pointer, `bool`, `enum`, union, `Str` or slice require an `unsafe` block or `unsafe fn`.
 
 ## 2. Program Structure
 
@@ -109,7 +109,7 @@ The receiver and the arguments of a call, and the operands of a binary operator,
   - Widening zero-extends unsigned sources and sign-extends signed sources (`rel.i8.i16` reinterprets `u8` as `i8`, then sign-extends to `i16`).
   - In a generic declaration, `x.T` / `T(x)` converts to the type parameter `T` in the same way. An instance with a `T` that is not a number is an error (`E0201`).
   - Endian conversion uses `x.native` / `x.u16be` / `u16be(x)` / `u16be.from(x)`. Direct arithmetic on endian types is rejected (`E0201`).
-- Bit/pointer reinterpretation uses `bitcast(DstType, src)`.
+- Bit reinterpretation uses `bitcast(DstType, src)`. The two types must have the same size (`E0201`), checked again in the generated C so a narrower-pointer target cannot read past the source. The cast is safe only when every bit pattern is a value of both types: numbers, endian types, `bitstruct`s, SIMD vectors, and plain-data arrays, tuples and structs (including `@repr(c)`) built from those. If either side is or contains a pointer, function pointer, `bool`, `enum`, union, `Str` or slice, some patterns are not values, so the cast requires `unsafe` (`E0308`). A type that owns memory or forbids a copy (`String`, `List`, `Map`, `Own[T]`, a struct with a `drop` or `@noncopy`/`@linear`, or a composite containing one), and a `view`, interface, `void` or `None`, cannot take part at all (`E0201`), not even in `unsafe`.
 
 ### Bit, ALU, Math, Memory & SIMD Helpers
 
@@ -482,7 +482,7 @@ A thread that waits looks at the queue for a short time and then sleeps.
 | `E0302` | Borrow / `view` / `thread.scope` disjoint-path exclusivity violation |
 | `E0305` | Ownership / use-after-move violation, or a value that owns memory moves out of a place that is only borrowed (a read parameter, a `[]T`, or a pattern binding of a value without `move`) |
 | `E0306` | `become` (`musttail`) local borrow escape or live un-dropped `Own[T]` |
-| `E0308` | `unsafe` boundary violation (`->`, `*p`, `p[i]`, `extern "C"`, or `asm(...)` outside `unsafe`) |
+| `E0308` | `unsafe` boundary violation (`->`, `*p`, `p[i]`, `extern "C"`, `asm(...)`, or a `bitcast` involving a pointer/`bool`/`enum`/union/`Str`/slice outside `unsafe`) |
 | `E0310` | A borrow, a `@nonsend` type, a value that owns memory where another thread or a pipe would get it, or a scoped thread handle escaping `thread.scope` |
 | `E0311` | An argument of an unscoped `spawn` that the thread would borrow instead of own |
 | `E0313` | A raw pointer that goes to another thread outside `unsafe` |

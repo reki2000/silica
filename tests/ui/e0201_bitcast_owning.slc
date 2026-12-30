@@ -1,0 +1,8 @@
+// expect-error: E0201
+package test
+
+pub fn main() {
+    // not even `unsafe` may forge an owning value from bits
+    let s = unsafe { bitcast(String, (0.usize, 0.usize, 0.usize)) }
+    printU64(s.len.u64)
+}

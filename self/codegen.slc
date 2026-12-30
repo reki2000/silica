@@ -3108,7 +3108,7 @@ impl Codegen {
             return false
         }
         if ast.exprs[eid].kind {
-            ExprKind.ArrayLit | ExprKind.If | ExprKind.Switch | ExprKind.Block | ExprKind.Unsafe | ExprKind.Coalesce | ExprKind.Cascade => true
+            ExprKind.ArrayLit | ExprKind.If | ExprKind.Switch | ExprKind.Block | ExprKind.Unsafe | ExprKind.Coalesce | ExprKind.Cascade | ExprKind.Bitcast => true
             _ => self.isClone(prog, eid) || self.isCall(ast, prog, eid) || (prog.isPart(ast, eid) && prog.isTemporary(ast, eid))
         }
     }
@@ -5010,7 +5010,7 @@ impl Codegen {
             return f"(&((struct {{ {cDeclStr(prog, tid, String.from("v"))}; }}){{ .v = {self.emitExpr(ast, prog, eid)} }}).v)"
         }
         let k = ast.exprs[eid].kind
-        if self.isArray(prog, prog.exprTypes[eid]) && (k == ExprKind.Coalesce || self.isFlow(ast, eid) || self.isCall(ast, prog, eid)) {
+        if self.isArray(prog, prog.exprTypes[eid]) && (k == ExprKind.Coalesce || k == ExprKind.Bitcast || self.isFlow(ast, eid) || self.isCall(ast, prog, eid)) {
             return self.emitExpr(ast, prog, eid)
         }
         if k {
@@ -7174,8 +7174,17 @@ impl Codegen {
                 let srcTid = prog.exprTypes[srcEid]
                 let bs = self.nextTemp("bs")
                 let bd = self.nextTemp("bd")
-                var s = f"({{ {cDeclStr(prog, srcTid, bs.clone)} = {self.emitExpr(ast, prog, srcEid)}; "
-                s.push(f"{cDeclStr(prog, dstTid, bd.clone)} = {cZeroInit(prog, dstTid)}; memcpy(&{bd}, &{bs}, sizeof({bd})); {bd}; }})"); s
+                // an array travels in its wrapper struct, as everywhere else
+                let srcVal = if self.isArray(prog, srcTid) { self.emitArrayVal(ast, prog, srcTid, srcEid) } else { self.emitExpr(ast, prog, srcEid) }
+                let dstZero = if self.isArray(prog, dstTid) { String.from("{0}") } else { cZeroInit(prog, dstTid) }
+                // the checker compares the sizes on a 64-bit target; this catches a target
+                // where a pointer or `usize` is narrower, instead of reading past `bs`
+                var s = f"({{ {self.cValDecl(prog, srcTid, bs.clone)} = {srcVal}; "
+                s.push(f"{self.cValDecl(prog, dstTid, bd.clone)} = {dstZero}; ")
+                s.push(f"_Static_assert(sizeof({bd}) == sizeof({bs}), \"bitcast size mismatch\"); memcpy(&{bd}, &{bs}, sizeof({bd})); {bd}; }})")
+                // `.v` of the wrapper value, not of the scoped variable, so it outlives the block
+                if self.isArray(prog, dstTid) { s.push(".v") }
+                s
             }
             ExprKind.SizeOf => {
                 let targetTid = er.targetId
