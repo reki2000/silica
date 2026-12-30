@@ -1,0 +1,17 @@
+// expect-error: E0301
+package test
+
+error struct ParseErr {
+    msg: String
+}
+
+fn f() Str {
+    var x: u32 | ParseErr = ParseErr{msg: "hello world hello".toString}
+    let n = x or e => return e.msg.asStr
+    printU64(n.u64)
+    "ok"
+}
+
+pub fn main() {
+    printU64(f().len.u64)
+}

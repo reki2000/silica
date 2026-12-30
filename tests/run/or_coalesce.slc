@@ -73,6 +73,37 @@ fn borrowExisting(ok: bool) u32 {
     n + again
 }
 
+// The failure binding borrows an existing variable until its last use, so the
+// variable may be overwritten after that, or at once when the error is plain
+// data or the binding is unused.
+fn overwriteAfterLastUse() u32 {
+    var x: u32 | ParseErr = ParseErr{line: 7, msg: "bad token".toString}
+    let n = x or e => {
+        let seen = e.line + e.msg.len.u32
+        x = 0
+        seen
+    }
+    n + (x or 0)
+}
+
+fn overwritePlainError() u32 {
+    var x: u32 | IoErr = IoErr.Denied
+    let n = x or e => {
+        x = 0
+        if e == IoErr.Denied { 5 } else { 6 }
+    }
+    n + (x or 0)
+}
+
+fn overwriteUnusedBinding() u32 {
+    var x: u32 | ParseErr = ParseErr{line: 7, msg: "bad token".toString}
+    let n = x or e => {
+        x = 0
+        3
+    }
+    n + (x or 0)
+}
+
 fn moveExisting(ok: bool) u32 | ParseErr {
     let res = parseNum(ok)
     let n = move res or e => return e
@@ -154,6 +185,11 @@ pub fn main() {
     assertEq(borrowExisting(false), 114)
     assertEq(moveExisting(true) or 0, 15)
     assertTrue(moveExisting(false) is ParseErr)
+
+    // 6b. Overwriting the borrowed operand after the binding's last use
+    assertEq(overwriteAfterLastUse(), 16)
+    assertEq(overwritePlainError(), 5)
+    assertEq(overwriteUnusedBinding(), 3)
 
     // 7. Loop break / continue
     assertEq(loopBreaks(), 70)

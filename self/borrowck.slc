@@ -323,7 +323,8 @@ struct ValueRec {
     tainted: bool
 }
 
-const BC_FOREVER: u32 = 0xffffffff
+// a last use past the end of the block; not NO_ID, which means "never used"
+const BC_FOREVER: u32 = 0xfffffffe
 // a copy of more bytes than this gives a warning
 const BIG_COPY: u64 = 64
 
@@ -1673,7 +1674,9 @@ impl BorrowChecker {
                 let lt = prog.exprTypes[ex.lhsId]
                 let sex = ast.exprs[ex.lhsId]
                 let sp = self.place(ast, prog, ex.lhsId)
-                let errOwned = !sp.ok || !sp.direct || (sex.kind == ExprKind.Unary && sex.uOp == UnaryOp.Move)
+                // a place behind a raw pointer is still someone else's value: codegen copies
+                // it, so the failure binding only borrows it, as with a direct place
+                let errOwned = !sp.ok || (sex.kind == ExprKind.Unary && sex.uOp == UnaryOp.Move)
                 let lhsConsumed = if ex.textId != NO_ID && !errOwned {
                     consumed && typeHas(ast, prog, prog.exprTypes[eid], TypeTrait.OwnsMemory, 0)
                 } else {
@@ -1689,9 +1692,14 @@ impl BorrowChecker {
                     self.pushFrame()
                     let failT = prog.exprRes[eid].targetId
                     let ename = ast.strs[ex.textId].clone
+                    let mark = self.vars.len
                     if ename != "_" && failT != NO_ID && failT != TY_ERROR {
                         let _ = self.define(ast, prog, move ename, failT, ex.sp, errOwned && typeHas(ast, prog, failT, TypeTrait.OwnsMemory, 0), false, !errOwned, ParamMode.Read)
                     }
+                    // as with a pattern binding, the name borrows the left operand until its
+                    // last use, so the operand cannot be overwritten or moved under it
+                    self.taintBinds(ast, prog, ex.lhsId, mark)
+                    self.borrowBinds(ast, prog, ex.lhsId, mark, ex.rhsId, false)
                     self.check(ast, prog, ex.rhsId, consumed, mut diags)
                     self.popFrame()
                     self.popScope(mut diags)
@@ -1946,7 +1954,8 @@ impl BorrowChecker {
                 self.needMut(ast, prog, ex.lhsId, mut diags)
                 self.checkPlaceAccess(sp, true, sex.sp, mut diags)
             }
-            owned = !ex.isMut && (!sp.ok || !sp.direct || (sex.kind == ExprKind.Unary && sex.uOp == UnaryOp.Move))
+            // as in `or e => ...`, a place behind a raw pointer is only borrowed
+            owned = !ex.isMut && (!sp.ok || (sex.kind == ExprKind.Unary && sex.uOp == UnaryOp.Move))
             let sk = prog.types.kindOf(prog.exprTypes[ex.lhsId])
             if sk != TyKind.Enum && sk != TyKind.Union && sk != TyKind.Option { complete = false }
         }
