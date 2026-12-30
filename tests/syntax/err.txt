@@ -289,3 +289,12 @@ fn f() u32 { 1 }
 === missing_fn_type_arrow
 package a
 fn f(g: fn(u32) u32) {}
+=== single_elem_trailing_comma_type
+package a
+type T = (u32,)
+=== single_elem_trailing_comma_val
+package a
+fn f() { let _ = (1,) }
+=== closure_missing_fat_arrow
+package a
+fn f() { g(fn(x) x + 1) }

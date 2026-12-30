@@ -461,8 +461,7 @@ fn cDeclStr(prog: CheckedProg, tid: u32, name: String) -> String {
         return cDeclStr(prog, ti.elem, inner)
     }
     if tid != NO_ID && tid.usize < prog.types.infos.len {
-        let effTid = if optionNiche(prog, tid) == 3 { prog.types.infos[tid].elem } else { tid }
-        let ti = prog.types.infos[effTid]
+        let ti = prog.types.infos[tid]
         if ti.kind == TyKind.Ptr && prog.types.infos[ti.elem].kind == TyKind.Array {
             var ptr = String.from(if !ti.isMut { "const " } else { "" })
             ptr.push(cPtrDecl(prog, ti.elem, name))
@@ -1703,11 +1702,10 @@ impl Codegen {
             let elem = prog.types.infos[tid].elem
             out.push("typedef ")
             if nk == 2 {
-                out.push("uint8_t ")
+                out.push(f"uint8_t {cn};\n")
             } else {
-                out.push(f"{cTypeStr(prog, elem)} ")
+                out.push(f"{cDeclStr(prog, elem, cn)};\n")
             }
-            out.push(f"{cn};\n")
         }
         // Slice / List / Map structs
         for i in 0..<self.sliceTids.len {

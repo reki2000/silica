@@ -136,7 +136,6 @@ See the [`slc` CLI Manual](docs/CLI.md) for all subcommands, flags, targets, and
 
 ## Documentation
 
-- [Migration Guide: v0.7 to v0.8](docs/MIGRATION_0.7_TO_0.8.md) — Breaking changes, before/after examples, and new features in v0.8.
 - [LLM Coding Guide](docs/LLM_GUIDE.md) — Compact (~3.5k-token) reference for AI agents writing idiomatic Silica code.
 - [CLI Manual](docs/CLI.md) — Complete reference for `slc` subcommands, build targets, options, and exit codes.
 - [Language Guide](docs/LANGUAGE.md) — Complete reference for Silica syntax, types, control flow, ownership, low-level features, and diagnostics.

@@ -2604,6 +2604,21 @@ fn f(s: Str) { let _ = s.asMutPtr }
 package a
 fn g() {}
 fn f() { let _ = g.asMutPtr }
+=== bare_fn_without_as_ptr E0201
+package a
+fn g() -> u32 = 1
+fn f() { let _ = g }
+=== temp_struct_as_ptr E0201
+package a
+struct S { x: u32 }
+fn mk() -> S = S{x: 1}
+fn f() { let _ = mk().asPtr }
+=== int_plus_ptr E0201
+package a
+fn f(p: Ptr[u32]) { let _ = 1 + p }
+=== mut_ptr_const_fn_mismatch E0201
+package a
+fn f(p: Ptr[u32]) { let _: mut Ptr[u32] = p }
 === union_impl_unknown_method E0201
 package a
 struct A { n: u32 }
