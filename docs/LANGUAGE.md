@@ -380,7 +380,7 @@ A `let` variable, a parameter without `mut` or `move`, a loop variable, and a na
   | Any other type | borrow | `move s` or `s.clone` (`E0305`) |
 
   - `move` can be left out when a function returns a variable of its own, also in a tuple (`return (a, b)`), and when a block gives a variable declared in it.
-  - `or` takes the value out of its operand without `move` (when binding `x or e => ...` on an existing variable, `e` borrows `x` unless written `move x or e => ...`, matching `if` pattern bindings).
+  - `or` takes the value out of its operand without `move` (when binding `x or e => ...` on an existing variable, `e` borrows `x` unless written `move x or e => ...`, matching `if` pattern bindings: `x` cannot be overwritten or moved before the last use of `e` (`E0302`), and a `Str` taken from `e` cannot escape (`E0301`). The same holds for a place behind a raw pointer, as in `p->res or e => ...`; only a temporary operand or `move` makes `e` owned, so `parse(s) or e => return e` still propagates the error).
   - The compiler leaves out the copy of `let c = s` if `s` does not change while `c` is in use. A copy of more than 64 bytes that stays gives a warning (`W0204`); write `s.clone` if it is intended.
 - **Explicit copies**: These methods copy plain data:
   - `value.clone` copies an array or a struct: `saved = regs.clone`.

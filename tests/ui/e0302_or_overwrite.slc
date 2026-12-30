@@ -1,0 +1,18 @@
+// expect-error: E0302
+package test
+
+error struct ParseErr {
+    msg: String
+}
+
+fn use(e: ParseErr) u32 = e.msg.len.u32
+
+pub fn main() {
+    var x: u32 | ParseErr = ParseErr{msg: "hello world hello".toString}
+    // `e` borrows `x`, so overwriting `x` would free `e.msg` under it
+    let n = x or e => {
+        x = 0
+        use(e)
+    }
+    printU64(n.u64)
+}
