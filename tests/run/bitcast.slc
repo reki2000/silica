@@ -1,0 +1,60 @@
+package main
+
+// `bitcast` between plain-data types of the same size is safe; a pointer, `bool`, `enum` or
+// union on either side needs `unsafe`.
+
+struct P {
+    a: u8
+    b: u8
+    c: u16
+}
+
+struct Ey {}
+
+enum Color: u8 {
+    Red
+    Green
+}
+
+bitstruct Flags: u8 {
+    lo: u4
+    hi: u4
+}
+
+fn toBits[T](x: T) u64 = bitcast(u64, x)
+
+pub fn main() {
+    // safe: numbers, floats, endian types, bitstructs, plain structs and arrays
+    let f: f32 = 1.0
+    assertEq(bitcast(u32, f), 0x3f800000)
+    assertTrue(bitcast(f64, 0x3ff0000000000000.u64) == 1.0)
+    let bytes: [2]u8 = [0x34, 0x12]
+    assertEq(bitcast(u16le, bytes).native, 0x1234)
+    assertEq(bitcast(Flags, 0x21.u8).lo, 2)
+    let p = P{a: 1, b: 2, c: 3}
+    let back = bitcast(P, bitcast([4]u8, p))
+    assertEq(back.a + back.b, 3)
+    assertEq(back.c, 3)
+    let parr = bitcast([4]u8, p)
+    assertEq(parr[0], 1)
+    assertEq(bitcast([4]u8, p)[1], 2)
+    assertEq(bitcast(u8, Ey{}), 0)
+    var z: [0]u8
+    assertEq(bitcast(u8, z), 0)
+    assertEq(toBits(42), 42)
+    assertEq(toBits(1.0), 0x3ff0000000000000)
+
+    // unsafe: bool, enum, union and pointer patterns are the caller's responsibility
+    assertTrue(unsafe { bitcast(bool, 1.u8) })
+    assertTrue(unsafe { bitcast(Color, 1.u8) } == Color.Green)
+    assertEq(unsafe { bitcast(u8, Color.Green) }, 1)
+    let u: u32 | None = 7
+    let bits = unsafe { bitcast(u64, u) }
+    assertEq(unsafe { bitcast(u32 | None, bits) } or 0, 7)
+    var v: u32 = 42
+    let ptr = unsafe { bitcast(*const u32, &v) }
+    assertEq(unsafe { *ptr }, 42)
+    assertEq(unsafe { bitcast(usize, ptr) }, unsafe { bitcast(usize, &v) })
+
+    os.println("BITCAST_OK")
+}

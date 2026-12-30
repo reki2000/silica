@@ -339,7 +339,7 @@ fn target(p: *const u8) u64 = 0
 pub fn ok() u64 {
     let f = &helper
     let g = &helper
-    let p = bitcast(*const u8, f)
+    let p = unsafe { bitcast(*const u8, f) }
     let _ = g
     become target(p)
 }

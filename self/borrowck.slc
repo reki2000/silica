@@ -108,13 +108,16 @@ fn typeLayout(prog: CheckedProg, tid: u32, depth: u32) (u64, u64) {
         TyKind.Vec => (16, 16)
         TyKind.Array => {
             let e = typeLayout(prog, ti.elem, depth + 1)
-            (e.0 * ti.arrLen, e.1)
+            // codegen declares `[0]T` as `[1]T`, so it takes one element of room
+            (e.0 * if ti.arrLen == 0 { 1 } else { ti.arrLen }, e.1)
         }
         TyKind.BitStruct => typeLayout(prog, prog.bitstructs[ti.declId].backingType, depth + 1)
         TyKind.Struct => {
             var size: u64 = 0
             var align: u64 = 1
             let st = prog.structs[ti.declId]
+            // codegen gives a fieldless struct a dummy byte
+            if st.fieldsLen == 0 { return (1, 1) }
             for i in 0..<st.fieldsLen {
                 let f = typeLayout(prog, prog.structFields[(st.fieldsStart + i).usize].typeId, depth + 1)
                 size = alignUp(size, f.1) + f.0
@@ -237,6 +240,60 @@ fn typeIsScalar(prog: CheckedProg, tid: u32) bool {
         TyKind.Bool | TyKind.Int | TyKind.Float | TyKind.Endian | TyKind.Ptr | TyKind.BitStruct | TyKind.UntypedInt | TyKind.UntypedFloat => true
         TyKind.Enum => !prog.enums[ti.declId].hasPayloads
         _ => false
+    }
+}
+
+// How a type may take part in a `bitcast`: 0 = every bit pattern is a value of the type, so the
+// cast is safe; 1 = some patterns are not values (a pointer, a `bool`, a tag), so the cast needs
+// `unsafe`; 2 = the cast is never allowed, because the value owns memory, forbids a copy, or has
+// no bits to reinterpret. The parts of a composite type decide, except that a pointer or a slice
+// does not look at what it points at.
+fn bitcastClass(ast: Ast, prog: CheckedProg, tid: u32, depth: u32) u32 {
+    if tid == NO_ID || tid == TY_ERROR || tid.usize >= prog.types.infos.len || depth > 32 {
+        return 0
+    }
+    let ti = prog.types.infos[tid]
+    if ti.kind {
+        TyKind.Int | TyKind.Float | TyKind.Endian | TyKind.BitStruct | TyKind.Vec | TyKind.UntypedInt | TyKind.UntypedFloat => 0
+        TyKind.Bool | TyKind.Ptr | TyKind.FnPtr | TyKind.Str | TyKind.Slice => 1
+        TyKind.String | TyKind.List | TyKind.Map | TyKind.Own | TyKind.View | TyKind.Interface | TyKind.Void | TyKind.NoneType => 2
+        TyKind.Array => bitcastClass(ast, prog, ti.elem, depth + 1)
+        TyKind.Option => {
+            let inner = bitcastClass(ast, prog, ti.elem, depth + 1)
+            if inner == 2 { 2 } else { 1 }
+        }
+        TyKind.Struct => {
+            let st = prog.structs[ti.declId]
+            if st.dropFnId != NO_ID || structHasAttr(ast, prog, ti.declId, "linear") ||
+                structHasAttr(ast, prog, ti.declId, "noncopy") {
+                return 2
+            }
+            var worst: u32 = 0
+            for i in 0..<st.fieldsLen {
+                let c = bitcastClass(ast, prog, prog.structFields[(st.fieldsStart + i).usize].typeId, depth + 1)
+                if c > worst { worst = c }
+            }
+            worst
+        }
+        TyKind.Enum => {
+            let en = prog.enums[ti.declId]
+            for i in 0..<en.variantsLen {
+                let v = prog.enumVariants[(en.variantsStart + i).usize]
+                for j in 0..<v.payloadsLen {
+                    if bitcastClass(ast, prog, prog.u32Pool[(v.payloadsStart + j).usize], depth + 1) == 2 { return 2 }
+                }
+            }
+            1
+        }
+        TyKind.Tuple | TyKind.Union => {
+            var worst: u32 = if ti.kind == TyKind.Union { 1 } else { 0 }
+            for i in 0..<ti.elemsLen {
+                let c = bitcastClass(ast, prog, prog.types.elemPool[(ti.elemsStart + i).usize], depth + 1)
+                if c > worst { worst = c }
+            }
+            worst
+        }
+        _ => 2
     }
 }
 
@@ -1703,7 +1760,13 @@ impl BorrowChecker {
                 self.diverged = diverged
             }
             ExprKind.Call | ExprKind.MethodCall | ExprKind.TypeAssoc | ExprKind.EnumShorthand => self.checkCall(ast, prog, eid, false, mut diags)
-            ExprKind.Bitcast | ExprKind.IsTest => self.check(ast, prog, ex.lhsId, false, mut diags)
+            ExprKind.Bitcast => {
+                self.check(ast, prog, ex.lhsId, false, mut diags)
+                if bitcastClass(ast, prog, er.auxId, 0) == 1 || bitcastClass(ast, prog, prog.exprTypes[ex.lhsId], 0) == 1 {
+                    self.needUnsafe(ex.sp, "`bitcast` to or from a pointer, `bool`, `enum`, union, `Str` or slice requires an `unsafe` block or `unsafe fn`", mut diags)
+                }
+            }
+            ExprKind.IsTest => self.check(ast, prog, ex.lhsId, false, mut diags)
             ExprKind.ReturnExpr => {
                 self.checkReturned(ast, prog, ex.lhsId, mut diags)
                 self.checkLinearConsumed(0, 0, ex.sp, "returning", mut diags)

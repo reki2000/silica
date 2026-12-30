@@ -52,7 +52,7 @@ impl JoinHandle[T] {
 // ---- pipes ----
 
 fn first(data: []u8) *const u8 =
-    if data.len == 0 { bitcast(*const u8, 0.usize) } else { &data[0] }
+    if data.len == 0 { unsafe { bitcast(*const u8, 0.usize) } } else { &data[0] }
 
 /// The name space of `Pipe[T].new`.
 pub struct Pipe[T] {

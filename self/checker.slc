@@ -4658,8 +4658,25 @@ impl CheckerState {
             }
             ExprKind.Bitcast => {
                 let dst = self.resolveType(mut ast, ex.extraId, mut diags)
+                var src = TY_ERROR
                 if ex.lhsId != NO_ID {
-                    let _ = self.checkExpr(mut ast, ex.lhsId, NO_ID, mut diags)
+                    src = self.checkExpr(mut ast, ex.lhsId, NO_ID, mut diags)
+                }
+                if dst != TY_ERROR && src != TY_ERROR {
+                    for t in [dst, src] {
+                        if bitcastClass(ast, self.prog, t, 0) == 2 {
+                            if typeHas(ast, self.prog, t, TypeTrait.NoCopy, 0) {
+                                self.err(mut diags, ex.sp, move f"`bitcast` cannot involve `{self.prog.types.nameOf(t)}`, which owns memory or forbids a copy")
+                            } else {
+                                self.err(mut diags, ex.sp, move f"`bitcast` cannot involve `{self.prog.types.nameOf(t)}`, which has no bits to reinterpret")
+                            }
+                        }
+                    }
+                    let dstSize = typeLayout(self.prog, dst, 0).0
+                    let srcSize = typeLayout(self.prog, src, 0).0
+                    if dstSize != srcSize {
+                        self.err(mut diags, ex.sp, move f"`bitcast` needs the same size on both sides: `{self.prog.types.nameOf(dst)}` is {dstSize} byte(s), `{self.prog.types.nameOf(src)}` is {srcSize} byte(s)")
+                    }
                 }
                 self.prog.exprRes[eid] = mkExprRes(ResKind.Bitcast, ex.lhsId, dst, false)
                 res = dst
