@@ -13,7 +13,7 @@ Prioritized core principles:
 3. **Minimal symbols & keywords with low real-world boilerplate**:
    Unify overlapping mechanisms to keep symbols and reserved words small (`T | E` + `None` unions, flow-sensitive narrowing, unified `if` branching with `=>` / `_ =>`, contextual `is` and built-in `None` without reserving new keywords) while eliminating frequent boilerplate (optional semicolons, `()` omission on reads, `..` cascades, and `or` default/failure coalescing).
 4. **"What you see is what runs" transparency & unambiguous grammar for fast compilation**:
-   No implicit numeric conversions or hidden runtime costs (no implicit union-to-union retagging or silent copies); memory layout, control flow, and ownership transfers remain visible in source. An unambiguous grammar (minimal lookahead, local type inference, single-pass linear analysis) keeps compile times fast and the compiler simple enough to self-host (`self/`). `--debug` enables thorough runtime checks with zero release overhead.
+   No implicit conversion or copy that can lose information or hide a large cost. What converts by itself is only what cannot change the value: an integer widens to a type that holds all its values (never from an expression that may have wrapped, such as `a * b`), and a union converts to a larger union that contains all its members. Plain data copies at any size, as a small value does; the compiler leaves out a copy that nobody can notice and warns about one over 64 bytes that stays (`W0204`, silenced by writing `.clone`). Narrowing, sign-changing and bit reinterpretation (`bitcast`) stay explicit, and memory layout, control flow, and ownership transfers remain visible in source. An unambiguous grammar (minimal lookahead, local type inference, single-pass linear analysis) keeps compile times fast and the compiler simple enough to self-host (`self/`). `--debug` enables thorough runtime checks with zero release overhead.
 
 ### Concrete Syntax Rules
 
@@ -380,7 +380,7 @@ A `let` variable, a parameter without `mut` or `move`, a loop variable, and a na
   | Any other type | borrow | `move s` or `s.clone` (`E0305`) |
 
   - `move` can be left out when a function returns a variable of its own, also in a tuple (`return (a, b)`), and when a block gives a variable declared in it.
-  - `or` takes the value out of its operand without `move` (when binding `x or e => ...` on an existing variable, `e` borrows `x` unless written `move x or e => ...`, matching `if` pattern bindings).
+  - `or` takes the value out of its operand without `move` (when binding `x or e => ...` on an existing variable, `e` borrows `x` unless written `move x or e => ...`, matching `if` pattern bindings: `x` cannot be overwritten or moved before the last use of `e` (`E0302`), and a `Str` taken from `e` cannot escape (`E0301`). The same holds for a place behind a raw pointer, as in `p->res or e => ...`; only a temporary operand or `move` makes `e` owned, so `parse(s) or e => return e` still propagates the error).
   - The compiler leaves out the copy of `let c = s` if `s` does not change while `c` is in use. A copy of more than 64 bytes that stays gives a warning (`W0204`); write `s.clone` if it is intended.
 - **Explicit copies**: These methods copy plain data:
   - `value.clone` copies an array or a struct: `saved = regs.clone`.
