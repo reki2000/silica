@@ -16,7 +16,7 @@ struct Big {
     a: [20]u64
 }
 
-fn deviceMain(move rx: thread.PipeReceiver[ToDevice], move tx: thread.PipeSender[FromDevice], move status: thread.LatchSender[Big], salt: u32) u64 {
+fn deviceMain(move rx: thread.PipeReceiver[ToDevice], move tx: thread.PipeSender[FromDevice], move status: thread.LatchSender[Big], salt: u32) -> u64 {
     var pipe = move rx
     var out = move tx
     var st = move status

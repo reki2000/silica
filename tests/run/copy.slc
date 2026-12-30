@@ -21,13 +21,13 @@ impl State {
     mut fn restore() { regs.copyFrom(saved) }
 }
 
-fn total(a: []u32) u32 {
+fn total(a: []u32) -> u32 {
     var n: u32 = 0
     for v in a { n += v }
     n
 }
 
-fn first(a: [32]u64) u64 = a[1]
+fn first(a: [32]u64) -> u64 = a[1]
 
 fn fill(mut dst: []u32, src: []u32) { dst.copyFrom(src) }
 
@@ -36,20 +36,20 @@ struct Regs {
 }
 
 impl Regs {
-    fn sum() u64 = a[0] + a[1]
+    fn sum() -> u64 = a[0] + a[1]
 }
 
-fn mix(mut dst: []u64, src: [16]u64) u64 {
+fn mix(mut dst: []u64, src: [16]u64) -> u64 {
     dst[0] = 100
     src[0]
 }
 
-fn mix2(mut dst: Regs, src: Regs) u64 {
+fn mix2(mut dst: Regs, src: Regs) -> u64 {
     dst.a[0] = 100
     src.a[0]
 }
 
-fn take(move s: Regs) u64 {
+fn take(move s: Regs) -> u64 {
     var t = move s
     t.a[0] = 50
     t.sum

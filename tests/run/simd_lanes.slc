@@ -5,7 +5,7 @@ const B: u32 = 1 << 4
 const T: [3]u32 = [A, B, 7]
 const N: i32 = -5
 
-fn main() i32 {
+fn main() -> i32 {
     let a = f64x2(1.5, -2.0)
     let b = f64x2.splat(2.0)
     var o: [2]f64 = [0.0, 0.0]

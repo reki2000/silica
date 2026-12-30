@@ -2,12 +2,12 @@
 package test
 
 @interp
-fn target(p: *const u64) u64 = unsafe { *p }
+fn target(p: Ptr[u64]) -> u64 = unsafe { p[0] }
 
 @interp
-pub fn foo(p: *const u64) u64 {
-    var local: u64 = 42
-    become target(&local)
+pub fn foo(p: Ptr[u64]) -> u64 {
+    var local: [1]u64 = [42]
+    become target(local.asPtr)
 }
 
 pub fn main() {}

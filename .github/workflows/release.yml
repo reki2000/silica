@@ -29,7 +29,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          version="$(sed -n 's/.*slc_version() Str = "v\(.*\)"/\1/p' self/version.slc)"
+          version="$(sed -n 's/.*slc_version() -> Str = "v\(.*\)"/\1/p' self/version.slc)"
           extension="$(jq -r .version editors/vscode/package.json)"
           if [ -z "$version" ] || [ "$version" != "$extension" ]; then
             echo "::error::the compiler is $version, but the extension is $extension"

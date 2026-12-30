@@ -26,7 +26,7 @@ struct Json {
 
 impl Json {
     // Gives the member `key` of the object `at`, or NO_ID.
-    fn get(at: u32, key: Str) u32 {
+    fn get(at: u32, key: Str) -> u32 {
         if at == NO_ID { return NO_ID }
         var i = self.nodes[at].first
         for i != NO_ID {
@@ -36,9 +36,9 @@ impl Json {
         NO_ID
     }
 
-    fn textOf(at: u32) String = if at == NO_ID { String.new } else { self.nodes[at].text.clone }
+    fn textOf(at: u32) -> String = if at == NO_ID { String.new } else { self.nodes[at].text.clone }
 
-    fn u32Of(at: u32) u32 = if at == NO_ID || self.nodes[at].num < 0 { 0 } else { self.nodes[at].num.u32 }
+    fn u32Of(at: u32) -> u32 = if at == NO_ID || self.nodes[at].num < 0 { 0 } else { self.nodes[at].num.u32 }
 }
 
 struct JsonReader {
@@ -48,7 +48,7 @@ struct JsonReader {
     out: Json
 }
 
-pub fn parseJson(src: String) (Json, bool) {
+pub fn parseJson(src: String) -> (Json, bool) {
     var r = JsonReader{pos: 0, ok: true, depth: 0, out: Json{nodes: List[JsonNode].new}}
     let _ = r.value(src)
     let ok = r.ok
@@ -56,7 +56,7 @@ pub fn parseJson(src: String) (Json, bool) {
 }
 
 impl JsonReader {
-    fn peek(src: String) u8 = if self.pos < src.len { src.byteAt(self.pos) } else { 0 }
+    fn peek(src: String) -> u8 = if self.pos < src.len { src.byteAt(self.pos) } else { 0 }
 
     mut fn skipSpace(src: String) {
         for self.pos < src.len {
@@ -66,7 +66,7 @@ impl JsonReader {
         }
     }
 
-    mut fn take(src: String, c: u8) bool {
+    mut fn take(src: String, c: u8) -> bool {
         self.skipSpace(src)
         if self.peek(src) != c { return false }
         self.pos += 1
@@ -83,12 +83,12 @@ impl JsonReader {
         }
     }
 
-    mut fn add(kind: JsonKind) u32 {
+    mut fn add(kind: JsonKind) -> u32 {
         self.out.nodes.push(JsonNode{kind: kind, num: 0, text: String.new, key: String.new, first: NO_ID, next: NO_ID})
         (self.out.nodes.len - 1).u32
     }
 
-    mut fn value(src: String) u32 {
+    mut fn value(src: String) -> u32 {
         self.skipSpace(src)
         let c = self.peek(src)
         if {
@@ -117,7 +117,7 @@ impl JsonReader {
     }
 
     // Reads an array or an object, whose first bracket is `open`.
-    mut fn list(src: String, open: u8) u32 {
+    mut fn list(src: String, open: u8) -> u32 {
         let isObj = open == '{'
         let close: u8 = if isObj { '}' } else { ']' }
         let at = self.add(if isObj { JsonKind.Obj } else { JsonKind.Arr })
@@ -149,7 +149,7 @@ impl JsonReader {
         at
     }
 
-    mut fn number(src: String) u32 {
+    mut fn number(src: String) -> u32 {
         let at = self.add(JsonKind.Num)
         let start = self.pos
         let neg = self.peek(src) == '-'
@@ -170,7 +170,7 @@ impl JsonReader {
         at
     }
 
-    mut fn hex4(src: String) u32 {
+    mut fn hex4(src: String) -> u32 {
         var v: u32 = 0
         for _i in 0..<4 {
             let c = self.peek(src)
@@ -184,7 +184,7 @@ impl JsonReader {
         v
     }
 
-    mut fn string(src: String) String {
+    mut fn string(src: String) -> String {
         var s = String.new
         self.pos += 1
         for self.pos < src.len {
@@ -220,7 +220,7 @@ impl JsonReader {
     }
 }
 
-fn hexValue(c: u8) u32 = if { c <= '9' => (c - '0').u32, c <= 'F' => (c - 'A' + 10).u32, _ => (c - 'a' + 10).u32 }
+fn hexValue(c: u8) -> u32 = if { c <= '9' => (c - '0').u32, c <= 'F' => (c - 'A' + 10).u32, _ => (c - 'a' + 10).u32 }
 
 fn pushUtf8(mut out: String, cp: u32) {
     if {

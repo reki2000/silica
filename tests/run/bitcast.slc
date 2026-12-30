@@ -21,7 +21,7 @@ bitstruct Flags: u8 {
     hi: u4
 }
 
-fn toBits[T](x: T) u64 = bitcast(u64, x)
+fn toBits[T](x: T) -> u64 = bitcast(u64, x)
 
 pub fn main() {
     // safe: numbers, floats, endian types, bitstructs, plain structs and arrays
@@ -51,10 +51,10 @@ pub fn main() {
     let u: u32 | None = 7
     let bits = unsafe { bitcast(u64, u) }
     assertEq(unsafe { bitcast(u32 | None, bits) } or 0, 7)
-    var v: u32 = 42
-    let ptr = unsafe { bitcast(*const u32, &v) }
-    assertEq(unsafe { *ptr }, 42)
-    assertEq(unsafe { bitcast(usize, ptr) }, unsafe { bitcast(usize, &v) })
+    var v: [1]u32 = [42]
+    let ptr = unsafe { bitcast(Ptr[u32], v.asPtr) }
+    assertEq(unsafe { ptr[0] }, 42)
+    assertEq(unsafe { bitcast(usize, ptr) }, unsafe { bitcast(usize, v.asPtr) })
 
     os.println("BITCAST_OK")
 }

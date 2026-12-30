@@ -13,11 +13,11 @@ fn num(v: u64) {
     os.println(s)
 }
 
-fn half(n: u32) u32 | None {
+fn half(n: u32) -> u32 | None {
     if n % 2 == 0 { n / 2 } else { none }
 }
 
-fn early(n: u32) u32 | None {
+fn early(n: u32) -> u32 | None {
     if n == 0 { return none }
     if n == 1 { return 10 }
     if n {
@@ -27,7 +27,7 @@ fn early(n: u32) u32 | None {
     }
 }
 
-fn color(n: u32) Color | None {
+fn color(n: u32) -> Color | None {
     if n {
         0 => .Red
         1 => .Green
@@ -35,13 +35,13 @@ fn color(n: u32) Color | None {
     }
 }
 
-fn label(n: u32) String | None {
+fn label(n: u32) -> String | None {
     if n == 0 { return none }
     let s = String.from("label")
     move s
 }
 
-fn size(s: String | None) usize {
+fn size(s: String | None) -> usize {
     if s {
         v: String => v.len
         none => 0
@@ -55,21 +55,21 @@ fn show(o: u32 | None) {
     }
 }
 
-fn has(o: u32 | None) bool {
+fn has(o: u32 | None) -> bool {
     if o {
         u32 => true
         none => false
     }
 }
 
-fn must(o: u32 | None) u32 {
+fn must(o: u32 | None) -> u32 {
     if o {
         v: u32 => v
         none => os.exit(1)
     }
 }
 
-fn stop() u32 {
+fn stop() -> u32 {
     os.exit(1)
 }
 

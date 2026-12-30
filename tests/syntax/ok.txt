@@ -12,24 +12,24 @@ error enum ParseError { Eof, Bad }
 type Result[T] = T | ParseError
 bitstruct B: u8 { op: u4[7:4], _: u1 = 0, fn: u3 }
 view V of P { mut a, b as W }
-interface I { mut fn tick(); fn get() u32 }
-impl[T] P[T, 4] { fn new() P[T, 4] = P{a, b: 1} }
+interface I { mut fn tick(); fn get() -> u32 }
+impl[T] P[T, 4] { fn new() -> P[T, 4] = P{a, b: 1} }
 impl I for P { mut fn tick() {} }
 impl y.I for P { mut fn tick() {} }
 const N: usize = 0x1F + 0b1 + 0o17 + 1_000
-unsafe fn f(p: *const u8, q: *mut [4]u8, mut s: []u8, move o: Own[u8]) (u8, bool) { (1, true) }
-extern "C" { fn puts(p: *const u8) i32 }
-fn id[T](x: T) T = x
+unsafe fn f(p: Ptr[u8], q: mut Ptr[[4]u8], mut s: []u8, move o: List[u8]) -> (u8, bool) { (1, true) }
+extern "C" { fn puts(p: Ptr[u8] | None) -> i32 }
+fn id[T](x: T) -> T = x
 === contextual_keywords
 package a
 struct S { while: u32, switch: u32, of: u32, as: u32, view: u32, default: u32, error: u32, is: u32, bits: u32, in: u32 }
-fn f(view: u32, of: u32, as: u32, error: u32) u32 {
+fn f(view: u32, of: u32, as: u32, error: u32) -> u32 {
     let default = view + of
     let not = as
     default + not + error
 }
-fn view(x: u32) u32 = x
-fn g(s: S) u32 {
+fn view(x: u32) -> u32 = x
+fn g(s: S) -> u32 {
     view(s.view)
     if s.default {
     1 => s.as
@@ -38,10 +38,12 @@ fn g(s: S) u32 {
 }
 === line_continuation
 package a
-fn f(a: u32, b: u32) u32 {
+fn f(a: u32, b: u32) -> u32 {
     let x = a
         + b
         / 2
+        * 3
+        & 7
         | 3
     let y = a == 1
         && b == 2
@@ -55,12 +57,12 @@ fn f(a: u32, b: u32) u32 {
     let w = x
         .y
         .z()
-    *p = 1
+    p[0] = 1
     -a
 }
 === branching
 package a
-fn f(x: u32, e: E) u32 {
+fn f(x: u32, e: E) -> u32 {
     if x == 1 { 1 } else if x == 2 { 2 } else { 3 }
     if { x == 1, x == 2 => 1; y => 2
     _ => 3 }
@@ -89,7 +91,7 @@ fn f(x: u32, e: E) u32 {
     }
     if (a, b) {
     (1, 2) if c => 1
-    (P{a: x, ..}, _) => x
+    (P{a: x}, _) => x
     _ => 0
     }
     if u {
@@ -115,7 +117,7 @@ fn f() {
 }
 === types
 package a
-fn f(a: u32 | None, b: (u32 | None) | E, c: [](u32 | None), d: List[u32 | None], e: Map[String, []u8], g: List[*const u8], h: (u32, u8)) (u8 | None) {
+fn f(a: u32 | None, b: (u32 | None) | E, c: [](u32 | None), d: List[u32 | None], e: Map[String, []u8], g: List[Ptr[u8]], h: (u32, u8)) -> (u8 | None) {
     let x: u8 | None = none
     let y: List[[]u8] = List[[]u8].new
     let z = Map[String, List[u32]].new()
@@ -138,7 +140,7 @@ fn f() {
 }
 === shorthand_and_tests
 package a
-fn f(t: Tok) bool {
+fn f(t: Tok) -> bool {
     let x: Tok = .Ident
     g(.Eof, .Num)
     let a = t.kind == .Ident && t is Tok
@@ -156,15 +158,17 @@ fn f() {
 }
 === expressions
 package a
-fn f() u32 {
+fn f() -> u32 {
     let a = f"x={x:04x} {{}} {g("q")}"
     let b = x + 1
     let c = x or return 3
     let c2 = x or e => return e
     let c3 = x or e => { f(e); 0 }
     let d = P{a: 1, b}
-    let e = p->a + (*p).b + *q
-    let g = &mut x
+    let e = p.a + p[0].b + q[0]
+    let g = x.asMutPtr
+    let cl1 = fn(v: u32) => v + 1
+    let cl2 = fn() { g(1) }
     let h = sizeOf(u32) + offsetOf(P, a)
     let i = bitcast(u32, x)
     x <<= 3
@@ -180,21 +184,21 @@ fn f() u32 {
 package a
 struct S {
     a: fn()
-    b: fn(u32, mut S, move String, mut []u8) [2]u32
-    c: [4]fn(fn() u32) fn(u32)
+    b: fn(u32, mut S, move String, mut []u8) -> [2]u32
+    c: [4]fn(fn() -> u32) -> fn(u32)
 }
-fn pick(f: fn(u32) u32 | None) fn(u32) u32 {
-    let t = List[fn(u32) u32].new
-    let g: fn(u32) = &h
+fn pick(f: fn(u32) -> u32 | None) -> fn(u32) -> u32 {
+    let t = List[fn(u32) -> u32].new
+    let g: fn(u32) = h.asPtr
     if f {
-    p: fn(u32) u32 => p
-    fn() | none => &k
+    p: fn(u32) -> u32 => p
+    fn() | none => k.asPtr
     }
 }
 === package_names
 package a
 import y
-fn f(n: u32, c: y.Color) u32 {
+fn f(n: u32, c: y.Color) -> u32 {
     let a = if n {
     y.LO => 1
     3..<y.LO | y.LO..=y.HI => 2
@@ -209,16 +213,16 @@ fn f(n: u32, c: y.Color) u32 {
 package a
 struct S { n: u32 }
 interface I {
-    fn read() u32
+    fn read() -> u32
     mut fn write(v: u32)
-    move fn finish() u32
-    static fn zero() S
+    move fn finish() -> u32
+    static fn zero() -> S
 }
 impl S {
-    static fn zero() S = S{n: 0}
-    fn read() u32 = self.n
+    static fn zero() -> S = S{n: 0}
+    fn read() -> u32 = self.n
     mut fn write(v: u32) { self.n = v }
-    move fn finish() u32 = self.n
+    move fn finish() -> u32 = self.n
     unsafe mut fn raw() {}
 }
 === inferred_array_len
@@ -236,4 +240,4 @@ enum Color { Red, DarkBlue }
 error enum IoErr { Eof }
 bitstruct Flags: u8 { a: u8 }
 view Head of Box { val }
-interface Reader { fn read() u32 }
+interface Reader { fn read() -> u32 }

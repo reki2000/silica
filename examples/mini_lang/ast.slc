@@ -11,16 +11,16 @@ struct Arena {
     exprs: List[Expr] = List[Expr].new
 }
 
-pub fn newArena() Arena = Arena { .. }
+pub fn newArena() -> Arena = Arena{}
 
 impl Arena {
-    mut fn add(move e: Expr) u32 {
+    mut fn add(move e: Expr) -> u32 {
         let id = exprs.len.u32
         exprs.push(move e)
         id
     }
 
-    fn eval(id: u32, env: Map[String, u64]) u64 {
+    fn eval(id: u32, env: Map[String, u64]) -> u64 {
         if exprs[id] {
             IntLit{val} => val
             Var{name} => env.get(name) or 0

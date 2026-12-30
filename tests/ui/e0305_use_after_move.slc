@@ -1,9 +1,9 @@
 // expect-error: E0305
 package test
 
-fn consume(move x: Own[u64]) {}
+fn consume(move x: String) {}
 
-pub fn test(move x: Own[u64]) {
+pub fn test(move x: String) {
     consume(move x)
     consume(move x)
 }

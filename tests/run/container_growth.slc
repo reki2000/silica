@@ -2,7 +2,7 @@ package container_growth
 
 // Lists and maps while they grow, keys of every short length, and ranges up to the limit of a type.
 
-fn key(len: usize, seed: usize) String {
+fn key(len: usize, seed: usize) -> String {
     var s = String.new
     for i in 0..<len { s.pushByte(97 + ((i * 7 + seed) % 26).u8) }
     s
@@ -71,13 +71,13 @@ fn testRanges() {
 
 struct Point { x: i32, y: i32 }
 
-fn total(l: List[u32]) u32 {
+fn total(l: List[u32]) -> u32 {
     var sum: u32 = 0
     for x in l { sum += x }
     sum
 }
 
-fn make() List[u32] {
+fn make() -> List[u32] {
     var l = List[u32].new
     l.push(5)
     l.push(6)

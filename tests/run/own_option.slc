@@ -7,12 +7,12 @@ struct Point {
 
 struct Node {
     val: u32
-    next: Own[Node] | None
+    next: Ptr[Node] | None
 }
 
-fn makeOptOwn(v: u32, someFlag: bool) Own[u64] | None {
+fn makeOptPtr(arr: [1]u64, someFlag: bool) -> Ptr[u64] | None {
     if someFlag {
-        return Own[u64].new(v.u64)
+        return arr.asPtr
     }
     none
 }
@@ -34,35 +34,33 @@ pub fn main() {
     assertEq(pt.x.u64, 4)
     assertEq(pt.y.u64, 6)
 
-    // 2. Own[T] | None 8-byte niche layout (0 tag bytes, NULL == None)
+    // 2. Ptr[T] | None 8-byte niche layout (0 tag bytes, NULL == None)
+    assertEq(sizeOf(Ptr[u64] | None), 8)
+    assertEq(sizeOf(mut Ptr[u64] | None), 8)
 
-    let o1 = makeOptOwn(77, true)
-    assertTrue(o1 != none)
+    let v1: [1]u64 = [77]
+    let v2: [1]u64 = [99]
+    let o1 = makeOptPtr(v1, true)
     assertTrue(o1 != none)
     if o1 != none {
-        assertEq(*o1, 77)
+        assertEq(unsafe { o1[0] }, 77)
     } else {
         assertTrue(false)
     }
 
-    let o2 = makeOptOwn(0, false)
+    let o2 = makeOptPtr(v1, false)
     assertTrue(o2 == none)
-    assertTrue(o2 == none)
-    let fb = o2 or Own[u64].new(99)
-    assertEq(*fb, 99)
+    let fb = o2 or v2.asPtr
+    assertEq(unsafe { fb[0] }, 99)
 
-    // 3. Recursive Own[Node] | None linked list with automatic recursive drop
-    let tail = Own[Node].new(Node{val: 20, next: none})
-    let head = Node{val: 10, next: move tail}
+    // 3. Ptr[Node] | None linked list node access
+    let tail = Node{val: 20, next: none}
+    let head = Node{val: 10, next: tail.asPtr}
     assertEq(head.val.u64, 10)
-    if head.next != none {
-        // verify non-null via ?? / switch
-    }
-    let n2 = head.next
-    if n2 {
-        Own[Node] =>
-            assertEq(n2.val.u64, 20)
-        _ =>
+    if head.next {
+        n2: Ptr[Node] =>
+            assertEq(unsafe { n2.val.u64 }, 20)
+        none =>
             assertTrue(false)
     }
 

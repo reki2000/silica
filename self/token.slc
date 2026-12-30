@@ -106,16 +106,16 @@ struct Token {
     afterNl: bool
 }
 
-pub fn tokSpan(tok: Token) Span = Span{fileId: tok.fileId, start: tok.start, end: tok.end}
+pub fn tokSpan(tok: Token) -> Span = Span{fileId: tok.fileId, start: tok.start, end: tok.end}
 
-pub fn tokText(sm: SourceMap, tok: Token) String {
+pub fn tokText(sm: SourceMap, tok: Token) -> String {
     if tok.fileId == NO_ID || tok.fileId.usize >= sm.files.len {
         return String.new
     }
     String.fromSlice(sm.files[tok.fileId].src, tok.start.usize, tok.end.usize)
 }
 
-pub fn lookupKeyword(s: String) TokKind {
+pub fn lookupKeyword(s: String) -> TokKind {
     if s {
         "package" => TokKind.Package
         "import" => TokKind.Import
@@ -150,7 +150,7 @@ pub fn lookupKeyword(s: String) TokKind {
     }
 }
 
-pub fn tokKindName(k: TokKind) Str {
+pub fn tokKindName(k: TokKind) -> Str {
     if k {
         TokKind.Invalid => "Invalid"
         TokKind.EOF => "EOF"

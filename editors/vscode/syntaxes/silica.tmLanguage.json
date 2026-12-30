@@ -369,7 +369,7 @@
         },
         {
           "name": "support.type.silica",
-          "match": "\\b(?:Str|String|List|Map|Own|None)\\b"
+          "match": "\\b(?:Str|String|List|Map|Ptr|None)\\b"
         },
         {
           "name": "variable.other.constant.silica",
@@ -401,7 +401,7 @@
       "patterns": [
         {
           "name": "keyword.operator.arrow.silica",
-          "match": "=>"
+          "match": "=>|->"
         },
         {
           "name": "keyword.operator.silica",

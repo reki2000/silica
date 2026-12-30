@@ -84,7 +84,6 @@ enum TypeKind {
     Option
     Union
     Tuple
-    Own
     List
     Map
     ConstArg
@@ -346,7 +345,7 @@ struct BitSegNode {
 }
 
 // Gives the bits that a part of `bits(...)` covers, or 0 if its type is not an integer type.
-fn bitSegWidth(ast: Ast, seg: BitSegNode) u32 {
+fn bitSegWidth(ast: Ast, seg: BitSegNode) -> u32 {
     var w: u32 = 0
     if seg.kind == BitSegKind.Raw {
         let txt = ast.strs[seg.textId].clone
@@ -420,7 +419,7 @@ struct Ast {
     strs: List[String]
 }
 
-pub fn newAst() Ast {
+pub fn newAst() -> Ast {
     Ast{
         files: List[AstFile].new,
         noColon: List[Span].new,
@@ -449,19 +448,19 @@ pub fn newAst() Ast {
 }
 
 impl Ast {
-    mut fn internStr(move s: String) u32 {
+    mut fn internStr(move s: String) -> u32 {
         let id = self.strs.len.u32
         self.strs.push(move s)
         id
     }
 
-    mut fn pushU32(v: u32) u32 {
+    mut fn pushU32(v: u32) -> u32 {
         let id = self.u32Pool.len.u32
         self.u32Pool.push(v)
         id
     }
 
-    mut fn commitU32s(items: List[u32]) (u32, u32) {
+    mut fn commitU32s(items: List[u32]) -> (u32, u32) {
         let start = self.u32Pool.len.u32
         for i in 0..<items.len {
             self.u32Pool.push(items[i])
@@ -469,127 +468,127 @@ impl Ast {
         (start, items.len.u32)
     }
 
-    mut fn addFile(f: AstFile) u32 {
+    mut fn addFile(f: AstFile) -> u32 {
         let id = self.files.len.u32
         self.files.push(f)
         id
     }
 
-    mut fn addAttr(a: AttrNode) u32 {
+    mut fn addAttr(a: AttrNode) -> u32 {
         let id = self.attrs.len.u32
         self.attrs.push(a)
         id
     }
 
-    mut fn addFstringPart(p: FStringPartNode) u32 {
+    mut fn addFstringPart(p: FStringPartNode) -> u32 {
         let id = self.fstringParts.len.u32
         self.fstringParts.push(p)
         id
     }
 
-    mut fn addStructPatField(p: StructPatField) u32 {
+    mut fn addStructPatField(p: StructPatField) -> u32 {
         let id = self.structPatFields.len.u32
         self.structPatFields.push(p)
         id
     }
 
-    mut fn addDecl(d: DeclNode) u32 {
+    mut fn addDecl(d: DeclNode) -> u32 {
         let id = self.decls.len.u32
         self.decls.push(d)
         id
     }
 
-    mut fn addField(f: FieldNode) u32 {
+    mut fn addField(f: FieldNode) -> u32 {
         let id = self.fields.len.u32
         self.fields.push(f)
         id
     }
 
-    mut fn addVariant(v: VariantNode) u32 {
+    mut fn addVariant(v: VariantNode) -> u32 {
         let id = self.variants.len.u32
         self.variants.push(v)
         id
     }
 
-    mut fn addBitField(bf: BitFieldNode) u32 {
+    mut fn addBitField(bf: BitFieldNode) -> u32 {
         let id = self.bitFields.len.u32
         self.bitFields.push(bf)
         id
     }
 
-    mut fn addViewField(vf: ViewFieldNode) u32 {
+    mut fn addViewField(vf: ViewFieldNode) -> u32 {
         let id = self.viewFields.len.u32
         self.viewFields.push(vf)
         id
     }
 
-    mut fn addParam(p: ParamNode) u32 {
+    mut fn addParam(p: ParamNode) -> u32 {
         let id = self.params.len.u32
         self.params.push(p)
         id
     }
 
-    mut fn addType(t: TypeNode) u32 {
+    mut fn addType(t: TypeNode) -> u32 {
         let id = self.types.len.u32
         self.types.push(t)
         id
     }
 
-    mut fn addStmt(s: StmtNode) u32 {
+    mut fn addStmt(s: StmtNode) -> u32 {
         let id = self.stmts.len.u32
         self.stmts.push(s)
         id
     }
 
-    mut fn addExpr(e: ExprNode) u32 {
+    mut fn addExpr(e: ExprNode) -> u32 {
         let id = self.exprs.len.u32
         self.exprs.push(e)
         id
     }
 
-    mut fn addCallArg(a: CallArgNode) u32 {
+    mut fn addCallArg(a: CallArgNode) -> u32 {
         let id = self.callArgs.len.u32
         self.callArgs.push(a)
         id
     }
 
-    mut fn addStructInit(si: StructInitNode) u32 {
+    mut fn addStructInit(si: StructInitNode) -> u32 {
         let id = self.structInits.len.u32
         self.structInits.push(si)
         id
     }
 
-    mut fn addArm(arm: SwitchArmNode) u32 {
+    mut fn addArm(arm: SwitchArmNode) -> u32 {
         let id = self.arms.len.u32
         self.arms.push(arm)
         id
     }
 
-    mut fn addCaseItem(item: CaseItemNode) u32 {
+    mut fn addCaseItem(item: CaseItemNode) -> u32 {
         let id = self.caseItems.len.u32
         self.caseItems.push(item)
         id
     }
 
-    mut fn addBitSeg(seg: BitSegNode) u32 {
+    mut fn addBitSeg(seg: BitSegNode) -> u32 {
         let id = self.bitSegs.len.u32
         self.bitSegs.push(seg)
         id
     }
 
-    mut fn addCascadeStep(st: CascadeStepNode) u32 {
+    mut fn addCascadeStep(st: CascadeStepNode) -> u32 {
         let id = self.cascadeSteps.len.u32
         self.cascadeSteps.push(st)
         id
     }
 
-    mut fn addAsmOp(op: AsmOpNode) u32 {
+    mut fn addAsmOp(op: AsmOpNode) -> u32 {
         let id = self.asmOps.len.u32
         self.asmOps.push(op)
         id
     }
 
-    mut fn cloneStmt(sid: u32) u32 {
+    mut fn cloneStmt(sid: u32) -> u32 {
         if sid == NO_ID || sid.usize >= self.stmts.len {
             return NO_ID
         }
@@ -614,7 +613,7 @@ impl Ast {
         self.addStmt(s)
     }
 
-    mut fn cloneExpr(eid: u32) u32 {
+    mut fn cloneExpr(eid: u32) -> u32 {
         if eid == NO_ID || eid.usize >= self.exprs.len {
             return NO_ID
         }

@@ -43,12 +43,12 @@ view CpuBus of Pocket8 {
 }
 
 interface Bus {
-    fn read8(addr: u16) u8
+    fn read8(addr: u16) -> u8
     mut fn write8(addr: u16, val: u8)
 }
 
 impl Bus for CpuBus {
-    fn read8(addr: u16) u8 =
+    fn read8(addr: u16) -> u8 =
         if addr { 0x8000..=0x80FF => ppu.vram[addr.u8], _ => ram[addr] }
 
     mut fn write8(addr: u16, val: u8) {
@@ -57,7 +57,7 @@ impl Bus for CpuBus {
 }
 
 impl Sm83 {
-    fn getReg8(id: u3, bus: Bus) u8 =
+    fn getReg8(id: u3, bus: Bus) -> u8 =
         if id {
             0 => bc.hi
             1 => bc.lo
@@ -83,7 +83,7 @@ impl Sm83 {
     }
 
     // Reads the byte at `pc` and goes past it.
-    mut fn fetch8(bus: Bus) u8 {
+    mut fn fetch8(bus: Bus) -> u8 {
         let v = bus.read8(pc)
         pc += 1
         v
@@ -96,11 +96,11 @@ impl Sm83 {
     }
 
     // Returns the clocks of an instruction, more if it accesses the memory.
-    static fn clocks(memory: bool) u32 = if memory { 8 } else { 4 }
+    static fn clocks(memory: bool) -> u32 = if memory { 8 } else { 4 }
 
-    fn taken(cond: u2) bool = if cond { 0 => f.z == 0, 1 => f.z == 1, 2 => f.c == 0, 3 => f.c == 1 }
+    fn taken(cond: u2) -> bool = if cond { 0 => f.z == 0, 1 => f.z == 1, 2 => f.c == 0, 3 => f.c == 1 }
 
-    mut fn stepOne(mut bus: Bus) u32 {
+    mut fn stepOne(mut bus: Bus) -> u32 {
         let op = fetch8(bus)
         if op {
             0x00 => 4
@@ -156,7 +156,7 @@ impl Sm83 {
     }
 }
 
-pub fn runInstruction(mut pm: Pocket8) u32 = pm.cpu.stepOne(mut pm)
+pub fn runInstruction(mut pm: Pocket8) -> u32 = pm.cpu.stepOne(mut pm)
 
 pub fn maskIndicesSimd(indices: [16]u8, mut outMasked: [16]u8) {
     let idxV = u8x16.load(indices)
@@ -166,39 +166,43 @@ pub fn maskIndicesSimd(indices: [16]u8, mut outMasked: [16]u8) {
 }
 
 extern "C" {
-    fn calloc(n: usize, size: usize) *mut u8
-    fn free(p: *mut u8)
+    fn calloc(n: usize, size: usize) -> mut Ptr[u8] | None
+    fn free(p: mut Ptr[u8] | None)
 }
 
 @export(flutter)
-pub fn p8Create() *mut Pocket8 = unsafe { bitcast(*mut Pocket8, calloc(1, sizeOf(Pocket8))) }
-
-@export(flutter)
-pub fn p8Destroy(pm: *mut Pocket8) {
-    unsafe { free(bitcast(*mut u8, pm)) }
+pub fn p8Create() -> mut Ptr[Pocket8] | None {
+    let raw = unsafe { calloc(1, sizeOf(Pocket8)) } or return none
+    unsafe { bitcast(mut Ptr[Pocket8], raw) }
 }
 
 @export(flutter)
-pub fn p8LoadRom(pm: *mut Pocket8, data: *const u8, len: usize) {
+pub fn p8Destroy(pm: mut Ptr[Pocket8] | None) {
+    let p = pm or return
+    unsafe { free(bitcast(mut Ptr[u8], p)) }
+}
+
+@export(flutter)
+pub fn p8LoadRom(pm: mut Ptr[Pocket8], data: Ptr[u8], len: usize) {
     unsafe {
-        for i in 0..<len.min(65536) { pm->ram[i] = data[i] }
+        for i in 0..<len.min(65536) { pm.ram[i] = data[i] }
     }
 }
 
 @export(flutter)
-pub fn p8Step(pm: *mut Pocket8) u32 = unsafe { runInstruction(mut *pm) }
+pub fn p8Step(pm: mut Ptr[Pocket8]) -> u32 = unsafe { runInstruction(mut pm[0]) }
 
 @export(flutter)
-pub fn p8GetA(pm: *const Pocket8) u8 = unsafe { pm->cpu.a }
+pub fn p8GetA(pm: Ptr[Pocket8]) -> u8 = unsafe { pm.cpu.a }
 
 @export(flutter)
-pub fn p8GetPc(pm: *const Pocket8) u16 = unsafe { pm->cpu.pc }
+pub fn p8GetPc(pm: Ptr[Pocket8]) -> u16 = unsafe { pm.cpu.pc }
 
 @export(flutter)
-pub fn p8GetFlags(pm: *const Pocket8) u8 = unsafe { pm->cpu.f.raw }
+pub fn p8GetFlags(pm: Ptr[Pocket8]) -> u8 = unsafe { pm.cpu.f.raw }
 
 @export(flutter)
-pub fn p8ColorizeRow(indices: *const u8, palette: *const u32, outRgba: *mut u32) {
+pub fn p8ColorizeRow(indices: Ptr[u8], palette: Ptr[u32], outRgba: mut Ptr[u32]) {
     var rawIdx: [16]u8 = [0; 16]
     var masked: [16]u8 = [0; 16]
     unsafe {
@@ -209,7 +213,7 @@ pub fn p8ColorizeRow(indices: *const u8, palette: *const u32, outRgba: *mut u32)
 }
 
 pub fn main() {
-    let pm = p8Create()
+    let pm = p8Create() or os.exit(1)
     let rom: [6]u8 = [
         0x3E, 0x0F,
         0x06, 0x01,
@@ -217,16 +221,16 @@ pub fn main() {
         0x76,
     ]
     unsafe {
-        p8LoadRom(pm, &rom[0], 6)
-        pm->ram
+        p8LoadRom(pm, rom.asPtr, 6)
+        pm.ram
         ..[10] = 0x55
         ..[11] = 0xAA
     }
-    assertEq(unsafe { pm->ram[10] }, 0x55)
-    assertEq(unsafe { pm->ram[11] }, 0xAA)
+    assertEq(unsafe { pm.ram[10] }, 0x55)
+    assertEq(unsafe { pm.ram[11] }, 0xAA)
 
     for _ in 0..<5 {
-        if unsafe { pm->cpu.halted } { break }
+        if unsafe { pm.cpu.halted } { break }
         p8Step(pm)
     }
 
@@ -244,7 +248,7 @@ pub fn main() {
     let pal: [4]u32 = [0xFF000000, 0xFF555555, 0xFFAAAAAA, 0xFFFFFFFF]
     var out: [16]u32 = [0; 16]
     unsafe {
-        p8ColorizeRow(&idx[0], &pal[0], &mut out[0])
+        p8ColorizeRow(idx.asPtr, pal.asPtr, out.asMutPtr)
     }
     assertEq(out[0], 0xFF000000)
     assertEq(out[1], 0xFF555555)

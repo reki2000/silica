@@ -7,7 +7,7 @@ pub struct Rect { p: units.Pair[u32] }
 pub struct Empty {}
 pub type Shape = Square | Rect | Empty
 
-pub fn area(s: Shape) u32 {
+pub fn area(s: Shape) -> u32 {
     if s {
         Square{side} => side * side
         Rect{p} => p.first * p.second
@@ -25,11 +25,11 @@ pub struct Grid {
     color: Color
 }
 
-pub fn grid(scale: u32) Grid {
+pub fn grid(scale: u32) -> Grid {
     var g = Grid{cells: [0, 0, 0], color: Color.Green}
     for i in 0..<units.SIDE { g.cells[i] = scale.scale + i.u32 }
     g
 }
 
 // a function of the same name is in `units` and in the program
-fn scale(n: u32) u32 = units.twice(n) + 1
+fn scale(n: u32) -> u32 = units.twice(n) + 1

@@ -1,0 +1,232 @@
+package main
+
+// Edge-case tests for potentially ambiguous grammar & semantic patterns:
+// 1. Closures `fn(...) => ...` / `{ ... }` nested with `if` arms, `or e =>`, union params, `mut []T`, `mut Ptr[T]`, struct literals
+// 2. Function pointer type precedence: `fn(u32) -> u32 | None` vs `fn(u32) -> (u32 | None)`, `fn(mut Ptr[u32], mut u32) -> mut Ptr[u32]`, higher-order `fn(fn(u32) -> u32) -> fn(u32) -> u32`
+// 3. Cascades `..` on temporaries, chained with `or`, binary ops, pointer deref, and inside conditions
+// 4. Pointers: shadowing free fn with local before `.asPtr`, UFCS on `Ptr[S]` without `unsafe`, pointer-to-array `Ptr[[3]u32] | None`, `[0]T.asPtr`, `p + 2 - 1 == q` precedence
+// 5. Generics: `Mixed[A | B, FLAG_A | FLAG_B]` and `Mixed[Box[u32 | None], LUT[1] + LUT[0]]`
+// 6. Grouping `(T)` / `(expr)` vs 2+ element tuples
+// 7. ASI: leading `*` and `&` continue the line; `-` continues inside parens
+
+const FLAG_A: usize = 1
+const FLAG_B: usize = 2
+const LUT: [4]usize = [2, 3, 4, 5]
+
+struct A { v: u32 }
+struct B { v: u32 }
+type AB = A | B
+
+struct Box[T] { val: T }
+struct Mixed[T, N: usize] { items: [N]T }
+
+struct Pair {
+    x: u32 = 1
+    y: u32 = 2
+}
+
+struct Holder {
+    opt: u32 | None
+    pair: Pair
+}
+
+fn inc(x: u32) -> u32 = x + 1
+fn dec(x: u32) -> u32 = x - 1
+fn shadowMe() -> u32 = 999
+
+fn maybeU32(flag: bool) -> u32 | None = if flag { 10 } else { none }
+
+fn applyU32(v: u32, f: fn(u32) -> u32) -> u32 = f(v)
+fn applyOpt(v: u32 | None, f: fn(u32 | None) -> u32) -> u32 = f(v)
+fn withSlice(mut s: []u32, f: fn(mut []u32)) { f(mut s) }
+fn withPtrAndMut(p: mut Ptr[u32], mut n: u32, f: fn(mut Ptr[u32], mut u32) -> mut Ptr[u32]) -> mut Ptr[u32] = f(p, mut n)
+fn makePairWith(v: u32, f: fn(u32) -> Pair) -> Pair = f(v)
+
+// Higher-order function pointer type returning a function pointer type
+fn pickOp(f: fn(u32) -> u32) -> fn(u32) -> u32 = f
+
+// UFCS helper taking Ptr[Pair] directly (no unsafe needed at call site)
+fn isValidPtr(p: Ptr[Pair]) -> bool = unsafe { p.x > 0 }
+
+fn acceptOptArrPtr(p: Ptr[[3]u32] | None) -> u32 {
+    let q = p or return 0
+    unsafe { q[1][2] }
+}
+
+fn acceptOptConstPtr(p: Ptr[u32] | None) -> u32 {
+    let q = p or return 0
+    unsafe { q[0] }
+}
+
+fn testClosuresAndPrecedence() {
+    // 1a. Closure inside `if` arms (mixing `=>` of arm and `=>` of closure)
+    let r1 = if 1.u32 {
+        1 => applyU32(10, fn(x) => x + 1)
+        _ => applyU32(10, fn(x) { x * 2 })
+    }
+    assertEq(r1, 11)
+
+    // 1b. Nested `if` with `=>` inside `fn(x) => ...`
+    let r2 = applyU32(0, fn(x) => if x { 0 => 42, _ => 7 })
+    assertEq(r2, 42)
+
+    // 1c. Closure inside `or e => ...`
+    let r3 = maybeU32(false) or _ => applyU32(5, fn(x) => x * 3)
+    assertEq(r3, 15)
+
+    // 1d. `or` inside closure body (`fn(x) => x or 99`, NOT `(fn(x) => x) or 99`)
+    assertEq(applyOpt(none, fn(v: u32 | None) => v or 99), 99)
+    assertEq(applyOpt(12, fn(v: u32 | None) => v or 99), 12)
+
+    // 1e. Closure with `mut []T` and `mut Ptr[T]` + `mut u32`
+    var buf: [3]u32 = [1, 2, 3]
+    withSlice(mut buf, fn(mut s: []u32) { s[1] = 20 })
+    assertEq(buf[1], 20)
+
+    var count: u32 = 1
+    let p2 = withPtrAndMut(buf.asMutPtr, mut count, fn(q: mut Ptr[u32], mut n: u32) {
+        n += 1
+        unsafe { q[0] = 77 }
+        q + 1
+    })
+    assertEq(count, 2)
+    assertEq(buf[0], 77)
+    assertEq(unsafe { p2[0] }, 20)
+
+    // 1f. Closure returning a struct literal directly after `=>`
+    let pr = makePairWith(8, fn(v) => Pair{x: v, y: v + 1})
+    assertEq(pr.x + pr.y, 17)
+
+    // 2a. `fn(u32) -> u32 | None` is `(fn(u32) -> u32) | None` (nullable fn ptr, 8 bytes)
+    assertEq(sizeOf(fn(u32) -> u32 | None), 8)
+    let optFn: fn(u32) -> u32 | None = inc.asPtr
+    let noneFn: fn(u32) -> u32 | None = none
+    assertTrue(optFn != none && noneFn == none)
+    if optFn is f: fn(u32) -> u32 {
+        assertEq(f(4), 5)
+    } else {
+        assertTrue(false)
+    }
+
+    // 2b. `fn(u32) -> (u32 | None)` is a non-null fn ptr returning `u32 | None`
+    let retOptFn: fn(bool) -> (u32 | None) = maybeU32.asPtr
+    assertEq(retOptFn(true) or 0, 10)
+    assertTrue(retOptFn(false) == none)
+
+    // 2c. Higher-order `fn(fn(u32) -> u32) -> fn(u32) -> u32`
+    let ho: fn(fn(u32) -> u32) -> fn(u32) -> u32 = pickOp.asPtr
+    let chosen = ho(dec.asPtr)
+    assertEq(chosen(10), 9)
+}
+
+fn testCascades() {
+    // Cascade on temporary struct literal with defaults, chained with `or` and binary ops
+    let p = Pair{} ..x = maybeU32(false) or 10 ..y = 3 + 4
+    assertEq(p.x, 10)
+    assertEq(p.y, 7)
+
+    // Cascade on array literal
+    let arr = [1.u32, 2, 3] ..[0] = 9 ..[2] += 5
+    assertEq(arr[0] + arr[1] + arr[2], 19)
+
+    // Cascade inside condition (parenthesized)
+    if (Pair{} ..x = 42).x == 42 {
+        assertTrue(true)
+    } else {
+        assertTrue(false)
+    }
+
+    // Cascade through pointer deref `p[0] ..x = ...`
+    var target = Pair{}
+    let tp = target.asMutPtr
+    unsafe { tp[0] ..x = 50 ..y = 60 }
+    assertEq(target.x + target.y, 110)
+}
+
+fn testPointersAndShadowing() {
+    // Local variable shadowing a free function name: `.asPtr` resolves to the local!
+    let shadowMe = Pair{x: 12, y: 34}
+    let lp: Ptr[Pair] = shadowMe.asPtr
+    assertEq(unsafe { lp.x + lp.y }, 46)
+
+    // UFCS on `Ptr[Pair]` does not collide with struct fields and works cleanly
+    assertTrue(lp.isValidPtr)
+
+    // Pointer-to-array `Ptr[[3]u32] | None` (niche-optimized)
+    assertEq(sizeOf(Ptr[[3]u32] | None), 8)
+    let mat: [2][3]u32 = [[1, 2, 3], [4, 5, 6]]
+    assertEq(acceptOptArrPtr(mat.asPtr), 6)
+    assertEq(acceptOptArrPtr(none), 0)
+
+    // Empty `[0]T` array `.asPtr` returns `Ptr[T] | None` == `none`
+    var zero: [0]u32
+    assertTrue(zero.asPtr == none)
+    assertTrue(zero.asMutPtr == none)
+
+    // Pointer arithmetic precedence: `p + 2 - 1 == q` and `p < q`
+    var nums: [4]u32 = [10, 20, 30, 40]
+    let p0: Ptr[u32] = nums.asPtr
+    let p1 = p0 + 1
+    assertTrue(p0 + 2 - 1 == p1)
+    assertTrue(p0 < p1 && p1 > p0 && p0 <= p1 && p1 >= p0)
+    assertEq(unsafe { (p0 + 2 - 1)[0] }, 20)
+
+    // `mut Ptr[u32]` -> `Ptr[u32]` -> `Ptr[u32] | None`
+    let mp: mut Ptr[u32] = nums.asMutPtr
+    let cp: Ptr[u32] = mp
+    assertEq(acceptOptConstPtr(cp), 10)
+
+    // Pointer field with `or`
+    var h = Holder{opt: none, pair: Pair{x: 3, y: 4}}
+    let hp = h.asMutPtr
+    assertEq(unsafe { hp.opt or 88 }, 88)
+    unsafe { hp.opt = 55 }
+    assertEq(unsafe { hp.opt or 88 }, 55)
+}
+
+fn testGenericsAndGrouping() {
+    // Both union type arg `A | B` and const bitwise OR `FLAG_A | FLAG_B` in the same `[...]`!
+    let m1: Mixed[A | B, FLAG_A | FLAG_B] = Mixed{items: [A{v: 1}, B{v: 2}, A{v: 3}]}
+    assertEq(m1.items.len, 3)
+
+    // Nested generic union type `Box[u32 | None]` + const array index expression `LUT[1] + LUT[0]`
+    let m2: Mixed[Box[u32 | None], LUT[1] + LUT[0]] = Mixed{items: [
+        Box{val: 1},
+        Box{val: none},
+        Box{val: 3},
+        Box{val: 4},
+        Box{val: 5},
+    ]}
+    assertEq(m2.items.len, 5)
+    assertEq(m2.items[0].val or 0, 1)
+    assertTrue(m2.items[1].val == none)
+
+    // Grouping `(T)` and `(expr)` are NOT 1-element tuples
+    let grouped: (u32 | None) = (42)
+    assertEq(grouped or 0, 42)
+    let groupedList: List[(u32)] = List[(u32)].new
+    assertEq(groupedList.len, 0)
+}
+
+fn testAsi() {
+    // Leading `*` and `&` continue the previous line; `-` continues inside parens
+    let a: u32 = 3
+    * 4
+    * 5
+    let b: u32 = 0xF0
+    & 0x3C
+    let c: i32 = (100
+        -42)
+    assertEq(a, 60)
+    assertEq(b, 0x30)
+    assertEq(c, 58)
+}
+
+pub fn main() {
+    testClosuresAndPrecedence()
+    testCascades()
+    testPointersAndShadowing()
+    testGenericsAndGrouping()
+    testAsi()
+    os.println("GRAMMAR_EDGE_CASES_OK")
+}

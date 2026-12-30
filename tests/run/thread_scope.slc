@@ -2,7 +2,7 @@ package main
 
 import std.thread
 
-fn sumSlice(xs: []u32) u32 {
+fn sumSlice(xs: []u32) -> u32 {
     var acc: u32 = 0
     for v in xs {
         acc += v
@@ -30,14 +30,14 @@ struct Names {
 }
 
 impl Names {
-    fn size() u64 {
+    fn size() -> u64 {
         var n: u64 = 0
         for s in all { n += s.len.u64 }
         n
     }
 }
 
-fn sizeOfValue(names: Names, extra: u64) u64 = names.size() + extra
+fn sizeOfValue(names: Names, extra: u64) -> u64 = names.size() + extra
 
 pub fn main() {
     // the threads read a value that they do not own

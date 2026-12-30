@@ -9,14 +9,14 @@ struct Found {
     doc: String
 }
 
-fn notFound() Found = Found{def: makeSpan(NO_ID, 0, 0), text: String.new, doc: String.new}
+fn notFound() -> Found = Found{def: makeSpan(NO_ID, 0, 0), text: String.new, doc: String.new}
 
-fn inside(sp: Span, fid: u32, start: u32, end: u32) bool = sp.fileId == fid && sp.start <= start && sp.end >= end
+fn inside(sp: Span, fid: u32, start: u32, end: u32) -> bool = sp.fileId == fid && sp.start <= start && sp.end >= end
 
-fn known(tid: u32) bool = tid != NO_ID && tid != TY_ERROR && tid != TY_VOID
+fn known(tid: u32) -> bool = tid != NO_ID && tid != TY_ERROR && tid != TY_VOID
 
 impl LspState {
-    mut fn hover(path: String, line: u32, col: u32) String {
+    mut fn hover(path: String, line: u32, col: u32) -> String {
         let fid = self.useFile(path)
         if fid == NO_ID { return "null".toString }
         let sp = wordAt(self.an.sm, fid, offsetAt(self.an.sm.files[fid].src, line, col))
@@ -35,7 +35,7 @@ impl LspState {
         out
     }
 
-    mut fn definition(path: String, line: u32, col: u32) String {
+    mut fn definition(path: String, line: u32, col: u32) -> String {
         let fid = self.useFile(path)
         if fid == NO_ID { return "null".toString }
         let sp = wordAt(self.an.sm, fid, offsetAt(self.an.sm.files[fid].src, line, col))
@@ -50,7 +50,7 @@ impl LspState {
         out
     }
 
-    mut fn symbols(path: String) String {
+    mut fn symbols(path: String) -> String {
         let fid = self.useFile(path)
         if fid == NO_ID { return "[]".toString }
         let ids = fileDecls(self.an.ast, fid)
@@ -60,7 +60,7 @@ impl LspState {
         out
     }
 
-    fn formatting(path: String) String {
+    fn formatting(path: String) -> String {
         let i = self.openIndex(path)
         if i == NO_ID { return "null".toString }
         var diags = newDiagBag()
@@ -76,7 +76,7 @@ impl LspState {
         out
     }
 
-    mut fn completion(path: String, line: u32, col: u32) String {
+    mut fn completion(path: String, line: u32, col: u32) -> String {
         let i = self.openIndex(path)
         if i == NO_ID { return "[]".toString }
         let src = self.open[i].text.clone
@@ -99,7 +99,7 @@ impl LspState {
 // ---- names ----
 
 // Gives the name or keyword at the offset. It is empty in a comment or a plain string.
-fn wordAt(sm: SourceMap, fid: u32, offset: usize) Span {
+fn wordAt(sm: SourceMap, fid: u32, offset: usize) -> Span {
     let src = sm.files[fid].src.clone
     var start = offset
     var end = offset
@@ -117,16 +117,16 @@ fn wordAt(sm: SourceMap, fid: u32, offset: usize) Span {
     nothing
 }
 
-fn tokensOf(sm: SourceMap, fid: u32) List[Token] {
+fn tokensOf(sm: SourceMap, fid: u32) -> List[Token] {
     var toks = List[Token].new
     var diags = newDiagBag()
     tokenizeFile(fid, sm.files[fid].src, mut toks, mut diags)
     toks
 }
 
-fn spanText(sm: SourceMap, sp: Span) String = String.fromSlice(sm.files[sp.fileId].src, sp.start.usize, sp.end.usize)
+fn spanText(sm: SourceMap, sp: Span) -> String = String.fromSlice(sm.files[sp.fileId].src, sp.start.usize, sp.end.usize)
 
-fn findName(an: Analysis, sp: Span) Found {
+fn findName(an: Analysis, sp: Span) -> Found {
     let word = spanText(an.sm, sp)
 
     // the smallest expression that ends in this name, one with a type if a generic function has it twice
@@ -219,7 +219,7 @@ fn findName(an: Analysis, sp: Span) Found {
     notFound()
 }
 
-fn foundExpr(an: Analysis, eid: u32, sp: Span, word: String) Found {
+fn foundExpr(an: Analysis, eid: u32, sp: Span, word: String) -> Found {
     let ex = an.ast.exprs[eid]
     let er = an.prog.exprRes[eid]
     let ty = an.prog.exprTypes[eid]
@@ -271,9 +271,9 @@ fn foundExpr(an: Analysis, eid: u32, sp: Span, word: String) Found {
 // ---- declarations ----
 
 // The parser leaves out the name of a declaration with an error.
-fn nameAt(ast: Ast, id: u32) String = if id == NO_ID { String.new } else { ast.strs[id].clone }
+fn nameAt(ast: Ast, id: u32) -> String = if id == NO_ID { String.new } else { ast.strs[id].clone }
 
-fn fileDecls(ast: Ast, fid: u32) List[u32] {
+fn fileDecls(ast: Ast, fid: u32) -> List[u32] {
     var ids = List[u32].new
     for i in 0..<ast.files.len {
         let af = ast.files[i]
@@ -283,7 +283,7 @@ fn fileDecls(ast: Ast, fid: u32) List[u32] {
     ids
 }
 
-fn pkgOfFile(ast: Ast, fid: u32) String {
+fn pkgOfFile(ast: Ast, fid: u32) -> String {
     for i in 0..<ast.files.len {
         if ast.files[i].fileId == fid && ast.files[i].pkgName != NO_ID { return ast.strs[ast.files[i].pkgName].clone }
     }
@@ -291,7 +291,7 @@ fn pkgOfFile(ast: Ast, fid: u32) String {
 }
 
 // Gives the declarations of a package, without the methods of its `impl` blocks.
-fn pkgDecls(ast: Ast, pkg: String) List[u32] {
+fn pkgDecls(ast: Ast, pkg: String) -> List[u32] {
     var ids = List[u32].new
     for i in 0..<ast.files.len {
         let af = ast.files[i]
@@ -312,7 +312,7 @@ fn pkgDecls(ast: Ast, pkg: String) List[u32] {
     ids
 }
 
-fn declNamed(an: Analysis, pkg: String, word: String) u32 {
+fn declNamed(an: Analysis, pkg: String, word: String) -> u32 {
     let ids = pkgDecls(an.ast, pkg)
     for i in 0..<ids.len {
         if nameAt(an.ast, an.ast.decls[ids[i]].name) == word { return ids[i] }
@@ -321,7 +321,7 @@ fn declNamed(an: Analysis, pkg: String, word: String) u32 {
 }
 
 // Gives the declaration behind a type, also through a pointer.
-fn declOfType(prog: CheckedProg, tid: u32) u32 {
+fn declOfType(prog: CheckedProg, tid: u32) -> u32 {
     if tid == NO_ID || tid.usize >= prog.types.infos.len { return NO_ID }
     let ti = prog.types.infos[tid]
     if ti.kind {
@@ -329,13 +329,13 @@ fn declOfType(prog: CheckedProg, tid: u32) u32 {
         TyKind.Enum => if ti.declId.usize < prog.enums.len { prog.enums[ti.declId].declId } else { NO_ID }
         TyKind.BitStruct => if ti.declId.usize < prog.bitstructs.len { prog.bitstructs[ti.declId].declId } else { NO_ID }
         TyKind.View => if ti.declId.usize < prog.views.len { prog.views[ti.declId].declId } else { NO_ID }
-        TyKind.Ptr | TyKind.Own => declOfType(prog, ti.elem)
+        TyKind.Ptr => declOfType(prog, ti.elem)
         _ => NO_ID
     }
 }
 
 // Finds the first whole word `word` in a span, or up to the end of the file for an empty one.
-fn wordAfter(sm: SourceMap, sp: Span, word: String) Span {
+fn wordAfter(sm: SourceMap, sp: Span, word: String) -> Span {
     let toks = tokensOf(sm, sp.fileId)
     for i in 0..<toks.len {
         if toks[i].start < sp.start { continue }
@@ -346,7 +346,7 @@ fn wordAfter(sm: SourceMap, sp: Span, word: String) Span {
 }
 
 // Gives the name in a declaration. An attribute before it may have the same word.
-fn declNameSpan(an: Analysis, did: u32) Span {
+fn declNameSpan(an: Analysis, did: u32) -> Span {
     let d = an.ast.decls[did].clone
     let name = if d.name == NO_ID { String.new } else { an.ast.strs[d.name].clone }
     let toks = tokensOf(an.sm, d.sp.fileId)
@@ -362,13 +362,13 @@ fn declNameSpan(an: Analysis, did: u32) Span {
     makeSpan(d.sp.fileId, d.sp.start, d.sp.start)
 }
 
-fn foundDecl(an: Analysis, did: u32) Found {
+fn foundDecl(an: Analysis, did: u32) -> Found {
     let sp = declNameSpan(an, did)
     Found{def: sp, text: declText(an, did), doc: docAbove(an.sm, an.ast.decls[did].sp)}
 }
 
 // Gives the source of a declaration, a function without its body.
-fn declText(an: Analysis, did: u32) String {
+fn declText(an: Analysis, did: u32) -> String {
     let d = an.ast.decls[did].clone
     var sp = d.sp
     if d.kind == DeclKind.Fn && d.bodyId != NO_ID {
@@ -393,14 +393,14 @@ fn declText(an: Analysis, did: u32) String {
     text
 }
 
-fn trimEnd(s: String) String {
+fn trimEnd(s: String) -> String {
     var n = s.len
     for n > 0 && (s.byteAt(n - 1) == ' ' || s.byteAt(n - 1) == '\n' || s.byteAt(n - 1) == '\r' || s.byteAt(n - 1) == '\t') { n -= 1 }
     String.fromSlice(s, 0, n)
 }
 
 // Gives the text of the comment lines above a declaration.
-fn docAbove(sm: SourceMap, sp: Span) String {
+fn docAbove(sm: SourceMap, sp: Span) -> String {
     var first = sm.lineCol(sp.fileId, sp.start).0
     let at = first
     for first > 1 {
@@ -420,14 +420,14 @@ fn docAbove(sm: SourceMap, sp: Span) String {
     out
 }
 
-fn trimStart(s: String) String {
+fn trimStart(s: String) -> String {
     var i: usize = 0
     for i < s.len && (s.byteAt(i) == ' ' || s.byteAt(i) == '\t') { i += 1 }
     sliceAfter(s, i)
 }
 
 // Finds a field, a variant or a method of a type.
-fn memberOfDecl(an: Analysis, did: u32, word: String) Found {
+fn memberOfDecl(an: Analysis, did: u32, word: String) -> Found {
     let d = an.ast.decls[did].clone
     for i in 0..<d.itemsLen {
         let id = an.ast.u32Pool[(d.itemsStart + i).usize]
@@ -467,7 +467,7 @@ fn memberOfDecl(an: Analysis, did: u32, word: String) Found {
     notFound()
 }
 
-fn methodsOf(an: Analysis, target: String) List[u32] {
+fn methodsOf(an: Analysis, target: String) -> List[u32] {
     var ids = List[u32].new
     for i in 0..<an.ast.decls.len {
         let d = an.ast.decls[i].clone
@@ -491,7 +491,7 @@ struct LocalName {
 
 // Collects the variables that are in scope at `at` in the function around it. It works on the
 // tokens, because the source may have errors there.
-fn localsAt(an: Analysis, fid: u32, at: u32) List[LocalName] {
+fn localsAt(an: Analysis, fid: u32, at: u32) -> List[LocalName] {
     var names = List[LocalName].new
     var fnStart = NO_ID
     for i in 0..<an.ast.decls.len {
@@ -634,7 +634,7 @@ fn patternNames(sm: SourceMap, toks: List[Token], from: usize, to: usize, depth:
     }
 }
 
-fn foundLocal(an: Analysis, sp: Span, word: String, ty: u32) Found {
+fn foundLocal(an: Analysis, sp: Span, word: String, ty: u32) -> Found {
     var names = localsAt(an, sp.fileId, sp.start)
     // a name in a pattern is in scope only after the arrow
     let toks = tokensOf(an.sm, sp.fileId)
@@ -661,7 +661,7 @@ fn foundLocal(an: Analysis, sp: Span, word: String, ty: u32) Found {
 }
 
 // Gives the type of the variable that the source declares at `sp`.
-fn localType(an: Analysis, sp: Span, word: String) String {
+fn localType(an: Analysis, sp: Span, word: String) -> String {
     for i in 0..<an.ast.params.len {
         let p = an.ast.params[i]
         if p.name == NO_ID || p.typeId == NO_ID || !inside(p.sp, sp.fileId, sp.start, sp.end) { continue }
@@ -687,7 +687,7 @@ fn localType(an: Analysis, sp: Span, word: String) String {
 
 // ---- types ----
 
-fn typeText(an: Analysis, tid: u32) String {
+fn typeText(an: Analysis, tid: u32) -> String {
     var out = String.new
     pushType(mut out, an, tid)
     out
@@ -707,11 +707,6 @@ fn pushType(mut out: String, an: Analysis, tid: u32) {
     if ti.kind {
         TyKind.List => {
             out.push("List[")
-            pushType(mut out, an, ti.elem)
-            out.push(']')
-        }
-        TyKind.Own => {
-            out.push("Own[")
             pushType(mut out, an, ti.elem)
             out.push(']')
         }
@@ -748,8 +743,9 @@ fn pushType(mut out: String, an: Analysis, tid: u32) {
             pushType(mut out, an, ti.elem)
         }
         TyKind.Ptr => {
-            out.push(if ti.isMut { "*mut " } else { "*const " })
+            out.push(if ti.isMut { "mut Ptr[" } else { "Ptr[" })
             pushType(mut out, an, ti.elem)
+            out.push(']')
         }
         TyKind.FnPtr => {
             out.push("fn(")
@@ -764,7 +760,7 @@ fn pushType(mut out: String, an: Analysis, tid: u32) {
             }
             out.push(')')
             if ti.elem != TY_VOID {
-                out.push(' ')
+                out.push(" -> ")
                 pushType(mut out, an, ti.elem)
             }
         }
@@ -866,7 +862,7 @@ fn pushDeclSymbol(mut out: String, an: Analysis, did: u32, isMethod: bool) {
 const COMPLETION_MARK: Str = "slcCompletionMark"
 
 const KEYWORDS: Str = "import pub struct enum bitstruct interface impl for fn unsafe extern let var return become if else break continue defer move mut const self true false none view error static in is as spawn"
-const TYPE_NAMES: Str = "bool u8 u16 u32 u64 i8 i16 i32 i64 usize isize f32 f64 Str String List Map Own None u16le u16be u32le u32be u64le u64be u8x16 u16x8 u32x4 u64x2 i8x16 i16x8 i32x4 i64x2 f32x4 f64x2"
+const TYPE_NAMES: Str = "bool u8 u16 u32 u64 i8 i16 i32 i64 usize isize f32 f64 Str String List Map Ptr None u16le u16be u32le u32be u64le u64be u8x16 u16x8 u32x4 u64x2 i8x16 i16x8 i32x4 i64x2 f32x4 f64x2"
 const FUNCTIONS: Str = "assertEq assertTrue debugAssert debugAssertEq printU64 printI64 printHex sizeOf offsetOf bitcast sliceFromRaw"
 const OS_NAMES: Str = "argc argv print println eprint eprintln readFile writeFile readLine readBytes flush exec execArgs exit isDir listDir removeFile mkdirAll pid exePath"
 const NUMBER_NAMES: Str = "u8 u16 u32 u64 i8 i16 i32 i64 usize isize f32 f64 toString abs min max clamp bit sqrt floor ceil trunc round isNaN isInf sin cos tan asin acos atan atan2 exp exp2 log log2 log10 cbrt pow hypot copysign fma"
@@ -906,7 +902,7 @@ fn pushDeclItem(mut out: String, an: Analysis, did: u32) {
     pushItem(mut out, nameAt(an.ast, d.name), if d.kind == DeclKind.Fn { declText(an, did) } else { String.new }, kind)
 }
 
-fn complete(an: Analysis, fid: u32, at: u32) String {
+fn complete(an: Analysis, fid: u32, at: u32) -> String {
     var out = String.new
     let src = an.sm.files[fid].src.clone
     var start = at.usize
@@ -998,7 +994,7 @@ fn completeName(mut out: String, an: Analysis, fid: u32, name: String) {
     }
 }
 
-fn isStatic(an: Analysis, did: u32) bool {
+fn isStatic(an: Analysis, did: u32) -> bool {
     let d = an.ast.decls[did].clone
     d.itemsLen == 0 || !an.ast.params[an.ast.u32Pool[d.itemsStart.usize]].isSelf
 }

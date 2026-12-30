@@ -17,7 +17,7 @@ Prioritized core principles:
 
 ### Concrete Syntax Rules
 
-- **No `<...>` in syntax**: Generics, owned values, lists, and maps use square brackets (`List[T]`, `Map[K, V]`, `Own[T]`, `struct Arena[T]`).
+- **No `<...>` in syntax**: Generics, pointers, lists, and maps use square brackets (`List[T]`, `Map[K, V]`, `Ptr[T]`, `struct Arena[T]`).
 - **`@` only on declarations**: Attributes such as `@repr(c)`, `@export(flutter)`, `@export(wasm)`, `@interp`, `@state`, `@noncopy`, `@linear`, and `@cc(interp)` decorate declarations, never expressions.
 - **A colon after every name**: a `:` always stands between a name and its type or value: `let a: u32`, `struct P { x: f32 }`, `fn f(n: u32) u32`, `P{x: 1}`, `(a: 1, b: 2)`, `enum Color: u8`. A type without a name has none, as the result of a function and the elements of `(u32, Str)`. `slc fmt` adds a missing one.
 - **Optional semicolons (parser-side ASI)**: Statements end at `;` or a newline. A line that starts with `.`, `..`, or a binary operator continues the previous one, except for `-`, `*`, and `&`, which are also prefix operators. A leading `(` on a new line always begins a new statement.
@@ -80,15 +80,14 @@ Top-level constants (`const NAME: Type = expr`) support scalars and fixed arrays
 | :--- | :--- | :--- |
 | Fixed array | `[N]T` (e.g. `[65536]u8`) | Copy if `T` is Copy, else Move (`.clone` copies it) |
 | Slice | `[]T`, `mut []T` | Second-class borrow (cannot be stored in `struct`/`enum`) |
-| Raw pointer | `*const T`, `*mut T` | Copy (`unsafe` required to dereference/index/`->`) |
-| Function pointer | `fn(T1, mut T2, move T3) R` | Copy, and never null; `&f` makes one and `p(...)` calls it |
-| Tuple | `(T1, T2, ...)` or `(a: T1, b: T2)` | Named elements accessible via `.a` or `.0`; a value is `(1, 2)` or `(a: 1, b: 2)`; `(v: T)` with a name is a tuple of one element; Move if any element is Move; second-class if any element is second-class |
-| Tagged union | `T \| E`, `T \| E1 \| E2` | Canonical flattened sum type (`None` last); Move if any member is Move; second-class if any member is second-class. Niche-optimized `T \| None` omits the tag for `u1..u7`, `u9..u15`, `u17..u31`, `u33..u63`, `bool`, `Own[T]`, and `fn(...)` |
+| Raw pointer | `Ptr[T]`, `mut Ptr[T]` | Copy, non-NULL (`Ptr[T] \| None` is 8B = C `T*`); create via `.asPtr`/`.asMutPtr`; `unsafe` required for `p.field`/`p[i]`; arithmetic `p + n`/`p - n` |
+| Function pointer | `fn(T1, mut T2, move T3) -> R` | Copy, and never null; `f.asPtr` makes one and `p(...)` calls it |
+| Tuple | `(T1, T2, ...)` or `(a: T1, b: T2)` | 2+ elements only; named elements accessible via `.a` or `.0`; values `(1, 2)` or `(a: 1, b: 2)`; Move if any element is Move; second-class if any element is second-class |
+| Tagged union | `T \| E`, `T \| E1 \| E2` | Canonical flattened sum type (`None` last); Move if any member is Move; second-class if any member is second-class. Niche-optimized `T \| None` omits the tag for `u1..u7`, `u9..u15`, `u17..u31`, `u33..u63`, `bool`, `Ptr[T]`, and `fn(...)` |
 | Unit absence | `None` (value `none`) | Copy, 0-byte member inside unions |
 | String slice | `Str` | Copy for literals (`"..."`, `r"..."`, `"""..."""`, `r"""..."""`); also borrowed from `String` via `.asStr` or implicit `String` → `Str` (borrow-tracked, non-escaping) |
 | Owned string | `String` | Move, heap-allocated, NUL-terminated internally; `f"..."` / `f"""..."""` formats into owned `String` with compile-time specs `{expr:[<\|>][0][width][.prec][x\|X\|b]}` (`{{`/`}}` escapes). Unified `.push(...)` accepts `Str`, `String`, `u8`, or `f"..."` (fused in-place with zero temporary allocation) |
-| Unique heap pointer | `Own[T]` | Move, auto-dropped (`Own[T].new(val)`, safe `*o` deref, auto-deref `o.field`) |
-| Dynamic array | `List[T]` | Move, heap-backed, recursive `drop` |
+| Dynamic array | `List[T]` | Move, heap-backed, recursive `drop` (also used for arenas + index handles) |
 | Hash map | `Map[K, V]` | Move, open-addressing (integer or `String` keys), recursive `drop` |
 
 ## 4. Expressions, Arithmetic & Bit Operations
@@ -109,7 +108,7 @@ The receiver and the arguments of a call, and the operands of a binary operator,
   - Widening zero-extends unsigned sources and sign-extends signed sources (`rel.i8.i16` reinterprets `u8` as `i8`, then sign-extends to `i16`).
   - In a generic declaration, `x.T` / `T(x)` converts to the type parameter `T` in the same way. An instance with a `T` that is not a number is an error (`E0201`).
   - Endian conversion uses `x.native` / `x.u16be` / `u16be(x)` / `u16be.from(x)`. Direct arithmetic on endian types is rejected (`E0201`).
-- Bit reinterpretation uses `bitcast(DstType, src)`. The two types must have the same size (`E0201`), checked again in the generated C so a narrower-pointer target cannot read past the source. The cast is safe only when every bit pattern is a value of both types: numbers, endian types, `bitstruct`s, SIMD vectors, and plain-data arrays, tuples and structs (including `@repr(c)`) built from those. If either side is or contains a pointer, function pointer, `bool`, `enum`, union, `Str` or slice, some patterns are not values, so the cast requires `unsafe` (`E0308`). A type that owns memory or forbids a copy (`String`, `List`, `Map`, `Own[T]`, a struct with a `drop` or `@noncopy`/`@linear`, or a composite containing one), and a `view`, interface, `void` or `None`, cannot take part at all (`E0201`), not even in `unsafe`.
+- Bit reinterpretation uses `bitcast(DstType, src)`. The two types must have the same size (`E0201`), checked again in the generated C so a narrower-pointer target cannot read past the source. The cast is safe only when every bit pattern is a value of both types: numbers, endian types, `bitstruct`s, SIMD vectors, and plain-data arrays, tuples and structs (including `@repr(c)`) built from those. If either side is or contains a pointer, function pointer, `bool`, `enum`, union, `Str` or slice, some patterns are not values, so the cast requires `unsafe` (`E0308`). A type that owns memory or forbids a copy (`String`, `List`, `Map`, a struct with a `drop` or `@noncopy`/`@linear`, or a composite containing one), and a `view`, interface, `void` or `None`, cannot take part at all (`E0201`), not even in `unsafe`.
 
 ### Bit, ALU, Math, Memory & SIMD Helpers
 
@@ -144,20 +143,20 @@ struct Device {
 }
 ```
 
-The members of a union follow the whole type, so `fn(u32) u32 | None` is an optional pointer. A pointer to an `extern "C"`, `unsafe` or `@cc(interp)` function has a type of its own that `fn(...)` does not accept. Pass such a pointer to C with `bitcast`. `become` needs a direct call.
+The members of a union follow the whole type, so `fn(u32) -> u32 | None` is an optional pointer. A pointer to an `extern "C"`, `unsafe` or `@cc(interp)` function has a type of its own that `fn(...)` does not accept. Pass such a pointer to C with `bitcast`. `become` needs a direct call.
 
 ### Closures
 
-Closures use `|params...| expr` / `|params...| { ... }` (or `|| ...` for zero parameters). Parameter types and modes may be omitted when inferred from an expected `fn(...) R` parameter type:
+Closures use `fn(params...) => expr` / `fn(params...) { ... }`. Parameter types and modes may be omitted when inferred from an expected `fn(...) -> R` parameter type:
 
 ```silica
-let dbl: fn(u32) u32 = |x: u32| x * 2         // non-capturing: plain function pointer
-applyU32(23, |x| x + offset)                // capturing: second-class call argument
-forEachU32(xs, |x| { total += x })          // mutable capture checked by borrowck
+let dbl: fn(u32) -> u32 = fn(x: u32) => x * 2  // non-capturing: plain function pointer
+applyU32(23, fn(x) => x + offset)              // capturing: second-class call argument
+forEachU32(xs, fn(x) { total += x })           // mutable capture checked by borrowck
 ```
 
-- **Non-capturing closures** lower to plain static C functions and coerce to `fn(...) R` anywhere.
-- **Capturing closures** are second-class (`E0301`): they may only be passed directly as arguments to calls expecting `fn(...) R` (never stored in structs, variables, or collections, returned, or passed to `spawn`/`become`). Direct calls specialize with a stack-allocated environment struct (zero heap allocation, zero dynamic dispatch), and captured locals are checked as read/`mut` borrows for the duration of the call (`E0302`/`E0305`).
+- **Non-capturing closures** lower to plain static C functions and coerce to `fn(...) -> R` anywhere.
+- **Capturing closures** are second-class (`E0301`): they may only be passed directly as arguments to calls expecting `fn(...) -> R` (never stored in structs, variables, or collections, returned, or passed to `spawn`/`become`). Direct calls specialize with a stack-allocated environment struct (zero heap allocation, zero dynamic dispatch), and captured locals are checked as read/`mut` borrows for the duration of the call (`E0302`/`E0305`).
 
 Resolution order for `x.f(args...)` / `x.f`:
 1. Direct `struct`/`bitstruct`/`view` field (`bitstruct.raw` included; colliding with a 0-arg method is `E0201`).
@@ -201,8 +200,8 @@ In a `bitstruct`, omitting `[msb:lsb]` packs fields automatically from MSB down 
 
 Struct fields may declare `= expr` defaults (expanded at literal sites). Struct and `bitstruct` literals support:
 - Field shorthand when the variable name matches the field name: `Point{x, y}` (equivalent to `Point{x: x, y: y}`).
-- Explicit trailing `..` to fill omitted fields with their declared defaults: `Point{y: 10, ..}` or `Point{..}`.
-- Partial copy-update with `..base`: `Point{y: 10, ..p}` copies (or moves) unspecified fields from `p` (overwritten owned fields are dropped automatically).
+- Omitted fields with declared defaults are filled automatically: `Point{y: 10}` or `Point{}` (no `..` needed).
+- Partial updates use a cascade on a clone: `p.clone ..y = 10` (`..base` is not used).
 
 ### `enum` & `type` Aliases
 
@@ -225,17 +224,15 @@ type Expr = IntLit | Binary | Empty
 type Result[T] = T | IoErr
 ```
 
-`type` aliases are completely transparent: `Expr` and `IntLit | Binary | Empty` are the same type, and `struct` patterns (`Binary{op, lhs, ..} => ...`) destructure union members directly.
+`type` aliases are completely transparent: `Expr` and `IntLit | Binary | Empty` are the same type, and `struct` patterns (`Binary{op, lhs} => ...`) destructure union members directly (unmentioned fields are ignored automatically).
 
-An `impl` on such an alias gives the union methods. All members must be structs of the same package, without `None` (`E0201`). The type of the variable picks the method: `e.eval()` with `e: Expr` calls the method of `Expr`, and with `e: IntLit` the one of `IntLit`. Inside an arm that narrows `e`, the methods of `Expr` can still be called.
+`impl` on a union alias is not allowed; define free functions and call them with UFCS (`e.eval`):
 
 ```silica
-impl Expr {
-    fn eval() u64 = if self {
-        IntLit{val} => val
-        Binary{lhs, rhs, ..} => (lhs + rhs).u64
-        Empty => 0
-    }
+fn eval(e: Expr) -> u64 = if e {
+    IntLit{val} => val
+    Binary{lhs, rhs} => (lhs + rhs).u64
+    Empty => 0
 }
 ```
 
@@ -310,13 +307,13 @@ impl Bus for CpuBus {
   - Supports `break` and `continue`, plus labeled loops (`outer: for ... { break outer }`, `continue outer`).
 - **Tuples, Unions & Error Propagation**:
   - Destructuring: `let (hi, lo) = cpu.mulU32(a, b)`, indexing `t.0`, `t.1`, and named tuple fields `(index: u32, doubled: u32)` accessible via `.index` or `.0`. A tuple converts by position to one without names, and back; two tuples whose names or order differ do not convert (`E0201`). `let (h, w) = size()` with `fn size() (w: u32, h: u32)` warns (`W0203`).
-  - The result of a generic declaration must keep its cases apart: `pop` on a `List[u32 | None]` is an error, since `none` could be the element or the end of the list. The same goes for `T | None` and `T | IoErr` when `T` has that member already. Store a tuple with one name: `List[(v: u32 | None)]`, `l.push((v: none))`.
+  - The result of a generic declaration must keep its cases apart: `pop` on a `List[u32 | None]` is an error, since `none` could be the element or the end of the list. The same goes for `T | None` and `T | IoErr` when `T` has that member already. Wrap the element in a `struct` (e.g., `struct Entry { v: u32 | None }`, `List[Entry]`).
   - Unions: `T | E` (a member, or a union whose members are all in the target, converts by itself; not for a `mut` argument, and not inside `List` and other types), `x is Pattern` (with `&&` binding propagation into the RHS of `&&` and the `then` block: `if e is Binary{lhs, rhs} && lhs == rhs { ... }`), `x is A | B`, `x is Error`, `None` type / `none` value, and `or` coalescing on any union containing `None` or `error` types (`A | B | None or fallback` yields `A | B`; diverging RHS `or return ...`, `or break`, `or continue`, and `or os.exit(code)` are supported, as well as failure binding `expr or e => ArmBody` where `e` has the union of stripped `None`/`error` members).
-  - **Niche optimization**: `T | None` automatically omits the tag byte for `u1..u7`, `u9..u15`, `u17..u31`, `u33..u63`, `bool`, `Own[T]`, and `fn(...)` (e.g., `sizeOf(u31 | None) == 4`, `sizeOf(bool | None) == 1`, `sizeOf(Own[T] | None) == 8`).
+  - **Niche optimization**: `T | None` automatically omits the tag byte for `u1..u7`, `u9..u15`, `u17..u31`, `u33..u63`, `bool`, `Ptr[T]`, and `fn(...)` (e.g., `sizeOf(u31 | None) == 4`, `sizeOf(bool | None) == 1`, `sizeOf(Ptr[T] | None) == 8`).
   - Error types: Declare them with `error enum IoErr { NotFound, Denied }` and `error struct ParseErr { line: u32, msg: String }` (`error` is a contextual top-level keyword). `type AppErr = IoErr | ParseErr` groups them, and a smaller group goes to a larger one by itself. Test or match all error members at once with `x is Error` or `e: Error =>`. Handle or propagate errors in one expression with `parse(s) or e => return e` (or `or e => { log(e); fallback }`), and `None` with `find(k) or return none`. There is no `?` or `??` operator (`E0101`).
 - **Unified `if` (statement or expression; boolean, pattern/value, or tagless)**:
   - Simple boolean form: `if cond { ... } else if cond2 { ... } else { ... }`.
-  - Pattern / value / union-type form (when the first arm inside `{ ... }` has `=>`): supports integers, characters, strings (`"auto" | "break" => ...`), and constants, ranges of them (`1..=5`, `'a'..='z'`, `0..<LIMIT`), multi-pattern `|` lists (`1 | 2 => 10`), single-line comma-separated arms (`if n { 1 | 2 => 10, 3 => 20, _ => 0 }`), `Enum.Variant` or `.Variant`, struct destructuring (`Binary{lhs, rhs, ..} =>`, `Binary{lhs: l, ..} =>`), tuple patterns (`(a: u32, b: u32) =>`), union type arms (`T =>`, `v: T =>`, `A | B =>`, `pkg.T =>`, `[4]u8 =>`, `buf: [4]u8 =>`), `none`, `bits(...)` patterns, pattern guards (`pat if cond => ...`), and `_ =>` (default/catch-all, narrowing the scrutinee to remaining uncovered members). Multi-statement arm bodies (or `let`/`var`/`for`/`defer`) use `{ ... }`.
+  - Pattern / value / union-type form (when the first arm inside `{ ... }` has `=>`): supports integers, characters, strings (`"auto" | "break" => ...`), and constants, ranges of them (`1..=5`, `'a'..='z'`, `0..<LIMIT`), multi-pattern `|` lists (`1 | 2 => 10`), single-line comma-separated arms (`if n { 1 | 2 => 10, 3 => 20, _ => 0 }`), `Enum.Variant` or `.Variant`, struct destructuring (`Binary{lhs, rhs} =>`, `Binary{lhs: l} =>`), tuple patterns (`(a: u32, b: u32) =>`), union type arms (`T =>`, `v: T =>`, `A | B =>`, `pkg.T =>`, `[4]u8 =>`, `buf: [4]u8 =>`), `none`, `bits(...)` patterns, pattern guards (`pat if cond => ...`), and `_ =>` (default/catch-all, narrowing the scrutinee to remaining uncovered members). Multi-statement arm bodies (or `let`/`var`/`for`/`defer`) use `{ ... }`.
   - `if mut value { ... }` lets the names of the patterns change the parts of the value in place. The value must be a variable or a part of one, of a union, struct or tuple type, that may change (`E0303`):
     ```silica
     if mut shape {
@@ -369,7 +366,7 @@ A slice parameter that changes its elements is written `mut s: []T`. The type `m
 
 A `let` variable, a parameter without `mut` or `move`, a loop variable, and a name that a pattern binds cannot change (`E0303`). This covers assignment to the variable or to a part of it, a `mut` argument, a call of a `mut fn`, `&mut`, and a `mut []T` slice of an array. What a pointer, a slice or a `view` gives access to follows the mode of that pointer, slice or `view`, so `s[0] = 1` is right for a parameter `mut s: []T`.
 
-- Any type transitively owning `Own[T]`, `List[T]`, `Map[K, V]`, or `String` is Move and receives a generated `slc_drop_*` function called automatically in reverse scope order on block exit, `return`, `break`, and `continue`.
+- Any type transitively owning `List[T]`, `Map[K, V]`, or `String` is Move and receives a generated `slc_drop_*` function called automatically in reverse scope order on block exit, `return`, `break`, and `continue`.
 - **`defer`**: `defer expr` or `defer { ... }` schedules arbitrary cleanup at the end of the enclosing block in exact LIFO order interleaved with automatic `drop`s (runs on normal exit, `return`, `break`, and `continue`; `return` is forbidden inside `defer`).
 - **Temporary values**: A value that owns memory needs a name before a part of it is read. Write `let a = f()` and then `a[0].len`, as `f()[0].len` is `E0305`. A slice of a temporary value is `E0305` too. Methods and arguments take a temporary value as it is, as in `f().len`, and parts of plain data are fine, as in `position().x`.
 - **Copy, borrow or `move`**: The size of a type does not change what code means.
@@ -380,7 +377,7 @@ A `let` variable, a parameter without `mut` or `move`, a loop variable, and a na
   | Any other type | borrow | `move s` or `s.clone` (`E0305`) |
 
   - `move` can be left out when a function returns a variable of its own, also in a tuple (`return (a, b)`), and when a block gives a variable declared in it.
-  - `or` takes the value out of its operand without `move` (when binding `x or e => ...` on an existing variable, `e` borrows `x` unless written `move x or e => ...`, matching `if` pattern bindings: `x` cannot be overwritten or moved before the last use of `e` (`E0302`), and a `Str` taken from `e` cannot escape (`E0301`). The same holds for a place behind a raw pointer, as in `p->res or e => ...`; only a temporary operand or `move` makes `e` owned, so `parse(s) or e => return e` still propagates the error).
+  - `or` takes the value out of its operand without `move` (when binding `x or e => ...` on an existing variable, `e` borrows `x` unless written `move x or e => ...`, matching `if` pattern bindings: `x` cannot be overwritten or moved before the last use of `e` (`E0302`), and a `Str` taken from `e` cannot escape (`E0301`). The same holds for a place behind a raw pointer, as in `p.res or e => ...`; only a temporary operand or `move` makes `e` owned, so `parse(s) or e => return e` still propagates the error).
   - The compiler leaves out the copy of `let c = s` if `s` does not change while `c` is in use. A copy of more than 64 bytes that stays gives a warning (`W0204`); write `s.clone` if it is intended.
 - **Explicit copies**: These methods copy plain data:
   - `value.clone` copies an array or a struct: `saved = regs.clone`.
@@ -408,7 +405,7 @@ A `let` variable, a parameter without `mut` or `move`, a loop variable, and a na
 
 - **Raw pointers**: `ptr->field`, `*ptr`, and `ptr[i]` require `unsafe` (`E0308`). `.` never auto-dereferences raw pointers.
 - **Inline assembly**: `asm("template", in("reg") x, out("reg") y)` inside `unsafe`.
-- **Tail-call dispatch**: `@interp` functions use `become callee(args...)` to guarantee tail calls (`__attribute__((preserve_none))` + `__attribute__((musttail))` under Clang C23; plain `return` under `--portable-c`). `become` forbids escaping local borrows or skipping live `Own[T]` drops (`E0306`).
+- **Tail-call dispatch**: `@interp` functions use `become callee(args...)` to guarantee tail calls (`__attribute__((preserve_none))` + `__attribute__((musttail))` under Clang C23; plain `return` under `--portable-c`). `become` forbids escaping local borrows or skipping live drops (`E0306`).
 - **C / Flutter / Wasm exports**: `@repr(c)`, `@export(C)`, `@export(flutter)`, `@export(wasm)`, and `extern "C" { fn ... }`.
 - **WebAssembly targets**: `--target=wasm32` (`wasm32-unknown-unknown`) emits freestanding reactor C with `SLC_WASM_FREESTANDING`, SIMD128, tail calls (`return_call`), and exported `slc_alloc`/`slc_free`. `--target=wasm32-webgpu` adds the GPU commands of `std.gpu` and writes the host `<out>.webgpu.mjs` next to the output. `--target=wasm32-wasi` (`wasm32-wasip1`) targets WASI. A link needs `wasm-ld`, and `std.thread` is not available on these targets. Use `--target-cpu <cpu>` to pass `-march=<cpu>` (native) or `-mcpu=<cpu>` (`wasm32*`).
 - **Debug runtime checks (`--debug`)**: Enables `-O0 -g` by default, `file:line` diagnostics, bounds checks (fixed array, slice, slice range, SIMD `load`/`store` on slices), integer `/` & `%` zero-division and signed overflow checks (while `+`, `-`, `*`, `<<`, `>>` remain wrapping), `NULL` checks on raw pointer operations in `unsafe`, unreachable traps, `debugAssert` / `debugAssertEq`, and ASan+UBSan on native non-shared non-Windows executables (on Windows, `-DSLC_DEBUG` runtime checks are enabled without `-fsanitize=address,undefined`).
@@ -481,7 +478,7 @@ A thread that waits looks at the queue for a short time and then sleeps.
 | `E0301` | Second-class borrow (`Str`, `[]T`, `mut []T`, `view`) stored in a `struct`/`enum` field or a collection, or outliving its owner, escaping capturing closure, dangling local borrow return, or ambiguous borrow return origin |
 | `E0302` | Borrow / `view` / `thread.scope` disjoint-path exclusivity violation |
 | `E0305` | Ownership / use-after-move violation, or a value that owns memory moves out of a place that is only borrowed (a read parameter, a `[]T`, or a pattern binding of a value without `move`) |
-| `E0306` | `become` (`musttail`) local borrow escape or live un-dropped `Own[T]` |
+| `E0306` | `become` (`musttail`) local borrow escape or live un-dropped owned value |
 | `E0308` | `unsafe` boundary violation (`->`, `*p`, `p[i]`, `extern "C"`, `asm(...)`, or a `bitcast` involving a pointer/`bool`/`enum`/union/`Str`/slice outside `unsafe`) |
 | `E0310` | A borrow, a `@nonsend` type, a value that owns memory where another thread or a pipe would get it, or a scoped thread handle escaping `thread.scope` |
 | `E0311` | An argument of an unscoped `spawn` that the thread would borrow instead of own |

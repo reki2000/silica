@@ -247,3 +247,54 @@ fn f(a) {}
 === colon_before_result
 package a
 fn f(): u32 { 1 }
+=== removed_star_const_ptr
+package a
+fn f(p: *const u8) {}
+=== removed_star_mut_ptr
+package a
+fn f(p: *mut u8) {}
+=== removed_prefix_deref
+package a
+fn f(p: Ptr[u8]) -> u8 = unsafe { *p }
+=== removed_addr_of
+package a
+fn f(x: u32) { let _ = &x }
+=== removed_arrow_field
+package a
+fn f(p: Ptr[S]) -> u32 = unsafe { p->x }
+=== removed_pipe_closure
+package a
+fn f() { g(|x| x + 1) }
+=== removed_oror_closure
+package a
+fn f() { g(|| 1) }
+=== removed_struct_lit_rest
+package a
+fn f() { let _ = P{x: 1, ..} }
+=== removed_struct_lit_base
+package a
+fn f(b: P) { let _ = P{x: 1, ..b} }
+=== removed_struct_pat_rest
+package a
+fn f(p: P) -> u32 { if p { P{x, ..} => x } }
+=== single_elem_named_tuple_type
+package a
+type T = (v: u32)
+=== single_elem_named_tuple_val
+package a
+fn f() { let _ = (v: 1) }
+=== missing_return_arrow
+package a
+fn f() u32 { 1 }
+=== missing_fn_type_arrow
+package a
+fn f(g: fn(u32) u32) {}
+=== single_elem_trailing_comma_type
+package a
+type T = (u32,)
+=== single_elem_trailing_comma_val
+package a
+fn f() { let _ = (1,) }
+=== closure_missing_fat_arrow
+package a
+fn f() { g(fn(x) x + 1) }

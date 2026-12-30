@@ -6,7 +6,7 @@ fn pushEvent(mut log: List[u32], ev: u32) {
     log.push(ev)
 }
 
-fn runWithEarlyTry(mut log: List[u32], shouldFail: bool) u32 | Fail {
+fn runWithEarlyTry(mut log: List[u32], shouldFail: bool) -> u32 | Fail {
     defer pushEvent(mut log, 100)
     let tmp = String.from("heap-resource")
     defer {

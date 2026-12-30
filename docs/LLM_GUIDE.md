@@ -14,7 +14,7 @@ Silica is a **memory-safe, C-speed systems language**: Rust's ownership + Go's c
 
 ## 2. Critical Rules (Prevent 90% of Compile Errors)
 
-1. **Syntax**: `name: Type` everywhere (params, fields, bindings, patterns, tuples), and no `:` before a return type; `[T]` for generics (never `<T>`); `camelCase` for all built-ins/stdlib (`sizeOf`, `assertEq`, `os.readFile`); no leading-zero decimals (`0o10`); no `@attr` in expressions; never start a continuation line with `-`, `*`, or `&` (`E0412`).
+1. **Syntax**: `name: Type` everywhere (params, fields, bindings, patterns, tuples), and `-> Type` for return types; `[T]` for generics (never `<T>`); `camelCase` for all built-ins/stdlib (`sizeOf`, `assertEq`, `os.readFile`); no leading-zero decimals (`0o10`); no `@attr` in expressions; never start a continuation line with `-` (`E0412`). Do **not** write `*const`/`*mut`, `&x`/`*p`/`p->f`, `|x|` closures, or `..`/`..base` in struct literals or patterns (`E0101`).
 2. **Parser-enforced naming (`E0101`)**:
    - `struct`, `enum`, `type`, `bitstruct`, `view`, `interface`, variants, and type params `[T]` **must start with uppercase ASCII (`A`–`Z`)**.
    - `package` and every `import` segment **must be strict `snake_case`** (`a-z`, `0-9`, `_`; no leading/trailing `_`, no `__`).
@@ -31,9 +31,9 @@ Silica is a **memory-safe, C-speed systems language**: Rust's ownership + Go's c
    type Expr = Lit | Add
    ```
 6. **Ownership & borrows (no lifetimes)**:
-   - Default param is read borrow; `mut` is required at **both** decl and call (`step(mut cpu)`), for slices too (`fn fill(mut s: []u32)`, `fill(mut buf[0..<4])`; not `s: mut []u32`); `move` transfers owned types (`String`, `List`, `Map`, `Own`, `@noncopy`).
+   - Default param is read borrow; `mut` is required at **both** decl and call (`step(mut cpu)`), for slices too (`fn fill(mut s: []u32)`, `fill(mut buf[0..<4])`; not `s: mut []u32`); `move` transfers owned types (`String`, `List`, `Map`, `@noncopy`).
    - Local mutable borrow uses **`let p = mut items[i]`** (NLL-tracked, non-escaping). `var p = mut ...` is `E0101`.
-   - `String` borrows implicitly as `Str` (`.asStr`); `[N]T` converts implicitly to `[]T` / `mut []T`. `Str`, slices and `view`s cannot be stored in a `struct`, `List`, `Map` or `Own` (`E0301`): store a `String`. Return a `Str` only if it is a literal or comes from an argument. A temporary value lives until its expression ends: `size(trim(name()))` is fine, `let v = trim(name())` is `E0305`. The owner cannot change while the borrow is used later (`E0302`).
+   - `String` borrows implicitly as `Str` (`.asStr`); `[N]T` converts implicitly to `[]T` / `mut []T`. `Str`, slices and `view`s cannot be stored in a `struct`, `List` or `Map` (`E0301`): store a `String`. Return a `Str` only if it is a literal or comes from an argument. A temporary value lives until its expression ends: `size(trim(name()))` is fine, `let v = trim(name())` is `E0305`. The owner cannot change while the borrow is used later (`E0302`).
    - `let s = p.name` borrows: use `s.clone` to return or store it. Names bound by a pattern borrow the matched value in the same way.
 7. **6 string literal forms & fused `push`**: `"..."`, `r"..."`, `f"..."`, `"""..."""`, `r"""..."""`, `f"""..."""`. When a newline follows opening `"""`, the first non-blank line sets the dedent base. `out.push(f"...")` fuses directly into `out` with zero temporary allocation when no part reads `out` or can leave the function (`or return`).
 
@@ -41,14 +41,14 @@ Silica is a **memory-safe, C-speed systems language**: Rust's ownership + Go's c
 
 | Instead of | Write | Why |
 | :--- | :--- | :--- |
-| `NO_ID = 0xFFFFFFFF` sentinel (`u32`) | `u31 \| None` | 4 bytes via automatic niche optimization (`u7\|None`=1B, `u15\|None`=2B, `bool\|None`=1B, `Own[T]\|None`=8B, `fn(...)\|None`=8B) |
+| `NO_ID = 0xFFFFFFFF` sentinel (`u32`) | `u31 \| None` | 4 bytes via automatic niche optimization (`u7\|None`=1B, `u15\|None`=2B, `bool\|None`=1B, `Ptr[T]\|None`=8B, `fn(...)\|None`=8B) |
 | `out.pushStr("a"); out.pushU64(n)` | `out.push(f"a{n}")` | Unified `.push(...)` (`Str`/`String`/`u8`/`f"..."`), zero-alloc fusion |
 | `let x = xs[i]; ... xs[i] = x` | `let x = mut xs[i]; x.n += 1` | NLL-tracked in-place mutable borrow |
-| Specifying every struct field | `Config{port: 9000, ..}` / `Config{port: 9001, ..base}` | Uses field `= expr` defaults or partial copy-update |
+| Specifying every struct field | `Config{port: 9000}` / `base.clone ..port = 9001` | Auto-fills field `= expr` defaults or cascades onto a clone |
 | Nested `if` to match + test fields | `if e is Add{lhs, rhs} && lhs == rhs { ... }` | `is Pattern` binds into RHS of `&&` and then-block |
 | `(ins >> 21) & 31` bit masking | `let bits(op: 6, rs: 5, rt: 5, imm: i16) = ins` | Top-bit-first destructuring; `_: 5` skips; bare width keeps `ins`'s type |
 | `(a << 24) \| (b << 16) \| ...` | `bits.concat(a, b, g, r).u32` | Exact-width concatenation (`u8`, `u5`, etc.) |
-| `read8` / `read16` / `read32` | `fn read[T](a: u32) T` with `x.T` / `T(x)` | Generic numeric conversions |
+| `read8` / `read16` / `read32` | `fn read[T](a: u32) -> T` with `x.T` / `T(x)` | Generic numeric conversions |
 | Copy-pasted loops per format | `inline if fmt { 0..=15 => run[fmt](src), _ => ... }` | Compile-time specialization (`fmt` becomes const in arm) |
 | `x + b.u32` (`b: u8`), `1.u32 << n` | `x + b`, `1 << n` | Implicit lossless widening (except results of `+ - * << ~` and unary `-`) |
 
@@ -65,10 +65,10 @@ error enum IoErr { NotFound, Denied }     // errors for `is Error`, `e: Error =>
 error struct ParseErr { line: u32, msg: String } // `T | ParseErr` converts to `T | IoErr | ParseErr`
 bitstruct Flags: u8 { z: u1 = 0, n: u1 = 0, h: u1 = 0, c: u1 = 0, _: u4 = 0 }
 
-interface Bus { fn read8(a: u16) u8; mut fn write8(a: u16, v: u8) }
+interface Bus { fn read8(a: u16) -> u8; mut fn write8(a: u16, v: u8) }
 view CpuBus of Machine { mut ram }        // disjoint field borrow (`m.cpu.step(mut m)` avoids E0302)
 impl Bus for CpuBus {
-    fn read8(a: u16) u8 = ram[a]
+    fn read8(a: u16) -> u8 = ram[a]
     mut fn write8(a: u16, v: u8) { ram[a] = v }
 }
 ```
@@ -82,9 +82,9 @@ impl Bus for CpuBus {
 | Endian / SIMD | `u16le`..`i64be`, `u8x16`..`f64x2` | Endian uses `.native`. SIMD: `T.load(a)`, `T.splat(v)`, `.store(mut a)`, lane ops. |
 | Strings | `Str`, `String` | `Str` is Copy for literals, borrow-tracked when derived from `String`. |
 | Arrays / Slices | `[N]T`, `[]T`, `mut []T` | Copied at any size if `T` is plain data (`W0204` warns about a large copy; `.clone` silences it). Slices and `Str` are second-class. |
-| Containers | `List[T]`, `Map[K, V]`, `Own[T]` | Owned; deterministic recursive `drop` at scope exit. `let t = s` borrows; `var t = s`, `x = s`, `P{a: s}` need `move s` or `s.clone`; returning a local variable does not. |
-| Unions / Tuples | `T \| E`, `T \| None`, `(a: T, b: U)` | Flattened unions (`none` literal); named tuples access `.a` or `.0`; values `(1, 2)`, `(a: 1, b: 2)`; names must match, or be absent on one side. `impl Expr { ... }` works on a union alias if all members are structs of the package. `List[u32 \| None].pop` is an error: use `List[(v: u32 \| None)]`. |
-| Pointers / Fns | `*const T`, `*mut T`, `fn(T) R` | Pointer deref/`->`/index requires `unsafe`. Capturing closures `\|x\| ...` are call-arg only. |
+| Containers | `List[T]`, `Map[K, V]` | Owned; deterministic recursive `drop` at scope exit. `let t = s` borrows; `var t = s`, `x = s`, `P{a: s}` need `move s` or `s.clone`; returning a local variable does not. |
+| Unions / Tuples | `T \| E`, `T \| None`, `(a: T, b: U)` | Flattened unions (`none` literal); 2+ element tuples only; named tuples access `.a` or `.0`; values `(1, 2)`, `(a: 1, b: 2)`; names must match, or be absent on one side. Union aliases use free functions + UFCS (no `impl` on union aliases). `List[u32 \| None].pop` is an error: wrap in a `struct`. |
+| Pointers / Fns | `Ptr[T]`, `mut Ptr[T]`, `fn(T) -> R` | Non-NULL (`Ptr[T] \| None` is 8B = C `T*`, `none` = `NULL`). Create via `.asPtr`/`.asMutPtr`: `[]T`/`List[T]`/`String`/`Str` return `Ptr[T] \| None`; `struct` and `[N]T` (`N >= 1`) return `Ptr[T]` (implicitly widens to `Ptr[T] \| None`); free fns use `f.asPtr`; primitives cannot take `.asPtr` (use `extern "C"` `mut` out-param or `[1]T`). Deref via `p.field`/`p[i]` (`p[0]` for single value) inside `unsafe`; arithmetic is `p + n`/`p - n` (integer offset only; `p + q`/`p - q` is `E0201`). Capturing closures `fn(x) => ...` / `fn(x) { ... }` are call-arg only. |
 
 ## 5. Control Flow, Patterns & Safety
 
@@ -96,7 +96,7 @@ if op {
 }
 if shape {
     Circle{r} if r > 10.0 => r * r        // struct destructuring + guard
-    Rect{w, ..} => w
+    Rect{w} => w
     _ => 0.0
 }
 if mut shape { Circle{r} => r = 1.0, _ => {} }  // the names change `shape` in place
@@ -114,16 +114,16 @@ outer: for i in 0..<n {                   // `..=` inclusive; `for i, v in xs`; 
 ```
 
 - `defer expr` / `defer { ... }` runs LIFO at scope exit. `become f(...)` is a guaranteed tail call (`@interp`).
-- Cascades mutate in place: `cfg ..a = 1 ..b = 2`, `arr ..[0] = 1 ..[1] = 2`.
+- Cascades mutate in place (`cfg ..a = 1 ..b = 2`, `arr ..[0] = 1 ..[1] = 2`) or build from temporaries (`base.clone ..port = 9001`, `Config{} ..port = 9001`).
 - Attributes: `@inline` / `@inline(always)` / `@inline(never)`, `@linear` (must consume, `E0315`), `@state` (deterministic binary `saveState`/`loadState`), `@drop(cFn)`, `@repr(c)`, `@gpuLayout(storage | uniform)`, `@export(c | flutter | wasm)`.
-- `extern "C"` / `@export` pass read-only struct parameters by value to match C ABI.
+- `extern "C"` / `@export` pass read-only struct parameters by value to match C ABI. Declare C pointer parameters as `Ptr[T] | None` / `mut Ptr[T] | None` by default (narrow to `Ptr[T]` only when non-NULL is guaranteed), and use `mut out: T` for C out-parameters.
 
 ## 6. Built-in & Stdlib APIs (`camelCase`)
 
 - **Core**: `sizeOf(T)`, `offsetOf(S, f)`, `bitcast(T, x)` (same size both sides; safe only between plain-data types whose every bit pattern is a value, `unsafe` if a pointer/`bool`/`enum`/union/`Str`/slice is involved, never for owning types), `sliceFromRaw(p, n)` (`unsafe`), `assertTrue(b)`, `assertEq(a, b)` (polymorphic), `debugAssert(b)`, `debugAssertEq(a, b)`, `printU64`/`printI64`/`printHex`.
-- **`String`**: `String.new`, `String.from(s)`, `.len`, `.isEmpty`, `.byteAt(i)`, `.asStr`, `.asBytes`, `.push(x)`, `.pushU64(n)`, `.clone`.
-- **`List[T]` / `Map[K, V]`**: `.new`, `.len`, `.isEmpty`, `.push(v)`, `.pop()`, `.asSlice`, `.clone` / `.get(k)`, `.set(k, v)`, `.has(k)`, `.remove(k)`.
-- **Slices / Copies**: `.len`, `.splitAt(i)`, `.splitAtMut(i)`, `.swapAt(i, j)`, `.copyFrom(src)`, `.copyWithin(dst, src, n)`, `.asU16le`..`.asU64beMut`.
+- **`String`**: `String.new`, `String.from(s)`, `.len`, `.isEmpty`, `.byteAt(i)`, `.asStr`, `.asBytes`, `.asPtr`, `.asMutPtr`, `.push(x)`, `.pushU64(n)`, `.clone`.
+- **`List[T]` / `Map[K, V]`**: `.new`, `.len`, `.isEmpty`, `.push(v)`, `.pop()`, `.asSlice`, `.asPtr`, `.asMutPtr`, `.clone` / `.get(k)`, `.set(k, v)`, `.has(k)`, `.remove(k)`.
+- **Slices / Copies**: `.len`, `.asPtr`, `.asMutPtr`, `.splitAt(i)`, `.splitAtMut(i)`, `.swapAt(i, j)`, `.copyFrom(src)`, `.copyWithin(dst, src, n)`, `.asU16le`..`.asU64beMut`.
 - **Numeric / Bits**: `x.abs`, `x.sqrt`, `x.clamp(lo, hi)`, `x.min(y)`, `x.max(y)`, `math.sin`/`cos`/`exp`/`log`/`pow`/`atan2`/`pi`, `x.bit(n)`, `bits.concat(...)`, `satAdd`/`satSub`, `std.alu` (`alu.addU8`..`subI64`).
 - **`os.*`**: `os.println`/`eprintln`, `os.readFile`/`writeFile`, `os.readLine`/`readBytes`/`flush`, `os.args`/`execArgs`, `os.isDir`, `os.exit`.
 - **`std.thread` / `std.gpu`**: `spawn`, `thread.scope { ... }`, `Pipe[T]`, `Latch[T]`; `gpu.Device`, `Buffer[T]`, `Ring[T]`.
@@ -146,5 +146,5 @@ outer: for i in 0..<n {                   // `..=` inclusive; `for i, v in xs`; 
 - `E0305`: Use after `move`, a missing `move`, or moving out of a borrowed place — use `.clone` or pass `move`.
 - `E0310`–`E0315`: Thread safety (`@nonsend`, unscoped borrow) or unconsumed `@linear` value (`E0315`).
 - `E0401`/`E0409`/`E0410`: `bits(...)` width mismatch, unreachable arm, or non-exhaustive `if`.
-- `E0412`: Statement without effect, dropped `error`, or newline starting with `-`/`*`/`&`.
+- `E0412`: Statement without effect, dropped `error`, or newline starting with `-`.
 - `E0501`: `@gpuLayout` alignment/padding mismatch with WGSL.

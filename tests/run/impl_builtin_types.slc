@@ -1,16 +1,16 @@
 package main
 
 impl u32 {
-    fn isEven() bool = (self & 1) == 0
-    fn bit(idx: u5) bool = ((self >> idx.u32) & 1) != 0
+    fn isEven() -> bool = (self & 1) == 0
+    fn bit(idx: u5) -> bool = ((self >> idx.u32) & 1) != 0
     mut fn addAssign(delta: u32) {
         self += delta
     }
-    static fn mask(width: u5) u32 = (1 << width.u32) - 1
+    static fn mask(width: u5) -> u32 = (1 << width.u32) - 1
 }
 
 impl Str {
-    fn startsWithByte(b: u8) bool {
+    fn startsWithByte(b: u8) -> bool {
         if self.len == 0 { return false }
         self.byteAt(0) == b
     }

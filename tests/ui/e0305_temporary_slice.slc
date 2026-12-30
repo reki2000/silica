@@ -1,7 +1,7 @@
 // expect-error: E0305
 package test
 
-fn values() [3]u32 = [1, 2, 3]
+fn values() -> [3]u32 = [1, 2, 3]
 
 pub fn main() {
     let s = values()[0..<2]

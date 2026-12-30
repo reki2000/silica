@@ -35,12 +35,12 @@ A statement ends at `;`, at a newline, or before the `}` or arm that closes its 
 
 | The new line starts with | Result |
 | :--- | :--- |
-| `.` `..` `->` | continues |
-| A binary operator that cannot start an expression: `+` `/` `%` `<<` `>>` `^` `\|` `==` `!=` `<` `<=` `>` `>=` `&&` `\|\|` `or` `..<` `..=` | continues |
-| `-` `*` `&` | starts a new statement, because each is also a prefix operator |
+| `.` `..` | continues |
+| A binary operator that cannot start an expression: `+` `*` `/` `%` `<<` `>>` `&` `^` `\|` `==` `!=` `<` `<=` `>` `>=` `&&` `\|\|` `or` `..<` `..=` | continues |
+| `-` | starts a new statement, because `-` is also a prefix operator |
 | `(` `[` `{` `is` | starts a new statement |
 
-Inside `( )` and `[ ]`, every binary operator continues the expression. To split a line at `-`, `*`, or `&`, put the operator at the end of the line. If such a line is a new statement without effect, the compiler reports `E0412` and names the operator.
+Inside `( )` and `[ ]`, every binary operator continues the expression. To split a line at `-`, put the operator at the end of the line. If such a line is a new statement without effect, the compiler reports `E0412` and names the operator.
 
 ## 3. Declarations
 
@@ -66,11 +66,11 @@ Extern        := "extern" StringLit "{" FnSig* "}"
 Impl          := "impl" TypeParams? ( Ident ( "." Ident )? "for" )? Ident TypeArgs? "{" ( Attr* "pub"? MethodFn )* "}"
 
 MethodQual    := "mut" | "move" | "static"
-MethodSig     := MethodQual? "fn" Ident Params Type?
-MethodFn      := "unsafe"? MethodQual? "fn" Ident TypeParams? Params Type? ( Block | "=" Expr )
+MethodSig     := MethodQual? "fn" Ident Params ( "->" Type )?
+MethodFn      := "unsafe"? MethodQual? "fn" Ident TypeParams? Params ( "->" Type )? ( Block | "=" Expr )
 
-FnSig         := "fn" Ident Params Type?
-Fn            := "unsafe"? "fn" Ident TypeParams? Params Type? ( Block | "=" Expr )
+FnSig         := "fn" Ident Params ( "->" Type )?
+Fn            := "unsafe"? "fn" Ident TypeParams? Params ( "->" Type )? ( Block | "=" Expr )
 TypeParams    := "[" ( Ident ( ":" Type )? ) % "," "]"  // `T` is a type, `N: usize` a constant
 Params        := "(" ( Param % "," )? ")"
 Param         := ( "mut" | "move" )? Ident ":" Type
@@ -89,9 +89,10 @@ Type      := TypeAtom % "|"
 TypeAtom  := Ident ( "." Ident )? TypeArgs?
            | "[" ( Expr | "_" ) "]" TypeAtom             // array; constant length, or `_` inferred from initializer
            | "mut"? "[" "]" TypeAtom                     // slice
-           | "*" ( "const" | "mut" ) TypeAtom            // raw pointer
-           | "fn" "(" ( ( "mut" | "move" )? Type ) % "," ")" TypeAtom?   // function pointer; `mut []T` is a slice
-           | "(" ( ( Ident ":" )? Type ) % "," ")"       // tuple (elements optionally named), or a group: `[](u32 | None)`; `(v: T)` is a tuple
+           | "mut"? "Ptr" "[" Type "]"                   // non-NULL raw pointer (`Ptr[T] | None` for nullable)
+           | "fn" "(" ( ( "mut" | "move" )? Type ) % "," ")" ( "->" TypeAtom )?  // function pointer; `mut []T` / `mut Ptr[T]` are types
+           | "(" Type ")"                                // grouping: `[](u32 | None)`
+           | "(" ( ( Ident ":" )? Type ) "," ( ( Ident ":" )? Type ) % "," ")"  // tuple (2+ elements, optionally named)
 TypeArgs  := "[" ( Type | Expr ) % "," "]"
 ```
 
@@ -143,11 +144,10 @@ Coalesce  := Binary ( "or" ( ( Ident | "_" ) "=>" ArmBody | Coalesce ) )?
 | 9 | `*` `/` `%` |
 
 ```ebnf
-Unary     := ( "-" | "!" | "~" | "*" | "&" "mut"? | "move" ) Unary | Postfix
+Unary     := ( "-" | "!" | "~" | "move" ) Unary | Postfix
 Postfix   := Primary ( CallArgs
-                     | "." ( Member | IntLit )           // field, method, or tuple element
-                     | "->" Member
-                     | "[" Expr "]"                      // index
+                     | "." ( Member | IntLit )           // field, pointer field, method, `.asPtr`/`.asMutPtr`, or tuple element
+                     | "[" Expr "]"                      // index (or pointer deref `p[0]`)
                      | "[" Coalesce? "..<" Coalesce? "]" // slice
                      | TypeArgs )*                       // explicit type arguments
 CallArgs  := "(" ( ( "mut" | "move" )? Expr ) % "," ")"
@@ -158,20 +158,20 @@ Primary   := IntLit | FloatLit | StringLit | FString | CharLit | "true" | "false
            | "thread" "." "scope" Block                  // lexical scoped parallel block
            | Closure
            | "." Member CallArgs?                        // `.Variant` of the expected enum
-           | "(" Expr ")" | "(" Expr "," ( Expr % "," )? ")"
-           | "(" ( ( Ident ":" )? Expr ) % "," ")"       // tuple with names; `(v: x)` has one element
+           | "(" Expr ")"                                // grouping
+           | "(" ( ( Ident ":" )? Expr ) "," ( ( Ident ":" )? Expr ) % "," ")"  // tuple (2+ elements, optionally named)
            | "[" ( Expr % "," )? "]"
            | "[" Expr ";" Expr "]"                       // array of a repeated value; constant length
            | StructLit | Block | If
            | "unsafe" Block
 
-Closure      := ( "||" | "|" ( ClosureParam % "," )? "|" ) ( Block | Expr )
-ClosureParam := ( "mut" | "move" )? Ident ( ":" TypeAtom )?
+Closure      := "fn" "(" ( ClosureParam % "," )? ")" ( Block | "=>" Expr )
+ClosureParam := ( "mut" | "move" )? Ident ( ":" Type )?
            | "return" Expr? | "break" | "continue"       // for example after `or`
            | "bitcast" "(" Type "," Expr ")" | "sizeOf" "(" Type ")"
            | "offsetOf" "(" Type "," Member ")"
            | "asm" "(" StringLit ( "," AsmOperand )* ")"
-StructLit := Ident ( "." Ident )? "{" ( ( Member ( ":" Expr )? ) % Sep ( Sep ".." Expr? )? | ".." Expr? )? "}"
+StructLit := Ident ( "." Ident )? "{" ( ( Member ( ":" Expr )? ) % Sep )? "}"
 AsmOperand := ( "in" | "out" | "inout" | "lateout" ) "(" StringLit ")" Expr
             | "options" "(" Ident % "," ")"
 ```
@@ -190,7 +190,7 @@ ArmBody   := Block | Expr | Expr AssignOp Expr | "return" Expr? | "break" Ident?
 Pattern   := "_" | "none" | StringLit
            | Bound ( ( "..=" | "..<" ) Bound )?
            | ( Ident ( "." Ident )? )? "." Member                  // `E.V`, `.V`
-           | Ident ( "." Ident )? "{" ( ( Member ( ":" ( Ident | "_" ) )? ) % Sep ( Sep ".." )? | ".." )? "}"  // `S{a, b: x, ..}`
+           | Ident ( "." Ident )? "{" ( ( Member ( ":" ( Ident | "_" ) )? ) % Sep )? "}"  // `S{a, b: x}` (unmentioned fields ignored)
            | "(" ( Pattern % "," )? ")"                            // tuple pattern
            | ( Ident ":" )? TypeAtom                               // `T` or `v: T`
            | "bits" "(" BitSeg % "," ")"

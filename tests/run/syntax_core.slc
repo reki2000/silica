@@ -20,11 +20,11 @@ struct P {
 }
 
 impl P {
-    fn sum() u32 = x + self.for.u32
+    fn sum() -> u32 = x + self.for.u32
     mut fn bump() { x += 1 }
 }
 
-fn classify(x: u32) u32 {
+fn classify(x: u32) -> u32 {
     if x {
         0 => 10
         1..<5 => 11
@@ -35,7 +35,7 @@ fn classify(x: u32) u32 {
     }
 }
 
-fn neg(x: i32) u32 {
+fn neg(x: i32) -> u32 {
     if x {
         -3..=-1 => 1
         -10 => 2
@@ -44,7 +44,7 @@ fn neg(x: i32) u32 {
     }
 }
 
-fn label(x: i32) u32 {
+fn label(x: i32) -> u32 {
     if x {
         -10 => 2
         7 => 3
@@ -52,7 +52,7 @@ fn label(x: i32) u32 {
     }
 }
 
-fn pick(c: Color) u64 {
+fn pick(c: Color) -> u64 {
     if c == .Red { return 1 }
     if c {
         .Red => 1
@@ -60,7 +60,7 @@ fn pick(c: Color) u64 {
     }
 }
 
-fn val(v: Val) u64 {
+fn val(v: Val) -> u64 {
     if v {
         Num{v: n} => n
         Text{s: t} => t.len.u64
@@ -68,7 +68,7 @@ fn val(v: Val) u64 {
     }
 }
 
-fn find(xs: []u32, k: u32) usize | None {
+fn find(xs: []u32, k: u32) -> usize | None {
     for i, x in xs {
         if x == k { return i }
     }

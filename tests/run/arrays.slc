@@ -1,6 +1,6 @@
 package main
 
-fn total(p: [2][3]u32) u32 {
+fn total(p: [2][3]u32) -> u32 {
     var n: u32 = 0
     for i in 0..<2.u32 {
         for j in 0..<3.u32 { n += p[i][j] }
@@ -8,7 +8,7 @@ fn total(p: [2][3]u32) u32 {
     n
 }
 
-fn row(p: [3]u32) u32 = p[0] + p[2]
+fn row(p: [3]u32) -> u32 = p[0] + p[2]
 
 fn fill(mut p: [2][3]u32, v: u32) {
     p[1][2] = v
@@ -20,16 +20,16 @@ struct Grid {
 }
 
 fn set(mut p: [3]u32, v: u32) { p[2] = v }
-fn deep(p: [2][2][2]u32) u32 = p[1][1][0] + p[1][1][1]
-fn inner(p: [2][3]u32) u32 = total(p)
+fn deep(p: [2][2][2]u32) -> u32 = p[1][1][0] + p[1][1][1]
+fn inner(p: [2][3]u32) -> u32 = total(p)
 
 struct Line {
     cells: [3]u32
     n: u32
 }
 
-fn sum(p: [2][3]u32) u32 = p[0][0] + p[1][2]
-fn go(n: u32) u32 {
+fn sum(p: [2][3]u32) -> u32 = p[0][0] + p[1][2]
+fn go(n: u32) -> u32 {
     let x = if n == 2 { [n, 0, 1] } else { [0.u32, 0, 0] }
     row(x).u64.assertEq(3)
     var y = x

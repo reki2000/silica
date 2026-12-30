@@ -5,19 +5,19 @@ struct Parser {
     pos: usize = 0
 }
 
-fn isSpace(b: u8) bool = if b { ' ' | '\t' | '\n' | '\r' => true, _ => false }
-fn isDigit(b: u8) bool = if b { '0'..='9' => true, _ => false }
-fn isAlpha(b: u8) bool = if b { 'A'..='Z' | 'a'..='z' | '_' => true, _ => false }
+fn isSpace(b: u8) -> bool = if b { ' ' | '\t' | '\n' | '\r' => true, _ => false }
+fn isDigit(b: u8) -> bool = if b { '0'..='9' => true, _ => false }
+fn isAlpha(b: u8) -> bool = if b { 'A'..='Z' | 'a'..='z' | '_' => true, _ => false }
 
 impl Parser {
     // The byte at `pos`, or 0 at the end.
-    fn peek() u8 = if pos < src.len { src.byteAt(pos) } else { 0 }
+    fn peek() -> u8 = if pos < src.len { src.byteAt(pos) } else { 0 }
 
     mut fn skipWs() {
         for isSpace(peek()) { pos += 1 }
     }
 
-    mut fn parseFactor(mut arena: Arena) u32 | None {
+    mut fn parseFactor(mut arena: Arena) -> u32 | None {
         skipWs()
         if isDigit(peek()) {
             var val: u64 = 0
@@ -35,7 +35,7 @@ impl Parser {
         none
     }
 
-    mut fn parseTerm(mut arena: Arena) u32 | None {
+    mut fn parseTerm(mut arena: Arena) -> u32 | None {
         var left = parseFactor(mut arena) or return none
         skipWs()
         for peek() == '*' {
@@ -47,7 +47,7 @@ impl Parser {
         left
     }
 
-    mut fn parseExpr(mut arena: Arena) u32 | None {
+    mut fn parseExpr(mut arena: Arena) -> u32 | None {
         var left = parseTerm(mut arena) or return none
         skipWs()
         for peek() == '+' {
@@ -60,7 +60,7 @@ impl Parser {
     }
 }
 
-pub fn parseSource(move src: String, mut arena: Arena) u32 | None {
-    var p = Parser{src: move src, ..}
+pub fn parseSource(move src: String, mut arena: Arena) -> u32 | None {
+    var p = Parser{src: move src}
     p.parseExpr(mut arena)
 }

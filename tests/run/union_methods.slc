@@ -1,6 +1,6 @@
 package main
 
-// Methods of a union that a `type` names.
+// Free functions + UFCS on a union that a `type` names (impl on union aliases was removed).
 
 struct Lit { val: i64 }
 struct Neg { of: i64 }
@@ -9,39 +9,33 @@ struct Name { text: String }
 type Expr = Lit | Neg | Name
 
 impl Lit {
-    fn show() String = f"lit {self.val}"
+    fn show() -> String = f"lit {self.val}"
 }
 
-impl Expr {
-    static fn zero() Expr = Lit{val: 0}
-    static fn named(s: Str) Expr = Name{text: s.toString}
+fn zeroExpr() -> Expr = Lit{val: 0}
+fn namedExpr(s: Str) -> Expr = Name{text: s.toString}
 
-    fn eval() i64 {
-        if self {
-            Lit{val} => val
-            Neg{of} => 0 - of
-            Name{text} => text.len.i64
-        }
+fn eval(e: Expr) -> i64 {
+    if e {
+        Lit{val} => val
+        Neg{of} => 0 - of
+        Name{text} => text.len.i64
     }
-
-    fn show() String {
-        if self {
-            l: Lit => f"({l.show})"
-            Neg{of} => f"-{of}"
-            Name{text} => text.clone
-        }
-    }
-
-    mut fn reset() { self = Lit{val: 1} }
-    move fn text() String = if move self { Name{text} => move text, _ => String.new }
-    fn plus(n: i64) i64 = self.eval + n
 }
 
-fn twice(e: Expr) i64 = e.eval * 2
+fn showExpr(e: Expr) -> String {
+    if e {
+        l: Lit => f"({l.show})"
+        Neg{of} => f"-{of}"
+        Name{text} => text.clone
+    }
+}
 
-interface Shown { fn show() String }
-impl Shown for Expr {}
-fn showAll(a: Shown) String = a.show
+fn reset(mut e: Expr) { e = Lit{val: 1} }
+fn takeText(move e: Expr) -> String = if move e { Name{text} => move text, _ => String.new }
+fn plus(e: Expr, n: i64) -> i64 = e.eval + n
+
+fn twice(e: Expr) -> i64 = e.eval * 2
 
 fn main() {
     let a: Expr = Lit{val: 3}
@@ -50,23 +44,22 @@ fn main() {
     assertEq(b.eval(), -4)
     assertEq(twice(a), 6)
     assertEq(a.plus(4), 7)
-    // the type of the variable picks the method, and a narrowed one has both
-    assertTrue(a.show == "(lit 3)")
+    assertTrue(a.showExpr == "(lit 3)")
     if a is Lit {
         assertTrue(a.show == "lit 3")
         assertEq(a.eval, 3)
         assertEq(a.plus(1), 4)
     }
-    var c = Expr.named("abc")
+    var c = namedExpr("abc")
     assertEq(c.eval, 3)
     if c is Name {
         assertEq(c.text.len, 3)
-        c.reset()
     }
+    reset(mut c)
     assertTrue(c is Lit)
-    assertEq(Expr.zero().eval, 0)
-    let d = Expr.named("moved")
-    let t = (move d).text()
+    assertEq(zeroExpr().eval, 0)
+    let d = namedExpr("moved")
+    let t = takeText(move d)
     assertTrue(t == "moved")
     os.println("ok")
 }

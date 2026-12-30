@@ -6,7 +6,7 @@ struct Token {
     id: u32
 }
 
-fn make() Token = Token{id: 1}
+fn make() -> Token = Token{id: 1}
 
 pub fn main() {
     let _ = make()

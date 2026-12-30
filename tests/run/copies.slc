@@ -6,13 +6,13 @@ struct Big { v: [40]u32; n: u32 }
 
 struct Pair { a: Big; b: Big; name: String }
 
-fn mk(x: u32) Big {
+fn mk(x: u32) -> Big {
     var b = Big{v: [x; 40], n: x}
     b.v[1] = x + 1
     b
 }
 
-fn sum(b: Big) u32 = b.v[0] + b.v[1] + b.n
+fn sum(b: Big) -> u32 = b.v[0] + b.v[1] + b.n
 
 fn setAll(mut b: Big, x: u32) {
     b.v[0] = x
@@ -22,7 +22,7 @@ fn setAll(mut b: Big, x: u32) {
 
 fn call(f: fn()) { f() }
 
-fn pick(p: Pair) Big {
+fn pick(p: Pair) -> Big {
     let b = p.a
     b
 }
@@ -43,7 +43,7 @@ fn sourceChanges() {
     assertEq(sum(old3), 21)
 
     let old4 = b
-    call(|| { b.n = 55 })
+    call(fn() { b.n = 55 })
     assertEq(old4.n, 9)
     assertEq(b.n, 55)
 
@@ -108,8 +108,8 @@ fn lists() {
 fn pointers() {
     var b = mk(4)
     let old = b
-    let p = unsafe { &mut b }
-    unsafe { p->n = 40 }
+    let p = b.asMutPtr
+    unsafe { p.n = 40 }
     assertEq(old.n, 4)
 }
 
@@ -151,7 +151,7 @@ fn owned() {
     assertEq(q.0.len, 5)
 }
 
-fn pairUp(move a: String) (String, String) {
+fn pairUp(move a: String) -> (String, String) {
     let b = a.clone
     (a, b.clone)
 }

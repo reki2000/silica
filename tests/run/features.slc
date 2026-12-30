@@ -27,8 +27,8 @@ struct Box[T] {
 }
 
 impl Box[T] {
-    static fn make(move v: T) Box[T] = Box{val: move v}
-    fn get() T = val
+    static fn make(move v: T) -> Box[T] = Box{val: move v}
+    fn get() -> T = val
 }
 
 struct Node {
@@ -42,18 +42,18 @@ fn swap[T](mut a: T, mut b: T) {
     b = tmp
 }
 
-fn doubleU32(x: u32) u32 = x * 2
+fn doubleU32(x: u32) -> u32 = x * 2
 
-fn classify(x: u32) u32 =
+fn classify(x: u32) -> u32 =
     if {
         x < 10 => 1
         x < 20 => 2
         _ => 3
     }
 
-fn signExtRel(rel: u8, pc: u16) u16 = (pc.i16 + rel.i8.i16).u16
+fn signExtRel(rel: u8, pc: u16) -> u16 = (pc.i16 + rel.i8.i16).u16
 
-fn makeOpt(flag: bool) u32 | None {
+fn makeOpt(flag: bool) -> u32 | None {
     if flag {
         77
     } else {
@@ -61,7 +61,7 @@ fn makeOpt(flag: bool) u32 | None {
     }
 }
 
-fn makeStrOpt(flag: bool) String | None {
+fn makeStrOpt(flag: bool) -> String | None {
     if flag {
         String.from("owned")
     } else {
@@ -69,9 +69,9 @@ fn makeStrOpt(flag: bool) String | None {
     }
 }
 
-fn makePair(a: u32, b: u32) (u32, u32) = (a + 1, b + 2)
+fn makePair(a: u32, b: u32) -> (u32, u32) = (a + 1, b + 2)
 
-fn makeNode(tag: u32, s: Str) Node = Node{tag: tag, label: String.from(s)}
+fn makeNode(tag: u32, s: Str) -> Node = Node{tag: tag, label: String.from(s)}
 
 pub fn main() {
     // 1. bitstruct auto-pack, fixed = 0 normalization, signed bitfield extraction
@@ -154,18 +154,19 @@ pub fn main() {
     let neg: u8 = 0xFE
     assertEq(signExtRel(neg, 100).u64, 98)
 
-    // 6. Function pointer (&fn), raw pointer ->, and tagless switch
-    let _fp = &doubleU32
+    // 6. Function pointer (f.asPtr), raw pointer .field, and tagless switch
+    let _fp = doubleU32.asPtr
     var nd = Node{tag: 7, label: String.from("ptr")}
     unsafe {
-        let p = &mut nd
-        p->tag = 9
-        assertEq(p->tag.u64, 9)
-        let pst = &mut st
-        pst->en = 1
-        assertEq(pst->en.u64, 1)
-        pst->en = 0
-        assertEq(pst->raw.u64, 0x30)
+        let p = nd.asMutPtr
+        p.tag = 9
+        assertEq(p.tag.u64, 9)
+        var stArr: [1]Status = [st]
+        let pst = stArr.asMutPtr
+        pst.en = 1
+        assertEq(pst.en.u64, 1)
+        pst.en = 0
+        assertEq(pst.raw.u64, 0x30)
     }
     assertEq(classify(5).u64, 1)
     assertEq(classify(15).u64, 2)

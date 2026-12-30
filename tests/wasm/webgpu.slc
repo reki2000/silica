@@ -36,13 +36,13 @@ struct App {
 }
 
 @export(wasm)
-pub fn appInit(app: *mut App) bool {
+pub fn appInit(app: mut Ptr[App]) -> bool {
     let host = create() or return false
-    unsafe { app->hosts.push(move host) }
+    unsafe { app.hosts.push(move host) }
     true
 }
 
-fn create() Host | None {
+fn create() -> Host | None {
     var dev = gpu.open(gpu.DeviceConfig.defaults()) or return none
     var pixels = gpu.Buffer[u32].storageRW(mut dev, (WIDTH * HEIGHT).usize, "pixels")
     var ring = gpu.Ring[u32].new(mut dev, 16, 3, "input")
@@ -83,7 +83,7 @@ impl Host {
     }
 
     // Returns pixel 5 of the row that the last frame reads back, or 0 when it is not there yet.
-    mut fn result() u32 {
+    mut fn result() -> u32 {
         let p = self.readback.poll(mut self.dev, self.ticket)
         let m = p.take() or return 0
         m.slice()[5]
@@ -91,10 +91,10 @@ impl Host {
 }
 
 @export(wasm)
-pub fn appFrame(app: *mut App, add: u32) { unsafe { app->hosts[0].frame(add) } }
+pub fn appFrame(app: mut Ptr[App], add: u32) { unsafe { app.hosts[0].frame(add) } }
 
 @export(wasm)
-pub fn appResult(app: *mut App) u32 = unsafe { app->hosts[0].result() }
+pub fn appResult(app: mut Ptr[App]) -> u32 = unsafe { app.hosts[0].result() }
 
 @export(wasm)
-pub fn appClose(app: *mut App) { unsafe { app->hosts.clear() } }
+pub fn appClose(app: mut Ptr[App]) { unsafe { app.hosts.clear() } }

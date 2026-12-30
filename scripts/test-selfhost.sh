@@ -215,11 +215,11 @@ struct S {
     a: [2]String
 }
 
-fn arr() [2]String = ["x".toString, "yz".toString]
-fn mk() S = S{name: "abc".toString, n: 5, a: arr()}
-fn plain() [3]u32 = [1, 2, 3]
-fn tup() (String, u32) = ("abc".toString, 4)
-fn list() List[u32] = List[u32].new
+fn arr() -> [2]String = ["x".toString, "yz".toString]
+fn mk() -> S = S{name: "abc".toString, n: 5, a: arr()}
+fn plain() -> [3]u32 = [1, 2, 3]
+fn tup() -> (String, u32) = ("abc".toString, 4)
+fn list() -> List[u32] = List[u32].new
 
 pub fn main() {'
 
@@ -287,13 +287,13 @@ check_exit_code() {
     fi
 }
 
-check_exit_code 3 'fn main() i32 { 3 }'
-check_exit_code 0 'fn main() i32 { 0 }'
+check_exit_code 3 'fn main() -> i32 { 3 }'
+check_exit_code 0 'fn main() -> i32 { 0 }'
 check_exit_code 0 'fn main() { let _ = 3 }'
-check_exit_code 4 $'fn main() i32 {\n    let s = String.from("x")\n    if s.len == 1 { return 4 }\n    0\n}'
-check_exit_code 5 'fn main() i32 { os.exit(5) }'
+check_exit_code 4 $'fn main() -> i32 {\n    let s = String.from("x")\n    if s.len == 1 { return 4 }\n    0\n}'
+check_exit_code 5 'fn main() -> i32 { os.exit(5) }'
 
-for bad in 'fn main() u32 { 3 }' 'fn main(x: i32) { let _ = x }'; do
+for bad in 'fn main() -> u32 { 3 }' 'fn main(x: i32) { let _ = x }'; do
     f="$TMPDIR/bad_main.slc"
     printf 'package main\n%s\n' "$bad" >"$f"
     out=""
@@ -311,7 +311,7 @@ echo "[8/13] Stage 1 expanded features"
 cat >"$TMPDIR/export_test.slc" <<'EOF'
 package main
 @export(c)
-pub fn addExported(a: u32, b: u32) u32 = a + b
+pub fn addExported(a: u32, b: u32) -> u32 = a + b
 pub fn main() {}
 EOF
 if "$SLC" build --emit-c "$TMPDIR/export_test.slc" -o "$TMPDIR/export_test.c" >/dev/null 2>"$TMPDIR/err.txt" &&
@@ -337,7 +337,7 @@ bitstruct Flags: u32 {
 }
 
 extern "C" {
-    fn c_ask(before: u32, big: Pack, pair: Pair, flags: Flags, after: u32) u32
+    fn c_ask(before: u32, big: Pack, pair: Pair, flags: Flags, after: u32) -> u32
 }
 
 @repr(c)
@@ -347,11 +347,11 @@ struct Pack {
 }
 
 @export(C)
-pub fn silica_sum(before: u32, big: Pack, pair: Pair, flags: Flags, after: u32) u32 {
+pub fn silica_sum(before: u32, big: Pack, pair: Pair, flags: Flags, after: u32) -> u32 {
     before + big.a[0] + big.a[19] + big.n.u32 + pair.x + pair.y.u32 + flags.lo + flags.hi.u32 + after
 }
 
-fn made() Pack = Pack{a: [5; 20], n: 7}
+fn made() -> Pack = Pack{a: [5; 20], n: 7}
 
 pub fn main() {
     let flags = Flags{lo: 3, hi: 4}
@@ -389,7 +389,7 @@ const BASE: usize = 2
 const DOUBLED: [BASE * 2]u32 = [10, 20, 30, 40]
 const INFERRED: [_]u32 = [1, 2, 3, 4, 5]
 const MAT: [_][2]u8 = [[1, 2], [3, 4], [5, 6]]
-const OPS: [_]fn(u32, u32) u32 = [&add, &sub, &mul]
+const OPS: [_]fn(u32, u32) -> u32 = [add.asPtr, sub.asPtr, mul.asPtr]
 
 @repr(c)
 struct Pair {
@@ -399,17 +399,17 @@ struct Pair {
 
 struct Device {
     base: u32
-    read: fn(u32, u32) u32
+    read: fn(u32, u32) -> u32
 }
 
-fn add(a: u32, b: u32) u32 = a + b
-fn sub(a: u32, b: u32) u32 = a - b
-fn mul(a: u32, b: u32) u32 = a * b
-fn pair(n: u32) [2]u32 = [n, n + 1]
-fn replace(mut d: Device) u32 { d.read = &mul; d.base }
-fn maybe(x: u32) u32 | None = if x == 0 { none } else { x * 10 }
+fn add(a: u32, b: u32) -> u32 = a + b
+fn sub(a: u32, b: u32) -> u32 = a - b
+fn mul(a: u32, b: u32) -> u32 = a * b
+fn pair(n: u32) -> [2]u32 = [n, n + 1]
+fn replace(mut d: Device) -> u32 { d.read = mul.asPtr; d.base }
+fn maybe(x: u32) -> u32 | None = if x == 0 { none } else { x * 10 }
 
-fn earlyRet(x: u32, mut log: List[u32]) u32 {
+fn earlyRet(x: u32, mut log: List[u32]) -> u32 {
     defer log.push(1)
     let v = maybe(x) or return 99
     defer { log.push(2) }
@@ -443,16 +443,16 @@ pub fn main() {
     }
     sum.u64.assertEq(380)
 
-    let f: fn(u32, u32) u32 = &add
+    let f: fn(u32, u32) -> u32 = add.asPtr
     f(1, 2).u64.assertEq(3)
     OPS[1](9, 4).u64.assertEq(5)
-    var d = Device{base: 10, read: &sub}
+    var d = Device{base: 10, read: sub.asPtr}
     d.read(d.base, 1).u64.assertEq(9)
     d.read = f
     d.read(replace(mut d), 1).u64.assertEq(11)
-    let two = &pair
+    let two = pair.asPtr
     two(5)[1].u64.assertEq(6)
-    assertTrue(f == &add)
+    assertTrue(f == add.asPtr)
 
     let fnN: u32 = 42
     let fnNeg: i32 = -7
@@ -476,20 +476,20 @@ package main
 error enum IoErr { NotFound, Denied }
 error enum ParseErr { BadInt }
 
-fn readNum(x: u32) u32 | IoErr {
+fn readNum(x: u32) -> u32 | IoErr {
     if x == 0 { return IoErr.NotFound }
     if x == 1 { return IoErr.Denied }
     x * 10
 }
 
-fn parseAndDouble(x: u32) u32 | IoErr | ParseErr {
+fn parseAndDouble(x: u32) -> u32 | IoErr | ParseErr {
     let v = readNum(x)
     if v is Error { return v }
     if v == 20 { return ParseErr.BadInt }
     v * 2
 }
 
-fn optChain(x: u32) u32 | None {
+fn optChain(x: u32) -> u32 | None {
     let opt: u32 | None = if x == 0 { none } else { x }
     let v = opt or return none
     v + 5
@@ -537,8 +537,8 @@ pub bitstruct Mode: u8 {
     fast: u1
     level: u7
 }
-pub fn twice(n: u32) u32 = n.scale(STEP)
-fn scale(n: u32, by: u32) u32 = n * by
+pub fn twice(n: u32) -> u32 = n.scale(STEP)
+fn scale(n: u32, by: u32) -> u32 = n * by
 EOF
 cat >"$TMPDIR/mp/shapes/shapes.slc" <<'EOF'
 package shapes
@@ -548,16 +548,16 @@ pub struct Grid {
     cells: [units.SIDE]u32
     color: Color
 }
-pub fn grid(scale: u32) Grid {
+pub fn grid(scale: u32) -> Grid {
     var g = Grid{cells: [0, 0, 0], color: Color.Green}
     for i in 0..<units.SIDE { g.cells[i] = scale.scale + i.u32 }
     g
 }
-fn scale(n: u32) u32 = units.twice(n) + 1
+fn scale(n: u32) -> u32 = units.twice(n) + 1
 EOF
 cat >"$TMPDIR/mp/shapes/sum.slc" <<'EOF'
 package shapes
-pub fn sum(g: Grid) u32 {
+pub fn sum(g: Grid) -> u32 {
     var n: u32 = 0
     for c in g.cells { n += c }
     n
@@ -569,11 +569,11 @@ import shapes
 import units
 struct Grid { size: u32 }
 const LAST: usize = units.SIDE - 1
-fn scale(n: u32) u32 = n * 100
-fn either(green: bool) shapes.Color | units.Mode {
+fn scale(n: u32) -> u32 = n * 100
+fn either(green: bool) -> shapes.Color | units.Mode {
     if green { shapes.Color.Green } else { units.Mode{fast: 1, level: 5} }
 }
-fn describe(green: bool) u32 {
+fn describe(green: bool) -> u32 {
     if either(green) {
     shapes.Color => 1
     m: units.Mode => m.level.u32
@@ -603,27 +603,27 @@ struct Point { x: i32, y: i32 }
 
 struct Box[T] { val: T }
 impl[T] Box[T] {
-    static fn of(v: T) Box[T] = Box{val: v}
-    fn get() T = self.val
+    static fn of(v: T) -> Box[T] = Box{val: v}
+    fn get() -> T = self.val
     mut fn set(v: T) { self.val = v }
 }
 
 struct Ring[T, N: usize] { items: [N]T }
 impl[T, N: usize] Ring[T, N] {
-    fn first() T = self.items[0]
-    fn cap() usize = N
+    fn first() -> T = self.items[0]
+    fn cap() -> usize = N
 }
 
-fn id[T](x: T) T = x
-fn texel[PSM: u32](x: u32) u32 {
+fn id[T](x: T) -> T = x
+fn texel[PSM: u32](x: u32) -> u32 {
     if PSM {
     PSMCT32 => x * 4
     PSMT8 => x
     _ => 0
     }
 }
-fn applyU32(v: u32, f: fn(u32) u32) u32 = f(v)
-fn run0(f: fn() u32) u32 = f()
+fn applyU32(v: u32, f: fn(u32) -> u32) -> u32 = f(v)
+fn run0(f: fn() -> u32) -> u32 = f()
 fn mutate(mut p: Point, f: fn(mut Point)) { f(mut p) }
 
 pub fn main() {
@@ -641,12 +641,12 @@ pub fn main() {
     r.first.u64.assertEq(11)
     r.cap.u64.assertEq(4)
 
-    let dbl: fn(u32) u32 = | x: u32 | x * 2
+    let dbl: fn(u32) -> u32 = fn(x: u32) => x * 2
     applyU32(7, dbl).u64.assertEq(14)
-    applyU32(10, | x | x + 5).u64.assertEq(15)
-    run0(|| 42).u64.assertEq(42)
+    applyU32(10, fn(x) => x + 5).u64.assertEq(15)
+    run0(fn() => 42).u64.assertEq(42)
     var p = Point{x: 1, y: 2}
-    mutate(mut p, | mut q | { q.x += 10 })
+    mutate(mut p, fn(mut q) { q.x += 10 })
     p.x.u64.assertEq(11)
 }
 EOF
@@ -702,7 +702,7 @@ fi
 
 cat >"$TMPDIR/messy.slc" <<'EOF'
 package main
-fn add(a: u32,b: u32) u32{
+fn add(a: u32,b: u32) -> u32{
 let x=a+b
 x
 }
@@ -722,12 +722,12 @@ bitstruct Flags: u8 { z: u1, _: u7 }
 enum Color { Red, Green }
 struct P { a: [2][3]u8, b: []u32 }
 
-fn pair(xs: []u8, t: (u32, u32), p: *const u8) (u32, []u8) {
+fn pair(xs: []u8, t: (u32, u32), p: Ptr[u8]) -> (u32, []u8) {
     let ys: [2](u32 | None) = [1, none]
     let c = if xs[0] == 1 { .Red } else { .Green }
     if c == .Red && t.0 > 0 ||
         t.1 == 0 { return (0, xs) }
-    unsafe { *p }
+    unsafe { p[0] }
     let bits(op: 6, _: 26) = t.0
     let q = P{a: [[1, 2, 3], [4, 5, 6]], b: List[[4]u32].new[0]}
     if xs[1] is u8 {}
@@ -762,11 +762,10 @@ const N u32 = 4
 bitstruct Flags : u8 { z u1, _ u7 = 0 }
 struct Ring[T, K usize] { items [K]T; at(x u32, y u32) }
 
-fn f[T](mut xs []T, p *const u8, g fn(u32) u32) (w u32, h u32) {
+fn f[T](mut xs []T, p Ptr[u8], g fn(u32) -> u32) -> (w u32, h u32) {
     let ys [2](u32 | None) = [1, none]
     let bits(op 6, _ 26) = N
-    let s = f"{call(|x u32| x + 1)}"
-    var l = List[(v u32 | None)].new
+    let s = f"{call(fn(x: u32) => x + 1)}"
     if ys[0] { v u32 => g(v), none => 0 }
     if ys[1] is v u32 && v > 1 {}
     if op { bits(00, a u4) => a, _ => 0 }
@@ -780,11 +779,10 @@ const N: u32 = 4
 bitstruct Flags: u8 { z: u1, _: u7 = 0 }
 struct Ring[T, K: usize] { items: [K]T; at: (x: u32, y: u32) }
 
-fn f[T](mut xs: []T, p: *const u8, g: fn(u32) u32) (w: u32, h: u32) {
+fn f[T](mut xs: []T, p: Ptr[u8], g: fn(u32) -> u32) -> (w: u32, h: u32) {
     let ys: [2](u32 | None) = [1, none]
     let bits(op: 6, _: 26) = N
-    let s = f"{call(|x: u32| x + 1)}"
-    var l = List[(v: u32 | None)].new
+    let s = f"{call(fn(x: u32) => x + 1)}"
     if ys[0] { v: u32 => g(v), none => 0 }
     if ys[1] is v: u32 && v > 1 {}
     if op { bits(00, a: u4) => a, _ => 0 }
@@ -810,11 +808,11 @@ cat >"$TMPDIR/inline.slc" <<'EOF'
 package main
 
 @inline(always)
-fn first[T](x: T) T = x
+fn first[T](x: T) -> T = x
 @inline(never)
-fn second(x: u32) u32 = x
+fn second(x: u32) -> u32 = x
 @inline
-fn third(x: u32) u32 = x
+fn third(x: u32) -> u32 = x
 pub fn main() { printU64((first(1.u32) + second(2) + third(3)).u64) }
 EOF
 "$SLC" build --emit-c "$TMPDIR/inline.slc" -o "$TMPDIR/inline.c" 2>"$TMPDIR/err.txt" || true
@@ -851,7 +849,7 @@ struct Big { v: [40]u32 }
 
 struct Holder { b: Big; n: u32 }
 
-fn keep(h: Holder) u32 {
+fn keep(h: Holder) -> u32 {
     let b = h.b // nothing changes `h`
     b.v[0]
 }
@@ -958,7 +956,7 @@ if [[ "$out" == *"fstring_error.slc:3:23"* ]]; then pass; else fail "place of an
 # the language server: one session with a file that has an error, and then has none
 lsp_message() { printf 'Content-Length: %d\r\n\r\n%s' "${#1}" "$1"; }
 lsp_at() { lsp_message '{"jsonrpc":"2.0","id":'"$1"',"method":"textDocument/'"$2"'","params":{"textDocument":{"uri":"file:///no/a%20b.slc"},"position":{"line":'"$3"',"character":'"$4"'}}}'; }
-lsp_source='package a\n\n/// Adds.\nfn add(a: u32, b: u32) u32 = a + b\n\nfn main() {\n    let p = add(1, 2)\n    os.println(f\"{p}\")\n'
+lsp_source='package a\n\n/// Adds.\nfn add(a: u32, b: u32) -> u32 = a + b\n\nfn main() {\n    let p = add(1, 2)\n    os.println(f\"{p}\")\n'
 out="$({
     lsp_message '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}'
     lsp_message '{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///no/a%20b.slc","text":"'"$lsp_source"'    let s = zz\n}\n"}}}'
@@ -974,7 +972,7 @@ out="$({
 if [ "$code" = 0 ]; then pass; else fail "slc lsp: exit code $code"; fi
 for want in '"hoverProvider":true' \
     '"start":{"line":8,"character":12},"end":{"line":8,"character":14}},"severity":1,"source":"slc","code":"E0201"' \
-    '"id":2,"result":{"contents":{"kind":"markdown","value":"```silica\nfn add(a: u32, b: u32) u32\n```\n\nAdds."}' \
+    '"id":2,"result":{"contents":{"kind":"markdown","value":"```silica\nfn add(a: u32, b: u32) -> u32\n```\n\nAdds."}' \
     '"id":3,"result":{"uri":"file:///no/a%20b.slc","range":{"start":{"line":6,"character":8}' \
     '{"label":"pushStr","kind":2}' \
     '"id":5,"result":[{"name":"add","kind":12' \
@@ -998,7 +996,7 @@ bitstruct Rgba: u32 {
     a: u8
 }
 @export(c)
-pub fn blend(a: u32, b: u32) u32 = a + b
+pub fn blend(a: u32, b: u32) -> u32 = a + b
 pub fn main() {}
 EOF
 if hout="$("$SLC" bindgen --c "$TMPDIR/bind_src.slc" 2>&1)" && grep -q 'uint32_t blend(uint32_t a, uint32_t b);' <<<"$hout" && grep -q 'typedef struct Pixel' <<<"$hout"; then
@@ -1080,7 +1078,7 @@ done < <(grep '^=== ' "$ROOT_DIR/tests/run/traps.txt")
 # a release build does not run the condition of `debugAssert`
 cat >"$TMPDIR/release_assert.slc" <<'EOF'
 package main
-fn no() bool {
+fn no() -> bool {
     os.println("CALLED")
     false
 }

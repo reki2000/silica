@@ -7,32 +7,34 @@ error enum Bad { Empty }
 type Size = (w: u32, h: u32)
 
 struct Cell { at: (x: u32, y: u32), name: String }
+struct OptU32 { v: u32 | None }
+struct ArrWrap { v: [2]u32 }
 
-fn size() Size = (w: 3, h: 4)
-fn swapped(s: Size) Size = (w: s.h, h: s.w)
-fn plain() (u32, u32) = (5, 6)
-fn area(s: (w: u32, h: u32)) u32 = s.w * s.h
-fn sum(s: (u32, u32)) u32 = s.0 + s.1
-fn pick(c: bool) Size = if c { plain() } else { (7, 8) }
-fn find(n: u32) (w: u32, h: u32) | Bad {
+fn size() -> Size = (w: 3, h: 4)
+fn swapped(s: Size) -> Size = (w: s.h, h: s.w)
+fn plain() -> (u32, u32) = (5, 6)
+fn area(s: (w: u32, h: u32)) -> u32 = s.w * s.h
+fn sum(s: (u32, u32)) -> u32 = s.0 + s.1
+fn pick(c: bool) -> Size = if c { plain() } else { (7, 8) }
+fn find(n: u32) -> (w: u32, h: u32) | Bad {
     if n == 0 { return Bad.Empty }
     if n == 1 { return (1, 2) }
     if n == 2 { return plain() }
     (w: n, h: n)
 }
-fn maybe(n: u32) (name: String, n: u32) | None {
+fn maybe(n: u32) -> (name: String, n: u32) | None {
     if n == 0 { return none }
     (f"n{n}", n)
 }
-fn first[T](l: List[T]) T | None {
+fn first[T](l: List[T]) -> T | None {
     for x in l { return x }
     none
 }
-fn lenOf(p: (name: String, n: u32)) u32 = p.name.len.u32 + p.n
+fn lenOf(p: (name: String, n: u32)) -> u32 = p.name.len.u32 + p.n
 
-fn second(p: (a: u32, b: u32)) u32 = p.b
+fn second(p: (a: u32, b: u32)) -> u32 = p.b
 
-fn countOf[T](xs: []T) usize = xs.len
+fn countOf[T](xs: []T) -> usize = xs.len
 
 fn main() {
     let s = size()
@@ -66,10 +68,10 @@ fn main() {
     b.push((3, 4))
     assertEq(a[0].b + b[0].x, 5)
 
-    // a tuple with one name keeps `none` in a list apart from an empty list
-    var l = List[(v: u32 | None)].new
-    l.push((v: none))
-    l.push((v: 5))
+    // a wrapper struct keeps `none` in a list apart from an empty list
+    var l = List[OptU32].new
+    l.push(OptU32{v: none})
+    l.push(OptU32{v: 5})
     let e = l.pop() or os.exit(1)
     assertEq(e.v or 0, 5)
     let f = first(l) or os.exit(1)
@@ -84,13 +86,13 @@ fn main() {
     let n: (p: (a: u32, b: u32), c: u32) = ((1, 2), 3)
     assertEq(n.p.b + n.c, 5)
 
-    // `(name: T)` in brackets is a type, `(name: x)` a value
+    // `(a: T, b: U)` in brackets is a type, `(a: x, b: y)` a value
     let pairs: [2](a: u32, b: u32 | None) = [(a: 1, b: none), (a: 2, b: 3)]
     assertEq(countOf[(a: u32, b: u32 | None)](pairs), 2)
     let some: [3](u32 | None) = [1, none, 3]
     assertEq(countOf[u32 | None](some), 3)
-    let lists: [1]List[(v: [2]u32)] = [List[(v: [2]u32)].new]
-    assertEq(countOf[List[(v: [2]u32)]](lists), 1)
+    let lists: [1]List[ArrWrap] = [List[ArrWrap].new]
+    assertEq(countOf[List[ArrWrap]](lists), 1)
     // in an f-string, the `:` inside brackets belongs to the name
     let wide: Str = "   7"
     assertTrue(f"{second((a: 5, b: 7)):4}" == wide)
