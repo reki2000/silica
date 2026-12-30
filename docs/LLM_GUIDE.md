@@ -14,7 +14,7 @@ Silica is a **memory-safe, C-speed systems language**: Rust's ownership + Go's c
 
 ## 2. Critical Rules (Prevent 90% of Compile Errors)
 
-1. **Syntax**: `name: Type` everywhere (params, fields, bindings, patterns, tuples), and `-> Type` for return types; `[T]` for generics (never `<T>`); `camelCase` for all built-ins/stdlib (`sizeOf`, `assertEq`, `os.readFile`); no leading-zero decimals (`0o10`); no `@attr` in expressions; never start a continuation line with `-` (`E0412`).
+1. **Syntax**: `name: Type` everywhere (params, fields, bindings, patterns, tuples), and `-> Type` for return types; `[T]` for generics (never `<T>`); `camelCase` for all built-ins/stdlib (`sizeOf`, `assertEq`, `os.readFile`); no leading-zero decimals (`0o10`); no `@attr` in expressions; never start a continuation line with `-` (`E0412`). Do **not** write `*const`/`*mut`, `&x`/`*p`/`p->f`, `|x|` closures, or `..`/`..base` in struct literals or patterns (`E0101`).
 2. **Parser-enforced naming (`E0101`)**:
    - `struct`, `enum`, `type`, `bitstruct`, `view`, `interface`, variants, and type params `[T]` **must start with uppercase ASCII (`A`–`Z`)**.
    - `package` and every `import` segment **must be strict `snake_case`** (`a-z`, `0-9`, `_`; no leading/trailing `_`, no `__`).
@@ -84,7 +84,7 @@ impl Bus for CpuBus {
 | Arrays / Slices | `[N]T`, `[]T`, `mut []T` | Copied at any size if `T` is plain data (`W0204` warns about a large copy; `.clone` silences it). Slices and `Str` are second-class. |
 | Containers | `List[T]`, `Map[K, V]` | Owned; deterministic recursive `drop` at scope exit. `let t = s` borrows; `var t = s`, `x = s`, `P{a: s}` need `move s` or `s.clone`; returning a local variable does not. |
 | Unions / Tuples | `T \| E`, `T \| None`, `(a: T, b: U)` | Flattened unions (`none` literal); 2+ element tuples only; named tuples access `.a` or `.0`; values `(1, 2)`, `(a: 1, b: 2)`; names must match, or be absent on one side. Union aliases use free functions + UFCS (no `impl` on union aliases). `List[u32 \| None].pop` is an error: wrap in a `struct`. |
-| Pointers / Fns | `Ptr[T]`, `mut Ptr[T]`, `fn(T) -> R` | Non-NULL (`Ptr[T] \| None` is 8B = C `T*`); create via `.asPtr`/`.asMutPtr` on buffers/containers/structs/free fns (`f.asPtr`); deref via `p.field`/`p[i]` (`unsafe`); arithmetic `p + n`/`p - n`. Capturing closures `fn(x) => ...` / `fn(x) { ... }` are call-arg only. |
+| Pointers / Fns | `Ptr[T]`, `mut Ptr[T]`, `fn(T) -> R` | Non-NULL (`Ptr[T] \| None` is 8B = C `T*`, `none` = `NULL`). Create via `.asPtr`/`.asMutPtr`: `[]T`/`List[T]`/`String`/`Str` return `Ptr[T] \| None`; `struct` and `[N]T` (`N >= 1`) return `Ptr[T]` (implicitly widens to `Ptr[T] \| None`); free fns use `f.asPtr`; primitives cannot take `.asPtr` (use `extern "C"` `mut` out-param or `[1]T`). Deref via `p.field`/`p[i]` (`p[0]` for single value) inside `unsafe`; arithmetic is `p + n`/`p - n` (integer offset only; `p + q`/`p - q` is `E0201`). Capturing closures `fn(x) => ...` / `fn(x) { ... }` are call-arg only. |
 
 ## 5. Control Flow, Patterns & Safety
 
@@ -114,16 +114,16 @@ outer: for i in 0..<n {                   // `..=` inclusive; `for i, v in xs`; 
 ```
 
 - `defer expr` / `defer { ... }` runs LIFO at scope exit. `become f(...)` is a guaranteed tail call (`@interp`).
-- Cascades mutate in place: `cfg ..a = 1 ..b = 2`, `arr ..[0] = 1 ..[1] = 2`.
+- Cascades mutate in place (`cfg ..a = 1 ..b = 2`, `arr ..[0] = 1 ..[1] = 2`) or build from temporaries (`base.clone ..port = 9001`, `Config{} ..port = 9001`).
 - Attributes: `@inline` / `@inline(always)` / `@inline(never)`, `@linear` (must consume, `E0315`), `@state` (deterministic binary `saveState`/`loadState`), `@drop(cFn)`, `@repr(c)`, `@gpuLayout(storage | uniform)`, `@export(c | flutter | wasm)`.
-- `extern "C"` / `@export` pass read-only struct parameters by value to match C ABI.
+- `extern "C"` / `@export` pass read-only struct parameters by value to match C ABI. Declare C pointer parameters as `Ptr[T] | None` / `mut Ptr[T] | None` by default (narrow to `Ptr[T]` only when non-NULL is guaranteed), and use `mut out: T` for C out-parameters.
 
 ## 6. Built-in & Stdlib APIs (`camelCase`)
 
 - **Core**: `sizeOf(T)`, `offsetOf(S, f)`, `bitcast(T, x)` (same size both sides; safe only between plain-data types whose every bit pattern is a value, `unsafe` if a pointer/`bool`/`enum`/union/`Str`/slice is involved, never for owning types), `sliceFromRaw(p, n)` (`unsafe`), `assertTrue(b)`, `assertEq(a, b)` (polymorphic), `debugAssert(b)`, `debugAssertEq(a, b)`, `printU64`/`printI64`/`printHex`.
-- **`String`**: `String.new`, `String.from(s)`, `.len`, `.isEmpty`, `.byteAt(i)`, `.asStr`, `.asBytes`, `.push(x)`, `.pushU64(n)`, `.clone`.
-- **`List[T]` / `Map[K, V]`**: `.new`, `.len`, `.isEmpty`, `.push(v)`, `.pop()`, `.asSlice`, `.clone` / `.get(k)`, `.set(k, v)`, `.has(k)`, `.remove(k)`.
-- **Slices / Copies**: `.len`, `.splitAt(i)`, `.splitAtMut(i)`, `.swapAt(i, j)`, `.copyFrom(src)`, `.copyWithin(dst, src, n)`, `.asU16le`..`.asU64beMut`.
+- **`String`**: `String.new`, `String.from(s)`, `.len`, `.isEmpty`, `.byteAt(i)`, `.asStr`, `.asBytes`, `.asPtr`, `.asMutPtr`, `.push(x)`, `.pushU64(n)`, `.clone`.
+- **`List[T]` / `Map[K, V]`**: `.new`, `.len`, `.isEmpty`, `.push(v)`, `.pop()`, `.asSlice`, `.asPtr`, `.asMutPtr`, `.clone` / `.get(k)`, `.set(k, v)`, `.has(k)`, `.remove(k)`.
+- **Slices / Copies**: `.len`, `.asPtr`, `.asMutPtr`, `.splitAt(i)`, `.splitAtMut(i)`, `.swapAt(i, j)`, `.copyFrom(src)`, `.copyWithin(dst, src, n)`, `.asU16le`..`.asU64beMut`.
 - **Numeric / Bits**: `x.abs`, `x.sqrt`, `x.clamp(lo, hi)`, `x.min(y)`, `x.max(y)`, `math.sin`/`cos`/`exp`/`log`/`pow`/`atan2`/`pi`, `x.bit(n)`, `bits.concat(...)`, `satAdd`/`satSub`, `std.alu` (`alu.addU8`..`subI64`).
 - **`os.*`**: `os.println`/`eprintln`, `os.readFile`/`writeFile`, `os.readLine`/`readBytes`/`flush`, `os.args`/`execArgs`, `os.isDir`, `os.exit`.
 - **`std.thread` / `std.gpu`**: `spawn`, `thread.scope { ... }`, `Pipe[T]`, `Latch[T]`; `gpu.Device`, `Buffer[T]`, `Ring[T]`.
