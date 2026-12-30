@@ -40,25 +40,25 @@ struct Ring[T, N: usize] {
 }
 
 impl Ring[T, N] {
-    static fn new(items: [N]T) Self {
+    static fn new(items: [N]T) -> Self {
         Ring{items: items, head: N - 1}
     }
 
-    fn last() T {
+    fn last() -> T {
         items[head]
     }
 }
 
 impl Buf[N] {
-    static fn new(data: [N]u8) Self {
+    static fn new(data: [N]u8) -> Self {
         Buf{data: data}
     }
 
-    fn cap() usize {
+    fn cap() -> usize {
         N
     }
 
-    fn first() u8 {
+    fn first() -> u8 {
         data[0]
     }
 }
@@ -72,7 +72,7 @@ impl Counter {
         n += 1
     }
 
-    fn get() u32 {
+    fn get() -> u32 {
         n
     }
 }
@@ -81,15 +81,15 @@ struct Row {
     x: u64
 }
 
-fn id[T](x: T) T {
+fn id[T](x: T) -> T {
     x
 }
 
-fn zero[T]() List[T] {
+fn zero[T]() -> List[T] {
     List[T].new
 }
 
-fn texel[PSM: u32](x: u32) u32 {
+fn texel[PSM: u32](x: u32) -> u32 {
     if PSM {
         PSMCT32 => x * 4
         PSMT8 => x
@@ -97,7 +97,7 @@ fn texel[PSM: u32](x: u32) u32 {
     }
 }
 
-fn sum[N: usize](a: [N]u32) u32 {
+fn sum[N: usize](a: [N]u32) -> u32 {
     var t: u32 = 0
     for i in 0..<N {
         t += a[i]
@@ -105,7 +105,7 @@ fn sum[N: usize](a: [N]u32) u32 {
     t
 }
 
-fn area(s: Shape) u32 {
+fn area(s: Shape) -> u32 {
     if s {
         Circle{r} => r * r * 3
         Rect{w, h} => w * h
@@ -113,7 +113,7 @@ fn area(s: Shape) u32 {
     }
 }
 
-fn next(c: Color) Color {
+fn next(c: Color) -> Color {
     if c {
         .Red => .Green
         .Green => .Blue
@@ -121,7 +121,7 @@ fn next(c: Color) Color {
     }
 }
 
-fn load(ok: bool) u32 | IoErr {
+fn load(ok: bool) -> u32 | IoErr {
     if ok {
         7
     } else {
@@ -129,7 +129,7 @@ fn load(ok: bool) u32 | IoErr {
     }
 }
 
-fn classify(b: u8) u32 {
+fn classify(b: u8) -> u32 {
     if b {
         'a'..='z' | 'A'..='Z' | '_' => 1
         '0'..<':' => 2
@@ -138,7 +138,7 @@ fn classify(b: u8) u32 {
     }
 }
 
-fn below(x: u32) u32 {
+fn below(x: u32) -> u32 {
     if x {
         0..<LIMIT => 1
         LIMIT => 2

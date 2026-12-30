@@ -18,24 +18,24 @@ struct A { n: u32 }
 struct B { s: String }
 struct C { x: u64 }
 
-fn parse(n: u32) u32 | ParseErr {
+fn parse(n: u32) -> u32 | ParseErr {
     if n > 3 { return ParseErr{line: n, msg: f"bad {n}"} }
     n
 }
 
-fn run(n: u32) u32 | AppErr {
+fn run(n: u32) -> u32 | AppErr {
     if n == 9 { return IoErr.Denied }
     let x = parse(n)
     if x is Error { return x }
     x + 1
 }
 
-fn all(n: u32) u32 | AppErr | None {
+fn all(n: u32) -> u32 | AppErr | None {
     if n == 0 { return none }
     run(n)
 }
 
-fn show(r: u32 | AppErr | None) String {
+fn show(r: u32 | AppErr | None) -> String {
     if r {
         v: u32 => f"ok {v}"
         e: ParseErr => f"parse {e.line} {e.msg}"
@@ -44,14 +44,14 @@ fn show(r: u32 | AppErr | None) String {
     }
 }
 
-fn small(n: u32) A | B {
+fn small(n: u32) -> A | B {
     if n == 0 { return A{n: 7} }
     B{s: f"b{n}"}
 }
 
-fn opt(n: u32) String | None = if n > 0 { f"o{n}" } else { none }
+fn opt(n: u32) -> String | None = if n > 0 { f"o{n}" } else { none }
 
-fn big(v: String | A | B | C | None) String {
+fn big(v: String | A | B | C | None) -> String {
     if v {
         s: String => s.clone
         a: A => f"A{a.n}"
@@ -61,14 +61,14 @@ fn big(v: String | A | B | C | None) String {
     }
 }
 
-fn up(n: u32) A | B | C {
+fn up(n: u32) -> A | B | C {
     let s = small(n)
     s
 }
 
-fn size(x: String | None) u64 = if x { s: String => s.len.u64, none => 0 }
-fn sizeOfParam(x: String) u64 = size(x)
-fn sizeAll(x: [2]String | None) u64 = if x { a: [2]String => (a[0].len + a[1].len).u64, none => 0 }
+fn size(x: String | None) -> u64 = if x { s: String => s.len.u64, none => 0 }
+fn sizeOfParam(x: String) -> u64 = size(x)
+fn sizeAll(x: [2]String | None) -> u64 = if x { a: [2]String => (a[0].len + a[1].len).u64, none => 0 }
 
 fn main() {
     os.println(show(all(0)))

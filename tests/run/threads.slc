@@ -9,7 +9,7 @@ struct Core {
 }
 
 impl Core {
-    move fn work(times: u32) Core {
+    move fn work(times: u32) -> Core {
         var me = move self
         for i in 0..<times { me.cells.push(i) }
         me
@@ -20,14 +20,14 @@ fn hello(n: u32) {
     n.u64.assertEq(9)
 }
 
-fn feed(move tx: thread.PipeSender[u32]) u32 {
+fn feed(move tx: thread.PipeSender[u32]) -> u32 {
     var out = move tx
     var n: u32 = 0
     for out.send(n) { n += 1 }
     n
 }
 
-fn count(move ticks: thread.LatchReceiver[u64], move ready: thread.PipeSender[u8]) u64 {
+fn count(move ticks: thread.LatchReceiver[u64], move ready: thread.PipeSender[u8]) -> u64 {
     var t = move ticks
     var r = move ready
     r.send(1)
@@ -49,19 +49,19 @@ struct Job {
     parts: [4]u32
 }
 
-fn runJob(job: Job, move start: thread.PipeReceiver[u8]) u64 {
+fn runJob(job: Job, move start: thread.PipeReceiver[u8]) -> u64 {
     var go = move start
     let _ = go.recv()
     job.id + job.parts[3].u64
 }
 
 // The thread reads the job after this function has returned.
-fn startJob(id: u64, move start: thread.PipeReceiver[u8]) thread.JoinHandle[u64] {
+fn startJob(id: u64, move start: thread.PipeReceiver[u8]) -> thread.JoinHandle[u64] {
     let job = Job{id: id, parts: [1, 2, 3, 4]}
     spawn runJob(job, move start)
 }
 
-fn useStack(n: u64) u64 {
+fn useStack(n: u64) -> u64 {
     var a: [64]u64
     for i in 0..<a.len { a[i] = n * i.u64 }
     a[(n % 64).usize]

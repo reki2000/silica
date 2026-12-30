@@ -6,11 +6,11 @@ struct Bus {
 }
 
 impl Bus {
-    fn port(size: u32) u64 = 0x1122334455667788 + size.u64
+    fn port(size: u32) -> u64 = 0x1122334455667788 + size.u64
 
-    fn read[T](a: u32) T {
+    fn read[T](a: u32) -> T {
         if a >= 16 { return port(sizeOf(T).u32).T }
-        unsafe { *bitcast(*const T, &ram[a]) }
+        unsafe { bitcast(Ptr[T], ram.asPtr + a)[0] }
     }
 
     mut fn write[T](a: u32, v: T) {
@@ -18,7 +18,7 @@ impl Bus {
             io = v.u64
             return
         }
-        unsafe { *bitcast(*mut T, &mut ram[a]) = v }
+        unsafe { bitcast(mut Ptr[T], ram.asMutPtr + a)[0] = v }
     }
 }
 
@@ -28,12 +28,12 @@ struct Pair[T] {
 }
 
 impl Pair[T] {
-    fn sum(more: u32) T = a + b + more.T
+    fn sum(more: u32) -> T = a + b + more.T
 }
 
-fn sign[T](x: i64) i64 = T(x).i64
-fn scale[T](x: u32) T = T(x) * T(2)
-fn narrow[A, B](x: A) B = x.B
+fn sign[T](x: i64) -> i64 = T(x).i64
+fn scale[T](x: u32) -> T = T(x) * T(2)
+fn narrow[A, B](x: A) -> B = x.B
 
 pub fn main() {
     var b = Bus{ram: [0; 16], io: 0}

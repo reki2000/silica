@@ -10,7 +10,7 @@ struct OpenFile {
     uri: String
 }
 
-fn openText(open: List[OpenFile], path: String) String | None {
+fn openText(open: List[OpenFile], path: String) -> String | None {
     for i in 0..<open.len {
         if open[i].path == path { return open[i].text.clone }
     }
@@ -55,7 +55,7 @@ pub fn runLsp() {
     }
 }
 
-fn readMessage() String | None {
+fn readMessage() -> String | None {
     var size: usize = 0
     for {
         let line = os.readLine() or return none
@@ -177,7 +177,7 @@ impl LspState {
         }
     }
 
-    fn openIndex(path: String) u32 {
+    fn openIndex(path: String) -> u32 {
         for i in 0..<self.open.len {
             if self.open[i].path == path { return i.u32 }
         }
@@ -250,7 +250,7 @@ impl LspState {
     }
 
     // Makes `an` the check of the package of `path`, and gives the file id, or NO_ID.
-    mut fn useFile(path: String) u32 {
+    mut fn useFile(path: String) -> u32 {
         if self.fresh {
             for i in 0..<self.an.files.len {
                 if self.an.files[i] == path { return fileIdOf(self.an.sm, path) }
@@ -262,7 +262,7 @@ impl LspState {
     }
 
     // The editor may write a URI in another way than `pathToUri`.
-    fn uriOf(path: String) String {
+    fn uriOf(path: String) -> String {
         let i = self.openIndex(path)
         if i != NO_ID { return self.open[i].uri.clone }
         // the standard library may be found in the current directory
@@ -278,7 +278,7 @@ fn publish(uri: String, list: String) {
     send(out)
 }
 
-fn diagJson(sm: SourceMap, d: Diag) String {
+fn diagJson(sm: SourceMap, d: Diag) -> String {
     var sp = d.sp
     if sp.fileId == NO_ID { sp = makeSpan(0, 0, 0) }
     var out = String.from("{\"range\":")
@@ -313,7 +313,7 @@ fn pushRange(mut out: String, sm: SourceMap, sp: Span) {
     out.push('}')
 }
 
-fn offsetAt(src: String, line: u32, col: u32) usize {
+fn offsetAt(src: String, line: u32, col: u32) -> usize {
     var at: usize = 0
     var left = line
     for left > 0 && at < src.len {
@@ -329,7 +329,7 @@ fn offsetAt(src: String, line: u32, col: u32) usize {
     if at > src.len { src.len } else { at }
 }
 
-fn uriToPath(uri: String) String {
+fn uriToPath(uri: String) -> String {
     var out = String.new
     let scheme = "file://"
     let isFile = startsWithStr(uri, scheme)
@@ -349,7 +349,7 @@ fn uriToPath(uri: String) String {
     out
 }
 
-fn pathToUri(path: String) String {
+fn pathToUri(path: String) -> String {
     let digits = "0123456789ABCDEF"
     var out = String.from("file://")
     if path.len > 0 && path.byteAt(0) != '/' { out.push('/') }
@@ -368,7 +368,7 @@ fn pathToUri(path: String) String {
     out
 }
 
-fn fileIdOf(sm: SourceMap, path: String) u32 {
+fn fileIdOf(sm: SourceMap, path: String) -> u32 {
     for i in 0..<sm.files.len {
         if sm.files[i].path == path { return i.u32 }
     }
@@ -377,7 +377,7 @@ fn fileIdOf(sm: SourceMap, path: String) u32 {
 
 // ---- the check of a package ----
 
-fn emptyAnalysis() Analysis {
+fn emptyAnalysis() -> Analysis {
     let sm = newSourceMap()
     var ast = newAst()
     var diags = newDiagBag()
@@ -391,7 +391,7 @@ struct FileHead {
     firstImport: String
 }
 
-fn headOf(text: String) FileHead {
+fn headOf(text: String) -> FileHead {
     var sm = newSourceMap()
     let fid = sm.addFile(move String.new, move text.clone)
     var toks = List[Token].new
@@ -424,7 +424,7 @@ fn headOf(text: String) FileHead {
 
 // Finds the files that are compiled together with `path`: those of its directory with the same
 // package name. A directory with several `main` functions has programs of one file.
-fn packageFiles(path: String, open: List[OpenFile]) (List[String], String) {
+fn packageFiles(path: String, open: List[OpenFile]) -> (List[String], String) {
     var files = List[String].new
     let own = headOf(openText(open, path) or os.readFile(path) or String.new)
     let dir = dirOf(path)
@@ -456,7 +456,7 @@ fn packageFiles(path: String, open: List[OpenFile]) (List[String], String) {
 }
 
 // The imports of a package are relative to the directory of the program, which may be a parent.
-fn importRoot(dir: String, firstImport: String) String {
+fn importRoot(dir: String, firstImport: String) -> String {
     if firstImport.isEmpty { return dir.clone }
     var at = dir.clone
     for _i in 0..<16 {
@@ -468,7 +468,7 @@ fn importRoot(dir: String, firstImport: String) String {
     dir.clone
 }
 
-fn analyze(path: String, open: List[OpenFile]) Analysis {
+fn analyze(path: String, open: List[OpenFile]) -> Analysis {
     var sm = newSourceMap()
     var ast = newAst()
     var diags = newDiagBag()

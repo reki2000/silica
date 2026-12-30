@@ -10,7 +10,7 @@ bitstruct Q: u16 {
     b: i5
     c: u6
 }
-fn main() i32 {
+fn main() -> i32 {
     let sb = SignedBits{off: 0 - 3}
     assertEq(sb.raw, 0x0D)
     let k: i4 = -3

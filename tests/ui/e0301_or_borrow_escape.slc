@@ -5,7 +5,7 @@ error struct ParseErr {
     msg: String
 }
 
-fn f() Str {
+fn f() -> Str {
     var x: u32 | ParseErr = ParseErr{msg: "hello world hello".toString}
     let n = x or e => return e.msg.asStr
     printU64(n.u64)

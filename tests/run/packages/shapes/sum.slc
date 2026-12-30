@@ -1,6 +1,6 @@
 package shapes
 
-pub fn sum(g: Grid) u32 {
+pub fn sum(g: Grid) -> u32 {
     var n: u32 = 0
     for c in g.cells { n += c }
     n

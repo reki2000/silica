@@ -22,7 +22,7 @@ pub fn main() {
 }
 === slice_oob_read | index out of bounds
 package main
-fn get(s: []u32, i: usize) u32 = s[i]
+fn get(s: []u32, i: usize) -> u32 = s[i]
 pub fn main() {
     let a = [1.u32, 2]
     let _ = get(a[0..<2], 2)
@@ -67,19 +67,19 @@ pub fn main() {
 }
 === div_by_zero | division by zero
 package main
-fn d(a: u32, b: u32) u32 = a / b
+fn d(a: u32, b: u32) -> u32 = a / b
 pub fn main() {
     let _ = d(10, 0)
 }
 === mod_by_zero | modulo by zero
 package main
-fn m(a: u32, b: u32) u32 = a % b
+fn m(a: u32, b: u32) -> u32 = a % b
 pub fn main() {
     let _ = m(10, 0)
 }
 === sdiv_overflow_i8 | division overflow
 package main
-fn d(a: i8, b: i8) i8 = a / b
+fn d(a: i8, b: i8) -> i8 = a / b
 pub fn main() {
     let x: i8 = -128
     let y: i8 = -1
@@ -87,7 +87,7 @@ pub fn main() {
 }
 === sdiv_overflow_i64 | division overflow
 package main
-fn d(a: i64, b: i64) i64 = a / b
+fn d(a: i64, b: i64) -> i64 = a / b
 pub fn main() {
     let x: i64 = -9223372036854775807 - 1
     let y: i64 = -1
@@ -95,7 +95,7 @@ pub fn main() {
 }
 === smod_overflow_i32 | modulo overflow
 package main
-fn m(a: i32, b: i32) i32 = a % b
+fn m(a: i32, b: i32) -> i32 = a % b
 pub fn main() {
     let x: i32 = -2147483647 - 1
     let y: i32 = -1
@@ -106,8 +106,8 @@ package main
 pub fn main() {
     let z: usize = 0
     unsafe {
-        let p = bitcast(*const u32, z)
-        let _ = *p
+        let p = bitcast(Ptr[u32], z)
+        let _ = p[0]
     }
 }
 === null_ptr_field | null pointer
@@ -116,8 +116,8 @@ struct S { x: u32 }
 pub fn main() {
     let z: usize = 0
     unsafe {
-        let p = bitcast(*const S, z)
-        let _ = p->x
+        let p = bitcast(Ptr[S], z)
+        let _ = p.x
     }
 }
 === null_ptr_index | null pointer
@@ -125,7 +125,7 @@ package main
 pub fn main() {
     let z: usize = 0
     unsafe {
-        let p = bitcast(*const u32, z)
+        let p = bitcast(Ptr[u32], z)
         let _ = p[0]
     }
 }

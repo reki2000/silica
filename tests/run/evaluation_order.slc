@@ -1,6 +1,6 @@
 package main
 
-extern "C" { fn ldexp(x: f64, n: i32) f64 }
+extern "C" { fn ldexp(x: f64, n: i32) -> f64 }
 
 bitstruct Word: u32 {
     low: u4
@@ -14,39 +14,39 @@ struct Counter {
 }
 
 impl Counter {
-    mut fn step() u32 {
+    mut fn step() -> u32 {
         n += 1
         n
     }
-    fn join(a: u32, b: u32) u32 = n * 100 + a * 10 + b
+    fn join(a: u32, b: u32) -> u32 = n * 100 + a * 10 + b
 }
 
 @inline(never)
-fn next(mut c: Counter) u32 {
+fn next(mut c: Counter) -> u32 {
     c.n += 1
     c.n
 }
 
 @inline(never)
-fn join(a: u32, b: u32) u32 = a * 10 + b
+fn join(a: u32, b: u32) -> u32 = a * 10 + b
 
 @inline(never)
-fn label(mut c: Counter, s: String) u32 = c.n * 10 + s.len.u32
+fn label(mut c: Counter, s: String) -> u32 = c.n * 10 + s.len.u32
 
-fn name(mut c: Counter) String {
+fn name(mut c: Counter) -> String {
     c.n += 1
     if c.n > 1 { "ab".toString } else { "a".toString }
 }
 
-fn lengths(a: String, n: u32, b: String) u32 = a.len.u32 * 100 + n * 10 + b.len.u32
+fn lengths(a: String, n: u32, b: String) -> u32 = a.len.u32 * 100 + n * 10 + b.len.u32
 
-fn last(n: u32, m: u32) u32 {
+fn last(n: u32, m: u32) -> u32 {
     if n == 0 { return m }
     var c = counter(n)
     become last(n - 1, join(next(mut c), next(mut c)))
 }
 
-fn counter(n: u32) Counter = Counter{n: n, word: Word{low: 0, high: 0}, a: [0, 0, 0, 0, 0, 0, 0, 0]}
+fn counter(n: u32) -> Counter = Counter{n: n, word: Word{low: 0, high: 0}, a: [0, 0, 0, 0, 0, 0, 0, 0]}
 
 fn check(a: u32, b: u32) { a.u64.assertEq(b.u64) }
 

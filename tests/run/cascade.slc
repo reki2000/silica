@@ -11,20 +11,20 @@ impl Counter {
     mut fn add(by: u32) { n += by }
 }
 
-fn counter(n: u32) Counter = Counter{n: n, v: [1, 2, 3], name: String.new}
+fn counter(n: u32) -> Counter = Counter{n: n, v: [1, 2, 3], name: String.new}
 
-fn numbers() List[u32] {
+fn numbers() -> List[u32] {
     var a = List[u32].new
     a.push(1)
     a.push(2)
     a
 }
 
-fn table() [4]u32 = [1, 2, 3, 4]
+fn table() -> [4]u32 = [1, 2, 3, 4]
 
-fn sum(a: [4]u32) u32 = a[0] + a[1]
+fn sum(a: [4]u32) -> u32 = a[0] + a[1]
 
-fn names() Map[String, u32] {
+fn names() -> Map[String, u32] {
     var m = Map[String, u32].new
     m.set(String.from("a"), 5)
     m

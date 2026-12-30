@@ -38,7 +38,7 @@ fn testConsts() {
     assertTrue(near(math.pi, 3.1415926536))
 }
 
-fn next(mut n: i32) i32 {
+fn next(mut n: i32) -> i32 {
     n += 1
     n
 }
@@ -61,9 +61,9 @@ fn testIntegers() {
 }
 
 // A function of the program comes before the built-in one of the same name.
-fn hypot(a: f64, b: f64) f64 = a + b
+fn hypot(a: f64, b: f64) -> f64 = a + b
 
-fn near(a: f64, b: f64) bool = (a - b).abs < 0.000001
+fn near(a: f64, b: f64) -> bool = (a - b).abs < 0.000001
 
 fn main() {
     let x: f64 = 0.5

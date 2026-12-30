@@ -3,21 +3,21 @@ package main
 import shapes
 import units
 
-extern "C" { fn abs(n: i32) i32 }
+extern "C" { fn abs(n: i32) -> i32 }
 
 struct Grid {
     size: u32
 }
 
 impl units.Area for Grid {
-    fn area() u32 = self.size * self.size
+    fn area() -> u32 = self.size * self.size
 }
 
 const LAST: usize = units.SIDE - 1
 
-fn scale(n: u32) u32 = n * 100
+fn scale(n: u32) -> u32 = n * 100
 
-fn kind(n: u32) u32 {
+fn kind(n: u32) -> u32 {
     if n {
         units.LIMIT => 1
         0..<units.LIMIT => 2
@@ -25,18 +25,18 @@ fn kind(n: u32) u32 {
     }
 }
 
-fn name(c: shapes.Color) Str {
+fn name(c: shapes.Color) -> Str {
     if c {
         shapes.Color.Red => "red"
         .Green => "green"
     }
 }
 
-fn either(green: bool) shapes.Color | units.Mode {
+fn either(green: bool) -> shapes.Color | units.Mode {
     if green { shapes.Color.Green } else { units.Mode{fast: 1, level: 5} }
 }
 
-fn describe(green: bool) u32 {
+fn describe(green: bool) -> u32 {
     if either(green) {
         shapes.Color => 1
         m: units.Mode => m.level.u32

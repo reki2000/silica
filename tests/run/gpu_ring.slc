@@ -14,8 +14,8 @@ pub struct DrawParams {
 pub fn main() {
     var backing: [1024]u8
     var pbacking: [1024]u8
-    var ring = gpu.MappedRing[u32].fromRaw(&mut backing[0], 16, 2)
-    var pr = gpu.MappedParamRing[DrawParams].fromRaw(&mut pbacking[0], 2, 2)
+    var ring = gpu.MappedRing[u32].fromRaw(backing.asMutPtr, 16, 2)
+    var pr = gpu.MappedParamRing[DrawParams].fromRaw(pbacking.asMutPtr, 2, 2)
 
     var lease = ring.alloc(3) or os.exit(1)
     let dst = lease.slice()

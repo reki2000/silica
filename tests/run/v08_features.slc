@@ -32,18 +32,18 @@ type Expr = Add | Lit | Empty
 struct IoErr { code: u32 }
 type Result[T] = T | IoErr
 
-fn makeRes(ok: bool) Result[u32] {
+fn makeRes(ok: bool) -> Result[u32] {
     if ok { 42 } else { IoErr{code: 7} }
 }
 
-fn findPair(n: u32) (index: u32, doubled: u32) | None {
+fn findPair(n: u32) -> (index: u32, doubled: u32) | None {
     if n == 0 { return none }
     (n, n * 2)
 }
 
-fn takeStr(s: Str) usize = s.len
+fn takeStr(s: Str) -> usize = s.len
 
-fn sumSlice(s: []u32) u32 {
+fn sumSlice(s: []u32) -> u32 {
     var acc: u32 = 0
     for v in s { acc += v }
     acc
@@ -53,18 +53,18 @@ fn bumpSlice(mut s: []u32) {
     for i in 0..<s.len { s[i] += 1 }
 }
 
-fn doubleFn(x: u32) u32 = x * 2
+fn doubleFn(x: u32) -> u32 = x * 2
 
-fn evalExpr(e: Expr) u32 {
+fn evalExpr(e: Expr) -> u32 {
     if e {
         Add{lhs, rhs} if lhs == rhs => lhs * 10
-        Add{lhs: l, ..} => l + 1
+        Add{lhs: l} => l + 1
         Lit{val} => val
         Empty => 0
     }
 }
 
-fn keywordScore(s: Str) u32 {
+fn keywordScore(s: Str) -> u32 {
     if s {
         "auto" | "break" => 1
         "return" => 2
@@ -129,26 +129,26 @@ pub fn main() {
     assertEq(viewStr, "hello")
     assertEq(takeStr(owned), 5)
 
-    // 5. struct / bitstruct defaults + .. / ..base
-    let d1 = Point { .. }
+    // 5. struct / bitstruct defaults + cascade updates
+    let d1 = Point{}
     assertEq(d1.x, 10)
     assertEq(d1.y, 20)
     assertEq(d1.label, "def")
 
-    let d2 = Point{y: 99, ..}
+    let d2 = Point{y: 99}
     assertEq(d2.x, 10)
     assertEq(d2.y, 99)
 
     let d3 = Point{x: 1, y: 2, label: String.from("base")}
-    let d4 = Point{y: 77, label: String.from("copy"), ..move d3}
+    let d4 = Point{x: d3.x, y: 77, label: String.from("copy")}
     assertEq(d4.x, 1)
     assertEq(d4.y, 77)
     assertEq(d4.label, "copy")
 
-    let c1 = Ctrl { .. }
+    let c1 = Ctrl{}
     assertEq(c1.en, 1)
     assertEq(c1.mode, 5)
-    let c2 = Ctrl{mode: 2, ..c1}
+    let c2 = c1.clone ..mode = 2
     assertEq(c2.en, 1)
     assertEq(c2.mode, 2)
 
@@ -215,8 +215,8 @@ pub fn main() {
     assertEq(sizeOf(u15 | None), 2)
     assertEq(sizeOf(u31 | None), 4)
     assertEq(sizeOf(bool | None), 1)
-    assertEq(sizeOf(Own[u64] | None), 8)
-    assertEq(sizeOf(fn(u32) u32 | None), 8)
+    assertEq(sizeOf(Ptr[u64] | None), 8)
+    assertEq(sizeOf(fn(u32) -> u32 | None), 8)
 
     let idSome: u31 | None = 12345
     let idNone: u31 | None = none
@@ -230,9 +230,9 @@ pub fn main() {
     assertTrue(!(bFalse or true))
     assertTrue(bNone == none)
 
-    let fnSome: fn(u32) u32 | None = &doubleFn
-    let fnNone: fn(u32) u32 | None = none
-    if fnSome is f: fn(u32) u32 {
+    let fnSome: fn(u32) -> u32 | None = doubleFn.asPtr
+    let fnNone: fn(u32) -> u32 | None = none
+    if fnSome is f: fn(u32) -> u32 {
         assertEq(f(6), 12)
     } else {
         assertTrue(false)

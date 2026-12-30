@@ -12,16 +12,16 @@ struct S {
 // A place behind a raw pointer is still borrowed, in `or e => ...` and in a
 // pattern alike: returning the binding would duplicate the ownership of
 // `msg` and free it twice.
-fn viaOr(mut s: S) u32 | ParseErr {
-    let p = &mut s
-    let n = unsafe { p->res or e => return e }
+fn viaOr(mut s: S) -> u32 | ParseErr {
+    let p = s.asMutPtr
+    let n = unsafe { p.res or e => return e }
     n
 }
 
-fn viaPattern(mut s: S) u32 | ParseErr {
-    let p = &mut s
+fn viaPattern(mut s: S) -> u32 | ParseErr {
+    let p = s.asMutPtr
     unsafe {
-        if p->res {
+        if p.res {
             pe: ParseErr => return pe
             v: u32 => return v
         }

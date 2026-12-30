@@ -34,7 +34,7 @@ pub struct BatchParams {
 const DEMO_WGSL: Str = "@group(0) @binding(0) var<storage, read_write> vram: array<u32>;\n@group(0) @binding(1) var<storage, read> prims: array<GpuPrim>;\n@group(0) @binding(2) var<uniform> params: BatchParams;\n@compute @workgroup_size(64, 1, 1)\nfn main_cs(@builtin(global_invocation_id) gid: vec3<u32>) {}\n"
 
 @export(wasm)
-pub fn gpuSmokeWasm() u32 {
+pub fn gpuSmokeWasm() -> u32 {
     var cfg = gpu.DeviceConfig.defaults
     cfg ..power = gpu.Power.HighPerf ..label = "wasm_gpu".toString
     var dev = gpu.open(cfg)

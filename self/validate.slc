@@ -4,7 +4,7 @@ package slc
 // names, member layouts, literals and operands.
 // Reports E0201, E0205, E0206 and E0501.
 
-fn quote3(a: Str, x: String, b: Str, y: String, c: Str) String {
+fn quote3(a: Str, x: String, b: Str, y: String, c: Str) -> String {
     var s = String.from(a)
     s.push(x)
     s.push(b)
@@ -13,10 +13,10 @@ fn quote3(a: Str, x: String, b: Str, y: String, c: Str) String {
     s
 }
 
-fn quote1(a: Str, x: String, b: Str) String = quote3(a, x, b, String.new, "")
+fn quote1(a: Str, x: String, b: Str) -> String = quote3(a, x, b, String.new, "")
 
 // Adds `key`. Returns true when it was there.
-fn seenBefore(mut seen: Map[String, u32], move key: String) bool {
+fn seenBefore(mut seen: Map[String, u32], move key: String) -> bool {
     if seen.has(key) { return true }
     seen.set(move key, 1)
     false
@@ -40,7 +40,7 @@ pub fn validateProgram(ast: Ast, prog: CheckedProg, mut diags: DiagBag) {
 }
 
 // The first place in the source that names the type `name`.
-fn typeSite(ast: Ast, name: Str) Span {
+fn typeSite(ast: Ast, name: Str) -> Span {
     for i in 0..<ast.types.len {
         if ast.types[i].name != NO_ID && ast.strs[ast.types[i].name].eqStr(name) { return ast.types[i].sp }
     }
@@ -152,7 +152,7 @@ fn checkMemberNames(ast: Ast, prog: CheckedProg, mut diags: DiagBag) {
     }
 }
 
-fn lowMask(width: u32) u64 = if width >= 64 { 0xFFFFFFFFFFFFFFFF } else { (1.u64 << width) - 1 }
+fn lowMask(width: u32) -> u64 = if width >= 64 { 0xFFFFFFFFFFFFFFFF } else { (1.u64 << width) - 1 }
 
 fn checkBitLayout(ast: Ast, prog: CheckedProg, bid: u32, mut diags: DiagBag) {
     let bs = prog.bitstructs[bid]
@@ -265,7 +265,7 @@ fn checkGpuLayout(ast: Ast, prog: CheckedProg, sid: u32, mut diags: DiagBag) {
 }
 
 // Returns the size and the alignment of a type in WGSL, and false after an error.
-fn gpuTypeLayout(ast: Ast, prog: CheckedProg, tid: u32, uniform: bool, sp: Span, depth: u32, mut diags: DiagBag) (u64, u64, bool) {
+fn gpuTypeLayout(ast: Ast, prog: CheckedProg, tid: u32, uniform: bool, sp: Span, depth: u32, mut diags: DiagBag) -> (u64, u64, bool) {
     if tid == TY_ERROR || tid == NO_ID || depth > 32 { return (0, 1, false) }
     let ti = prog.types.infos[tid]
     if ti.kind {
@@ -325,7 +325,7 @@ fn gpuTypeLayout(ast: Ast, prog: CheckedProg, tid: u32, uniform: bool, sp: Span,
     gpuTypeError(prog, tid, sp, mut diags)
 }
 
-fn gpuTypeError(prog: CheckedProg, tid: u32, sp: Span, mut diags: DiagBag) (u64, u64, bool) {
+fn gpuTypeError(prog: CheckedProg, tid: u32, sp: Span, mut diags: DiagBag) -> (u64, u64, bool) {
     diags.error("E0501", sp, move quote1("type `", prog.types.mangleOf(tid), "` cannot be shared with the GPU; use `u32`, `i32`, `f32`, or a type made of them"))
     (0, 1, false)
 }
@@ -337,11 +337,12 @@ fn opError(prog: CheckedProg, sp: Span, what: Str, tid: u32, mut diags: DiagBag)
 }
 
 // Finds an expression in the value of a constant that needs code at run time.
-fn findCall(ast: Ast, prog: CheckedProg, eid: u32) u32 {
+fn findCall(ast: Ast, prog: CheckedProg, eid: u32) -> u32 {
     if eid == NO_ID { return NO_ID }
     let ex = ast.exprs[eid]
     if ex.kind {
         ExprKind.Call | ExprKind.MethodCall | ExprKind.TypeAssoc | ExprKind.Field => {
+            if ex.kind == ExprKind.Field && prog.exprRes[eid].kind == ResKind.Func && !prog.exprRes[eid].isUfcs { return NO_ID }
             if prog.exprRes[eid].kind {
                 ResKind.Func | ResKind.Method | ResKind.IndirectCall | ResKind.ListOp | ResKind.MapOp | ResKind.StringOp | ResKind.OsOp => return eid
                 _ => return NO_ID
@@ -477,7 +478,7 @@ fn checkValues(ast: Ast, prog: CheckedProg, mut diags: DiagBag) {
 }
 
 // The code generator converts between these types where the value is used.
-fn sameValueType(prog: CheckedProg, a: u32, b: u32) bool {
+fn sameValueType(prog: CheckedProg, a: u32, b: u32) -> bool {
     let ak = prog.types.kindOf(a)
     let bk = prog.types.kindOf(b)
     ak == TyKind.Option || bk == TyKind.Option || ak == TyKind.Union || bk == TyKind.Union
@@ -495,6 +496,7 @@ fn checkOperands(prog: CheckedProg, ex: ExprNode, mut diags: DiagBag) {
             if lk != TyKind.Bool { opError(prog, ex.sp, "`&&` and `||` need `bool` operands", lt, mut diags) } else if rt != TY_BOOL { opError(prog, ex.sp, "`&&` and `||` need `bool` operands", rt, mut diags) }
         }
         BinOp.Add | BinOp.Sub | BinOp.Mul | BinOp.Div | BinOp.Mod => {
+            if lk == TyKind.Ptr && (ex.bOp == BinOp.Add || ex.bOp == BinOp.Sub) { return }
             if lk == TyKind.Endian { opError(prog, ex.sp, "arithmetic needs the `.native` value of an endian type", lt, mut diags) }
             else if !isNum && lk != TyKind.Vec { opError(prog, ex.sp, "arithmetic needs numbers or vectors", lt, mut diags) }
         }
@@ -502,7 +504,7 @@ fn checkOperands(prog: CheckedProg, ex: ExprNode, mut diags: DiagBag) {
             if !isInt && lk != TyKind.Vec { opError(prog, ex.sp, "a bit operation needs integers or vectors", lt, mut diags) }
         }
         BinOp.Lt | BinOp.Le | BinOp.Gt | BinOp.Ge => {
-            if !isNum { opError(prog, ex.sp, "an order comparison needs numbers", lt, mut diags) }
+            if !isNum && lk != TyKind.Ptr { opError(prog, ex.sp, "an order comparison needs numbers or pointers", lt, mut diags) }
         }
         BinOp.Eq | BinOp.Ne => {
             let whole = if lk {
@@ -529,7 +531,7 @@ fn checkStructLit(ast: Ast, prog: CheckedProg, ex: ExprNode, t: u32, mut diags: 
             diags.error("E0205", si.sp, move quote3("bitstruct `", prog.types.mangleOf(t), "` has no field `", ast.strs[si.fieldName], "`"))
         }
     }
-    if ti.kind != TyKind.Struct || ex.boolVal { return }
+    if ti.kind != TyKind.Struct { return }
     let st = prog.structs[ti.declId]
     for i in 0..<st.fieldsLen {
         let name = prog.strs[prog.structFields[(st.fieldsStart + i).usize].nameId].clone
@@ -545,7 +547,7 @@ fn checkStructLit(ast: Ast, prog: CheckedProg, ex: ExprNode, t: u32, mut diags: 
 }
 
 // Reports whether the code after the expression never runs.
-fn leavesBlock(ast: Ast, prog: CheckedProg, eid: u32) bool {
+fn leavesBlock(ast: Ast, prog: CheckedProg, eid: u32) -> bool {
     if eid == NO_ID { return false }
     let ex = ast.exprs[eid]
     if ex.kind {
@@ -588,7 +590,7 @@ fn leavesBlock(ast: Ast, prog: CheckedProg, eid: u32) bool {
 }
 
 // Reports whether a `break` in `eid` leaves the loop around it.
-fn breaksLoop(ast: Ast, eid: u32) bool {
+fn breaksLoop(ast: Ast, eid: u32) -> bool {
     if eid == NO_ID { return false }
     let ex = ast.exprs[eid]
     if ex.kind {

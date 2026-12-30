@@ -13,14 +13,14 @@ package slc
 // A place is a path such as `gb.ppu.vram[*]`. Two places overlap when one path is a prefix of the
 // other, where `[*]` matches each element. The path is kept as a string with `/` between segments.
 
-fn typeIsSecondClass(prog: CheckedProg, tid: u32, depth: u32) bool {
+fn typeIsSecondClass(prog: CheckedProg, tid: u32, depth: u32) -> bool {
     if tid == NO_ID || tid == TY_ERROR || tid.usize >= prog.types.infos.len || depth > 32 {
         return false
     }
     let ti = prog.types.infos[tid]
     if ti.kind {
         TyKind.Str | TyKind.Slice | TyKind.View => true
-        TyKind.Option | TyKind.Array | TyKind.List | TyKind.Own => typeIsSecondClass(prog, ti.elem, depth + 1)
+        TyKind.Option | TyKind.Array | TyKind.List => typeIsSecondClass(prog, ti.elem, depth + 1)
         TyKind.Map => typeIsSecondClass(prog, ti.key, depth + 1) || typeIsSecondClass(prog, ti.val, depth + 1)
         TyKind.Tuple | TyKind.Union => {
             for i in 0..<ti.elemsLen {
@@ -36,7 +36,7 @@ fn typeIsSecondClass(prog: CheckedProg, tid: u32, depth: u32) bool {
 
 // Reports whether the temporary values of the operands live on in the expression around `eid`, as
 // long as its own value borrows them. A block, a pattern or a closure ends them.
-fn passesTemps(ast: Ast, eid: u32) bool {
+fn passesTemps(ast: Ast, eid: u32) -> bool {
     if ast.exprs[eid].kind {
         ExprKind.Ident | ExprKind.Call | ExprKind.MethodCall | ExprKind.TypeAssoc | ExprKind.EnumShorthand | ExprKind.Field |
             ExprKind.Index | ExprKind.TupleIndex | ExprKind.SliceRange | ExprKind.Binary | ExprKind.Coalesce |
@@ -48,11 +48,11 @@ fn passesTemps(ast: Ast, eid: u32) bool {
 
 // Reports whether a `Str` or a slice can show a part of a value of the type. A view can show any
 // struct, which `toView` allows for.
-fn typeLends(prog: CheckedProg, tid: u32, toView: bool, depth: u32) bool {
+fn typeLends(prog: CheckedProg, tid: u32, toView: bool, depth: u32) -> bool {
     if tid == NO_ID || tid == TY_ERROR || tid.usize >= prog.types.infos.len || depth > 32 { return false }
     let ti = prog.types.infos[tid]
     if ti.kind {
-        TyKind.String | TyKind.Str | TyKind.List | TyKind.Map | TyKind.Own | TyKind.Array | TyKind.Slice | TyKind.View | TyKind.Ptr => true
+        TyKind.String | TyKind.Str | TyKind.List | TyKind.Map | TyKind.Array | TyKind.Slice | TyKind.View | TyKind.Ptr => true
         TyKind.Option => typeLends(prog, ti.elem, toView, depth + 1)
         TyKind.Tuple | TyKind.Union => {
             for i in 0..<ti.elemsLen {
@@ -84,14 +84,14 @@ fn typeLends(prog: CheckedProg, tid: u32, toView: bool, depth: u32) bool {
 
 // Reports whether the value of `eid` borrows memory, also when a `String` or an array becomes a
 // `Str` or a slice here.
-fn isBorrowValue(prog: CheckedProg, eid: u32) bool {
+fn isBorrowValue(prog: CheckedProg, eid: u32) -> bool {
     eid != NO_ID && (prog.exprBorrow[eid] != NO_ID || typeIsSecondClass(prog, prog.exprTypes[eid], 0))
 }
 
-fn alignUp(v: u64, a: u64) u64 = (v + a - 1) / a * a
+fn alignUp(v: u64, a: u64) -> u64 = (v + a - 1) / a * a
 
 // Returns the size and the alignment of a type on a 64-bit target.
-fn typeLayout(prog: CheckedProg, tid: u32, depth: u32) (u64, u64) {
+fn typeLayout(prog: CheckedProg, tid: u32, depth: u32) -> (u64, u64) {
     if tid == NO_ID || tid == TY_ERROR || tid.usize >= prog.types.infos.len || depth > 32 {
         return (0, 1)
     }
@@ -174,7 +174,7 @@ fn typeLayout(prog: CheckedProg, tid: u32, depth: u32) (u64, u64) {
     }
 }
 
-fn structHasAttr(ast: Ast, prog: CheckedProg, sid: u32, name: Str) bool {
+fn structHasAttr(ast: Ast, prog: CheckedProg, sid: u32, name: Str) -> bool {
     let did = prog.structs[sid].declId
     if did == NO_ID { return false }
     let d = ast.decls[did]
@@ -193,14 +193,14 @@ enum TypeTrait {
     Linear     // the value must be consumed
 }
 
-fn typeHas(ast: Ast, prog: CheckedProg, tid: u32, what: TypeTrait, depth: u32) bool {
+fn typeHas(ast: Ast, prog: CheckedProg, tid: u32, what: TypeTrait, depth: u32) -> bool {
     if tid == NO_ID || tid == TY_ERROR || tid.usize >= prog.types.infos.len || depth > 32 {
         return false
     }
     let ti = prog.types.infos[tid]
     if ti.kind {
         TyKind.String => what != TypeTrait.Linear
-        TyKind.List | TyKind.Own => what != TypeTrait.Linear || typeHas(ast, prog, ti.elem, what, depth + 1)
+        TyKind.List => what != TypeTrait.Linear || typeHas(ast, prog, ti.elem, what, depth + 1)
         TyKind.Map => what != TypeTrait.Linear
         TyKind.Array | TyKind.Option => typeHas(ast, prog, ti.elem, what, depth + 1)
         TyKind.Struct => {
@@ -234,7 +234,7 @@ fn typeHas(ast: Ast, prog: CheckedProg, tid: u32, what: TypeTrait, depth: u32) b
 }
 
 // Reports whether a read parameter of the type takes a copy.
-fn typeIsScalar(prog: CheckedProg, tid: u32) bool {
+fn typeIsScalar(prog: CheckedProg, tid: u32) -> bool {
     let ti = prog.types.infos[tid]
     if ti.kind {
         TyKind.Bool | TyKind.Int | TyKind.Float | TyKind.Endian | TyKind.Ptr | TyKind.BitStruct | TyKind.UntypedInt | TyKind.UntypedFloat => true
@@ -248,7 +248,7 @@ fn typeIsScalar(prog: CheckedProg, tid: u32) bool {
 // `unsafe`; 2 = the cast is never allowed, because the value owns memory, forbids a copy, or has
 // no bits to reinterpret. The parts of a composite type decide, except that a pointer or a slice
 // does not look at what it points at.
-fn bitcastClass(ast: Ast, prog: CheckedProg, tid: u32, depth: u32) u32 {
+fn bitcastClass(ast: Ast, prog: CheckedProg, tid: u32, depth: u32) -> u32 {
     if tid == NO_ID || tid == TY_ERROR || tid.usize >= prog.types.infos.len || depth > 32 {
         return 0
     }
@@ -256,7 +256,7 @@ fn bitcastClass(ast: Ast, prog: CheckedProg, tid: u32, depth: u32) u32 {
     if ti.kind {
         TyKind.Int | TyKind.Float | TyKind.Endian | TyKind.BitStruct | TyKind.Vec | TyKind.UntypedInt | TyKind.UntypedFloat => 0
         TyKind.Bool | TyKind.Ptr | TyKind.FnPtr | TyKind.Str | TyKind.Slice => 1
-        TyKind.String | TyKind.List | TyKind.Map | TyKind.Own | TyKind.View | TyKind.Interface | TyKind.Void | TyKind.NoneType => 2
+        TyKind.String | TyKind.List | TyKind.Map | TyKind.View | TyKind.Interface | TyKind.Void | TyKind.NoneType => 2
         TyKind.Array => bitcastClass(ast, prog, ti.elem, depth + 1)
         TyKind.Option => {
             let inner = bitcastClass(ast, prog, ti.elem, depth + 1)
@@ -305,7 +305,7 @@ struct Place {
     path: u32    // string id in `BorrowChecker.strs`
 }
 
-fn noPlace() Place = Place{ok: false, direct: false, varId: NO_ID, path: 0}
+fn noPlace() -> Place = Place{ok: false, direct: false, varId: NO_ID, path: 0}
 
 // One place that an expression or a borrow reads or writes.
 struct Access {
@@ -433,13 +433,13 @@ struct BorrowChecker {
     capWritten: List[bool]  // for each capture, whether its closure changes it
 }
 
-fn copyFlow(f: List[FlowEntry]) List[FlowEntry] {
+fn copyFlow(f: List[FlowEntry]) -> List[FlowEntry] {
     var out = List[FlowEntry].new
     for i in 0..<f.len { out.push(f[i]) }
     out
 }
 
-fn findFlow(f: List[FlowEntry], e: FlowEntry) usize {
+fn findFlow(f: List[FlowEntry], e: FlowEntry) -> usize {
     for i in 0..<f.len {
         if f[i].varId == e.varId && f[i].kind == e.kind && f[i].path == e.path { return i }
     }
@@ -447,7 +447,7 @@ fn findFlow(f: List[FlowEntry], e: FlowEntry) usize {
 }
 
 // Merges the flow states at the end of two paths.
-fn mergeFlow(a: List[FlowEntry], b: List[FlowEntry]) List[FlowEntry] {
+fn mergeFlow(a: List[FlowEntry], b: List[FlowEntry]) -> List[FlowEntry] {
     var out = List[FlowEntry].new
     for i in 0..<a.len {
         var e = a[i]
@@ -469,7 +469,7 @@ fn mergeFlow(a: List[FlowEntry], b: List[FlowEntry]) List[FlowEntry] {
     out
 }
 
-fn sameFlow(a: List[FlowEntry], b: List[FlowEntry]) bool {
+fn sameFlow(a: List[FlowEntry], b: List[FlowEntry]) -> bool {
     if a.len != b.len { return false }
     for i in 0..<a.len {
         let j = findFlow(b, a[i])
@@ -479,14 +479,14 @@ fn sameFlow(a: List[FlowEntry], b: List[FlowEntry]) bool {
 }
 
 // Returns the end of the path segment that starts at `i`.
-fn segmentEnd(s: String, i: usize) usize {
+fn segmentEnd(s: String, i: usize) -> usize {
     var j = i
     for j < s.len && s.byteAt(j) != '/' { j += 1 }
     j
 }
 
 // Reports whether two paths may be the same memory. With `prefix`, `a` must also cover `b`.
-fn pathsMatch(a: String, b: String, prefix: bool) bool {
+fn pathsMatch(a: String, b: String, prefix: bool) -> bool {
     var i: usize = 0
     var j: usize = 0
     for i <= a.len && j <= b.len {
@@ -506,7 +506,7 @@ fn pathsMatch(a: String, b: String, prefix: bool) bool {
 }
 
 // Writes a path as in the source, such as `gb.ppu.vram[*]`.
-fn showPath(p: String) String {
+fn showPath(p: String) -> String {
     var s = String.new
     var i: usize = 0
     for i <= p.len {
@@ -523,7 +523,7 @@ fn showPath(p: String) String {
 impl BorrowChecker {
     // --- Names, errors and variables ---
 
-    mut fn intern(move s: String) u32 {
+    mut fn intern(move s: String) -> u32 {
         if self.strIds.get(s) {
             id: u32 => return id
             none => {}
@@ -551,7 +551,7 @@ impl BorrowChecker {
         if !self.inUnsafe { self.errorStr("E0308", sp, msg, mut diags) }
     }
 
-    fn lookup(name: u32) usize {
+    fn lookup(name: u32) -> usize {
         var i = self.vars.len
         for i > 0 {
             i -= 1
@@ -560,7 +560,7 @@ impl BorrowChecker {
         self.vars.len
     }
 
-    fn varIndex(id: u32) usize {
+    fn varIndex(id: u32) -> usize {
         var i = self.vars.len
         for i > 0 {
             i -= 1
@@ -569,7 +569,7 @@ impl BorrowChecker {
         self.vars.len
     }
 
-    mut fn define(ast: Ast, prog: CheckedProg, move name: String, tid: u32, sp: Span, ownsDrop: bool, isSelf: bool, isParam: bool, mode: ParamMode) u32 {
+    mut fn define(ast: Ast, prog: CheckedProg, move name: String, tid: u32, sp: Span, ownsDrop: bool, isSelf: bool, isParam: bool, mode: ParamMode) -> u32 {
         let id = self.nextVar
         self.nextVar += 1
         var isLinear = (!isParam || mode == ParamMode.Move) && typeHas(ast, prog, tid, TypeTrait.Linear, 0)
@@ -615,14 +615,14 @@ impl BorrowChecker {
         }
     }
 
-    fn isGone(varId: u32) bool {
+    fn isGone(varId: u32) -> bool {
         for i in 0..<self.flow.len {
             if self.flow[i].varId == varId && self.flow[i].kind == FlowKind.Whole { return self.flow[i].certain }
         }
         false
     }
 
-    fn taintOf(varId: u32) bool {
+    fn taintOf(varId: u32) -> bool {
         for i in 0..<self.flow.len {
             if self.flow[i].varId == varId && self.flow[i].kind == FlowKind.Taint { return true }
         }
@@ -646,13 +646,13 @@ impl BorrowChecker {
 
     // --- Places ---
 
-    mut fn subPath(path: u32, name: String) u32 {
+    mut fn subPath(path: u32, name: String) -> u32 {
         var s = self.strs[path].clone
         s.push(f"/{name}")
         self.intern(move s)
     }
 
-    mut fn derefPath(path: u32) u32 {
+    mut fn derefPath(path: u32) -> u32 {
         let shown = showPath(self.strs[path])
         var s = String.from("(*")
         for i in 0..<shown.len { s.push(if shown.byteAt(i) == '/' { '.' } else { shown.byteAt(i) }) }
@@ -660,7 +660,7 @@ impl BorrowChecker {
         self.intern(move s)
     }
 
-    mut fn place(ast: Ast, prog: CheckedProg, eid: u32) Place {
+    mut fn place(ast: Ast, prog: CheckedProg, eid: u32) -> Place {
         if eid == NO_ID || eid.usize >= ast.exprs.len { return noPlace() }
         let ex = ast.exprs[eid]
         let er = prog.exprRes[eid]
@@ -681,8 +681,6 @@ impl BorrowChecker {
                 if !base.ok || ex.uOp == UnaryOp.Move { return base }
                 if ex.uOp {
                     UnaryOp.Deref => {
-                        // the value of an `Own[T]` moves with its owner
-                        if prog.types.kindOf(prog.exprTypes[ex.lhsId]) == TyKind.Own { return base }
                         Place{ok: true, direct: false, varId: NO_ID, path: self.derefPath(base.path)}
                     }
                     UnaryOp.Addr | UnaryOp.AddrMut => Place{ok: true, direct: false, varId: NO_ID, path: base.path}
@@ -729,7 +727,7 @@ impl BorrowChecker {
         }
     }
 
-    fn show(path: u32) String = showPath(self.strs[path])
+    fn show(path: u32) -> String = showPath(self.strs[path])
 
     mut fn movedError(sp: Span, path: u32, mut diags: DiagBag) {
         var msg = f"use of moved value `{self.show(path)}`"
@@ -755,7 +753,7 @@ impl BorrowChecker {
         }
     }
 
-    fn isRoot(p: Place) bool {
+    fn isRoot(p: Place) -> bool {
         let i = self.varIndex(p.varId)
         i < self.vars.len && self.vars[i].name == p.path
     }
@@ -772,7 +770,7 @@ impl BorrowChecker {
 
     // Reports whether the place is only borrowed for reading, so that a value that owns memory
     // cannot leave it.
-    fn isReadOnly(ast: Ast, prog: CheckedProg, eid: u32) bool {
+    fn isReadOnly(ast: Ast, prog: CheckedProg, eid: u32) -> bool {
         let ex = ast.exprs[eid]
         let bt = if ex.lhsId == NO_ID { TY_ERROR } else { prog.exprTypes[ex.lhsId] }
         let bi = prog.types.infos[bt]
@@ -813,7 +811,7 @@ impl BorrowChecker {
             let bk = if ex.lhsId == NO_ID { TyKind.Error } else { prog.types.kindOf(prog.exprTypes[ex.lhsId]) }
             if ex.kind {
                 ExprKind.Ident | ExprKind.SelfRef => break
-                ExprKind.Unary => { if ex.uOp != UnaryOp.Deref || bk != TyKind.Own { return } }
+                ExprKind.Unary => return
                 ExprKind.Field => {
                     let rk = prog.exprRes[at].kind
                     if bk == TyKind.View || (rk != ResKind.Field && rk != ResKind.BitField && rk != ResKind.None) { return }
@@ -875,7 +873,7 @@ impl BorrowChecker {
     }
 
     // Reports whether `let x = eid` can show the plain data at `eid` in place of a copy.
-    fn canElide(ast: Ast, prog: CheckedProg, eid: u32, t: u32) bool {
+    fn canElide(ast: Ast, prog: CheckedProg, eid: u32, t: u32) -> bool {
         if eid == NO_ID || self.inThreadScope || prog.exprTypes[eid] != t || prog.exprBorrow[eid] != NO_ID || prog.exprWrap[eid] != NO_ID { return false }
         if typeLayout(prog, t, 0).0 <= BIG_COPY || typeHas(ast, prog, t, TypeTrait.MovesOnUse, 0) { return false }
         let ex = ast.exprs[eid]
@@ -907,7 +905,7 @@ impl BorrowChecker {
 
     // --- Accesses and borrows ---
 
-    fn accessOverlaps(a: Access, b: Access) bool {
+    fn accessOverlaps(a: Access, b: Access) -> bool {
         a.varId == b.varId && pathsMatch(self.strs[a.path], self.strs[b.path], false)
     }
 
@@ -994,7 +992,7 @@ impl BorrowChecker {
     }
 
     // Adds what the variable `varId` borrows itself. A borrow for reading reads all of it.
-    fn inheritBorrows(varId: u32, write: bool, mut out: List[Access]) bool {
+    fn inheritBorrows(varId: u32, write: bool, mut out: List[Access]) -> bool {
         if varId == NO_ID { return false }
         var found = false
         for i in 0..<self.borrows.len {
@@ -1011,7 +1009,7 @@ impl BorrowChecker {
     }
 
     // Adds a borrow of the place `p`.
-    fn borrowOf(p: Place, write: bool, mut out: List[Access]) bool {
+    fn borrowOf(p: Place, write: bool, mut out: List[Access]) -> bool {
         if !p.ok { return false }
         out.push(Access{varId: p.varId, path: p.path, write: write, elides: NO_ID})
         let _ = self.inheritBorrows(p.varId, write, mut out)
@@ -1019,7 +1017,7 @@ impl BorrowChecker {
     }
 
     // Returns the places that a variable with the value `eid` borrows, and whether it is a borrow.
-    mut fn localBorrow(ast: Ast, prog: CheckedProg, eid: u32, mut out: List[Access]) bool {
+    mut fn localBorrow(ast: Ast, prog: CheckedProg, eid: u32, mut out: List[Access]) -> bool {
         if eid == NO_ID { return false }
         let to = prog.exprBorrow[eid]
         if to != NO_ID {
@@ -1046,6 +1044,10 @@ impl BorrowChecker {
                 p.ok && self.inheritBorrows(p.varId, true, mut out)
             }
             ExprKind.Field | ExprKind.Call | ExprKind.MethodCall | ExprKind.TypeAssoc | ExprKind.EnumShorthand => {
+                if er.kind == ResKind.AsPtr {
+                    let p = self.place(ast, prog, ex.lhsId)
+                    return self.borrowOf(p, er.targetId == 1, mut out)
+                }
                 if !typeIsSecondClass(prog, t, 0) { return false }
                 if er.kind == ResKind.Field { return self.localBorrow(ast, prog, ex.lhsId, mut out) }
                 var parts = List[CallPart].new
@@ -1110,13 +1112,13 @@ impl BorrowChecker {
     }
 
     // Reports whether the result of a call, of the type `t`, can show a part of the argument.
-    fn partLends(ast: Ast, prog: CheckedProg, t: u32, part: CallPart) bool {
+    fn partLends(ast: Ast, prog: CheckedProg, t: u32, part: CallPart) -> bool {
         let at = prog.exprTypes[part.eid]
         // what a raw pointer shows has no owner here
         part.mode != ParamMode.Move && prog.types.kindOf(at) != TyKind.Ptr && (typeLends(prog, at, prog.types.kindOf(t) == TyKind.View, 0) || typeHas(ast, prog, at, TypeTrait.MovesOnUse, 0))
     }
 
-    mut fn closureBorrow(ast: Ast, prog: CheckedProg, eid: u32, mut out: List[Access]) bool {
+    mut fn closureBorrow(ast: Ast, prog: CheckedProg, eid: u32, mut out: List[Access]) -> bool {
         var found = false
         for i in 0..<prog.closureCaps.len {
             let cap = prog.closureCaps[i]
@@ -1127,7 +1129,7 @@ impl BorrowChecker {
         found
     }
 
-    fn recordedBorrow(eid: u32, mut out: List[Access]) bool {
+    fn recordedBorrow(eid: u32, mut out: List[Access]) -> bool {
         if eid == NO_ID { return false }
         let r = self.recs[(self.recIds.get(eid) or return false).usize]
         for i in r.start..<r.start + r.len { out.push(self.recAccs[i]) }
@@ -1164,14 +1166,14 @@ impl BorrowChecker {
 
     // Reports whether the place `eid` is in a variable of this function, or in what a variable
     // borrows from one.
-    mut fn placeIsLocal(ast: Ast, prog: CheckedProg, eid: u32) bool {
+    mut fn placeIsLocal(ast: Ast, prog: CheckedProg, eid: u32) -> bool {
         let p = self.borrowPlace(ast, prog, eid)
         if !p.ok { return false }
         self.addressTainted(ast, prog, eid) || (p.direct && p.varId != NO_ID && (self.taintOf(p.varId) || self.isOwnedHere(p, prog)))
     }
 
     // Reports whether a value is a borrow of a variable of this function.
-    mut fn escapes(ast: Ast, prog: CheckedProg, eid: u32) bool {
+    mut fn escapes(ast: Ast, prog: CheckedProg, eid: u32) -> bool {
         if eid == NO_ID || eid.usize >= ast.exprs.len { return false }
         if prog.exprBorrow[eid] != NO_ID {
             let p = self.place(ast, prog, eid)
@@ -1200,6 +1202,7 @@ impl BorrowChecker {
             }
             ExprKind.TupleIndex | ExprKind.Index | ExprKind.Bitcast | ExprKind.Cascade | ExprKind.Unsafe => self.escapes(ast, prog, ex.lhsId)
             ExprKind.Field | ExprKind.Call | ExprKind.MethodCall | ExprKind.TypeAssoc | ExprKind.EnumShorthand => {
+                if er.kind == ResKind.AsPtr { return self.isLocalAddress(ast, prog, ex.lhsId) || self.addressTainted(ast, prog, ex.lhsId) }
                 if er.kind == ResKind.Field { return self.escapes(ast, prog, ex.lhsId) }
                 let t = prog.exprTypes[eid]
                 if !typeIsSecondClass(prog, t, 0) { return false }
@@ -1242,15 +1245,15 @@ impl BorrowChecker {
         }
     }
 
-    fn recordedTaint(eid: u32) bool {
+    fn recordedTaint(eid: u32) -> bool {
         if eid == NO_ID { return false }
         self.recs[(self.recIds.get(eid) or return false).usize].tainted
     }
 
-    fn isConst(prog: CheckedProg, eid: u32) bool = prog.exprRes[eid].kind == ResKind.Const
+    fn isConst(prog: CheckedProg, eid: u32) -> bool = prog.exprRes[eid].kind == ResKind.Const
 
     // Reports whether a borrow shows only literals and constants, which live forever.
-    fn isStaticBorrow(ast: Ast, prog: CheckedProg, eid: u32) bool {
+    fn isStaticBorrow(ast: Ast, prog: CheckedProg, eid: u32) -> bool {
         if eid == NO_ID || self.isConst(prog, eid) { return true }
         if prog.exprBorrow[eid] != NO_ID { return false }
         let ex = ast.exprs[eid]
@@ -1302,7 +1305,7 @@ impl BorrowChecker {
     }
 
     // Reports whether the variable at the root of `p` lives in the frame of this function.
-    fn isOwnedHere(p: Place, prog: CheckedProg) bool {
+    fn isOwnedHere(p: Place, prog: CheckedProg) -> bool {
         let i = self.varIndex(p.varId)
         if i == self.vars.len { return false }
         let v = self.vars[i]
@@ -1311,7 +1314,7 @@ impl BorrowChecker {
         k != TyKind.Str && k != TyKind.Slice && k != TyKind.View && (!v.isParam || v.mode == ParamMode.Move)
     }
 
-    mut fn isLocalAddress(ast: Ast, prog: CheckedProg, eid: u32) bool {
+    mut fn isLocalAddress(ast: Ast, prog: CheckedProg, eid: u32) -> bool {
         let ex = ast.exprs[eid]
         if ex.kind {
             ExprKind.Ident => {
@@ -1328,7 +1331,7 @@ impl BorrowChecker {
     }
 
     // Reports whether a place is reached through a pointer to a local variable.
-    mut fn addressTainted(ast: Ast, prog: CheckedProg, eid: u32) bool {
+    mut fn addressTainted(ast: Ast, prog: CheckedProg, eid: u32) -> bool {
         let ex = ast.exprs[eid]
         if ex.kind {
             ExprKind.Unary => ex.uOp == UnaryOp.Deref && self.escapes(ast, prog, ex.lhsId)
@@ -1451,6 +1454,14 @@ impl BorrowChecker {
                 }
             }
             ExprKind.Ident | ExprKind.SelfRef | ExprKind.Field | ExprKind.TupleIndex | ExprKind.Index | ExprKind.PtrField | ExprKind.SliceRange => {
+                if ex.kind == ExprKind.Field && prog.exprRes[eid].kind == ResKind.AsPtr {
+                    if prog.exprRes[eid].targetId == 1 { self.needMut(ast, prog, ex.lhsId, mut diags) }
+                    self.checkPlaceParts(ast, prog, ex.lhsId, mut diags)
+                    let p = self.place(ast, prog, ex.lhsId)
+                    if p.ok && p.varId != NO_ID { self.exposed.set(p.varId, true) }
+                    self.checkNotMoved(p, ex.sp, false, mut diags)
+                    return
+                }
                 let p = self.place(ast, prog, eid)
                 if !p.ok {
                     self.check(ast, prog, eid, false, mut diags)
@@ -1463,7 +1474,7 @@ impl BorrowChecker {
         }
     }
 
-    mut fn capturePlace(prog: CheckedProg, nameId: u32) Place {
+    mut fn capturePlace(prog: CheckedProg, nameId: u32) -> Place {
         let name = self.intern(move prog.strs[nameId].clone)
         let i = self.lookup(name)
         if i == self.vars.len { return noPlace() }
@@ -1488,6 +1499,9 @@ impl BorrowChecker {
         if ex.kind == ExprKind.Unary && (ex.uOp == UnaryOp.Addr || ex.uOp == UnaryOp.AddrMut) {
             eid = ex.lhsId
             write = ex.uOp == UnaryOp.AddrMut
+        } else if (ex.kind == ExprKind.Field || ex.kind == ExprKind.MethodCall) && prog.exprRes[eid].kind == ResKind.AsPtr {
+            eid = ex.lhsId
+            write = prog.exprRes[part.eid].targetId == 1
         } else if ex.kind == ExprKind.SliceRange && prog.types.infos[prog.exprTypes[eid]].isMut {
             write = true
         }
@@ -1690,6 +1704,14 @@ impl BorrowChecker {
                 if er.kind {
                     ResKind.Field | ResKind.BitField => self.checkPlace(ast, prog, eid, consumed, mut diags)
                     ResKind.Const | ResKind.EnumLit => {}
+                    ResKind.Func => { if er.isUfcs { self.checkCall(ast, prog, eid, false, mut diags) } }
+                    ResKind.AsPtr => {
+                        if er.targetId == 1 { self.needMut(ast, prog, ex.lhsId, mut diags) }
+                        self.checkPlaceParts(ast, prog, ex.lhsId, mut diags)
+                        let p = self.place(ast, prog, ex.lhsId)
+                        self.checkNotMoved(p, ex.sp, false, mut diags)
+                        self.checkPlaceAccess(p, er.targetId == 1, ex.sp, mut diags)
+                    }
                     ResKind.None | ResKind.SliceLen | ResKind.Convert => self.check(ast, prog, ex.lhsId, false, mut diags)
                     _ => self.checkCall(ast, prog, eid, false, mut diags)
                 }
@@ -1789,9 +1811,6 @@ impl BorrowChecker {
                 }
             }
             ExprKind.StructLit => {
-                if ex.boolVal && ex.lhsId != NO_ID {
-                    self.checkTaken(ast, prog, ex.lhsId, mut diags)
-                }
                 for i in 0..<ex.itemsLen {
                     self.checkTaken(ast, prog, ast.structInits[ast.u32Pool[(ex.itemsStart + i).usize]].exprId, mut diags)
                 }
@@ -2159,13 +2178,13 @@ impl BorrowChecker {
 
     // The index of the last statement of `blk` after `idx` that names a variable. The index of the
     // value of the block is the number of its statements. `blk` is NO_ID for the header of a loop.
-    fn lastUse(ast: Ast, blk: u32, idx: u32, name: String) u32 {
+    fn lastUse(ast: Ast, blk: u32, idx: u32, name: String) -> u32 {
         if blk == NO_ID { return BC_FOREVER }
         self.lastUseFrom(ast, blk, idx + 1, idx, name)
     }
 
     // As `lastUse`, from the statement `from` on. Returns `unused` when nothing names the variable.
-    fn lastUseFrom(ast: Ast, blk: u32, from: u32, unused: u32, name: String) u32 {
+    fn lastUseFrom(ast: Ast, blk: u32, from: u32, unused: u32, name: String) -> u32 {
         let b = ast.exprs[blk]
         var last = unused
         for j in from..<b.itemsLen {
@@ -2360,7 +2379,7 @@ impl BorrowChecker {
     }
 
     // As `place`, unwrapping a single-expression `unsafe { ... }` block for `let x = mut unsafe { *p }`.
-    mut fn borrowPlace(ast: Ast, prog: CheckedProg, eid: u32) Place {
+    mut fn borrowPlace(ast: Ast, prog: CheckedProg, eid: u32) -> Place {
         if eid == NO_ID { return noPlace() }
         let ex = ast.exprs[eid]
         if ex.kind == ExprKind.Unsafe { return self.borrowPlace(ast, prog, ex.lhsId) }
@@ -2369,7 +2388,7 @@ impl BorrowChecker {
     }
 
     // As `localBorrow`, for a variable of the type `tid`, which can be a view of the value.
-    mut fn valueBorrow(ast: Ast, prog: CheckedProg, eid: u32, tid: u32, mut out: List[Access]) bool {
+    mut fn valueBorrow(ast: Ast, prog: CheckedProg, eid: u32, tid: u32, mut out: List[Access]) -> bool {
         if eid == NO_ID { return false }
         let vid = viewOf(prog, tid, prog.exprTypes[eid])
         if vid == NO_ID { return self.localBorrow(ast, prog, eid, mut out) }
@@ -2378,7 +2397,7 @@ impl BorrowChecker {
         p.ok
     }
 
-    mut fn valueEscapes(ast: Ast, prog: CheckedProg, eid: u32, tid: u32) bool {
+    mut fn valueEscapes(ast: Ast, prog: CheckedProg, eid: u32, tid: u32) -> bool {
         if eid == NO_ID { return false }
         if viewOf(prog, tid, prog.exprTypes[eid]) != NO_ID { return self.placeIsLocal(ast, prog, eid) }
         self.escapes(ast, prog, eid)
@@ -2463,7 +2482,7 @@ impl BorrowChecker {
 
     // Reports a borrow that goes to a variable of the caller or of the function around a closure,
     // where nothing tells what it shows.
-    mut fn checkKeptOutside(ast: Ast, prog: CheckedProg, p: Place, s: StmtNode, mut diags: DiagBag) bool {
+    mut fn checkKeptOutside(ast: Ast, prog: CheckedProg, p: Place, s: StmtNode, mut diags: DiagBag) -> bool {
         if !isBorrowValue(prog, s.rhsId) || !typeIsSecondClass(prog, prog.exprTypes[s.lhsId], 0) { return false }
         let i = self.varIndex(p.varId)
         if i < self.vars.len && (!self.vars[i].isParam || self.vars[i].mode != ParamMode.Mut) { return false }
@@ -2487,13 +2506,13 @@ impl BorrowChecker {
     }
 
     // The id of the first variable that the current scope can define.
-    fn firstVarOfScope() u32 {
+    fn firstVarOfScope() -> u32 {
         let mark = self.scopeMarks[self.scopeMarks.len - 1].usize
         if mark < self.vars.len { self.vars[mark].id } else { self.nextVar }
     }
 
     // A frame that lives as long as the variable. Blocks nest in the same way as scopes.
-    fn frameOfVar(id: u32) u32 {
+    fn frameOfVar(id: u32) -> u32 {
         let at = self.varIndex(id).u32
         var inner: u32 = 0
         for i in 0..<self.scopeMarks.len {
@@ -2604,19 +2623,19 @@ impl BorrowChecker {
 
 // Returns the view that a parameter or a variable of the type `to` takes of a value of the type
 // `from`, or NO_ID when the value is not a struct that the view is made from.
-fn viewOf(prog: CheckedProg, to: u32, from: u32) u32 {
+fn viewOf(prog: CheckedProg, to: u32, from: u32) -> u32 {
     if to == NO_ID || prog.types.kindOf(to) != TyKind.View || prog.types.kindOf(from) == TyKind.View { return NO_ID }
     prog.types.infos[to].declId
 }
 
-fn isThreadHandle(prog: CheckedProg, tid: u32) bool {
+fn isThreadHandle(prog: CheckedProg, tid: u32) -> bool {
     let nm = prog.types.mangleOf(tid)
     nm == "thread__Handle" || (nm.len >= 18 && String.fromSlice(nm, 0, 18) == "thread__JoinHandle")
 }
 
 // Reports whether a `Str` is in a value of the type. The result of a function with one can come
 // from any argument.
-fn typeHoldsStr(prog: CheckedProg, tid: u32, depth: u32) bool {
+fn typeHoldsStr(prog: CheckedProg, tid: u32, depth: u32) -> bool {
     if tid == NO_ID || depth > 32 { return false }
     let ti = prog.types.infos[tid]
     if ti.kind {
@@ -2653,14 +2672,14 @@ enum SendProblem {
 }
 
 // Reports why a value of the type cannot go to another thread.
-fn sendProblem(ast: Ast, prog: CheckedProg, tid: u32, allowBorrows: bool, depth: u32) SendProblem {
+fn sendProblem(ast: Ast, prog: CheckedProg, tid: u32, allowBorrows: bool, depth: u32) -> SendProblem {
     if tid == NO_ID || tid == TY_ERROR || tid.usize >= prog.types.infos.len || depth > 32 { return SendProblem.None }
     let ti = prog.types.infos[tid]
     if ti.kind {
         TyKind.Slice => if allowBorrows { sendProblem(ast, prog, ti.elem, allowBorrows, depth + 1) } else { SendProblem.Borrow }
         TyKind.View => if allowBorrows { sendProblem(ast, prog, prog.views[ti.declId].targetTid, allowBorrows, depth + 1) } else { SendProblem.Borrow }
         TyKind.Ptr => SendProblem.Pointer
-        TyKind.Own | TyKind.List | TyKind.Array | TyKind.Option => sendProblem(ast, prog, ti.elem, allowBorrows, depth + 1)
+        TyKind.List | TyKind.Array | TyKind.Option => sendProblem(ast, prog, ti.elem, allowBorrows, depth + 1)
         TyKind.Map => {
             let p = sendProblem(ast, prog, ti.key, allowBorrows, depth + 1)
             if p == SendProblem.None { sendProblem(ast, prog, ti.val, allowBorrows, depth + 1) } else { p }
@@ -2706,7 +2725,7 @@ fn sendError(p: SendProblem, sp: Span, mut diags: DiagBag) {
 }
 
 // The declaration of a type, or no place for a built-in type.
-fn typeNameSite(ast: Ast, prog: CheckedProg, tid: u32) Span {
+fn typeNameSite(ast: Ast, prog: CheckedProg, tid: u32) -> Span {
     let ti = prog.types.infos[tid]
     var did = NO_ID
     if ti.kind == TyKind.Struct { did = prog.structs[ti.declId].declId }
@@ -2714,7 +2733,7 @@ fn typeNameSite(ast: Ast, prog: CheckedProg, tid: u32) Span {
     if did == NO_ID { makeSpan(0, 0, 0) } else { ast.decls[did].sp }
 }
 
-pub fn checkBorrows(ast: Ast, prog: CheckedProg, mut diags: DiagBag) List[u32] {
+pub fn checkBorrows(ast: Ast, prog: CheckedProg, mut diags: DiagBag) -> List[u32] {
     // 1. E0301: reject second-class borrows (slice / view) stored in struct or enum fields.
     for si in 0..<prog.structs.len {
         let st = prog.structs[si]

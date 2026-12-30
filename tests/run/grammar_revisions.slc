@@ -1,0 +1,124 @@
+package main
+
+const FLAG_A: usize = 1
+const FLAG_B: usize = 2
+const LUT: [4]usize = [4, 8, 12, 16]
+
+struct FixedBuf[N: usize] {
+    data: [N]u32
+}
+
+struct Config {
+    host: String = "localhost".toString
+    port: u16 = 8080
+}
+
+impl Config {
+    fn clone() -> Config = Config{host: host.clone, port}
+}
+
+struct Pair {
+    x: u32
+    y: u32
+}
+
+fn triple(x: u32) -> u32 = x * 3
+
+fn apply(v: u32, f: fn(u32) -> u32) -> u32 = f(v)
+
+fn acceptNullable(p: Ptr[u32] | None) -> u32 {
+    let q = p or return 0
+    unsafe { q[0] }
+}
+
+pub fn main() {
+    // 1. Ptr[T] / mut Ptr[T] niche optimization (8 bytes = C T*)
+    assertEq(sizeOf(Ptr[u32] | None), 8)
+    assertEq(sizeOf(mut Ptr[u32] | None), 8)
+
+    // 2. .asPtr / .asMutPtr on containers (empty -> none, non-empty -> Ptr[T])
+    var emptyList = List[u32].new
+    assertTrue(emptyList.asPtr == none)
+    assertTrue(emptyList.asMutPtr == none)
+    emptyList.push(10)
+    emptyList.push(20)
+    emptyList.push(30)
+    let lp = emptyList.asPtr or os.exit(1)
+    assertEq(unsafe { lp[0] }, 10)
+    assertEq(unsafe { (lp + 2)[0] }, 30)
+    var mp = emptyList.asMutPtr or os.exit(1)
+    unsafe {
+        mp += 1
+        mp[0] = 25
+        mp -= 1
+        assertEq(mp[1], 25)
+    }
+
+    // Slice .asPtr / .asMutPtr
+    let emptySlice = emptyList.asSlice[0..<0]
+    assertTrue(emptySlice.asPtr == none)
+    let nonEmptySlice = emptyList.asSlice
+    let sp = nonEmptySlice.asPtr or os.exit(1)
+    assertEq(unsafe { sp[1] }, 25)
+
+    // String / Str .asPtr / .asMutPtr
+    let emptyStr: Str = ""
+    assertTrue(emptyStr.asPtr == none)
+    let hi: Str = "hi"
+    let hp = hi.asPtr or os.exit(1)
+    assertEq(unsafe { hp[0] }, 'h'.u8)
+    var owned = String.from("ab")
+    let op = owned.asMutPtr or os.exit(1)
+    unsafe { op[0] = 'z'.u8 }
+    assertTrue(owned == "zb")
+
+    // 3. [N]T (N >= 1) and struct return non-NULL Ptr[T], implicitly widening to Ptr[T] | None
+    var arr: [3]u32 = [100, 200, 300]
+    let ap: Ptr[u32] = arr.asPtr
+    assertEq(unsafe { (ap + 1)[0] }, 200)
+    assertEq(unsafe { ((ap + 2) - 1)[0] }, 200)
+    assertEq(acceptNullable(arr.asPtr), 100)
+    assertEq(acceptNullable(none), 0)
+
+    var pr = Pair{x: 3, y: 4}
+    let pp = pr.asMutPtr
+    unsafe {
+        pp.x = 7
+        assertEq(pp.x + pp.y, 11)
+        assertEq(pp[0].x, 7)
+    }
+
+    // 4. Function pointer f.asPtr (exempt from requireParens) & closures fn(...) => ...
+    let fp = triple.asPtr
+    assertEq(apply(4, fp), 12)
+    assertEq(apply(4, fn(x) => x + 5), 9)
+    var acc: u32 = 1
+    let res = apply(5, fn(x: u32) {
+        acc += x
+        acc
+    })
+    assertEq(res, 6)
+
+    // 5. Struct defaults without .. + temporary cascade + pattern auto-ignore without ..
+    let c1 = Config{}
+    assertEq(c1.port, 8080)
+    let c2 = c1.clone ..port = 9001
+    assertEq(c1.port, 8080)
+    assertEq(c2.port, 9001)
+    let px = if pr { Pair{x} => x }
+    assertEq(px, 7)
+
+    // 6. Const generic expressions Foo[A | B] and Foo[LUT[0]]
+    let b1: FixedBuf[FLAG_A | FLAG_B] = FixedBuf{data: [1, 2, 3]}
+    assertEq(b1.data.len, 3)
+    let b2: FixedBuf[LUT[0]] = FixedBuf{data: [10, 20, 30, 40]}
+    assertEq(b2.data.len, 4)
+
+    // 7. ASI: leading * and & continue the previous line
+    let asi: u32 = 6
+    * 7
+    & 0xFF
+    assertEq(asi, 42)
+
+    os.println("GRAMMAR_REVISIONS_OK")
+}

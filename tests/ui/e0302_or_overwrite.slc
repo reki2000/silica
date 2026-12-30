@@ -5,7 +5,7 @@ error struct ParseErr {
     msg: String
 }
 
-fn use(e: ParseErr) u32 = e.msg.len.u32
+fn use(e: ParseErr) -> u32 = e.msg.len.u32
 
 pub fn main() {
     var x: u32 | ParseErr = ParseErr{msg: "hello world hello".toString}

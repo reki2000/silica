@@ -9,14 +9,14 @@ const N: usize = 6
 const TABLE: [N]u16 = [0xffff; N]
 const GRID: [_][_]u8 = [[7; 3]; 2]
 
-fn zeros[T, LEN: usize](v: T) [LEN]T = [v; LEN]
+fn zeros[T, LEN: usize](v: T) -> [LEN]T = [v; LEN]
 
-fn next(mut n: u32) u32 {
+fn next(mut n: u32) -> u32 {
     n += 1
     n
 }
 
-fn total(xs: []u32) u32 {
+fn total(xs: []u32) -> u32 {
     var s = 0.u32
     for x in xs { s += x }
     s

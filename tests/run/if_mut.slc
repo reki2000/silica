@@ -34,7 +34,7 @@ fn grow(mut s: Shape) {
     }
 }
 
-fn size(s: Shape) u32 = if s {
+fn size(s: Shape) -> u32 = if s {
     c: Circle => c.r
     b: Box => b.w * 100 + b.h
     none => 0

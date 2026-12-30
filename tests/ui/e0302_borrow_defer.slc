@@ -7,7 +7,7 @@ error struct ParseErr {
 
 // A `defer` runs at the end of the block, so a binding it uses borrows its
 // operand for the whole block, in `or e => ...` and in a pattern alike.
-fn viaOr() u32 {
+fn viaOr() -> u32 {
     var x: u32 | ParseErr = ParseErr{msg: "hello world hello".toString}
     x or e => {
         defer printU64(e.msg.asBytes[0].u64)
@@ -16,7 +16,7 @@ fn viaOr() u32 {
     }
 }
 
-fn viaPattern() u32 {
+fn viaPattern() -> u32 {
     var x: u32 | ParseErr = ParseErr{msg: "hello world hello".toString}
     if x {
         pe: ParseErr => {

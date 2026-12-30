@@ -5,6 +5,6 @@ struct Box {
     x: u8
 }
 
-pub fn readPtr(p: *const Box) u8 = p->x
+pub fn readPtr(p: Ptr[Box]) -> u8 = p.x
 
 pub fn main() {}

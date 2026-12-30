@@ -1,12 +1,12 @@
 package slc
 
-fn isIdentStart(c: u8) bool = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'
-fn isDigit(c: u8) bool = c >= '0' && c <= '9'
-fn isIdentCont(c: u8) bool = isIdentStart(c) || isDigit(c)
-fn isHexDigit(c: u8) bool = isDigit(c) || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')
-fn isOctDigit(c: u8) bool = c >= '0' && c <= '7'
+fn isIdentStart(c: u8) -> bool = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'
+fn isDigit(c: u8) -> bool = c >= '0' && c <= '9'
+fn isIdentCont(c: u8) -> bool = isIdentStart(c) || isDigit(c)
+fn isHexDigit(c: u8) -> bool = isDigit(c) || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')
+fn isOctDigit(c: u8) -> bool = c >= '0' && c <= '7'
 
-fn utf8CharWidth(b: u8) usize {
+fn utf8CharWidth(b: u8) -> usize {
     if {
         (b & 0x80) == 0 => 1
         (b & 0xE0) == 0xC0 => 2
@@ -23,24 +23,24 @@ struct LexerState {
 }
 
 impl LexerState {
-    fn at(src: String) u8 = src.byteAt(self.pos)
+    fn at(src: String) -> u8 = src.byteAt(self.pos)
 
-    fn peekAt(src: String, off: usize) u8 {
+    fn peekAt(src: String, off: usize) -> u8 {
         if self.pos + off >= self.len {
             return 0
         }
         src.byteAt(self.pos + off)
     }
 
-    fn has2(src: String, a: u8, b: u8) bool {
+    fn has2(src: String, a: u8, b: u8) -> bool {
         self.pos + 1 < self.len && src.byteAt(self.pos) == a && src.byteAt(self.pos + 1) == b
     }
 
-    fn has3(src: String, a: u8, b: u8, c: u8) bool {
+    fn has3(src: String, a: u8, b: u8, c: u8) -> bool {
         self.pos + 2 < self.len && src.byteAt(self.pos) == a && src.byteAt(self.pos + 1) == b && src.byteAt(self.pos + 2) == c
     }
 
-    fn makeTok(kind: TokKind, start: usize, afterNl: bool) Token {
+    fn makeTok(kind: TokKind, start: usize, afterNl: bool) -> Token {
         Token{
             kind: kind,
             fileId: self.fileId,
@@ -54,7 +54,7 @@ impl LexerState {
         diags.errorStr("E0101", makeSpan(self.fileId, start.u32, self.pos.u32), msg)
     }
 
-    mut fn skipBlockComment(src: String, mut diags: DiagBag) bool {
+    mut fn skipBlockComment(src: String, mut diags: DiagBag) -> bool {
         let start = self.pos
         self.pos += 2
         var depth: u32 = 1
@@ -79,7 +79,7 @@ impl LexerState {
         hasNl
     }
 
-    mut fn skipWsAndComments(src: String, mut diags: DiagBag) bool {
+    mut fn skipWsAndComments(src: String, mut diags: DiagBag) -> bool {
         var afterNl = false
         for self.pos < self.len {
             let c = self.at(src)
@@ -123,7 +123,7 @@ impl LexerState {
         }
     }
 
-    mut fn scanIdent(src: String, afterNl: bool) Token {
+    mut fn scanIdent(src: String, afterNl: bool) -> Token {
         let start = self.pos
         self.pos += 1
         for self.pos < self.len && isIdentCont(self.at(src)) {
@@ -134,7 +134,7 @@ impl LexerState {
         self.makeTok(kind, start, afterNl)
     }
 
-    mut fn scanNumber(src: String, mut diags: DiagBag, afterNl: bool) Token {
+    mut fn scanNumber(src: String, mut diags: DiagBag, afterNl: bool) -> Token {
         let start = self.pos
 
         if self.has2(src, '0', 'x') || self.has2(src, '0', 'X') {
@@ -222,7 +222,7 @@ impl LexerState {
         self.makeTok(TokKind.IntLit, start, afterNl)
     }
 
-    mut fn scanEscape(src: String, mut diags: DiagBag) bool {
+    mut fn scanEscape(src: String, mut diags: DiagBag) -> bool {
         let escStart = self.pos
         self.pos += 1 // skip '\\'
         if self.pos >= self.len || self.at(src) == '\n' || self.at(src) == '\r' {
@@ -247,7 +247,7 @@ impl LexerState {
         false
     }
 
-    mut fn scanString(src: String, mut diags: DiagBag, afterNl: bool) Token {
+    mut fn scanString(src: String, mut diags: DiagBag, afterNl: bool) -> Token {
         let start = self.pos
         if self.has3(src, '"', '"', '"') {
             self.pos += 3
@@ -299,7 +299,7 @@ impl LexerState {
         self.makeTok(TokKind.Invalid, start, afterNl)
     }
 
-    mut fn scanRawString(src: String, mut diags: DiagBag, afterNl: bool) Token {
+    mut fn scanRawString(src: String, mut diags: DiagBag, afterNl: bool) -> Token {
         let start = self.pos
         self.pos += 1 // skip 'r'
         if self.has3(src, '"', '"', '"') {
@@ -332,7 +332,7 @@ impl LexerState {
     }
 
     // Finds the end of `f"..."` or `f"""..."""`.
-    mut fn scanFstring(src: String, mut diags: DiagBag, afterNl: bool) Token {
+    mut fn scanFstring(src: String, mut diags: DiagBag, afterNl: bool) -> Token {
         let start = self.pos
         self.pos += 1 // skip 'f'
         let isMulti = self.has3(src, '"', '"', '"')
@@ -382,7 +382,7 @@ impl LexerState {
         self.makeTok(TokKind.Invalid, start, afterNl)
     }
 
-    mut fn scanChar(src: String, mut diags: DiagBag, afterNl: bool) Token {
+    mut fn scanChar(src: String, mut diags: DiagBag, afterNl: bool) -> Token {
         let start = self.pos
         self.pos += 1 // skip opening '\''
         if self.pos >= self.len || self.at(src) == '\n' || self.at(src) == '\r' {
@@ -423,7 +423,7 @@ impl LexerState {
         self.makeTok(TokKind.Invalid, start, afterNl)
     }
 
-    mut fn scanPunct(src: String, mut diags: DiagBag, afterNl: bool) Token {
+    mut fn scanPunct(src: String, mut diags: DiagBag, afterNl: bool) -> Token {
         let start = self.pos
         let c = self.at(src)
         if {

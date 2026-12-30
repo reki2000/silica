@@ -35,9 +35,9 @@ struct Cpu {
 // --- Issue #23: implicit self. field & method access ---
 
 impl Cpu {
-    fn fetch() u16 = regs[(pc & 3).usize]
+    fn fetch() -> u16 = regs[(pc & 3).usize]
 
-    mut fn step() u16 {
+    mut fn step() -> u16 {
         let v = fetch()
         pc += 1
         bumpR0(v)

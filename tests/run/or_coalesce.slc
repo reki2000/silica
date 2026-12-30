@@ -12,46 +12,46 @@ error struct ParseErr {
 
 type AppErr = IoErr | ParseErr
 
-fn findVal(ok: bool) u32 | None {
+fn findVal(ok: bool) -> u32 | None {
     if ok { 42 } else { none }
 }
 
-fn parseNum(ok: bool) u32 | ParseErr {
+fn parseNum(ok: bool) -> u32 | ParseErr {
     if !ok {
         return ParseErr{line: 7, msg: String.from("bad token on heap for asan leak check")}
     }
     10
 }
 
-fn loadEither(kind: u32) u32 | IoErr | ParseErr {
+fn loadEither(kind: u32) -> u32 | IoErr | ParseErr {
     if kind == 1 { return IoErr.NotFound }
     if kind == 2 { return ParseErr{line: 9, msg: String.from("parse error on heap for asan leak check")} }
     25
 }
 
-fn loadOptErr(kind: u32) u32 | IoErr | None {
+fn loadOptErr(kind: u32) -> u32 | IoErr | None {
     if kind == 1 { return IoErr.Denied }
     if kind == 2 { return none }
     33
 }
 
-fn propParse(ok: bool) u32 | ParseErr {
+fn propParse(ok: bool) -> u32 | ParseErr {
     let scratch = String.from("local scratch dropped on early return")
     let n = parseNum(ok) or e => return e
     n + scratch.len.u32 - scratch.len.u32
 }
 
-fn propMulti(kind: u32) u32 | AppErr {
+fn propMulti(kind: u32) -> u32 | AppErr {
     let n = loadEither(kind) or e => return e
     n + 1
 }
 
-fn propOptErr(kind: u32) u32 | IoErr | None {
+fn propOptErr(kind: u32) -> u32 | IoErr | None {
     let n = loadOptErr(kind) or e => return e
     n + 2
 }
 
-fn recoverBlock(ok: bool) u32 {
+fn recoverBlock(ok: bool) -> u32 {
     var seenLine: u32 = 0
     let n = parseNum(ok) or e => {
         seenLine = e.line
@@ -60,7 +60,7 @@ fn recoverBlock(ok: bool) u32 {
     n + seenLine
 }
 
-fn borrowExisting(ok: bool) u32 {
+fn borrowExisting(ok: bool) -> u32 {
     let res = parseNum(ok)
     let n = res or e => {
         e.line + 100
@@ -76,7 +76,7 @@ fn borrowExisting(ok: bool) u32 {
 // The failure binding borrows an existing variable until its last use, so the
 // variable may be overwritten after that, or at once when the error is plain
 // data or the binding is unused.
-fn overwriteAfterLastUse() u32 {
+fn overwriteAfterLastUse() -> u32 {
     var x: u32 | ParseErr = ParseErr{line: 7, msg: "bad token".toString}
     let n = x or e => {
         let seen = e.line + e.msg.len.u32
@@ -86,7 +86,7 @@ fn overwriteAfterLastUse() u32 {
     n + (x or 0)
 }
 
-fn overwritePlainError() u32 {
+fn overwritePlainError() -> u32 {
     var x: u32 | IoErr = IoErr.Denied
     let n = x or e => {
         x = 0
@@ -95,7 +95,7 @@ fn overwritePlainError() u32 {
     n + (x or 0)
 }
 
-fn overwriteUnusedBinding() u32 {
+fn overwriteUnusedBinding() -> u32 {
     var x: u32 | ParseErr = ParseErr{line: 7, msg: "bad token".toString}
     let n = x or e => {
         x = 0
@@ -104,33 +104,33 @@ fn overwriteUnusedBinding() u32 {
     n + (x or 0)
 }
 
-fn moveExisting(ok: bool) u32 | ParseErr {
+fn moveExisting(ok: bool) -> u32 | ParseErr {
     let res = parseNum(ok)
     let n = move res or e => return e
     n + 5
 }
 
 // Leak check: early exit from `or e => return e` inside an f-string
-fn fstringLeakCheck(ok: bool) String | ParseErr {
+fn fstringLeakCheck(ok: bool) -> String | ParseErr {
     let prefix = String.from("heap prefix string for f-string leak test")
     return f"{prefix}: {parseNum(ok) or e => return e}"
 }
 
 // Leak check: early exit from `or e => return e` inside call arguments (both read & move owned args)
-fn consumeRead(s: String, n: u32) u32 = s.len.u32 + n
-fn consumeMove(move s: String, n: u32) u32 = s.len.u32 + n
+fn consumeRead(s: String, n: u32) -> u32 = s.len.u32 + n
+fn consumeMove(move s: String, n: u32) -> u32 = s.len.u32 + n
 
-fn callArgReadLeak(ok: bool) u32 | ParseErr {
+fn callArgReadLeak(ok: bool) -> u32 | ParseErr {
     let n = consumeRead(String.from("temp read arg that must not leak on early exit"), parseNum(ok) or e => return e)
     n
 }
 
-fn callArgMoveLeak(ok: bool) u32 | ParseErr {
+fn callArgMoveLeak(ok: bool) -> u32 | ParseErr {
     let n = consumeMove(move String.from("temp move arg that must not leak on early exit"), parseNum(ok) or e => return e)
     n
 }
 
-fn loopBreaks() u32 {
+fn loopBreaks() -> u32 {
     var total: u32 = 0
     let arr: [4](u32 | None) = [10, none, 20, 30]
     for i in 0..<4 {

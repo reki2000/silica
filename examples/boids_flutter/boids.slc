@@ -50,15 +50,15 @@ struct Sim {
 }
 
 extern "C" {
-    fn calloc(n: usize, size: usize) *mut u8
-    fn free(p: *mut u8)
+    fn calloc(n: usize, size: usize) -> mut Ptr[u8] | None
+    fn free(p: mut Ptr[u8] | None)
 }
 
-fn clampCell(v: i32, lim: i32) usize {
+fn clampCell(v: i32, lim: i32) -> usize {
     if v < 0 { 0 } else if v >= lim { (lim - 1).usize } else { v.usize }
 }
 
-fn cellIndex(x: f32, y: f32) usize {
+fn cellIndex(x: f32, y: f32) -> usize {
     let cx = clampCell((x * GRID_W.f32).i32, GRID_W.i32)
     let cy = clampCell((y * GRID_H.f32).i32, GRID_H.i32)
     cy * GRID_W + cx
@@ -221,15 +221,16 @@ const BOIDS_WGSL: Str = r"""
 """
 
 @export(flutter)
-pub fn boidsCreate(width: u32, height: u32) *mut SimHandle {
-    let sim = unsafe { bitcast(*mut Sim, calloc(1, sizeOf(Sim))) }
+pub fn boidsCreate(width: u32, height: u32) -> mut Ptr[SimHandle] | None {
+    let raw = unsafe { calloc(1, sizeOf(Sim)) } or return none
+    let sim = unsafe { bitcast(mut Ptr[Sim], raw) }
 
     var cfg = gpu.DeviceConfig.defaults
     cfg ..power = gpu.Power.HighPerf ..label = "boids".toString
-    var dev = gpu.open(cfg) or return unsafe { bitcast(*mut SimHandle, sim) }
+    var dev = gpu.open(cfg) or return unsafe { bitcast(mut Ptr[SimHandle], sim) }
 
     let tex = dev.texture(gpu.TextureConfig.storageRGBA8(width, height))
-    let surf = dev.surfaceFromCanvas("flutter") or return unsafe { bitcast(*mut SimHandle, sim) }
+    let surf = dev.surfaceFromCanvas("flutter") or return unsafe { bitcast(mut Ptr[SimHandle], sim) }
     let trail = gpu.Buffer[f32].storageRW(mut dev, width.usize * height.usize * 4, "trail")
     let ring = gpu.Ring[Particle].new(mut dev, PARTICLE_COUNT, 3, "particles")
     let params = gpu.ParamRing[FrameParams].new(mut dev, 1, 3, "params")
@@ -241,31 +242,31 @@ pub fn boidsCreate(width: u32, height: u32) *mut SimHandle {
         gpu.bindStorageTex(2, tex),
         gpu.bindDynParam[FrameParams](3, params),
     ]
-    let ks = dev.kernelSet(BOIDS_WGSL, entries[0..<2], bindings[0..<4], "boids_cs") or return unsafe { bitcast(*mut SimHandle, sim) }
+    let ks = dev.kernelSet(BOIDS_WGSL, entries[0..<2], bindings[0..<4], "boids_cs") or return unsafe { bitcast(mut Ptr[SimHandle], sim) }
 
     unsafe {
-        sim->width = width
-        sim->height = height
-        sim->dev = move dev
-        sim->tex = move tex
-        sim->surf = move surf
-        sim->trail = move trail
-        sim->ring = move ring
-        sim->params = move params
-        sim->ks = move ks
-        initParticles(mut sim->particles[0..<PARTICLE_COUNT])
-        bitcast(*mut SimHandle, sim)
+        sim.width = width
+        sim.height = height
+        sim.dev = move dev
+        sim.tex = move tex
+        sim.surf = move surf
+        sim.trail = move trail
+        sim.ring = move ring
+        sim.params = move params
+        sim.ks = move ks
+        initParticles(mut sim.particles[0..<PARTICLE_COUNT])
+        bitcast(mut Ptr[SimHandle], sim)
     }
 }
 
 @export(flutter)
-pub fn boidsTextureId(h: *const SimHandle) i64 =
-    unsafe { (*bitcast(*const Sim, h)).surf.flutterTextureID }
+pub fn boidsTextureId(h: Ptr[SimHandle]) -> i64 =
+    unsafe { bitcast(Ptr[Sim], h).surf.flutterTextureID }
 
 @export(flutter)
-pub fn boidsStepAndRender(h: *mut SimHandle, dt: f32, attrX: f32, attrY: f32, attrForce: f32) {
+pub fn boidsStepAndRender(h: mut Ptr[SimHandle], dt: f32, attrX: f32, attrY: f32, attrForce: f32) {
     let clampedDt = dt.clamp(0.001, 0.033)
-    let sim = mut unsafe { *bitcast(*mut Sim, h) }
+    let sim = mut unsafe { bitcast(mut Ptr[Sim], h)[0] }
     stepSimulation(mut sim, clampedDt, attrX, attrY, attrForce)
 
     sim.ring.nextFrame()
@@ -290,6 +291,7 @@ pub fn boidsStepAndRender(h: *mut SimHandle, dt: f32, attrX: f32, attrY: f32, at
 }
 
 @export(flutter)
-pub fn boidsDestroy(h: *mut SimHandle) {
-    unsafe { free(bitcast(*mut u8, h)) }
+pub fn boidsDestroy(h: mut Ptr[SimHandle] | None) {
+    let p = h or return
+    unsafe { free(bitcast(mut Ptr[u8], p)) }
 }

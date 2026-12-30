@@ -1,14 +1,14 @@
 package main
 
 // A function returns an array.
-fn retF(n: u32) [3]u32 = [n, 2, 3]
-fn retG(n: u32) [3]u32 {
+fn retF(n: u32) -> [3]u32 = [n, 2, 3]
+fn retG(n: u32) -> [3]u32 {
     if n == 0 { return retF(9) }
     var a = retF(n)
     a[1] = 7
     a
 }
-fn retH(p: [3]u32) u32 = p[0] + p[1]
+fn retH(p: [3]u32) -> u32 = p[0] + p[1]
 fn testRet() {
     let a = retF(1)
     var b = retG(4)
@@ -20,7 +20,7 @@ fn testRet() {
 }
 
 // The array owns its elements.
-fn retownF(s: Str) [2]String {
+fn retownF(s: Str) -> [2]String {
     let t = "tmp".toString
     t.len.u64.assertEq(3)
     [s.toString, "b".toString]
@@ -32,10 +32,10 @@ fn testRetown() {
 }
 
 // The array comes from a branch or a field.
-fn retifF(n: u32) [2]u32 = if n == 1 { [1, 2] } else { [3, 4] }
-fn retifG(n: u32) [2]u32 { if n { 1 => retifF(n), _ => [n, n] } }
+fn retifF(n: u32) -> [2]u32 = if n == 1 { [1, 2] } else { [3, 4] }
+fn retifG(n: u32) -> [2]u32 { if n { 1 => retifF(n), _ => [n, n] } }
 struct RetifS { a: [2]u32 }
-impl RetifS { fn get() [2]u32 = a }
+impl RetifS { fn get() -> [2]u32 = a }
 fn testRetif() {
     retifF(1)[1].u64.assertEq(2)
     retifG(6)[1].u64.assertEq(6)
@@ -47,7 +47,7 @@ fn testRetif() {
 }
 
 // Nested arrays.
-fn nestF() [2][3]u32 = [[1, 2, 3], [4, 5, 6]]
+fn nestF() -> [2][3]u32 = [[1, 2, 3], [4, 5, 6]]
 fn testNest() {
     let a = nestF()
     a[1][2].u64.assertEq(6)
@@ -88,7 +88,7 @@ fn testListown() {
 }
 
 // An optional array.
-fn optF(n: u32) [2]u32 | None {
+fn optF(n: u32) -> [2]u32 | None {
     if n == 0 { return none }
     [n, 2]
 }
@@ -110,7 +110,7 @@ fn testMap() {
 }
 
 // An array in a tuple.
-fn tupF() ([2]u32, u32) = ([1, 2], 3)
+fn tupF() -> ([2]u32, u32) = ([1, 2], 3)
 fn testTup() {
     let t = tupF()
     t.0[1].u64.assertEq(2)
@@ -131,23 +131,24 @@ fn testEnum() {
     }
 }
 
-// A pointer to an array.
-fn ptrF(p: *const [3]u32) u32 { unsafe { (*p)[1] } }
+// A pointer to an array's elements.
+fn ptrF(p: Ptr[u32]) -> u32 { unsafe { p[1] } }
 fn testPtr() {
     var a: [2][3]u32 = [[1, 2, 3], [4, 5, 6]]
     var b: [3]u32 = [7, 8, 9]
     unsafe {
-        let p = &a[1]
-        (*p)[0].u64.assertEq(4)
-        let q = &b
-        (*q)[2].u64.assertEq(9)
-        ptrF(&b).u64.assertEq(8)
-        retH(*q).u64.assertEq(15)
+        let p = a[1].asPtr
+        p[0].u64.assertEq(4)
+        let q = b.asPtr
+        q[2].u64.assertEq(9)
+        ptrF(b.asPtr).u64.assertEq(8)
+        let r = a.asPtr
+        retH(r[1]).u64.assertEq(9)
     }
 }
 
 // An array as a `move` argument.
-fn mvF(move a: [2]String) u32 = a[0].len.u32
+fn mvF(move a: [2]String) -> u32 = a[0].len.u32
 fn testMv() {
     let a = ["abc".toString, "d".toString]
     mvF(move a).u64.assertEq(3)
@@ -159,7 +160,7 @@ struct CoS {
     a: [2]u32
 }
 
-fn coPick(mut l: List[[2]u32]) [2]u32 = l.pop() or [8, 9]
+fn coPick(mut l: List[[2]u32]) -> [2]u32 = l.pop() or [8, 9]
 
 fn testCo() {
     var l = List[[2]u32].new
@@ -180,8 +181,8 @@ struct Part {
     m: [2][2]u32
 }
 
-fn partMk() Part = Part{a: [1, 2, 3], m: [[1, 2], [3, 4]]}
-fn partSum(a: [3]u32) u32 = a[0] + a[1] + a[2]
+fn partMk() -> Part = Part{a: [1, 2, 3], m: [[1, 2], [3, 4]]}
+fn partSum(a: [3]u32) -> u32 = a[0] + a[1] + a[2]
 
 fn testPart() {
     partMk().a[1].u64.assertEq(2)
@@ -199,7 +200,7 @@ fn testPart() {
 }
 
 // Owned arrays leave a list, a map, an optional and a branch once.
-fn ownedPair(s: Str) [2]String {
+fn ownedPair(s: Str) -> [2]String {
     let a = [s.toString, "z".toString]
     move a
 }

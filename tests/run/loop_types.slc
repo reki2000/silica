@@ -1,9 +1,9 @@
 package main
 
-fn half(x: u32) u32 = x / 2
-fn signed(x: i32) i32 = x - 1
-fn byte(x: u8) u8 = x
-fn size(x: usize) usize = x
+fn half(x: u32) -> u32 = x / 2
+fn signed(x: i32) -> i32 = x - 1
+fn byte(x: u8) -> u8 = x
+fn size(x: usize) -> usize = x
 
 struct Grid {
     cells: [16]u32

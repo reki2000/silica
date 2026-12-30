@@ -11,14 +11,14 @@ struct Pair {
 }
 
 @inline(always)
-fn fastSh(mut x: u32, amt: u8) u32 {
+fn fastSh(mut x: u32, amt: u8) -> u32 {
     x <<= amt
     x >>= 1
     x
 }
 
 @inline(never)
-fn slowSh(mut x: i32) i32 {
+fn slowSh(mut x: i32) -> i32 {
     x >>= 33
     x
 }

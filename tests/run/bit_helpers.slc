@@ -2,17 +2,17 @@ package main
 
 fn take(mut l: List[u32]) { l.push(9) }
 
-fn find(n: u32) String | None { if n > 1 { String.from("abc") } else { none } }
+fn find(n: u32) -> String | None { if n > 1 { String.from("abc") } else { none } }
 
-fn lst(n: u32) List[u32] | None { if n > 1 { var l = List[u32].new; l.push(n); l } else { none } }
+fn lst(n: u32) -> List[u32] | None { if n > 1 { var l = List[u32].new; l.push(n); l } else { none } }
 
-fn guard(n: u32) usize {
+fn guard(n: u32) -> usize {
     let s = find(n)
     if s == none { return 0 }
     s.len
 }
 
-fn mixed(n: u32) u32 {
+fn mixed(n: u32) -> u32 {
     var k = lst(n)
     if k != none && k.len == 1 {
         take(mut k)
@@ -21,7 +21,7 @@ fn mixed(n: u32) u32 {
     1
 }
 
-fn loop_(a: u32) u32 {
+fn loop_(a: u32) -> u32 {
     var x: u32 | None = a
     var t: u32 = 0
     for x != none {
@@ -31,7 +31,7 @@ fn loop_(a: u32) u32 {
     t
 }
 
-fn main() i32 {
+fn main() -> i32 {
     let a: u8 = 0x81
     assertEq(a.rol(1), 0x03)
     assertEq(a.ror(1), 0xC0)

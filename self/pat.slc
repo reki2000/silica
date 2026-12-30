@@ -9,7 +9,7 @@ struct BitCube {
     val: u64  // fixed bit value (0 where mask bit is 0)
 }
 
-fn cubeOverlaps(a: BitCube, b: BitCube) bool {
+fn cubeOverlaps(a: BitCube, b: BitCube) -> bool {
     (a.mask & b.mask & (a.val ^ b.val)) == 0
 }
 
@@ -36,7 +36,7 @@ fn cubeSubtractInto(a: BitCube, b: BitCube, mut out: List[BitCube]) {
     }
 }
 
-fn subtractCubeFromSet(rem: List[BitCube], sub: BitCube) List[BitCube] {
+fn subtractCubeFromSet(rem: List[BitCube], sub: BitCube) -> List[BitCube] {
     var next = List[BitCube].new
     for i in 0..<rem.len {
         cubeSubtractInto(rem[i], sub, mut next)
@@ -45,7 +45,7 @@ fn subtractCubeFromSet(rem: List[BitCube], sub: BitCube) List[BitCube] {
 }
 
 // Checks whether cube `c` is completely covered by `covered`.
-fn isCubeCovered(c: BitCube, covered: List[BitCube]) bool {
+fn isCubeCovered(c: BitCube, covered: List[BitCube]) -> bool {
     var rem = List[BitCube].new
     rem.push(c)
     for i in 0..<covered.len {
@@ -57,7 +57,7 @@ fn isCubeCovered(c: BitCube, covered: List[BitCube]) bool {
     false
 }
 
-fn buildBitpatCube(ast: Ast, prog: CheckedProg, ci: CaseItemNode, scrutWidth: u8, mut diags: DiagBag) (BitCube, bool) {
+fn buildBitpatCube(ast: Ast, prog: CheckedProg, ci: CaseItemNode, scrutWidth: u8, mut diags: DiagBag) -> (BitCube, bool) {
     var totalW: u32 = 0
     var mask: u64 = 0
     var val: u64 = 0
@@ -201,7 +201,7 @@ fn checkIntSwitchPatterns(ast: Ast, prog: CheckedProg, ex: ExprNode, scrutWidth:
     }
 }
 
-fn typeContainsError(prog: CheckedProg, tid: u32) bool {
+fn typeContainsError(prog: CheckedProg, tid: u32) -> bool {
     if tid == NO_ID || tid == TY_ERROR || tid.usize >= prog.types.infos.len {
         return false
     }
@@ -221,7 +221,7 @@ fn typeContainsError(prog: CheckedProg, tid: u32) bool {
     false
 }
 
-fn exprIsPureNoEffect(ast: Ast, prog: CheckedProg, eid: u32) bool {
+fn exprIsPureNoEffect(ast: Ast, prog: CheckedProg, eid: u32) -> bool {
     if eid == NO_ID || eid.usize >= ast.exprs.len {
         return false
     }

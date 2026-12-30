@@ -3,9 +3,9 @@ package main
 struct IoErr { code: u32, msg: String }
 struct ParseErr { line: u32 }
 
-fn text(s: Str) String = String.from(s)
+fn text(s: Str) -> String = String.from(s)
 
-fn load(kind: u32) String | IoErr | ParseErr | None {
+fn load(kind: u32) -> String | IoErr | ParseErr | None {
     if {
         kind == 0 => text("a value that is long enough for the heap")
         kind == 1 => IoErr{code: 5, msg: text("a message that is long enough for the heap")}
@@ -15,13 +15,13 @@ fn load(kind: u32) String | IoErr | ParseErr | None {
 }
 
 // The errors that are left go to a union of errors.
-fn errorOf(kind: u32) IoErr | ParseErr {
+fn errorOf(kind: u32) -> IoErr | ParseErr {
     let r = load(kind)
     if r == none || r is String { return ParseErr{line: 0} }
     r
 }
 
-fn errorCode(kind: u32) u32 {
+fn errorCode(kind: u32) -> u32 {
     let r = load(kind)
     if r is IoErr || r is ParseErr {
         let e: IoErr | ParseErr = move r
@@ -32,19 +32,19 @@ fn errorCode(kind: u32) u32 {
 }
 
 // Two members and `None` are left, then one member and `None`.
-fn withoutIo(kind: u32) String | ParseErr | None {
+fn withoutIo(kind: u32) -> String | ParseErr | None {
     let r = load(kind)
     if r is IoErr { return none }
     move r
 }
 
-fn textOnly(kind: u32) String | None {
+fn textOnly(kind: u32) -> String | None {
     let r = load(kind)
     if r is IoErr || r is ParseErr { return none }
     r
 }
 
-fn byArm(kind: u32) IoErr | ParseErr | None {
+fn byArm(kind: u32) -> IoErr | ParseErr | None {
     let r = load(kind)
     if move r {
         s: String => { assertTrue(s.len > 9)
@@ -55,21 +55,25 @@ fn byArm(kind: u32) IoErr | ParseErr | None {
     }
 }
 
+struct OptU32 { v: u32 | None }
+struct OptStr { v: String | None }
+struct OptArr { v: [2]u32 | None }
+
 fn lists() {
-    // a tuple with one name keeps the `none` of an element apart from the one of `pop`
-    var l = List[(v: u32 | None)].new
-    l.push((v: 42))
-    l.push((v: none))
+    // a wrapper struct keeps the `none` of an element apart from the one of `pop`
+    var l = List[OptU32].new
+    l.push(OptU32{v: 42})
+    l.push(OptU32{v: none})
     let n = l.pop()
     assertTrue(n != none && n.v == none)
     let v = l.pop()
     assertTrue(v != none && (v.v or 0) == 42)
     assertTrue(l.pop() == none)
 
-    var s = List[(v: String | None)].new
-    s.push((v: text("a value that is long enough for the heap")))
-    s.push((v: text("another value that is long enough for the heap")))
-    s.push((v: none))
+    var s = List[OptStr].new
+    s.push(OptStr{v: text("a value that is long enough for the heap")})
+    s.push(OptStr{v: text("another value that is long enough for the heap")})
+    s.push(OptStr{v: none})
     let e0 = s.pop()
     assertTrue(e0 != none && e0.v == none)
     let t = s.pop()
@@ -87,8 +91,8 @@ fn lists() {
     assertTrue(f is String && f.len == 40)
     assertTrue(u.pop() == none)
 
-    var a = List[(v: [2]u32 | None)].new
-    a.push((v: [1, 2]))
+    var a = List[OptArr].new
+    a.push(OptArr{v: [1, 2]})
     let b = a.pop()
     if b != none {
         let c = b.v
@@ -97,9 +101,9 @@ fn lists() {
 }
 
 fn maps() {
-    var m = Map[String, (v: u32 | None)].new
-    m.set(text("k"), (v: 123))
-    m.set(text("n"), (v: none))
+    var m = Map[String, OptU32].new
+    m.set(text("k"), OptU32{v: 123})
+    m.set(text("n"), OptU32{v: none})
     let g = m.get("k")
     assertTrue(g != none && (g.v or 0) == 123)
     let n = m.get("n")
