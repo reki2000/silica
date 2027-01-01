@@ -164,6 +164,7 @@ enum CascadeStepKind {
 
 // No source text can give this name.
 const CASCADE_TARGET: Str = "cascade target"
+const LOOP_ITER: Str = "__slc_iter" // the iterator of a `for` over a type with `iter`
 
 // All *_start / *_len slices refer to contiguous ID lists stored in Ast.u32Pool.
 
@@ -284,7 +285,7 @@ struct ExprNode {
     auxTextId: u32 = NO_ID // raw lit text (StringLit/CharLit) or index text (TupleIndex)
     uOp: UnaryOp = UnaryOp.Neg
     bOp: BinOp = BinOp.Add
-    boolVal: bool = false // BoolLit value / IsTest `is not` / Switch `inline if`
+    boolVal: bool = false // BoolLit value / IsTest `is not` / Switch `inline if` / Coalesce that takes only `none`
     hasParens: bool = false
     lhsId: u32 = NO_ID   // operand / left / callee / target / cond / scrutinee / opt / bitcast src
     rhsId: u32 = NO_ID   // right / index / hi / then / block tail / fallback / asm opts len

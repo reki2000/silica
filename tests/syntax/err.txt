@@ -298,3 +298,18 @@ fn f() { let _ = (1,) }
 === closure_missing_fat_arrow
 package a
 fn f() { g(fn(x) x + 1) }
+=== escape_u_surrogate
+package a
+const S: Str = "\u{D800}"
+=== escape_u_too_large
+package a
+const S: Str = "\u{110000}"
+=== escape_u_empty
+package a
+const S: Str = "\u{}"
+=== escape_u_no_braces
+package a
+const S: Str = "\u3042"
+=== escape_u_too_long
+package a
+const S: Str = "\u{0000041}"

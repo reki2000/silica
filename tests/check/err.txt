@@ -2806,3 +2806,199 @@ fn trim(s: Str) -> Str = s
 fn opt(s: Str) -> Str | None { s }
 fn size(s: Str) -> usize = s.len
 fn f() -> Str { let n = size(opt("a") or return trim(name())); if n > 1 { "x" } else { "y" } }
+=== iter_changes_container E0302
+package a
+struct Bag {
+    items: List[u32]
+}
+type BagIter = (xs: []u32, at: usize)
+impl Bag { fn iter() -> BagIter = (xs: items.asSlice, at: 0) }
+impl BagIter {
+    mut fn next() -> u32 | None {
+        if at >= xs.len { return none }
+        at += 1
+        xs[at - 1]
+    }
+}
+fn mk() -> Bag = Bag{items: List[u32].new}
+fn f(mut b: Bag) { for x in b { b.items.push(x) } }
+=== iter_over_temporary E0305
+package a
+struct Bag {
+    items: List[u32]
+}
+type BagIter = (xs: []u32, at: usize)
+impl Bag { fn iter() -> BagIter = (xs: items.asSlice, at: 0) }
+impl BagIter {
+    mut fn next() -> u32 | None {
+        if at >= xs.len { return none }
+        at += 1
+        xs[at - 1]
+    }
+}
+fn mk() -> Bag = Bag{items: List[u32].new}
+fn f() { for x in mk() { printU64(x.u64) } }
+=== iter_missing E0201
+package a
+struct B { n: u32 }
+impl B { mut fn next() -> u32 | None = none }
+fn f(mut b: B) { for x in b { printU64(x.u64) } }
+=== iter_without_next E0201
+package a
+struct B { n: u32 }
+impl B { fn iter() -> u32 = n }
+fn f(b: B) { for x in b { printU64(x.u64) } }
+=== iter_next_without_none E0201
+package a
+struct B { n: u32 }
+impl B {
+    fn iter() -> B = B{n: n}
+    mut fn next() -> u32 = n
+}
+fn f(b: B) { for x in b { printU64(x.u64) } }
+=== iter_mut E0201
+package a
+struct B { n: u32 }
+impl B {
+    mut fn iter() -> B = B{n: n}
+    mut fn next() -> u32 | None = none
+}
+fn f(mut b: B) { for x in b { printU64(x.u64) } }
+=== impl_alias_duplicate_method E0201
+package a
+type A = (x: u32, y: u32)
+type B = (x: u32, y: u32)
+impl A { fn f() -> u32 = x }
+impl B { fn f() -> u32 = y }
+=== impl_alias_without_names E0201
+package a
+type A = (u32, u32)
+impl A { fn f() -> u32 = 1 }
+=== map_loop_one_name E0201
+package a
+fn f(m: Map[u32, u32]) { for x in m { printU64(1) } }
+=== map_loop_changes_map E0302
+package a
+fn f(mut m: Map[u32, u32]) { for k, v in m { m.set(k + 1, v) } }
+=== map_loop_key_escapes E0302
+package a
+fn f(mut m: Map[String, u32]) -> usize {
+    var s: Str = ""
+    for k, _ in m { s = k.asStr }
+    m.clear()
+    s.len
+}
+=== map_loop_changes_value E0303
+package a
+fn f(mut m: Map[u32, u32]) { for k, v in m { v = k } }
+=== str_range_outlived E0302
+package a
+fn f(mut s: String) -> usize {
+    let t = s[0..<1]
+    s.push("x")
+    t.len
+}
+=== str_range_of_local E0301
+package a
+fn f() -> Str {
+    let s = "abc".toString
+    s[0..<1]
+}
+=== str_range_of_temporary E0305
+package a
+fn name() -> String = "x".toString
+fn f() -> usize {
+    let s = name()[0..<1]
+    s.len
+}
+=== list_range_outlived E0302
+package a
+fn f(mut xs: List[u32]) -> u32 {
+    let t = xs[0..<1]
+    xs.push(1)
+    t[0]
+}
+=== list_range_of_local E0301
+package a
+fn f() -> []u32 {
+    let xs = List[u32].new
+    xs[0..<0]
+}
+=== list_range_mut_of_read_param E0303
+package a
+fn f(xs: List[u32]) {
+    let t: mut []u32 = xs[0..<1]
+    t[0] = 1
+}
+=== list_swap_of_read_param E0303
+package a
+fn f(xs: List[u32]) { xs.swapAt(0, 1) }
+=== range_of_map E0201
+package a
+fn f(m: Map[u32, u32]) { let _ = m[0..<1] }
+=== char_too_wide E0201
+package a
+fn f() -> u8 = 'あ'
+=== char_too_wide_compare E0201
+package a
+fn f(s: Str) -> bool = s.byteAt(0) == 'あ'
+=== cursor_mut_slice_twice E0302
+package a
+type MutCur = (xs: mut []u32, at: usize)
+impl MutCur {
+    mut fn next() -> mut []u32 {
+        at += 1
+        xs[0..<at]
+    }
+}
+fn f(mut v: []u32) -> u32 {
+    var c: MutCur = (xs: v, at: 0)
+    let p = c.next()
+    let q = c.next()
+    p[0] + q[0]
+}
+=== cursor_own_array_twice E0302
+package a
+type ArrCur = (buf: [4]u8, at: usize)
+impl ArrCur { mut fn next() -> []u8 { at += 1; buf[0..<at] } }
+fn f() -> u8 {
+    var c: ArrCur = (buf: [0, 0, 0, 0], at: 0)
+    let p = c.next()
+    let q = c.next()
+    p[0] + q[0]
+}
+=== cursor_part_outlives_owner E0302
+package a
+type Halves = (src: Str, n: u32)
+impl Halves {
+    fn iter() -> Halves = self
+    mut fn next() -> Str | None {
+        if n == 0 { return none }
+        n -= 1
+        src[0..<src.len / 2]
+    }
+}
+fn f(mut s: String) -> usize {
+    let it: Halves = (src: s.asStr, n: 2)
+    var last: Str = ""
+    for h in it { last = h }
+    s.push("x")
+    last.len
+}
+=== cursor_part_of_local E0301
+package a
+type Halves = (src: Str, n: u32)
+impl Halves {
+    fn iter() -> Halves = self
+    mut fn next() -> Str | None {
+        if n == 0 { return none }
+        n -= 1
+        src[0..<src.len / 2]
+    }
+}
+fn f() -> Str {
+    let s = "ab".toString
+    let it: Halves = (src: s.asStr, n: 2)
+    for h in it { return h }
+    ""
+}

@@ -137,43 +137,46 @@ fn writeCEscaped(mut out: String, s: String) {
             b == '\t' => out.push("\\t")
             b >= 32 && b <= 126 => out.push(b)
             _ => {
-                let hi = (b >> 4) & 0xF
-                let lo = b & 0xF
-                out.push("\\x")
-                if hi < 10 { out.push('0' + hi) } else { out.push('a' + (hi - 10)) }
-                if lo < 10 { out.push('0' + lo) } else { out.push('a' + (lo - 10)) }
+                // `\x` in C takes every hex digit that follows, and an octal escape takes three at most
+                out.push('\\')
+                out.push('0' + (b >> 6))
+                out.push('0' + ((b >> 3) & 7))
+                out.push('0' + (b & 7))
             }
         }
     }
     out.push('"')
 }
 
-fn parseCharLitU8(raw: String) -> u8 {
+// Gives the code point of a character literal.
+fn parseCharLit(raw: String) -> u32 {
     if raw.len < 3 || raw.byteAt(0) != '\'' {
         return 0
     }
     let c1 = raw.byteAt(1)
     if c1 != '\\' {
-        return c1
+        let w = utf8CharWidth(c1)
+        if w == 1 || raw.len < w + 2 { return c1.u32 }
+        var cp = c1.u32 & (0x7F >> w)
+        for i in 1..<w { cp = (cp << 6) | (raw.byteAt(1 + i) & 0x3F).u32 }
+        return cp
     }
     if raw.len < 4 {
         return 0
     }
     let e = raw.byteAt(2)
     if {
-        e == 'n' => '\n'
-        e == 'r' => '\r'
-        e == 't' => '\t'
-        e == '\\' => '\\'
-        e == '"' => '"'
-        e == '\'' => '\''
+        e == 'n' => 10
+        e == 'r' => 13
+        e == 't' => 9
         e == '0' => 0
         e == 'x' && raw.len >= 6 => {
             let h1 = hexValU8(raw.byteAt(3)) or 0
             let h2 = hexValU8(raw.byteAt(4)) or 0
-            (h1 << 4) | h2
+            ((h1 << 4) | h2).u32
         }
-        _ => e
+        e == 'u' => unicodeEscape(raw, 3, raw.len).0
+        _ => e.u32
     }
 }
 
@@ -485,6 +488,13 @@ fn cPtrDecl(prog: CheckedProg, tid: u32, name: String) -> String {
     var out = cTypeStr(prog, tid)
     out.push(inner)
     out
+}
+
+// Declares the pointer to a captured variable. An array is a pointer to its first element.
+fn capDecl(prog: CheckedProg, cap: ClosureCap) -> String {
+    let name = cIdent(prog.strs[cap.nameId].clone)
+    let ti = prog.types.infos[cap.typeId]
+    if ti.kind == TyKind.Array { cPtrDecl(prog, ti.elem, name) } else { f"{cTypeStr(prog, cap.typeId)}* {name}" }
 }
 
 fn listAtSig(ln: String, mid: Str, params: Str) -> String {
@@ -1283,6 +1293,7 @@ impl Codegen {
                 static SLC_UNUSED SLC_COLD void slc_oom_fail(void) { slc_wasm_err_cstr("out of memory\\n"); __builtin_trap(); }
                 static SLC_UNUSED SLC_COLD void slc_str_oob_fail(size_t i, size_t len) { slc_wasm_err_cstr("string index out of bounds: "); slc_wasm_err_u64((uint64_t)i); slc_wasm_err_cstr(" >= "); slc_wasm_err_u64((uint64_t)len); slc_wasm_err_cstr("\\n"); __builtin_trap(); }
                 static SLC_UNUSED SLC_COLD void slc_str_slice_fail(size_t lo, size_t hi, size_t len) { slc_wasm_err_cstr("string slice bounds out of range: "); slc_wasm_err_u64((uint64_t)lo); slc_wasm_err_cstr(".."); slc_wasm_err_u64((uint64_t)hi); slc_wasm_err_cstr(" (len "); slc_wasm_err_u64((uint64_t)len); slc_wasm_err_cstr(")\\n"); __builtin_trap(); }
+                static SLC_UNUSED SLC_COLD void slc_slice_fail(size_t lo, size_t hi, size_t len) { slc_wasm_err_cstr("slice bounds out of range: "); slc_wasm_err_u64((uint64_t)lo); slc_wasm_err_cstr(".."); slc_wasm_err_u64((uint64_t)hi); slc_wasm_err_cstr(" (len "); slc_wasm_err_u64((uint64_t)len); slc_wasm_err_cstr(")\\n"); __builtin_trap(); }
                 static SLC_UNUSED SLC_COLD void slc_list_oob_fail(size_t i, size_t len) { slc_wasm_err_cstr("list index out of bounds: "); slc_wasm_err_u64((uint64_t)i); slc_wasm_err_cstr(" >= "); slc_wasm_err_u64((uint64_t)len); slc_wasm_err_cstr("\\n"); __builtin_trap(); }
                 static SLC_UNUSED SLC_COLD void slc_argv_oob_fail(size_t i, size_t argc) { slc_wasm_err_cstr("os.argv index out of bounds: "); slc_wasm_err_u64((uint64_t)i); slc_wasm_err_cstr(" >= "); slc_wasm_err_u64((uint64_t)argc); slc_wasm_err_cstr("\\n"); __builtin_trap(); }
 
@@ -1392,6 +1403,7 @@ impl Codegen {
                 static SLC_UNUSED SLC_COLD void slc_oom_fail(void) { fprintf(stderr, "out of memory\\n"); exit(1); }
                 static SLC_UNUSED SLC_COLD void slc_str_oob_fail(size_t i, size_t len) { fprintf(stderr, "string index out of bounds: %zu >= %zu\\n", i, len); exit(1); }
                 static SLC_UNUSED SLC_COLD void slc_str_slice_fail(size_t lo, size_t hi, size_t len) { fprintf(stderr, "string slice bounds out of range: %zu..%zu (len %zu)\\n", lo, hi, len); exit(1); }
+                static SLC_UNUSED SLC_COLD void slc_slice_fail(size_t lo, size_t hi, size_t len) { fprintf(stderr, "slice bounds out of range: %zu..%zu (len %zu)\\n", lo, hi, len); exit(1); }
                 static SLC_UNUSED SLC_COLD void slc_list_oob_fail(size_t i, size_t len) { fprintf(stderr, "list index out of bounds: %zu >= %zu\\n", i, len); exit(1); }
                 static SLC_UNUSED SLC_COLD void slc_argv_oob_fail(size_t i, size_t argc) { fprintf(stderr, "os.argv index out of bounds: %zu >= %zu\\n", i, argc); exit(1); }
 
@@ -1827,7 +1839,10 @@ impl Codegen {
         out.push("static inline SLC_UNUSED void slc_drop_String(slc_string* p) { if (p != NULL && p->ptr != NULL) free(p->ptr); if (p != NULL) { p->ptr = NULL; p->len = 0; p->cap = 0; } }\nstatic inline SLC_UNUSED slc_string slc_take_String(slc_string* p) { slc_string v = *p; p->ptr = NULL; p->len = 0; p->cap = 0; return v; }\nstatic inline SLC_UNUSED slc_str slc_string_as_str(const slc_string* s) { return (slc_str){ .ptr = s->ptr, .len = s->len }; }\nstatic inline SLC_UNUSED slc_string slc_string_new(void) { return (slc_string){ .ptr = NULL, .len = 0, .cap = 0 }; }\nstatic inline SLC_UNUSED void slc_string_clear(slc_string* s) { s->len = 0; if (s->ptr != NULL) s->ptr[0] = 0; }\nstatic SLC_NOINLINE SLC_UNUSED void slc_string_reserve(slc_string* s, size_t extra) { if (s->len + extra + 1 <= s->cap && s->ptr != NULL) return; size_t nc = s->cap == 0 ? 16 : s->cap; size_t need = s->len + extra + 1; while (nc < need) nc *= 2; uint8_t* np = (uint8_t*)realloc(s->ptr, nc); if (SLC_UNLIKELY(!np)) slc_oom_fail(); s->ptr = np; s->cap = nc; s->ptr[s->len] = 0; }\nstatic SLC_NOINLINE SLC_UNUSED slc_string slc_string_from_ptr(const uint8_t* ptr, size_t len) { if (len == 0) return slc_string_new(); uint8_t* buf = (uint8_t*)malloc(len + 1); if (SLC_UNLIKELY(!buf)) slc_oom_fail(); memcpy(buf, ptr, len); buf[len] = 0; return (slc_string){ .ptr = buf, .len = len, .cap = len + 1 }; }\nstatic inline SLC_UNUSED slc_string slc_string_from_str(slc_str s) { return slc_string_from_ptr(s.ptr, s.len); }\nstatic inline SLC_UNUSED slc_string slc_string_from_slice_str(slc_str s, size_t lo, size_t hi) { if (SLC_UNLIKELY(lo > hi || hi > s.len)) slc_str_slice_fail(lo, hi, s.len); return slc_string_from_ptr(lo ? s.ptr + lo : s.ptr, hi - lo); }\nstatic inline SLC_UNUSED void slc_string_push_byte(slc_string* s, uint8_t b) { if (SLC_UNLIKELY(s->len + 2 > s->cap)) slc_string_reserve(s, 1); s->ptr[s->len++] = b; s->ptr[s->len] = 0; }\nstatic SLC_NOINLINE SLC_UNUSED void slc_string_push_str(slc_string* s, slc_str o) { if (o.len == 0 || o.ptr == NULL) return; bool alias = (s->ptr != NULL && o.ptr >= s->ptr && o.ptr < s->ptr + s->len); size_t off = alias ? (size_t)(o.ptr - s->ptr) : 0; slc_string_reserve(s, o.len); const uint8_t* src = alias ? (s->ptr + off) : o.ptr; memmove(s->ptr + s->len, src, o.len); s->len += o.len; s->ptr[s->len] = 0; }\nstatic SLC_NOINLINE SLC_UNUSED void slc_string_push_u64(slc_string* s, uint64_t n) { char tmp[32];\n#ifdef SLC_WASM_FREESTANDING\nsize_t k = slc_fmt_u64(tmp, n); if (k > 0) slc_string_push_str(s, (slc_str){ .ptr = (const uint8_t*)tmp, .len = k });\n#else\nint k = snprintf(tmp, sizeof(tmp), \"%llu\", (unsigned long long)n); if (k > 0) slc_string_push_str(s, (slc_str){ .ptr = (const uint8_t*)tmp, .len = (size_t)k });\n#endif\n}\nstatic SLC_NOINLINE SLC_UNUSED void slc_string_push_i64(slc_string* s, int64_t n) { char tmp[32];\n#ifdef SLC_WASM_FREESTANDING\nsize_t k = slc_fmt_i64(tmp, n); if (k > 0) slc_string_push_str(s, (slc_str){ .ptr = (const uint8_t*)tmp, .len = k });\n#else\nint k = snprintf(tmp, sizeof(tmp), \"%lld\", (long long)n); if (k > 0) slc_string_push_str(s, (slc_str){ .ptr = (const uint8_t*)tmp, .len = (size_t)k });\n#endif\n}\nstatic SLC_NOINLINE SLC_UNUSED void slc_string_push_hex(slc_string* s, uint64_t n) { char tmp[32];\n#ifdef SLC_WASM_FREESTANDING\nsize_t k = slc_fmt_hex(tmp, n); if (k > 0) slc_string_push_str(s, (slc_str){ .ptr = (const uint8_t*)tmp, .len = k });\n#else\nint k = snprintf(tmp, sizeof(tmp), \"0x%llx\", (unsigned long long)n); if (k > 0) slc_string_push_str(s, (slc_str){ .ptr = (const uint8_t*)tmp, .len = (size_t)k });\n#endif\n}\nstatic inline SLC_UNUSED size_t slc_str_len(slc_str s) { return s.len; }\nstatic inline SLC_UNUSED bool slc_str_is_empty(slc_str s) { return s.len == 0; }\nstatic inline SLC_UNUSED uint8_t slc_str_byte_at(slc_str s, size_t i) { if (SLC_UNLIKELY(i >= s.len)) slc_str_oob_fail(i, s.len); return s.ptr[i]; }\nstatic inline SLC_UNUSED ")
         out.push(f"{sliceU8} slc_str_as_bytes(slc_str s) {{ return ({sliceU8}){{ .ptr = s.ptr, .len = s.len }}; }}\n")
         out.push("static inline SLC_UNUSED const uint8_t* slc_string_cstr(const slc_string* s) { return s->ptr != NULL ? s->ptr : (const uint8_t*)\"\"; }\nstatic inline SLC_UNUSED bool slc_str_eq(slc_str a, slc_str b) { return a.len == b.len && (a.len == 0 || memcmp(a.ptr, b.ptr, a.len) == 0); }\nstatic inline SLC_UNUSED char* slc_cstr_dup(slc_str s) { char* buf = (char*)malloc(s.len + 1); if (SLC_UNLIKELY(!buf)) slc_oom_fail(); if (s.len > 0) memcpy(buf, s.ptr, s.len); buf[s.len] = '\\0'; return buf; }\nstatic SLC_NOINLINE SLC_UNUSED void slc_string_push_padded(slc_string* s, const uint8_t* ptr, size_t len, size_t width, uint8_t pad, bool left_align) { if (width <= len) { slc_string_push_str(s, (slc_str){ .ptr = ptr, .len = len }); return; } size_t pad_n = width - len; if (left_align) { slc_string_push_str(s, (slc_str){ .ptr = ptr, .len = len }); for (size_t i = 0; i < pad_n; i++) slc_string_push_byte(s, pad); } else { for (size_t i = 0; i < pad_n; i++) slc_string_push_byte(s, pad); slc_string_push_str(s, (slc_str){ .ptr = ptr, .len = len }); } }\nstatic inline SLC_UNUSED void slc_string_push_fmt_str(slc_string* s, slc_str v, size_t width, bool left_align) { slc_string_push_padded(s, v.ptr, v.len, width, (uint8_t)' ', left_align); }\nstatic SLC_NOINLINE SLC_UNUSED void slc_string_push_fmt_u64(slc_string* s, uint64_t n, uint32_t base, bool upper, size_t width, uint8_t pad, bool left_align) { const char* digits = upper ? \"0123456789ABCDEF\" : \"0123456789abcdef\"; uint8_t tmp[64]; size_t k = 0; if (n == 0) { tmp[k++] = (uint8_t)'0'; } else { while (n > 0) { tmp[k++] = (uint8_t)digits[n % base]; n /= base; } for (size_t i = 0; i < k / 2; i++) { uint8_t t = tmp[i]; tmp[i] = tmp[k - 1 - i]; tmp[k - 1 - i] = t; } } slc_string_push_padded(s, tmp, k, width, pad, left_align); }\nstatic SLC_NOINLINE SLC_UNUSED void slc_string_push_fmt_i64(slc_string* s, int64_t n, size_t width, uint8_t pad, bool left_align) { uint8_t tmp[32]; bool neg = n < 0; uint64_t mag = neg ? ((uint64_t)(-(n + 1)) + 1ULL) : (uint64_t)n; size_t k = 0; if (mag == 0) { tmp[k++] = (uint8_t)'0'; } else { while (mag > 0) { tmp[k++] = (uint8_t)('0' + (mag % 10ULL)); mag /= 10ULL; } for (size_t i = 0; i < k / 2; i++) { uint8_t t = tmp[i]; tmp[i] = tmp[k - 1 - i]; tmp[k - 1 - i] = t; } } if (neg && pad == (uint8_t)'0' && !left_align) { slc_string_push_byte(s, (uint8_t)'-'); size_t rem_w = width > 0 ? width - 1 : 0; slc_string_push_padded(s, tmp, k, rem_w, (uint8_t)'0', false); return; } if (neg) { uint8_t full[33]; full[0] = (uint8_t)'-'; memcpy(full + 1, tmp, k); slc_string_push_padded(s, full, k + 1, width, pad, left_align); return; } slc_string_push_padded(s, tmp, k, width, pad, left_align); }\nstatic SLC_NOINLINE SLC_UNUSED void slc_string_push_fmt_f64(slc_string* s, double v, int prec, size_t width, uint8_t pad, bool left_align) { char tmp[128]; size_t k = 0;\n#ifdef SLC_WASM_FREESTANDING\nk = slc_fmt_i64(tmp, (int64_t)v);\n#else\nint n = prec >= 0 ? snprintf(tmp, sizeof(tmp), \"%.*f\", prec, v) : snprintf(tmp, sizeof(tmp), \"%g\", v); k = n > 0 ? (size_t)n : 0;\n#endif\nslc_string_push_padded(s, (const uint8_t*)tmp, k, width, pad, left_align); }\n\n")
+        out.push("static inline SLC_UNUSED int slc_str_cmp(slc_str a, slc_str b) { size_t n = a.len < b.len ? a.len : b.len; int c = n == 0 ? 0 : memcmp(a.ptr, b.ptr, n); return c != 0 ? c : (a.len > b.len) - (a.len < b.len); }\n")
+        out.push("static inline SLC_UNUSED slc_str slc_str_slice(slc_str s, size_t lo, size_t hi) { if (SLC_UNLIKELY(lo > hi || hi > s.len)) slc_str_slice_fail(lo, hi, s.len); return (slc_str){ .ptr = lo ? s.ptr + lo : s.ptr, .len = hi - lo }; }\n")
         if self.debug {
+            out.push("static inline SLC_UNUSED slc_str slc_str_slice_loc(slc_str s, size_t lo, size_t hi, const char* file, int line) { if (SLC_UNLIKELY(lo > hi || hi > s.len)) slc_str_slice_fail_loc(lo, hi, s.len, file, line); return (slc_str){ .ptr = lo ? s.ptr + lo : s.ptr, .len = hi - lo }; }\n")
             out.push("static inline SLC_UNUSED slc_string slc_string_from_slice_str_loc(slc_str s, size_t lo, size_t hi, const char* file, int line) { if (SLC_UNLIKELY(lo > hi || hi > s.len)) slc_str_slice_fail_loc(lo, hi, s.len, file, line); return slc_string_from_ptr(lo ? s.ptr + lo : s.ptr, hi - lo); }\nstatic inline SLC_UNUSED uint8_t slc_str_byte_at_loc(slc_str s, size_t i, const char* file, int line) { if (SLC_UNLIKELY(i >= s.len)) slc_str_oob_fail_loc(i, s.len, file, line); return s.ptr[i]; }\n\n")
         }
     }
@@ -2698,7 +2713,7 @@ impl Codegen {
             for cj in 0..<prog.closureCaps.len {
                 if prog.closureCaps[cj].fid == cfid {
                     let cap = prog.closureCaps[cj]
-                    out.push(f"{cTypeStr(prog, cap.typeId)}* {cIdent(prog.strs[cap.nameId].clone)}; ")
+                    out.push(f"{capDecl(prog, cap)}; ")
                 }
             }
             out.push(f"}} _slc_env_{cfid.u64};\n")
@@ -2734,8 +2749,9 @@ impl Codegen {
                     let cap = prog.closureCaps[ci]
                     let pnm = prog.strs[cap.nameId].clone
                     let cnm = cIdent(pnm.clone)
-                    out.push(f"    {cTypeStr(prog, cap.typeId)}* {cnm} = _slc_env_{fi.u64}.{cnm};\n")
-                    self.bindLocal(move pnm, move cnm, cap.typeId, true, false, false, false)
+                    let isArr = prog.types.kindOf(cap.typeId) == TyKind.Array
+                    out.push(f"    {capDecl(prog, cap)} = _slc_env_{fi.u64}.{cnm};\n")
+                    self.bindLocal(move pnm, move cnm, cap.typeId, !isArr, isArr, false, false)
                 }
             }
             if !self.debug && !fnInfo.isExtern && !fnInfo.isExport && !fnInfo.isExportWasm {
@@ -3484,7 +3500,21 @@ impl Codegen {
             let idxV = self.nextTemp("idx")
             let ptrV = self.nextTemp("ptr")
             self.pushScope(false)
-            if iterKind == 2 && self.isNewArray(ast, prog, iterId) && !self.isClone(prog, iterId) {
+            let keyPtr = self.nextTemp("keys")
+            let stV = self.nextTemp("states")
+            if iterKind == 6 {
+                let cv = self.nextTemp("map")
+                writeIndent(mut out, ind + 1)
+                out.push(f"const {mapCname(prog, ct)}* {cv} = {self.emitAddrImpl(ast, prog, iterId, false)};\n")
+                writeIndent(mut out, ind + 1)
+                out.push(f"const uint8_t* {stV} = {cv}->states;\n")
+                writeIndent(mut out, ind + 1)
+                out.push(f"const {cPtrDecl(prog, prog.types.infos[ct].key, keyPtr.clone)} = {cv}->keys;\n")
+                writeIndent(mut out, ind + 1)
+                out.push(f"const {cPtrDecl(prog, vt, ptrV.clone)} = {cv}->vals;\n")
+                writeIndent(mut out, ind + 1)
+                out.push(f"size_t {lenV} = {cv}->cap;\n")
+            } else if iterKind == 2 && self.isNewArray(ast, prog, iterId) && !self.isClone(prog, iterId) {
                 let cv = self.nextTemp("coll")
                 writeIndent(mut out, ind + 1)
                 self.emitArrayDecl(ast, prog, ct, cv.clone, iterId, mut out, ind + 1)
@@ -3528,7 +3558,11 @@ impl Codegen {
             writeIndent(mut out, ind + 1)
             out.push(f"for (size_t {idxV} = 0; {idxV} < {lenV}; {idxV}++) {{\n")
             self.pushScope(true)
-            if keyName != NO_ID {
+            if iterKind == 6 {
+                writeIndent(mut out, ind + 2)
+                out.push(f"if ({stV}[{idxV}] != 1) continue;\n")
+                self.emitLoopElem(prog, keyName, prog.types.infos[ct].key, keyPtr, idxV, ast, mut out, ind + 2)
+            } else if keyName != NO_ID {
                 let kraw = ast.strs[keyName].clone
                 var kcn = String.new
                 if kraw == "_" { kcn = self.nextTemp("k") } else { kcn = cIdent(kraw.clone); kcn.push('_'); self.tempId += 1; kcn.pushU64(self.tempId.u64) }
@@ -3536,19 +3570,7 @@ impl Codegen {
                 out.push(f"SLC_UNUSED size_t {kcn} = {idxV};\n")
                 self.bindLocal(move kraw, move kcn, TY_USIZE, false, false, false, false)
             }
-            if prog.types.infos[vt].kind == TyKind.Array {
-                writeIndent(mut out, ind + 2)
-                out.push(f"SLC_UNUSED const {cPtrDecl(prog, prog.types.infos[vt].elem, vcn.clone)} = {ptrV}[{idxV}];\n")
-                self.bindLocal(move vraw, move vcn, vt, false, true, false, false)
-            } else if passByRefRead(prog, vt) {
-                writeIndent(mut out, ind + 2)
-                out.push(f"SLC_UNUSED const {cTypeStr(prog, vt)}* {vcn} = &{ptrV}[{idxV}];\n")
-                self.bindLocal(move vraw, move vcn, vt, true, false, false, false)
-            } else {
-                writeIndent(mut out, ind + 2)
-                out.push(f"SLC_UNUSED {cDeclStr(prog, vt, vcn.clone)} = {ptrV}[{idxV}];\n")
-                self.bindLocal(move vraw, move vcn, vt, false, false, false, false)
-            }
+            self.bindLoopElem(prog, move vraw, move vcn, vt, ptrV, idxV, mut out, ind + 2)
             self.emitBlockContents(ast, prog, bodyId, String.new, false, mut out, ind + 2)
             self.emitDropCurrentScope(ast, prog, mut out, ind + 2)
             self.emitBreakLabel(mut out, ind + 2)
@@ -3560,6 +3582,28 @@ impl Codegen {
         }
         writeIndent(mut out, ind)
         out.push("}\n")
+    }
+
+    // Declares the loop variable `name` for the element `idx` of the C array `ptr`.
+    mut fn emitLoopElem(prog: CheckedProg, name: u32, tid: u32, ptr: String, idx: String, ast: Ast, mut out: String, ind: u32) {
+        let raw = ast.strs[name].clone
+        var cn = String.new
+        if raw == "_" { cn = self.nextTemp("k") } else { cn = cIdent(raw.clone); cn.push('_'); self.tempId += 1; cn.pushU64(self.tempId.u64) }
+        self.bindLoopElem(prog, move raw, move cn, tid, ptr, idx, mut out, ind)
+    }
+
+    mut fn bindLoopElem(prog: CheckedProg, move raw: String, move cn: String, tid: u32, ptr: String, idx: String, mut out: String, ind: u32) {
+        writeIndent(mut out, ind)
+        if prog.types.infos[tid].kind == TyKind.Array {
+            out.push(f"SLC_UNUSED const {cPtrDecl(prog, prog.types.infos[tid].elem, cn.clone)} = {ptr}[{idx}];\n")
+            self.bindLocal(move raw, move cn, tid, false, true, false, false)
+        } else if passByRefRead(prog, tid) {
+            out.push(f"SLC_UNUSED const {cTypeStr(prog, tid)}* {cn} = &{ptr}[{idx}];\n")
+            self.bindLocal(move raw, move cn, tid, true, false, false, false)
+        } else {
+            out.push(f"SLC_UNUSED {cDeclStr(prog, tid, cn.clone)} = {ptr}[{idx}];\n")
+            self.bindLocal(move raw, move cn, tid, false, false, false, false)
+        }
     }
 
     mut fn emitAssignStmt(ast: Ast, prog: CheckedProg, lhsId: u32, op: AssignOp, rhsId: u32, mut out: String, ind: u32) {
@@ -6485,7 +6529,7 @@ impl Codegen {
                 s
             }
             ExprKind.CharLit => {
-                let b = parseCharLitU8(ast.strs[ast.exprs[eid].textId])
+                let b = parseCharLit(ast.strs[ast.exprs[eid].textId])
                 let ct = cTypeStr(prog, tid)
                 f"(({ct}){b.u64}U)"
             }
@@ -6605,13 +6649,17 @@ impl Codegen {
                 let rid = ast.exprs[eid].rhsId
                 let lt = prog.exprTypes[lid]
                 let rt = prog.exprTypes[rid]
-                if (bop == BinOp.Eq || bop == BinOp.Ne) && prog.types.isStringLike(lt) && prog.types.isStringLike(rt) {
+                let isOrder = bop == BinOp.Lt || bop == BinOp.Le || bop == BinOp.Gt || bop == BinOp.Ge
+                if (bop == BinOp.Eq || bop == BinOp.Ne || isOrder) && prog.types.isStringLike(lt) && prog.types.isStringLike(rt) {
                     var decls = String.new
                     var temps = List[TempDrop].new
                     let a = self.emitAsStr(ast, prog, lid, mut decls, mut temps)
                     let b = self.emitAsStr(ast, prog, rid, mut decls, mut temps)
-                    var cmp = if bop == BinOp.Ne { String.from("!slc_str_eq(") } else { String.from("slc_str_eq(") }
+                    var cmp = if isOrder { String.from("(slc_str_cmp(") } else if bop == BinOp.Ne { String.from("!slc_str_eq(") } else { String.from("slc_str_eq(") }
                     cmp.push(f"{a}, {b})")
+                    if isOrder {
+                        cmp.push(if bop { BinOp.Lt => " < 0)", BinOp.Le => " <= 0)", BinOp.Gt => " > 0)", _ => " >= 0)" })
+                    }
                     return self.wrapTempsWithDecls(TY_BOOL, prog, decls, cmp, temps)
                 }
                 let lNone = ast.exprs[lid].kind == ExprKind.NoneLit
@@ -6674,7 +6722,7 @@ impl Codegen {
                 if oti.kind == TyKind.Union {
                     for i in 0..<oti.elemsLen {
                         let mt = prog.types.elemPool[(oti.elemsStart + i).usize]
-                        if mt == TY_NONE || prog.isErrorType(mt) {
+                        if mt == TY_NONE || (!ast.exprs[eid].boolVal && prog.isErrorType(mt)) {
                             failIdx.push(i)
                         } else {
                             okIdx.push(i)
@@ -7011,7 +7059,34 @@ impl Codegen {
                 let tt = prog.exprTypes[tgtId]
                 let loId = ast.exprs[eid].extraId
                 let hiId = ast.exprs[eid].rhsId
+                if prog.types.isStringLike(tt) {
+                    var decls = String.new
+                    var temps = List[TempDrop].new
+                    let strV = self.emitAsStr(ast, prog, tgtId, mut decls, mut temps)
+                    let sv = self.nextTemp("str")
+                    let lov = self.nextTemp("lo")
+                    let hiv = self.nextTemp("hi")
+                    var s = f"({{ slc_str {sv} = {strV}; size_t {lov} = (size_t)("
+                    if loId != NO_ID { s.push(self.emitExpr(ast, prog, loId)) } else { s.push("0ULL") }
+                    s.push(f"); size_t {hiv} = (size_t)(")
+                    if hiId != NO_ID { s.push(self.emitExpr(ast, prog, hiId)) } else { s.push(f"{sv}.len") }
+                    if self.debug { s.push(f"); slc_str_slice_loc({sv}, {lov}, {hiv}, {self.cLocArgs(ast.exprs[eid].sp)}); }})") } else { s.push(f"); slc_str_slice({sv}, {lov}, {hiv}); }})") }
+                    return self.wrapTempsWithDecls(TY_STR, prog, decls, s, temps)
+                }
                 let isMutSl = prog.types.infos[tid].isMut
+                if prog.types.infos[tt].kind == TyKind.List {
+                    // the length of a list is not in its type, so a release build checks the range too
+                    let lv = self.nextTemp("list")
+                    let lov = self.nextTemp("lo")
+                    let hiv = self.nextTemp("hi")
+                    var s = f"({{ const {listCname(prog, tt)}* {lv} = {self.emitAddrImpl(ast, prog, tgtId, isMutSl)}; size_t {lov} = (size_t)("
+                    if loId != NO_ID { s.push(self.emitExpr(ast, prog, loId)) } else { s.push("0ULL") }
+                    s.push(f"); size_t {hiv} = (size_t)(")
+                    if hiId != NO_ID { s.push(self.emitExpr(ast, prog, hiId)) } else { s.push(f"{lv}->len") }
+                    if self.debug { s.push(f"); slc_check_slice_range({lov}, {hiv}, {lv}->len, {self.cLocArgs(ast.exprs[eid].sp)}); ") } else { s.push(f"); if (SLC_UNLIKELY({lov} > {hiv} || {hiv} > {lv}->len)) slc_slice_fail({lov}, {hiv}, {lv}->len); ") }
+                    s.push(f"({sliceCname(prog, tid)}){{ .ptr = ({lov} == 0 ? {lv}->ptr : {lv}->ptr + {lov}), .len = {hiv} - {lov} }}; }})")
+                    return s
+                }
                 let base = if prog.types.infos[tt].kind == TyKind.Slice { f"({self.emitExpr(ast, prog, tgtId)}).ptr" } else { self.emitAddrImpl(ast, prog, tgtId, isMutSl) }
                 let lo = if loId != NO_ID { self.emitExpr(ast, prog, loId) } else { String.from("0ULL") }
                 var hi = String.new
@@ -7318,9 +7393,12 @@ impl Codegen {
                         let vnm = prog.strs[cap.nameId].clone
                         let lr = self.lookupLocal(vnm.clone)
                         s.push(f"_slc_env_{cfid.u64}.{cIdent(vnm.clone)} = ")
+                        let isArr = prog.types.kindOf(cap.typeId) == TyKind.Array
+                        // the name of an array is the address of its first element
+                        if isArr { s.push("(void*)") }
                         if lr.1 {
                             let slot = self.locals[lr.0]
-                            if slot.isPtrParam || slot.isArrPtr {
+                            if slot.isPtrParam || slot.isArrPtr || isArr {
                                 s.push(self.strs[slot.cNameId])
                             } else {
                                 s.push(f"(&{self.strs[slot.cNameId]})")

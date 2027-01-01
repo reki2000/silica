@@ -46,6 +46,25 @@ fn passesTemps(ast: Ast, eid: u32) -> bool {
     }
 }
 
+// Reports whether a value of the type holds only plain data and borrows for reading. A borrow that a
+// function takes out of such a value shows what the value borrows, never the value itself.
+fn onlyReads(prog: CheckedProg, tid: u32, depth: u32) -> bool {
+    if tid == NO_ID || tid.usize >= prog.types.infos.len || depth > 32 { return false }
+    let ti = prog.types.infos[tid]
+    if ti.kind {
+        TyKind.Str | TyKind.Int | TyKind.Float | TyKind.Bool => true
+        TyKind.Slice => !ti.isMut
+        TyKind.Option => onlyReads(prog, ti.elem, depth + 1)
+        TyKind.Tuple => {
+            for i in 0..<ti.elemsLen {
+                if !onlyReads(prog, prog.types.elemPool[(ti.elemsStart + i).usize], depth + 1) { return false }
+            }
+            true
+        }
+        _ => false
+    }
+}
+
 // Reports whether a `Str` or a slice can show a part of a value of the type. A view can show any
 // struct, which `toView` allows for.
 fn typeLends(prog: CheckedProg, tid: u32, toView: bool, depth: u32) -> bool {
@@ -924,7 +943,8 @@ impl BorrowChecker {
                 for k in 0..<self.borrows.len {
                     if self.borrows[k].id != b.borrow { continue }
                     let vi = self.varIndex(self.borrows[k].varId)
-                    if vi < self.vars.len {
+                    // the hidden iterator of a `for` has no name in the source
+                    if vi < self.vars.len && !self.strs[self.vars[vi].name].eqStr(LOOP_ITER) {
                         msg.push(f" `{self.strs[self.vars[vi].name]}`")
                     }
                 }
@@ -1064,7 +1084,7 @@ impl BorrowChecker {
                     if isBorrowValue(prog, pe) {
                         if isMut && prog.exprBorrow[pe] == NO_ID {
                             let p = self.place(ast, prog, pe)
-                            if p.ok { out.push(Access{varId: p.varId, path: p.path, write: true, elides: NO_ID}) }
+                            if p.ok && !onlyReads(prog, prog.exprTypes[pe], 0) { out.push(Access{varId: p.varId, path: p.path, write: true, elides: NO_ID}) }
                             found = found || p.ok
                         }
                         if self.localBorrow(ast, prog, pe, mut out) { found = true }
@@ -1193,7 +1213,8 @@ impl BorrowChecker {
                 let p = self.place(ast, prog, ex.lhsId)
                 if !p.ok || !p.direct || p.varId == NO_ID { return self.addressTainted(ast, prog, ex.lhsId) }
                 if self.taintOf(p.varId) { return true }
-                prog.types.kindOf(prog.exprTypes[ex.lhsId]) == TyKind.Array && self.isOwnedHere(p, prog)
+                let bk = prog.types.kindOf(prog.exprTypes[ex.lhsId])
+                (bk == TyKind.Array || bk == TyKind.List || bk == TyKind.String) && self.isOwnedHere(p, prog)
             }
             ExprKind.Ident => {
                 if er.kind == ResKind.Func { return false }
@@ -1259,7 +1280,7 @@ impl BorrowChecker {
         let ex = ast.exprs[eid]
         if ex.kind {
             ExprKind.StringLit | ExprKind.NoneLit | ExprKind.ReturnExpr | ExprKind.BreakExpr | ExprKind.ContinueExpr => true
-            ExprKind.Index | ExprKind.TupleIndex | ExprKind.Unsafe => self.isStaticBorrow(ast, prog, ex.lhsId)
+            ExprKind.Index | ExprKind.TupleIndex | ExprKind.SliceRange | ExprKind.Unsafe => self.isStaticBorrow(ast, prog, ex.lhsId)
             ExprKind.Block => ex.itemsLen == 0 && self.isStaticBorrow(ast, prog, ex.rhsId)
             ExprKind.If => self.isStaticBorrow(ast, prog, ex.rhsId) && self.isStaticBorrow(ast, prog, ex.extraId)
             ExprKind.TupleLit | ExprKind.ArrayLit => {
@@ -2598,7 +2619,16 @@ impl BorrowChecker {
         if accs.len > 0 { self.addBorrow(NO_ID, self.frame, BC_FOREVER, s.sp, accs) }
         let tainted = if isBorrow { self.escapes(ast, prog, s.lhsId) } else { !p.ok || self.placeIsLocal(ast, prog, s.lhsId) }
         if s.keyName != NO_ID {
-            let _ = self.define(ast, prog, move ast.strs[s.keyName].clone, TY_USIZE, s.sp, false, false, false, ParamMode.Read)
+            if prog.stmtAux[sid] == 6 {
+                let kt = prog.types.infos[prog.exprTypes[s.lhsId]].key
+                let k = self.define(ast, prog, move ast.strs[s.keyName].clone, kt, s.sp, false, false, true, ParamMode.Read)
+                if typeLends(prog, kt, true, 0) {
+                    self.setTaint(k, tainted)
+                    if accs.len > 0 { self.addBorrow(k, self.frame, BC_FOREVER, s.sp, accs) }
+                }
+            } else {
+                let _ = self.define(ast, prog, move ast.strs[s.keyName].clone, TY_USIZE, s.sp, false, false, false, ParamMode.Read)
+            }
         }
         if s.name != NO_ID {
             let tid = prog.stmtTypes[sid]

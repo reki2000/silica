@@ -217,6 +217,15 @@ fn unescapeStringBody(body: String) -> String {
                         none =>
                             out.push("\\x")
                     }
+                e == 'u' => {
+                    let u = unicodeEscape(body, i + 1, end)
+                    if u.1 > 0 {
+                        pushUtf8(mut out, u.0)
+                        i += u.1
+                    } else {
+                        out.push("\\u")
+                    }
+                }
                 _ =>
                     out.push(e)
             }

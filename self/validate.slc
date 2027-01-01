@@ -403,6 +403,13 @@ fn checkValues(ast: Ast, prog: CheckedProg, mut diags: DiagBag) {
                     diags.error("E0201", ex.sp, move quote3("integer literal `", ast.strs[ex.textId], "` does not fit in `", prog.types.mangleOf(t), "`"))
                 }
             }
+            ExprKind.CharLit => {
+                let ti = prog.types.infos[t]
+                let v = parseCharLit(ast.strs[ex.textId]).u64
+                if ti.kind == TyKind.Int && v > lowMask(if ti.isSigned { ti.width.u32 - 1 } else { ti.width.u32 }) {
+                    diags.error("E0201", ex.sp, move quote3("the character `", ast.strs[ex.textId], "` does not fit in `", prog.types.mangleOf(t), "`"))
+                }
+            }
             ExprKind.Unary => {
                 let ot = prog.exprTypes[ex.lhsId]
                 let ok = prog.types.kindOf(ot)
@@ -504,7 +511,7 @@ fn checkOperands(prog: CheckedProg, ex: ExprNode, mut diags: DiagBag) {
             if !isInt && lk != TyKind.Vec { opError(prog, ex.sp, "a bit operation needs integers or vectors", lt, mut diags) }
         }
         BinOp.Lt | BinOp.Le | BinOp.Gt | BinOp.Ge => {
-            if !isNum && lk != TyKind.Ptr { opError(prog, ex.sp, "an order comparison needs numbers or pointers", lt, mut diags) }
+            if !isNum && lk != TyKind.Ptr && !prog.types.isStringLike(lt) { opError(prog, ex.sp, "an order comparison needs numbers, pointers or strings", lt, mut diags) }
         }
         BinOp.Eq | BinOp.Ne => {
             let whole = if lk {

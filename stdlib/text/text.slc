@@ -1,0 +1,227 @@
+package text
+
+/// What a malformed byte or an unpaired surrogate gives.
+pub const REPLACEMENT: u32 = 0xFFFD
+
+/// The characters of a string as code points. `next` moves past one character, and past one byte
+/// if that byte starts no valid character. `pos` is the byte position of the next one.
+pub type Chars = (src: Str, pos: usize)
+
+/// The characters of a string, each with its byte position.
+pub type CharIndices = (indexed: Str, pos: usize)
+
+/// The lines of a string without their `\n` or `\r\n`.
+pub type Lines = (text: Str, pos: usize)
+
+/// The parts of a string between separators. `pos` is past the end when there are no more parts.
+pub type Split = (src: Str, sep: Str, pos: usize)
+
+impl Chars {
+    pub fn iter() -> Chars = self
+
+    pub mut fn next() -> u32 | None {
+        let at = self.pos
+        if at >= self.src.len { return none }
+        let b0 = self.src.byteAt(at).u32
+        self.pos = at + 1
+        if b0 < 0x80 { return b0 }
+        if b0 < 0xC2 || b0 > 0xF4 { return REPLACEMENT }
+        let b1 = tailBits(self.src, at + 1) or return REPLACEMENT
+        if b0 < 0xE0 {
+            self.pos = at + 2
+            return ((b0 & 0x1F) << 6) | b1
+        }
+        let b2 = tailBits(self.src, at + 2) or return REPLACEMENT
+        if b0 < 0xF0 {
+            let c = ((b0 & 0x0F) << 12) | (b1 << 6) | b2
+            if c < 0x800 || (c >= 0xD800 && c <= 0xDFFF) { return REPLACEMENT }
+            self.pos = at + 3
+            return c
+        }
+        let b3 = tailBits(self.src, at + 3) or return REPLACEMENT
+        let c = ((b0 & 0x07) << 18) | (b1 << 12) | (b2 << 6) | b3
+        if c < 0x10000 || c > 0x10FFFF { return REPLACEMENT }
+        self.pos = at + 4
+        c
+    }
+}
+
+impl CharIndices {
+    pub fn iter() -> CharIndices = self
+
+    pub mut fn next() -> (at: usize, c: u32) | None {
+        let at = self.pos
+        var it: Chars = (src: self.indexed, pos: at)
+        let c = it.next() or return none
+        self.pos = it.pos
+        (at: at, c: c)
+    }
+}
+
+impl Lines {
+    pub fn iter() -> Lines = self
+
+    pub mut fn next() -> Str | None {
+        let start = self.pos
+        if start >= self.text.len { return none }
+        var end = start
+        for end < self.text.len && self.text.byteAt(end) != '\n' { end += 1 }
+        self.pos = end + 1
+        if end < self.text.len && end > start && self.text.byteAt(end - 1) == '\r' { end -= 1 }
+        self.text[start..<end]
+    }
+}
+
+impl Split {
+    pub fn iter() -> Split = self
+
+    pub mut fn next() -> Str | None {
+        let start = self.pos
+        if start > self.src.len { return none }
+        let at = findFrom(self.src, self.sep, start) or self.src.len
+        // an empty separator splits nothing
+        let end = if self.sep.isEmpty { self.src.len } else { at }
+        self.pos = if end == self.src.len { end + 1 } else { end + self.sep.len }
+        self.src[start..<end]
+    }
+}
+
+impl Str {
+    pub fn chars() -> Chars = (src: self, pos: 0)
+
+    pub fn charIndices() -> CharIndices = (indexed: self, pos: 0)
+
+    pub fn lines() -> Lines = (text: self, pos: 0)
+
+    /// `"a,b,"` gives `"a"`, `"b"` and `""`.
+    pub fn split(sep: Str) -> Split = (src: self, sep: sep, pos: 0)
+
+    /// The parts before and after the first `sep`.
+    pub fn splitOnce(sep: Str) -> (Str, Str) | None {
+        let at = findFrom(self, sep, 0) or return none
+        (self[0..<at], self[at + sep.len..<self.len])
+    }
+
+    pub fn startsWith(s: Str) -> bool = self.len >= s.len && self[0..<s.len] == s
+
+    pub fn endsWith(s: Str) -> bool = self.len >= s.len && self[self.len - s.len..<self.len] == s
+
+    /// The byte position of the first `s`.
+    pub fn find(s: Str) -> usize | None = findFrom(self, s, 0)
+
+    pub fn contains(s: Str) -> bool = if findFrom(self, s, 0) { usize => true, none => false }
+
+    /// The string without spaces, tabs, `\r` and `\n` at its ends.
+    pub fn trim() -> Str {
+        var a: usize = 0
+        var b = self.len
+        for a < b && isSpace(self.byteAt(a)) { a += 1 }
+        for a < b && isSpace(self.byteAt(b - 1)) { b -= 1 }
+        self[a..<b]
+    }
+
+    /// A decimal number that fits and has nothing else around it.
+    pub fn parseU64() -> u64 | None {
+        if self.isEmpty { return none }
+        var v: u64 = 0
+        for b in self {
+            if b < '0' || b > '9' { return none }
+            let d = (b - '0').u64
+            if v > (0xFFFF_FFFF_FFFF_FFFF - d) / 10 { return none }
+            v = v * 10 + d
+        }
+        v
+    }
+
+    /// Like `parseU64`, with an optional `-` or `+`.
+    pub fn parseI64() -> i64 | None {
+        let neg = self.startsWith("-")
+        let digits = if neg || self.startsWith("+") { self[1..<self.len] } else { self }
+        let v = digits.parseU64() or return none
+        if v > (if neg { 0x8000_0000_0000_0000.u64 } else { 0x7FFF_FFFF_FFFF_FFFF }) { return none }
+        if neg { (0 - v).i64 } else { v.i64 }
+    }
+
+    pub fn isUtf8() -> bool {
+        var it = self.chars
+        for {
+            let at = it.pos
+            let c = it.next() or return true
+            // a real U+FFFD takes three bytes
+            if c == REPLACEMENT && it.pos == at + 1 { return false }
+        }
+    }
+
+    pub fn toUtf16() -> List[u16] {
+        var out = List[u16].new
+        for c in self.chars {
+            if c < 0x10000 {
+                out.push(c.u16)
+            } else {
+                out.push((0xD800 + ((c - 0x10000) >> 10)).u16)
+                out.push((0xDC00 + ((c - 0x10000) & 0x3FF)).u16)
+            }
+        }
+        out
+    }
+}
+
+impl String {
+    /// Adds the character `c` as UTF-8. A `c` that is no character adds U+FFFD.
+    pub mut fn pushChar(c: u32) {
+        if {
+            c < 0x80 => self.push(c.u8)
+            c < 0x800 => {
+                self.push((0xC0 | (c >> 6)).u8)
+                self.push((0x80 | (c & 0x3F)).u8)
+            }
+            c > 0x10FFFF || (c >= 0xD800 && c <= 0xDFFF) => self.push("\u{FFFD}")
+            c < 0x10000 => {
+                self.push((0xE0 | (c >> 12)).u8)
+                self.push((0x80 | ((c >> 6) & 0x3F)).u8)
+                self.push((0x80 | (c & 0x3F)).u8)
+            }
+            _ => {
+                self.push((0xF0 | (c >> 18)).u8)
+                self.push((0x80 | ((c >> 12) & 0x3F)).u8)
+                self.push((0x80 | ((c >> 6) & 0x3F)).u8)
+                self.push((0x80 | (c & 0x3F)).u8)
+            }
+        }
+    }
+}
+
+/// Converts UTF-16. An unpaired surrogate gives U+FFFD.
+pub fn fromUtf16(u: []u16) -> String {
+    var out = String.new
+    var i: usize = 0
+    for i < u.len {
+        let a = u[i].u32
+        i += 1
+        if a >= 0xD800 && a < 0xDC00 && i < u.len && u[i] >= 0xDC00 && u[i] <= 0xDFFF {
+            out.pushChar(0x10000 + ((a - 0xD800) << 10) + (u[i].u32 - 0xDC00))
+            i += 1
+        } else {
+            out.pushChar(a)
+        }
+    }
+    out
+}
+
+// The low bits of the continuation byte at `i`.
+fn tailBits(s: Str, i: usize) -> u32 | None {
+    if i >= s.len { return none }
+    let b = s.byteAt(i)
+    if (b & 0xC0) != 0x80 { return none }
+    (b & 0x3F).u32
+}
+
+fn findFrom(s: Str, sub: Str, from: usize) -> usize | None {
+    if s.len < sub.len { return none }
+    for i in from..<s.len - sub.len + 1 {
+        if s[i..<i + sub.len] == sub { return i }
+    }
+    none
+}
+
+fn isSpace(b: u8) -> bool = b == ' ' || b == '\t' || b == '\r' || b == '\n'

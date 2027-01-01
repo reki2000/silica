@@ -241,3 +241,7 @@ error enum IoErr { Eof }
 bitstruct Flags: u8 { a: u8 }
 view Head of Box { val }
 interface Reader { fn read() -> u32 }
+=== escape_u
+package a
+const S: Str = "\u{3042}\u{10FFFF}\u{0}"
+const C: u32 = '\u{1F600}'

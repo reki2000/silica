@@ -455,6 +455,7 @@ fn importDir(rootDir: String, imp: String) -> String {
         "std.thread" => findStdlibDir("thread")
         "std.gpu" => findStdlibDir("gpu")
         "std.alu" => findStdlibDir("alu")
+        "std.text" => findStdlibDir("text")
         _ => joinPath(rootDir, importToRelPath(imp))
     }
 }

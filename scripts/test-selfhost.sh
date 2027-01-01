@@ -171,7 +171,7 @@ check_portable_and_modes() {
 
 for src in arrays.slc array_values.slc borrowing_v06.slc cascade.slc evaluation_order.slc loop_exits.slc copy.slc v06_issues.slc threads.slc thread_scope.slc thread_device.slc unions.slc \
     alu.slc array_expressions.slc bitcast.slc associated_fns.slc bit_helpers.slc bitstruct_literals.slc call_order.slc container_growth.slc defer.slc error_unions.slc f_strings.slc features.slc fn_pointer_bitcast.slc \
-    generics.slc gpu_buffers.slc gpu_layout.slc gpu_ring.slc impl_builtin_types.slc moves.slc nested_lists.slc or_coalesce.slc os_strings.slc own_option.slc shifts_and_consts.slc simd.slc simd_lanes.slc v08_features.slc; do
+    generics.slc gpu_buffers.slc gpu_layout.slc gpu_ring.slc impl_builtin_types.slc iterators.slc moves.slc nested_lists.slc or_coalesce.slc os_strings.slc own_option.slc shifts_and_consts.slc simd.slc simd_lanes.slc text.slc v08_features.slc; do
     check_portable_and_modes "$ROOT_DIR/tests/run/$src"
 done
 check_portable_and_modes "$ROOT_DIR/tests/run/packages/app"
@@ -292,6 +292,9 @@ check_exit_code 0 'fn main() -> i32 { 0 }'
 check_exit_code 0 'fn main() { let _ = 3 }'
 check_exit_code 4 $'fn main() -> i32 {\n    let s = String.from("x")\n    if s.len == 1 { return 4 }\n    0\n}'
 check_exit_code 5 'fn main() -> i32 { os.exit(5) }'
+# a release build checks the ranges of strings and lists too
+check_exit_code 1 $'fn main() {\n    let s = "abc"\n    let t = s[2..<s.len + 1]\n    printU64(t.len.u64)\n}'
+check_exit_code 1 $'fn main() {\n    let xs = List[u32].new\n    let t = xs[0..<xs.len + 1]\n    printU64(t.len.u64)\n}'
 
 for bad in 'fn main() -> u32 { 3 }' 'fn main(x: i32) { let _ = x }'; do
     f="$TMPDIR/bad_main.slc"

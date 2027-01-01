@@ -90,6 +90,12 @@ Top-level constants (`const NAME: Type = expr`) support scalars and fixed arrays
 | Dynamic array | `List[T]` | Move, heap-backed, recursive `drop` (also used for arenas + index handles) |
 | Hash map | `Map[K, V]` | Move, open-addressing (integer or `String` keys), recursive `drop` |
 
+### Characters & Escapes
+
+A `Str` is a byte string that is UTF-8 by convention. There is no character type: `'あ'` is an untyped integer with the value of the code point (`0x3042`), so `'a'` fits in a `u8` and `let b: u8 = 'あ'` is an error (`E0201`). `==` and `<` `<=` `>` `>=` compare strings byte by byte.
+
+The escapes are `\n` `\r` `\t` `\0` `\\` `\"` `\'`, `\xE3` for a byte, and `\u{3042}` with 1 to 6 hex digits for a character.
+
 ## 4. Expressions, Arithmetic & Bit Operations
 
 ### Order of Evaluation
@@ -113,6 +119,7 @@ The receiver and the arguments of a call, and the operands of a binary operator,
 ### Bit, ALU, Math, Memory & SIMD Helpers
 
 - **ALU flags** (`import std.alu`, returns `alu.Flags[T]` `{ val: T, z: u1, h: u1, c: u1, v: u1, n: u1 }`): `alu.addU8` / `alu.subU8`, `alu.addU16` / `alu.subU16`, `alu.addU32` / `alu.subU32`, `alu.addU64` / `alu.subU64`, and signed `alu.addI8`..`alu.subI64`.
+- **Text** (`import std.text`, which adds methods to `Str`; a `String` has them too): `s.chars` and `s.charIndices` (code points), `lines`, `split(sep)`, `splitOnce(sep)`, `startsWith`, `endsWith`, `find`, `contains`, `trim`, `parseU64`, `parseI64`, `isUtf8`, `toUtf16`, and `string.pushChar(c)` and `text.fromUtf16(u)`. Nothing requires a string to be UTF-8: `chars` gives `text.REPLACEMENT` (U+FFFD) for each malformed byte, and never reads past the end.
 - **Saturating arithmetic**: `satAdd(a, b)` / `a.satAdd(b)`, `satSub(a, b)` / `a.satSub(b)`.
 - **Bit helpers**: `x.bit(n)` (`bool`), `bits.concat(a, b, ...)`, `rol`, `ror`, `rcl`, `rcr`, `clz`, `popcnt`, `rev`, `bits.carryAt(bit, a, b, cin)`, `bits.extract(x, hi, lo)`.
 - **Unaligned endian memory ops** (on `[N]u8`, `[]u8`, `mut []u8`, `List[u8]`): `readU16le`, `readU32le`, `readU16be`, `readU32be`, `writeU16le`, `writeU32le`, `writeU16be`, `writeU32be`.
@@ -260,7 +267,7 @@ impl Bus for CpuBus {
 - **Inferred array length (`[_]T`)**: In `const`, `let`, and `var` declarations with an initializer (including nested `[_][_]T`), `[_]T` infers the fixed array length `N` from the initializer (rejected with `E0201` in positions without an initializer or on empty `[]`).
 - **Repeated value (`[value; length]`)**: `[0; 256]` is an array of 256 zeros, and `[[0; 4]; 8]` has 8 rows. The length is a constant, also a parameter such as `N`. The value is evaluated once and copied, so its type must not own memory and must not be `@noncopy` or `@linear` (`E0201`).
 - **`@state` serialization**: Annotating a `struct`, `enum`, or `bitstruct` with `@state` enforces compile-time serializability (rejecting raw pointers, function pointers, `usize`/`isize`, heap containers, and non-`@state` user types with `E0201`) and generates `static fn stateSize() usize`, `fn saveState(mut dst: []u8) usize | StateErr` (called as `s.saveState(mut buf)`), and `mut fn loadState(src: []u8) usize | StateErr` using a deterministic, padding-free little-endian wire format (`StateErr` = `BufferTooSmall | InvalidTag`).
-- `impl` blocks can be split across multiple files in the same package, and can target primitive and built-in types (`impl u32 { ... }`, `impl Str { ... }`, `impl String { ... }`) to add extension methods, 0-arg getters, and associated `static fn` functions without extra keywords.
+- `impl` blocks can be split across multiple files in the same package, and can target primitive and built-in types (`impl u32 { ... }`, `impl Str { ... }`, `impl String { ... }`) to add extension methods, 0-arg getters, and associated `static fn` functions without extra keywords. They can also target an alias of a tuple whose elements have names (`type Chars = (src: Str, pos: usize)`, `impl Chars { ... }`). Two aliases with the same names and types are the same type, so a method that both define is a duplicate (`E0201`).
 - Interface-typed parameters are monomorphized automatically at every call site (zero dynamic dispatch overhead).
 - User-defined generics use square brackets: `struct Arena[T] { ... }`, `impl Arena[T] { ... }`, `fn swap[T](mut a: T, mut b: T)`. Arguments are inferred, or given explicitly: `id[u64](5)`, and for a method `list.pick[3](x)`. The brackets may leave out the last arguments that the call itself gives. An argument that is neither written nor inferred is an error (`E0201`).
 - A generic parameter with a type is a constant. It takes a constant expression and works as an array length:
@@ -302,7 +309,24 @@ impl Bus for CpuBus {
   - Half-open range: `for i in 0..<n { ... }`
   - Inclusive range: `for i in 0..=n { ... }`
   - The variable of a range has the type of the bounds. When both bounds are untyped constants, as in `0..<4`, the first use that needs another integer type than `usize`, such as `f(i)` for a `u32` parameter or `sum += i`, gives the type, if the bounds fit in it. Otherwise it is `usize`.
-  - Collection: `for x in coll { ... }` or `for i, x in coll { ... }` (`[N]T`, `[]T`, `mut []T`, `List[T]`, `String`)
+  - Collection: `for x in coll { ... }` or `for i, x in coll { ... }` (`[N]T`, `[]T`, `mut []T`, `List[T]`, and `String` and `Str`, which give bytes)
+  - Map: `for k, v in m { ... }`. Both names are read borrows, the order is not specified, and `m` cannot change in the loop (`E0302`). Write `_` for a name that is not needed.
+  - Any other type that has the method `fn iter()`: the loop calls `iter` once, and then `mut fn next() -> T | None` of its result until that gives `none`. Only `none` ends the loop, so with `T | IoErr | None` the variable is a `T | IoErr`. In `for i, x in e`, `i` counts from 0. An iterator itself has `fn iter() -> Self = self`:
+
+    ```silica
+    type Countdown = (from: u32, step: u32)
+
+    impl Countdown {
+        fn iter() -> Countdown = self
+        mut fn next() -> u32 | None {
+            if from < step { return none }
+            from -= step
+            from
+        }
+    }
+    ```
+
+    An iterator that borrows is a tuple with names, since a `struct` cannot hold a `Str` or a slice. What `next` takes out of an iterator that holds only plain data and read borrows borrows from the same owner, not from the iterator, so `last = line` can keep it after the loop. The borrow lasts for the loop, so the container cannot change in it (`E0302`), and `for x in make()` is `E0305` if the iterator borrows from the temporary value.
   - 3-clause: `for var i = 0; i < n; i += 1 { ... }`
   - Supports `break` and `continue`, plus labeled loops (`outer: for ... { break outer }`, `continue outer`).
 - **Tuples, Unions & Error Propagation**:
@@ -385,6 +409,7 @@ A `let` variable, a parameter without `mut` or `move`, a loop variable, and a na
   - `dst.copyFrom(src)` copies an array or a slice over another: `b[0..<n].copyFrom(a[4..<4 + n])`. The lengths must be equal. This is checked at compile time for two arrays and otherwise at run time, in release builds too.
   - `s.copyWithin(from, to, count)` copies elements inside one array or slice. The ranges may overlap, and their bounds are always checked.
 - **Local borrows**: `let x = place` borrows a value that is not plain data for reading, a variable too, without moving it; `let x = mut place` creates a second-class mutable local borrow (NLL-tracked, non-escaping) to mutate a nested field or collection element (`let p = mut items[i]; p.x += 1`). `var x = mut place` is forbidden (`E0101`). A value that owns memory cannot leave the borrow: after `let s = p.name`, `return s` and `list.push(s)` are `E0305`; write `s.clone`, or `let s = move p.name`.
+- **Ranges**: `x[a..<b]` of an array, a slice or a `List[T]` is a slice, and of a `Str` or a `String` a `Str` of the bytes `a..<b`, which may cut a character. Nothing is copied. For a `List` and a string, release builds check the bounds too; for an array and a slice only debug builds do. A slice that changes its elements is `mut xs[a..<b]` as an argument, and `let s = mut xs[a..<b]` or `let s: mut []T = xs[a..<b]` as a variable.
 - **Implicit slice & `Str` borrows**: Fixed arrays `[N]T` convert implicitly to `[]T` (and `mut []T` when mutable) at call sites and bindings. Owned `String` borrows implicitly as `Str` (or explicitly via `.asStr`).
 - **Second-class borrows**: `Str`, slices (`[]T`, `mut []T`) and `view`s cannot be stored in a `struct` or `enum` field, a `List`, a `Map` or an `Own` (`E0301`), not even a literal; store a `String`. They can be in a local variable, a tuple, an array, `T | None` and a constant (`const NAMES: [2]Str = ["a", "b"]`).
   - The owner cannot change or move while the borrow is in use (`E0302`): after `let v = o.asStr`, `o.push("x")` is an error if `v` is used later. The result of a call borrows each argument that it can come from, as in `let v = trim(o)`.
@@ -395,7 +420,7 @@ A `let` variable, a parameter without `mut` or `move`, a loop variable, and a na
 - **Single-receiver borrow returns**: Methods (`fn` / `mut fn`, and free functions with at most one borrowed parameter) may return `[]T`, `mut []T`, or a `view`, and any function may return a `Str` (e.g., `mut fn cpuBus() CpuBus = self`). Returning a borrow derived from a local variable or with an ambiguous origin is rejected (`E0301`).
 - **Disjoint slicing, swapping & endian reinterpret views**:
   - `s.splitAt(mid)` -> `([]T, []T)` and `s.splitAtMut(mid)` -> `(mut []T, mut []T)` split an array or slice at `mid` (bounds-checked in release builds too); the two halves from `splitAtMut` are tracked as disjoint from each other while overlapping `s`.
-  - `s.swapAt(i, j)` swaps two elements in place (works for any `T`, including Move and `@linear` types; bounds-checked in release builds too).
+  - `s.swapAt(i, j)` swaps two elements of an array, a slice or a `List` in place (works for any `T`, including Move and `@linear` types; bounds-checked in release builds too).
   - Byte containers (`[N]u8`, `[]u8`, `mut []u8`) provide `.asU16le`, `.asU16be`, `.asU32le`, `.asU32be`, `.asU64le`, `.asU64be` (and signed `i16..i64` plus `...Mut` variants) returning packed, `may_alias` endian slices (`len = byteLen / sizeof(E)`) with zero UB and full borrow tracking.
 - **Partial move & refill**: Moving out a single field (`let x = move s.field`) leaves sibling fields usable, and plain assignment (`s.field = newVal`) refills the moved field so the whole struct becomes usable again.
 - **`@linear` resources**: A `@linear` struct (implies `@noncopy`) must be explicitly consumed (`move`) on every non-diverging path before leaving scope, returning, `break`, `continue`, or overwriting; discarding with `_` or as an expression statement is also rejected (`E0315`). A `move fn` method on a `@linear` struct consumes `self` (provided its fields are not `@linear`).
