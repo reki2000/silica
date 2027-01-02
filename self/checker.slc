@@ -270,7 +270,7 @@ impl CheckedProg {
         let ex = ast.exprs[eid]
         if ex.kind == ExprKind.Ident || ex.kind == ExprKind.SelfRef || ex.kind == ExprKind.PtrField { return false }
         if ex.kind == ExprKind.Unary { return ex.uOp != UnaryOp.Deref }
-        if self.isLentGet(eid) { return false }
+        if self.isLentGet(eid) || self.exprRes[eid].kind == ResKind.Const { return false }
         if !self.isPart(ast, eid) { return true }
         if self.types.kindOf(self.exprTypes[ex.lhsId]) {
             TyKind.Slice | TyKind.Ptr | TyKind.Str => false
@@ -5192,9 +5192,15 @@ impl CheckerState {
                             if rf.defaultExpr != NO_ID {
                                 let cloned = ast.cloneExpr(rf.defaultExpr)
                                 self.syncProgTables(ast)
-                                let _ = self.checkExpr(mut ast, cloned, rf.typeId, mut diags)
                                 let cSp = ast.exprs[cloned].sp
+                                // its names are those of the package that declares the struct
+                                let savedPkg = self.curPkg.clone
+                                let savedImports = self.curImports.clone
+                                self.setFileCtxById(mut ast, cSp.fileId)
+                                let _ = self.checkExpr(mut ast, cloned, rf.typeId, mut diags)
                                 let _ = self.unifyAssign(mut ast, rf.typeId, cloned, cSp, mut diags)
+                                self.curPkg = move savedPkg
+                                self.curImports = move savedImports
                                 let fnameId = ast.internStr(move self.prog.strs[rf.nameId].clone)
                                 let siid = ast.addStructInit(StructInitNode{fieldName: fnameId, exprId: cloned, sp: ex.sp})
                                 allInits.push(siid)

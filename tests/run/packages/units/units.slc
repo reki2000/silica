@@ -34,3 +34,6 @@ pub fn distance(a: i32, b: i32) -> u32 = unsafe { abs(a - b) }.u32
 pub fn measure(x: Area) -> u32 = x.area * STEP
 
 fn scale(n: u32, by: u32) -> u32 = n * by
+
+pub const SIZES: [3]u16 = [1, 2, 3]
+pub const LABELS: [_](size: u32, name: Str) = [(1, "one"), (2, "two")]

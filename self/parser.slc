@@ -185,52 +185,43 @@ fn dedentMultiline(body: String, sp: Span, mut diags: DiagBag) -> String {
     out
 }
 
+// Adds what the escape sequence at `i` stands for, and returns the position after it. The lexer has
+// reported a wrong one.
+fn pushEscape(mut out: String, body: String, i: usize) -> usize {
+    let e = body.byteAt(i + 1)
+    if e {
+        'n' => out.push('\n')
+        'r' => out.push('\r')
+        't' => out.push('\t')
+        '0' => out.push(0)
+        'x' => {
+            if i + 3 < body.len {
+                let h1 = hexValU8(body.byteAt(i + 2)) or 0
+                let h2 = hexValU8(body.byteAt(i + 3)) or 0
+                out.push((h1 << 4) | h2)
+                return i + 4
+            }
+        }
+        'u' => {
+            let u = unicodeEscape(body, i + 2, body.len)
+            if u.1 > 0 {
+                pushUtf8(mut out, u.0)
+                return i + 2 + u.1
+            }
+        }
+        _ => out.push(e)
+    }
+    i + 2
+}
+
 fn unescapeStringBody(body: String) -> String {
     var out = String.new
     var i: usize = 0
-    let end = body.len
-    for i < end {
-        let c = body.byteAt(i)
-        if c != '\\' || i + 1 >= end {
-            out.push(c)
-            i += 1
+    for i < body.len {
+        if body.byteAt(i) == '\\' && i + 1 < body.len {
+            i = pushEscape(mut out, body, i)
         } else {
-            i += 1
-            let e = body.byteAt(i)
-            if {
-                e == 'n' => out.push('\n')
-                e == 'r' => out.push('\r')
-                e == 't' => out.push('\t')
-                e == '\\' => out.push('\\')
-                e == '"' => out.push('"')
-                e == '\'' => out.push('\'')
-                e == '0' => out.push(0)
-                e == 'x' && i + 2 < end =>
-                    if hexValU8(body.byteAt(i + 1)) {
-                        h1: u8 =>
-                            if hexValU8(body.byteAt(i + 2)) {
-                                h2: u8 => {
-                                    out.push((h1 << 4) | h2)
-                                    i += 2
-                                }
-                                none =>
-                                    out.push("\\x")
-                            }
-                        none =>
-                            out.push("\\x")
-                    }
-                e == 'u' => {
-                    let u = unicodeEscape(body, i + 1, end)
-                    if u.1 > 0 {
-                        pushUtf8(mut out, u.0)
-                        i += u.1
-                    } else {
-                        out.push("\\u")
-                    }
-                }
-                _ =>
-                    out.push(e)
-            }
+            out.push(body.byteAt(i))
             i += 1
         }
     }
@@ -3199,18 +3190,7 @@ impl ParserState {
         for i < endIdx {
             let b = body.byteAt(i)
             if b == '\\' && i + 1 < endIdx {
-                let nb = body.byteAt(i + 1)
-                if nb {
-                    'n' => lit.push('\n')
-                    'r' => lit.push('\r')
-                    't' => lit.push('\t')
-                    '\\' => lit.push('\\')
-                    '"' => lit.push('"')
-                    '\'' => lit.push('\'')
-                    '0' => lit.push(0)
-                    _ => lit.push(nb)
-                }
-                i += 2
+                i = pushEscape(mut lit, body, i)
                 continue
             }
             if b == '{' && i + 1 < endIdx && body.byteAt(i + 1) == '{' {

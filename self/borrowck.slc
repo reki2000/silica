@@ -417,6 +417,7 @@ struct BorrowChecker {
     retSecondClass: bool
     inUnsafe: bool
     inThreadScope: bool
+    ownOnly: bool   // `inheritBorrows` adds nothing
     scopeFrame: u32 // the frame of the borrows of `spawn` in a `thread.scope`
     diverged: bool
     strs: List[String]
@@ -1063,6 +1064,7 @@ impl BorrowChecker {
         for i in 0..<self.borrows.len {
             if self.borrows[i].varId != varId { continue }
             found = true
+            if self.ownOnly { continue }
             for j in 0..<self.borrowAccs.len {
                 if self.borrowAccs[j].borrow != self.borrows[i].id { continue }
                 var a = self.borrowAccs[j].acc
@@ -1550,7 +1552,7 @@ impl BorrowChecker {
     }
 
     // Adds the places that the callee accesses through an argument.
-    mut fn argAccesses(ast: Ast, prog: CheckedProg, part: CallPart, mut out: List[Access]) {
+    mut fn argAccesses(ast: Ast, prog: CheckedProg, part: CallPart, isSpawn: bool, mut out: List[Access]) {
         let ex = ast.exprs[part.eid]
         if ex.kind == ExprKind.Closure {
             for i in 0..<prog.closureCaps.len {
@@ -1576,7 +1578,12 @@ impl BorrowChecker {
         let p = self.place(ast, prog, eid)
         if !p.ok {
             // `f(o.asStr, mut o)`: the callee reads what the argument borrows
-            if isBorrowValue(prog, eid) { let _ = self.localBorrow(ast, prog, eid, mut out) }
+            if !isBorrowValue(prog, eid) { return }
+            // The borrows of the variables in the argument last at least as long as the call. They
+            // would only collide with themselves, as in `p.name.trim` after `let p = mut ps[i]`.
+            self.ownOnly = !isSpawn
+            let _ = self.localBorrow(ast, prog, eid, mut out)
+            self.ownOnly = false
             return
         }
         if part.viewId != NO_ID {
@@ -1619,7 +1626,7 @@ impl BorrowChecker {
             if isMutSlice || toMut || (parts[i].mode == ParamMode.Mut && (!through || at.kind == ExprKind.SliceRange)) { self.needMut(ast, prog, parts[i].eid, mut diags) }
             self.checkArg(ast, prog, parts[i].eid, mut diags)
             let from = accs.len
-            self.argAccesses(ast, prog, parts[i], mut accs)
+            self.argAccesses(ast, prog, parts[i], isSpawn, mut accs)
             ends.push(accs.len)
             if parts[i].mode == ParamMode.Read && i + 1 < parts.len && !typeIsScalar(prog, prog.exprTypes[parts[i].eid]) {
                 // The parts after this one cannot free what the call will read, as in `f(s, g(mut s))`
@@ -2902,6 +2909,7 @@ pub fn checkBorrows(ast: Ast, prog: CheckedProg, mut diags: DiagBag) -> List[u32
             retSecondClass: secondClass,
             inUnsafe: info.isUnsafe,
             inThreadScope: false,
+            ownOnly: false,
             scopeFrame: 0,
             diverged: false,
             strs: List[String].new,

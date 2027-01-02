@@ -2441,6 +2441,17 @@ impl Codegen {
         s
     }
 
+    // The address of a constant, or of its first element if it is an array.
+    fn emitConstAddr(ast: Ast, prog: CheckedProg, cid: u32) -> String {
+        let t = prog.consts[cid].typeId
+        let c = self.emitConstRef(ast, prog, cid)
+        if {
+            self.isCodeConst(ast, prog, cid) => f"(&({cTypeStr(prog, t)}){{ {c} }})"
+            prog.types.kindOf(t) == TyKind.Array => c
+            _ => f"(&{c})"
+        }
+    }
+
     // Emits each constant after those that its value uses.
     mut fn emitConsts(ast: Ast, prog: CheckedProg, mut out: String) {
         var done = List[bool].new
@@ -5195,14 +5206,10 @@ impl Codegen {
                     }
                     return f"(&{v})"
                 }
-                if er.kind == ResKind.Const && self.isCodeConst(ast, prog, er.targetId) {
-                    var r = f"(&({cTypeStr(prog, prog.consts[er.targetId].typeId)}){{ "
-                    r.push(f"{self.emitConstRef(ast, prog, er.targetId)} }})")
-                    return r
-                }
-                let nm = if er.kind == ResKind.Const { prog.strs[prog.consts[er.targetId].nameId].clone } else { ast.strs[ast.exprs[eid].textId].clone }
+                if er.kind == ResKind.Const { return self.emitConstAddr(ast, prog, er.targetId) }
+                let nm = ast.strs[ast.exprs[eid].textId].clone
                 let lr = self.lookupLocal(nm)
-                if lr.1 && er.kind != ResKind.Const {
+                if lr.1 {
                     let slot = self.locals[lr.0]
                     if slot.isPtrParam || slot.isArrPtr {
                         return self.strs[slot.cNameId].clone
@@ -5270,6 +5277,7 @@ impl Codegen {
                 r
             }
             ExprKind.Field => {
+                if prog.exprRes[eid].kind == ResKind.Const { return self.emitConstAddr(ast, prog, prog.exprRes[eid].targetId) }
                 let f = self.emitFieldImpl(ast, prog, eid, mutable)
                 if prog.types.infos[prog.exprTypes[eid]].kind == TyKind.Array {
                     return f"(&{f}[0])"
