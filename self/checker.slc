@@ -53,6 +53,7 @@ struct ClosureCap {
     nameId: u32
     typeId: u32
     isMut: bool
+    isSelf: bool
 }
 
 struct ViewFieldInfo {
@@ -809,6 +810,14 @@ fn bitOpCode(name: String) -> u32 {
         "satSub" => 38
         _ => NO_ID
     }
+}
+
+// Whether the built-in method writes to the elements of a slice.
+fn changesSlice(method: String) -> bool = if method {
+    "swapAt" | "splitAtMut" | "copyFrom" | "copyWithin" => true
+    "writeU16le" | "writeU32le" | "writeU16be" | "writeU32be" => true
+    "asU16leMut" | "asU16beMut" | "asU32leMut" | "asU32beMut" | "asU64leMut" | "asU64beMut" => true
+    _ => false
 }
 
 fn endianMemOpCode(name: String) -> (u32, u32, bool, bool) {
@@ -5622,9 +5631,9 @@ impl CheckerState {
                     oi -= 1
                     let sv = self.vars[oi]
                     let vnm = self.prog.strs[sv.nameId].clone
-                    if !sv.isSelf && !cparamSet.has(vnm) && !seenCap.has(vnm) && astExprUsesIdent(ast, ex.lhsId, vnm) {
+                    if !cparamSet.has(vnm) && !seenCap.has(vnm) && astExprUsesIdent(ast, ex.lhsId, vnm) {
                         seenCap[move vnm] = 1
-                        self.prog.closureCaps.push(ClosureCap{fid: fidx, nameId: sv.nameId, typeId: sv.typeId, isMut: sv.isMut})
+                        self.prog.closureCaps.push(ClosureCap{fid: fidx, nameId: sv.nameId, typeId: sv.typeId, isMut: sv.isMut, isSelf: sv.isSelf})
                     }
                 }
                 var cname = f"__slc_closure_{eid.u64}"
@@ -6618,8 +6627,24 @@ impl CheckerState {
         }
     }
 
+    // Whether a method may write through the slice `eid`. A range of an array or a list borrows it
+    // mutably from now on, and the borrow checker looks at the array or the list.
+    mut fn lendsMut(ast: Ast, eid: u32) -> bool {
+        let t = self.prog.exprTypes[eid]
+        let ti = self.prog.types.infos[t]
+        if ti.kind != TyKind.Slice { return ti.kind == TyKind.Array || ti.kind == TyKind.List }
+        if ti.isMut { return true }
+        if ast.exprs[eid].kind != ExprKind.SliceRange || !self.lendsMut(ast, ast.exprs[eid].lhsId) { return false }
+        self.prog.exprTypes[eid] = self.prog.types.makeSlice(ti.elem, true)
+        true
+    }
+
     mut fn checkBuiltinMethod(mut ast: Ast, eid: u32, recvId: u32, rt: u32, method: String, argsStart: u32, argsLen: u32, sp: Span, mut diags: DiagBag) -> (u32, bool) {
         let rti = self.prog.types.infos[rt]
+        if rti.kind == TyKind.Slice && !rti.isMut && changesSlice(method) && !self.lendsMut(ast, recvId) {
+            self.err(mut diags, sp, move quote1("`", method, "` cannot change a read-only slice `[]T`"))
+            return (TY_ERROR, true)
+        }
         // `.asPtr` / `.asMutPtr` pointer creation
         if method == "asPtr" || method == "asMutPtr" {
             let isMut = method == "asMutPtr"
@@ -7180,15 +7205,6 @@ impl CheckerState {
         }
         self.prog.exprRes[eid] = mkExprRes(ResKind.CopyOp, cop, rt, false)
         if cop == 0 { return rt }
-        if rti.kind == TyKind.Slice && !rti.isMut {
-            let rex = ast.exprs[recvId]
-            if rex.kind != ExprKind.SliceRange || self.prog.types.kindOf(self.prog.exprTypes[rex.lhsId]) != TyKind.Array {
-                self.err(mut diags, sp, move String.from("cannot copy into an immutable slice"))
-                return TY_ERROR
-            }
-            // a range of an array borrows the array mutably
-            self.prog.exprTypes[recvId] = self.prog.types.makeSlice(rti.elem, true)
-        }
         if cop == 2 {
             for i in 0..<argsLen {
                 let aid = ast.callArgs[ast.u32Pool[(argsStart + i).usize]].exprId

@@ -2946,7 +2946,7 @@ pub fn checkBorrows(ast: Ast, prog: CheckedProg, mut diags: DiagBag) -> List[u32
         for k in 0..<prog.closureCaps.len {
             let cap = prog.closureCaps[k]
             if cap.fid != fi.u32 { continue }
-            let _ = bc.define(ast, prog, move prog.strs[cap.nameId].clone, cap.typeId, ast.exprs[info.bodyId].sp, false, false, true, if cap.isMut { ParamMode.Mut } else { ParamMode.Read })
+            let _ = bc.define(ast, prog, move prog.strs[cap.nameId].clone, cap.typeId, ast.exprs[info.bodyId].sp, false, cap.isSelf, true, if cap.isMut { ParamMode.Mut } else { ParamMode.Read })
         }
         if info.retType == TY_VOID { bc.discardId = info.bodyId }
         if ast.exprs[info.bodyId].kind == ExprKind.Block {
