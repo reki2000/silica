@@ -1,0 +1,5 @@
+error[E0301]: capturing closure cannot escape its defining scope
+  --> tests/ui/e0301_capturing_closure_escape.slc:6:13
+   |
+ 6 |     let f = fn(x: u32) => x + n
+   |             ^^^^^^^^^^^^^^^^^^^

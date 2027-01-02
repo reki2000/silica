@@ -1,0 +1,5 @@
+error[E0313]: cannot pass raw pointer to `spawn`
+  --> tests/ui/e0313_spawn_pointer.slc:10:24
+   |
+ 10 |     let h = spawn fill(b.asMutPtr)
+   |                        ^^^^^^^^^^

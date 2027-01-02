@@ -1,0 +1,5 @@
+error[E0310]: cannot send borrowed slice to `spawn` outside `thread.scope`
+  --> tests/ui/e0310_send_slice.slc:10:23
+   |
+ 10 |     let h = spawn sum(bytes[0..<2])
+   |                       ^^^^^^^^^^^^

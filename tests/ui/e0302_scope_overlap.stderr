@@ -1,0 +1,5 @@
+error[E0302]: cannot change `buf[*]` while the mutable borrow of `buf[*]` is still in use
+  --> tests/ui/e0302_scope_overlap.slc:14:39
+   |
+ 14 |         let h2 = spawn writeSlice(mut buf[0..<4])
+   |                                       ^^^^^^^^^^

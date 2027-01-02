@@ -1,0 +1,5 @@
+error[E0301]: cannot return a borrow of a local variable
+  --> tests/ui/e0301_return_local_borrow.slc:6:5
+   |
+ 6 |     local[0..<4]
+   |     ^^^^^^^^^^^^

@@ -8990,5 +8990,6 @@ pub fn checkFiles(sm: SourceMap, mut ast: Ast, mut diags: DiagBag) -> CheckedPro
         let elided = checkBorrows(ast, cs.prog, mut diags)
         for i in 0..<elided.len { cs.prog.stmtIsBorrow[elided[i]] = 3 }
     }
+    if !diags.hasErrors { verifyCheckedIR(ast, cs.prog) }
     cs.prog
 }

@@ -1,0 +1,10 @@
+error[E0302]: cannot change `x` while the borrow `e` of `x` is still in use
+  --> tests/ui/e0302_borrow_defer.slc:14:9
+   |
+ 14 |         x = 0
+   |         ^
+error[E0302]: cannot change `x` while the borrow `pe` of `x` is still in use
+  --> tests/ui/e0302_borrow_defer.slc:24:13
+   |
+ 24 |             x = 0
+   |             ^

@@ -1,0 +1,5 @@
+error[E0412]: discarded value may be an error (bind with `let _ = ...` or handle it)
+  --> tests/ui/e0412_ignored_error.slc:11:5
+   |
+ 11 |     load()
+   |     ^^^^^^

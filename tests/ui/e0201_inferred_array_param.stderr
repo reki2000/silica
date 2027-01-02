@@ -1,0 +1,5 @@
+error[E0201]: inferred array length `[_]T` is only allowed in `const`, `let`, or `var` declarations with an initializer
+  --> tests/ui/e0201_inferred_array_param.slc:4:11
+   |
+ 4 | fn bad(a: [_]u8) {}
+   |           ^^^^^

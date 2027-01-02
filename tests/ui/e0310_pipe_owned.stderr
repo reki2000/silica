@@ -1,0 +1,25 @@
+error[E0310]: `String` is not plain data, which is what a `Pipe` or a `Latch` takes
+  --> tests/ui/e0310_pipe_owned.slc:1:1
+   |
+ 1 | // expect-error: E0310
+   | ^
+error[E0305]: cannot move `value`, which is only borrowed here; clone it, or take its owner with `move`
+  --> stdlib/thread/thread.slc:77:20
+   |
+ 77 |         let box = [value]
+   |                    ^^^^^
+error[E0305]: cannot move `value`, which is only borrowed here; clone it, or take its owner with `move`
+  --> stdlib/thread/thread.slc:83:20
+   |
+ 83 |         let box = [value]
+   |                    ^^^^^
+error[E0305]: cannot move `value`, which is only borrowed here; clone it, or take its owner with `move`
+  --> stdlib/thread/thread.slc:89:20
+   |
+ 89 |         let box = [value]
+   |                    ^^^^^
+error[E0305]: cannot move `value`, which is only borrowed here; clone it, or take its owner with `move`
+  --> stdlib/thread/thread.slc:94:20
+   |
+ 94 |         let box = [value]
+   |                    ^^^^^

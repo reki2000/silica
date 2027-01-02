@@ -1,0 +1,5 @@
+error[E0412]: this expression has no effect; use its value or discard it with `let _ = ...`
+  --> tests/ui/e0412_no_effect.slc:6:5
+   |
+ 6 |     -b
+   |     ^^

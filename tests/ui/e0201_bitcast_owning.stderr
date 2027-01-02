@@ -1,0 +1,5 @@
+error[E0201]: `bitcast` cannot involve `String`, which owns memory or forbids a copy
+  --> tests/ui/e0201_bitcast_owning.slc:6:22
+   |
+ 6 |     let s = unsafe { bitcast(String, (0.usize, 0.usize, 0.usize)) }
+   |                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

@@ -1,0 +1,197 @@
+package slctest
+
+// Typed Random Silica Program Generator (Mini-CSmith / Differential Fuzzing).
+// Generates valid, deterministic, terminating Silica programs exercising:
+// - Wrapping integer arithmetic, bitwise ops, shifts, comparisons
+// - Bounded `for` loops, `if` / `else`, multi-way `if` arms, `break`/`continue`
+// - `defer` LIFO execution, `Option` (`u32 | None`) + `or`, `String` + `List[u32]` ownership
+// - Structs, fixed arrays, and helper functions
+// Verifies `--debug` == `-O2` == Clang+ASan/UBSan/LSan == GCC (exact checksum stdout match, zero UB/leaks).
+
+fn runDiffFuzzSuite(mut ctx: TestCtx, iters: u64, seed: u64) {
+    os.println(f"[diff-fuzz] generating & differentially executing {iters} random programs (seed={seed})")
+    var rng = Rng.new(seed)
+    for iter in 0..<iters {
+        let src = genRandomProgram(mut rng)
+        let fpath = ctx.nextTmp(f"dfuzz_{iter}", ".slc")
+        let _ = os.writeFile(fpath, src)
+        runDifferentialTarget(mut ctx, fpath, f"diff-fuzz/{iter}", String.new, false, true)
+        let _ = os.removeFile(fpath)
+    }
+}
+
+fn genRandomProgram(mut rng: Rng) -> String {
+    var out = String.from("""
+        package main
+
+        struct Acc {
+            a: u32
+            b: u32
+            tag: String
+        }
+
+        fn maybeVal(x: u32) -> u32 | None {
+            if (x & 3) == 0 { return none }
+            x ^ 0x5A5A
+        }
+
+    """)
+
+    // Generate 2 helper functions
+    for fi in 0..<2 {
+        out.push(f"fn helper{fi}(x: u32, y: u32) -> u32 {{\n")
+        out.push("    var v0: u32 = x\n")
+        out.push("    var v1: u32 = y\n")
+        out.push("    var v2: u32 = x ^ y\n")
+        out.push("    var xs = List[u32].new\n")
+        out.push("    defer xs.push(v0)\n")
+        let nStmts = 3 + rng.range(4)
+        for _ in 0..<nStmts {
+            genStmt(mut out, mut rng, 4, true)
+        }
+        out.push("    v0 + v1 * 3 + v2 * 7 + xs.len.u32\n")
+        out.push("}\n\n")
+    }
+
+    // Generate main()
+    out.push("pub fn main() {\n")
+    out.push(f"    var v0: u32 = {1 + rng.range(100)}\n")
+    out.push(f"    var v1: u32 = {1 + rng.range(100)}\n")
+    out.push(f"    var v2: u32 = {1 + rng.range(100)}\n")
+    out.push("    var xs = List[u32].new\n")
+    out.push("    var arr: [4]u32 = [1, 2, 3, 4]\n")
+    out.push("    var acc = Acc{a: v0, b: v1, tag: \"init\".toString}\n")
+    out.push("    defer printU64((v0.u64 ^ (v1.u64 << 16) ^ (v2.u64 << 32)) + xs.len.u64 + acc.tag.len.u64)\n")
+
+    let nMain = 5 + rng.range(6)
+    for _ in 0..<nMain {
+        genStmt(mut out, mut rng, 4, false)
+    }
+
+    out.push("    acc.a += helper0(v0, v1)\n")
+    out.push("    acc.b ^= helper1(v1, v2)\n")
+    out.push("    var sum: u64 = acc.a.u64 + acc.b.u64\n")
+    out.push("    for i in 0..<4 { sum = sum * 31 + arr[i].u64 }\n")
+    out.push("    for i in 0..<xs.len { sum = sum * 17 + xs[i].u64 }\n")
+    out.push("    printU64(sum)\n")
+    out.push("}\n")
+    out
+}
+
+fn pushIndent(mut out: String, indent: u32) {
+    for _ in 0..<indent { out.pushByte(' ') }
+}
+
+fn randVar(mut rng: Rng) -> Str {
+    if rng.range(3) {
+        0 => "v0"
+        1 => "v1"
+        _ => "v2"
+    }
+}
+
+fn genExpr(mut rng: Rng, depth: u32) -> String {
+    if depth == 0 {
+        if rng.chance(2, 3) {
+            return randVar(mut rng).toString
+        }
+        return f"{rng.range(64)}"
+    }
+    let lhs = genExpr(mut rng, depth - 1)
+    let rhs = genExpr(mut rng, depth - 1)
+    let op = rng.range(7)
+    if op {
+        0 => f"({lhs} + {rhs})"
+        1 => f"({lhs} - {rhs})"
+        2 => f"({lhs} * ({rhs} | 1))"
+        3 => f"({lhs} ^ {rhs})"
+        4 => f"({lhs} & {rhs})"
+        5 => f"({lhs} | {rhs})"
+        _ => f"({lhs} << ({rhs} & 7))"
+    }
+}
+
+fn genStmt(mut out: String, mut rng: Rng, indent: u32, inHelper: bool) {
+    let kind = rng.range(7)
+    if kind {
+        0 => {
+            // Arithmetic assignment
+            pushIndent(mut out, indent)
+            out.push(f"{randVar(mut rng)} = {genExpr(mut rng, 2)}\n")
+        }
+        1 => {
+            // Option + or coalesce
+            pushIndent(mut out, indent)
+            out.push(f"{randVar(mut rng)} += maybeVal({genExpr(mut rng, 1)}) or {1 + rng.range(50)}\n")
+        }
+        2 => {
+            // Multi-way if arm
+            pushIndent(mut out, indent)
+            out.push(f"if {randVar(mut rng)} & 3 {{\n")
+            pushIndent(mut out, indent + 4)
+            out.push(f"0 => {randVar(mut rng)} += {1 + rng.range(10)}\n")
+            pushIndent(mut out, indent + 4)
+            out.push(f"1 | 2 => {randVar(mut rng)} ^= {1 + rng.range(30)}\n")
+            pushIndent(mut out, indent + 4)
+            out.push(f"_ => {randVar(mut rng)} -= {1 + rng.range(10)}\n")
+            pushIndent(mut out, indent)
+            out.push("}\n")
+        }
+        3 => {
+            // Bounded loop with defer & optional break/continue + owned String allocation
+            let bound = 2 + rng.range(5)
+            pushIndent(mut out, indent)
+            out.push(f"for i in 0..<{bound} {{\n")
+            pushIndent(mut out, indent + 4)
+            out.push("let tmp = f\"iter_{i}_{v0}\"\n")
+            pushIndent(mut out, indent + 4)
+            out.push("defer xs.push(tmp.len.u32)\n")
+            pushIndent(mut out, indent + 4)
+            out.push(f"{randVar(mut rng)} += i.u32 + tmp.len.u32\n")
+            if rng.chance(1, 2) {
+                pushIndent(mut out, indent + 4)
+                out.push("if i == 2 { break }\n")
+            } else {
+                pushIndent(mut out, indent + 4)
+                out.push("if i == 1 { continue }\n")
+            }
+            pushIndent(mut out, indent + 4)
+            out.push(f"xs.push({randVar(mut rng)})\n")
+            pushIndent(mut out, indent)
+            out.push("}\n")
+        }
+        4 => {
+            // String allocation + f-string
+            pushIndent(mut out, indent)
+            out.push(f"let s = f\"v={{{randVar(mut rng)}}}:{{{genExpr(mut rng, 1)}}}\"\n")
+            pushIndent(mut out, indent)
+            out.push(f"{randVar(mut rng)} += s.len.u32\n")
+        }
+        5 => {
+            // Array/struct update in main, or early return in helper
+            if inHelper {
+                pushIndent(mut out, indent)
+                out.push(f"if ({randVar(mut rng)} & 15) == 7 {{ return {genExpr(mut rng, 1)} }}\n")
+            } else {
+                let idx = rng.range(4)
+                pushIndent(mut out, indent)
+                out.push(f"arr[{idx}] ^= {genExpr(mut rng, 1)}\n")
+                pushIndent(mut out, indent)
+                out.push("acc.tag.push(\"x\")\n")
+            }
+        }
+        _ => {
+            // Conditional branch
+            pushIndent(mut out, indent)
+            out.push(f"if {randVar(mut rng)} > {randVar(mut rng)} {{\n")
+            pushIndent(mut out, indent + 4)
+            out.push(f"{randVar(mut rng)} = {genExpr(mut rng, 1)}\n")
+            pushIndent(mut out, indent)
+            out.push("} else {\n")
+            pushIndent(mut out, indent + 4)
+            out.push(f"xs.push({genExpr(mut rng, 1)})\n")
+            pushIndent(mut out, indent)
+            out.push("}\n")
+        }
+    }
+}

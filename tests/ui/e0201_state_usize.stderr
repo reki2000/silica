@@ -1,0 +1,5 @@
+error[E0201]: `@state` struct field must be a fixed-size POD type (no `usize`/`isize`, pointers, slices, or heap types)
+  --> tests/ui/e0201_state_usize.slc:6:5
+   |
+ 6 |     n: usize
+   |     ^^^^^^^^

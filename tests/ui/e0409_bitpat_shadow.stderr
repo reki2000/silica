@@ -1,0 +1,5 @@
+error[E0409]: unreachable pattern shadowed by earlier arm
+  --> tests/ui/e0409_bitpat_shadow.slc:7:5
+   |
+ 7 |     0x76 => 2
+   |     ^^^^

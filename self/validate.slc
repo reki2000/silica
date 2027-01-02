@@ -642,3 +642,53 @@ fn breaksLoop(ast: Ast, eid: u32) -> bool {
         _ => false
     }
 }
+
+// Internal compiler invariant verifier (active in `--debug` compiler builds).
+// Checks structural consistency of `CheckedProg` between type/borrow checking and codegen.
+pub fn verifyCheckedIR(ast: Ast, prog: CheckedProg) {
+    debugAssertEq(prog.exprTypes.len.u64, ast.exprs.len.u64)
+    debugAssertEq(prog.exprRes.len.u64, ast.exprs.len.u64)
+    debugAssertEq(prog.stmtIsBorrow.len.u64, ast.stmts.len.u64)
+
+    let nTypes = prog.types.infos.len
+    debugAssertEq(prog.types.mangles.len.u64, nTypes.u64)
+    debugAssertEq(prog.types.dropCache.len.u64, nTypes.u64)
+
+    for ti in 0..<nTypes {
+        let info = prog.types.infos[ti]
+        if info.elem != NO_ID { debugAssert(info.elem.usize < nTypes) }
+        if info.key != NO_ID { debugAssert(info.key.usize < nTypes) }
+        if info.val != NO_ID { debugAssert(info.val.usize < nTypes) }
+        if info.elemsLen > 0 {
+            debugAssert((info.elemsStart + info.elemsLen).usize <= prog.types.elemPool.len)
+            for j in 0..<info.elemsLen {
+                let child = prog.types.elemPool[(info.elemsStart + j).usize]
+                debugAssert(child.usize < nTypes)
+            }
+        }
+    }
+
+    for fi in 0..<prog.funcs.len {
+        let fnInfo = prog.funcs[fi]
+        debugAssert(fnInfo.retType != NO_ID && fnInfo.retType != TY_ERROR && fnInfo.retType.usize < nTypes)
+        for pi in 0..<fnInfo.paramsLen {
+            let pt = prog.funcParams[(fnInfo.paramsStart + pi).usize].typeId
+            debugAssert(pt != NO_ID && pt != TY_ERROR && pt.usize < nTypes)
+        }
+    }
+
+    for si in 0..<prog.structs.len {
+        let st = prog.structs[si]
+        for fi in 0..<st.fieldsLen {
+            let ft = prog.structFields[(st.fieldsStart + fi).usize].typeId
+            debugAssert(ft != NO_ID && ft != TY_ERROR && ft.usize < nTypes)
+        }
+    }
+
+    for ei in 0..<prog.exprTypes.len {
+        let et = prog.exprTypes[ei]
+        if et != NO_ID {
+            debugAssert(et.usize < nTypes)
+        }
+    }
+}

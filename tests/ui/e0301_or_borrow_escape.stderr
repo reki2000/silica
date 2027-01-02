@@ -1,0 +1,5 @@
+error[E0301]: cannot return a borrow of a local variable
+  --> tests/ui/e0301_or_borrow_escape.slc:10:30
+   |
+ 10 |     let n = x or e => return e.msg.asStr
+   |                              ^^^^^^^^^^^

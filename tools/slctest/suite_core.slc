@@ -1,0 +1,717 @@
+package slctest
+
+// Core test suites:
+// 1. --self-test (Wave 1-4)
+// 2. syntax (tests/syntax/ok.txt, err.txt)
+// 3. check (tests/check/ok.txt + --emit-c -fsyntax-only, err.txt)
+// 4. ui (tests/ui/*.slc with .stderr snapshots)
+// 5. run (auto-discovered tests/run/*.slc + packages + examples, differential execution across --debug / -O2 / Clang+ASan+UBSan / GCC)
+// 6. traps & edge semantics
+// 7. cli, ffi, warnings, lsp, bindgen, wasm
+
+const C_WARN_FLAGS: Str = "-std=gnu11 -Wall -Wextra -Wno-unused-parameter -Wno-unused-function -Wno-unused-variable -Wno-unused-but-set-variable -Wno-unused-label"
+
+fn runSelfTestSuite(mut ctx: TestCtx) {
+    os.println("[core 1/7] --self-test")
+    let r = runSlc(mut ctx, String.from("--self-test"), 30)
+    if r.code != 0 {
+        ctx.recordFail(move f"--self-test exited {r.code}: {headLines(r.stderr, 8)}")
+        return
+    }
+    let waves: [4]Str = ["SLC1_WAVE1_SELF_TEST_OK", "SLC1_WAVE2_SELF_TEST_OK", "SLC1_WAVE3_SELF_TEST_OK", "SLC1_WAVE4_SELF_TEST_OK"]
+    for i in 0..<4 {
+        if strContains(r.stdout, waves[i]) {
+            ctx.ok()
+        } else {
+            ctx.recordFail(move f"--self-test missing {waves[i]}")
+        }
+    }
+}
+
+fn runSyntaxSuite(mut ctx: TestCtx) {
+    os.println("[core 2/7] syntax (ok.txt / err.txt)")
+    runSyntaxFile(mut ctx, String.from("tests/syntax/ok.txt"), false)
+    runSyntaxFile(mut ctx, String.from("tests/syntax/err.txt"), true)
+}
+
+fn runSyntaxFile(mut ctx: TestCtx, path: String, wantErr: bool) {
+    let content = os.readFile(path) or {
+        ctx.recordFail(move f"missing {path}")
+        return
+    }
+    let secs = splitSections(content)
+    for i in 0..<secs.len {
+        let fpath = ctx.nextTmp("syn", ".slc")
+        let _ = os.writeFile(fpath, secs[i].body)
+        let r = runSlc(mut ctx, f"parse {shellQuote(fpath)}", 10)
+        let _ = os.removeFile(fpath)
+        if r.timedOut {
+            ctx.recordFail(move f"syntax/{path}/{secs[i].header}: parser timed out")
+            continue
+        }
+        let combined = f"{r.stdout}\n{r.stderr}"
+        let rejected = strContains(combined, "[E0101]")
+        if !rejected && !strContains(combined, "[E0199]") && !strContains(combined, "parsed 1 file") {
+            ctx.recordFail(move f"syntax/{path}/{secs[i].header}: unexpected output: {headLines(combined, 4)}")
+            continue
+        }
+        if rejected != wantErr {
+            ctx.recordFail(move f"syntax/{path}/{secs[i].header}: rejected={rejected} want={wantErr}\n{headLines(combined, 4)}")
+        } else {
+            ctx.ok()
+        }
+    }
+}
+
+fn runCheckSuite(mut ctx: TestCtx) {
+    os.println("[core 3/7] checker (ok.txt + C syntax check / err.txt)")
+    // ok.txt: must pass `slc check` AND `--emit-c --portable-c` + `cc -fsyntax-only`
+    let okContent = os.readFile("tests/check/ok.txt") or {
+        ctx.recordFail(move String.from("missing tests/check/ok.txt"))
+        return
+    }
+    let okSecs = splitSections(okContent)
+    let cc = if ctx.ccClang.len > 0 { ctx.ccClang.clone } else { ctx.ccGcc.clone }
+    for i in 0..<okSecs.len {
+        let fpath = ctx.nextTmp("chkok", ".slc")
+        let cpath = ctx.nextTmp("chkok", ".c")
+        let _ = os.writeFile(fpath, okSecs[i].body)
+        let r = runSlc(mut ctx, f"check {shellQuote(fpath)}", 15)
+        if r.code != 0 {
+            ctx.recordFail(move f"check/ok/{okSecs[i].header}: {headLines(r.stderr, 6)}")
+        } else {
+            ctx.ok()
+            // Also verify codegen emits syntactically valid C!
+            let rc = runSlc(mut ctx, f"build --emit-c --portable-c {shellQuote(fpath)} -o {shellQuote(cpath)}", 15)
+            if rc.code != 0 {
+                ctx.recordFail(move f"check/ok/{okSecs[i].header} emit-c failed: {headLines(rc.stderr, 6)}")
+            } else if cc.len > 0 {
+                let rs = runShell(mut ctx, f"{shellQuote(cc)} -std=gnu11 -fsyntax-only -w {shellQuote(cpath)}", 15)
+                if rs.code != 0 {
+                    ctx.recordFail(move f"check/ok/{okSecs[i].header} C -fsyntax-only failed: {headLines(rs.stderr, 6)}")
+                } else {
+                    ctx.ok()
+                }
+            }
+        }
+        let _ = os.removeFile(fpath)
+        let _ = os.removeFile(cpath)
+    }
+
+    // err.txt: exact sorted unique error codes must match header
+    let errContent = os.readFile("tests/check/err.txt") or {
+        ctx.recordFail(move String.from("missing tests/check/err.txt"))
+        return
+    }
+    let errSecs = splitSections(errContent)
+    for i in 0..<errSecs.len {
+        let hdr = strTrim(errSecs[i].header)
+        var sp: usize = 0
+        for sp < hdr.len && hdr.byteAt(sp) != ' ' { sp += 1 }
+        let name = String.fromSlice(hdr, 0, sp)
+        let wantCodes = if sp < hdr.len { strTrim(String.fromSlice(hdr, sp + 1, hdr.len)) } else { String.new }
+        let fpath = ctx.nextTmp("chkerr", ".slc")
+        let _ = os.writeFile(fpath, errSecs[i].body)
+        let r = runSlc(mut ctx, f"check {shellQuote(fpath)}", 15)
+        let _ = os.removeFile(fpath)
+        if r.timedOut {
+            ctx.recordFail(move f"check/err/{name}: timed out")
+            continue
+        }
+        let got = extractErrorCodes(r.stderr)
+        if got == wantCodes {
+            ctx.ok()
+        } else {
+            ctx.recordFail(move f"check/err/{name}: got '{got}', want '{wantCodes}'\n{headLines(r.stderr, 6)}")
+        }
+    }
+}
+
+fn runUiSuite(mut ctx: TestCtx) {
+    os.println("[core 4/7] UI diagnostic fixtures & .stderr snapshots")
+    let files = listSlcFiles("tests/ui")
+    for i in 0..<files.len {
+        let path = files[i]
+        let base = stripSlcExt(baseName(path))
+        // Extract expected code from filename prefix `eNNNN_...`
+        var wantCode = String.from("E0201")
+        if base.len >= 5 && base.byteAt(0) == 'e' {
+            wantCode = f"E{String.fromSlice(base, 1, 5)}"
+        }
+        let r = runSlc(mut ctx, f"check {shellQuote(path)}", 15)
+        if r.code == 0 || !strContains(r.stderr, f"[{wantCode}]") {
+            ctx.recordFail(move f"ui/{base}: expected [{wantCode}], rc={r.code}, stderr={headLines(r.stderr, 4)}")
+            continue
+        }
+        ctx.ok()
+
+        // Snapshot comparison against tests/ui/<base>.stderr
+        let snapPath = f"tests/ui/{base}.stderr"
+        if ctx.updateSnapshots {
+            let _ = os.writeFile(snapPath, r.stderr)
+            ctx.ok()
+        } else if os.readFile(snapPath) {
+            wantSnap: String => {
+                if r.stderr == wantSnap {
+                    ctx.ok()
+                } else {
+                    ctx.recordFail(move f"ui/{base}: snapshot mismatch (run with --update-snapshots to accept)\n--- want ---\n{headLines(wantSnap, 6)}\n--- got ---\n{headLines(r.stderr, 6)}")
+                }
+            }
+            none => {
+                ctx.recordFail(move f"ui/{base}: missing snapshot {snapPath} (run with --update-snapshots)")
+            }
+        }
+    }
+}
+
+struct RunDirectives {
+    expectStdout: String
+    hasExpectStdout: bool
+    skipRun: bool
+    skipSan: bool
+}
+
+fn parseRunDirectives(path: String) -> RunDirectives {
+    var d = RunDirectives{
+        expectStdout: String.new,
+        hasExpectStdout: false,
+        skipRun: false,
+        skipSan: false,
+    }
+    if os.isDir(path) { return d }
+    let src = os.readFile(path) or return d
+    let lines = splitLines(src)
+    let limit = if lines.len < 12 { lines.len } else { 12 }
+    for i in 0..<limit {
+        let line = strTrim(lines[i])
+        if strStartsWith(line, "// @expect-stdout:") {
+            d.expectStdout = strTrim(String.fromSlice(line, 18, line.len))
+            d.hasExpectStdout = true
+        } else if strStartsWith(line, "// @skip-run") {
+            d.skipRun = true
+        } else if strStartsWith(line, "// @skip-san") {
+            d.skipSan = true
+        }
+    }
+    d
+}
+
+fn runDifferentialTarget(mut ctx: TestCtx, path: String, label: String, expectOut: String, hasExpect: bool, allowSan: bool) {
+    // 1. Run with --debug
+    let rDbg = runSlc(mut ctx, f"run --debug {shellQuote(path)}", 60)
+    if rDbg.code != 0 {
+        ctx.recordFail(move f"run --debug {label}: rc={rDbg.code} {headLines(rDbg.stderr, 8)}")
+        return
+    }
+    ctx.ok()
+
+    let normDbg = normalizeWs(rDbg.stdout)
+    if hasExpect {
+        if normDbg == expectOut {
+            ctx.ok()
+        } else {
+            ctx.recordFail(move f"run {label} stdout mismatch: got '{normDbg}', want '{expectOut}'")
+        }
+    }
+
+    // 2. Run with -O2 and verify exact stdout match with --debug
+    let rOpt = runSlc(mut ctx, f"run -O2 {shellQuote(path)}", 60)
+    if rOpt.code != 0 {
+        ctx.recordFail(move f"run -O2 {label}: rc={rOpt.code} {headLines(rOpt.stderr, 8)}")
+    } else if rOpt.stdout != rDbg.stdout {
+        ctx.recordFail(move f"diff --debug vs -O2 {label}: stdout differs")
+    } else {
+        ctx.ok()
+    }
+
+    // 3. Emit portable C
+    let cfile = ctx.nextTmp(sanitizeName(label), ".c")
+    let rEmit = runSlc(mut ctx, f"build --emit-c --portable-c {shellQuote(path)} -o {shellQuote(cfile)}", 30)
+    if rEmit.code != 0 {
+        ctx.recordFail(move f"emit-c --portable-c {label}: {headLines(rEmit.stderr, 8)}")
+        let _ = os.removeFile(cfile)
+        return
+    }
+    ctx.ok()
+
+    // 4. Compile & run with Clang (-Wall -Wextra + ASan/UBSan/LSan when available)
+    if ctx.ccClang.len > 0 {
+        let exeClang = ctx.nextTmp("clang", "")
+        var sanFlags = String.new
+        if allowSan && ctx.hasSan {
+            sanFlags = String.from("-g -fsanitize=address,undefined -fno-sanitize-recover=undefined")
+        }
+        let buildCmd = f"{shellQuote(ctx.ccClang)} {C_WARN_FLAGS} {sanFlags} {shellQuote(cfile)} -lm -pthread -o {shellQuote(exeClang)}"
+        let rBuild = runShell(mut ctx, buildCmd, 60)
+        if rBuild.code != 0 {
+            ctx.recordFail(move f"clang build {label}: {headLines(rBuild.stderr, 10)}")
+        } else {
+            let rExec = runShell(mut ctx, shellQuote(exeClang), 60)
+            if rExec.code != 0 {
+                ctx.recordFail(move f"clang+san exec {label}: rc={rExec.code} {headLines(rExec.stderr, 10)}")
+            } else if rExec.stdout != rDbg.stdout {
+                ctx.recordFail(move f"diff --debug vs clang {label}: stdout differs")
+            } else {
+                ctx.ok()
+            }
+        }
+        let _ = os.removeFile(exeClang)
+    }
+
+    // 5. Compile & run with GCC (-Wall -Wextra)
+    if ctx.ccGcc.len > 0 {
+        let exeGcc = ctx.nextTmp("gcc", "")
+        let buildCmd = f"{shellQuote(ctx.ccGcc)} {C_WARN_FLAGS} -O2 {shellQuote(cfile)} -lm -pthread -o {shellQuote(exeGcc)}"
+        let rBuild = runShell(mut ctx, buildCmd, 60)
+        if rBuild.code != 0 {
+            ctx.recordFail(move f"gcc build {label}: {headLines(rBuild.stderr, 10)}")
+        } else {
+            let rExec = runShell(mut ctx, shellQuote(exeGcc), 60)
+            if rExec.code != 0 {
+                ctx.recordFail(move f"gcc exec {label}: rc={rExec.code} {headLines(rExec.stderr, 10)}")
+            } else if rExec.stdout != rDbg.stdout {
+                ctx.recordFail(move f"diff --debug vs gcc {label}: stdout differs")
+            } else {
+                ctx.ok()
+            }
+        }
+        let _ = os.removeFile(exeGcc)
+    }
+
+    let _ = os.removeFile(cfile)
+}
+
+fn runRunSuite(mut ctx: TestCtx) {
+    os.println("[core 5/7] run tests & examples (auto-discovered, differential + sanitizers)")
+    let files = listSlcFiles("tests/run")
+    for i in 0..<files.len {
+        let path = files[i]
+        let name = stripSlcExt(baseName(path))
+        let dir = parseRunDirectives(path)
+        if dir.skipRun {
+            ctx.skipped()
+            continue
+        }
+        // Known expected outputs for stdout-printing core tests (can also be overridden via // @expect-stdout:)
+        var expect = dir.expectStdout.clone
+        var hasExp = dir.hasExpectStdout
+        if !hasExp {
+            if name {
+                "syntax_core" => {
+                    expect = String.from("10 11 12 13 14 15 1 2 3 4 2 3 9 2 1 77 4 0 122 2 26 0")
+                    hasExp = true
+                }
+                "optional" => {
+                    expect = String.from("4 none none 10 20 none 2 none 5 none 1 0 3 none 3 none 7 none 4 5 0 0 4 none other 12 2 104 green none 1 3 label 9 1 known")
+                    hasExp = true
+                }
+                "function_pointers" => {
+                    expect = String.from("3 5 42 24 9 12 2 11 4 4 8 6 hello 42 36 11 same")
+                    hasExp = true
+                }
+                "syntax_full" => {
+                    expect = String.from("21 11 49 5 0 41 10 24 1 7 1231 123 66 7 2 4 6 5")
+                    hasExp = true
+                }
+                _ => {}
+            }
+        }
+        runDifferentialTarget(mut ctx, path, name, expect, hasExp, !dir.skipSan)
+    }
+
+    // Multi-file package test and examples
+    runDifferentialTarget(mut ctx, String.from("tests/run/packages/app"), String.from("packages/app"), String.new, false, true)
+    runDifferentialTarget(mut ctx, String.from("examples/sm83/sm83.slc"), String.from("examples/sm83"), String.new, false, true)
+    runDifferentialTarget(mut ctx, String.from("examples/jit_vm/main.slc"), String.from("examples/jit_vm"), String.new, false, true)
+    runDifferentialTarget(mut ctx, String.from("examples/mini_lang"), String.from("examples/mini_lang"), String.new, false, true)
+}
+
+fn runTrapsAndSemanticsSuite(mut ctx: TestCtx) {
+    os.println("[core 6/7] runtime traps, release asserts, copy/temp/parser/main checks")
+
+    // 1. Debug runtime traps
+    let trapContent = os.readFile("tests/run/traps.txt") or {
+        ctx.recordFail(move String.from("missing tests/run/traps.txt"))
+        return
+    }
+    let traps = splitSections(trapContent)
+    for i in 0..<traps.len {
+        let hdr = traps[i].header
+        var barPos: usize = 0
+        var foundBar = false
+        for j in 0..<hdr.len {
+            if hdr.byteAt(j) == '|' {
+                barPos = j
+                foundBar = true
+                break
+            }
+        }
+        let name = if foundBar { strTrim(String.fromSlice(hdr, 0, barPos)) } else { hdr.clone }
+        let want = if foundBar && barPos + 1 < hdr.len { strTrim(String.fromSlice(hdr, barPos + 1, hdr.len)) } else { String.new }
+        let fpath = ctx.nextTmp("trap", ".slc")
+        let _ = os.writeFile(fpath, traps[i].body)
+        let r = runSlc(mut ctx, f"run --debug {shellQuote(fpath)}", 20)
+        let _ = os.removeFile(fpath)
+        let combined = f"{r.stdout}\n{r.stderr}"
+        if r.code == 1 && strContainsString(combined, f"{fpath}:") && strContainsString(combined, want) {
+            ctx.ok()
+        } else {
+            ctx.recordFail(move f"trap/{name}: rc={r.code}, want '{want}', out={headLines(combined, 4)}")
+        }
+    }
+
+    // 2. Release build elides debugAssert condition
+    let relPath = ctx.nextTmp("rel_assert", ".slc")
+    let _ = os.writeFile(relPath, "package main\nfn no() -> bool { os.println(\"CALLED\"); false }\npub fn main() {\n    debugAssert(no())\n    debugAssertEq(1, 2)\n    os.println(\"OK\")\n}\n")
+    let rRel = runSlc(mut ctx, f"run -O2 {shellQuote(relPath)}", 20)
+    let _ = os.removeFile(relPath)
+    if rRel.code == 0 && normalizeWs(rRel.stdout) == "OK" {
+        ctx.ok()
+    } else {
+        ctx.recordFail(move f"release debugAssert elision: rc={rRel.code} out='{rRel.stdout}'")
+    }
+
+    // 3. Copy error cases
+    checkCopyFail(mut ctx, "copyFrom", "let b = a.clone\n    a[0..<n].copyFrom(b[0..<4])")
+    checkCopyFail(mut ctx, "bounds check", "a.copyWithin(0, 6, n)")
+    checkCopyFail(mut ctx, "E0201", "let b: [4]u32 = [0, 0, 0, 0]\n    a.copyFrom(b)")
+
+    // 4. Temporary parts/slices rejection
+    let tempCases: [7]Str = [
+        "arr()[1].len.u64.assertEq(2)",
+        "mk().name.len.u64.assertEq(3)",
+        "mk().n.u64.assertEq(5)",
+        "mk().a[1].len.u64.assertEq(2)",
+        "tup().1.u64.assertEq(4)",
+        "let s = plain()[0..<2]\n    s[1].u64.assertEq(2)",
+        "let s = list().asSlice\n    s.len.u64.assertEq(0)",
+    ]
+    for i in 0..<7 {
+        let fpath = ctx.nextTmp("temp_rej", ".slc")
+        let src = f"""
+            package main
+            struct S {{ name: String, n: u32, a: [2]String }}
+            fn arr() -> [2]String = ["x".toString, "yz".toString]
+            fn mk() -> S = S{{name: "abc".toString, n: 5, a: arr()}}
+            fn plain() -> [3]u32 = [1, 2, 3]
+            fn tup() -> (String, u32) = ("abc".toString, 4)
+            fn list() -> List[u32] = List[u32].new
+            pub fn main() {{
+                {tempCases[i]}
+            }}
+        """
+        let _ = os.writeFile(fpath, src)
+        let r = runSlc(mut ctx, f"check {shellQuote(fpath)}", 10)
+        let _ = os.removeFile(fpath)
+        if r.code != 0 && strContains(r.stderr, "temporary") {
+            ctx.ok()
+        } else {
+            ctx.recordFail(move f"temporary reject #{i}: rc={r.code} {headLines(r.stderr, 4)}")
+        }
+    }
+
+    // 5. Parser progress (no stall on malformed separators)
+    let stallCases: [5]Str = [
+        "extern \"C\" {\n    fn a(), fn b()\n}",
+        "interface I {\n    fn a(), fn b()\n}",
+        "fn f() {\n    let s = S{; a: 1}\n}",
+        "extern fn a(v: i32) i32\nextern fn b(x: u32, y: u32) u32",
+        "extern \"C\" fn a(x: u32, y: u32) u32",
+    ]
+    for i in 0..<5 {
+        let fpath = ctx.nextTmp("stall", ".slc")
+        let _ = os.writeFile(fpath, f"package main\n{stallCases[i]}\npub fn main() {{}}\n")
+        let r = runSlc(mut ctx, f"check {shellQuote(fpath)}", 5)
+        let _ = os.removeFile(fpath)
+        if r.timedOut {
+            ctx.recordFail(move f"parser stalled on case #{i}")
+        } else if r.code != 0 && strContains(r.stderr, "error[") {
+            ctx.ok()
+        } else {
+            ctx.recordFail(move f"parser progress #{i}: rc={r.code} {headLines(r.stderr, 4)}")
+        }
+    }
+
+    // 6. main exit codes & invalid main signatures
+    checkMainExit(mut ctx, 3, "fn main() -> i32 { 3 }")
+    checkMainExit(mut ctx, 0, "fn main() -> i32 { 0 }")
+    checkMainExit(mut ctx, 0, "fn main() { let _ = 3 }")
+    checkMainExit(mut ctx, 4, "fn main() -> i32 {\n    let s = String.from(\"x\")\n    if s.len == 1 { return 4 }\n    0\n}")
+    checkMainExit(mut ctx, 5, "fn main() -> i32 { os.exit(5) }")
+
+    let badMains: [2]Str = ["fn main() -> u32 { 3 }", "fn main(x: i32) { let _ = x }"]
+    for i in 0..<2 {
+        let fpath = ctx.nextTmp("badmain", ".slc")
+        let _ = os.writeFile(fpath, f"package main\n{badMains[i]}\n")
+        let r = runSlc(mut ctx, f"check {shellQuote(fpath)}", 10)
+        let _ = os.removeFile(fpath)
+        if r.code != 0 && strContains(r.stderr, "E0201") {
+            ctx.ok()
+        } else {
+            ctx.recordFail(move f"bad main #{i}: rc={r.code} {headLines(r.stderr, 4)}")
+        }
+    }
+}
+
+fn checkCopyFail(mut ctx: TestCtx, want: Str, body: Str) {
+    let fpath = ctx.nextTmp("copyfail", ".slc")
+    let src = f"package main\npub fn main() {{\n    var a: [8]u32\n    let n = a[0].usize + 3\n    n.u64.assertEq(3)\n    {body}\n}}\n"
+    let _ = os.writeFile(fpath, src)
+    let r = runSlc(mut ctx, f"run --debug {shellQuote(fpath)}", 20)
+    let _ = os.removeFile(fpath)
+    let combined = f"{r.stdout}\n{r.stderr}"
+    if r.code != 0 && strContains(combined, want) {
+        ctx.ok()
+    } else {
+        ctx.recordFail(move f"copy fail ({want}): rc={r.code} {headLines(combined, 4)}")
+    }
+}
+
+fn checkMainExit(mut ctx: TestCtx, wantRc: i32, body: Str) {
+    let fpath = ctx.nextTmp("mainexit", ".slc")
+    let _ = os.writeFile(fpath, f"package main\n{body}\n")
+    let r = runSlc(mut ctx, f"run {shellQuote(fpath)}", 20)
+    let _ = os.removeFile(fpath)
+    if r.code == wantRc {
+        ctx.ok()
+    } else {
+        ctx.recordFail(move f"main exit: got {r.code}, want {wantRc}\n{headLines(r.stderr, 4)}")
+    }
+}
+
+fn runCliSuite(mut ctx: TestCtx) {
+    os.println("[core 7/7] CLI, FFI ABI, warnings, LSP, bindgen, wasm")
+
+    // 1. --version & PATH stdlib lookup
+    let rVer = runSlc(mut ctx, String.from("--version"), 10)
+    if rVer.code == 0 && strStartsWith(rVer.stdout, "slc ") {
+        ctx.ok()
+    } else {
+        ctx.recordFail(move f"--version failed: {rVer.stdout} {rVer.stderr}")
+    }
+
+    let rPath = runShell(mut ctx, f"cd {shellQuote(ctx.tmpDir)} && PATH=\"$(dirname {shellQuote(ctx.slcAbs)}):$PATH\" \"$(basename {shellQuote(ctx.slcAbs)})\" check \"$(pwd)/tests/run/gpu_ring.slc\" 2>&1 || PATH=\"$(dirname {shellQuote(ctx.slcAbs)}):$PATH\" \"$(basename {shellQuote(ctx.slcAbs)})\" check {shellQuote(f"{ctx.tmpDir}/../tests/run/gpu_ring.slc")}", 15)
+    let slcDirCmd = f"D=$(dirname {shellQuote(ctx.slcAbs)}); B=$(basename {shellQuote(ctx.slcAbs)}); F=$(realpath tests/run/gpu_ring.slc); cd {shellQuote(ctx.tmpDir)} && PATH=\"$D:$PATH\" \"$B\" check \"$F\""
+    let rPathOk = runShell(mut ctx, slcDirCmd, 15)
+    if rPathOk.code == 0 {
+        ctx.ok()
+    } else {
+        ctx.recordFail(move f"slc from PATH: {headLines(rPathOk.stderr, 4)} {headLines(rPath.stderr, 2)}")
+    }
+
+    // 2. @export(c) linkage + C struct-by-value ABI
+    let bvSlc = ctx.nextTmp("byval", ".slc")
+    let bvC = ctx.nextTmp("byval_gen", ".c")
+    let bvHost = ctx.nextTmp("byval_host", ".c")
+    let bvExe = ctx.nextTmp("byval", "")
+    let _ = os.writeFile(bvSlc, """
+        package main
+        @repr(c)
+        struct Pair { x: u8, y: f64 }
+        bitstruct Flags: u32 { lo: u4, hi: u28 }
+        @repr(c)
+        struct Pack { a: [20]u32, n: u64 }
+        extern "C" {
+            fn c_ask(before: u32, big: Pack, pair: Pair, flags: Flags, after: u32) -> u32
+        }
+        @export(C)
+        pub fn silica_sum(before: u32, big: Pack, pair: Pair, flags: Flags, after: u32) -> u32 {
+            before + big.a[0] + big.a[19] + big.n.u32 + pair.x + pair.y.u32 + flags.lo + flags.hi.u32 + after
+        }
+        fn made() -> Pack = Pack{a: [5; 20], n: 7}
+        pub fn main() {
+            let flags = Flags{lo: 3, hi: 4}
+            let pack = made()
+            let pair = Pair{x: 1, y: 2.0}
+            printU64(silica_sum(10, pack, pair, flags, 20).u64)
+            printU64(unsafe { c_ask(10, pack, pair, flags, 20) }.u64)
+            printU64(unsafe { c_ask(10, made(), Pair{x: 1, y: 2.0}, flags, 21) }.u64)
+        }
+    """)
+    let _ = os.writeFile(bvHost, """
+        #include <stdint.h>
+        typedef struct { uint32_t a[20]; uint64_t n; } Pack;
+        typedef struct { uint8_t x; double y; } Pair;
+        uint32_t silica_sum(uint32_t before, Pack big, Pair pair, uint32_t flags, uint32_t after);
+        uint32_t c_ask(uint32_t before, Pack big, Pair pair, uint32_t flags, uint32_t after) {
+            if (big.a[19] != 5 || big.n != 7 || pair.y != 2.0) return 0;
+            big.a[0] = 6;
+            return silica_sum(before, big, pair, flags, after);
+        }
+    """)
+    let cc = if ctx.ccClang.len > 0 { ctx.ccClang.clone } else { ctx.ccGcc.clone }
+    let rBvEmit = runSlc(mut ctx, f"build --emit-c --portable-c {shellQuote(bvSlc)} -o {shellQuote(bvC)}", 20)
+    if rBvEmit.code == 0 {
+        let genC = os.readFile(bvC) or String.new
+        if strContains(genC, "SLC_EXPORT uint32_t silica_sum(") { ctx.ok() } else { ctx.recordFail(move String.from("@export(C) missing SLC_EXPORT")) }
+        let rBvLink = runShell(mut ctx, f"{shellQuote(cc)} -std=gnu11 -w {shellQuote(bvC)} {shellQuote(bvHost)} -lm -pthread -o {shellQuote(bvExe)} && {shellQuote(bvExe)}", 30)
+        if rBvLink.code == 0 && normalizeWs(rBvLink.stdout) == "57 58 59" {
+            ctx.ok()
+        } else {
+            ctx.recordFail(move f"C struct-by-value ABI: rc={rBvLink.code} out='{rBvLink.stdout}' err='{headLines(rBvLink.stderr, 4)}'")
+        }
+    } else {
+        ctx.recordFail(move f"byval emit-c: {headLines(rBvEmit.stderr, 4)}")
+    }
+    let _ = os.removeFile(bvSlc)
+    let _ = os.removeFile(bvC)
+    let _ = os.removeFile(bvHost)
+    let _ = os.removeFile(bvExe)
+
+    // 3. @inline reaches generated C (including generics)
+    let inlSlc = ctx.nextTmp("inline", ".slc")
+    let inlC = ctx.nextTmp("inline", ".c")
+    let _ = os.writeFile(inlSlc, """
+        package main
+        @inline(always)
+        fn first[T](x: T) -> T = x
+        @inline(never)
+        fn second(x: u32) -> u32 = x
+        @inline
+        fn third(x: u32) -> u32 = x
+        pub fn main() { printU64((first(1.u32) + second(2) + third(3)).u64) }
+    """)
+    let rInl = runSlc(mut ctx, f"build --emit-c {shellQuote(inlSlc)} -o {shellQuote(inlC)}", 15)
+    let inlText = os.readFile(inlC) or String.new
+    if rInl.code == 0 && strContains(inlText, "SLC_ALWAYS_INLINE uint32_t slc_fn_first__u32(") && strContains(inlText, "SLC_NOINLINE uint32_t slc_fn_second(") && strContains(inlText, "inline uint32_t slc_fn_third(") {
+        ctx.ok()
+    } else {
+        ctx.recordFail(move String.from("@inline attributes missing from generated C"))
+    }
+    let _ = os.removeFile(inlSlc)
+    let _ = os.removeFile(inlC)
+
+    // 4. Warnings W0202 (needless literal conversions) & W0204 (large copies & cascades)
+    let w202Path = ctx.nextTmp("w0202", ".slc")
+    let _ = os.writeFile(w202Path, "package main\npub fn main() {\n    let x: u32 = 5\n    let n = 1.u32 << 2\n    printU64((x & (1.u32 << n) | (sizeOf(u32).u32 - 1)).u64)\n}\n")
+    let rW202 = runSlc(mut ctx, f"check {shellQuote(w202Path)}", 15)
+    let _ = os.removeFile(w202Path)
+    if rW202.code == 0 && countPrefixLines(rW202.stderr, "warning[W0202]") == 2 {
+        ctx.ok()
+    } else {
+        ctx.recordFail(move f"W0202 count mismatch: {rW202.stderr}")
+    }
+
+    let w204Path = ctx.nextTmp("w0204", ".slc")
+    let _ = os.writeFile(w204Path, """
+        package main
+        struct Big { v: [40]u32, x: u32 }
+        struct Named { name: String, x: u32 }
+        fn set(c: bool) {
+            var b = Big{v: [0; 40], x: 0}
+            var n = Named{name: String.new, x: 0}
+            if c { b ..x = 1 } else { b ..x = 2 }
+            if n.x { 0 => n ..x = 1, _ => {} }
+            unsafe { n ..x = 2 }
+            for _ in 0..<2 { if c { n ..x = 3 } }
+            defer { if c { n ..x = 4 } }
+            { b ..x = n.x }
+            if c { n ..x = 5 }
+        }
+        pub fn main() {
+            var b = Big{v: [0; 40], x: 0}
+            let taken = if true { b ..x = 1 } else { Big{v: [0; 40], x: 2} }
+            b.x = 3
+            set(taken.x == 1)
+        }
+    """)
+    let rW204 = runSlc(mut ctx, f"check {shellQuote(w204Path)}", 15)
+    let _ = os.removeFile(w204Path)
+    if rW204.code == 0 && countPrefixLines(rW204.stderr, "warning[W0204]") == 1 {
+        ctx.ok()
+    } else {
+        ctx.recordFail(move f"W0204 cascade count mismatch: {rW204.stderr}")
+    }
+
+    // 5. os.readLine & os.readBytes & f-string error span
+    let rlSlc = ctx.nextTmp("readline", ".slc")
+    let rlExe = ctx.nextTmp("readline", "")
+    let _ = os.writeFile(rlSlc, "package main\nfn main() {\n    for { let line = os.readLine() or break\n        os.println(f\"[{line}]\") }\n    assertTrue(os.readLine() is None)\n}\n")
+    let rRl = runShell(mut ctx, f"{shellQuote(ctx.slc)} build {shellQuote(rlSlc)} -o {shellQuote(rlExe)} && printf 'one\\r\\n\\nlast' | {shellQuote(rlExe)}", 20)
+    if rRl.code == 0 && rRl.stdout == "[one]\n[]\n[last]\n" {
+        ctx.ok()
+    } else {
+        ctx.recordFail(move f"os.readLine: rc={rRl.code} got='{rRl.stdout}'")
+    }
+    let _ = os.removeFile(rlSlc)
+    let _ = os.removeFile(rlExe)
+
+    let fsSlc = ctx.nextTmp("fstr_err", ".slc")
+    let _ = os.writeFile(fsSlc, "package a\nfn f(a: u32) {\n    os.println(f\"{a} {zz}\")\n}\n")
+    let rFs = runSlc(mut ctx, f"check {shellQuote(fsSlc)}", 10)
+    if strContainsString(rFs.stderr, f"{fsSlc}:3:23") {
+        ctx.ok()
+    } else {
+        ctx.recordFail(move f"f-string error span: {headLines(rFs.stderr, 4)}")
+    }
+    let _ = os.removeFile(fsSlc)
+
+    // 6. LSP session
+    let lspScript = f"""
+        lsp_msg() {{ printf 'Content-Length: %d\\r\\n\\r\\n%s' "${{#1}}" "$1"; }}
+        lsp_at() {{ lsp_msg '{{"jsonrpc":"2.0","id":'"$1"',"method":"textDocument/'"$2"'","params":{{"textDocument":{{"uri":"file:///no/a%20b.slc"}},"position":{{"line":'"$3"',"character":'"$4"'}}}}}}'; }}
+        src='package a\\n\\n/// Adds.\\nfn add(a: u32, b: u32) -> u32 = a + b\\n\\nfn main() {{\\n    let p = add(1, 2)\\n    os.println(f\\"{{p}}\\")\\n'
+        {{
+            lsp_msg '{{"jsonrpc":"2.0","id":1,"method":"initialize","params":{{}}}}'
+            lsp_msg '{{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{{"textDocument":{{"uri":"file:///no/a%20b.slc","text":"'"$src"'    let s = zz\\n}}\\n"}}}}}}'
+            lsp_msg '{{"jsonrpc":"2.0","method":"textDocument/didChange","params":{{"textDocument":{{"uri":"file:///no/a%20b.slc"}},"contentChanges":[{{"text":"'"$src"'    \\"\\".toString.\\n}}\\n"}}]}}}}'
+            lsp_at 2 hover 6 13
+            lsp_at 3 definition 7 18
+            lsp_at 4 completion 8 16
+            lsp_at 5 documentSymbol 0 0
+            lsp_msg '{{"jsonrpc":"2.0","method":"textDocument/didChange","params":{{"textDocument":{{"uri":"file:///no/a%20b.slc"}},"contentChanges":[{{"text":"'"$src"'}}\\n"}}]}}}}'
+            lsp_msg '{{"jsonrpc":"2.0","id":6,"method":"shutdown"}}'
+            lsp_msg '{{"jsonrpc":"2.0","method":"exit"}}'
+        }} | {shellQuote(ctx.slc)} lsp
+    """
+    let rLsp = runShell(mut ctx, lspScript, 20)
+    if rLsp.code == 0 && strContains(rLsp.stdout, "\"hoverProvider\":true") && strContains(rLsp.stdout, "\"code\":\"E0201\"") && strContains(rLsp.stdout, "\"label\":\"pushStr\"") && strContains(rLsp.stdout, "\"diagnostics\":[]") && strContains(rLsp.stdout, "\"id\":6,\"result\":null") {
+        ctx.ok()
+    } else {
+        ctx.recordFail(move f"slc lsp session failed: rc={rLsp.code}")
+    }
+
+    // 7. bindgen (--c / --dart / --wgsl)
+    let bgSlc = ctx.nextTmp("bindgen", ".slc")
+    let _ = os.writeFile(bgSlc, """
+        package demo
+        @repr(c)
+        @gpuLayout(storage)
+        pub struct Pixel { r: u32, g: u32 }
+        bitstruct Rgba: u32 { r: u8, g: u8, b: u8, a: u8 }
+        @export(c)
+        pub fn blend(a: u32, b: u32) -> u32 = a + b
+        pub fn main() {}
+    """)
+    let rBgC = runSlc(mut ctx, f"bindgen --c {shellQuote(bgSlc)}", 15)
+    let rBgD = runSlc(mut ctx, f"bindgen --dart {shellQuote(bgSlc)}", 15)
+    let rBgW = runSlc(mut ctx, f"bindgen --wgsl {shellQuote(bgSlc)}", 15)
+    let _ = os.removeFile(bgSlc)
+    if rBgC.code == 0 && strContains(rBgC.stdout, "uint32_t blend(uint32_t a, uint32_t b);") && strContains(rBgC.stdout, "typedef struct Pixel") { ctx.ok() } else { ctx.recordFail(move String.from("bindgen --c failed")) }
+    if rBgD.code == 0 && strContains(rBgD.stdout, "@ffi.Native<ffi.Uint32 Function(ffi.Uint32, ffi.Uint32)>") { ctx.ok() } else { ctx.recordFail(move String.from("bindgen --dart failed")) }
+    if rBgW.code == 0 && strContains(rBgW.stdout, "fn Rgba_get_r(") && strContains(rBgW.stdout, "struct Pixel {") { ctx.ok() } else { ctx.recordFail(move String.from("bindgen --wgsl failed")) }
+
+    // 8. wasm32-webgpu & wasm32 math
+    let webDir = f"{ctx.tmpDir}/web"
+    let _ = os.mkdirAll(webDir)
+    let rW1 = runSlc(mut ctx, f"build --target=wasm32-webgpu --emit-c tests/wasm/webgpu.slc -o {shellQuote(f"{webDir}/app.c")}", 20)
+    if rW1.code == 0 { ctx.ok() } else { ctx.recordFail(move f"wasm32-webgpu --emit-c: {headLines(rW1.stderr, 4)}") }
+    let rW2 = runSlc(mut ctx, f"build --target=wasm32-webgpu --emit-asm tests/wasm/webgpu.slc -o {shellQuote(f"{webDir}/app.s")}", 20)
+    if rW2.code == 0 { ctx.ok() } else { ctx.recordFail(move f"wasm32-webgpu --emit-asm: {headLines(rW2.stderr, 4)}") }
+    let rW3 = runSlc(mut ctx, f"build --target=wasm32-webgpu tests/run/threads.slc -o {shellQuote(f"{webDir}/threads.wasm")}", 15)
+    if rW3.code != 0 && strContains(rW3.stderr, "needs a target with threads") { ctx.ok() } else { ctx.recordFail(move String.from("wasm32-webgpu should reject std.thread")) }
+    let rW4 = runSlc(mut ctx, f"build --target=wasm32 --emit-asm tests/wasm/math.slc -o {shellQuote(f"{webDir}/math.s")}", 20)
+    if rW4.code == 0 { ctx.ok() } else { ctx.recordFail(move f"wasm32 math --emit-asm: {headLines(rW4.stderr, 4)}") }
+    let rW5 = runSlc(mut ctx, f"build --target=wasm32 tests/run/math_functions.slc -o {shellQuote(f"{webDir}/fma.wasm")}", 15)
+    if rW5.code != 0 && strContains(rW5.stderr, "needs a C library") { ctx.ok() } else { ctx.recordFail(move String.from("wasm32 should reject fma")) }
+    if ctx.hasNode {
+        let rWasmBuild = runSlc(mut ctx, f"build --target=wasm32-webgpu tests/wasm/webgpu.slc -o {shellQuote(f"{webDir}/app.wasm")}", 20)
+        var nodeCmd = f"node tests/wasm/webgpu.test.mjs {shellQuote(f"{webDir}/app.webgpu.mjs")}"
+        if rWasmBuild.code == 0 { nodeCmd.push(f" {shellQuote(f"{webDir}/app.wasm")}") }
+        let rNode = runShell(mut ctx, nodeCmd, 20)
+        if rNode.code == 0 { ctx.ok() } else { ctx.recordFail(move f"webgpu.test.mjs: {headLines(rNode.stderr, 6)}") }
+    } else {
+        ctx.skipped()
+    }
+}

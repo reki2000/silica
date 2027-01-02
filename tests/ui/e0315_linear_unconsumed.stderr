@@ -1,0 +1,5 @@
+error[E0315]: `@linear` value `t` must be consumed before leaving its scope
+  --> tests/ui/e0315_linear_unconsumed.slc:10:5
+   |
+ 10 |     let t = Token{id: 1}
+   |     ^^^^^^^^^^^^^^^^^^^^

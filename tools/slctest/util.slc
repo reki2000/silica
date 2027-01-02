@@ -1,0 +1,374 @@
+package slctest
+
+struct TestCtx {
+    slc: String
+    slcAbs: String
+    tmpDir: String
+    ccClang: String
+    ccGcc: String
+    hasSan: bool
+    hasNode: bool
+    hasWasmLd: bool
+    updateSnapshots: bool
+    verbose: bool
+    pass: u64
+    fail: u64
+    skip: u64
+    cmdSeq: u64
+    failures: List[String]
+}
+
+struct CmdResult {
+    code: i32
+    stdout: String
+    stderr: String
+    timedOut: bool
+}
+
+struct Section {
+    header: String
+    body: String
+}
+
+struct Rng {
+    state: u64
+}
+
+impl Rng {
+    static fn new(seed: u64) -> Rng = Rng{state: if seed == 0 { 0x9E3779B97F4A7C15 } else { seed }}
+
+    mut fn nextU64() -> u64 {
+        var x = self.state
+        x = x ^ (x >> 12)
+        x = x ^ (x << 25)
+        x = x ^ (x >> 27)
+        self.state = x
+        x * 0x2545F4914F6CDD1D
+    }
+
+    mut fn range(n: u64) -> u64 {
+        if n <= 1 { return 0 }
+        self.nextU64() % n
+    }
+
+    mut fn chance(num: u64, den: u64) -> bool = self.range(den) < num
+}
+
+impl TestCtx {
+    mut fn ok() {
+        self.pass += 1
+    }
+
+    mut fn skipped() {
+        self.skip += 1
+    }
+
+    mut fn recordFail(move msg: String) {
+        self.fail += 1
+        os.eprintln(f"FAIL: {msg}")
+        self.failures.push(move msg)
+    }
+
+    mut fn nextTmp(prefix: Str, ext: Str) -> String {
+        self.cmdSeq += 1
+        f"{self.tmpDir}/{prefix}_{self.cmdSeq}{ext}"
+    }
+}
+
+fn shellQuote(s: String) -> String {
+    var out = String.from("'")
+    for i in 0..<s.len {
+        let b = s.byteAt(i)
+        if b == '\'' {
+            out.push("'\\''")
+        } else {
+            out.pushByte(b)
+        }
+    }
+    out.pushByte('\'')
+    out
+}
+
+fn runShell(mut ctx: TestCtx, cmd: String, timeoutSec: u32) -> CmdResult {
+    let outPath = ctx.nextTmp("out", ".txt")
+    let errPath = ctx.nextTmp("err", ".txt")
+    var full = String.new
+    if timeoutSec > 0 {
+        full.push(f"timeout {timeoutSec}s bash -c ")
+        full.push(shellQuote(cmd))
+    } else {
+        full.push("bash -c ")
+        full.push(shellQuote(cmd))
+    }
+    full.push(f" >{shellQuote(outPath)} 2>{shellQuote(errPath)}")
+    let rc = os.exec(full)
+    let stdout = os.readFile(outPath) or String.new
+    let stderr = os.readFile(errPath) or String.new
+    let _ = os.removeFile(outPath)
+    let _ = os.removeFile(errPath)
+    CmdResult{
+        code: rc,
+        stdout: move stdout,
+        stderr: move stderr,
+        timedOut: timeoutSec > 0 && rc == 124,
+    }
+}
+
+fn runSlc(mut ctx: TestCtx, args: String, timeoutSec: u32) -> CmdResult {
+    let cmd = f"{shellQuote(ctx.slc)} {args}"
+    runShell(mut ctx, cmd, timeoutSec)
+}
+
+fn commandExists(mut ctx: TestCtx, name: Str) -> bool {
+    let r = runShell(mut ctx, f"command -v {name} >/dev/null 2>&1", 5)
+    r.code == 0
+}
+
+fn strContains(hay: String, needle: Str) -> bool {
+    let n = needle.toString
+    if n.len == 0 { return true }
+    if hay.len < n.len { return false }
+    let limit = hay.len - n.len + 1
+    for i in 0..<limit {
+        var matched = true
+        for j in 0..<n.len {
+            if hay.byteAt(i + j) != n.byteAt(j) {
+                matched = false
+                break
+            }
+        }
+        if matched { return true }
+    }
+    false
+}
+
+fn strContainsString(hay: String, needle: String) -> bool {
+    if needle.len == 0 { return true }
+    if hay.len < needle.len { return false }
+    let limit = hay.len - needle.len + 1
+    for i in 0..<limit {
+        var matched = true
+        for j in 0..<needle.len {
+            if hay.byteAt(i + j) != needle.byteAt(j) {
+                matched = false
+                break
+            }
+        }
+        if matched { return true }
+    }
+    false
+}
+
+fn strStartsWith(s: String, prefix: Str) -> bool {
+    let p = prefix.toString
+    if s.len < p.len { return false }
+    for i in 0..<p.len {
+        if s.byteAt(i) != p.byteAt(i) { return false }
+    }
+    true
+}
+
+fn strEndsWith(s: String, suffix: Str) -> bool {
+    let p = suffix.toString
+    if s.len < p.len { return false }
+    let off = s.len - p.len
+    for i in 0..<p.len {
+        if s.byteAt(off + i) != p.byteAt(i) { return false }
+    }
+    true
+}
+
+fn strTrim(s: String) -> String {
+    var lo: usize = 0
+    for lo < s.len {
+        let b = s.byteAt(lo)
+        if b == ' ' || b == '\t' || b == '\n' || b == '\r' { lo += 1 } else { break }
+    }
+    var hi = s.len
+    for hi > lo {
+        let b = s.byteAt(hi - 1)
+        if b == ' ' || b == '\t' || b == '\n' || b == '\r' { hi -= 1 } else { break }
+    }
+    String.fromSlice(s, lo, hi)
+}
+
+fn normalizeWs(s: String) -> String {
+    var out = String.new
+    var inWs = true
+    for i in 0..<s.len {
+        let b = s.byteAt(i)
+        if b == ' ' || b == '\t' || b == '\n' || b == '\r' {
+            if !inWs {
+                out.pushByte(' ')
+                inWs = true
+            }
+        } else {
+            out.pushByte(b)
+            inWs = false
+        }
+    }
+    if out.len > 0 && out.byteAt(out.len - 1) == ' ' {
+        return String.fromSlice(out, 0, out.len - 1)
+    }
+    out
+}
+
+fn splitLines(s: String) -> List[String] {
+    var lines = List[String].new
+    var start: usize = 0
+    for i in 0..<s.len {
+        if s.byteAt(i) == '\n' {
+            var end = i
+            if end > start && s.byteAt(end - 1) == '\r' { end -= 1 }
+            lines.push(String.fromSlice(s, start, end))
+            start = i + 1
+        }
+    }
+    if start < s.len {
+        var end = s.len
+        if end > start && s.byteAt(end - 1) == '\r' { end -= 1 }
+        lines.push(String.fromSlice(s, start, end))
+    }
+    lines
+}
+
+fn strLess(a: String, b: String) -> bool {
+    let n = if a.len < b.len { a.len } else { b.len }
+    for i in 0..<n {
+        if a.byteAt(i) != b.byteAt(i) { return a.byteAt(i) < b.byteAt(i) }
+    }
+    a.len < b.len
+}
+
+fn sortStrings(mut xs: List[String]) {
+    if xs.len <= 1 { return }
+    for i in 1..<xs.len {
+        var j = i
+        for j > 0 && strLess(xs[j], xs[j - 1]) {
+            let tmp = xs[j].clone
+            xs[j] = xs[j - 1].clone
+            xs[j - 1] = move tmp
+            j -= 1
+        }
+    }
+}
+
+fn listSlcFiles(dir: Str) -> List[String] {
+    var out = List[String].new
+    if os.listDir(dir) {
+        entries: List[String] => {
+            for i in 0..<entries.len {
+                if strEndsWith(entries[i], ".slc") {
+                    out.push(f"{dir}/{entries[i]}")
+                }
+            }
+        }
+        none => {}
+    }
+    sortStrings(mut out)
+    out
+}
+
+fn baseName(path: String) -> String {
+    var last: usize = 0
+    var found = false
+    for i in 0..<path.len {
+        if path.byteAt(i) == '/' {
+            last = i + 1
+            found = true
+        }
+    }
+    if !found { return path.clone }
+    String.fromSlice(path, last, path.len)
+}
+
+fn stripSlcExt(name: String) -> String {
+    if strEndsWith(name, ".slc") {
+        return String.fromSlice(name, 0, name.len - 4)
+    }
+    name.clone
+}
+
+fn sanitizeName(s: String) -> String {
+    var out = String.new
+    for i in 0..<s.len {
+        let b = s.byteAt(i)
+        let ok = (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_' || b == '-' || b == '.'
+        if ok { out.pushByte(b) } else { out.pushByte('_') }
+    }
+    out
+}
+
+fn splitSections(content: String) -> List[Section] {
+    var secs = List[Section].new
+    let lines = splitLines(content)
+    var curHeader = String.new
+    var curBody = String.new
+    var inSec = false
+    for i in 0..<lines.len {
+        let line = lines[i]
+        if strStartsWith(line, "=== ") {
+            if inSec {
+                secs.push(Section{header: move curHeader, body: move curBody})
+                curBody = String.new
+            }
+            curHeader = String.fromSlice(line, 4, line.len)
+            inSec = true
+        } else if inSec {
+            curBody.push(line)
+            curBody.pushByte('\n')
+        }
+    }
+    if inSec {
+        secs.push(Section{header: move curHeader, body: move curBody})
+    }
+    secs
+}
+
+// Extracts unique sorted error codes like `E0201` from compiler stderr.
+fn extractErrorCodes(stderr: String) -> String {
+    let lines = splitLines(stderr)
+    var codes = List[String].new
+    for i in 0..<lines.len {
+        let line = lines[i]
+        if strStartsWith(line, "error[E") {
+            var end: usize = 6
+            for end < line.len && line.byteAt(end) != ']' { end += 1 }
+            if end > 6 {
+                let code = String.fromSlice(line, 6, end)
+                var dup = false
+                for j in 0..<codes.len {
+                    if codes[j] == code { dup = true }
+                }
+                if !dup { codes.push(move code) }
+            }
+        }
+    }
+    sortStrings(mut codes)
+    var out = String.new
+    for i in 0..<codes.len {
+        if i > 0 { out.pushByte(' ') }
+        out.push(codes[i])
+    }
+    out
+}
+
+fn countPrefixLines(text: String, prefix: Str) -> u64 {
+    let lines = splitLines(text)
+    var count: u64 = 0
+    for i in 0..<lines.len {
+        if strStartsWith(lines[i], prefix) { count += 1 }
+    }
+    count
+}
+
+fn headLines(text: String, maxLines: usize) -> String {
+    let lines = splitLines(text)
+    var out = String.new
+    let n = if lines.len < maxLines { lines.len } else { maxLines }
+    for i in 0..<n {
+        if i > 0 { out.pushByte('\n') }
+        out.push(lines[i])
+    }
+    out
+}

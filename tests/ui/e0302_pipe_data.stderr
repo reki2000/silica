@@ -1,0 +1,5 @@
+error[E0302]: cannot change `from` while the borrow `data` of `from` is still in use
+  --> tests/ui/e0302_pipe_data.slc:10:13
+   |
+ 10 |     let _ = from.recv()
+   |             ^^^^
