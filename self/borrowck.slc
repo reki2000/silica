@@ -742,6 +742,12 @@ impl BorrowChecker {
                 base.path = self.subPath(base.path, n)
                 base
             }
+            ExprKind.MethodCall => {
+                if !prog.isLentGet(eid) { return noPlace() }
+                var base = self.place(ast, prog, ex.lhsId)
+                if base.ok { base.path = self.subPath(base.path, "*".toString) }
+                base
+            }
             _ => noPlace()
         }
     }
@@ -858,8 +864,16 @@ impl BorrowChecker {
         self.error("E0303", ast.exprs[eid].sp, move msg, mut diags)
     }
 
+    mut fn lentGetError(sp: Span, mut diags: DiagBag) {
+        self.errorStr("E0305", sp, "the map keeps the value that `get` shows; look at it with `if m.get(k) { v: T => ... }`, or take it out with `remove`", mut diags)
+    }
+
     // Marks the place `eid` as moved when a use of its value is a move.
     mut fn consume(ast: Ast, prog: CheckedProg, eid: u32, p: Place, mut diags: DiagBag) {
+        if prog.isLentGet(eid) {
+            self.lentGetError(ast.exprs[eid].sp, mut diags)
+            return
+        }
         let stays = p.ok && self.stays > 0 && (p.varId == NO_ID || self.varIndex(p.varId) < self.stays)
         if p.ok && typeHas(ast, prog, prog.exprTypes[eid], TypeTrait.OwnsMemory, 0) && self.isReadOnly(ast, prog, eid) {
             var msg = f"cannot move `{self.show(p.path)}`, which is only borrowed here; clone it, or take its owner with `move`"
@@ -1705,6 +1719,13 @@ impl BorrowChecker {
         }
         let ex = ast.exprs[eid]
         let er = prog.exprRes[eid]
+        if prog.isLentGet(eid) {
+            if consumed {
+                self.lentGetError(ex.sp, mut diags)
+            } else if !self.place(ast, prog, ex.lhsId).ok {
+                self.errorStr("E0305", ast.exprs[ex.lhsId].sp, "`get` shows a part of a temporary map; give the map a name first", mut diags)
+            }
+        }
         let keepsTemps = self.keepsTemps
         self.keepsTemps = passesTemps(ast, eid) && (keepsTemps || !typeIsSecondClass(prog, prog.exprTypes[eid], 0))
         // such an expression makes a new value from the one that it gives

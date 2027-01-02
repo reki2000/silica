@@ -405,6 +405,8 @@ A `let` variable, a parameter without `mut` or `move`, a loop variable, and a na
   - `move` can be left out when a function returns a variable of its own, also in a tuple (`return (a, b)`), and when a block gives a variable declared in it.
   - `or` takes the value out of its operand without `move` (when binding `x or e => ...` on an existing variable, `e` borrows `x` unless written `move x or e => ...`, matching `if` pattern bindings: `x` cannot be overwritten or moved before the last use of `e` (`E0302`), and a `Str` taken from `e` cannot escape (`E0301`). The same holds for a place behind a raw pointer, as in `p.res or e => ...`; only a temporary operand or `move` makes `e` owned, so `parse(s) or e => return e` still propagates the error).
   - The compiler leaves out the copy of `let c = s` if `s` does not change while `c` is in use. A copy of more than 64 bytes that stays gives a warning (`W0204`); write `s.clone` if it is intended.
+- **`Map.get`**: `m.get(k)` is a `V | None`. When `V` owns memory the map keeps the value, and the result borrows from `m`: `let g = m.get(k)`, `if m.get(k) { v: V => ..., none => ... }` and a read argument are fine, and `m` cannot change while the result is in use (`E0302`). To store it, to return it, or to use it with `or`, clone it in an arm or take it with `m.remove(k)` (`E0305`).
+- **`toString`**: It always gives a `String`. A `toString` of your own with another result is an error (`E0201`).
 - **Explicit copies**: These methods copy plain data:
   - `value.clone` copies an array or a struct: `saved = regs.clone`.
   - `list.clone` copies a `List[T]` into a new one. `T` is plain data, `String`, or such a list.

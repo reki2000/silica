@@ -1,0 +1,55 @@
+package main
+
+struct Leaf {
+    key: u32
+    name: String
+}
+
+// The map keeps what `get` shows, so that each value is freed once.
+fn keyOf(l: Leaf | None) -> u32 = if l { v: Leaf => v.key, none => 0 }
+
+fn nameOf(m: Map[String, Leaf], k: Str) -> String {
+    if m.get(k) {
+        l: Leaf => l.name.clone
+        none => "?".toString
+    }
+}
+
+fn main() {
+    var m = Map[String, Leaf].new
+    m.set("a".toString, Leaf{key: 1, name: f"n{1}"})
+    m.set("b".toString, Leaf{key: 2, name: f"n{2}"})
+    assertEq(nameOf(m, "a"), "n1")
+    assertEq(nameOf(m, "b"), "n2")
+    assertEq(nameOf(m, "c"), "?")
+    let g = m.get("a")
+    if g is Leaf { assertEq(g.name, "n1") }
+    if g {
+        l: Leaf => assertEq(l.key, 1)
+        none => assertTrue(false)
+    }
+    let _ = m.get("a")
+    m.get("a")
+    assertTrue(m.get("a") != none && m.get("c") == none)
+    assertEq(keyOf(m.get("b")) * 10 + keyOf(m.get("c")), 20)
+    if m.get("b") is l: Leaf && l.key == 2 { assertEq(l.name, "n2") }
+    for i in 0..<3 {
+        let h = m.get("b")
+        if h is Leaf { assertEq(h.key + i.u32, 2 + i.u32) }
+    }
+    if m.remove("a") {
+        l: Leaf => assertEq(l.name, "n1")
+        none => assertTrue(false)
+    }
+    assertEq(m.len, 1)
+
+    var lists = Map[u32, List[u32]].new
+    var xs = List[u32].new
+    xs.push(7)
+    lists.set(1, move xs)
+    if lists.get(1) {
+        l: List[u32] => assertEq(l[0], 7)
+        none => assertTrue(false)
+    }
+    os.println("map_get ok")
+}

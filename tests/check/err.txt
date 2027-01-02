@@ -3121,3 +3121,45 @@ fn f(it: It) -> usize = it.toList.len
 package a
 struct Box { n: u32 }
 fn f(b: Box) -> usize = b.toList.len
+=== to_string_gives_str E0201
+package a
+struct Box { name: String }
+impl Box { fn toString() -> Str = name.asStr }
+=== to_string_gives_nothing E0201
+package a
+struct Box[T] { v: T }
+impl Box[T] { fn toString() { } }
+fn f(b: Box[u32]) { b.toString() }
+=== map_get_stored E0305
+package a
+fn f(m: Map[u32, String], mut out: List[String | None]) { out.push(m.get(1)) }
+=== map_get_var E0305
+package a
+fn f(m: Map[u32, String]) { var g = m.get(1) }
+=== map_get_or E0305
+package a
+fn f(m: Map[u32, String]) -> usize {
+    let s = m.get(1) or return 0
+    s.len
+}
+=== map_get_returned E0305
+package a
+fn f(m: Map[u32, String]) -> String | None = m.get(1)
+=== map_get_moved_in_arm E0305
+package a
+fn f(m: Map[u32, String], mut out: List[String]) {
+    if m.get(1) { s: String => out.push(move s), none => {} }
+}
+=== map_get_of_temporary E0305
+package a
+fn mk() -> Map[u32, String] = Map[u32, String].new
+fn f() {
+    if mk().get(1) { s: String => assertEq(s.len, 1), none => {} }
+}
+=== map_changes_during_get E0302
+package a
+fn f(mut m: Map[u32, String]) {
+    let g = m.get(1)
+    m.clear()
+    if g { s: String => assertEq(s.len, 1), none => {} }
+}

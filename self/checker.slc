@@ -233,7 +233,13 @@ impl CheckedProg {
         id
     }
 
-    // Reports whether the expression is `os.exit(code)`, which does not return.
+    // Reports whether the expression is `m.get(k)` for values that own memory. The map keeps the
+    // value, so that the result only borrows it.
+    fn isLentGet(eid: u32) -> bool {
+        let er = self.exprRes[eid]
+        er.kind == ResKind.MapOp && er.targetId == 2 && er.isUfcs
+    }
+
     // Reports whether an expression reads a part of another value.
     fn isPart(ast: Ast, eid: u32) -> bool {
         let rk = self.exprRes[eid].kind
@@ -249,6 +255,7 @@ impl CheckedProg {
         let ex = ast.exprs[eid]
         if ex.kind == ExprKind.Ident || ex.kind == ExprKind.SelfRef || ex.kind == ExprKind.PtrField { return false }
         if ex.kind == ExprKind.Unary { return ex.uOp != UnaryOp.Deref }
+        if self.isLentGet(eid) { return false }
         if !self.isPart(ast, eid) { return true }
         if self.types.kindOf(self.exprTypes[ex.lhsId]) {
             TyKind.Slice | TyKind.Ptr | TyKind.Str => false
@@ -268,6 +275,7 @@ impl CheckedProg {
         }
     }
 
+    // Reports whether the expression is `os.exit(code)`, which does not return.
     fn isExitCall(eid: u32) -> bool {
         (self.exprRes[eid].kind == ResKind.OsOp && self.exprRes[eid].targetId == 10) ||
             self.exprRes[eid].kind == ResKind.Diverge
@@ -1981,6 +1989,7 @@ impl CheckerState {
         let clonedBody = if dBodyId != NO_ID { ast.cloneExpr(dBodyId) } else { NO_ID }
         self.syncProgTables(ast)
 
+        self.checkToString(nm, retTid, ast.decls[did].sp, mut diags)
         let fidx = self.prog.funcs.len.u32
         let nid = self.prog.internStr(move nm.clone)
         let mid = self.prog.internStr(move mangled.clone)
@@ -3022,6 +3031,12 @@ impl CheckerState {
         }
     }
 
+    // `x.toString` is a `String` for every `x`.
+    fn checkToString(name: Str, ret: u32, sp: Span, mut diags: DiagBag) {
+        if name != "toString" || ret == TY_STRING || ret == TY_ERROR { return }
+        self.err(mut diags, sp, move quote1("`toString` must give a `String`, not `", self.prog.types.mangleOf(ret), "`"))
+    }
+
     mut fn registerFunc(mut ast: Ast, did: u32, ownerTid: u32, ownerName: String, isMethod: bool, isExtern: bool, mut diags: DiagBag) {
         let dName = ast.decls[did].name
         if dName == NO_ID {
@@ -3080,6 +3095,7 @@ impl CheckerState {
         } else if !isExtern && !isExp && !isExpWasm {
             mangled = self.pkgMangle(self.curPkg, nm)
         }
+        if !isExtern { self.checkToString(nm, retTid, ast.decls[did].sp, mut diags) }
         let fidx = self.prog.funcs.len.u32
         let nid = self.prog.internStr(move nm.clone)
         let mid = self.prog.internStr(move mangled)
@@ -4212,6 +4228,7 @@ impl CheckerState {
             ExprKind.Field => self.prog.exprRes[eid].kind == ResKind.Field
             ExprKind.Unary => ex.uOp == UnaryOp.Deref
             ExprKind.Unsafe | ExprKind.Block => ex.itemsLen == 0 && ex.rhsId != NO_ID && self.isLocalReadBorrow(ast, ex.rhsId, tid)
+            ExprKind.MethodCall => self.prog.isLentGet(eid)
             _ => false
         }
     }
@@ -6488,7 +6505,8 @@ impl CheckerState {
                         let _ = self.unifyAssign(mut ast, exp, aid, _astArg41, mut diags)
                     }
                 }
-                self.prog.exprRes[eid] = mkExprRes(ResKind.MapOp, mop, rt, false)
+                // see `isLentGet`
+                self.prog.exprRes[eid] = mkExprRes(ResKind.MapOp, mop, rt, mop == 2 && self.prog.needsDrop(ret))
                 return (ret, true)
             }
         }

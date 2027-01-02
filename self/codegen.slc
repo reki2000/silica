@@ -755,6 +755,7 @@ impl Codegen {
         if eid == NO_ID || eid.usize >= ast.exprs.len {
             return false
         }
+        if prog.isLentGet(eid) { return false }
         let k = ast.exprs[eid].kind
         if k {
             ExprKind.Ident => {
@@ -5069,7 +5070,7 @@ impl Codegen {
     }
 
     mut fn emitAddrImpl(ast: Ast, prog: CheckedProg, eid: u32, mutable: bool) -> String {
-        if self.isClone(prog, eid) {
+        if self.isClone(prog, eid) || prog.isLentGet(eid) {
             let tid = prog.exprTypes[eid]
             if prog.types.infos[tid].kind == TyKind.Array {
                 return self.emitAddrImpl(ast, prog, ast.exprs[eid].lhsId, false)
