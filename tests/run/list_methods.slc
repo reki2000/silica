@@ -68,6 +68,68 @@ fn sortRead(mut xs: []u32) {
     xs.sort()
 }
 
+struct Cand {
+    text: String
+    cost: u32
+}
+
+fn truncating() {
+    var cs = List[Cand].new
+    for i in 0.u32..<30 { cs.push(Cand{text: f"{i}", cost: 30 - i}) }
+    cs.sortBy(fn(c) => c.cost)
+    cs.truncate(40)
+    assertEq(cs.len, 30)
+    cs.truncate(3)
+    assertEq(cs.len, 3)
+    assertEq(cs[2].text, "27")
+    cs.push(Cand{text: "x".toString, cost: 0})
+    assertEq(cs[3].text, "x")
+    cs.truncate(0)
+    assertTrue(cs.isEmpty)
+}
+
+fn appending() {
+    var a = List[Cand].new
+    a.append(move List[Cand].new)
+    assertTrue(a.isEmpty)
+    for n in 1.u32..<5 {
+        var b = List[Cand].new
+        for i in 0..<n { b.push(Cand{text: f"{n}{i}", cost: i}) }
+        a.append(move b)
+    }
+    var all = String.new
+    for c in a { all.push(c.text) }
+    assertEq(all, "10202130313240414243")
+    var ns = List[u32].new
+    ns.push(1)
+    ns.append(move ns[0..<1].toList)
+    assertEq(ns.len, 2)
+}
+
+enum Kind {
+    Noun
+    Verb
+}
+
+fn containing() {
+    var names = List[String].new
+    names.push("a".toString)
+    names.push("bc".toString)
+    let key = "bc".toString
+    assertTrue(names.contains("a") && names.contains(key) && names[1..<2].contains(key.asStr))
+    assertTrue(!names.contains("b") && !names[0..<1].contains(key))
+    assertTrue(["x", "y"].contains("y") && !["x", "y"].contains(key))
+    let signed: [2]i32 = [-1, 300]
+    assertTrue(signed.contains(-1) && signed.contains(300) && !signed.contains(4294967295))
+    let bytes: [2]u8 = [1, 2]
+    assertTrue(bytes.contains(2) && !bytes.contains(258))
+    let floats: [2]f32 = [0.1, 2.0]
+    assertTrue(floats.contains(0.1) && floats.contains(2.0) && !floats.contains(0.2))
+    let kinds = [Kind.Verb]
+    assertTrue(kinds.contains(.Verb) && !kinds.contains(Kind.Noun))
+    assertTrue(!List[u32].new.contains(0))
+}
+
 fn sorting() {
     var xs = [3.u32, 1, 2].toList
     xs.sort()
@@ -128,6 +190,9 @@ fn sorting() {
 
 fn main() {
     sorting()
+    truncating()
+    appending()
+    containing()
     var xs = [3.u32, 1, 2].toList
     assertTrue(xs.first == 3 && xs[1..<3].first == 1 && [7.u32, 8].first == 7)
     let limit: u32 = 1

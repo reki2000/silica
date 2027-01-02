@@ -120,7 +120,7 @@ The receiver and the arguments of a call, and the operands of a binary operator,
 
 - **ALU flags** (`import std.alu`, returns `alu.Flags[T]` `{ val: T, z: u1, h: u1, c: u1, v: u1, n: u1 }`): `alu.addU8` / `alu.subU8`, `alu.addU16` / `alu.subU16`, `alu.addU32` / `alu.subU32`, `alu.addU64` / `alu.subU64`, and signed `alu.addI8`..`alu.subI64`.
 - **Text** (`import std.text`, which adds methods to `Str`; a `String` has them too): `s.chars` and `s.charIndices` (code points), `lines`, `split(sep)`, `splitOnce(sep)`, `startsWith`, `endsWith`, `find`, `contains`, `trim`, `parseU64`, `parseI64`, `isUtf8`, `toUtf16`, and `string.pushChar(c)` and `text.fromUtf16(u)`. Nothing requires a string to be UTF-8: `chars` gives `text.REPLACEMENT` (U+FFFD) for each malformed byte, and never reads past the end.
-- **Lists** (`import std.list`, which adds methods to `[]T`; a `List` and an array have them too): `xs.sort()` (numbers or strings, the smallest first), `xs.sortBy(fn(x) => x.cost)` (by the number or string that the function gives) and `xs.sortWith(fn(a, b) => ...)` (`true` where `a` comes before `b`). They keep the order of equal elements, and use memory for as many elements while they run (none for up to 12). For a key that is a `String`, give `x.name.asStr`.
+- **Lists** (`import std.list`, which adds methods to `[]T`; a `List` and an array have them too): `xs.sort()` (numbers or strings, the smallest first), `xs.sortBy(fn(x) => x.cost)` (by the number or string that the function gives) and `xs.sortWith(fn(a, b) => ...)` (`true` where `a` comes before `b`). They keep the order of equal elements, and use memory for as many elements while they run (none for up to 12). For a key that is a `String`, give `x.name.asStr`. A `List` also has `xs.truncate(n)`, which keeps the first `n` elements and drops the others, and `xs.append(move ys)`, which moves the elements of another list to the end. `xs.contains(x)` compares with `==`, so it takes a `Str` for a list of `String`.
 - **Saturating arithmetic**: `satAdd(a, b)` / `a.satAdd(b)`, `satSub(a, b)` / `a.satSub(b)`.
 - **Bit helpers**: `x.bit(n)` (`bool`), `bits.concat(a, b, ...)`, `rol`, `ror`, `rcl`, `rcr`, `clz`, `popcnt`, `rev`, `bits.carryAt(bit, a, b, cin)`, `bits.extract(x, hi, lo)`.
 - **Unaligned endian memory ops** (on `[N]u8`, `[]u8`, `mut []u8`, `List[u8]`): `readU16le`, `readU32le`, `readU16be`, `readU32be`, `writeU16le`, `writeU32le`, `writeU16be`, `writeU32be`.
@@ -155,7 +155,7 @@ The members of a union follow the whole type, so `fn(u32) -> u32 | None` is an o
 
 ### Closures
 
-Closures use `fn(params...) => expr` / `fn(params...) { ... }`. Parameter types and modes may be omitted when inferred from an expected `fn(...) -> R` parameter type. In the call of a generic function, the other arguments give the types of the parameters, and the closure can give the type of its result (`xs.sortBy(fn(x) => x.cost)`):
+Closures use `fn(params...) => expr` / `fn(params...) { ... }`. Parameter types and modes may be omitted when inferred from an expected `fn(...) -> R` parameter type. In the call of a generic function, the other arguments give the types of the parameters, and the closure can give the type of its result (`xs.sortBy(fn(x) => x.cost)`). In a method of lists, a number without a type is an `i64` for elements with a sign, and has the type of the elements for floats:
 
 ```silica
 let dbl: fn(u32) -> u32 = fn(x: u32) => x * 2  // non-capturing: plain function pointer

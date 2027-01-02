@@ -10,6 +10,14 @@ extern "C" {
 // work for elements that own memory too. The time is O(n log n), with memory for n elements.
 
 impl []T {
+    /// Whether an element equals `x`. A list of `String` takes a `Str` too.
+    pub fn contains[U](x: U) -> bool {
+        for y in self {
+            if y == x { return true }
+        }
+        false
+    }
+
     /// Sorts numbers or strings, the smallest first.
     pub mut fn sort() {
         mergeSort(mut self, fn(a, b) => a < b)
@@ -23,6 +31,21 @@ impl []T {
     /// Sorts so that `a` comes before `b` where `before(a, b)`.
     pub mut fn sortWith(before: fn(T, T) -> bool) {
         mergeSort(mut self, before)
+    }
+}
+
+impl List[T] {
+    /// Keeps the first `n` elements and drops the others. Does nothing if there are not more.
+    pub mut fn truncate(n: usize) {
+        for self.len > n { let _ = self.pop() }
+    }
+
+    /// Moves the elements of `other` to the end.
+    pub mut fn append(move other: List[T]) {
+        var xs = move other
+        let n = xs.len
+        for i in 0..<n / 2 { xs.swapAt(i, n - 1 - i) } // `pop` takes them from the end
+        for { self.push(xs.pop() or break) }
     }
 }
 
