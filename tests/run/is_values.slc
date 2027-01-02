@@ -1,0 +1,96 @@
+package main
+
+struct Point {
+    x: u32
+    y: u32
+}
+
+struct Named {
+    name: String
+}
+
+fn is2(o: u32 | None) -> bool = o is s: u32 && s == 2
+
+fn inRange(o: u32 | None, lo: u32) -> bool {
+    return o is v: u32 && v >= lo && v < 10
+}
+
+fn same(a: u32 | None, b: u32 | None) -> bool {
+    a == none && b == none || a is x: u32 && b is y: u32 && x == y
+}
+
+fn firstBig(xs: List[u32 | None]) -> usize {
+    for i in 0..<xs.len {
+        let big = xs[i] is v: u32 && v > 5
+        if big { return i }
+    }
+    xs.len
+}
+
+fn make(n: u32) -> String | None {
+    if n == 0 { return none }
+    f"v{n}"
+}
+
+// The value that `is` looks at is a temporary one, which is freed after the names.
+fn temporaries() -> u32 {
+    let b = make(1) is s: String && s == "v1"
+    assertTrue(b && make(2) is s: String && !(make(0) is s: String && s.len > 0))
+    var l = List[String].new
+    for make(3) is s: String && l.len + s.len < 4 { l.push("a".toString) }
+    assertEq(l.len, 2)
+    if make(0) is s: String { l.push(s.clone) } else if make(4) is s: String && s == "v4" { l.push(s.clone) }
+    assertEq(l[2], "v4")
+    for i in 0..<3.u32 {
+        if make(i) is s: String && s.len == 2 {
+            if i == 2 { return i }
+            continue
+        }
+    }
+    0
+}
+
+fn arrays() {
+    let o: [2]u32 | None = [1, 2]
+    let b = o is a: [2]u32 && a[1] == 2
+    assertTrue(b)
+    if o is a: [2]u32 && a[0] == 1 { assertEq(a[1], 2) } else { assertTrue(false) }
+}
+
+fn main() {
+    assertEq(temporaries(), 2)
+    arrays()
+    assertTrue(is2(2) && !is2(3) && !is2(none))
+    assertTrue(inRange(5, 5) && !inRange(5, 6) && !inRange(10, 1) && !inRange(none, 0))
+    assertTrue(same(none, none) && same(1, 1) && !same(1, 2) && !same(none, 1))
+    var xs = List[u32 | None].new
+    xs.push(none)
+    for i in 5..<8.u32 { xs.push(i) }
+    assertEq(firstBig(xs), 2)
+    let o: u32 | None = 4
+    // the name is a new one, also when nothing uses it
+    let s = 9.u32
+    let b = o is s: u32
+    let c = o is s: u32 && s == 4
+    assertTrue(b && c && s == 9)
+    assertTrue(!(o is v: u32 && v == 5) && (s == 1 || o is v: u32 && v == 4))
+    var n: u32 = 0
+    if (o is v: u32 && v == 4) || s == 1 { n += 1 }
+    if o is v: u32 && (o is w: u32 && w == v) { n += v }
+    assertEq(n, 5)
+    let p: Point | None = Point{x: 1, y: 2}
+    assertTrue(p is q: Point && q.x < q.y)
+    assertTrue(p is Point{x, y} && x + y == 3)
+    let w: Named | None = Named{name: f"n{1}"}
+    let named = w is q: Named && q.name == "n1"
+    let t = (w is q: Named && q.name.len == 2, named)
+    assertTrue(t.0 && t.1)
+    assertEq(if w is q: Named && q.name == "x" { 1.u32 } else { 2 }, 2)
+    var m = Map[String, String].new
+    m["a"] = "b".toString
+    assertTrue(m["a"] is v: String && v == "b")
+    var i: u32 = 0
+    for o is v: u32 && i < v { i += 1 }
+    assertEq(i, 4)
+    os.println("is_values ok")
+}

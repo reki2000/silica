@@ -3236,6 +3236,19 @@ package a
 enum E { A, B }
 enum F { A, B }
 fn f(mut m: Map[E, u32]) { m[F.A] = 1 }
+=== is_name_after_expression E0201
+package a
+fn f(o: u32 | None) -> u32 {
+    let b = o is s: u32 && s == 2
+    s
+}
+=== is_name_after_or E0201
+package a
+fn f(o: u32 | None) -> bool = o is s: u32 || s == 2
+=== is_moves_temporary_part E0305
+package a
+fn mk() -> String | None = "b".toString
+fn f(mut l: List[String]) { if mk() is s: String { l.push(move s) } }
 === map_index_of_temporary E0305
 package a
 fn mk() -> Map[u32, u32] = Map[u32, u32].new

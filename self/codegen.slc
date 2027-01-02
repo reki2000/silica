@@ -78,6 +78,9 @@ struct Codegen {
     // the operands that splitOperands has put in variables, and the names of those in strs
     keptIds: List[u32]
     keptNames: List[u32]
+    // the `is` tests whose names have C variables already, with the C name of the tested value if
+    // that is a temporary value to drop, or NO_ID
+    patDeclared: Map[u32, u32]
     nextLoopLabel: u32
 }
 
@@ -3825,6 +3828,13 @@ impl Codegen {
         ex.kind == ExprKind.IsTest && ex.rhsId != NO_ID
     }
 
+    // The initializer of a variable that gets its value later.
+    fn cEmptyInit(prog: CheckedProg, tid: u32) -> String = if self.isArray(prog, tid) { "{0}".toString } else { cZeroInit(prog, tid) }
+
+    // The C expression that gives the variable `dst` of the type `tid` its value.
+    fn cAssign(prog: CheckedProg, tid: u32, dst: String, src: String) -> String =
+        if self.isArray(prog, tid) { f"memcpy({dst}, {src}, sizeof({dst}))" } else { f"{dst} = {src}" }
+
     mut fn predeclarePatVars(ast: Ast, prog: CheckedProg, cid: u32, mut out: String, ind: u32) {
         let ci = ast.caseItems[cid]
         let cr = prog.caseRes[cid]
@@ -3836,7 +3846,7 @@ impl Codegen {
                         let bt = prog.u32Pool[cr.bindsStart]
                         var bcn = cIdent(braw.clone); bcn.push('_'); self.tempId += 1; bcn.pushU64(self.tempId.u64)
                         writeIndent(mut out, ind)
-                        out.push(f"SLC_UNUSED {cDeclStr(prog, bt, bcn.clone)} = {cZeroInit(prog, bt)};\n")
+                        out.push(f"SLC_UNUSED {cDeclStr(prog, bt, bcn.clone)} = {self.cEmptyInit(prog, bt)};\n")
                         self.bindLocal(move braw, move bcn, bt, false, false, false, false)
                     }
                 }
@@ -3849,7 +3859,7 @@ impl Codegen {
                         let bt = prog.u32Pool[(cr.bindsStart + k).usize]
                         var bcn = cIdent(braw.clone); bcn.push('_'); self.tempId += 1; bcn.pushU64(self.tempId.u64)
                         writeIndent(mut out, ind)
-                        out.push(f"SLC_UNUSED {cDeclStr(prog, bt, bcn.clone)} = {cZeroInit(prog, bt)};\n")
+                        out.push(f"SLC_UNUSED {cDeclStr(prog, bt, bcn.clone)} = {self.cEmptyInit(prog, bt)};\n")
                         self.bindLocal(move braw, move bcn, bt, false, false, false, false)
                     }
                 }
@@ -3861,7 +3871,7 @@ impl Codegen {
                         let bt = prog.u32Pool[(cr.bindsStart + k).usize]
                         var bcn = cIdent(braw.clone); bcn.push('_'); self.tempId += 1; bcn.pushU64(self.tempId.u64)
                         writeIndent(mut out, ind)
-                        out.push(f"SLC_UNUSED {cDeclStr(prog, bt, bcn.clone)} = {cZeroInit(prog, bt)};\n")
+                        out.push(f"SLC_UNUSED {cDeclStr(prog, bt, bcn.clone)} = {self.cEmptyInit(prog, bt)};\n")
                         self.bindLocal(move braw, move bcn, bt, false, false, false, false)
                     }
                 }
@@ -3878,10 +3888,20 @@ impl Codegen {
     mut fn predeclareIsTestVars(ast: Ast, prog: CheckedProg, eid: u32, mut out: String, ind: u32) {
         if eid == NO_ID { return }
         let ex = ast.exprs[eid]
+        self.patDeclared[eid] = NO_ID
         if ex.kind == ExprKind.Binary && ex.bOp == BinOp.LogAnd {
             self.predeclareIsTestVars(ast, prog, ex.lhsId, mut out, ind)
             self.predeclareIsTestVars(ast, prog, ex.rhsId, mut out, ind)
         } else if ex.kind == ExprKind.IsTest && ex.rhsId != NO_ID {
+            let lt = prog.exprRes[eid].targetId
+            if self.isOwnedRvalue(ast, prog, ex.lhsId) && self.needsDrop(lt) {
+                // the names show parts of the temporary value, which lives as long as they do
+                let sc = self.nextTemp("is")
+                writeIndent(mut out, ind)
+                out.push(f"{cDeclStr(prog, lt, sc.clone)} = {self.cEmptyInit(prog, lt)};\n")
+                self.patDeclared[eid] = self.internStr(move sc.clone)
+                self.bindLocal(move sc.clone, move sc.clone, lt, false, false, true, false)
+            }
             self.predeclarePatVars(ast, prog, ex.rhsId, mut out, ind)
         }
     }
@@ -4107,7 +4127,9 @@ impl Codegen {
                     if braw != "_" {
                         let lr = self.lookupLocal(braw)
                         if lr.1 {
-                            out.push(f"{self.strs[self.locals[lr.0].cNameId]} = {self.patMemberAccess(prog, valC, valTid, cr.enumId)}, ")
+                            let slot = self.locals[lr.0]
+                            out.push(self.cAssign(prog, slot.typeId, self.strs[slot.cNameId], self.patMemberAccess(prog, valC, valTid, cr.enumId)))
+                            out.push(", ")
                         }
                     }
                 }
@@ -4120,7 +4142,9 @@ impl Codegen {
                     if braw != "_" && k < cr.bindsLen {
                         let lr = self.lookupLocal(braw)
                         if lr.1 {
-                            out.push(f"{self.strs[self.locals[lr.0].cNameId]} = {base}.{cIdent(ast.strs[pf.fieldName].clone)}, ")
+                            let slot = self.locals[lr.0]
+                            out.push(self.cAssign(prog, slot.typeId, self.strs[slot.cNameId], f"{base}.{cIdent(ast.strs[pf.fieldName].clone)}"))
+                            out.push(", ")
                         }
                     }
                 }
@@ -4133,7 +4157,9 @@ impl Codegen {
                         if braw != "_" && k < cr.bindsLen {
                             let lr = self.lookupLocal(braw)
                             if lr.1 {
-                                out.push(f"{self.strs[self.locals[lr.0].cNameId]} = {valC}.data.v{tag.u64}._{k.u64}, ")
+                                let slot = self.locals[lr.0]
+                                out.push(self.cAssign(prog, slot.typeId, self.strs[slot.cNameId], f"{valC}.data.v{tag.u64}._{k.u64}"))
+                                out.push(", ")
                             }
                         }
                     }
@@ -6598,6 +6624,18 @@ impl Codegen {
         for i in 0..<self.keptIds.len {
             if self.keptIds[i] == eid { return self.strs[self.keptNames[i]].clone }
         }
+        if !self.patDeclared.has(eid) && self.hasIsTestPat(ast, eid) {
+            // the names live in this expression; `if` declares those of its condition itself
+            var decls = String.new
+            self.pushScope(false)
+            self.predeclareIsTestVars(ast, prog, eid, mut decls, 0)
+            let res = self.nextTemp("isv")
+            decls.push(f"bool {res} = {self.emitExprValue(ast, prog, eid)};\n")
+            self.emitDropCurrentScope(ast, prog, mut decls, 0)
+            self.popScopeNoEmit()
+            let _ = self.patDeclared.remove(eid)
+            return f"({{ {decls}{res}; }})"
+        }
         if (k == ExprKind.Call || k == ExprKind.MethodCall) && !self.isArray(prog, tid) &&
             (er.kind == ResKind.RuntimeOp || er.kind == ResKind.MathOp || er.kind == ResKind.MapOp || er.kind == ResKind.ListOp ||
                 er.kind == ResKind.StringOp || er.kind == ResKind.EndianMemOp || er.kind == ResKind.BitTest || er.kind == ResKind.OsOp) {
@@ -7402,8 +7440,9 @@ impl Codegen {
                 if ast.exprs[eid].rhsId != NO_ID {
                     let lt = er.targetId
                     let cid = ast.exprs[eid].rhsId
-                    let sc = self.nextTemp("is")
-                    var s = f"({{ {cDeclStr(prog, lt, sc.clone)} = {self.emitExpr(ast, prog, ast.exprs[eid].lhsId)}; "
+                    let kept = self.patDeclared[eid] or NO_ID
+                    let sc = if kept != NO_ID { self.strs[kept].clone } else { self.nextTemp("is") }
+                    var s = f"({{ {if kept != NO_ID { sc.clone } else { cDeclStr(prog, lt, sc.clone) }} = {self.emitExpr(ast, prog, ast.exprs[eid].lhsId)}; "
                     let cond = self.emitPatCond(ast, prog, cid, sc.clone, lt)
                     var assigns = String.new
                     self.emitPatBindsAssign(ast, prog, cid, sc, lt, mut assigns)
@@ -7672,6 +7711,7 @@ pub fn emitCOpts(sm: SourceMap, ast: Ast, mut prog: CheckedProg, portable: bool,
         locFiles: List[LocFile].new,
         keptIds: List[u32].new,
         keptNames: List[u32].new,
+        patDeclared: Map[u32, u32].new,
         nextLoopLabel: NO_ID,
     }
     if debug {
