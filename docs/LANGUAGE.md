@@ -88,7 +88,7 @@ Top-level constants (`const NAME: Type = expr`) support scalars and fixed arrays
 | String slice | `Str` | Copy for literals (`"..."`, `r"..."`, `"""..."""`, `r"""..."""`); also borrowed from `String` via `.asStr` or implicit `String` → `Str` (borrow-tracked, non-escaping) |
 | Owned string | `String` | Move, heap-allocated, NUL-terminated internally; `f"..."` / `f"""..."""` formats into owned `String` with compile-time specs `{expr:[<\|>][0][width][.prec][x\|X\|b]}` (`{{`/`}}` escapes). Unified `.push(...)` accepts `Str`, `String`, `u8`, or `f"..."` (fused in-place with zero temporary allocation) |
 | Dynamic array | `List[T]` | Move, heap-backed, recursive `drop` (also used for arenas + index handles) |
-| Hash map | `Map[K, V]` | Move, open-addressing (integer or `String` keys), recursive `drop` |
+| Hash map | `Map[K, V]` | Move, open-addressing (keys: integer, `bool`, `String` or an enum), recursive `drop` |
 
 ### Characters & Escapes
 
@@ -405,7 +405,7 @@ A `let` variable, a parameter without `mut` or `move`, a loop variable, and a na
   - `move` can be left out when a function returns a variable of its own, also in a tuple (`return (a, b)`), and when a block gives a variable declared in it.
   - `or` takes the value out of its operand without `move` (when binding `x or e => ...` on an existing variable, `e` borrows `x` unless written `move x or e => ...`, matching `if` pattern bindings: `x` cannot be overwritten or moved before the last use of `e` (`E0302`), and a `Str` taken from `e` cannot escape (`E0301`). The same holds for a place behind a raw pointer, as in `p.res or e => ...`; only a temporary operand or `move` makes `e` owned, so `parse(s) or e => return e` still propagates the error).
   - The compiler leaves out the copy of `let c = s` if `s` does not change while `c` is in use. A copy of more than 64 bytes that stays gives a warning (`W0204`); write `s.clone` if it is intended.
-- **Map elements**: `m[k]` reads and `m[k] = v` writes. There is no `get` or `set`.
+- **Map elements**: `m[k]` reads and `m[k] = v` writes. There is no `get` or `set`. `Map[K, V].withCap(n)` makes a map that takes `n` keys without growing.
   - `m[k]` is a `V | None`, and `none` means that the map has no such key. It never stops the program, unlike `xs[i]` of a list.
   - `m[k] = v` adds the key or replaces its value. It only reads `k`, which stays usable, and a new key is copied into the map, so the map never borrows from `k`. `m[move k] = v` gives the map the `String` itself. A value that is a variable owning memory needs `move`, as in any assignment: `m[name] = move xs`.
   - `m[k] += 1` is an error, since there may be no value to add to: write `m[k] = (m[k] or 0) + 1`. `m[k] = none` does not remove a key: use `m.remove(k)`.
@@ -420,7 +420,7 @@ A `let` variable, a parameter without `mut` or `move`, a loop variable, and a na
 - **`toString`**: It always gives a `String`. A `toString` of your own with another result is an error (`E0201`).
 - **Explicit copies**: These methods copy plain data:
   - `value.clone` copies an array or a struct: `saved = regs.clone`.
-  - `list.clone` copies a `List[T]` into a new one. `T` is plain data, `String`, or such a list.
+  - `list.clone` copies a `List[T]` into a new one, and `map.clone` a `Map[K, V]`. `T` and `V` are plain data, `String`, or such a list or map.
   - `dst.copyFrom(src)` copies an array or a slice over another: `b[0..<n].copyFrom(a[4..<4 + n])`. The lengths must be equal. This is checked at compile time for two arrays and otherwise at run time, in release builds too.
   - `s.copyWithin(from, to, count)` copies elements inside one array or slice. The ranges may overlap, and their bounds are always checked.
 - **Local borrows**: `let x = place` borrows a value that is not plain data for reading, a variable too, without moving it; `let x = mut place` creates a second-class mutable local borrow (NLL-tracked, non-escaping) to mutate a nested field or collection element (`let p = mut items[i]; p.x += 1`). `var x = mut place` is forbidden (`E0101`). A value that owns memory cannot leave the borrow: after `let s = p.name`, `return s` and `list.push(s)` are `E0305`; write `s.clone`, or `let s = move p.name`.

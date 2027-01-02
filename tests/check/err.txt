@@ -444,7 +444,7 @@ pub fn taglessMissingDefault(x: i32) -> u32 =
 === v03_invalid_map_key_and_exhaustive_checks E0201
 package a
 pub fn f() {
-    var m = Map[bool, u32].new
+    var m = Map[f32, u32].new
 }
 === v03_invalid_map_key_and_exhaustive_checks_2 E0410
 package a
@@ -3223,6 +3223,19 @@ fn g(mut l: List[String]) -> u32 { l.clear()
  1 }
 fn h(a: String, b: u32) -> usize = a.len + b.usize
 fn f(mut l: List[String]) -> usize = h(l[0], g(mut l))
+=== map_key_struct E0201
+package a
+struct P { x: u32 }
+fn f() { var m = Map[P, u32].new }
+=== map_clone_noncopy E0201
+package a
+@noncopy struct H { fd: u32 }
+fn f(m: Map[u32, H]) { let c = m.clone }
+=== map_key_wrong_enum E0201
+package a
+enum E { A, B }
+enum F { A, B }
+fn f(mut m: Map[E, u32]) { m[F.A] = 1 }
 === map_index_of_temporary E0305
 package a
 fn mk() -> Map[u32, u32] = Map[u32, u32].new

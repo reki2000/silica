@@ -870,7 +870,7 @@ const MATH_NAMES: Str = "pi tau e abs min max clamp sqrt floor ceil trunc round 
 const STRING_NAMES: Str = "len isEmpty byteAt asBytes clone toString pushByte pushStr pushString pushU64 pushI64 pushHex clear cstr"
 const STR_NAMES: Str = "len isEmpty byteAt asBytes toString"
 const LIST_NAMES: Str = "len isEmpty push pop clear clone asSlice copyFrom copyWithin swapAt"
-const MAP_NAMES: Str = "len isEmpty get set has remove clear"
+const MAP_NAMES: Str = "len isEmpty has remove clear clone"
 const SLICE_NAMES: Str = "len isEmpty copyFrom copyWithin splitAt splitAtMut swapAt"
 
 fn pushItem(mut out: String, name: String, detail: String, kind: u32) {

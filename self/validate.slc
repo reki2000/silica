@@ -32,8 +32,9 @@ pub fn validateProgram(ast: Ast, prog: CheckedProg, mut diags: DiagBag) {
         if prog.types.infos[ti].kind != TyKind.Map { continue }
         let key = prog.types.infos[ti].key
         let kk = prog.types.kindOf(key)
-        if kk == TyKind.Int || kk == TyKind.String || kk == TyKind.Str || kk == TyKind.Error { continue }
-        diags.error("E0201", typeSite(ast, "Map"), move quote1("invalid `Map` key type `", prog.types.mangleOf(key), "`; expected an integer, `String` or `Str`"))
+        if kk == TyKind.Int || kk == TyKind.Bool || kk == TyKind.String || kk == TyKind.Str || kk == TyKind.Error { continue }
+        if kk == TyKind.Enum && !prog.enums[prog.types.infos[key].declId].hasPayloads { continue }
+        diags.error("E0201", typeSite(ast, "Map"), move quote1("invalid `Map` key type `", prog.types.mangleOf(key), "`; expected an integer, `bool`, `String` or an enum"))
     }
     for si in 0..<prog.structs.len { checkGpuLayout(ast, prog, si.u32, mut diags) }
     checkValues(ast, prog, mut diags)

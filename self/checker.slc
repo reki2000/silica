@@ -6327,12 +6327,13 @@ impl CheckerState {
         self.prog.fnMap[key] is u32 || self.genericFuncs[key] is u32
     }
 
-    // Reports whether `clone` can copy an element of a list: plain data, a `String`, or a list of these.
+    // Reports whether `clone` can copy an element of a list or a map: plain data, a `String`, or a list or map of these.
     fn canClone(ast: Ast, tid: u32) -> bool {
         let ti = self.prog.types.infos[tid]
         if ti.kind {
             TyKind.String => true
             TyKind.List => self.canClone(ast, ti.elem)
+            TyKind.Map => self.canClone(ast, ti.val)
             _ => !typeHas(ast, self.prog, tid, TypeTrait.NoCopy, 0)
         }
     }
@@ -6510,9 +6511,15 @@ impl CheckerState {
                 "remove" => { mop = 4; ret = self.optionalResult(rti.val, sp, mut diags) }
                 "len" => { mop = 5; ret = TY_USIZE }
                 "clear" => { mop = 6; ret = TY_VOID }
+                "isEmpty" => { mop = 8; ret = TY_BOOL }
+                "clone" => { mop = 9; ret = rt }
                 _ => {}
             }
             if mop != NO_ID {
+                if mop == 9 && !self.canClone(ast, rti.val) {
+                    self.err(mut diags, sp, move String.from("cannot clone a map whose values cannot be copied"))
+                    return (TY_ERROR, true)
+                }
                 self.checkArgCount(method, argsLen, if mop == 1 { 2 } else if mop <= 4 { 1 } else { 0 }, sp, mut diags)
                 for i in 0..<argsLen {
                     let aid = ast.callArgs[ast.u32Pool[(argsStart + i).usize]].exprId
@@ -7620,6 +7627,10 @@ impl CheckerState {
             TyKind.Map => {
                 if member == "new" {
                     self.prog.exprRes[eid] = mkExprRes(ResKind.MapOp, 0, tid, false)
+                    return tid
+                }
+                if member == "withCap" {
+                    self.prog.exprRes[eid] = mkExprRes(ResKind.MapOp, 10, tid, false)
                     return tid
                 }
             }

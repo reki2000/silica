@@ -63,7 +63,7 @@ struct Codegen {
     listTids: List[u32]
     inConst: bool        // the value of a constant is emitted, outside of a function
     usedMath: u32        // one bit for each function of `mathFnName`, from 50
-    cloneTids: List[u32] // lists with a `_clone` helper, each after the list of its elements
+    cloneTids: List[u32] // lists and maps with a `_clone` helper, each after that of its elements
     mapTids: List[u32]
     dropTids: List[u32]
     valueOrder: List[u32] // topological order of Struct/tagged Enum/Tuple/Option
@@ -1136,11 +1136,24 @@ impl Codegen {
         self.valueOrder.push(tid)
     }
 
-    // Registers a list type that needs a `_clone` helper, and the list types of its elements.
+    // The C statements that copy `n` elements of the type `elem`. `cond` tells which places hold one.
+    fn cCloneElems(prog: CheckedProg, elem: u32, to: Str, from: Str, n: Str, cond: Str) -> String {
+        let value = if prog.types.kindOf(elem) {
+            TyKind.String => f"slc_string_from_str(slc_string_as_str(&{from}[i]))"
+            TyKind.List => f"{listCname(prog, elem)}_clone(&{from}[i])"
+            TyKind.Map => f"{mapCname(prog, elem)}_clone(&{from}[i])"
+            _ => return f"memcpy({to}, {from}, {n} * sizeof(*{from})); "
+        }
+        let test = if cond.len > 0 { f"if ({cond}) " } else { String.new }
+        f"for (size_t i = 0; i < {n}; i++) {test}{to}[i] = {value}; "
+    }
+
+    // Registers a list or a map that needs a `_clone` helper, and the lists and maps in it.
     mut fn addCloneType(prog: CheckedProg, tid: u32) {
-        if prog.types.infos[tid].kind != TyKind.List { return }
+        let ti = prog.types.infos[tid]
+        if ti.kind != TyKind.List && ti.kind != TyKind.Map { return }
         for t in self.cloneTids { if t == tid { return } }
-        self.addCloneType(prog, prog.types.infos[tid].elem)
+        self.addCloneType(prog, if ti.kind == TyKind.Map { ti.val } else { ti.elem })
         self.cloneTids.push(tid)
     }
 
@@ -1192,6 +1205,7 @@ impl Codegen {
                     if mtid != NO_ID && mtid.usize < prog.types.infos.len {
                         let vt = prog.types.infos[mtid].val
                         let _ = prog.types.makeOption(vt)
+                        if er.targetId == 9 { self.addCloneType(prog, mtid) }
                     }
                 }
                 ResKind.StringOp => {
@@ -2134,21 +2148,6 @@ impl Codegen {
             }
             out.push('\n')
         }
-        // Each helper comes after the one of its elements.
-        for tid in self.cloneTids {
-            let elem = prog.types.infos[tid].elem
-            let ln = listCname(prog, tid)
-            out.push(f"static SLC_UNUSED {ln} {ln}_clone(const {ln}* l) {{ {ln} r = {ln}_new(); if (l->len == 0) return r; r.ptr = malloc(l->len * sizeof(*l->ptr)); if (SLC_UNLIKELY(!r.ptr)) slc_oom_fail(); ")
-            let ek = prog.types.infos[elem].kind
-            if ek == TyKind.String {
-                out.push("for (size_t i = 0; i < l->len; i++) r.ptr[i] = slc_string_from_str(slc_string_as_str(&l->ptr[i])); ")
-            } else if ek == TyKind.List {
-                out.push(f"for (size_t i = 0; i < l->len; i++) r.ptr[i] = {listCname(prog, elem)}_clone(&l->ptr[i]); ")
-            } else {
-                out.push("memcpy(r.ptr, l->ptr, l->len * sizeof(*l->ptr)); ")
-            }
-            out.push("r.len = l->len; r.cap = l->len; return r; }\n\n")
-        }
         // Map helpers
         for i in 0..<self.mapTids.len {
             let tid = self.mapTids[i]
@@ -2243,7 +2242,27 @@ impl Codegen {
                 if dv { out.push(f"{dropFnName(prog, ti.val)}(&m->vals[i]); ") }
                 out.push("} } ")
             }
-            out.push("if (m->states != NULL) memset(m->states, 0, m->cap); m->len = 0; m->tomb = 0; }\n\n")
+            out.push("if (m->states != NULL) memset(m->states, 0, m->cap); m->len = 0; m->tomb = 0; }\n")
+
+            // `n` keys fit without a rehash, see `_set`
+            out.push(f"static SLC_UNUSED {mn} {mn}_with_cap(size_t n) {{ {mn} m = {mn}_new(); if (n == 0) return m; if (SLC_UNLIKELY(n > SIZE_MAX / 64)) slc_oom_fail(); size_t nc = 16; while (n * 10 >= nc * 7) nc *= 2; {mn}_rehash(&m, nc); return m; }}\n")
+            out.push(f"static inline SLC_UNUSED bool {mn}_is_empty(const {mn}* m) {{ return m->len == 0; }}\n\n")
+        }
+        // Each helper comes after the one of its elements.
+        for tid in self.cloneTids {
+            let ti = prog.types.infos[tid]
+            if ti.kind == TyKind.Map {
+                let mn = mapCname(prog, tid)
+                out.push(f"static SLC_UNUSED {mn} {mn}_clone(const {mn}* m) {{ {mn} r = {mn}_new(); if (m->len == 0) return r; r.states = malloc(m->cap); r.keys = calloc(m->cap, sizeof(*m->keys)); r.vals = calloc(m->cap, sizeof(*m->vals)); if (SLC_UNLIKELY(!r.states || !r.keys || !r.vals)) slc_oom_fail(); memcpy(r.states, m->states, m->cap); ")
+                out.push(self.cCloneElems(prog, ti.key, "r.keys", "m->keys", "m->cap", "m->states[i] == 1"))
+                out.push(self.cCloneElems(prog, ti.val, "r.vals", "m->vals", "m->cap", "m->states[i] == 1"))
+                out.push("r.len = m->len; r.cap = m->cap; r.tomb = m->tomb; return r; }\n\n")
+                continue
+            }
+            let ln = listCname(prog, tid)
+            out.push(f"static SLC_UNUSED {ln} {ln}_clone(const {ln}* l) {{ {ln} r = {ln}_new(); if (l->len == 0) return r; r.ptr = malloc(l->len * sizeof(*l->ptr)); if (SLC_UNLIKELY(!r.ptr)) slc_oom_fail(); ")
+            out.push(self.cCloneElems(prog, ti.elem, "r.ptr", "l->ptr", "l->len", ""))
+            out.push("r.len = l->len; r.cap = l->len; return r; }\n\n")
         }
     }
 
@@ -6032,6 +6051,12 @@ impl Codegen {
             }
             5 => {
                 self.emitRecvRead(ast, prog, mn, "_len(", TY_USIZE, recvId)
+            }
+            8 => self.emitRecvRead(ast, prog, mn, "_is_empty(", TY_BOOL, recvId)
+            9 => self.emitRecvRead(ast, prog, mn, "_clone(", mtid, recvId)
+            10 => {
+                let a0 = ast.callArgs[ast.u32Pool[argsStart]].exprId
+                var s = move mn; s.push(f"_with_cap((size_t)({self.emitExpr(ast, prog, a0)}))"); s
             }
             _ => {
                 var s = move mn; s.push(f"_clear({self.emitAddrImpl(ast, prog, recvId, true)})"); s
