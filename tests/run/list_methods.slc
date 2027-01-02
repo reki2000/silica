@@ -111,6 +111,18 @@ fn sorting() {
     }
     var none1 = List[u32].new
     none1.sort()
+    var texts = List[String].new
+    for i in 0.u32..<300 { texts.push(f"{(i * 7919) % 300 + 100}") }
+    texts.sort()
+    for i in 0.u32..<300 { assertEq(texts[i], f"{i + 100}") }
+    // an order that contradicts itself still keeps each element once
+    var calls: u32 = 0
+    texts.sortWith(fn(a, b) {
+        calls += 1
+        calls * 2654435761 >> 31 == 1
+    })
+    texts.sort()
+    for i in 0.u32..<300 { assertEq(texts[i], f"{i + 100}") }
     assertTrue(none1.isEmpty)
 }
 

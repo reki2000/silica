@@ -1523,7 +1523,7 @@ impl BorrowChecker {
             }
             ExprKind.Ident | ExprKind.SelfRef | ExprKind.Field | ExprKind.TupleIndex | ExprKind.Index | ExprKind.PtrField | ExprKind.SliceRange => {
                 if ex.kind == ExprKind.Field && prog.exprRes[eid].kind == ResKind.AsPtr {
-                    if prog.exprRes[eid].targetId == 1 { self.needMut(ast, prog, ex.lhsId, mut diags) }
+                    if prog.exprRes[eid].targetId == 1 && !prog.types.isMutSlice(prog.exprTypes[ex.lhsId]) { self.needMut(ast, prog, ex.lhsId, mut diags) }
                     self.checkPlaceParts(ast, prog, ex.lhsId, mut diags)
                     let p = self.place(ast, prog, ex.lhsId)
                     if p.ok && p.varId != NO_ID { self.exposed[p.varId] = true }
@@ -1800,7 +1800,7 @@ impl BorrowChecker {
                     ResKind.Const | ResKind.EnumLit => {}
                     ResKind.Func => { if er.isUfcs { self.checkCall(ast, prog, eid, false, mut diags) } }
                     ResKind.AsPtr => {
-                        if er.targetId == 1 { self.needMut(ast, prog, ex.lhsId, mut diags) }
+                        if er.targetId == 1 && !prog.types.isMutSlice(prog.exprTypes[ex.lhsId]) { self.needMut(ast, prog, ex.lhsId, mut diags) }
                         self.checkPlaceParts(ast, prog, ex.lhsId, mut diags)
                         let p = self.place(ast, prog, ex.lhsId)
                         self.checkNotMoved(p, ex.sp, false, mut diags)
