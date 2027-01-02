@@ -6,6 +6,22 @@ fn isIdentCont(c: u8) -> bool = isIdentStart(c) || isDigit(c)
 fn isHexDigit(c: u8) -> bool = isDigit(c) || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')
 fn isOctDigit(c: u8) -> bool = c >= '0' && c <= '7'
 
+// Reads `{3042}` of an escape `\u{3042}` at `pos`. Gives the code point and the number of bytes
+// read, which is 0 if this is not a character.
+fn unicodeEscape(src: String, pos: usize, end: usize) -> (u32, usize) {
+    if pos >= end || src.byteAt(pos) != '{' { return (0, 0) }
+    var cp: u32 = 0
+    var i = pos + 1
+    for i < end && i < pos + 7 && isHexDigit(src.byteAt(i)) {
+        let c = src.byteAt(i)
+        cp = (cp << 4) | (if c <= '9' { c - '0' } else { (c | 32) - 'a' + 10 }).u32
+        i += 1
+    }
+    if i == pos + 1 || i >= end || src.byteAt(i) != '}' { return (0, 0) }
+    if cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF) { return (0, 0) }
+    (cp, i + 1 - pos)
+}
+
 fn utf8CharWidth(b: u8) -> usize {
     if {
         (b & 0x80) == 0 => 1
@@ -240,6 +256,16 @@ impl LexerState {
                 return true
             }
             self.err(mut diags, escStart, "invalid \\xNN escape sequence")
+            return false
+        }
+        if c == 'u' {
+            self.pos += 1
+            let n = unicodeEscape(src, self.pos, self.len)
+            if n.1 > 0 {
+                self.pos += n.1
+                return true
+            }
+            self.err(mut diags, escStart, "invalid escape sequence; write a character as `\\u{3042}`, with 1 to 6 hex digits")
             return false
         }
         self.scanUtf8Step(src)

@@ -20,15 +20,15 @@ pub fn main() {
     buckets[0].label = String.from("updated")
     buckets[0].items.push(10)
     buckets[0].items.push(20)
-    buckets[0].tags.set(String.from("a"), 77)
-    buckets[0].tags.set("b", 88)
+    buckets[0].tags[String.from("a")] = 77
+    buckets[0].tags["b"] = 88
 
     assertEq(buckets[0].count.u64, 5)
     assertTrue(buckets[0].label == "updated")
     assertEq(buckets[0].items.len.u64, 2)
     assertEq(buckets[0].items[0].u64, 10)
     assertEq(buckets[0].items[1].u64, 20)
-    assertEq((buckets[0].tags.get("a") or 0).u64, 77)
-    assertEq((buckets[0].tags.get("b") or 0).u64, 88)
+    assertEq((buckets[0].tags["a"] or 0).u64, 77)
+    assertEq((buckets[0].tags["b"] or 0).u64, 88)
     os.println("NESTED_LIST_MUT_OK")
 }

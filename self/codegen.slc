@@ -63,7 +63,7 @@ struct Codegen {
     listTids: List[u32]
     inConst: bool        // the value of a constant is emitted, outside of a function
     usedMath: u32        // one bit for each function of `mathFnName`, from 50
-    cloneTids: List[u32] // lists with a `_clone` helper, each after the list of its elements
+    cloneTids: List[u32] // lists and maps with a `_clone` helper, each after that of its elements
     mapTids: List[u32]
     dropTids: List[u32]
     valueOrder: List[u32] // topological order of Struct/tagged Enum/Tuple/Option
@@ -78,6 +78,9 @@ struct Codegen {
     // the operands that splitOperands has put in variables, and the names of those in strs
     keptIds: List[u32]
     keptNames: List[u32]
+    // the `is` tests whose names have C variables already, with the C name of the tested value if
+    // that is a temporary value to drop, or NO_ID
+    patDeclared: Map[u32, u32]
     nextLoopLabel: u32
 }
 
@@ -116,6 +119,12 @@ fn cIdent(name: String) -> String {
     if isCKeyword(name) {
         return f"slc_v_{name}"
     }
+    if name.eqStr(LOOP_ITER) { return "slc_loop_iter".toString }
+    if name.eqStr(LOOP_INDEX) { return "slc_loop_index".toString }
+    if name.eqStr(LOOP_OUT) { return "slc_loop_out".toString }
+    if name.eqStr(LOOP_KEY) { return "slc_loop_key".toString }
+    if name.eqStr(LOOP_ELEM) { return "slc_loop_elem".toString }
+    if name.eqStr(LOOP_PART) { return "slc_loop_part".toString }
     name.clone
 }
 
@@ -137,43 +146,46 @@ fn writeCEscaped(mut out: String, s: String) {
             b == '\t' => out.push("\\t")
             b >= 32 && b <= 126 => out.push(b)
             _ => {
-                let hi = (b >> 4) & 0xF
-                let lo = b & 0xF
-                out.push("\\x")
-                if hi < 10 { out.push('0' + hi) } else { out.push('a' + (hi - 10)) }
-                if lo < 10 { out.push('0' + lo) } else { out.push('a' + (lo - 10)) }
+                // `\x` in C takes every hex digit that follows, and an octal escape takes three at most
+                out.push('\\')
+                out.push('0' + (b >> 6))
+                out.push('0' + ((b >> 3) & 7))
+                out.push('0' + (b & 7))
             }
         }
     }
     out.push('"')
 }
 
-fn parseCharLitU8(raw: String) -> u8 {
+// Gives the code point of a character literal.
+fn parseCharLit(raw: String) -> u32 {
     if raw.len < 3 || raw.byteAt(0) != '\'' {
         return 0
     }
     let c1 = raw.byteAt(1)
     if c1 != '\\' {
-        return c1
+        let w = utf8CharWidth(c1)
+        if w == 1 || raw.len < w + 2 { return c1.u32 }
+        var cp = c1.u32 & (0x7F >> w)
+        for i in 1..<w { cp = (cp << 6) | (raw.byteAt(1 + i) & 0x3F).u32 }
+        return cp
     }
     if raw.len < 4 {
         return 0
     }
     let e = raw.byteAt(2)
     if {
-        e == 'n' => '\n'
-        e == 'r' => '\r'
-        e == 't' => '\t'
-        e == '\\' => '\\'
-        e == '"' => '"'
-        e == '\'' => '\''
+        e == 'n' => 10
+        e == 'r' => 13
+        e == 't' => 9
         e == '0' => 0
         e == 'x' && raw.len >= 6 => {
             let h1 = hexValU8(raw.byteAt(3)) or 0
             let h2 = hexValU8(raw.byteAt(4)) or 0
-            (h1 << 4) | h2
+            ((h1 << 4) | h2).u32
         }
-        _ => e
+        e == 'u' => unicodeEscape(raw, 3, raw.len).0
+        _ => e.u32
     }
 }
 
@@ -326,6 +338,8 @@ fn mathFnName(op: u32) -> Str {
         _ => "fma"
     }
 }
+
+fn isContainer(k: TyKind) -> bool = k == TyKind.Slice || k == TyKind.List || k == TyKind.Map
 
 fn sliceCname(prog: CheckedProg, tid: u32) -> String {
     f"slc_slice_{typeMangleStr(prog, tid)}"
@@ -487,6 +501,13 @@ fn cPtrDecl(prog: CheckedProg, tid: u32, name: String) -> String {
     out
 }
 
+// Declares the pointer to a captured variable. An array is a pointer to its first element.
+fn capDecl(prog: CheckedProg, cap: ClosureCap) -> String {
+    let name = cIdent(prog.strs[cap.nameId].clone)
+    let ti = prog.types.infos[cap.typeId]
+    if ti.kind == TyKind.Array { cPtrDecl(prog, ti.elem, name) } else { f"{cTypeStr(prog, cap.typeId)}* {name}" }
+}
+
 fn listAtSig(ln: String, mid: Str, params: Str) -> String {
     var s = ln.clone
     s.push(mid)
@@ -530,7 +551,20 @@ fn optNicheNoneLit(prog: CheckedProg, optTid: u32) -> String {
     f"(({cTypeStr(prog, optTid)}){{ .has = false }})"
 }
 
+// The start of an option that `if mut m[k]` looks at. It is the value in the map behind a pointer,
+// which is NULL for `none`.
+const MAP_SLOT: Str = "(*__mslot_"
+
+fn isMapSlot(valC: String) -> bool {
+    if valC.len <= MAP_SLOT.len { return false }
+    for i in 0..<MAP_SLOT.len {
+        if valC.byteAt(i) != MAP_SLOT.byteAt(i) { return false }
+    }
+    true
+}
+
 fn optHasExpr(prog: CheckedProg, optTid: u32, valC: String) -> String {
+    if isMapSlot(valC) { return f"(&{valC} != NULL)" }
     let nk = optionNiche(prog, optTid)
     if nk == 0 {
         return f"(({valC}).has)"
@@ -539,6 +573,7 @@ fn optHasExpr(prog: CheckedProg, optTid: u32, valC: String) -> String {
 }
 
 fn optValExpr(prog: CheckedProg, optTid: u32, valC: String) -> String {
+    if isMapSlot(valC) { return valC.clone }
     let nk = optionNiche(prog, optTid)
     if nk == 0 {
         return f"(({valC}).val)"
@@ -551,7 +586,7 @@ fn optValExpr(prog: CheckedProg, optTid: u32, valC: String) -> String {
 
 // The address of the value in the option `valC`.
 fn optValAddr(prog: CheckedProg, optTid: u32, valC: String) -> String {
-    if optionNiche(prog, optTid) == 2 { return f"((bool*)&({valC}))" }
+    if !isMapSlot(valC) && optionNiche(prog, optTid) == 2 { return f"((bool*)&({valC}))" }
     f"(&{optValExpr(prog, optTid, valC)})"
 }
 
@@ -738,6 +773,7 @@ impl Codegen {
         if eid == NO_ID || eid.usize >= ast.exprs.len {
             return false
         }
+        if prog.isLentGet(eid) { return false }
         let k = ast.exprs[eid].kind
         if k {
             ExprKind.Ident => {
@@ -1028,6 +1064,24 @@ impl Codegen {
         }
     }
 
+    // Writes the C struct of a slice, a `List` or a `Map`. One that points to arrays waits for the
+    // types of the elements (`late`).
+    fn emitContainer(prog: CheckedProg, tid: u32, late: bool, mut out: String) {
+        let ti = prog.types.infos[tid]
+        let elem = if ti.kind == TyKind.Map { ti.val } else { ti.elem }
+        if (prog.types.kindOf(elem) == TyKind.Array) != late { return }
+        let cn = cTypeStr(prog, tid)
+        out.push(f"struct {cn} {{ ")
+        if ti.kind {
+            TyKind.Slice => {
+                if !ti.isMut { out.push("const ") }
+                out.push(f"{cPtrDecl(prog, elem, String.from("ptr"))}; size_t len; }};\n")
+            }
+            TyKind.List => out.push(f"{cPtrDecl(prog, elem, String.from("ptr"))}; size_t len; size_t cap; }};\n")
+            _ => out.push(f"uint8_t* states; {cTypeStr(prog, ti.key)}* keys; {cPtrDecl(prog, elem, String.from("vals"))}; size_t len; size_t cap; size_t tomb; }};\n")
+        }
+    }
+
     mut fn visitValueType(prog: CheckedProg, tid: u32) {
         if tid == NO_ID || tid.usize >= self.typeSeen.len {
             return
@@ -1038,6 +1092,14 @@ impl Codegen {
         let ti = prog.types.infos[tid]
         if ti.kind == TyKind.Array {
             self.visitValueType(prog, ti.elem)
+            return
+        }
+        if isContainer(ti.kind) && prog.types.kindOf(if ti.kind == TyKind.Map { ti.val } else { ti.elem }) == TyKind.Array {
+            // C needs the whole element type for a pointer to an array of it
+            self.typeSeen[tid] = 1
+            self.visitValueType(prog, if ti.kind == TyKind.Map { ti.val } else { ti.elem })
+            self.typeSeen[tid] = 2
+            self.valueOrder.push(tid)
             return
         }
         if ti.kind != TyKind.Struct && ti.kind != TyKind.Tuple && ti.kind != TyKind.Option && ti.kind != TyKind.Union &&
@@ -1078,11 +1140,24 @@ impl Codegen {
         self.valueOrder.push(tid)
     }
 
-    // Registers a list type that needs a `_clone` helper, and the list types of its elements.
+    // The C statements that copy `n` elements of the type `elem`. `cond` tells which places hold one.
+    fn cCloneElems(prog: CheckedProg, elem: u32, to: Str, from: Str, n: Str, cond: Str) -> String {
+        let value = if prog.types.kindOf(elem) {
+            TyKind.String => f"slc_string_from_str(slc_string_as_str(&{from}[i]))"
+            TyKind.List => f"{listCname(prog, elem)}_clone(&{from}[i])"
+            TyKind.Map => f"{mapCname(prog, elem)}_clone(&{from}[i])"
+            _ => return f"memcpy({to}, {from}, {n} * sizeof(*{from})); "
+        }
+        let test = if cond.len > 0 { f"if ({cond}) " } else { String.new }
+        f"for (size_t i = 0; i < {n}; i++) {test}{to}[i] = {value}; "
+    }
+
+    // Registers a list or a map that needs a `_clone` helper, and the lists and maps in it.
     mut fn addCloneType(prog: CheckedProg, tid: u32) {
-        if prog.types.infos[tid].kind != TyKind.List { return }
+        let ti = prog.types.infos[tid]
+        if ti.kind != TyKind.List && ti.kind != TyKind.Map { return }
         for t in self.cloneTids { if t == tid { return } }
-        self.addCloneType(prog, prog.types.infos[tid].elem)
+        self.addCloneType(prog, if ti.kind == TyKind.Map { ti.val } else { ti.elem })
         self.cloneTids.push(tid)
     }
 
@@ -1134,6 +1209,7 @@ impl Codegen {
                     if mtid != NO_ID && mtid.usize < prog.types.infos.len {
                         let vt = prog.types.infos[mtid].val
                         let _ = prog.types.makeOption(vt)
+                        if er.targetId == 9 { self.addCloneType(prog, mtid) }
                     }
                 }
                 ResKind.StringOp => {
@@ -1142,6 +1218,16 @@ impl Codegen {
                     }
                 }
                 _ => {}
+            }
+        }
+        // The helpers of a `List` and a `Map` use these types, also when the program calls none of them.
+        for i in 0..<prog.types.infos.len {
+            let ti = prog.types.infos[i]
+            if ti.kind == TyKind.List {
+                let _ = prog.types.makeOption(ti.elem)
+                let _ = prog.types.makeSlice(ti.elem, false)
+            } else if ti.kind == TyKind.Map {
+                let _ = prog.types.makeOption(ti.val)
             }
         }
         // Compute drop flags & deterministic type lists in exact TypeId order.
@@ -1283,6 +1369,7 @@ impl Codegen {
                 static SLC_UNUSED SLC_COLD void slc_oom_fail(void) { slc_wasm_err_cstr("out of memory\\n"); __builtin_trap(); }
                 static SLC_UNUSED SLC_COLD void slc_str_oob_fail(size_t i, size_t len) { slc_wasm_err_cstr("string index out of bounds: "); slc_wasm_err_u64((uint64_t)i); slc_wasm_err_cstr(" >= "); slc_wasm_err_u64((uint64_t)len); slc_wasm_err_cstr("\\n"); __builtin_trap(); }
                 static SLC_UNUSED SLC_COLD void slc_str_slice_fail(size_t lo, size_t hi, size_t len) { slc_wasm_err_cstr("string slice bounds out of range: "); slc_wasm_err_u64((uint64_t)lo); slc_wasm_err_cstr(".."); slc_wasm_err_u64((uint64_t)hi); slc_wasm_err_cstr(" (len "); slc_wasm_err_u64((uint64_t)len); slc_wasm_err_cstr(")\\n"); __builtin_trap(); }
+                static SLC_UNUSED SLC_COLD void slc_slice_fail(size_t lo, size_t hi, size_t len) { slc_wasm_err_cstr("slice bounds out of range: "); slc_wasm_err_u64((uint64_t)lo); slc_wasm_err_cstr(".."); slc_wasm_err_u64((uint64_t)hi); slc_wasm_err_cstr(" (len "); slc_wasm_err_u64((uint64_t)len); slc_wasm_err_cstr(")\\n"); __builtin_trap(); }
                 static SLC_UNUSED SLC_COLD void slc_list_oob_fail(size_t i, size_t len) { slc_wasm_err_cstr("list index out of bounds: "); slc_wasm_err_u64((uint64_t)i); slc_wasm_err_cstr(" >= "); slc_wasm_err_u64((uint64_t)len); slc_wasm_err_cstr("\\n"); __builtin_trap(); }
                 static SLC_UNUSED SLC_COLD void slc_argv_oob_fail(size_t i, size_t argc) { slc_wasm_err_cstr("os.argv index out of bounds: "); slc_wasm_err_u64((uint64_t)i); slc_wasm_err_cstr(" >= "); slc_wasm_err_u64((uint64_t)argc); slc_wasm_err_cstr("\\n"); __builtin_trap(); }
 
@@ -1392,6 +1479,7 @@ impl Codegen {
                 static SLC_UNUSED SLC_COLD void slc_oom_fail(void) { fprintf(stderr, "out of memory\\n"); exit(1); }
                 static SLC_UNUSED SLC_COLD void slc_str_oob_fail(size_t i, size_t len) { fprintf(stderr, "string index out of bounds: %zu >= %zu\\n", i, len); exit(1); }
                 static SLC_UNUSED SLC_COLD void slc_str_slice_fail(size_t lo, size_t hi, size_t len) { fprintf(stderr, "string slice bounds out of range: %zu..%zu (len %zu)\\n", lo, hi, len); exit(1); }
+                static SLC_UNUSED SLC_COLD void slc_slice_fail(size_t lo, size_t hi, size_t len) { fprintf(stderr, "slice bounds out of range: %zu..%zu (len %zu)\\n", lo, hi, len); exit(1); }
                 static SLC_UNUSED SLC_COLD void slc_list_oob_fail(size_t i, size_t len) { fprintf(stderr, "list index out of bounds: %zu >= %zu\\n", i, len); exit(1); }
                 static SLC_UNUSED SLC_COLD void slc_argv_oob_fail(size_t i, size_t argc) { fprintf(stderr, "os.argv index out of bounds: %zu >= %zu\\n", i, argc); exit(1); }
 
@@ -1620,7 +1708,7 @@ impl Codegen {
         // Forward typedef structs
         for i in 0..<self.valueOrder.len {
             let tid = self.valueOrder[i]
-            if optionNiche(prog, tid) != 0 { continue }
+            if optionNiche(prog, tid) != 0 || isContainer(prog.types.kindOf(tid)) { continue }
             let cn = cTypeStr(prog, tid)
             out.push(f"typedef struct {cn} {cn};\n")
         }
@@ -1708,28 +1796,9 @@ impl Codegen {
             }
         }
         // Slice / List / Map structs
-        for i in 0..<self.sliceTids.len {
-            let tid = self.sliceTids[i]
-            let ti = prog.types.infos[tid]
-            let cn = sliceCname(prog, tid)
-            out.push(f"struct {cn} {{ ")
-            if !ti.isMut {
-                out.push("const ")
-            }
-            out.push(f"{cPtrDecl(prog, ti.elem, String.from("ptr"))}; size_t len; }};\n")
-        }
-        for i in 0..<self.listTids.len {
-            let tid = self.listTids[i]
-            let ti = prog.types.infos[tid]
-            let cn = listCname(prog, tid)
-            out.push(f"struct {cn} {{ {cPtrDecl(prog, ti.elem, String.from("ptr"))}; size_t len; size_t cap; }};\n")
-        }
-        for i in 0..<self.mapTids.len {
-            let tid = self.mapTids[i]
-            let ti = prog.types.infos[tid]
-            let cn = mapCname(prog, tid)
-            out.push(f"struct {cn} {{ uint8_t* states; {cTypeStr(prog, ti.key)}* keys; {cPtrDecl(prog, ti.val, String.from("vals"))}; size_t len; size_t cap; size_t tomb; }};\n")
-        }
+        for i in 0..<self.sliceTids.len { self.emitContainer(prog, self.sliceTids[i], false, mut out) }
+        for i in 0..<self.listTids.len { self.emitContainer(prog, self.listTids[i], false, mut out) }
+        for i in 0..<self.mapTids.len { self.emitContainer(prog, self.mapTids[i], false, mut out) }
         out.push('\n')
         // Value type definitions in topological order
         var emittedVals = Map[String, bool].new
@@ -1737,9 +1806,13 @@ impl Codegen {
             let tid = self.valueOrder[i]
             if optionNiche(prog, tid) != 0 { continue }
             let ti = prog.types.infos[tid]
+            if isContainer(ti.kind) {
+                self.emitContainer(prog, tid, true, mut out)
+                continue
+            }
             let cn = cTypeStr(prog, tid)
             if emittedVals.has(cn) { continue }
-            emittedVals.set(cn.clone, true)
+            emittedVals[cn.clone] = true
             out.push(f"struct {cn} {{\n")
             if ti.kind {
                 TyKind.Struct => {
@@ -1811,7 +1884,7 @@ impl Codegen {
             let tid = self.dropTids[i]
             let dn = dropFnName(prog, tid)
             if seenDrop.has(dn) { continue }
-            seenDrop.set(dn.clone, true)
+            seenDrop[dn.clone] = true
             let ct = cTypeStr(prog, tid)
             out.push(f"static SLC_UNUSED void {dn}({cPtrDecl(prog, tid, String.from("p"))});\n")
             if prog.types.infos[tid].kind == TyKind.Array {
@@ -1823,11 +1896,14 @@ impl Codegen {
     }
 
     fn emitStringRuntime(prog: CheckedProg, mut out: String) {
-        let sliceU8 = sliceCname(prog, prog.types.intern.get("Slice_u8") or TY_U8)
+        let sliceU8 = sliceCname(prog, prog.types.intern["Slice_u8"] or TY_U8)
         out.push("static inline SLC_UNUSED void slc_drop_String(slc_string* p) { if (p != NULL && p->ptr != NULL) free(p->ptr); if (p != NULL) { p->ptr = NULL; p->len = 0; p->cap = 0; } }\nstatic inline SLC_UNUSED slc_string slc_take_String(slc_string* p) { slc_string v = *p; p->ptr = NULL; p->len = 0; p->cap = 0; return v; }\nstatic inline SLC_UNUSED slc_str slc_string_as_str(const slc_string* s) { return (slc_str){ .ptr = s->ptr, .len = s->len }; }\nstatic inline SLC_UNUSED slc_string slc_string_new(void) { return (slc_string){ .ptr = NULL, .len = 0, .cap = 0 }; }\nstatic inline SLC_UNUSED void slc_string_clear(slc_string* s) { s->len = 0; if (s->ptr != NULL) s->ptr[0] = 0; }\nstatic SLC_NOINLINE SLC_UNUSED void slc_string_reserve(slc_string* s, size_t extra) { if (s->len + extra + 1 <= s->cap && s->ptr != NULL) return; size_t nc = s->cap == 0 ? 16 : s->cap; size_t need = s->len + extra + 1; while (nc < need) nc *= 2; uint8_t* np = (uint8_t*)realloc(s->ptr, nc); if (SLC_UNLIKELY(!np)) slc_oom_fail(); s->ptr = np; s->cap = nc; s->ptr[s->len] = 0; }\nstatic SLC_NOINLINE SLC_UNUSED slc_string slc_string_from_ptr(const uint8_t* ptr, size_t len) { if (len == 0) return slc_string_new(); uint8_t* buf = (uint8_t*)malloc(len + 1); if (SLC_UNLIKELY(!buf)) slc_oom_fail(); memcpy(buf, ptr, len); buf[len] = 0; return (slc_string){ .ptr = buf, .len = len, .cap = len + 1 }; }\nstatic inline SLC_UNUSED slc_string slc_string_from_str(slc_str s) { return slc_string_from_ptr(s.ptr, s.len); }\nstatic inline SLC_UNUSED slc_string slc_string_from_slice_str(slc_str s, size_t lo, size_t hi) { if (SLC_UNLIKELY(lo > hi || hi > s.len)) slc_str_slice_fail(lo, hi, s.len); return slc_string_from_ptr(lo ? s.ptr + lo : s.ptr, hi - lo); }\nstatic inline SLC_UNUSED void slc_string_push_byte(slc_string* s, uint8_t b) { if (SLC_UNLIKELY(s->len + 2 > s->cap)) slc_string_reserve(s, 1); s->ptr[s->len++] = b; s->ptr[s->len] = 0; }\nstatic SLC_NOINLINE SLC_UNUSED void slc_string_push_str(slc_string* s, slc_str o) { if (o.len == 0 || o.ptr == NULL) return; bool alias = (s->ptr != NULL && o.ptr >= s->ptr && o.ptr < s->ptr + s->len); size_t off = alias ? (size_t)(o.ptr - s->ptr) : 0; slc_string_reserve(s, o.len); const uint8_t* src = alias ? (s->ptr + off) : o.ptr; memmove(s->ptr + s->len, src, o.len); s->len += o.len; s->ptr[s->len] = 0; }\nstatic SLC_NOINLINE SLC_UNUSED void slc_string_push_u64(slc_string* s, uint64_t n) { char tmp[32];\n#ifdef SLC_WASM_FREESTANDING\nsize_t k = slc_fmt_u64(tmp, n); if (k > 0) slc_string_push_str(s, (slc_str){ .ptr = (const uint8_t*)tmp, .len = k });\n#else\nint k = snprintf(tmp, sizeof(tmp), \"%llu\", (unsigned long long)n); if (k > 0) slc_string_push_str(s, (slc_str){ .ptr = (const uint8_t*)tmp, .len = (size_t)k });\n#endif\n}\nstatic SLC_NOINLINE SLC_UNUSED void slc_string_push_i64(slc_string* s, int64_t n) { char tmp[32];\n#ifdef SLC_WASM_FREESTANDING\nsize_t k = slc_fmt_i64(tmp, n); if (k > 0) slc_string_push_str(s, (slc_str){ .ptr = (const uint8_t*)tmp, .len = k });\n#else\nint k = snprintf(tmp, sizeof(tmp), \"%lld\", (long long)n); if (k > 0) slc_string_push_str(s, (slc_str){ .ptr = (const uint8_t*)tmp, .len = (size_t)k });\n#endif\n}\nstatic SLC_NOINLINE SLC_UNUSED void slc_string_push_hex(slc_string* s, uint64_t n) { char tmp[32];\n#ifdef SLC_WASM_FREESTANDING\nsize_t k = slc_fmt_hex(tmp, n); if (k > 0) slc_string_push_str(s, (slc_str){ .ptr = (const uint8_t*)tmp, .len = k });\n#else\nint k = snprintf(tmp, sizeof(tmp), \"0x%llx\", (unsigned long long)n); if (k > 0) slc_string_push_str(s, (slc_str){ .ptr = (const uint8_t*)tmp, .len = (size_t)k });\n#endif\n}\nstatic inline SLC_UNUSED size_t slc_str_len(slc_str s) { return s.len; }\nstatic inline SLC_UNUSED bool slc_str_is_empty(slc_str s) { return s.len == 0; }\nstatic inline SLC_UNUSED uint8_t slc_str_byte_at(slc_str s, size_t i) { if (SLC_UNLIKELY(i >= s.len)) slc_str_oob_fail(i, s.len); return s.ptr[i]; }\nstatic inline SLC_UNUSED ")
         out.push(f"{sliceU8} slc_str_as_bytes(slc_str s) {{ return ({sliceU8}){{ .ptr = s.ptr, .len = s.len }}; }}\n")
-        out.push("static inline SLC_UNUSED const uint8_t* slc_string_cstr(const slc_string* s) { return s->ptr != NULL ? s->ptr : (const uint8_t*)\"\"; }\nstatic inline SLC_UNUSED bool slc_str_eq(slc_str a, slc_str b) { return a.len == b.len && (a.len == 0 || memcmp(a.ptr, b.ptr, a.len) == 0); }\nstatic inline SLC_UNUSED char* slc_cstr_dup(slc_str s) { char* buf = (char*)malloc(s.len + 1); if (SLC_UNLIKELY(!buf)) slc_oom_fail(); if (s.len > 0) memcpy(buf, s.ptr, s.len); buf[s.len] = '\\0'; return buf; }\nstatic SLC_NOINLINE SLC_UNUSED void slc_string_push_padded(slc_string* s, const uint8_t* ptr, size_t len, size_t width, uint8_t pad, bool left_align) { if (width <= len) { slc_string_push_str(s, (slc_str){ .ptr = ptr, .len = len }); return; } size_t pad_n = width - len; if (left_align) { slc_string_push_str(s, (slc_str){ .ptr = ptr, .len = len }); for (size_t i = 0; i < pad_n; i++) slc_string_push_byte(s, pad); } else { for (size_t i = 0; i < pad_n; i++) slc_string_push_byte(s, pad); slc_string_push_str(s, (slc_str){ .ptr = ptr, .len = len }); } }\nstatic inline SLC_UNUSED void slc_string_push_fmt_str(slc_string* s, slc_str v, size_t width, bool left_align) { slc_string_push_padded(s, v.ptr, v.len, width, (uint8_t)' ', left_align); }\nstatic SLC_NOINLINE SLC_UNUSED void slc_string_push_fmt_u64(slc_string* s, uint64_t n, uint32_t base, bool upper, size_t width, uint8_t pad, bool left_align) { const char* digits = upper ? \"0123456789ABCDEF\" : \"0123456789abcdef\"; uint8_t tmp[64]; size_t k = 0; if (n == 0) { tmp[k++] = (uint8_t)'0'; } else { while (n > 0) { tmp[k++] = (uint8_t)digits[n % base]; n /= base; } for (size_t i = 0; i < k / 2; i++) { uint8_t t = tmp[i]; tmp[i] = tmp[k - 1 - i]; tmp[k - 1 - i] = t; } } slc_string_push_padded(s, tmp, k, width, pad, left_align); }\nstatic SLC_NOINLINE SLC_UNUSED void slc_string_push_fmt_i64(slc_string* s, int64_t n, size_t width, uint8_t pad, bool left_align) { uint8_t tmp[32]; bool neg = n < 0; uint64_t mag = neg ? ((uint64_t)(-(n + 1)) + 1ULL) : (uint64_t)n; size_t k = 0; if (mag == 0) { tmp[k++] = (uint8_t)'0'; } else { while (mag > 0) { tmp[k++] = (uint8_t)('0' + (mag % 10ULL)); mag /= 10ULL; } for (size_t i = 0; i < k / 2; i++) { uint8_t t = tmp[i]; tmp[i] = tmp[k - 1 - i]; tmp[k - 1 - i] = t; } } if (neg && pad == (uint8_t)'0' && !left_align) { slc_string_push_byte(s, (uint8_t)'-'); size_t rem_w = width > 0 ? width - 1 : 0; slc_string_push_padded(s, tmp, k, rem_w, (uint8_t)'0', false); return; } if (neg) { uint8_t full[33]; full[0] = (uint8_t)'-'; memcpy(full + 1, tmp, k); slc_string_push_padded(s, full, k + 1, width, pad, left_align); return; } slc_string_push_padded(s, tmp, k, width, pad, left_align); }\nstatic SLC_NOINLINE SLC_UNUSED void slc_string_push_fmt_f64(slc_string* s, double v, int prec, size_t width, uint8_t pad, bool left_align) { char tmp[128]; size_t k = 0;\n#ifdef SLC_WASM_FREESTANDING\nk = slc_fmt_i64(tmp, (int64_t)v);\n#else\nint n = prec >= 0 ? snprintf(tmp, sizeof(tmp), \"%.*f\", prec, v) : snprintf(tmp, sizeof(tmp), \"%g\", v); k = n > 0 ? (size_t)n : 0;\n#endif\nslc_string_push_padded(s, (const uint8_t*)tmp, k, width, pad, left_align); }\n\n")
+        out.push("static inline SLC_UNUSED const uint8_t* slc_string_cstr(const slc_string* s) { return s->ptr != NULL ? s->ptr : (const uint8_t*)\"\"; }\nstatic inline SLC_UNUSED bool slc_str_eq(slc_str a, slc_str b) { return a.len == b.len && (a.len == 0 || memcmp(a.ptr, b.ptr, a.len) == 0); }\nstatic inline SLC_UNUSED char* slc_cstr_dup(slc_str s) { char* buf = (char*)malloc(s.len + 1); if (SLC_UNLIKELY(!buf)) slc_oom_fail(); if (s.len > 0) memcpy(buf, s.ptr, s.len); buf[s.len] = '\\0'; return buf; }\nstatic SLC_NOINLINE SLC_UNUSED void slc_string_push_padded(slc_string* s, const uint8_t* ptr, size_t len, size_t width, uint8_t pad, bool left_align) { if (width <= len) { slc_string_push_str(s, (slc_str){ .ptr = ptr, .len = len }); return; } size_t pad_n = width - len; if (left_align) { slc_string_push_str(s, (slc_str){ .ptr = ptr, .len = len }); for (size_t i = 0; i < pad_n; i++) slc_string_push_byte(s, pad); } else { for (size_t i = 0; i < pad_n; i++) slc_string_push_byte(s, pad); slc_string_push_str(s, (slc_str){ .ptr = ptr, .len = len }); } }\nstatic inline SLC_UNUSED void slc_string_push_fmt_str(slc_string* s, slc_str v, size_t width, bool left_align) { slc_string_push_padded(s, v.ptr, v.len, width, (uint8_t)' ', left_align); }\nstatic SLC_NOINLINE SLC_UNUSED void slc_string_push_fmt_char(slc_string* s, uint64_t c, size_t width, bool left_align) { uint8_t b[4]; size_t n = 0; if (c > 0x10FFFFU || (c >= 0xD800U && c <= 0xDFFFU)) c = 0xFFFDU; if (c < 0x80U) { b[n++] = (uint8_t)c; } else { int k = c < 0x800U ? 1 : c < 0x10000U ? 2 : 3; b[n++] = (uint8_t)((k == 1 ? 0xC0U : k == 2 ? 0xE0U : 0xF0U) | (c >> (6 * k))); while (k-- > 0) b[n++] = (uint8_t)(0x80U | ((c >> (6 * k)) & 0x3FU)); } slc_string_push_padded(s, b, n, width == 0 ? 0 : width + n - 1, (uint8_t)' ', left_align); }\nstatic SLC_NOINLINE SLC_UNUSED void slc_string_push_fmt_u64(slc_string* s, uint64_t n, uint32_t base, bool upper, size_t width, uint8_t pad, bool left_align) { const char* digits = upper ? \"0123456789ABCDEF\" : \"0123456789abcdef\"; uint8_t tmp[64]; size_t k = 0; if (n == 0) { tmp[k++] = (uint8_t)'0'; } else { while (n > 0) { tmp[k++] = (uint8_t)digits[n % base]; n /= base; } for (size_t i = 0; i < k / 2; i++) { uint8_t t = tmp[i]; tmp[i] = tmp[k - 1 - i]; tmp[k - 1 - i] = t; } } slc_string_push_padded(s, tmp, k, width, pad, left_align); }\nstatic SLC_NOINLINE SLC_UNUSED void slc_string_push_fmt_i64(slc_string* s, int64_t n, size_t width, uint8_t pad, bool left_align) { uint8_t tmp[32]; bool neg = n < 0; uint64_t mag = neg ? ((uint64_t)(-(n + 1)) + 1ULL) : (uint64_t)n; size_t k = 0; if (mag == 0) { tmp[k++] = (uint8_t)'0'; } else { while (mag > 0) { tmp[k++] = (uint8_t)('0' + (mag % 10ULL)); mag /= 10ULL; } for (size_t i = 0; i < k / 2; i++) { uint8_t t = tmp[i]; tmp[i] = tmp[k - 1 - i]; tmp[k - 1 - i] = t; } } if (neg && pad == (uint8_t)'0' && !left_align) { slc_string_push_byte(s, (uint8_t)'-'); size_t rem_w = width > 0 ? width - 1 : 0; slc_string_push_padded(s, tmp, k, rem_w, (uint8_t)'0', false); return; } if (neg) { uint8_t full[33]; full[0] = (uint8_t)'-'; memcpy(full + 1, tmp, k); slc_string_push_padded(s, full, k + 1, width, pad, left_align); return; } slc_string_push_padded(s, tmp, k, width, pad, left_align); }\nstatic SLC_NOINLINE SLC_UNUSED void slc_string_push_fmt_f64(slc_string* s, double v, int prec, size_t width, uint8_t pad, bool left_align) { char tmp[128]; size_t k = 0;\n#ifdef SLC_WASM_FREESTANDING\nk = slc_fmt_i64(tmp, (int64_t)v);\n#else\nint n = prec >= 0 ? snprintf(tmp, sizeof(tmp), \"%.*f\", prec, v) : snprintf(tmp, sizeof(tmp), \"%g\", v); k = n > 0 ? (size_t)n : 0;\n#endif\nslc_string_push_padded(s, (const uint8_t*)tmp, k, width, pad, left_align); }\n\n")
+        out.push("static inline SLC_UNUSED int slc_str_cmp(slc_str a, slc_str b) { size_t n = a.len < b.len ? a.len : b.len; int c = n == 0 ? 0 : memcmp(a.ptr, b.ptr, n); return c != 0 ? c : (a.len > b.len) - (a.len < b.len); }\n")
+        out.push("static inline SLC_UNUSED slc_str slc_str_slice(slc_str s, size_t lo, size_t hi) { if (SLC_UNLIKELY(lo > hi || hi > s.len)) slc_str_slice_fail(lo, hi, s.len); return (slc_str){ .ptr = lo ? s.ptr + lo : s.ptr, .len = hi - lo }; }\n")
         if self.debug {
+            out.push("static inline SLC_UNUSED slc_str slc_str_slice_loc(slc_str s, size_t lo, size_t hi, const char* file, int line) { if (SLC_UNLIKELY(lo > hi || hi > s.len)) slc_str_slice_fail_loc(lo, hi, s.len, file, line); return (slc_str){ .ptr = lo ? s.ptr + lo : s.ptr, .len = hi - lo }; }\n")
             out.push("static inline SLC_UNUSED slc_string slc_string_from_slice_str_loc(slc_str s, size_t lo, size_t hi, const char* file, int line) { if (SLC_UNLIKELY(lo > hi || hi > s.len)) slc_str_slice_fail_loc(lo, hi, s.len, file, line); return slc_string_from_ptr(lo ? s.ptr + lo : s.ptr, hi - lo); }\nstatic inline SLC_UNUSED uint8_t slc_str_byte_at_loc(slc_str s, size_t i, const char* file, int line) { if (SLC_UNLIKELY(i >= s.len)) slc_str_oob_fail_loc(i, s.len, file, line); return s.ptr[i]; }\n\n")
         }
     }
@@ -1838,7 +1914,7 @@ impl Codegen {
             let tid = self.dropTids[i]
             let dn = dropFnName(prog, tid)
             if seenDropDef.has(dn) { continue }
-            seenDropDef.set(dn.clone, true)
+            seenDropDef[dn.clone] = true
             let ti = prog.types.infos[tid]
             let ct = cTypeStr(prog, tid)
             // A scope drops its values on every way out, so inline copies of this make the code large.
@@ -1998,7 +2074,7 @@ impl Codegen {
             return elem
         }
         var key = f"Opt_{prog.types.mangles[elem]}"
-        prog.types.intern.get(key) or elem
+        prog.types.intern[key] or elem
     }
 
     // The empty result of the type `rt`, without its type name.
@@ -2040,7 +2116,7 @@ impl Codegen {
             let resT = self.resultType(prog, elem)
             let optName = cTypeStr(prog, resT)
             var slKey = f"Slice_{prog.types.mangles[elem]}"
-            let slName = sliceCname(prog, prog.types.intern.get(slKey) or elem)
+            let slName = sliceCname(prog, prog.types.intern[slKey] or elem)
 
             out.push(f"static inline SLC_UNUSED {ln} {ln}_new(void) {{ return ({ln}){{ .ptr = NULL, .len = 0, .cap = 0 }}; }}\n")
 
@@ -2075,21 +2151,6 @@ impl Codegen {
                 out.push(" { if (SLC_UNLIKELY(i >= l->len)) slc_list_oob_fail_loc(i, l->len, file, line); return &l->ptr[i]; }\n")
             }
             out.push('\n')
-        }
-        // Each helper comes after the one of its elements.
-        for tid in self.cloneTids {
-            let elem = prog.types.infos[tid].elem
-            let ln = listCname(prog, tid)
-            out.push(f"static SLC_UNUSED {ln} {ln}_clone(const {ln}* l) {{ {ln} r = {ln}_new(); if (l->len == 0) return r; r.ptr = malloc(l->len * sizeof(*l->ptr)); if (SLC_UNLIKELY(!r.ptr)) slc_oom_fail(); ")
-            let ek = prog.types.infos[elem].kind
-            if ek == TyKind.String {
-                out.push("for (size_t i = 0; i < l->len; i++) r.ptr[i] = slc_string_from_str(slc_string_as_str(&l->ptr[i])); ")
-            } else if ek == TyKind.List {
-                out.push(f"for (size_t i = 0; i < l->len; i++) r.ptr[i] = {listCname(prog, elem)}_clone(&l->ptr[i]); ")
-            } else {
-                out.push("memcpy(r.ptr, l->ptr, l->len * sizeof(*l->ptr)); ")
-            }
-            out.push("r.len = l->len; r.cap = l->len; return r; }\n\n")
         }
         // Map helpers
         for i in 0..<self.mapTids.len {
@@ -2144,9 +2205,9 @@ impl Codegen {
             }
             out.push(f") return {self.cSome(prog, resT, ti.val, "m->vals[idx]")}; idx = (idx + 1) & (m->cap - 1); }} }}\n")
 
-            out.push(f"static SLC_UNUSED bool {mn}_has(const {mn}* m, {lookupCt} key) {{ if (m->cap == 0) return false; size_t idx = (size_t)({hashExpr}(")
+            out.push(f"static SLC_UNUSED size_t {mn}_find(const {mn}* m, {lookupCt} key) {{ if (m->cap == 0) return SIZE_MAX; size_t idx = (size_t)({hashExpr}(")
             if isStrKey { out.push("key") } else { out.push("(uint64_t)(key)") }
-            out.push(") & (uint64_t)(m->cap - 1)); for (;;) { uint8_t st = m->states[idx]; if (st == 0) return false; if (st == 1 && ")
+            out.push(") & (uint64_t)(m->cap - 1)); for (;;) { uint8_t st = m->states[idx]; if (st == 0) return SIZE_MAX; if (st == 1 && ")
             if isStrKey {
                 out.push("slc_str_eq(")
                 if ti.key == TY_STRING { out.push("slc_string_as_str(&m->keys[idx])") } else { out.push("m->keys[idx]") }
@@ -2154,7 +2215,13 @@ impl Codegen {
             } else {
                 out.push("(m->keys[idx] == key)")
             }
-            out.push(") return true; idx = (idx + 1) & (m->cap - 1); } }\n")
+            out.push(") return idx; idx = (idx + 1) & (m->cap - 1); } }\n")
+            if ti.key == TY_STRING {
+                out.push(f"static SLC_UNUSED void {mn}_put({mn}* m, slc_str key, {cv} val) {{ size_t idx = {mn}_find(m, key); if (idx == SIZE_MAX) {{ {mn}_set(m, slc_string_from_str(key), val); return; }} ")
+                if dv { out.push(f"{dropFnName(prog, ti.val)}(&m->vals[idx]); ") }
+                out.push(f"{slots}[idx] = val; }}\n")
+            }
+            out.push(f"static inline SLC_UNUSED bool {mn}_has(const {mn}* m, {lookupCt} key) {{ return {mn}_find(m, key) != SIZE_MAX; }}\n")
 
             out.push(f"static SLC_UNUSED {optVal} {mn}_remove({mn}* m, {lookupCt} key) {{ if (m->cap == 0) return ({optVal}){self.cNone(prog, resT)}; size_t idx = (size_t)({hashExpr}(")
             if isStrKey { out.push("key") } else { out.push("(uint64_t)(key)") }
@@ -2179,7 +2246,27 @@ impl Codegen {
                 if dv { out.push(f"{dropFnName(prog, ti.val)}(&m->vals[i]); ") }
                 out.push("} } ")
             }
-            out.push("if (m->states != NULL) memset(m->states, 0, m->cap); m->len = 0; m->tomb = 0; }\n\n")
+            out.push("if (m->states != NULL) memset(m->states, 0, m->cap); m->len = 0; m->tomb = 0; }\n")
+
+            // `n` keys fit without a rehash, see `_set`
+            out.push(f"static SLC_UNUSED {mn} {mn}_with_cap(size_t n) {{ {mn} m = {mn}_new(); if (n == 0) return m; if (SLC_UNLIKELY(n > SIZE_MAX / 64)) slc_oom_fail(); size_t nc = 16; while (n * 10 >= nc * 7) nc *= 2; {mn}_rehash(&m, nc); return m; }}\n")
+            out.push(f"static inline SLC_UNUSED bool {mn}_is_empty(const {mn}* m) {{ return m->len == 0; }}\n\n")
+        }
+        // Each helper comes after the one of its elements.
+        for tid in self.cloneTids {
+            let ti = prog.types.infos[tid]
+            if ti.kind == TyKind.Map {
+                let mn = mapCname(prog, tid)
+                out.push(f"static SLC_UNUSED {mn} {mn}_clone(const {mn}* m) {{ {mn} r = {mn}_new(); if (m->len == 0) return r; r.states = malloc(m->cap); r.keys = calloc(m->cap, sizeof(*m->keys)); r.vals = calloc(m->cap, sizeof(*m->vals)); if (SLC_UNLIKELY(!r.states || !r.keys || !r.vals)) slc_oom_fail(); memcpy(r.states, m->states, m->cap); ")
+                out.push(self.cCloneElems(prog, ti.key, "r.keys", "m->keys", "m->cap", "m->states[i] == 1"))
+                out.push(self.cCloneElems(prog, ti.val, "r.vals", "m->vals", "m->cap", "m->states[i] == 1"))
+                out.push("r.len = m->len; r.cap = m->cap; r.tomb = m->tomb; return r; }\n\n")
+                continue
+            }
+            let ln = listCname(prog, tid)
+            out.push(f"static SLC_UNUSED {ln} {ln}_clone(const {ln}* l) {{ {ln} r = {ln}_new(); if (l->len == 0) return r; r.ptr = malloc(l->len * sizeof(*l->ptr)); if (SLC_UNLIKELY(!r.ptr)) slc_oom_fail(); ")
+            out.push(self.cCloneElems(prog, ti.elem, "r.ptr", "l->ptr", "l->len", ""))
+            out.push("r.len = l->len; r.cap = l->len; return r; }\n\n")
         }
     }
 
@@ -2205,27 +2292,27 @@ impl Codegen {
 
             """)
             if self.usedOsRead {
-                let osTid = prog.types.intern.get("Opt_String") or TY_STRING
+                let osTid = prog.types.intern["Opt_String"] or TY_STRING
                 let on = optCname(prog, osTid)
                 out.push(f"static inline SLC_UNUSED {on} slc_os_read_file(slc_str path) {{ (void)path; return ({on}){{ .has = false }}; }}\n")
             }
             out.push("static inline SLC_UNUSED void slc_os_flush(void) {}\n")
             if self.usedOsReadBytes {
-                let on = optCname(prog, prog.types.intern.get("Opt_String") or TY_STRING)
+                let on = optCname(prog, prog.types.intern["Opt_String"] or TY_STRING)
                 out.push(f"static inline SLC_UNUSED {on} slc_os_read_bytes(size_t n) {{ (void)n; return ({on}){{ .has = false }}; }}\n")
             }
             if self.usedOsReadLine {
-                let on = optCname(prog, prog.types.intern.get("Opt_String") or TY_STRING)
+                let on = optCname(prog, prog.types.intern["Opt_String"] or TY_STRING)
                 out.push(f"static inline SLC_UNUSED {on} slc_os_read_line(void) {{ return ({on}){{ .has = false }}; }}\n")
             }
             if self.usedOsExecArgs {
-                let lsTid = prog.types.intern.get("List_String") or TY_STRING
+                let lsTid = prog.types.intern["List_String"] or TY_STRING
                 let ln = listCname(prog, lsTid)
                 out.push(f"static inline SLC_UNUSED int32_t slc_os_exec_args(const {ln}* args) {{ (void)args; return -1; }}\n")
             }
             if self.usedOsListDir {
-                let lsTid = prog.types.intern.get("List_String") or TY_STRING
-                let olsTid = prog.types.intern.get("Opt_List_String") or lsTid
+                let lsTid = prog.types.intern["List_String"] or TY_STRING
+                let olsTid = prog.types.intern["Opt_List_String"] or lsTid
                 let oln = optCname(prog, olsTid)
                 out.push(f"static inline SLC_UNUSED {oln} slc_os_list_dir(slc_str path) {{ (void)path; return ({oln}){{ .has = false }}; }}\n")
             }
@@ -2271,7 +2358,7 @@ impl Codegen {
         // the path of the running program with `/` between its parts, or an empty string
         out.push("static inline SLC_UNUSED slc_string slc_os_exe_path(void) {\nchar p[4096]; size_t n = 0;\n#if defined(_WIN32)\nchar* q = NULL; if (_get_pgmptr(&q) == 0 && q != NULL && strlen(q) < sizeof(p)) { n = strlen(q); memcpy(p, q, n); } for (size_t i = 0; i < n; i++) { if (p[i] == '\\\\') p[i] = '/'; }\n#elif defined(__APPLE__)\nuint32_t cap = sizeof(p); if (_NSGetExecutablePath(p, &cap) == 0) n = strlen(p);\n#elif defined(__linux__)\nssize_t k = readlink(\"/proc/self/exe\", p, sizeof(p)); if (k > 0 && (size_t)k < sizeof(p)) n = (size_t)k;\n#endif\nreturn slc_string_from_ptr((const uint8_t*)p, n);\n}\nstatic inline SLC_UNUSED bool slc_os_is_dir(slc_str path) {\n#if !defined(_WIN32) && !defined(__wasm__)\nchar* cp = slc_cstr_dup(path); struct stat st; int rc = stat(cp, &st); free(cp); return rc == 0 && S_ISDIR(st.st_mode);\n#elif defined(_WIN32)\nchar* cp = slc_cstr_dup(path); struct _stat64 st; int rc = _stat64(cp, &st); free(cp); return rc == 0 && (st.st_mode & _S_IFDIR) != 0;\n#else\n(void)path; return false;\n#endif\n}\nstatic inline SLC_UNUSED bool slc_os_remove_file(slc_str path) { char* cp = slc_cstr_dup(path); int rc = remove(cp); free(cp); return rc == 0; }\nstatic inline SLC_UNUSED bool slc_os_mkdir_all(slc_str path) {\n#if !defined(_WIN32) && !defined(__wasm__)\nif (path.len == 0) { return false; }\nchar* cp = slc_cstr_dup(path); size_t n = strlen(cp); while (n > 1 && cp[n - 1] == '/') { cp[--n] = '\\0'; } for (size_t i = 1; i < n; i++) { if (cp[i] == '/') { cp[i] = '\\0'; if (mkdir(cp, 0755) != 0) { if (errno != EEXIST) { free(cp); return false; } struct stat st; if (stat(cp, &st) != 0 || !S_ISDIR(st.st_mode)) { free(cp); return false; } } cp[i] = '/'; } } if (mkdir(cp, 0755) != 0) { if (errno != EEXIST) { free(cp); return false; } struct stat st; if (stat(cp, &st) != 0 || !S_ISDIR(st.st_mode)) { free(cp); return false; } } free(cp); return true;\n#elif defined(_WIN32)\nchar* cp = slc_cstr_dup(path); for (size_t i = 1; cp[i] != '\\0'; i++) { if ((cp[i] == '/' || cp[i] == '\\\\') && cp[i - 1] != ':') { char c = cp[i]; cp[i] = '\\0'; (void)_mkdir(cp); cp[i] = c; } } (void)_mkdir(cp); struct _stat64 st; int rc = _stat64(cp, &st); free(cp); return rc == 0 && (st.st_mode & _S_IFDIR) != 0;\n#else\n(void)path; return false;\n#endif\n}\n")
         if self.usedOsRead {
-            let osTid = prog.types.intern.get("Opt_String") or TY_STRING
+            let osTid = prog.types.intern["Opt_String"] or TY_STRING
             let on = optCname(prog, osTid)
             out.push(f"static inline SLC_UNUSED {on} slc_os_read_file(slc_str path) {{ char* cp = slc_cstr_dup(path); FILE* f = fopen(cp, \"rb\"); free(cp); if (!f) return ({on}")
             out.push(f"){{ .has = false }}; size_t cap = 4096, len = 0; uint8_t* buf = (uint8_t*)malloc(cap); if (!buf) {{ fclose(f); return ({on}")
@@ -2282,28 +2369,28 @@ impl Codegen {
         out.push("static inline SLC_UNUSED void slc_os_flush(void) { fflush(stdout); }\n")
         if self.usedOsReadBytes {
             // fewer bytes come only at the end of the input
-            let on = optCname(prog, prog.types.intern.get("Opt_String") or TY_STRING)
+            let on = optCname(prog, prog.types.intern["Opt_String"] or TY_STRING)
             out.push(f"static SLC_UNUSED {on}")
             out.push(f" slc_os_read_bytes(size_t n) {{\nslc_string s = slc_string_new(); uint8_t part[4096]; while (s.len < n) {{ size_t want = n - s.len < sizeof(part) ? n - s.len : sizeof(part); size_t got = fread(part, 1, want, stdin); slc_string_push_str(&s, (slc_str){{ .ptr = part, .len = got }}); if (got < want) break; }} if (s.len == 0 && n > 0) return ({on}")
             out.push(f"){{ .has = false }}; return ({on}){{ .has = true, .val = s }}; }}\n")
         }
         if self.usedOsReadLine {
             // `getline` gives a buffer that the string takes over
-            let on = optCname(prog, prog.types.intern.get("Opt_String") or TY_STRING)
+            let on = optCname(prog, prog.types.intern["Opt_String"] or TY_STRING)
             out.push(f"static SLC_UNUSED {on} slc_os_read_line(void) {{\n#if !defined(_WIN32)\nchar* p = NULL; size_t cap = 0; ssize_t n = getline(&p, &cap, stdin); if (n < 0) {{ free(p); return ({on}")
             out.push(f"){{ .has = false }}; }} slc_string s = {{ .ptr = (uint8_t*)p, .len = (size_t)n, .cap = cap }};\n#else\nslc_string s = slc_string_new(); int c; while ((c = getc(stdin)) != EOF) {{ slc_string_push_byte(&s, (uint8_t)c); if (c == '\\n') break; }} if (s.len == 0) return ({on}")
             out.push(f"){{ .has = false }};\n#endif\nif (s.ptr[s.len - 1] == '\\n') {{ s.len--; if (s.len > 0 && s.ptr[s.len - 1] == '\\r') s.len--; s.ptr[s.len] = 0; }} return ({on}")
             out.push("){ .has = true, .val = s }; }\n")
         }
         if self.usedOsExecArgs {
-            let lsTid = prog.types.intern.get("List_String") or TY_STRING
+            let lsTid = prog.types.intern["List_String"] or TY_STRING
             let ln = listCname(prog, lsTid)
             out.push(f"static inline SLC_UNUSED int32_t slc_os_exec_args(const {ln}")
             out.push("* args) { if (args == NULL || args->len == 0) return -1;\n#if !defined(_WIN32) && !defined(__wasm__)\nchar** argv = (char**)calloc(args->len + 1, sizeof(char*)); if (!argv) return -1; for (size_t i = 0; i < args->len; i++) argv[i] = slc_cstr_dup(slc_string_as_str(&args->ptr[i])); argv[args->len] = NULL; pid_t pid = fork(); if (pid == 0) { execvp(argv[0], argv); _exit(127); } for (size_t i = 0; i < args->len; i++) free(argv[i]); free(argv); if (pid < 0) return -1; int status = 0; while (waitpid(pid, &status, 0) < 0) { if (errno != EINTR) return -1; } if (WIFEXITED(status)) return (int32_t)WEXITSTATUS(status); if (WIFSIGNALED(status)) return (int32_t)(128 + WTERMSIG(status)); return -1;\n#else\nreturn -1;\n#endif\n}\n")
         }
         if self.usedOsListDir {
-            let lsTid = prog.types.intern.get("List_String") or TY_STRING
-            let olsTid = prog.types.intern.get("Opt_List_String") or lsTid
+            let lsTid = prog.types.intern["List_String"] or TY_STRING
+            let olsTid = prog.types.intern["Opt_List_String"] or lsTid
             let ln = listCname(prog, lsTid)
             let oln = optCname(prog, olsTid)
             out.push("static SLC_UNUSED int slc_str_cmp_qsort(const void* a, const void* b) { const slc_string* sa = (const slc_string*)a; const slc_string* sb = (const slc_string*)b; size_t ml = sa->len < sb->len ? sa->len : sb->len; if (ml > 0) { int cmp = memcmp(sa->ptr, sb->ptr, ml); if (cmp != 0) return cmp; } if (sa->len < sb->len) return -1; if (sa->len > sb->len) return 1; return 0; }\nstatic inline SLC_UNUSED ")
@@ -2693,12 +2780,12 @@ impl Codegen {
         for ci in 0..<prog.closureCaps.len {
             let cfid = prog.closureCaps[ci].fid
             if envEmitted.has(cfid) { continue }
-            envEmitted.set(cfid, 1)
+            envEmitted[cfid] = 1
             out.push("static struct { ")
             for cj in 0..<prog.closureCaps.len {
                 if prog.closureCaps[cj].fid == cfid {
                     let cap = prog.closureCaps[cj]
-                    out.push(f"{cTypeStr(prog, cap.typeId)}* {cIdent(prog.strs[cap.nameId].clone)}; ")
+                    out.push(f"{capDecl(prog, cap)}; ")
                 }
             }
             out.push(f"}} _slc_env_{cfid.u64};\n")
@@ -2734,8 +2821,9 @@ impl Codegen {
                     let cap = prog.closureCaps[ci]
                     let pnm = prog.strs[cap.nameId].clone
                     let cnm = cIdent(pnm.clone)
-                    out.push(f"    {cTypeStr(prog, cap.typeId)}* {cnm} = _slc_env_{fi.u64}.{cnm};\n")
-                    self.bindLocal(move pnm, move cnm, cap.typeId, true, false, false, false)
+                    let isArr = prog.types.kindOf(cap.typeId) == TyKind.Array
+                    out.push(f"    {capDecl(prog, cap)} = _slc_env_{fi.u64}.{cnm};\n")
+                    self.bindLocal(move pnm, move cnm, cap.typeId, !isArr, isArr, false, false)
                 }
             }
             if !self.debug && !fnInfo.isExtern && !fnInfo.isExport && !fnInfo.isExportWasm {
@@ -3484,7 +3572,34 @@ impl Codegen {
             let idxV = self.nextTemp("idx")
             let ptrV = self.nextTemp("ptr")
             self.pushScope(false)
-            if iterKind == 2 && self.isNewArray(ast, prog, iterId) && !self.isClone(prog, iterId) {
+            let keyPtr = self.nextTemp("keys")
+            let stV = self.nextTemp("states")
+            var whole = String.new // the address of the list, the map or the `String`
+            let ck = prog.types.infos[ct].kind
+            if (ck == TyKind.List || ck == TyKind.Map || ck == TyKind.String) && self.isOwnedRvalue(ast, prog, iterId) {
+                // a value without a variable lives until the loop ends
+                let hv = self.nextTemp("coll")
+                let hs = self.emitExpr(ast, prog, iterId)
+                writeIndent(mut out, ind + 1)
+                out.push(f"{cDeclStr(prog, ct, hv.clone)} = {hs};\n")
+                whole = f"(&{hv})"
+                self.bindLocal(move hv.clone, move hv, ct, false, false, true, false)
+            } else if ck == TyKind.List || ck == TyKind.Map {
+                whole = self.emitAddrImpl(ast, prog, iterId, false)
+            }
+            if iterKind == 6 {
+                let cv = self.nextTemp("map")
+                writeIndent(mut out, ind + 1)
+                out.push(f"const {mapCname(prog, ct)}* {cv} = {whole};\n")
+                writeIndent(mut out, ind + 1)
+                out.push(f"const uint8_t* {stV} = {cv}->states;\n")
+                writeIndent(mut out, ind + 1)
+                out.push(f"const {cPtrDecl(prog, prog.types.infos[ct].key, keyPtr.clone)} = {cv}->keys;\n")
+                writeIndent(mut out, ind + 1)
+                out.push(f"const {cPtrDecl(prog, vt, ptrV.clone)} = {cv}->vals;\n")
+                writeIndent(mut out, ind + 1)
+                out.push(f"size_t {lenV} = {cv}->cap;\n")
+            } else if iterKind == 2 && self.isNewArray(ast, prog, iterId) && !self.isClone(prog, iterId) {
                 let cv = self.nextTemp("coll")
                 writeIndent(mut out, ind + 1)
                 self.emitArrayDecl(ast, prog, ct, cv.clone, iterId, mut out, ind + 1)
@@ -3502,7 +3617,7 @@ impl Codegen {
             } else if iterKind == 5 {
                 var decls = String.new
                 var temps = List[TempDrop].new
-                let sExpr = self.emitAsStr(ast, prog, iterId, mut decls, mut temps)
+                let sExpr = if whole.len > 0 { f"slc_string_as_str({whole})" } else { self.emitAsStr(ast, prog, iterId, mut decls, mut temps) }
                 let sv = self.nextTemp("s")
                 writeIndent(mut out, ind + 1)
                 out.push(f"slc_str {sv} = {self.wrapTempsWithDecls(TY_STR, prog, decls, sExpr, temps)};\n")
@@ -3519,16 +3634,19 @@ impl Codegen {
                 writeIndent(mut out, ind + 1)
                 out.push(f"size_t {lenV} = {sv}.len;\n")
             } else {
-                let cv = self.emitAddrImpl(ast, prog, iterId, false)
                 writeIndent(mut out, ind + 1)
-                out.push(f"const {cPtrDecl(prog, vt, ptrV.clone)} = ({cv})->ptr;\n")
+                out.push(f"const {cPtrDecl(prog, vt, ptrV.clone)} = ({whole})->ptr;\n")
                 writeIndent(mut out, ind + 1)
-                out.push(f"size_t {lenV} = ({cv})->len;\n")
+                out.push(f"size_t {lenV} = ({whole})->len;\n")
             }
             writeIndent(mut out, ind + 1)
             out.push(f"for (size_t {idxV} = 0; {idxV} < {lenV}; {idxV}++) {{\n")
             self.pushScope(true)
-            if keyName != NO_ID {
+            if iterKind == 6 {
+                writeIndent(mut out, ind + 2)
+                out.push(f"if ({stV}[{idxV}] != 1) continue;\n")
+                self.emitLoopElem(prog, keyName, prog.types.infos[ct].key, keyPtr, idxV, ast, mut out, ind + 2)
+            } else if keyName != NO_ID {
                 let kraw = ast.strs[keyName].clone
                 var kcn = String.new
                 if kraw == "_" { kcn = self.nextTemp("k") } else { kcn = cIdent(kraw.clone); kcn.push('_'); self.tempId += 1; kcn.pushU64(self.tempId.u64) }
@@ -3536,19 +3654,7 @@ impl Codegen {
                 out.push(f"SLC_UNUSED size_t {kcn} = {idxV};\n")
                 self.bindLocal(move kraw, move kcn, TY_USIZE, false, false, false, false)
             }
-            if prog.types.infos[vt].kind == TyKind.Array {
-                writeIndent(mut out, ind + 2)
-                out.push(f"SLC_UNUSED const {cPtrDecl(prog, prog.types.infos[vt].elem, vcn.clone)} = {ptrV}[{idxV}];\n")
-                self.bindLocal(move vraw, move vcn, vt, false, true, false, false)
-            } else if passByRefRead(prog, vt) {
-                writeIndent(mut out, ind + 2)
-                out.push(f"SLC_UNUSED const {cTypeStr(prog, vt)}* {vcn} = &{ptrV}[{idxV}];\n")
-                self.bindLocal(move vraw, move vcn, vt, true, false, false, false)
-            } else {
-                writeIndent(mut out, ind + 2)
-                out.push(f"SLC_UNUSED {cDeclStr(prog, vt, vcn.clone)} = {ptrV}[{idxV}];\n")
-                self.bindLocal(move vraw, move vcn, vt, false, false, false, false)
-            }
+            self.bindLoopElem(prog, move vraw, move vcn, vt, ptrV, idxV, mut out, ind + 2)
             self.emitBlockContents(ast, prog, bodyId, String.new, false, mut out, ind + 2)
             self.emitDropCurrentScope(ast, prog, mut out, ind + 2)
             self.emitBreakLabel(mut out, ind + 2)
@@ -3560,6 +3666,28 @@ impl Codegen {
         }
         writeIndent(mut out, ind)
         out.push("}\n")
+    }
+
+    // Declares the loop variable `name` for the element `idx` of the C array `ptr`.
+    mut fn emitLoopElem(prog: CheckedProg, name: u32, tid: u32, ptr: String, idx: String, ast: Ast, mut out: String, ind: u32) {
+        let raw = ast.strs[name].clone
+        var cn = String.new
+        if raw == "_" { cn = self.nextTemp("k") } else { cn = cIdent(raw.clone); cn.push('_'); self.tempId += 1; cn.pushU64(self.tempId.u64) }
+        self.bindLoopElem(prog, move raw, move cn, tid, ptr, idx, mut out, ind)
+    }
+
+    mut fn bindLoopElem(prog: CheckedProg, move raw: String, move cn: String, tid: u32, ptr: String, idx: String, mut out: String, ind: u32) {
+        writeIndent(mut out, ind)
+        if prog.types.infos[tid].kind == TyKind.Array {
+            out.push(f"SLC_UNUSED const {cPtrDecl(prog, prog.types.infos[tid].elem, cn.clone)} = {ptr}[{idx}];\n")
+            self.bindLocal(move raw, move cn, tid, false, true, false, false)
+        } else if passByRefRead(prog, tid) {
+            out.push(f"SLC_UNUSED const {cTypeStr(prog, tid)}* {cn} = &{ptr}[{idx}];\n")
+            self.bindLocal(move raw, move cn, tid, true, false, false, false)
+        } else {
+            out.push(f"SLC_UNUSED {cDeclStr(prog, tid, cn.clone)} = {ptr}[{idx}];\n")
+            self.bindLocal(move raw, move cn, tid, false, false, false, false)
+        }
     }
 
     mut fn emitAssignStmt(ast: Ast, prog: CheckedProg, lhsId: u32, op: AssignOp, rhsId: u32, mut out: String, ind: u32) {
@@ -3713,6 +3841,13 @@ impl Codegen {
         ex.kind == ExprKind.IsTest && ex.rhsId != NO_ID
     }
 
+    // The initializer of a variable that gets its value later.
+    fn cEmptyInit(prog: CheckedProg, tid: u32) -> String = if self.isArray(prog, tid) { "{0}".toString } else { cZeroInit(prog, tid) }
+
+    // The C expression that gives the variable `dst` of the type `tid` its value.
+    fn cAssign(prog: CheckedProg, tid: u32, dst: String, src: String) -> String =
+        if self.isArray(prog, tid) { f"memcpy({dst}, {src}, sizeof({dst}))" } else { f"{dst} = {src}" }
+
     mut fn predeclarePatVars(ast: Ast, prog: CheckedProg, cid: u32, mut out: String, ind: u32) {
         let ci = ast.caseItems[cid]
         let cr = prog.caseRes[cid]
@@ -3724,7 +3859,7 @@ impl Codegen {
                         let bt = prog.u32Pool[cr.bindsStart]
                         var bcn = cIdent(braw.clone); bcn.push('_'); self.tempId += 1; bcn.pushU64(self.tempId.u64)
                         writeIndent(mut out, ind)
-                        out.push(f"SLC_UNUSED {cDeclStr(prog, bt, bcn.clone)} = {cZeroInit(prog, bt)};\n")
+                        out.push(f"SLC_UNUSED {cDeclStr(prog, bt, bcn.clone)} = {self.cEmptyInit(prog, bt)};\n")
                         self.bindLocal(move braw, move bcn, bt, false, false, false, false)
                     }
                 }
@@ -3737,7 +3872,7 @@ impl Codegen {
                         let bt = prog.u32Pool[(cr.bindsStart + k).usize]
                         var bcn = cIdent(braw.clone); bcn.push('_'); self.tempId += 1; bcn.pushU64(self.tempId.u64)
                         writeIndent(mut out, ind)
-                        out.push(f"SLC_UNUSED {cDeclStr(prog, bt, bcn.clone)} = {cZeroInit(prog, bt)};\n")
+                        out.push(f"SLC_UNUSED {cDeclStr(prog, bt, bcn.clone)} = {self.cEmptyInit(prog, bt)};\n")
                         self.bindLocal(move braw, move bcn, bt, false, false, false, false)
                     }
                 }
@@ -3749,7 +3884,7 @@ impl Codegen {
                         let bt = prog.u32Pool[(cr.bindsStart + k).usize]
                         var bcn = cIdent(braw.clone); bcn.push('_'); self.tempId += 1; bcn.pushU64(self.tempId.u64)
                         writeIndent(mut out, ind)
-                        out.push(f"SLC_UNUSED {cDeclStr(prog, bt, bcn.clone)} = {cZeroInit(prog, bt)};\n")
+                        out.push(f"SLC_UNUSED {cDeclStr(prog, bt, bcn.clone)} = {self.cEmptyInit(prog, bt)};\n")
                         self.bindLocal(move braw, move bcn, bt, false, false, false, false)
                     }
                 }
@@ -3766,10 +3901,20 @@ impl Codegen {
     mut fn predeclareIsTestVars(ast: Ast, prog: CheckedProg, eid: u32, mut out: String, ind: u32) {
         if eid == NO_ID { return }
         let ex = ast.exprs[eid]
+        self.patDeclared[eid] = NO_ID
         if ex.kind == ExprKind.Binary && ex.bOp == BinOp.LogAnd {
             self.predeclareIsTestVars(ast, prog, ex.lhsId, mut out, ind)
             self.predeclareIsTestVars(ast, prog, ex.rhsId, mut out, ind)
         } else if ex.kind == ExprKind.IsTest && ex.rhsId != NO_ID {
+            let lt = prog.exprRes[eid].targetId
+            if self.isOwnedRvalue(ast, prog, ex.lhsId) && self.needsDrop(lt) {
+                // the names show parts of the temporary value, which lives as long as they do
+                let sc = self.nextTemp("is")
+                writeIndent(mut out, ind)
+                out.push(f"{cDeclStr(prog, lt, sc.clone)} = {self.cEmptyInit(prog, lt)};\n")
+                self.patDeclared[eid] = self.internStr(move sc.clone)
+                self.bindLocal(move sc.clone, move sc.clone, lt, false, false, true, false)
+            }
             self.predeclarePatVars(ast, prog, ex.rhsId, mut out, ind)
         }
     }
@@ -3826,7 +3971,7 @@ impl Codegen {
                 if vti.kind == TyKind.Struct {
                     String.from("true")
                 } else if vti.kind == TyKind.Option {
-                    f"(({valC}).has)"
+                    optHasExpr(prog, valTid, valC)
                 } else if vti.kind == TyKind.Union {
                     var bit: u32 = 0
                     for b in 0..<vti.elemsLen {
@@ -3995,7 +4140,9 @@ impl Codegen {
                     if braw != "_" {
                         let lr = self.lookupLocal(braw)
                         if lr.1 {
-                            out.push(f"{self.strs[self.locals[lr.0].cNameId]} = {self.patMemberAccess(prog, valC, valTid, cr.enumId)}, ")
+                            let slot = self.locals[lr.0]
+                            out.push(self.cAssign(prog, slot.typeId, self.strs[slot.cNameId], self.patMemberAccess(prog, valC, valTid, cr.enumId)))
+                            out.push(", ")
                         }
                     }
                 }
@@ -4008,7 +4155,9 @@ impl Codegen {
                     if braw != "_" && k < cr.bindsLen {
                         let lr = self.lookupLocal(braw)
                         if lr.1 {
-                            out.push(f"{self.strs[self.locals[lr.0].cNameId]} = {base}.{cIdent(ast.strs[pf.fieldName].clone)}, ")
+                            let slot = self.locals[lr.0]
+                            out.push(self.cAssign(prog, slot.typeId, self.strs[slot.cNameId], f"{base}.{cIdent(ast.strs[pf.fieldName].clone)}"))
+                            out.push(", ")
                         }
                     }
                 }
@@ -4021,7 +4170,9 @@ impl Codegen {
                         if braw != "_" && k < cr.bindsLen {
                             let lr = self.lookupLocal(braw)
                             if lr.1 {
-                                out.push(f"{self.strs[self.locals[lr.0].cNameId]} = {valC}.data.v{tag.u64}._{k.u64}, ")
+                                let slot = self.locals[lr.0]
+                                out.push(self.cAssign(prog, slot.typeId, self.strs[slot.cNameId], f"{valC}.data.v{tag.u64}._{k.u64}"))
+                                out.push(", ")
                             }
                         }
                     }
@@ -4136,7 +4287,18 @@ impl Codegen {
         var scV = self.nextTemp("sc")
         if scOwned { self.pushScope(false) }
         writeIndent(mut out, ind)
-        if isMut {
+        if isMut && prog.isLentGet(scrutId) {
+            let mtid = prog.exprRes[scrutId].auxId
+            let mp = self.nextTemp("map")
+            out.push(f"{mapCname(prog, mtid)}* {mp} = {self.emitAddrImpl(ast, prog, ast.exprs[scrutId].lhsId, true)};\n")
+            let at = self.nextTemp("at")
+            writeIndent(mut out, ind)
+            out.push(f"size_t {at} = {self.emitMapFind(ast, prog, mtid, mp, ast.callArgs[ast.u32Pool[ast.exprs[scrutId].itemsStart]].exprId)};\n")
+            let slot = self.nextTemp("mslot")
+            writeIndent(mut out, ind)
+            out.push(f"SLC_UNUSED {cPtrDecl(prog, prog.types.infos[mtid].val, slot.clone)} = {at} == SIZE_MAX ? NULL : &{mp}->vals[{at}];\n")
+            scV = f"(*{slot})"
+        } else if isMut {
             out.push(f"SLC_UNUSED {cTypeStr(prog, scTid)}* {scV} = {self.emitAddrImpl(ast, prog, scrutId, true)};\n")
             scV = f"(*{scV})"
         } else {
@@ -4512,7 +4674,7 @@ impl Codegen {
                     }
                     self.popScopeNoEmit()
                     writeIndent(mut out, ind); out.push("}\n")
-                    if isDef { break }
+                    if isDef && arm.guardId == NO_ID { break }
                 } else {
                     writeIndent(mut out, ind)
                     if isDef { if wroteIf { out.push("} else {\n") } else { out.push("{\n") } }
@@ -4547,6 +4709,7 @@ impl Codegen {
             }
             if hasRange {
                 let swEnd = if anyGuard { self.nextTemp("sw_end") } else { String.new }
+                var hasRest = false // an arm takes each value that is left
                 var wroteIf = false
                 for i in 0..<aLen {
                     let arm = ast.arms[ast.u32Pool[(aStart + i).usize]]
@@ -4615,7 +4778,10 @@ impl Codegen {
                         }
                         self.popScopeNoEmit()
                         writeIndent(mut out, ind); out.push("}\n")
-                        if isDef { break }
+                        if isDef && arm.guardId == NO_ID {
+                            hasRest = true
+                            break
+                        }
                     } else {
                         writeIndent(mut out, ind)
                         if isDef { if wroteIf { out.push("} else {\n") } else { out.push("{\n") } }
@@ -4645,6 +4811,11 @@ impl Codegen {
                 } else {
                     if !isRet {
                         writeIndent(mut out, ind); out.push(f"{swEnd}: ;\n")
+                    } else if !hasRest {
+                        // the arms cover each value, which the C compiler does not see
+                        writeIndent(mut out, ind)
+                        if self.debug { out.push(f"SLC_UNREACHABLE_AT({self.cLocArgs(ast.exprs[eid].sp)});\n") }
+                        else { out.push("SLC_UNREACHABLE();\n") }
                     }
                 }
             } else {
@@ -4997,7 +5168,7 @@ impl Codegen {
     }
 
     mut fn emitAddrImpl(ast: Ast, prog: CheckedProg, eid: u32, mutable: bool) -> String {
-        if self.isClone(prog, eid) {
+        if self.isClone(prog, eid) || prog.isLentGet(eid) {
             let tid = prog.exprTypes[eid]
             if prog.types.infos[tid].kind == TyKind.Array {
                 return self.emitAddrImpl(ast, prog, ast.exprs[eid].lhsId, false)
@@ -5526,6 +5697,16 @@ impl Codegen {
             return self.emitPtrForRead(ast, prog, aid, mut decls, mut temps)
         }
         if prog.exprBorrow[aid] == TY_STR { return self.emitAsStr(ast, prog, aid, mut decls, mut temps) }
+        let ex = ast.exprs[aid]
+        if ex.kind == ExprKind.SliceRange && ex.extraId == NO_ID && ex.rhsId == NO_ID && self.isOwnedRvalue(ast, prog, ex.lhsId) {
+            // the receiver of a method of `[]T`, which lives until the call ends
+            let lt = prog.exprTypes[ex.lhsId]
+            if prog.types.kindOf(lt) == TyKind.List {
+                let value = self.emitExpr(ast, prog, ex.lhsId)
+                let list = self.addTemp(prog, lt, "st", value, true, mut decls, mut temps)
+                return f"({sliceCname(prog, prog.exprTypes[aid])}){{ .ptr = {list}.ptr, .len = {list}.len }}"
+            }
+        }
         self.emitInitVal(ast, prog, ptid, aid)
     }
 
@@ -5782,6 +5963,11 @@ impl Codegen {
             let padC: u8 = if part.zeroPad { '0' } else { ' ' }
             if eti.kind {
                 TyKind.Int => {
+                    if part.base == 'c' {
+                        s.push(f"slc_string_push_fmt_char({dstPtr}, (uint64_t)({self.emitExpr(ast, prog, peid)}), {part.width.u64}ULL, ")
+                        s.push(if part.align != '>' { "true); " } else { "false); " })
+                        continue
+                    }
                     var base: u32 = 10
                     var upper = false
                     if part.base == 'x' { base = 16 }
@@ -5886,6 +6072,14 @@ impl Codegen {
         }
     }
 
+    // The place of a key in the map that `mp` points to, or SIZE_MAX.
+    mut fn emitMapFind(ast: Ast, prog: CheckedProg, mtid: u32, mp: String, keyId: u32) -> String {
+        var decls = String.new
+        var temps = List[TempDrop].new
+        let key = if prog.types.infos[mtid].key == TY_STRING { self.emitAsStr(ast, prog, keyId, mut decls, mut temps) } else { self.emitExpr(ast, prog, keyId) }
+        self.wrapTempsWithDecls(TY_USIZE, prog, decls, f"{mapCname(prog, mtid)}_find({mp}, {key})", temps)
+    }
+
     mut fn emitMapOp(ast: Ast, prog: CheckedProg, eid: u32, op: u32, mtid: u32, recvId: u32, argsStart: u32, argsLen: u32) -> String {
         let mn = mapCname(prog, mtid)
         let ti = prog.types.infos[mtid]
@@ -5899,6 +6093,14 @@ impl Codegen {
             1 => {
                 let a0 = ast.callArgs[ast.u32Pool[argsStart]].exprId
                 let a1 = ast.callArgs[ast.u32Pool[(argsStart + 1).usize]].exprId
+                let call = ast.exprs[eid]
+                if ti.key == TY_STRING && call.kind == ExprKind.MethodCall && ast.strs[call.textId].eqStr(MAP_SET) &&
+                    (prog.exprTypes[a0] == TY_STR || !self.isOwnedRvalue(ast, prog, a0)) {
+                    // only a new key is copied
+                    let key = self.emitAsStr(ast, prog, a0, mut decls, mut temps)
+                    var s = move mn; s.push(f"_put({self.emitAddrImpl(ast, prog, recvId, true)}, {key}, {self.emitInitVal(ast, prog, ti.val, a1)})")
+                    return self.wrapTempsWithDecls(rt, prog, decls, s, temps)
+                }
                 var s = move mn; s.push(f"_set({self.emitAddrImpl(ast, prog, recvId, true)}, {self.emitInitVal(ast, prog, ti.key, a0)}, {self.emitInitVal(ast, prog, ti.val, a1)})"); s
             }
             2 | 3 | 4 => {
@@ -5912,6 +6114,12 @@ impl Codegen {
             }
             5 => {
                 self.emitRecvRead(ast, prog, mn, "_len(", TY_USIZE, recvId)
+            }
+            8 => self.emitRecvRead(ast, prog, mn, "_is_empty(", TY_BOOL, recvId)
+            9 => self.emitRecvRead(ast, prog, mn, "_clone(", mtid, recvId)
+            10 => {
+                let a0 = ast.callArgs[ast.u32Pool[argsStart]].exprId
+                var s = move mn; s.push(f"_with_cap((size_t)({self.emitExpr(ast, prog, a0)}))"); s
             }
             _ => {
                 var s = move mn; s.push(f"_clear({self.emitAddrImpl(ast, prog, recvId, true)})"); s
@@ -6453,6 +6661,18 @@ impl Codegen {
         for i in 0..<self.keptIds.len {
             if self.keptIds[i] == eid { return self.strs[self.keptNames[i]].clone }
         }
+        if !self.patDeclared.has(eid) && self.hasIsTestPat(ast, eid) {
+            // the names live in this expression; `if` declares those of its condition itself
+            var decls = String.new
+            self.pushScope(false)
+            self.predeclareIsTestVars(ast, prog, eid, mut decls, 0)
+            let res = self.nextTemp("isv")
+            decls.push(f"bool {res} = {self.emitExprValue(ast, prog, eid)};\n")
+            self.emitDropCurrentScope(ast, prog, mut decls, 0)
+            self.popScopeNoEmit()
+            let _ = self.patDeclared.remove(eid)
+            return f"({{ {decls}{res}; }})"
+        }
         if (k == ExprKind.Call || k == ExprKind.MethodCall) && !self.isArray(prog, tid) &&
             (er.kind == ResKind.RuntimeOp || er.kind == ResKind.MathOp || er.kind == ResKind.MapOp || er.kind == ResKind.ListOp ||
                 er.kind == ResKind.StringOp || er.kind == ResKind.EndianMemOp || er.kind == ResKind.BitTest || er.kind == ResKind.OsOp) {
@@ -6485,7 +6705,7 @@ impl Codegen {
                 s
             }
             ExprKind.CharLit => {
-                let b = parseCharLitU8(ast.strs[ast.exprs[eid].textId])
+                let b = parseCharLit(ast.strs[ast.exprs[eid].textId])
                 let ct = cTypeStr(prog, tid)
                 f"(({ct}){b.u64}U)"
             }
@@ -6605,13 +6825,17 @@ impl Codegen {
                 let rid = ast.exprs[eid].rhsId
                 let lt = prog.exprTypes[lid]
                 let rt = prog.exprTypes[rid]
-                if (bop == BinOp.Eq || bop == BinOp.Ne) && prog.types.isStringLike(lt) && prog.types.isStringLike(rt) {
+                let isOrder = bop == BinOp.Lt || bop == BinOp.Le || bop == BinOp.Gt || bop == BinOp.Ge
+                if (bop == BinOp.Eq || bop == BinOp.Ne || isOrder) && prog.types.isStringLike(lt) && prog.types.isStringLike(rt) {
                     var decls = String.new
                     var temps = List[TempDrop].new
                     let a = self.emitAsStr(ast, prog, lid, mut decls, mut temps)
                     let b = self.emitAsStr(ast, prog, rid, mut decls, mut temps)
-                    var cmp = if bop == BinOp.Ne { String.from("!slc_str_eq(") } else { String.from("slc_str_eq(") }
+                    var cmp = if isOrder { String.from("(slc_str_cmp(") } else if bop == BinOp.Ne { String.from("!slc_str_eq(") } else { String.from("slc_str_eq(") }
                     cmp.push(f"{a}, {b})")
+                    if isOrder {
+                        cmp.push(if bop { BinOp.Lt => " < 0)", BinOp.Le => " <= 0)", BinOp.Gt => " > 0)", _ => " >= 0)" })
+                    }
                     return self.wrapTempsWithDecls(TY_BOOL, prog, decls, cmp, temps)
                 }
                 let lNone = ast.exprs[lid].kind == ExprKind.NoneLit
@@ -6674,7 +6898,7 @@ impl Codegen {
                 if oti.kind == TyKind.Union {
                     for i in 0..<oti.elemsLen {
                         let mt = prog.types.elemPool[(oti.elemsStart + i).usize]
-                        if mt == TY_NONE || prog.isErrorType(mt) {
+                        if mt == TY_NONE || (!ast.exprs[eid].boolVal && prog.isErrorType(mt)) {
                             failIdx.push(i)
                         } else {
                             okIdx.push(i)
@@ -7011,7 +7235,34 @@ impl Codegen {
                 let tt = prog.exprTypes[tgtId]
                 let loId = ast.exprs[eid].extraId
                 let hiId = ast.exprs[eid].rhsId
+                if prog.types.isStringLike(tt) {
+                    var decls = String.new
+                    var temps = List[TempDrop].new
+                    let strV = self.emitAsStr(ast, prog, tgtId, mut decls, mut temps)
+                    let sv = self.nextTemp("str")
+                    let lov = self.nextTemp("lo")
+                    let hiv = self.nextTemp("hi")
+                    var s = f"({{ slc_str {sv} = {strV}; size_t {lov} = (size_t)("
+                    if loId != NO_ID { s.push(self.emitExpr(ast, prog, loId)) } else { s.push("0ULL") }
+                    s.push(f"); size_t {hiv} = (size_t)(")
+                    if hiId != NO_ID { s.push(self.emitExpr(ast, prog, hiId)) } else { s.push(f"{sv}.len") }
+                    if self.debug { s.push(f"); slc_str_slice_loc({sv}, {lov}, {hiv}, {self.cLocArgs(ast.exprs[eid].sp)}); }})") } else { s.push(f"); slc_str_slice({sv}, {lov}, {hiv}); }})") }
+                    return self.wrapTempsWithDecls(TY_STR, prog, decls, s, temps)
+                }
                 let isMutSl = prog.types.infos[tid].isMut
+                if prog.types.infos[tt].kind == TyKind.List {
+                    // the length of a list is not in its type, so a release build checks the range too
+                    let lv = self.nextTemp("list")
+                    let lov = self.nextTemp("lo")
+                    let hiv = self.nextTemp("hi")
+                    var s = f"({{ const {listCname(prog, tt)}* {lv} = {self.emitAddrImpl(ast, prog, tgtId, isMutSl)}; size_t {lov} = (size_t)("
+                    if loId != NO_ID { s.push(self.emitExpr(ast, prog, loId)) } else { s.push("0ULL") }
+                    s.push(f"); size_t {hiv} = (size_t)(")
+                    if hiId != NO_ID { s.push(self.emitExpr(ast, prog, hiId)) } else { s.push(f"{lv}->len") }
+                    if self.debug { s.push(f"); slc_check_slice_range({lov}, {hiv}, {lv}->len, {self.cLocArgs(ast.exprs[eid].sp)}); ") } else { s.push(f"); if (SLC_UNLIKELY({lov} > {hiv} || {hiv} > {lv}->len)) slc_slice_fail({lov}, {hiv}, {lv}->len); ") }
+                    s.push(f"({sliceCname(prog, tid)}){{ .ptr = ({lov} == 0 ? {lv}->ptr : {lv}->ptr + {lov}), .len = {hiv} - {lov} }}; }})")
+                    return s
+                }
                 let base = if prog.types.infos[tt].kind == TyKind.Slice { f"({self.emitExpr(ast, prog, tgtId)}).ptr" } else { self.emitAddrImpl(ast, prog, tgtId, isMutSl) }
                 let lo = if loId != NO_ID { self.emitExpr(ast, prog, loId) } else { String.from("0ULL") }
                 var hi = String.new
@@ -7226,8 +7477,9 @@ impl Codegen {
                 if ast.exprs[eid].rhsId != NO_ID {
                     let lt = er.targetId
                     let cid = ast.exprs[eid].rhsId
-                    let sc = self.nextTemp("is")
-                    var s = f"({{ {cDeclStr(prog, lt, sc.clone)} = {self.emitExpr(ast, prog, ast.exprs[eid].lhsId)}; "
+                    let kept = self.patDeclared[eid] or NO_ID
+                    let sc = if kept != NO_ID { self.strs[kept].clone } else { self.nextTemp("is") }
+                    var s = f"({{ {if kept != NO_ID { sc.clone } else { cDeclStr(prog, lt, sc.clone) }} = {self.emitExpr(ast, prog, ast.exprs[eid].lhsId)}; "
                     let cond = self.emitPatCond(ast, prog, cid, sc.clone, lt)
                     var assigns = String.new
                     self.emitPatBindsAssign(ast, prog, cid, sc, lt, mut assigns)
@@ -7318,9 +7570,12 @@ impl Codegen {
                         let vnm = prog.strs[cap.nameId].clone
                         let lr = self.lookupLocal(vnm.clone)
                         s.push(f"_slc_env_{cfid.u64}.{cIdent(vnm.clone)} = ")
+                        let isArr = prog.types.kindOf(cap.typeId) == TyKind.Array
+                        // the name of an array is the address of its first element
+                        if isArr { s.push("(void*)") }
                         if lr.1 {
                             let slot = self.locals[lr.0]
-                            if slot.isPtrParam || slot.isArrPtr {
+                            if slot.isPtrParam || slot.isArrPtr || isArr {
                                 s.push(self.strs[slot.cNameId])
                             } else {
                                 s.push(f"(&{self.strs[slot.cNameId]})")
@@ -7493,6 +7748,7 @@ pub fn emitCOpts(sm: SourceMap, ast: Ast, mut prog: CheckedProg, portable: bool,
         locFiles: List[LocFile].new,
         keptIds: List[u32].new,
         keptNames: List[u32].new,
+        patDeclared: Map[u32, u32].new,
         nextLoopLabel: NO_ID,
     }
     if debug {

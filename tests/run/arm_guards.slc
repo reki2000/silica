@@ -1,0 +1,59 @@
+package main
+
+import std.text
+
+enum Kind { A, B, C }
+
+struct Named {
+    name: String
+}
+
+type Shape = u32 | Named
+
+fn byVariant(k: Kind, n: u32) -> u32 = if k {
+    .A if n > 1 => 1
+    .A => 2
+    .B | .C if n > 1 => 3
+    .B => 4
+    .C => 5
+}
+
+fn byOption(o: u32 | None, n: u32) -> u32 = if o {
+    v: u32 if n > 1 => v
+    u32 => 2
+    none if n > 1 => 3
+    none => 4
+}
+
+fn byNumber(k: u32, n: u32) -> u32 = if k {
+    1 if n > 1 => 1
+    1 => 2
+    _ if n > 1 => 3
+    _ => 4
+}
+
+fn byText(k: Str, n: u32) -> u32 = if k {
+    "a" if n > 1 => 1
+    "a" => 2
+    _ if n > 1 => 3
+    _ => 4
+}
+
+fn byUnion(s: Shape, n: u32) -> String = if s {
+    v: u32 if n > 1 => f"{v}"
+    v: u32 => f"small {v}"
+    v: Named if v.name.startsWith("x") => "x".toString
+    v: Named => v.name.clone
+}
+
+// An arm with a guard covers nothing, so a later arm can have the same pattern.
+fn main() {
+    assertTrue(byVariant(.A, 2) == 1 && byVariant(.A, 1) == 2)
+    assertTrue(byVariant(.B, 2) == 3 && byVariant(.B, 1) == 4 && byVariant(.C, 2) == 3 && byVariant(.C, 1) == 5)
+    assertTrue(byOption(9, 2) == 9 && byOption(9, 1) == 2 && byOption(none, 2) == 3 && byOption(none, 1) == 4)
+    assertTrue(byNumber(1, 2) == 1 && byNumber(1, 1) == 2 && byNumber(7, 2) == 3 && byNumber(7, 1) == 4)
+    assertTrue(byText("a", 2) == 1 && byText("a", 1) == 2 && byText("z", 2) == 3 && byText("z", 1) == 4)
+    assertTrue(byUnion(3, 2) == "3" && byUnion(3, 1) == "small 3")
+    assertTrue(byUnion(Named{name: "xy".toString}, 1) == "x" && byUnion(Named{name: "ab".toString}, 1) == "ab")
+    os.println("arm guards ok")
+}

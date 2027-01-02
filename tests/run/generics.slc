@@ -34,9 +34,9 @@ pub fn demo() {
     list.clear()
 
     var m = Map[String, u64].new
-    m.set("k", 99)
+    m["k"] = 99
     assertTrue(m.has("k"))
-    let _v = m.get("k")
+    let _v = m["k"]
     let _r = m.remove("k")
     assertEq(m.len.u64, 0)
     m.clear()

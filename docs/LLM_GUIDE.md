@@ -35,7 +35,7 @@ Silica is a **memory-safe, C-speed systems language**: Rust's ownership + Go's c
    - Local mutable borrow uses **`let p = mut items[i]`** (NLL-tracked, non-escaping). `var p = mut ...` is `E0101`.
    - `String` borrows implicitly as `Str` (`.asStr`); `[N]T` converts implicitly to `[]T` / `mut []T`. `Str`, slices and `view`s cannot be stored in a `struct`, `List` or `Map` (`E0301`): store a `String`. Return a `Str` only if it is a literal or comes from an argument. A temporary value lives until its expression ends: `size(trim(name()))` is fine, `let v = trim(name())` is `E0305`. The owner cannot change while the borrow is used later (`E0302`).
    - `let s = p.name` borrows: use `s.clone` to return or store it. Names bound by a pattern borrow the matched value in the same way.
-7. **6 string literal forms & fused `push`**: `"..."`, `r"..."`, `f"..."`, `"""..."""`, `r"""..."""`, `f"""..."""`. When a newline follows opening `"""`, the first non-blank line sets the dedent base. `out.push(f"...")` fuses directly into `out` with zero temporary allocation when no part reads `out` or can leave the function (`or return`).
+7. **6 string literal forms & fused `push`**: `"..."`, `r"..."`, `f"..."`, `"""..."""`, `r"""..."""`, `f"""..."""`. `f"{c:c}"` shows a code point as a character. When a newline follows opening `"""`, the first non-blank line sets the dedent base. `out.push(f"...")` fuses directly into `out` with zero temporary allocation when no part reads `out` or can leave the function (`or return`).
 
 ## 3. High-Value Idioms (Write This, Not That)
 
@@ -56,7 +56,7 @@ Silica is a **memory-safe, C-speed systems language**: Rust's ownership + Go's c
 
 ```silica
 package my_pkg
-import other_pkg                          // qualified: other_pkg.Foo; stdlib: std.alu, std.thread, std.gpu
+import other_pkg                          // qualified: other_pkg.Foo; stdlib: std.alu, std.list, std.text, std.thread, std.gpu
 
 const LUT: [_]u8 = [1, 2, 3]               // `_` infers length; `[0; 256]` fills repeated value
 struct Config { host: String = "localhost".toString, port: u16 = 8080 }
@@ -83,7 +83,7 @@ impl Bus for CpuBus {
 | Strings | `Str`, `String` | `Str` is Copy for literals, borrow-tracked when derived from `String`. |
 | Arrays / Slices | `[N]T`, `[]T`, `mut []T` | Copied at any size if `T` is plain data (`W0204` warns about a large copy; `.clone` silences it). Slices and `Str` are second-class. |
 | Containers | `List[T]`, `Map[K, V]` | Owned; deterministic recursive `drop` at scope exit. `let t = s` borrows; `var t = s`, `x = s`, `P{a: s}` need `move s` or `s.clone`; returning a local variable does not. |
-| Unions / Tuples | `T \| E`, `T \| None`, `(a: T, b: U)` | Flattened unions (`none` literal); 2+ element tuples only; named tuples access `.a` or `.0`; values `(1, 2)`, `(a: 1, b: 2)`; names must match, or be absent on one side. Union aliases use free functions + UFCS (no `impl` on union aliases). `List[u32 \| None].pop` is an error: wrap in a `struct`. |
+| Unions / Tuples | `T \| E`, `T \| None`, `(a: T, b: U)` | Flattened unions (`none` literal); 2+ element tuples only; named tuples access `.a` or `.0`; values `(1, 2)`, `(a: 1, b: 2)`; names must match, or be absent on one side. Union aliases use free functions + UFCS (no `impl` on union aliases); an alias of a tuple with names can have an `impl`. `List[u32 \| None].pop` is an error: wrap in a `struct`. |
 | Pointers / Fns | `Ptr[T]`, `mut Ptr[T]`, `fn(T) -> R` | Non-NULL (`Ptr[T] \| None` is 8B = C `T*`, `none` = `NULL`). Create via `.asPtr`/`.asMutPtr`: `[]T`/`List[T]`/`String`/`Str` return `Ptr[T] \| None`; `struct` and `[N]T` (`N >= 1`) return `Ptr[T]` (implicitly widens to `Ptr[T] \| None`); free fns use `f.asPtr`; primitives cannot take `.asPtr` (use `extern "C"` `mut` out-param or `[1]T`). Deref via `p.field`/`p[i]` (`p[0]` for single value) inside `unsafe`; arithmetic is `p + n`/`p - n` (integer offset only; `p + q`/`p - q` is `E0201`). Capturing closures `fn(x) => ...` / `fn(x) { ... }` are call-arg only. |
 
 ## 5. Control Flow, Patterns & Safety
@@ -105,7 +105,7 @@ if tok { "auto" | "break" => 1, _ => 0 }  // string literal patterns
 let x = maybeFn() or defaultVal           // unwrap None/Error (`or return` / `or break` / `or continue`)
 let y = fallibleFn() or e => return e     // bind stripped Error/None member(s) and propagate or recover (no `?`/`??`)
 
-outer: for i in 0..<n {                   // `..=` inclusive; `for i, v in xs`; `for cond`; `for { ... }`
+outer: for i in 0..<n {                   // `..=` inclusive; `for i, v in xs`; `for k, v in map`; `for mut p in e` when `p` is a `mut []T`; `it.toList`/`it.toMap`/`it.toString` collect an iterator, list, array, slice, string or map; `for cond`; `for { ... }`
     for j in 0..<m {
         if skip { continue outer }
         if done { break outer }
@@ -113,6 +113,7 @@ outer: for i in 0..<n {                   // `..=` inclusive; `for i, v in xs`; 
 }
 ```
 
+- `for x in e` works for every type with `fn iter()` whose result has `mut fn next() -> T | None`. An iterator that borrows is a tuple with names (`type Chars = (src: Str, pos: usize)`), and its own `iter` is `= self`.
 - `defer expr` / `defer { ... }` runs LIFO at scope exit. `become f(...)` is a guaranteed tail call (`@interp`).
 - Cascades mutate in place (`cfg ..a = 1 ..b = 2`, `arr ..[0] = 1 ..[1] = 2`) or build from temporaries (`base.clone ..port = 9001`, `Config{} ..port = 9001`).
 - Attributes: `@inline` / `@inline(always)` / `@inline(never)`, `@linear` (must consume, `E0315`), `@state` (deterministic binary `saveState`/`loadState`), `@drop(cFn)`, `@repr(c)`, `@gpuLayout(storage | uniform)`, `@export(c | flutter | wasm)`.
@@ -121,8 +122,10 @@ outer: for i in 0..<n {                   // `..=` inclusive; `for i, v in xs`; 
 ## 6. Built-in & Stdlib APIs (`camelCase`)
 
 - **Core**: `sizeOf(T)`, `offsetOf(S, f)`, `bitcast(T, x)` (same size both sides; safe only between plain-data types whose every bit pattern is a value, `unsafe` if a pointer/`bool`/`enum`/union/`Str`/slice is involved, never for owning types), `sliceFromRaw(p, n)` (`unsafe`), `assertTrue(b)`, `assertEq(a, b)` (polymorphic), `debugAssert(b)`, `debugAssertEq(a, b)`, `printU64`/`printI64`/`printHex`.
-- **`String`**: `String.new`, `String.from(s)`, `.len`, `.isEmpty`, `.byteAt(i)`, `.asStr`, `.asBytes`, `.asPtr`, `.asMutPtr`, `.push(x)`, `.pushU64(n)`, `.clone`.
-- **`List[T]` / `Map[K, V]`**: `.new`, `.len`, `.isEmpty`, `.push(v)`, `.pop()`, `.asSlice`, `.asPtr`, `.asMutPtr`, `.clone` / `.get(k)`, `.set(k, v)`, `.has(k)`, `.remove(k)`.
+- **`String`**: `String.new`, `String.from(s)`, `.len`, `.isEmpty`, `.byteAt(i)`, `.asStr`, `.asBytes`, `.asPtr`, `.asMutPtr`, `.push(x)`, `.pushU64(n)`, `.clone`. `s[a..<b]` is a `Str`; `<` compares bytes; `'あ'` is the code point `0x3042`; `"\u{3042}"`.
+- **`std.list`** (methods on `[]T`, `List[T]` and arrays): `sort()`, `sortBy(fn(x) => key)`, `sortWith(fn(a, b) => aComesFirst)`; stable. Add your own with `impl []T { ... }` or `impl List[T] { ... }`.
+- **`std.text`** (methods on `Str` and `String`): `chars`, `charIndices`, `lines`, `split(sep)`, `splitOnce(sep)`, `startsWith`, `endsWith`, `find`, `contains`, `trim`, `parseU64`, `parseI64`, `isUtf8`, `toUtf16`, `pushChar(c)`, `text.fromUtf16(u)`.
+- **`List[T]` / `Map[K, V]`**: `.new`, `.len`, `.isEmpty`, `.push(v)`, `.pop()`, `.swapAt(i, j)`, `xs[a..<b]`, `.asSlice`, `.asPtr`, `.asMutPtr`, `.clone` / `m[k]` (`V | None`), `m[k] = v`, `if mut m[k] { v: V => .., none => .. }`, `.has(k)`, `.remove(k)`, `.withCap(n)`, `.len`, `.isEmpty`, `.clone`; keys: integer, `bool`, `String`, enum; no `.get`/`.set`, no `m[k] += 1`.
 - **Slices / Copies**: `.len`, `.asPtr`, `.asMutPtr`, `.splitAt(i)`, `.splitAtMut(i)`, `.swapAt(i, j)`, `.copyFrom(src)`, `.copyWithin(dst, src, n)`, `.asU16le`..`.asU64beMut`.
 - **Numeric / Bits**: `x.abs`, `x.sqrt`, `x.clamp(lo, hi)`, `x.min(y)`, `x.max(y)`, `math.sin`/`cos`/`exp`/`log`/`pow`/`atan2`/`pi`, `x.bit(n)`, `bits.concat(...)`, `satAdd`/`satSub`, `std.alu` (`alu.addU8`..`subI64`).
 - **`os.*`**: `os.println`/`eprintln`, `os.readFile`/`writeFile`, `os.readLine`/`readBytes`/`flush`, `os.args`/`execArgs`, `os.isDir`, `os.exit`.

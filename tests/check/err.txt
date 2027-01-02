@@ -444,7 +444,7 @@ pub fn taglessMissingDefault(x: i32) -> u32 =
 === v03_invalid_map_key_and_exhaustive_checks E0201
 package a
 pub fn f() {
-    var m = Map[bool, u32].new
+    var m = Map[f32, u32].new
 }
 === v03_invalid_map_key_and_exhaustive_checks_2 E0410
 package a
@@ -648,7 +648,7 @@ package a
 pub fn bad() {
     var m = Map[String, u64].new
     let k = String.from("key")
-    m.set(k, 42)
+    m[move k] = 42
     os.println(k)
 }
 === list_map_and_string_ownership_5 E0302
@@ -1407,7 +1407,7 @@ fn f() { var l = List[u32].new
 === map_type E0201
 package a
 fn f() { var l = Map[u32, u32].new
- l.set(1, true) }
+ l[1] = true }
 === str_arg E0201
 package a
 fn f() { var l = String.new
@@ -1946,7 +1946,7 @@ pub fn main() { var l = List[Str].new
 === str_in_map E0301
 package a
 pub fn main() { var m = Map[u32, Str].new
- m.set(1, "lit") }
+ m[1] = "lit" }
 === str_in_generic_struct E0301
 package a
 struct Box[T] { v: T }
@@ -2475,7 +2475,7 @@ package a
 fn f(mut l: List[u32 | None]) { let _ = l.pop() }
 === collapsed_get E0201
 package a
-fn f(m: Map[u32, String | None]) -> bool = m.get(1) == none
+fn f(m: Map[u32, String | None]) -> bool = m[1] == none
 === collapsed_generic_result E0201
 package a
 fn wrap[T](x: T) -> T | None = x
@@ -2806,3 +2806,556 @@ fn trim(s: Str) -> Str = s
 fn opt(s: Str) -> Str | None { s }
 fn size(s: Str) -> usize = s.len
 fn f() -> Str { let n = size(opt("a") or return trim(name())); if n > 1 { "x" } else { "y" } }
+=== iter_changes_container E0302
+package a
+struct Bag {
+    items: List[u32]
+}
+type BagIter = (xs: []u32, at: usize)
+impl Bag { fn iter() -> BagIter = (xs: items.asSlice, at: 0) }
+impl BagIter {
+    mut fn next() -> u32 | None {
+        if at >= xs.len { return none }
+        at += 1
+        xs[at - 1]
+    }
+}
+fn mk() -> Bag = Bag{items: List[u32].new}
+fn f(mut b: Bag) { for x in b { b.items.push(x) } }
+=== iter_over_temporary E0305
+package a
+struct Bag {
+    items: List[u32]
+}
+type BagIter = (xs: []u32, at: usize)
+impl Bag { fn iter() -> BagIter = (xs: items.asSlice, at: 0) }
+impl BagIter {
+    mut fn next() -> u32 | None {
+        if at >= xs.len { return none }
+        at += 1
+        xs[at - 1]
+    }
+}
+fn mk() -> Bag = Bag{items: List[u32].new}
+fn f() { for x in mk() { printU64(x.u64) } }
+=== iter_missing E0201
+package a
+struct B { n: u32 }
+impl B { mut fn next() -> u32 | None = none }
+fn f(mut b: B) { for x in b { printU64(x.u64) } }
+=== iter_without_next E0201
+package a
+struct B { n: u32 }
+impl B { fn iter() -> u32 = n }
+fn f(b: B) { for x in b { printU64(x.u64) } }
+=== iter_next_without_none E0201
+package a
+struct B { n: u32 }
+impl B {
+    fn iter() -> B = B{n: n}
+    mut fn next() -> u32 = n
+}
+fn f(b: B) { for x in b { printU64(x.u64) } }
+=== iter_mut E0201
+package a
+struct B { n: u32 }
+impl B {
+    mut fn iter() -> B = B{n: n}
+    mut fn next() -> u32 | None = none
+}
+fn f(mut b: B) { for x in b { printU64(x.u64) } }
+=== impl_alias_duplicate_method E0201
+package a
+type A = (x: u32, y: u32)
+type B = (x: u32, y: u32)
+impl A { fn f() -> u32 = x }
+impl B { fn f() -> u32 = y }
+=== impl_alias_without_names E0201
+package a
+type A = (u32, u32)
+impl A { fn f() -> u32 = 1 }
+=== map_loop_one_name E0201
+package a
+fn f(m: Map[u32, u32]) { for x in m { printU64(1) } }
+=== map_loop_changes_map E0302
+package a
+fn f(mut m: Map[u32, u32]) { for k, v in m { m[k + 1] = v } }
+=== map_loop_key_escapes E0302
+package a
+fn f(mut m: Map[String, u32]) -> usize {
+    var s: Str = ""
+    for k, _ in m { s = k.asStr }
+    m.clear()
+    s.len
+}
+=== map_loop_changes_value E0303
+package a
+fn f(mut m: Map[u32, u32]) { for k, v in m { v = k } }
+=== str_range_outlived E0302
+package a
+fn f(mut s: String) -> usize {
+    let t = s[0..<1]
+    s.push("x")
+    t.len
+}
+=== str_range_of_local E0301
+package a
+fn f() -> Str {
+    let s = "abc".toString
+    s[0..<1]
+}
+=== str_range_of_temporary E0305
+package a
+fn name() -> String = "x".toString
+fn f() -> usize {
+    let s = name()[0..<1]
+    s.len
+}
+=== list_range_outlived E0302
+package a
+fn f(mut xs: List[u32]) -> u32 {
+    let t = xs[0..<1]
+    xs.push(1)
+    t[0]
+}
+=== list_range_of_local E0301
+package a
+fn f() -> []u32 {
+    let xs = List[u32].new
+    xs[0..<0]
+}
+=== list_range_mut_of_read_param E0303
+package a
+fn f(xs: List[u32]) {
+    let t: mut []u32 = xs[0..<1]
+    t[0] = 1
+}
+=== list_swap_of_read_param E0303
+package a
+fn f(xs: List[u32]) { xs.swapAt(0, 1) }
+=== range_of_map E0201
+package a
+fn f(m: Map[u32, u32]) { let _ = m[0..<1] }
+=== char_too_wide E0201
+package a
+fn f() -> u8 = 'あ'
+=== char_too_wide_compare E0201
+package a
+fn f(s: Str) -> bool = s.byteAt(0) == 'あ'
+=== cursor_mut_slice_twice E0302
+package a
+type MutCur = (xs: mut []u32, at: usize)
+impl MutCur {
+    mut fn next() -> mut []u32 {
+        at += 1
+        xs[0..<at]
+    }
+}
+fn f(mut v: []u32) -> u32 {
+    var c: MutCur = (xs: v, at: 0)
+    let p = c.next()
+    let q = c.next()
+    p[0] + q[0]
+}
+=== cursor_own_array_twice E0302
+package a
+type ArrCur = (buf: [4]u8, at: usize)
+impl ArrCur { mut fn next() -> []u8 { at += 1; buf[0..<at] } }
+fn f() -> u8 {
+    var c: ArrCur = (buf: [0, 0, 0, 0], at: 0)
+    let p = c.next()
+    let q = c.next()
+    p[0] + q[0]
+}
+=== cursor_part_outlives_owner E0302
+package a
+type Halves = (src: Str, n: u32)
+impl Halves {
+    fn iter() -> Halves = self
+    mut fn next() -> Str | None {
+        if n == 0 { return none }
+        n -= 1
+        src[0..<src.len / 2]
+    }
+}
+fn f(mut s: String) -> usize {
+    let it: Halves = (src: s.asStr, n: 2)
+    var last: Str = ""
+    for h in it { last = h }
+    s.push("x")
+    last.len
+}
+=== cursor_part_of_local E0301
+package a
+type Halves = (src: Str, n: u32)
+impl Halves {
+    fn iter() -> Halves = self
+    mut fn next() -> Str | None {
+        if n == 0 { return none }
+        n -= 1
+        src[0..<src.len / 2]
+    }
+}
+fn f() -> Str {
+    let s = "ab".toString
+    let it: Halves = (src: s.asStr, n: 2)
+    for h in it { return h }
+    ""
+}
+=== range_with_two_names E0201
+package a
+fn f() {
+    for i, j in 5..<8 { let _ = i + j }
+}
+=== loop_iterator_has_no_name E0201
+package a
+type Count = (n: u32, step: u32)
+impl Count {
+    fn iter() -> Count = self
+    mut fn next() -> u32 | None { n }
+}
+fn f(c: Count) {
+    for x in c { let _ = __slc_iter.next() }
+}
+=== loop_read_slice_cannot_change E0201
+package a
+type Rows = (xs: []u32, at: usize)
+impl Rows {
+    fn iter() -> Rows = self
+    mut fn next() -> []u32 | None {
+        if at + 2 > xs.len { return none }
+        at += 2
+        xs[at - 2..<at]
+    }
+}
+fn f(v: []u32) {
+    let r: Rows = (xs: v, at: 0)
+    for p in r { p[0] = 1 }
+}
+=== loop_mut_slice_kept_after_step E0301 E0302
+package a
+type Rows = (xs: mut []u32, at: usize)
+impl Rows {
+    fn iter() -> Rows = (xs: self.xs, at: self.at)
+    mut fn next() -> mut []u32 | None {
+        if at + 2 > xs.len { return none }
+        at += 2
+        xs[at - 2..<at]
+    }
+}
+fn f(mut v: []u32) {
+    let r: Rows = (xs: v, at: 0)
+    var last: mut []u32 = v[0..<0]
+    for mut p in r { last = p }
+    last[0] = 1
+}
+=== loop_mut_missing E0201
+package a
+type Rows = (xs: mut []u32, at: usize)
+impl Rows {
+    fn iter() -> Rows = (xs: self.xs, at: self.at)
+    mut fn next() -> mut []u32 | None {
+        if at + 2 > xs.len { return none }
+        at += 2
+        xs[at - 2..<at]
+    }
+}
+fn f(mut v: []u32) {
+    let r: Rows = (xs: v, at: 0)
+    for p in r { p[0] = 1 }
+}
+=== loop_mut_missing_over_array E0201
+package a
+fn f(mut v: []u32, mut w: []u32) {
+    let rows: [2]mut []u32 = [v, w]
+    for p in rows { p[0] = 1 }
+}
+=== loop_mut_without_access E0201
+package a
+fn f(xs: List[u32]) {
+    for mut x in xs { let _ = x }
+}
+=== loop_mut_over_range E0201
+package a
+fn f() {
+    for mut i in 0..<3 { let _ = i }
+}
+=== loop_mut_variable_itself E0303
+package a
+type Rows = (xs: mut []u32, at: usize)
+impl Rows {
+    fn iter() -> Rows = (xs: self.xs, at: self.at)
+    mut fn next() -> mut []u32 | None {
+        if at + 2 > xs.len { return none }
+        at += 2
+        xs[at - 2..<at]
+    }
+}
+fn f(mut v: []u32) {
+    let r: Rows = (xs: v, at: 0)
+    for mut p in r { p = v }
+}
+=== collect_map_needs_pairs E0201
+package a
+struct Box { n: u32 }
+type It = (n: u32, at: u32)
+impl Box { fn iter() -> It = (n: n, at: 0) }
+impl It { mut fn next() -> u32 | None = none }
+fn f(b: Box) -> usize = b.toMap.len
+=== collect_string_needs_text E0201
+package a
+struct Box { n: u32 }
+type It = (n: u32, at: u32)
+impl Box { fn iter() -> It = (n: n, at: 0) }
+impl It { mut fn next() -> f32 | None = none }
+fn f(b: Box) -> usize = b.toString.len
+=== collect_list_of_slices E0201
+package a
+type It = (xs: []u32, at: usize)
+impl It {
+    fn iter() -> It = self
+    mut fn next() -> []u32 | None = none
+}
+fn f(it: It) -> usize = it.toList.len
+=== collect_without_iterator E0201
+package a
+struct Box { n: u32 }
+fn f(b: Box) -> usize = b.toList.len
+=== to_string_gives_str E0201
+package a
+struct Box { name: String }
+impl Box { fn toString() -> Str = name.asStr }
+=== to_string_gives_nothing E0201
+package a
+struct Box[T] { v: T }
+impl Box[T] { fn toString() { } }
+fn f(b: Box[u32]) { b.toString() }
+=== map_get_stored E0305
+package a
+fn f(m: Map[u32, String], mut out: List[String | None]) { out.push(m[1]) }
+=== map_get_var E0305
+package a
+fn f(m: Map[u32, String]) { var g = m[1] }
+=== map_get_or E0305
+package a
+fn f(m: Map[u32, String]) -> usize {
+    let s = m[1] or return 0
+    s.len
+}
+=== map_get_returned E0305
+package a
+fn f(m: Map[u32, String]) -> String | None = m[1]
+=== map_get_moved_in_arm E0305
+package a
+fn f(m: Map[u32, String], mut out: List[String]) {
+    if m[1] { s: String => out.push(move s), none => {} }
+}
+=== map_get_of_temporary E0305
+package a
+fn mk() -> Map[u32, String] = Map[u32, String].new
+fn f() {
+    if mk()[1] { s: String => assertEq(s.len, 1), none => {} }
+}
+=== map_index_compound E0201
+package a
+fn f(mut m: Map[u32, u32]) { m[1] += 1 }
+=== map_index_compound_cascade E0201
+package a
+fn f() { let m = Map[u32, u32].new ..[1] += 2 }
+=== map_index_none E0201
+package a
+fn f(mut m: Map[u32, u32]) { m[1] = none }
+=== map_index_read_only E0303
+package a
+fn f(m: Map[u32, u32]) { m[1] = 2 }
+=== map_index_if_mut_read_only E0303
+package a
+fn f(m: Map[u32, u32]) { if mut m[1] { v: u32 => v = 1, none => {} } }
+=== map_index_if_mut_changes_map E0302
+package a
+fn f(mut m: Map[u32, u32]) { if mut m[1] { v: u32 => { m.clear(); v = 1 }, none => {} } }
+=== map_index_if_mut_optional E0201
+package a
+fn f(mut m: Map[u32, u32 | None]) { if mut m[1] { v: u32 => v = 1, none => {} } }
+=== map_index_mut_argument E0305
+package a
+fn g(mut o: u32 | None) { }
+fn f(mut m: Map[u32, u32]) { g(mut m[1]) }
+=== map_index_needs_move E0305
+package a
+fn f(mut m: Map[u32, String]) {
+    let s = "x".toString
+    m[1] = s
+}
+=== map_index_key_moved E0305
+package a
+fn f(mut m: Map[String, u32]) {
+    let k = "x".toString
+    m[move k] = 1
+    m[k] = 2
+}
+=== map_index_key_moves_in_value E0302
+package a
+fn f(mut m: Map[String, String]) {
+    let k = "x".toString
+    m[k] = move k
+}
+=== map_index_key_changes_in_value E0302
+package a
+fn g(mut k: String) -> u32 { k.push("a")
+ 1 }
+fn f(mut m: Map[String, u32]) {
+    var k = "x".toString
+    m[k] = g(mut k)
+}
+=== argument_frees_str_before_it E0302
+package a
+fn g(mut k: String) -> u32 { k.push("a")
+ 1 }
+fn h(a: Str, b: u32) -> usize = a.len + b.usize
+fn f() -> usize {
+    var k = "x".toString
+    h(k, g(mut k))
+}
+=== argument_frees_element_before_it E0302
+package a
+fn g(mut l: List[String]) -> u32 { l.clear()
+ 1 }
+fn h(a: String, b: u32) -> usize = a.len + b.usize
+fn f(mut l: List[String]) -> usize = h(l[0], g(mut l))
+=== map_key_struct E0201
+package a
+struct P { x: u32 }
+fn f() { var m = Map[P, u32].new }
+=== map_clone_noncopy E0201
+package a
+@noncopy struct H { fd: u32 }
+fn f(m: Map[u32, H]) { let c = m.clone }
+=== map_key_wrong_enum E0201
+package a
+enum E { A, B }
+enum F { A, B }
+fn f(mut m: Map[E, u32]) { m[F.A] = 1 }
+=== is_name_after_expression E0201
+package a
+fn f(o: u32 | None) -> u32 {
+    let b = o is s: u32 && s == 2
+    s
+}
+=== is_name_after_or E0201
+package a
+fn f(o: u32 | None) -> bool = o is s: u32 || s == 2
+=== is_moves_temporary_part E0305
+package a
+fn mk() -> String | None = "b".toString
+fn f(mut l: List[String]) { if mk() is s: String { l.push(move s) } }
+=== to_list_of_noncopy E0201
+package a
+@noncopy struct H { fd: u32 }
+fn f(l: List[H]) { let c = l.toList }
+=== to_map_of_numbers E0201
+package a
+fn f(l: List[u32]) { let c = l.toMap }
+=== to_string_of_map E0201
+package a
+fn f(m: Map[u32, u32]) -> String = m.toString
+=== format_char_of_float E0201
+package a
+fn f(x: f32) -> String = f"{x:c}"
+=== format_char_of_str E0201
+package a
+fn f(x: Str) -> String = f"{x:c}"
+=== format_char_zeros E0201
+package a
+fn f(x: u32) -> String = f"{x:04c}"
+=== format_unknown E0101
+package a
+fn f(x: u32) -> String = f"{x:q}"
+=== guard_covers_no_variant E0410
+package a
+enum E { A, B }
+fn f(e: E, n: u32) -> u32 = if e { .A if n > 1 => 1, .B => 3 }
+=== guard_covers_no_value E0410
+package a
+fn f(o: u32 | None, n: u32) -> u32 = if o { v: u32 if n > 1 => v, none => 3 }
+=== guard_covers_no_none E0410
+package a
+fn f(o: u32 | None, n: u32) -> u32 = if o { v: u32 => v, none if n > 1 => 3 }
+=== guard_covers_no_rest E0410
+package a
+enum E { A, B }
+fn f(e: E, n: u32) -> u32 = if e { .A => 1, _ if n > 1 => 3 }
+=== list_method_duplicate E0201
+package a
+impl []T { fn cnt() -> usize = self.len }
+impl []T { fn cnt() -> usize = 1 }
+=== list_method_of_one_type E0201
+package a
+impl []u8 { fn cnt() -> usize = self.len }
+=== list_method_static E0201
+package a
+impl List[T] { static fn make() -> u32 = 1 }
+=== slice_method_move E0201
+package a
+impl []T { move fn end() { } }
+=== list_method_of_read_slice E0201
+package a
+impl []T { mut fn flip() { self.swapAt(0, 1) } }
+fn f(l: []u32) { l.flip() }
+=== list_method_of_let E0303
+package a
+impl []T { mut fn flip() { self.swapAt(0, 1) } }
+fn f() { let l = List[u32].new; l.flip() }
+=== list_method_of_temporary E0305
+package a
+impl []T { mut fn flip() { self.swapAt(0, 1) } }
+fn g() -> List[u32] = List[u32].new
+fn f() { g().flip() }
+=== list_method_borrows_temporary E0305
+package a
+impl []T { fn tail() -> []T = self[1..<self.len] }
+fn g() -> List[u32] = List[u32].new
+fn f() { let t = g().tail }
+=== list_method_while_borrowed E0302
+package a
+impl []T { mut fn flip() { self.swapAt(0, 1) }
+    fn tail() -> []T = self[1..<self.len] }
+fn f(mut l: List[u32]) -> u32 { let t = l.tail; l.flip(); t[0] }
+=== list_method_without_parens E0201
+package a
+impl []T { mut fn flip() { self.swapAt(0, 1) } }
+fn f(mut l: List[u32]) { l.flip }
+=== list_method_type_has_no_order E0201
+package a
+struct P { n: u32 }
+impl []T { fn up() -> bool = self[0] < self[1] }
+fn f(l: List[P]) -> bool = l.up
+=== closure_result_moves_part E0305
+package a
+struct P { s: String }
+impl []T { fn keys[K](key: fn(T) -> K) -> K = key(self[0]) }
+fn f(l: List[P]) -> String = l.keys(fn(p) => p.s)
+=== map_index_of_temporary E0305
+package a
+fn mk() -> Map[u32, u32] = Map[u32, u32].new
+fn f() { mk()[1] = 2 }
+=== map_index_key_type E0201
+package a
+fn f(mut m: Map[u32, u32]) { m["a"] = 2 }
+=== map_has_no_get E0201
+package a
+fn f(m: Map[u32, u32]) -> u32 = m.get(1) or 0
+=== map_has_no_set E0201
+package a
+fn f(mut m: Map[u32, u32]) { m.set(1, 2) }
+=== temporary_changes E0305
+package a
+fn mk() -> List[u32] = List[u32].new
+fn f() { mk().push(1) }
+=== map_changes_during_get E0302
+package a
+fn f(mut m: Map[u32, String]) {
+    let g = m[1]
+    m.clear()
+    if g { s: String => assertEq(s.len, 1), none => {} }
+}

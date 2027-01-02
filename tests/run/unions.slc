@@ -102,21 +102,21 @@ fn lists() {
 
 fn maps() {
     var m = Map[String, OptU32].new
-    m.set(text("k"), OptU32{v: 123})
-    m.set(text("n"), OptU32{v: none})
-    let g = m.get("k")
+    m[text("k")] = OptU32{v: 123}
+    m[text("n")] = OptU32{v: none}
+    let g = m["k"]
     assertTrue(g != none && (g.v or 0) == 123)
-    let n = m.get("n")
-    assertTrue(n != none && n.v == none && m.get("missing") == none)
+    let n = m["n"]
+    assertTrue(n != none && n.v == none && m["missing"] == none)
     let r = m.remove("k")
     assertTrue(r != none && (r.v or 0) == 123 && !m.has("k"))
 
     var o = Map[u32, String | ParseErr].new
-    o.set(1, text("a value that is long enough for the heap"))
-    o.set(2, ParseErr{line: 4})
+    o[1] = text("a value that is long enough for the heap")
+    o[2] = ParseErr{line: 4}
     let p = o.remove(1)
     assertTrue(p is String && p.len == 40)
-    let q = o.get(2)
+    let q = o[2]
     assertTrue(q is ParseErr && q.line == 4)
 }
 

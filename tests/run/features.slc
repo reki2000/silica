@@ -311,13 +311,13 @@ pub fn main() {
     }
 
     var m = Map[String, u64].new
-    m.set(String.from("k1"), 100)
-    m.set("k2", 200)
+    m[String.from("k1")] = 100
+    m["k2"] = 200
     assertTrue(m.has("k1"))
-    assertEq((m.get("k1") or 0).u64, 100)
-    assertEq((m.get(String.from("k2")) or 0).u64, 200)
-    m.set("k1", 101)
-    assertEq((m.get("k1") or 0).u64, 101)
+    assertEq((m["k1"] or 0).u64, 100)
+    assertEq((m[String.from("k2")] or 0).u64, 200)
+    m["k1"] = 101
+    assertEq((m["k1"] or 0).u64, 101)
     assertEq((m.remove("k2") or 0).u64, 200)
     assertEq(m.len.u64, 1)
 

@@ -1,0 +1,59 @@
+package main
+
+import std.text
+
+struct Names {
+    all: List[String]
+}
+
+fn names(n: u32) -> List[String] {
+    var out = List[String].new
+    for i in 0..<n { out.push(f"name {i}") }
+    out
+}
+
+fn ages() -> Map[String, u32] = Map[String, u32].new ..["a"] = 1 ..["b"] = 2
+
+fn word(n: u32) -> String = f"word{n}"
+
+fn firstLong(n: usize) -> String | None {
+    for x in names(3) {
+        if x.len > n { return x.clone }
+    }
+    none
+}
+
+// A list, a map or a string without a variable lives until the loop ends.
+fn main() {
+    var all = String.new
+    for x in names(3) {
+        if x == "name 1" { continue }
+        all.push(x)
+    }
+    assertEq(all, "name 0name 2")
+    for i, x in names(5) {
+        if i == 2 {
+            assertEq(x, "name 2")
+            break
+        }
+    }
+    var sum: u32 = 0
+    for k, v in ages() { sum += v + k.len.u32 }
+    assertEq(sum, 5)
+    var bytes: u32 = 0
+    for b in word(1) { bytes += b.u32 }
+    assertEq(bytes, 493)
+    assertTrue((firstLong(3) or return) == "name 0")
+    assertTrue(firstLong(9) == none)
+    for n in [Names{all: names(1)}, Names{all: names(2)}] { sum += n.all.len.u32 }
+    assertEq(sum, 8)
+    for x in(if sum == 8 { names(1) } else { names(2) }) { assertEq(x, "name 0") }
+    // the same for collecting
+    assertEq(names(2).toString, "name 0name 1")
+    let copy = names(2).toList
+    assertEq(copy[1], "name 1")
+    assertEq(word(7).toList.len, 5)
+    assertEq(ages().toMap["b"] or 0, 2)
+    assertEq(List[u32].new.toString, "")
+    os.println("for temporary ok")
+}

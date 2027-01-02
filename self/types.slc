@@ -111,12 +111,12 @@ impl TypeArena {
         self.infos.push(info)
         self.mangles.push(move mangle.toString)
         self.dropCache.push(0)
-        self.intern.set(mangle, id)
+        self.intern[mangle] = id
         id
     }
 
     mut fn internType(info: TypeInfo, move mangle: String) -> u32 {
-        if self.intern.get(mangle) {
+        if self.intern[mangle] {
             existing: u32 =>
                 return existing
             none => {}
@@ -125,7 +125,7 @@ impl TypeArena {
         self.infos.push(info)
         self.mangles.push(move mangle.clone)
         self.dropCache.push(0)
-        self.intern.set(move mangle, id)
+        self.intern[move mangle] = id
         id
     }
 
@@ -286,7 +286,7 @@ impl TypeArena {
         for i in 0..<flat.len {
             mname.push(f"_{self.mangles[flat[i]]}")
         }
-        if self.intern.get(mname) {
+        if self.intern[mname] {
             existing: u32 => return existing
             none => {}
         }
@@ -348,7 +348,7 @@ impl TypeArena {
         for i in 0..<labels.len {
             m.push(f"_{labels[i].len}{labels[i]}")
         }
-        if self.intern.get(m) {
+        if self.intern[m] {
             existing: u32 => return existing
             none => {}
         }
@@ -368,7 +368,7 @@ impl TypeArena {
         self.infos.push(ti)
         self.mangles.push(m.clone)
         self.dropCache.push(0)
-        self.intern.set(move m, id)
+        self.intern[move m] = id
         id
     }
 
@@ -405,7 +405,7 @@ impl TypeArena {
         for i in 0..<elems.len {
             m.push(f"_{self.mangles[elems[i]]}")
         }
-        if self.intern.get(m) {
+        if self.intern[m] {
             existing: u32 =>
                 return existing
             none => {}
@@ -450,7 +450,7 @@ impl TypeArena {
             i += 2
         }
         m.push(f"R_{self.mangles[ret]}")
-        if self.intern.get(m) {
+        if self.intern[m] {
             existing: u32 => return existing
             none => {}
         }

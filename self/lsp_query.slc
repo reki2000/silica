@@ -573,7 +573,7 @@ fn localsAt(an: Analysis, fid: u32, at: u32) -> List[LocalName] {
             k == TokKind.For => {
                 // `for i, v in xs`
                 var j = i + 1
-                for j < toks.len && (toks[j].kind == TokKind.Ident || toks[j].kind == TokKind.Comma || toks[j].kind == TokKind.Underscore) {
+                for j < toks.len && (toks[j].kind == TokKind.Ident || toks[j].kind == TokKind.Comma || toks[j].kind == TokKind.Underscore || toks[j].kind == TokKind.Mut) {
                     if tokText(an.sm, toks[j]) == "in" {
                         for n in i + 1..<j {
                             if toks[n].kind == TokKind.Ident { names.push(LocalName{sp: tokSpan(toks[n]), depth: depth + 1, arm: false, isParam: false}) }
@@ -870,7 +870,7 @@ const MATH_NAMES: Str = "pi tau e abs min max clamp sqrt floor ceil trunc round 
 const STRING_NAMES: Str = "len isEmpty byteAt asBytes clone toString pushByte pushStr pushString pushU64 pushI64 pushHex clear cstr"
 const STR_NAMES: Str = "len isEmpty byteAt asBytes toString"
 const LIST_NAMES: Str = "len isEmpty push pop clear clone asSlice copyFrom copyWithin swapAt"
-const MAP_NAMES: Str = "len isEmpty get set has remove clear"
+const MAP_NAMES: Str = "len isEmpty has remove clear clone"
 const SLICE_NAMES: Str = "len isEmpty copyFrom copyWithin splitAt splitAtMut swapAt"
 
 fn pushItem(mut out: String, name: String, detail: String, kind: u32) {
@@ -1027,6 +1027,16 @@ fn pushMembers(mut out: String, an: Analysis, did: u32, isOtherPkg: bool) {
     }
 }
 
+// Adds the methods of the `impl` blocks for a built-in type.
+fn pushBuiltinImpls(mut out: String, an: Analysis, fid: u32, target: Str) {
+    let ms = methodsOf(an, target.toString)
+    for i in 0..<ms.len {
+        let m = an.ast.decls[ms[i]].clone
+        if isStatic(an, ms[i]) || (!m.isPub && pkgOfFile(an.ast, m.sp.fileId) != pkgOfFile(an.ast, fid)) { continue }
+        pushItem(mut out, nameAt(an.ast, m.name), declText(an, ms[i]), 2)
+    }
+}
+
 // Adds the members of the value `base`.
 fn completeMember(mut out: String, an: Analysis, fid: u32, base: u32) {
     if base == NO_ID || base.usize >= an.prog.exprTypes.len { return }
@@ -1057,4 +1067,8 @@ fn completeMember(mut out: String, an: Analysis, fid: u32, base: u32) {
         }
         _ => {}
     }
+    if ti.kind == TyKind.String { pushBuiltinImpls(mut out, an, fid, "String") }
+    if ti.kind == TyKind.String || ti.kind == TyKind.Str { pushBuiltinImpls(mut out, an, fid, "Str") }
+    if ti.kind == TyKind.List { pushBuiltinImpls(mut out, an, fid, "List") }
+    if ti.kind == TyKind.List || ti.kind == TyKind.Slice || ti.kind == TyKind.Array { pushBuiltinImpls(mut out, an, fid, SLICE_IMPL) }
 }

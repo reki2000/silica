@@ -251,9 +251,9 @@ package a
 
 pub fn ok() {
     var m = Map[String, u64].new
-    m.set(String.from("x"), 7)
+    m[String.from("x")] = 7
     let name = String.from("x")
-    let v = m.get(name) or 0
+    let v = m[name] or 0
     var out = String.new
     out.pushString(name)
     out.pushU64(v)

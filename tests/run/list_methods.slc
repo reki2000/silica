@@ -1,0 +1,146 @@
+package main
+
+import std.list
+
+struct Word {
+    text: String
+    cost: i32
+    at: u32
+}
+
+impl []T {
+    fn first() -> T = self[0]
+
+    fn count(test: fn(T) -> bool) -> usize {
+        var n: usize = 0
+        for i in 0..<self.len { if test(self[i]) { n += 1 } }
+        n
+    }
+
+    fn fold[A](start: A, add: fn(A, T) -> A) -> A {
+        var a = start
+        for i in 0..<self.len { a = add(a, self[i]) }
+        a
+    }
+
+    mut fn swapEnds() {
+        if self.len > 1 { self.swapAt(0, self.len - 1) }
+    }
+
+    mut fn swapTwice() {
+        swapEnds()
+        self.swapEnds()
+    }
+}
+
+impl List[T] {
+    mut fn keep(n: usize) {
+        for self.len > n { let _ = self.pop() }
+    }
+
+    move fn andKeep(n: usize) -> List[T] {
+        var l = move self
+        l.keep(n)
+        l
+    }
+
+    fn ends() -> (usize, usize) = (0, self.len)
+}
+
+fn word(text: Str, cost: i32, at: u32) -> Word = Word{text: text.toString, cost: cost, at: at}
+
+fn words() -> List[Word] {
+    var l = List[Word].new
+    l.push(word("c", 2, 0))
+    l.push(word("a", 1, 1))
+    l.push(word("b", 2, 2))
+    l.push(word("d", 1, 3))
+    l
+}
+
+fn order(l: []Word) -> String {
+    var s = String.new
+    for w in l { s.push(w.text) }
+    s
+}
+
+fn sortRead(mut xs: []u32) {
+    xs.sort()
+}
+
+fn sorting() {
+    var xs = [3.u32, 1, 2].toList
+    xs.sort()
+    assertTrue(xs[0] == 1 && xs[1] == 2 && xs[2] == 3)
+    var arr = [5.i32, -1, 4, -7]
+    arr.sort()
+    assertTrue(arr[0] == -7 && arr[3] == 5)
+    arr[1..<4].sortWith(fn(a, b) => a > b)
+    assertTrue(arr[0] == -7 && arr[1] == 5 && arr[3] == -1)
+    sortRead(mut xs[0..<2])
+    var names = ["い", "b", "a", "あ"].toList
+    names.sort()
+    assertEq(names.toString, "abあい")
+
+    var ws = words()
+    ws.sortBy(fn(w) => w.cost)
+    assertEq(order(ws[0..<4]), "adcb")
+    ws.sortBy(fn(w) => w.text.asStr)
+    assertEq(order(ws[0..<4]), "abcd")
+    ws.sortWith(fn(a, b) => if a.cost != b.cost { a.cost > b.cost } else { a.at < b.at })
+    assertEq(order(ws[0..<4]), "cbad")
+    ws[1..<3].sortBy(fn(w) => w.text.asStr)
+    assertEq(order(ws[0..<4]), "cabd")
+
+    // a key that comes from a variable around
+    let rank = [2.u32, 0, 1]
+    var ids = [0.usize, 1, 2].toList
+    ids.sortBy(fn(i) => rank[i])
+    assertTrue(ids[0] == 1 && ids[1] == 2 && ids[2] == 0)
+
+    // many elements, where equal ones keep their order
+    var seed: u32 = 7
+    var many = List[(u32, u32)].new
+    for i in 0.u32..<5000 {
+        seed = seed * 1103515245 + 12345
+        many.push(((seed >> 16) % 100, i))
+    }
+    many.sortBy(fn(p) => p.0)
+    for i in 1..<many.len {
+        assertTrue(many[i - 1].0 < many[i].0 || (many[i - 1].0 == many[i].0 && many[i - 1].1 < many[i].1))
+    }
+    var none1 = List[u32].new
+    none1.sort()
+    var texts = List[String].new
+    for i in 0.u32..<300 { texts.push(f"{(i * 7919) % 300 + 100}") }
+    texts.sort()
+    for i in 0.u32..<300 { assertEq(texts[i], f"{i + 100}") }
+    // an order that contradicts itself still keeps each element once
+    var calls: u32 = 0
+    texts.sortWith(fn(a, b) {
+        calls += 1
+        calls * 2654435761 >> 31 == 1
+    })
+    texts.sort()
+    for i in 0.u32..<300 { assertEq(texts[i], f"{i + 100}") }
+    assertTrue(none1.isEmpty)
+}
+
+fn main() {
+    sorting()
+    var xs = [3.u32, 1, 2].toList
+    assertTrue(xs.first == 3 && xs[1..<3].first == 1 && [7.u32, 8].first == 7)
+    let limit: u32 = 1
+    assertEq(xs.count(fn(x) => x > limit), 2)
+    assertEq(xs.fold(10, fn(a, x) => a + x), 16)
+    assertEq(xs.fold[u64](0, fn(a, x) => a + x.u64), 6)
+    xs.swapEnds()
+    xs.swapTwice()
+    assertTrue(xs[0] == 2 && xs[2] == 3)
+    xs.keep(2)
+    assertTrue(xs.len == 2 && xs.ends.1 == 2)
+    let ws = words().andKeep(1)
+    assertEq(order(ws[0..<ws.len]), "c")
+    assertEq(words().count(fn(w) => w.cost == 1), 2)
+    os.println("list methods ok")
+}
