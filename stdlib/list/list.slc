@@ -26,6 +26,13 @@ impl []T {
     }
 }
 
+impl List[T] {
+    /// Keeps the first `n` elements and drops the others. Does nothing if there are not more.
+    pub mut fn truncate(n: usize) {
+        for self.len > n { let _ = self.pop() }
+    }
+}
+
 // How many elements a run has before the first merge.
 const RUN: usize = 12
 
