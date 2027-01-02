@@ -407,7 +407,7 @@ A `let` variable, a parameter without `mut` or `move`, a loop variable, and a na
   - The compiler leaves out the copy of `let c = s` if `s` does not change while `c` is in use. A copy of more than 64 bytes that stays gives a warning (`W0204`); write `s.clone` if it is intended.
 - **Map elements**: `m[k]` reads and `m[k] = v` writes. There is no `get` or `set`.
   - `m[k]` is a `V | None`, and `none` means that the map has no such key. It never stops the program, unlike `xs[i]` of a list.
-  - `m[k] = v` adds the key or replaces its value. A `Str` key is copied to a `String`; a key or a value that is a variable owning memory needs `move`, as in any assignment: `m[move name] = move xs`.
+  - `m[k] = v` adds the key or replaces its value. It only reads `k`, which stays usable, and a new key is copied into the map, so the map never borrows from `k`. `m[move k] = v` gives the map the `String` itself. A value that is a variable owning memory needs `move`, as in any assignment: `m[name] = move xs`.
   - `m[k] += 1` is an error, since there may be no value to add to: write `m[k] = (m[k] or 0) + 1`. `m[k] = none` does not remove a key: use `m.remove(k)`.
   - `if mut m[k] { v: V => ..., none => ... }` changes the value in the map in place. It does not work when `V` is a union or a `T | None`.
   - When `V` owns memory the map keeps the value, and `m[k]` borrows from `m`: `let g = m[k]`, `if m[k] { v: V => ..., none => ... }` and a read argument are fine, and `m` cannot change while the result is in use (`E0302`). To store it, to return it, or to use it with `or`, clone it in an arm or take it with `m.remove(k)` (`E0305`).
@@ -439,7 +439,7 @@ A `let` variable, a parameter without `mut` or `move`, a loop variable, and a na
   - Byte containers (`[N]u8`, `[]u8`, `mut []u8`) provide `.asU16le`, `.asU16be`, `.asU32le`, `.asU32be`, `.asU64le`, `.asU64be` (and signed `i16..i64` plus `...Mut` variants) returning packed, `may_alias` endian slices (`len = byteLen / sizeof(E)`) with zero UB and full borrow tracking.
 - **Partial move & refill**: Moving out a single field (`let x = move s.field`) leaves sibling fields usable, and plain assignment (`s.field = newVal`) refills the moved field so the whole struct becomes usable again.
 - **`@linear` resources**: A `@linear` struct (implies `@noncopy`) must be explicitly consumed (`move`) on every non-diverging path before leaving scope, returning, `break`, `continue`, or overwriting; discarding with `_` or as an expression statement is also rejected (`E0315`). A `move fn` method on a `@linear` struct consumes `self` (provided its fields are not `@linear`).
-- Overlapping mutable+mutable or mutable+immutable borrows/views are rejected (`E0302`). A number, `bool`, raw pointer or enum without payload that a call takes as a copy may come from a `mut self` receiver, as in `push(last)`. It is read before the call.
+- Overlapping mutable+mutable or mutable+immutable borrows/views are rejected (`E0302`). A number, `bool`, raw pointer or enum without payload that a call takes as a copy may come from a `mut self` receiver, as in `push(last)`. It is read before the call. A later argument cannot change the owner of a `Str`, a slice or a list element that comes before it: `f(s, g(mut s))` is an error when `f` takes a `Str`.
 
 ## 8. Low-Level & FFI Features
 

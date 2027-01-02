@@ -452,6 +452,27 @@ struct BorrowChecker {
     capWritten: List[bool]  // for each capture, whether its closure changes it
 }
 
+// Reports whether a place is in a list, which can move or free it.
+fn isInList(ast: Ast, prog: CheckedProg, eid: u32) -> bool {
+    let ex = ast.exprs[eid]
+    if ex.kind {
+        ExprKind.Index => prog.types.kindOf(prog.exprTypes[ex.lhsId]) == TyKind.List || isInList(ast, prog, ex.lhsId)
+        ExprKind.Field | ExprKind.TupleIndex => isInList(ast, prog, ex.lhsId)
+        _ => false
+    }
+}
+
+// Reports whether `eid` is a variable or a part of one. It agrees with `isOwnedRvalue` of the code
+// generator for a value that owns memory.
+fn isStoredPlace(ast: Ast, prog: CheckedProg, eid: u32) -> bool {
+    if ast.exprs[eid].kind {
+        ExprKind.Ident | ExprKind.SelfRef | ExprKind.Index | ExprKind.TupleIndex => true
+        ExprKind.Field => prog.exprRes[eid].kind == ResKind.Field || prog.exprRes[eid].kind == ResKind.None
+        ExprKind.Unary => ast.exprs[eid].uOp == UnaryOp.Deref
+        _ => false
+    }
+}
+
 fn copyFlow(f: List[FlowEntry]) -> List[FlowEntry] {
     var out = List[FlowEntry].new
     for i in 0..<f.len { out.push(f[i]) }
@@ -1458,7 +1479,9 @@ impl BorrowChecker {
                     mode = if m == 1 { ParamMode.Mut } else if m == 2 { ParamMode.Move } else { ParamMode.Read }
                 }
             } else if takesValues && typeHas(ast, prog, prog.exprTypes[ca.exprId], TypeTrait.MovesOnUse, 0) {
-                mode = ParamMode.Move
+                // `m[k] = v` only reads a key that is a place; the map copies a new one
+                let isKey = i == 0 && er.kind == ResKind.MapOp && ex.kind == ExprKind.MethodCall && ast.strs[ex.textId].eqStr(MAP_SET)
+                mode = if isKey && prog.exprTypes[ca.exprId] == TY_STRING && isStoredPlace(ast, prog, ca.exprId) { ParamMode.Read } else { ParamMode.Move }
             }
             if ast.exprs[ca.exprId].kind == ExprKind.Unary && ast.exprs[ca.exprId].uOp == UnaryOp.Move { mode = ParamMode.Move }
             out.push(CallPart{eid: ca.exprId, mode: mode, viewId: viewId, isRecv: false, mutSlice: mutSlice})
@@ -1583,6 +1606,9 @@ impl BorrowChecker {
         self.callParts(ast, prog, eid, mut parts)
         var accs = List[Access].new
         var ends = List[usize].new // the end of the accesses of each part in `accs`
+        // `m[k] = v` is an assignment, which needs `move`
+        let isMapSet = ex.kind == ExprKind.MethodCall && ast.strs[ex.textId].eqStr(MAP_SET)
+        var held = List[u32].new
         for i in 0..<parts.len {
             let at = ast.exprs[parts[i].eid]
             let isMutSlice = at.kind == ExprKind.SliceRange && prog.types.infos[prog.exprTypes[parts[i].eid]].isMut
@@ -1592,9 +1618,23 @@ impl BorrowChecker {
             let toMut = parts[i].mutSlice && prog.exprBorrow[parts[i].eid] != NO_ID
             if isMutSlice || toMut || (parts[i].mode == ParamMode.Mut && (!through || at.kind == ExprKind.SliceRange)) { self.needMut(ast, prog, parts[i].eid, mut diags) }
             self.checkArg(ast, prog, parts[i].eid, mut diags)
+            let from = accs.len
             self.argAccesses(ast, prog, parts[i], mut accs)
             ends.push(accs.len)
+            if parts[i].mode == ParamMode.Read && i + 1 < parts.len && !typeIsScalar(prog, prog.exprTypes[parts[i].eid]) {
+                // The parts after this one cannot free what the call will read, as in `f(s, g(mut s))`
+                // where `f` takes a `Str`. A variable that the call reads by its address stays valid.
+                let pointsInto = isMapSet || isBorrowValue(prog, parts[i].eid) || isInList(ast, prog, parts[i].eid)
+                var own = List[Access].new
+                for j in from..<accs.len {
+                    if pointsInto && !accs[j].write { own.push(accs[j]) }
+                }
+                if own.len == 0 { continue }
+                held.push(self.nextBorrow)
+                self.addBorrow(NO_ID, self.frame, BC_FOREVER, at.sp, own)
+            }
         }
+        for id in held { self.removeBorrowAccs(id) }
         self.checkTemporarySource(ast, prog, eid, parts, mut diags)
         self.checkPartConflicts(ast, prog, parts, accs, ends, mut diags)
         var from: usize = 0
@@ -1607,8 +1647,6 @@ impl BorrowChecker {
         if isSpawn && self.inThreadScope && accs.len > 0 {
             self.addBorrow(NO_ID, self.scopeFrame, BC_FOREVER, ex.sp, accs)
         }
-        // `m[k] = v` is an assignment, which needs `move`
-        let isMapSet = ex.kind == ExprKind.MethodCall && ast.strs[ex.textId].eqStr(MAP_SET)
         for i in 0..<parts.len {
             if parts[i].mode != ParamMode.Move { continue }
             let p = self.place(ast, prog, parts[i].eid)

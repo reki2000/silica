@@ -648,7 +648,7 @@ package a
 pub fn bad() {
     var m = Map[String, u64].new
     let k = String.from("key")
-    m[k] = 42
+    m[move k] = 42
     os.println(k)
 }
 === list_map_and_string_ownership_5 E0302
@@ -3187,6 +3187,42 @@ fn f(mut m: Map[u32, String]) {
     let s = "x".toString
     m[1] = s
 }
+=== map_index_key_moved E0305
+package a
+fn f(mut m: Map[String, u32]) {
+    let k = "x".toString
+    m[move k] = 1
+    m[k] = 2
+}
+=== map_index_key_moves_in_value E0302
+package a
+fn f(mut m: Map[String, String]) {
+    let k = "x".toString
+    m[k] = move k
+}
+=== map_index_key_changes_in_value E0302
+package a
+fn g(mut k: String) -> u32 { k.push("a")
+ 1 }
+fn f(mut m: Map[String, u32]) {
+    var k = "x".toString
+    m[k] = g(mut k)
+}
+=== argument_frees_str_before_it E0302
+package a
+fn g(mut k: String) -> u32 { k.push("a")
+ 1 }
+fn h(a: Str, b: u32) -> usize = a.len + b.usize
+fn f() -> usize {
+    var k = "x".toString
+    h(k, g(mut k))
+}
+=== argument_frees_element_before_it E0302
+package a
+fn g(mut l: List[String]) -> u32 { l.clear()
+ 1 }
+fn h(a: String, b: u32) -> usize = a.len + b.usize
+fn f(mut l: List[String]) -> usize = h(l[0], g(mut l))
 === map_index_of_temporary E0305
 package a
 fn mk() -> Map[u32, u32] = Map[u32, u32].new

@@ -72,6 +72,43 @@ fn readWrite() {
     assertEq((s["k1"] or 0) * 100 + (s["k2"] or 0) * 10 + (s[f"k{3}"] or 9), 122)
 }
 
+struct Person {
+    name: String
+    age: u32
+}
+
+// A key that is a variable or a part of one stays usable. The map has a key of its own.
+fn build(p: Person) -> Map[String, u32] {
+    var m = Map[String, u32].new
+    var k = f"k{1}"
+    m[k] = 1
+    m[k] = (m[k] or 0) + 1
+    k.push("x")
+    m[k] = 5
+    m[p.name] = p.age
+    let names = [f"n{1}", f"n{2}"]
+    for i in 0..<2 { m[names[i]] = i.u32 }
+    m[k.asStr] = 6
+    m
+}
+
+fn keys() {
+    let p = Person{name: f"p{1}", age: 30}
+    let m = build(p)
+    assertEq(m.len, 5)
+    assertEq((m["k1"] or 0) * 100 + (m["k1x"] or 0) * 10 + (m["n2"] or 0), 261)
+    assertEq(m[p.name] or 0, 30)
+    // a value that owns memory, for a new key and for one that is there
+    var s = Map[String, String].new
+    let k = f"k{2}"
+    for i in 0..<3 { s[k] = f"{k}-{i}" }
+    s[k.clone] = k.clone
+    s[if s.len == 1 { k.clone } else { "z".toString }] = "last".toString
+    if s[k] { v: String => assertEq(v, "last"), none => assertTrue(false) }
+    s[move k] = "moved".toString
+    assertEq(s.len, 1)
+}
+
 fn inPlace() {
     var w = Map[String, List[u32]].new
     add(mut w, "a", 1)
@@ -120,6 +157,7 @@ fn inPlace() {
 
 fn main() {
     readWrite()
+    keys()
     inPlace()
     os.println("map_index ok")
 }

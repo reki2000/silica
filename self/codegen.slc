@@ -2213,6 +2213,11 @@ impl Codegen {
                 out.push("(m->keys[idx] == key)")
             }
             out.push(") return idx; idx = (idx + 1) & (m->cap - 1); } }\n")
+            if ti.key == TY_STRING {
+                out.push(f"static SLC_UNUSED void {mn}_put({mn}* m, slc_str key, {cv} val) {{ size_t idx = {mn}_find(m, key); if (idx == SIZE_MAX) {{ {mn}_set(m, slc_string_from_str(key), val); return; }} ")
+                if dv { out.push(f"{dropFnName(prog, ti.val)}(&m->vals[idx]); ") }
+                out.push(f"{slots}[idx] = val; }}\n")
+            }
             out.push(f"static inline SLC_UNUSED bool {mn}_has(const {mn}* m, {lookupCt} key) {{ return {mn}_find(m, key) != SIZE_MAX; }}\n")
 
             out.push(f"static SLC_UNUSED {optVal} {mn}_remove({mn}* m, {lookupCt} key) {{ if (m->cap == 0) return ({optVal}){self.cNone(prog, resT)}; size_t idx = (size_t)({hashExpr}(")
@@ -6006,6 +6011,14 @@ impl Codegen {
             1 => {
                 let a0 = ast.callArgs[ast.u32Pool[argsStart]].exprId
                 let a1 = ast.callArgs[ast.u32Pool[(argsStart + 1).usize]].exprId
+                let call = ast.exprs[eid]
+                if ti.key == TY_STRING && call.kind == ExprKind.MethodCall && ast.strs[call.textId].eqStr(MAP_SET) &&
+                    (prog.exprTypes[a0] == TY_STR || !self.isOwnedRvalue(ast, prog, a0)) {
+                    // only a new key is copied
+                    let key = self.emitAsStr(ast, prog, a0, mut decls, mut temps)
+                    var s = move mn; s.push(f"_put({self.emitAddrImpl(ast, prog, recvId, true)}, {key}, {self.emitInitVal(ast, prog, ti.val, a1)})")
+                    return self.wrapTempsWithDecls(rt, prog, decls, s, temps)
+                }
                 var s = move mn; s.push(f"_set({self.emitAddrImpl(ast, prog, recvId, true)}, {self.emitInitVal(ast, prog, ti.key, a0)}, {self.emitInitVal(ast, prog, ti.val, a1)})"); s
             }
             2 | 3 | 4 => {
