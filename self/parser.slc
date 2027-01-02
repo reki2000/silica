@@ -3341,10 +3341,11 @@ impl ParserState {
                             s += 1
                         }
                     }
-                    if s < i && (body.byteAt(s) == 'x' || body.byteAt(s) == 'X' || body.byteAt(s) == 'b') {
+                    if s < i && (body.byteAt(s) == 'x' || body.byteAt(s) == 'X' || body.byteAt(s) == 'b' || body.byteAt(s) == 'c') {
                         base = body.byteAt(s)
                         s += 1
                     }
+                    if s < i { diags.error("E0101", sp, move String.from("unknown format after `:` in an f-string; expected `<` or `>`, `0`, a width, `.` and a precision, and `x`, `X`, `b` or `c`")) }
                 }
                 parts.push(ast.addFstringPart(FStringPartNode{
                     isExpr: true, litId: NO_ID, exprId: eid,

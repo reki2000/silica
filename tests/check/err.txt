@@ -3249,6 +3249,42 @@ fn f(o: u32 | None) -> bool = o is s: u32 || s == 2
 package a
 fn mk() -> String | None = "b".toString
 fn f(mut l: List[String]) { if mk() is s: String { l.push(move s) } }
+=== to_list_of_noncopy E0201
+package a
+@noncopy struct H { fd: u32 }
+fn f(l: List[H]) { let c = l.toList }
+=== to_map_of_numbers E0201
+package a
+fn f(l: List[u32]) { let c = l.toMap }
+=== to_string_of_map E0201
+package a
+fn f(m: Map[u32, u32]) -> String = m.toString
+=== format_char_of_float E0201
+package a
+fn f(x: f32) -> String = f"{x:c}"
+=== format_char_of_str E0201
+package a
+fn f(x: Str) -> String = f"{x:c}"
+=== format_char_zeros E0201
+package a
+fn f(x: u32) -> String = f"{x:04c}"
+=== format_unknown E0101
+package a
+fn f(x: u32) -> String = f"{x:q}"
+=== guard_covers_no_variant E0410
+package a
+enum E { A, B }
+fn f(e: E, n: u32) -> u32 = if e { .A if n > 1 => 1, .B => 3 }
+=== guard_covers_no_value E0410
+package a
+fn f(o: u32 | None, n: u32) -> u32 = if o { v: u32 if n > 1 => v, none => 3 }
+=== guard_covers_no_none E0410
+package a
+fn f(o: u32 | None, n: u32) -> u32 = if o { v: u32 => v, none if n > 1 => 3 }
+=== guard_covers_no_rest E0410
+package a
+enum E { A, B }
+fn f(e: E, n: u32) -> u32 = if e { .A => 1, _ if n > 1 => 3 }
 === map_index_of_temporary E0305
 package a
 fn mk() -> Map[u32, u32] = Map[u32, u32].new

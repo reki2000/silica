@@ -30,5 +30,13 @@ pub fn main() {
     let s4 = f"{greet("world")} from {owned} ({1 + 2:02})"
     assertTrue(s4.eqStr("hello world from Silica (03)"))
 
+    // `c` shows the character of a code point, and a width counts it as one
+    let hira = 'あ'
+    let code: u32 = 0x1F600
+    assertTrue(f"{hira:c}{code:c}{'é':c}{'z':c}{code}" == "あ😀éz128512")
+    assertTrue(f"[{hira:3c}] [{hira:>3c}] [{'a':>2c}]" == "[あ  ] [  あ] [ a]")
+    assertTrue(f"{0xD800.u32:c}{0x110000.u32:c}" == "\u{FFFD}\u{FFFD}")
+    assertTrue(f"{pc:c}" == "¤")
+
     os.println("FSTRING_OK")
 }

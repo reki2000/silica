@@ -35,7 +35,7 @@ Silica is a **memory-safe, C-speed systems language**: Rust's ownership + Go's c
    - Local mutable borrow uses **`let p = mut items[i]`** (NLL-tracked, non-escaping). `var p = mut ...` is `E0101`.
    - `String` borrows implicitly as `Str` (`.asStr`); `[N]T` converts implicitly to `[]T` / `mut []T`. `Str`, slices and `view`s cannot be stored in a `struct`, `List` or `Map` (`E0301`): store a `String`. Return a `Str` only if it is a literal or comes from an argument. A temporary value lives until its expression ends: `size(trim(name()))` is fine, `let v = trim(name())` is `E0305`. The owner cannot change while the borrow is used later (`E0302`).
    - `let s = p.name` borrows: use `s.clone` to return or store it. Names bound by a pattern borrow the matched value in the same way.
-7. **6 string literal forms & fused `push`**: `"..."`, `r"..."`, `f"..."`, `"""..."""`, `r"""..."""`, `f"""..."""`. When a newline follows opening `"""`, the first non-blank line sets the dedent base. `out.push(f"...")` fuses directly into `out` with zero temporary allocation when no part reads `out` or can leave the function (`or return`).
+7. **6 string literal forms & fused `push`**: `"..."`, `r"..."`, `f"..."`, `"""..."""`, `r"""..."""`, `f"""..."""`. `f"{c:c}"` shows a code point as a character. When a newline follows opening `"""`, the first non-blank line sets the dedent base. `out.push(f"...")` fuses directly into `out` with zero temporary allocation when no part reads `out` or can leave the function (`or return`).
 
 ## 3. High-Value Idioms (Write This, Not That)
 
@@ -105,7 +105,7 @@ if tok { "auto" | "break" => 1, _ => 0 }  // string literal patterns
 let x = maybeFn() or defaultVal           // unwrap None/Error (`or return` / `or break` / `or continue`)
 let y = fallibleFn() or e => return e     // bind stripped Error/None member(s) and propagate or recover (no `?`/`??`)
 
-outer: for i in 0..<n {                   // `..=` inclusive; `for i, v in xs`; `for k, v in map`; `for mut p in e` when `p` is a `mut []T`; `it.toList`/`it.toMap`/`it.toString` collect an iterator; `for cond`; `for { ... }`
+outer: for i in 0..<n {                   // `..=` inclusive; `for i, v in xs`; `for k, v in map`; `for mut p in e` when `p` is a `mut []T`; `it.toList`/`it.toMap`/`it.toString` collect an iterator, list, array, slice, string or map; `for cond`; `for { ... }`
     for j in 0..<m {
         if skip { continue outer }
         if done { break outer }

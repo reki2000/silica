@@ -473,8 +473,8 @@ fn checkValues(ast: Ast, prog: CheckedProg, mut diags: DiagBag) {
                     let pt = prog.exprTypes[p.exprId]
                     let pk = prog.types.kindOf(pt)
                     if pk {
-                        TyKind.Int | TyKind.Error => { if p.hasPrec { opError(prog, p.sp, "a precision needs a floating-point value", pt, mut diags) } }
-                        TyKind.Float => { if p.base != 0 { opError(prog, p.sp, "a number base needs an integer", pt, mut diags) } }
+                        TyKind.Int | TyKind.Error => { if p.base == 'c' && p.zeroPad { opError(prog, p.sp, "`c` shows a character, which has no leading zeros", pt, mut diags) } else if p.hasPrec { opError(prog, p.sp, "a precision needs a floating-point value", pt, mut diags) } }
+                        TyKind.Float => { if p.base != 0 { opError(prog, p.sp, if p.base == 'c' { "`c` needs the code point of a character" } else { "a number base needs an integer" }, pt, mut diags) } }
                         TyKind.Str | TyKind.String | TyKind.Bool => { if p.base != 0 || p.hasPrec || p.zeroPad { opError(prog, p.sp, "this format needs a number", pt, mut diags) } }
                         _ => opError(prog, p.sp, "an f-string takes a number, `bool`, `Str` or `String`", pt, mut diags)
                     }

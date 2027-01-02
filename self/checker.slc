@@ -928,9 +928,17 @@ fn hiddenLet(mut ast: Ast, name: Str, value: u32, isMut: bool, sp: Span) -> u32 
     ast.addStmt(s)
 }
 
-// The variable `name` of the type `t` as a value to store in a container.
-fn storedPart(mut ast: Ast, name: Str, t: u32, sp: Span) -> u32 {
-    let v = nameRef(mut ast, name, sp)
+// The part `index` of the tuple that a loop is at.
+fn elementPart(mut ast: Ast, index: u32, sp: Span) -> u32 {
+    var ex = mkEmptyExpr(ExprKind.TupleIndex, sp)
+    ex.lhsId = nameRef(mut ast, LOOP_ELEM, sp)
+    ex.extraId = index
+    ex.auxTextId = ast.internStr(move f"{index}")
+    ast.addExpr(ex)
+}
+
+// The variable `v` of the type `t` as a value to store in a container.
+fn storedPart(mut ast: Ast, v: u32, t: u32, sp: Span) -> u32 {
     if t == TY_STR { return callOn(mut ast, v, "toString", List[u32].new, sp) }
     var mv = mkEmptyExpr(ExprKind.Unary, sp)
     mv.uOp = UnaryOp.Move
@@ -3755,22 +3763,42 @@ impl CheckerState {
         if rk == TyKind.Option { self.prog.types.infos[nf.retType].elem } else { nf.retType }
     }
 
-    // Rewrites `e.toList`, `e.toMap` or `e.toString`, for an `e` of the type `t` with the method `iter`, to
+    // Rewrites `e.toList`, `e.toMap` or `e.toString`, for an `e` that `for` takes, and checks that.
+    // For a type with the method `iter` the result is
     //
     //     { var out = List[T].new; var it = e.iter(); for { let x = it.next() or break; out.push(move x) }; out }
     //
-    // and checks that. A `Str` goes into a list or a map as a `String`. Returns TY_VOID, and changes
-    // nothing, when this is no such call.
+    // and for a list, an array, a slice, a string or a map, whose elements stay where they are,
+    //
+    //     { var out = List[T].new; for x in e { out.push(x.clone) }; out }
+    //
+    // A `Str` goes into a list or a map as a `String`. Returns TY_VOID, and changes nothing, when
+    // this is no such call.
     mut fn collect(mut ast: Ast, eid: u32, t: u32, name: Str, expected: u32, mut diags: DiagBag) -> u32 {
         let ex = ast.exprs[eid]
-        if (name != "toList" && name != "toMap" && name != "toString") || ex.itemsLen != 0 || self.findMethod(t, "iter") == NO_ID { return TY_VOID }
+        if (name != "toList" && name != "toMap" && name != "toString") || ex.itemsLen != 0 { return TY_VOID }
         let sp = ex.sp
-        let got = self.nextType(t, sp, mut diags)
+        let src = self.prog.types.infos[t]
+        let fromMap = src.kind == TyKind.Map
+        let stored = fromMap || src.kind == TyKind.List || src.kind == TyKind.Array || src.kind == TyKind.Slice || src.kind == TyKind.Str || src.kind == TyKind.String
+        if !stored && self.findMethod(t, "iter") == NO_ID { return TY_VOID }
+        var got = TY_U8
+        if !stored {
+            got = self.nextType(t, sp, mut diags)
+        } else if fromMap {
+            var pair = List[u32].new
+            pair.push(src.key)
+            pair.push(src.val)
+            got = self.prog.types.makeTuple(pair)
+        } else if src.kind != TyKind.Str && src.kind != TyKind.String {
+            got = src.elem
+        }
         if got == TY_ERROR { return TY_ERROR }
         let gi = self.prog.types.infos[got]
         let isMap = name == "toMap"
+        let byPart = isMap || fromMap // an element is a key and a value
         var parts = List[u32].new
-        if isMap {
+        if byPart {
             if gi.kind != TyKind.Tuple || gi.elemsLen != 2 {
                 self.err(mut diags, sp, move quote1("`toMap` needs elements with a key and a value, such as `(K, V)`, but these have the type `", self.prog.types.mangleOf(got), "`"))
                 return TY_ERROR
@@ -3799,11 +3827,20 @@ impl CheckerState {
                     self.err(mut diags, sp, move quote3("`", name.toString, "` cannot store a borrow, and the elements have the type `", self.prog.types.mangleOf(got), "`"))
                     return TY_ERROR
                 }
+                if stored && parts[i] != TY_STR && !self.canClone(ast, parts[i]) {
+                    self.err(mut diags, sp, move quote3("`", name.toString, "` copies the elements, and a value of the type `", self.prog.types.mangleOf(parts[i]), "` cannot be copied"))
+                    return TY_ERROR
+                }
             }
             let p0 = if parts[0] == TY_STR { TY_STRING } else { parts[0] }
-            if isMap {
-                outT = self.prog.types.makeMap(p0, if parts[1] == TY_STR { TY_STRING } else { parts[1] })
-                add = MAP_ADD
+            if byPart {
+                let p1 = if parts[1] == TY_STR { TY_STRING } else { parts[1] }
+                if isMap {
+                    outT = self.prog.types.makeMap(p0, p1)
+                    add = MAP_ADD
+                } else {
+                    outT = self.prog.types.makeList(got)
+                }
             } else {
                 outT = self.prog.types.makeList(p0)
             }
@@ -3816,38 +3853,58 @@ impl CheckerState {
         make.extraId = ast.addType(known)
         make.textId = ast.internStr(move String.from("new"))
         stmts.push(hiddenLet(mut ast, LOOP_OUT, ast.addExpr(make), true, sp))
-        stmts.push(hiddenLet(mut ast, LOOP_ITER, callOn(mut ast, ex.lhsId, "iter", List[u32].new, sp), true, sp))
-
-        var orBreak = mkEmptyExpr(ExprKind.Coalesce, sp)
-        orBreak.boolVal = true // as in a loop
-        orBreak.lhsId = callOn(mut ast, nameRef(mut ast, LOOP_ITER, sp), "next", List[u32].new, sp)
-        orBreak.rhsId = ast.addExpr(mkEmptyExpr(ExprKind.BreakExpr, sp))
-        let step = ast.addExpr(orBreak)
         var inner = List[u32].new
         var args = List[u32].new
-        if isMap {
-            var names = List[u32].new
-            names.push(ast.internStr(move String.from(LOOP_KEY)))
-            names.push(ast.internStr(move String.from(LOOP_ELEM)))
-            let sl = ast.commitU32s(names)
-            var pair = mkEmptyStmt(StmtKind.LetTuple, sp)
-            pair.lhsId = sl.0
-            pair.extraId = sl.1
-            pair.rhsId = step
-            inner.push(ast.addStmt(pair))
-            args.push(storedPart(mut ast, LOOP_KEY, parts[0], sp))
-            args.push(storedPart(mut ast, LOOP_ELEM, parts[1], sp))
+        var loop = mkEmptyStmt(StmtKind.While, sp)
+        var step = NO_ID
+        if stored {
+            loop.kind = StmtKind.ForIn
+            loop.lhsId = ex.lhsId
+            loop.name = ast.internStr(move String.from(LOOP_ELEM))
+            if fromMap { loop.keyName = ast.internStr(move String.from(LOOP_KEY)) }
         } else {
-            inner.push(hiddenLet(mut ast, LOOP_ELEM, step, false, sp))
-            args.push(if name == "toString" { nameRef(mut ast, LOOP_ELEM, sp) } else { storedPart(mut ast, LOOP_ELEM, parts[0], sp) })
+            stmts.push(hiddenLet(mut ast, LOOP_ITER, callOn(mut ast, ex.lhsId, "iter", List[u32].new, sp), true, sp))
+            var orBreak = mkEmptyExpr(ExprKind.Coalesce, sp)
+            orBreak.boolVal = true // as in a loop
+            orBreak.lhsId = callOn(mut ast, nameRef(mut ast, LOOP_ITER, sp), "next", List[u32].new, sp)
+            orBreak.rhsId = ast.addExpr(mkEmptyExpr(ExprKind.BreakExpr, sp))
+            step = ast.addExpr(orBreak)
+            var always = mkEmptyExpr(ExprKind.BoolLit, sp)
+            always.boolVal = true
+            loop.lhsId = ast.addExpr(always)
+        }
+        if byPart {
+            if !stored {
+                var names = List[u32].new
+                names.push(ast.internStr(move String.from(LOOP_KEY)))
+                names.push(ast.internStr(move String.from(LOOP_PART)))
+                let sl = ast.commitU32s(names)
+                var pair = mkEmptyStmt(StmtKind.LetTuple, sp)
+                pair.lhsId = sl.0
+                pair.extraId = sl.1
+                pair.rhsId = step
+                inner.push(ast.addStmt(pair))
+            }
+            let ofTuple = stored && !fromMap
+            let key = if ofTuple { elementPart(mut ast, 0, sp) } else { nameRef(mut ast, LOOP_KEY, sp) }
+            let val = if ofTuple { elementPart(mut ast, 1, sp) } else { nameRef(mut ast, if fromMap { LOOP_ELEM } else { LOOP_PART }, sp) }
+            args.push(self.keptPart(mut ast, key, parts[0], stored, sp))
+            args.push(self.keptPart(mut ast, val, parts[1], stored, sp))
+            if !isMap {
+                let sl = ast.commitU32s(args)
+                var pair = mkEmptyExpr(ExprKind.TupleLit, sp)
+                pair.itemsStart = sl.0
+                pair.itemsLen = sl.1
+                args.clear()
+                args.push(ast.addExpr(pair))
+            }
+        } else {
+            if !stored { inner.push(hiddenLet(mut ast, LOOP_ELEM, step, false, sp)) }
+            args.push(if name == "toString" { nameRef(mut ast, LOOP_ELEM, sp) } else { self.keptPart(mut ast, nameRef(mut ast, LOOP_ELEM, sp), parts[0], stored, sp) })
         }
         var addStmt = mkEmptyStmt(StmtKind.Expr, sp)
         addStmt.rhsId = callOn(mut ast, nameRef(mut ast, LOOP_OUT, sp), add, args, sp)
         inner.push(ast.addStmt(addStmt))
-        var always = mkEmptyExpr(ExprKind.BoolLit, sp)
-        always.boolVal = true
-        var loop = mkEmptyStmt(StmtKind.While, sp)
-        loop.lhsId = ast.addExpr(always)
         loop.rhsId = blockOf(mut ast, inner, NO_ID, sp)
         stmts.push(ast.addStmt(loop))
         let tail = nameRef(mut ast, LOOP_OUT, sp)
@@ -3855,6 +3912,13 @@ impl CheckerState {
         ast.exprs[eid] = ast.exprs[whole].clone
         self.syncProgTables(ast)
         self.checkExpr(mut ast, eid, expected, mut diags)
+    }
+
+    // `v` of the type `t` as a value to store in a container: a copy when it is a part of a value
+    // that stays, and `v` itself when it is a variable that has the value.
+    mut fn keptPart(mut ast: Ast, v: u32, t: u32, stays: bool, sp: Span) -> u32 {
+        if !stays || t == TY_STR { return storedPart(mut ast, v, t, sp) }
+        if self.prog.needsDrop(t) { callOn(mut ast, v, "clone", List[u32].new, sp) } else { v }
     }
 
     // Reports whether a value of the type is or contains a borrow, which a container cannot store.
@@ -8348,7 +8412,9 @@ impl CheckerState {
             let aid = ast.u32Pool[(ex.itemsStart + i).usize]
             let arm = ast.arms[aid]
             if hasDefault { self.errCode(mut diags, "E0409", arm.sp, move String.from("this arm is after `_ =>` and never runs")) }
-            if arm.isDefault {
+            // an arm with a guard may not run, so it covers nothing
+            let hasGuard = arm.guardId != NO_ID
+            if arm.isDefault && !hasGuard {
                 hasDefault = true
             }
             self.pushScope()
@@ -8369,15 +8435,15 @@ impl CheckerState {
                 let ci = ast.caseItems[cid]
                 if ci.kind {
                     CaseItemKind.Wildcard => {
-                        hasDefault = true
+                        if !hasGuard { hasDefault = true }
                     }
                     CaseItemKind.TypePat => {
                         if self.checkTypePattern(mut ast, cid, arm.itemsLen > 1, st, mut diags) {
-                            coveredValue = true
+                            if !hasGuard { coveredValue = true }
                         }
                     }
                     CaseItemKind.NonePat => {
-                        coveredNone = true
+                        if !hasGuard { coveredNone = true }
                         if sti.kind != TyKind.Option && !(sti.kind == TyKind.Union && self.prog.types.unionIndex(st, TY_NONE).1) && st != TY_ERROR {
                             self.err(mut diags, ci.sp, move String.from("`none` requires a union value"))
                         }
@@ -8404,12 +8470,12 @@ impl CheckerState {
                                 var mask: u32 = 0
                                 if sti.kind == TyKind.Option && qt == sti.elem {
                                     mask = 1
-                                    coveredValue = true
+                                    if !hasGuard { coveredValue = true }
                                 } else if sti.kind == TyKind.Union {
                                     let ur = self.prog.types.unionIndex(st, qt)
                                     if ur.1 {
                                         mask = 1 << ur.0
-                                        coveredValue = true
+                                        if !hasGuard { coveredValue = true }
                                     }
                                 }
                                 let bstart = self.prog.pushU32(qt)
@@ -8429,7 +8495,7 @@ impl CheckerState {
                                 let localIdx = (gidx - self.prog.enums[eid].variantsStart).usize
                                 if localIdx < coveredVariants.len {
                                     if coveredVariants[localIdx] { self.errCode(mut diags, "E0409", ci.sp, move quote1("an arm before this one has the variant `", vname, "`")) }
-                                    coveredVariants[localIdx] = true
+                                    if !hasGuard { coveredVariants[localIdx] = true }
                                 }
                                 let bstart = self.prog.u32Pool.len.u32
                                 if ci.segsLen != rv.payloadsLen {
@@ -8473,7 +8539,7 @@ impl CheckerState {
                             ast.caseItems[cid].textId = vSid
                             self.checkCaseBound(mut ast, vSid, ci.sp, st, mut diags)
                         } else if self.checkTypePattern(mut ast, cid, false, st, mut diags) {
-                            coveredValue = true
+                            if !hasGuard { coveredValue = true }
                         }
                     }
                     CaseItemKind.IntRange => {
@@ -8494,7 +8560,7 @@ impl CheckerState {
                     }
                     CaseItemKind.StructPat => {
                         if self.checkStructPattern(mut ast, cid, st, arm.itemsLen > 1, mut diags) {
-                            coveredValue = true
+                            if !hasGuard { coveredValue = true }
                         }
                     }
                     CaseItemKind.TuplePat => {
@@ -8503,7 +8569,6 @@ impl CheckerState {
                     CaseItemKind.Cond => {}
                 }
             }
-            let hasGuard = arm.guardId != NO_ID
             if hasGuard {
                 let gt = self.checkExpr(mut ast, arm.guardId, TY_BOOL, mut diags)
                 if gt != TY_ERROR && gt != TY_BOOL {
