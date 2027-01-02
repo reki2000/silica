@@ -1,0 +1,33 @@
+// Calls that read through a mutable borrow with a value that is no place, such as `p.name.trim`.
+package main
+
+import std.text
+
+struct Item { name: String, n: u32 }
+
+impl Item { fn label() -> Str = self.name }
+
+fn size(s: Str) -> usize = s.len
+
+fn bump(mut it: Item) {
+    if it.name.trim.startsWith("a") { it.n += 1 }
+}
+
+fn main() {
+    var items = List[Item].new
+    for s in [" apple ", "pear"] { items.push(Item{name: s.toString, n: 0}) }
+    for i in 0..<items.len {
+        let it = mut items[i]
+        if it.name.endsWith(" ") || it.name.asStr.endsWith("r") { it.n += 10 }
+        if size(it.name.trim) == 5 { it.n += 100 }
+        if it.label.len > 4 { it.n += 1000 }
+        bump(mut it)
+        let name = mut it.name
+        if name.trim.contains("pp") { name.push("s") }
+        it.n += 1
+    }
+    assertEq(items[0].n, 1112)
+    assertEq(items[1].n, 11)
+    assertEq(items[0].name, " apple s")
+    os.println("call in mut borrow ok")
+}

@@ -448,7 +448,9 @@ fn cTypeStr(prog: CheckedProg, tid: u32) -> String {
                 s.push(cPtrDecl(prog, ti.elem, String.new))
                 return s
             }
-            s.push(f"{cTypeStr(prog, ti.elem)}*")
+            let elem = cTypeStr(prog, ti.elem)
+            if elem.len > 6 && elem[0..<6] == "const " { s.clear() } // one `const` is enough for `Ptr[Ptr[T]]`
+            s.push(f"{elem}*")
             s
         }
         TyKind.Endian => {
@@ -1744,8 +1746,17 @@ impl Codegen {
             let vtid = self.valTids[i]
             out.push(f"typedef struct slc_val_{prog.types.mangles[vtid]} slc_val_{prog.types.mangles[vtid]};\n")
         }
+        // Niche-optimized options are aliases of scalars and pointers. They and the function pointers
+        // can name each other, and a type comes after its parts.
+        var aliases = Map[u32, bool].new
+        for i in 0..<self.valueOrder.len { aliases[self.valueOrder[i]] = true }
         for tid in 0..<prog.types.infos.len {
             let ti = prog.types.infos[tid]
+            let nk = optionNiche(prog, tid.u32)
+            if nk != 0 && aliases.has(tid.u32) {
+                let cn = cTypeStr(prog, tid.u32)
+                out.push(if nk == 2 { f"typedef uint8_t {cn};\n" } else { f"typedef {cDeclStr(prog, ti.elem, cn)};\n" })
+            }
             if ti.kind == TyKind.FnPtr {
                 out.push(f"typedef {self.cValType(prog, ti.elem)} (*{prog.types.mangles[tid]})(")
                 if ti.elemsLen == 0 {
@@ -1781,20 +1792,6 @@ impl Codegen {
             }
         }
         out.push('\n')
-        // Niche-optimized Option typedefs (scalar / pointer aliases, zero tag overhead)
-        for i in 0..<self.valueOrder.len {
-            let tid = self.valueOrder[i]
-            let nk = optionNiche(prog, tid)
-            if nk == 0 { continue }
-            let cn = cTypeStr(prog, tid)
-            let elem = prog.types.infos[tid].elem
-            out.push("typedef ")
-            if nk == 2 {
-                out.push(f"uint8_t {cn};\n")
-            } else {
-                out.push(f"{cDeclStr(prog, elem, cn)};\n")
-            }
-        }
         // Slice / List / Map structs
         for i in 0..<self.sliceTids.len { self.emitContainer(prog, self.sliceTids[i], false, mut out) }
         for i in 0..<self.listTids.len { self.emitContainer(prog, self.listTids[i], false, mut out) }
@@ -2444,6 +2441,17 @@ impl Codegen {
         s
     }
 
+    // The address of a constant, or of its first element if it is an array.
+    fn emitConstAddr(ast: Ast, prog: CheckedProg, cid: u32) -> String {
+        let t = prog.consts[cid].typeId
+        let c = self.emitConstRef(ast, prog, cid)
+        if {
+            self.isCodeConst(ast, prog, cid) => f"(&({cTypeStr(prog, t)}){{ {c} }})"
+            prog.types.kindOf(t) == TyKind.Array => c
+            _ => f"(&{c})"
+        }
+    }
+
     // Emits each constant after those that its value uses.
     mut fn emitConsts(ast: Ast, prog: CheckedProg, mut out: String) {
         var done = List[bool].new
@@ -2823,7 +2831,7 @@ impl Codegen {
                     let cnm = cIdent(pnm.clone)
                     let isArr = prog.types.kindOf(cap.typeId) == TyKind.Array
                     out.push(f"    {capDecl(prog, cap)} = _slc_env_{fi.u64}.{cnm};\n")
-                    self.bindLocal(move pnm, move cnm, cap.typeId, !isArr, isArr, false, false)
+                    self.bindLocal(move pnm, move cnm, cap.typeId, !isArr, isArr, false, cap.isSelf)
                 }
             }
             if !self.debug && !fnInfo.isExtern && !fnInfo.isExport && !fnInfo.isExportWasm {
@@ -5198,14 +5206,10 @@ impl Codegen {
                     }
                     return f"(&{v})"
                 }
-                if er.kind == ResKind.Const && self.isCodeConst(ast, prog, er.targetId) {
-                    var r = f"(&({cTypeStr(prog, prog.consts[er.targetId].typeId)}){{ "
-                    r.push(f"{self.emitConstRef(ast, prog, er.targetId)} }})")
-                    return r
-                }
-                let nm = if er.kind == ResKind.Const { prog.strs[prog.consts[er.targetId].nameId].clone } else { ast.strs[ast.exprs[eid].textId].clone }
+                if er.kind == ResKind.Const { return self.emitConstAddr(ast, prog, er.targetId) }
+                let nm = ast.strs[ast.exprs[eid].textId].clone
                 let lr = self.lookupLocal(nm)
-                if lr.1 && er.kind != ResKind.Const {
+                if lr.1 {
                     let slot = self.locals[lr.0]
                     if slot.isPtrParam || slot.isArrPtr {
                         return self.strs[slot.cNameId].clone
@@ -5273,6 +5277,7 @@ impl Codegen {
                 r
             }
             ExprKind.Field => {
+                if prog.exprRes[eid].kind == ResKind.Const { return self.emitConstAddr(ast, prog, prog.exprRes[eid].targetId) }
                 let f = self.emitFieldImpl(ast, prog, eid, mutable)
                 if prog.types.infos[prog.exprTypes[eid]].kind == TyKind.Array {
                     return f"(&{f}[0])"
@@ -6506,10 +6511,18 @@ impl Codegen {
         let rti = prog.types.infos[rt]
         var ptrS = String.new
         var lenS = String.new
+        var pre = String.new
         let isWrite = op >= 4
         if rti.kind == TyKind.Array {
             ptrS = self.emitAddrImpl(ast, prog, recvId, isWrite)
             lenS.push(f"{rti.arrLen}ULL")
+        } else if rti.kind == TyKind.Slice || rti.kind == TyKind.Str {
+            // `b[4..<8].readU32be(0)`: the slice can be a value without an address
+            let name = self.nextTemp("sl")
+            let sl = self.emitExpr(ast, prog, recvId)
+            pre = f"({{ {cDeclStr(prog, rt, name.clone)} = {sl}; "
+            ptrS = f"{name}.ptr"
+            lenS = f"{name}.len"
         } else {
             let rp = self.emitAddrImpl(ast, prog, recvId, isWrite)
             ptrS = String.from("("); ptrS.push(f"{rp})->ptr")
@@ -6526,7 +6539,9 @@ impl Codegen {
             6 => "slc_write_u16be"
             _ => "slc_write_u32be"
         }
-        var s = fnS.toString
+        let hasPre = !pre.isEmpty
+        var s = move pre
+        s.push(fnS)
         if self.debug { s.push("_loc") }
         s.push(f"({ptrS}, {lenS}, (size_t)({off})")
         if isWrite {
@@ -6536,7 +6551,7 @@ impl Codegen {
         if self.debug {
             s.push(f", {self.cLocArgs(ast.exprs[ast.callArgs[ast.u32Pool[argsStart]].exprId].sp)}")
         }
-        s.push(')')
+        s.push(if hasPre { "); })" } else { ")" })
         s
     }
 
@@ -7571,8 +7586,8 @@ impl Codegen {
                         let lr = self.lookupLocal(vnm.clone)
                         s.push(f"_slc_env_{cfid.u64}.{cIdent(vnm.clone)} = ")
                         let isArr = prog.types.kindOf(cap.typeId) == TyKind.Array
-                        // the name of an array is the address of its first element
-                        if isArr { s.push("(void*)") }
+                        // an array is the address of its first element, and a parameter can be `const`
+                        s.push("(void*)")
                         if lr.1 {
                             let slot = self.locals[lr.0]
                             if slot.isPtrParam || slot.isArrPtr || isArr {

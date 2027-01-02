@@ -25,6 +25,14 @@ pub struct Grid {
     color: Color
 }
 
+// The defaults use names of this package and of its import, wherever the literal is.
+pub struct Canvas {
+    grids: List[Grid] = List[Grid].new
+    color: Color = Color.Green
+    size: u32 = scale(units.LIMIT)
+    title: String
+}
+
 pub fn grid(scale: u32) -> Grid {
     var g = Grid{cells: [0, 0, 0], color: Color.Green}
     for i in 0..<units.SIDE { g.cells[i] = scale.scale + i.u32 }

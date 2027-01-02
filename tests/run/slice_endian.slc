@@ -1,0 +1,13 @@
+// Reads and writes of numbers in slices that have no name.
+package main
+fn f(b: []u8) -> u32 = b[1..<5].readU32be(0) + b.readU16le(0)
+fn main() {
+    var a: [6]u8 = [1, 2, 3, 4, 5, 6]
+    assertEq(f(a), 0x02030405 + 0x0201)
+    a[2..<6].writeU16be(2, 0xABCD)
+    let w = mut a[0..<4]
+    w.writeU32le(0, 7)
+    assertEq(a[2..<6].readU16be(2), 0xABCD)
+    assertEq(a.readU32le(0), 7)
+    os.println("slice endian ok")
+}

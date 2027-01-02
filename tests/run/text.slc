@@ -66,6 +66,7 @@ fn main() {
         assertEq(n, 2)
         assertTrue(!bad.isUtf8)
     }
+    assertEq(f"\xE3\x81\x82\u{3042}{1}\u{1F389}", "ああ1🎉")
     assertTrue("\u{FFFD}".isUtf8)
     var odd = String.new
     odd.pushChar(0xD800)

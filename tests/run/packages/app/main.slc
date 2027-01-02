@@ -43,7 +43,28 @@ fn describe(green: bool) -> u32 {
     }
 }
 
+fn sum(xs: []u16) -> u32 {
+    var s: u32 = 0
+    for i in 0..<xs.len { s += xs[i] }
+    s
+}
+
+fn last(xs: [3]u16) -> u16 = xs[2]
+
+// Constant arrays of another package, as a whole and in parts
+fn constants() {
+    var out = String.new
+    for i, x in units.SIZES { out.push(f"{i}{x} ") }
+    for l in units.LABELS { out.push(f"{l.size}{l.name} ") }
+    assertEq(out, "01 12 23 1one 2two ")
+    assertEq(sum(units.SIZES) * 10 + sum(units.SIZES[1..<3]), 65)
+    assertEq(last(units.SIZES), 3)
+    let copy = units.SIZES
+    assertEq(copy[1] + units.SIZES[0], 3)
+}
+
 fn main() {
+    constants()
     let g = shapes.grid(4)
     os.println(f"{g.cells[0]} {g.cells[LAST]} {shapes.sum(g)} {name(g.color)}")
     let p = units.Pair[u32].of(2, 7).swapped
@@ -51,6 +72,11 @@ fn main() {
     os.println(f"{p.first} {shapes.area(r)} {shapes.area(shapes.Square{side: 5})}")
     os.println(f"{units.measure(Grid{size: 3})} {units.largest(4, 6)} {units.distance(3, 8)} {unsafe { abs(-2) }}")
     os.println(f"{3.u32.scale} {kind(10)} {kind(4)} {kind(11)} {describe(true)} {describe(false)}")
+    var c = shapes.Canvas{title: "t".toString}
+    c.grids.push(move shapes.grid(c.size))
+    assertEq(c.size, 21) // `scale` of `shapes`
+    assertEq(c.grids[0].cells[0], 43)
+    assertEq(name(c.color), "green")
     // a variable hides a package
     let units = p
     os.println(f"{units.first}")
