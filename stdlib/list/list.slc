@@ -1,0 +1,137 @@
+package list
+
+extern "C" {
+    fn malloc(bytes: usize) -> mut Ptr[u8] | None
+    fn free(p: mut Ptr[u8])
+    fn memcpy(to: mut Ptr[u8], from: Ptr[u8], bytes: usize) -> mut Ptr[u8]
+}
+
+// The sorting methods keep the order of equal elements. They move the elements as bytes, so they
+// work for elements that own memory too. The time is O(n log n), with memory for n elements.
+
+impl []T {
+    /// Whether an element equals `x`. A list of `String` takes a `Str` too.
+    pub fn contains[U](x: U) -> bool {
+        for y in self {
+            if y == x { return true }
+        }
+        false
+    }
+
+    /// Sorts numbers or strings, the smallest first.
+    pub mut fn sort() {
+        mergeSort(mut self, fn(a, b) => a < b)
+    }
+
+    /// Sorts by the number or string that `key` gives for an element, the smallest first.
+    pub mut fn sortBy[K](key: fn(T) -> K) {
+        mergeSort(mut self, fn(a, b) => key(a) < key(b))
+    }
+
+    /// Sorts so that `a` comes before `b` where `before(a, b)`.
+    pub mut fn sortWith(before: fn(T, T) -> bool) {
+        mergeSort(mut self, before)
+    }
+}
+
+impl List[T] {
+    /// Keeps the first `n` elements and drops the others. Does nothing if there are not more.
+    pub mut fn truncate(n: usize) {
+        for self.len > n { let _ = self.pop() }
+    }
+
+    /// Moves the elements of `other` to the end.
+    pub mut fn append(move other: List[T]) {
+        var xs = move other
+        let n = xs.len
+        for i in 0..<n / 2 { xs.swapAt(i, n - 1 - i) } // `pop` takes them from the end
+        for { self.push(xs.pop() or break) }
+    }
+}
+
+// How many elements a run has before the first merge.
+const RUN: usize = 12
+
+fn mergeSort[T](mut xs: []T, before: fn(T, T) -> bool) {
+    let n = xs.len
+    var sorted: usize = 1
+    for sorted < n && !before(xs[sorted], xs[sorted - 1]) { sorted += 1 }
+    if sorted >= n { return }
+    if n <= RUN {
+        for i in sorted..<n {
+            var j = i
+            for j > 0 && before(xs[j], xs[j - 1]) {
+                xs.swapAt(j, j - 1)
+                j -= 1
+            }
+        }
+        return
+    }
+    // The elements move between `xs` and this memory, which drops nothing.
+    unsafe {
+        let from = xs.asMutPtr or return
+        let spare = malloc((n * sizeOf(T)).max(1)) or {
+            os.eprintln("out of memory")
+            os.exit(1)
+            return
+        }
+        let to = bitcast(mut Ptr[T], spare)
+        sortInto(from, n, to, false, before)
+        free(spare)
+    }
+}
+
+unsafe fn copy[T](to: mut Ptr[T], from: Ptr[T], n: usize) {
+    let _ = memcpy(bitcast(mut Ptr[u8], to), bitcast(Ptr[u8], from), n * sizeOf(T))
+}
+
+// Sorts `n` elements with `hole` as the place for one.
+unsafe fn sortRun[T](p: mut Ptr[T], n: usize, hole: mut Ptr[T], before: fn(T, T) -> bool) {
+    for i in 1..<n {
+        if !before(p[i], p[i - 1]) { continue }
+        copy(hole, p + i, 1)
+        var j = i
+        for {
+            copy(p + j, p + (j - 1), 1)
+            j -= 1
+            if j == 0 || !before(hole[0], p[j - 1]) { break }
+        }
+        copy(p + j, hole, 1)
+    }
+}
+
+// Merges the sorted ranges lo..<mid and mid..<hi of `from` into lo..<hi of `to`.
+unsafe fn merge[T](from: mut Ptr[T], lo: usize, mid: usize, hi: usize, to: mut Ptr[T], before: fn(T, T) -> bool) {
+    if mid >= hi || !before(from[mid], from[mid - 1]) {
+        copy(to + lo, from + lo, hi - lo)
+        return
+    }
+    var a = lo
+    var b = mid
+    var k = lo
+    for a < mid && b < hi {
+        if before(from[b], from[a]) {
+            copy(to + k, from + b, 1)
+            b += 1
+        } else {
+            copy(to + k, from + a, 1)
+            a += 1
+        }
+        k += 1
+    }
+    copy(to + k, from + a, mid - a)
+    copy(to + k + (mid - a), from + b, hi - b)
+}
+
+// Sorts `n` elements of `p` and leaves them in `q` if `toQ`, else in `p`. Uses the other as memory.
+unsafe fn sortInto[T](p: mut Ptr[T], n: usize, q: mut Ptr[T], toQ: bool, before: fn(T, T) -> bool) {
+    if n <= RUN {
+        sortRun(p, n, q, before)
+        if toQ { copy(q, p, n) }
+        return
+    }
+    let mid = n / 2
+    sortInto(p, mid, q, !toQ, before)
+    sortInto(p + mid, n - mid, q + mid, !toQ, before)
+    if toQ { merge(p, 0, mid, n, q, before) } else { merge(q, 0, mid, n, p, before) }
+}

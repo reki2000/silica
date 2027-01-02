@@ -86,9 +86,15 @@ Top-level constants (`const NAME: Type = expr`) support scalars and fixed arrays
 | Tagged union | `T \| E`, `T \| E1 \| E2` | Canonical flattened sum type (`None` last); Move if any member is Move; second-class if any member is second-class. Niche-optimized `T \| None` omits the tag for `u1..u7`, `u9..u15`, `u17..u31`, `u33..u63`, `bool`, `Ptr[T]`, and `fn(...)` |
 | Unit absence | `None` (value `none`) | Copy, 0-byte member inside unions |
 | String slice | `Str` | Copy for literals (`"..."`, `r"..."`, `"""..."""`, `r"""..."""`); also borrowed from `String` via `.asStr` or implicit `String` → `Str` (borrow-tracked, non-escaping) |
-| Owned string | `String` | Move, heap-allocated, NUL-terminated internally; `f"..."` / `f"""..."""` formats into owned `String` with compile-time specs `{expr:[<\|>][0][width][.prec][x\|X\|b]}` (`{{`/`}}` escapes). Unified `.push(...)` accepts `Str`, `String`, `u8`, or `f"..."` (fused in-place with zero temporary allocation) |
+| Owned string | `String` | Move, heap-allocated, NUL-terminated internally; `f"..."` / `f"""..."""` formats into owned `String` with compile-time specs `{expr:[<\|>][0][width][.prec][x\|X\|b\|c]}` (`c` shows the character of a code point, as in `f"{'あ':c}"`; `{{`/`}}` escapes). Unified `.push(...)` accepts `Str`, `String`, `u8`, or `f"..."` (fused in-place with zero temporary allocation) |
 | Dynamic array | `List[T]` | Move, heap-backed, recursive `drop` (also used for arenas + index handles) |
-| Hash map | `Map[K, V]` | Move, open-addressing (integer or `String` keys), recursive `drop` |
+| Hash map | `Map[K, V]` | Move, open-addressing (keys: integer, `bool`, `String` or an enum), recursive `drop` |
+
+### Characters & Escapes
+
+A `Str` is a byte string that is UTF-8 by convention. There is no character type: `'あ'` is an untyped integer with the value of the code point (`0x3042`), so `'a'` fits in a `u8` and `let b: u8 = 'あ'` is an error (`E0201`). `==` and `<` `<=` `>` `>=` compare strings byte by byte.
+
+The escapes are `\n` `\r` `\t` `\0` `\\` `\"` `\'`, `\xE3` for a byte, and `\u{3042}` with 1 to 6 hex digits for a character.
 
 ## 4. Expressions, Arithmetic & Bit Operations
 
@@ -113,6 +119,8 @@ The receiver and the arguments of a call, and the operands of a binary operator,
 ### Bit, ALU, Math, Memory & SIMD Helpers
 
 - **ALU flags** (`import std.alu`, returns `alu.Flags[T]` `{ val: T, z: u1, h: u1, c: u1, v: u1, n: u1 }`): `alu.addU8` / `alu.subU8`, `alu.addU16` / `alu.subU16`, `alu.addU32` / `alu.subU32`, `alu.addU64` / `alu.subU64`, and signed `alu.addI8`..`alu.subI64`.
+- **Text** (`import std.text`, which adds methods to `Str`; a `String` has them too): `s.chars` and `s.charIndices` (code points), `lines`, `split(sep)`, `splitOnce(sep)`, `startsWith`, `endsWith`, `find`, `contains`, `trim`, `parseU64`, `parseI64`, `isUtf8`, `toUtf16`, and `string.pushChar(c)` and `text.fromUtf16(u)`. Nothing requires a string to be UTF-8: `chars` gives `text.REPLACEMENT` (U+FFFD) for each malformed byte, and never reads past the end.
+- **Lists** (`import std.list`, which adds methods to `[]T`; a `List` and an array have them too): `xs.sort()` (numbers or strings, the smallest first), `xs.sortBy(fn(x) => x.cost)` (by the number or string that the function gives) and `xs.sortWith(fn(a, b) => ...)` (`true` where `a` comes before `b`). They keep the order of equal elements, and use memory for as many elements while they run (none for up to 12). For a key that is a `String`, give `x.name.asStr`. A `List` also has `xs.truncate(n)`, which keeps the first `n` elements and drops the others, and `xs.append(move ys)`, which moves the elements of another list to the end. `xs.contains(x)` compares with `==`, so it takes a `Str` for a list of `String`.
 - **Saturating arithmetic**: `satAdd(a, b)` / `a.satAdd(b)`, `satSub(a, b)` / `a.satSub(b)`.
 - **Bit helpers**: `x.bit(n)` (`bool`), `bits.concat(a, b, ...)`, `rol`, `ror`, `rcl`, `rcr`, `clz`, `popcnt`, `rev`, `bits.carryAt(bit, a, b, cin)`, `bits.extract(x, hi, lo)`.
 - **Unaligned endian memory ops** (on `[N]u8`, `[]u8`, `mut []u8`, `List[u8]`): `readU16le`, `readU32le`, `readU16be`, `readU32be`, `writeU16le`, `writeU32le`, `writeU16be`, `writeU32be`.
@@ -147,7 +155,7 @@ The members of a union follow the whole type, so `fn(u32) -> u32 | None` is an o
 
 ### Closures
 
-Closures use `fn(params...) => expr` / `fn(params...) { ... }`. Parameter types and modes may be omitted when inferred from an expected `fn(...) -> R` parameter type:
+Closures use `fn(params...) => expr` / `fn(params...) { ... }`. Parameter types and modes may be omitted when inferred from an expected `fn(...) -> R` parameter type. In the call of a generic function, the other arguments give the types of the parameters, and the closure can give the type of its result (`xs.sortBy(fn(x) => x.cost)`). In a method of lists, a number without a type is an `i64` for elements with a sign, and has the type of the elements for floats:
 
 ```silica
 let dbl: fn(u32) -> u32 = fn(x: u32) => x * 2  // non-capturing: plain function pointer
@@ -260,7 +268,8 @@ impl Bus for CpuBus {
 - **Inferred array length (`[_]T`)**: In `const`, `let`, and `var` declarations with an initializer (including nested `[_][_]T`), `[_]T` infers the fixed array length `N` from the initializer (rejected with `E0201` in positions without an initializer or on empty `[]`).
 - **Repeated value (`[value; length]`)**: `[0; 256]` is an array of 256 zeros, and `[[0; 4]; 8]` has 8 rows. The length is a constant, also a parameter such as `N`. The value is evaluated once and copied, so its type must not own memory and must not be `@noncopy` or `@linear` (`E0201`).
 - **`@state` serialization**: Annotating a `struct`, `enum`, or `bitstruct` with `@state` enforces compile-time serializability (rejecting raw pointers, function pointers, `usize`/`isize`, heap containers, and non-`@state` user types with `E0201`) and generates `static fn stateSize() usize`, `fn saveState(mut dst: []u8) usize | StateErr` (called as `s.saveState(mut buf)`), and `mut fn loadState(src: []u8) usize | StateErr` using a deterministic, padding-free little-endian wire format (`StateErr` = `BufferTooSmall | InvalidTag`).
-- `impl` blocks can be split across multiple files in the same package, and can target primitive and built-in types (`impl u32 { ... }`, `impl Str { ... }`, `impl String { ... }`) to add extension methods, 0-arg getters, and associated `static fn` functions without extra keywords.
+- `impl` blocks can be split across multiple files in the same package, and can target primitive and built-in types (`impl u32 { ... }`, `impl Str { ... }`, `impl String { ... }`) to add extension methods, 0-arg getters, and associated `static fn` functions without extra keywords. They can also target an alias of a tuple whose elements have names (`type Chars = (src: Str, pos: usize)`, `impl Chars { ... }`). Two aliases with the same names and types are the same type, so a method that both define is a duplicate (`E0201`).
+- `impl []T { ... }` and `impl List[T] { ... }` add methods for lists of any element type. `T` is a name of your choice. A `List` and an array have the methods of `[]T` too, so `self` is the slice of the whole value, and `mut fn` needs a receiver that can change. A method can have more parameters in brackets (`fn fold[A](start: A, add: fn(A, T) -> A) -> A`). The methods cannot be for one element type (`impl []u8`) or `static` (`E0201`).
 - Interface-typed parameters are monomorphized automatically at every call site (zero dynamic dispatch overhead).
 - User-defined generics use square brackets: `struct Arena[T] { ... }`, `impl Arena[T] { ... }`, `fn swap[T](mut a: T, mut b: T)`. Arguments are inferred, or given explicitly: `id[u64](5)`, and for a method `list.pick[3](x)`. The brackets may leave out the last arguments that the call itself gives. An argument that is neither written nor inferred is an error (`E0201`).
 - A generic parameter with a type is a constant. It takes a constant expression and works as an array length:
@@ -295,26 +304,45 @@ impl Bus for CpuBus {
   ```
   Direct reassignment (`x = ...`) or passing `mut x` with the full union type invalidates narrowing; loop bodies pre-invalidate variables mutated inside the loop.
   A variable whose narrowing leaves two or more members goes to the union of exactly these members, as in `if x is A || x is B { let e: A | B = x }`. It also goes to any larger union.
-  `pop`, `get` and `remove` give `T | None`. When `T` has `None` already, they give `T`, so `none` stands for a stored `none` as well as for no element; `len` and `has` tell these apart.
+  `pop`, `m[k]` of a map and `remove` give `T | None`. When `T` has `None` already, they give `T`, so `none` stands for a stored `none` as well as for no element; `len` and `has` tell these apart.
 - **`for` loops** (the only loop):
   - Condition-only: `for cond { ... }`
   - Infinite: `for { ... }`
   - Half-open range: `for i in 0..<n { ... }`
-  - Inclusive range: `for i in 0..=n { ... }`
+  - Inclusive range: `for i in 0..=n { ... }`. A loop over a range has one name (`E0201` for `for i, j in a..<b`).
   - The variable of a range has the type of the bounds. When both bounds are untyped constants, as in `0..<4`, the first use that needs another integer type than `usize`, such as `f(i)` for a `u32` parameter or `sum += i`, gives the type, if the bounds fit in it. Otherwise it is `usize`.
-  - Collection: `for x in coll { ... }` or `for i, x in coll { ... }` (`[N]T`, `[]T`, `mut []T`, `List[T]`, `String`)
+  - Collection: `for x in coll { ... }` or `for i, x in coll { ... }` (`[N]T`, `[]T`, `mut []T`, `List[T]`, and `String` and `Str`, which give bytes)
+  - Map: `for k, v in m { ... }`. Both names are read borrows, the order is not specified, and `m` cannot change in the loop (`E0302`). Write `_` for a name that is not needed.
+  - Any other type that has the method `fn iter()`: the loop calls `iter` once, and then `mut fn next() -> T | None` of its result until that gives `none`. Only `none` ends the loop, so with `T | IoErr | None` the variable is a `T | IoErr`. In `for i, x in e`, `i` counts from 0. The body has no name for the iterator.
+  - Collecting: for each value that `for` takes except a range (a value with `iter`, a list, an array, a slice, a string or a map), `e.toList` gives a `List[T]` of the elements, `e.toMap` a `Map[K, V]` of elements `(K, V)` (the last value of a key stays), and `e.toString` a `String` of strings, bytes (`u8`) or characters (`u32`, with `std.text`). So `s.chars.toList` and its part `list[1..<3]` both go back with `toString`. The elements of a map are `(K, V)`, and those of a string are bytes. An iterator hands its elements over; the others keep theirs and give copies, as `clone` does. A `Str` is copied to a `String`, so `"a,b".split(",").toList` is a `List[String]`. Other borrows cannot be collected (`E0201`), and like a loop, these need a name for a value that the iterator borrows (`E0305` for `f().split(",").toList` when `f` gives a `String`). A method or a function of the program with the same name comes first.
+  - Elements that can be changed: when the elements are or contain a `mut []T` or a `view` with a `mut` field, the loop is written `for mut p in e` or `for i, mut p in e`, and the body can write through `p`. Without `mut` that is an error, and so is `mut` for other elements (`E0201`). `p` itself never changes (`E0303`), and it cannot leave the body of a loop over an iterator. `_` needs no `mut`.
+
+    ```silica
+    type Countdown = (from: u32, step: u32)
+
+    impl Countdown {
+        fn iter() -> Countdown = self
+        mut fn next() -> u32 | None {
+            if from < step { return none }
+            from -= step
+            from
+        }
+    }
+    ```
+
+    An iterator that borrows is a tuple with names, since a `struct` cannot hold a `Str` or a slice. What `next` takes out of an iterator that holds only plain data and read borrows borrows from the same owner, not from the iterator, so `last = line` can keep it after the loop. The borrow lasts for the loop, so the container cannot change in it (`E0302`), and `for x in make()` is `E0305` if the iterator borrows from the temporary value.
   - 3-clause: `for var i = 0; i < n; i += 1 { ... }`
   - Supports `break` and `continue`, plus labeled loops (`outer: for ... { break outer }`, `continue outer`).
 - **Tuples, Unions & Error Propagation**:
   - Destructuring: `let (hi, lo) = cpu.mulU32(a, b)`, indexing `t.0`, `t.1`, and named tuple fields `(index: u32, doubled: u32)` accessible via `.index` or `.0`. A tuple converts by position to one without names, and back; two tuples whose names or order differ do not convert (`E0201`). `let (h, w) = size()` with `fn size() (w: u32, h: u32)` warns (`W0203`).
   - The result of a generic declaration must keep its cases apart: `pop` on a `List[u32 | None]` is an error, since `none` could be the element or the end of the list. The same goes for `T | None` and `T | IoErr` when `T` has that member already. Wrap the element in a `struct` (e.g., `struct Entry { v: u32 | None }`, `List[Entry]`).
-  - Unions: `T | E` (a member, or a union whose members are all in the target, converts by itself; not for a `mut` argument, and not inside `List` and other types), `x is Pattern` (with `&&` binding propagation into the RHS of `&&` and the `then` block: `if e is Binary{lhs, rhs} && lhs == rhs { ... }`), `x is A | B`, `x is Error`, `None` type / `none` value, and `or` coalescing on any union containing `None` or `error` types (`A | B | None or fallback` yields `A | B`; diverging RHS `or return ...`, `or break`, `or continue`, and `or os.exit(code)` are supported, as well as failure binding `expr or e => ArmBody` where `e` has the union of stripped `None`/`error` members).
+  - Unions: `T | E` (a member, or a union whose members are all in the target, converts by itself; not for a `mut` argument, and not inside `List` and other types), `x is Pattern` (with `&&` binding propagation into the RHS of `&&` and the `then` block: `if e is Binary{lhs, rhs} && lhs == rhs { ... }`; elsewhere the names live in the expression, as in `let big = o is v: u32 && v > 9`), `x is A | B`, `x is Error`, `None` type / `none` value, and `or` coalescing on any union containing `None` or `error` types (`A | B | None or fallback` yields `A | B`; diverging RHS `or return ...`, `or break`, `or continue`, and `or os.exit(code)` are supported, as well as failure binding `expr or e => ArmBody` where `e` has the union of stripped `None`/`error` members).
   - **Niche optimization**: `T | None` automatically omits the tag byte for `u1..u7`, `u9..u15`, `u17..u31`, `u33..u63`, `bool`, `Ptr[T]`, and `fn(...)` (e.g., `sizeOf(u31 | None) == 4`, `sizeOf(bool | None) == 1`, `sizeOf(Ptr[T] | None) == 8`).
   - Error types: Declare them with `error enum IoErr { NotFound, Denied }` and `error struct ParseErr { line: u32, msg: String }` (`error` is a contextual top-level keyword). `type AppErr = IoErr | ParseErr` groups them, and a smaller group goes to a larger one by itself. Test or match all error members at once with `x is Error` or `e: Error =>`. Handle or propagate errors in one expression with `parse(s) or e => return e` (or `or e => { log(e); fallback }`), and `None` with `find(k) or return none`. There is no `?` or `??` operator (`E0101`).
 - **Unified `if` (statement or expression; boolean, pattern/value, or tagless)**:
   - Simple boolean form: `if cond { ... } else if cond2 { ... } else { ... }`.
   - Pattern / value / union-type form (when the first arm inside `{ ... }` has `=>`): supports integers, characters, strings (`"auto" | "break" => ...`), and constants, ranges of them (`1..=5`, `'a'..='z'`, `0..<LIMIT`), multi-pattern `|` lists (`1 | 2 => 10`), single-line comma-separated arms (`if n { 1 | 2 => 10, 3 => 20, _ => 0 }`), `Enum.Variant` or `.Variant`, struct destructuring (`Binary{lhs, rhs} =>`, `Binary{lhs: l} =>`), tuple patterns (`(a: u32, b: u32) =>`), union type arms (`T =>`, `v: T =>`, `A | B =>`, `pkg.T =>`, `[4]u8 =>`, `buf: [4]u8 =>`), `none`, `bits(...)` patterns, pattern guards (`pat if cond => ...`), and `_ =>` (default/catch-all, narrowing the scrutinee to remaining uncovered members). Multi-statement arm bodies (or `let`/`var`/`for`/`defer`) use `{ ... }`.
-  - `if mut value { ... }` lets the names of the patterns change the parts of the value in place. The value must be a variable or a part of one, of a union, struct or tuple type, that may change (`E0303`):
+  - `if mut value { ... }` lets the names of the patterns change the parts of the value in place. The value must be a variable or a part of one (`m[k]` of a map too), of a union, struct or tuple type, that may change (`E0303`):
     ```silica
     if mut shape {
         Circle{r} => r += 1        // changes `shape`
@@ -379,12 +407,26 @@ A `let` variable, a parameter without `mut` or `move`, a loop variable, and a na
   - `move` can be left out when a function returns a variable of its own, also in a tuple (`return (a, b)`), and when a block gives a variable declared in it.
   - `or` takes the value out of its operand without `move` (when binding `x or e => ...` on an existing variable, `e` borrows `x` unless written `move x or e => ...`, matching `if` pattern bindings: `x` cannot be overwritten or moved before the last use of `e` (`E0302`), and a `Str` taken from `e` cannot escape (`E0301`). The same holds for a place behind a raw pointer, as in `p.res or e => ...`; only a temporary operand or `move` makes `e` owned, so `parse(s) or e => return e` still propagates the error).
   - The compiler leaves out the copy of `let c = s` if `s` does not change while `c` is in use. A copy of more than 64 bytes that stays gives a warning (`W0204`); write `s.clone` if it is intended.
+- **Map elements**: `m[k]` reads and `m[k] = v` writes. There is no `get` or `set`. `Map[K, V].withCap(n)` makes a map that takes `n` keys without growing.
+  - `m[k]` is a `V | None`, and `none` means that the map has no such key. It never stops the program, unlike `xs[i]` of a list.
+  - `m[k] = v` adds the key or replaces its value. It only reads `k`, which stays usable, and a new key is copied into the map, so the map never borrows from `k`. `m[move k] = v` gives the map the `String` itself. A value that is a variable owning memory needs `move`, as in any assignment: `m[name] = move xs`.
+  - `m[k] += 1` is an error, since there may be no value to add to: write `m[k] = (m[k] or 0) + 1`. `m[k] = none` does not remove a key: use `m.remove(k)`.
+  - `if mut m[k] { v: V => ..., none => ... }` changes the value in the map in place. It does not work when `V` is a union or a `T | None`.
+  - When `V` owns memory the map keeps the value, and `m[k]` borrows from `m`: `let g = m[k]`, `if m[k] { v: V => ..., none => ... }` and a read argument are fine, and `m` cannot change while the result is in use (`E0302`). To store it, to return it, or to use it with `or`, clone it in an arm or take it with `m.remove(k)` (`E0305`).
+
+  ```silica
+  counts[word] = (counts[word] or 0) + 1
+  if !lines.has(word) { lines[word] = List[u32].new }
+  if mut lines[word] { l: List[u32] => l.push(n), none => {} }
+  ```
+- **`toString`**: It always gives a `String`. A `toString` of your own with another result is an error (`E0201`).
 - **Explicit copies**: These methods copy plain data:
   - `value.clone` copies an array or a struct: `saved = regs.clone`.
-  - `list.clone` copies a `List[T]` into a new one. `T` is plain data, `String`, or such a list.
+  - `list.clone` copies a `List[T]` into a new one, and `map.clone` a `Map[K, V]`. `T` and `V` are plain data, `String`, or such a list or map.
   - `dst.copyFrom(src)` copies an array or a slice over another: `b[0..<n].copyFrom(a[4..<4 + n])`. The lengths must be equal. This is checked at compile time for two arrays and otherwise at run time, in release builds too.
   - `s.copyWithin(from, to, count)` copies elements inside one array or slice. The ranges may overlap, and their bounds are always checked.
 - **Local borrows**: `let x = place` borrows a value that is not plain data for reading, a variable too, without moving it; `let x = mut place` creates a second-class mutable local borrow (NLL-tracked, non-escaping) to mutate a nested field or collection element (`let p = mut items[i]; p.x += 1`). `var x = mut place` is forbidden (`E0101`). A value that owns memory cannot leave the borrow: after `let s = p.name`, `return s` and `list.push(s)` are `E0305`; write `s.clone`, or `let s = move p.name`.
+- **Ranges**: `x[a..<b]` of an array, a slice or a `List[T]` is a slice, and of a `Str` or a `String` a `Str` of the bytes `a..<b`, which may cut a character. Nothing is copied. For a `List` and a string, release builds check the bounds too; for an array and a slice only debug builds do. A slice that changes its elements is `mut xs[a..<b]` as an argument, and `let s = mut xs[a..<b]` or `let s: mut []T = xs[a..<b]` as a variable.
 - **Implicit slice & `Str` borrows**: Fixed arrays `[N]T` convert implicitly to `[]T` (and `mut []T` when mutable) at call sites and bindings. Owned `String` borrows implicitly as `Str` (or explicitly via `.asStr`).
 - **Second-class borrows**: `Str`, slices (`[]T`, `mut []T`) and `view`s cannot be stored in a `struct` or `enum` field, a `List`, a `Map` or an `Own` (`E0301`), not even a literal; store a `String`. They can be in a local variable, a tuple, an array, `T | None` and a constant (`const NAMES: [2]Str = ["a", "b"]`).
   - The owner cannot change or move while the borrow is in use (`E0302`): after `let v = o.asStr`, `o.push("x")` is an error if `v` is used later. The result of a call borrows each argument that it can come from, as in `let v = trim(o)`.
@@ -395,11 +437,11 @@ A `let` variable, a parameter without `mut` or `move`, a loop variable, and a na
 - **Single-receiver borrow returns**: Methods (`fn` / `mut fn`, and free functions with at most one borrowed parameter) may return `[]T`, `mut []T`, or a `view`, and any function may return a `Str` (e.g., `mut fn cpuBus() CpuBus = self`). Returning a borrow derived from a local variable or with an ambiguous origin is rejected (`E0301`).
 - **Disjoint slicing, swapping & endian reinterpret views**:
   - `s.splitAt(mid)` -> `([]T, []T)` and `s.splitAtMut(mid)` -> `(mut []T, mut []T)` split an array or slice at `mid` (bounds-checked in release builds too); the two halves from `splitAtMut` are tracked as disjoint from each other while overlapping `s`.
-  - `s.swapAt(i, j)` swaps two elements in place (works for any `T`, including Move and `@linear` types; bounds-checked in release builds too).
+  - `s.swapAt(i, j)` swaps two elements of an array, a slice or a `List` in place (works for any `T`, including Move and `@linear` types; bounds-checked in release builds too).
   - Byte containers (`[N]u8`, `[]u8`, `mut []u8`) provide `.asU16le`, `.asU16be`, `.asU32le`, `.asU32be`, `.asU64le`, `.asU64be` (and signed `i16..i64` plus `...Mut` variants) returning packed, `may_alias` endian slices (`len = byteLen / sizeof(E)`) with zero UB and full borrow tracking.
 - **Partial move & refill**: Moving out a single field (`let x = move s.field`) leaves sibling fields usable, and plain assignment (`s.field = newVal`) refills the moved field so the whole struct becomes usable again.
 - **`@linear` resources**: A `@linear` struct (implies `@noncopy`) must be explicitly consumed (`move`) on every non-diverging path before leaving scope, returning, `break`, `continue`, or overwriting; discarding with `_` or as an expression statement is also rejected (`E0315`). A `move fn` method on a `@linear` struct consumes `self` (provided its fields are not `@linear`).
-- Overlapping mutable+mutable or mutable+immutable borrows/views are rejected (`E0302`). A number, `bool`, raw pointer or enum without payload that a call takes as a copy may come from a `mut self` receiver, as in `push(last)`. It is read before the call.
+- Overlapping mutable+mutable or mutable+immutable borrows/views are rejected (`E0302`). A number, `bool`, raw pointer or enum without payload that a call takes as a copy may come from a `mut self` receiver, as in `push(last)`. It is read before the call. A later argument cannot change the owner of a `Str`, a slice or a list element that comes before it: `f(s, g(mut s))` is an error when `f` takes a `Str`.
 
 ## 8. Low-Level & FFI Features
 

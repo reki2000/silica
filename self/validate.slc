@@ -18,7 +18,7 @@ fn quote1(a: Str, x: String, b: Str) -> String = quote3(a, x, b, String.new, "")
 // Adds `key`. Returns true when it was there.
 fn seenBefore(mut seen: Map[String, u32], move key: String) -> bool {
     if seen.has(key) { return true }
-    seen.set(move key, 1)
+    seen[move key] = 1
     false
 }
 
@@ -32,8 +32,9 @@ pub fn validateProgram(ast: Ast, prog: CheckedProg, mut diags: DiagBag) {
         if prog.types.infos[ti].kind != TyKind.Map { continue }
         let key = prog.types.infos[ti].key
         let kk = prog.types.kindOf(key)
-        if kk == TyKind.Int || kk == TyKind.String || kk == TyKind.Str || kk == TyKind.Error { continue }
-        diags.error("E0201", typeSite(ast, "Map"), move quote1("invalid `Map` key type `", prog.types.mangleOf(key), "`; expected an integer, `String` or `Str`"))
+        if kk == TyKind.Int || kk == TyKind.Bool || kk == TyKind.String || kk == TyKind.Str || kk == TyKind.Error { continue }
+        if kk == TyKind.Enum && !prog.enums[prog.types.infos[key].declId].hasPayloads { continue }
+        diags.error("E0201", typeSite(ast, "Map"), move quote1("invalid `Map` key type `", prog.types.mangleOf(key), "`; expected an integer, `bool`, `String` or an enum"))
     }
     for si in 0..<prog.structs.len { checkGpuLayout(ast, prog, si.u32, mut diags) }
     checkValues(ast, prog, mut diags)
@@ -372,6 +373,17 @@ fn findCall(ast: Ast, prog: CheckedProg, eid: u32) -> u32 {
 }
 
 // Checks each expression with the type that it has in the end.
+// Names the use of the generic function of another file that the expression `eid` with an error is in.
+fn reportSite(ast: Ast, prog: CheckedProg, eid: u32, mut diags: DiagBag) {
+    if eid < prog.parsedExprs { return }
+    for i in 0..<prog.bodySites.len {
+        let b = prog.bodySites[i]
+        if b.bodyId < eid { continue } // a body comes after its parts
+        if b.site.fileId != ast.exprs[eid].sp.fileId { siteError(prog, b.nameId, b.site, mut diags) }
+        return
+    }
+}
+
 fn checkValues(ast: Ast, prog: CheckedProg, mut diags: DiagBag) {
     for i in 0..<prog.consts.len {
         let c = findCall(ast, prog, prog.consts[i].valExpr)
@@ -385,9 +397,14 @@ fn checkValues(ast: Ast, prog: CheckedProg, mut diags: DiagBag) {
     var negated = Map[u32, u32].new
     for i in 0..<ast.exprs.len {
         let ex = ast.exprs[i]
-        if ex.kind == ExprKind.Unary && ex.uOp == UnaryOp.Neg && ex.lhsId != NO_ID && ast.exprs[ex.lhsId].kind == ExprKind.IntLit { negated.set(ex.lhsId, 1) }
+        if ex.kind == ExprKind.Unary && ex.uOp == UnaryOp.Neg && ex.lhsId != NO_ID && ast.exprs[ex.lhsId].kind == ExprKind.IntLit { negated[ex.lhsId] = 1 }
     }
+    var errs = diags.errCount
     for i in 0..<ast.exprs.len {
+        if diags.errCount != errs {
+            reportSite(ast, prog, i.u32 - 1, mut diags)
+            errs = diags.errCount
+        }
         let ex = ast.exprs[i]
         let t = prog.exprTypes[i]
         if t == TY_ERROR || t == NO_ID { continue }
@@ -401,6 +418,13 @@ fn checkValues(ast: Ast, prog: CheckedProg, mut diags: DiagBag) {
                 let fits = if !ti.isSigned { v <= lowMask(w) && (!neg || v == 0) } else if neg { v <= (1 << (w - 1)) } else { v <= lowMask(w - 1) }
                 if !fits {
                     diags.error("E0201", ex.sp, move quote3("integer literal `", ast.strs[ex.textId], "` does not fit in `", prog.types.mangleOf(t), "`"))
+                }
+            }
+            ExprKind.CharLit => {
+                let ti = prog.types.infos[t]
+                let v = parseCharLit(ast.strs[ex.textId]).u64
+                if ti.kind == TyKind.Int && v > lowMask(if ti.isSigned { ti.width.u32 - 1 } else { ti.width.u32 }) {
+                    diags.error("E0201", ex.sp, move quote3("the character `", ast.strs[ex.textId], "` does not fit in `", prog.types.mangleOf(t), "`"))
                 }
             }
             ExprKind.Unary => {
@@ -465,8 +489,8 @@ fn checkValues(ast: Ast, prog: CheckedProg, mut diags: DiagBag) {
                     let pt = prog.exprTypes[p.exprId]
                     let pk = prog.types.kindOf(pt)
                     if pk {
-                        TyKind.Int | TyKind.Error => { if p.hasPrec { opError(prog, p.sp, "a precision needs a floating-point value", pt, mut diags) } }
-                        TyKind.Float => { if p.base != 0 { opError(prog, p.sp, "a number base needs an integer", pt, mut diags) } }
+                        TyKind.Int | TyKind.Error => { if p.base == 'c' && p.zeroPad { opError(prog, p.sp, "`c` shows a character, which has no leading zeros", pt, mut diags) } else if p.hasPrec { opError(prog, p.sp, "a precision needs a floating-point value", pt, mut diags) } }
+                        TyKind.Float => { if p.base != 0 { opError(prog, p.sp, if p.base == 'c' { "`c` needs the code point of a character" } else { "a number base needs an integer" }, pt, mut diags) } }
                         TyKind.Str | TyKind.String | TyKind.Bool => { if p.base != 0 || p.hasPrec || p.zeroPad { opError(prog, p.sp, "this format needs a number", pt, mut diags) } }
                         _ => opError(prog, p.sp, "an f-string takes a number, `bool`, `Str` or `String`", pt, mut diags)
                     }
@@ -504,7 +528,7 @@ fn checkOperands(prog: CheckedProg, ex: ExprNode, mut diags: DiagBag) {
             if !isInt && lk != TyKind.Vec { opError(prog, ex.sp, "a bit operation needs integers or vectors", lt, mut diags) }
         }
         BinOp.Lt | BinOp.Le | BinOp.Gt | BinOp.Ge => {
-            if !isNum && lk != TyKind.Ptr { opError(prog, ex.sp, "an order comparison needs numbers or pointers", lt, mut diags) }
+            if !isNum && lk != TyKind.Ptr && !prog.types.isStringLike(lt) { opError(prog, ex.sp, "an order comparison needs numbers, pointers or strings", lt, mut diags) }
         }
         BinOp.Eq | BinOp.Ne => {
             let whole = if lk {

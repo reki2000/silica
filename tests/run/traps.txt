@@ -49,6 +49,20 @@ pub fn main() {
     let hi: usize = 4
     let _ = a[0..<hi]
 }
+=== list_range_hi_gt_len | slice bounds out of range
+package main
+pub fn main() {
+    let a = List[u32].new
+    let hi: usize = 1
+    let _ = a[0..<hi]
+}
+=== str_range_hi_gt_len | string slice bounds out of range
+package main
+pub fn main() {
+    let s = "abc"
+    let hi: usize = 4
+    let _ = s[0..<hi]
+}
 === simd_load_short_slice | bounds check failed
 package main
 pub fn main() {

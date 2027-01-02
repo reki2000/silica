@@ -134,8 +134,8 @@ fn capF() -> usize { var l = List[String].new
     x.len }
 
 fn mapsetF() -> usize { var m = Map[String, String].new
-    m.set(big(), big())
-    m.set(big(), big())
+    m[big()] = big()
+    m[big()] = big()
     let v = m.remove(big()) or return 0
     v.len + m.len }
 

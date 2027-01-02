@@ -12,10 +12,10 @@ A `:` always stands between a name and what belongs to it: a type, a value, or a
 Ident     := [A-Za-z_][A-Za-z0-9_]*           // `_` alone is a separate token
 IntLit    := decimal | "0x" hex | "0o" octal | "0b" binary     // `_` may separate digits
 FloatLit  := digits "." digits Exponent? | digits Exponent
-StringLit := '"' ... '"' | 'r"' ... '"'         // escapes as in C; `r"..."` is raw (no escapes)
+StringLit := '"' ... '"' | 'r"' ... '"'         // escapes: \n \r \t \0 \\ \" \' \xHH \u{H...}; `r"..."` is raw (no escapes)
            | '"""' ... '"""' | 'r"""' ... '"""' // multiline; dedents when newline follows opening `"""`
 FString   := 'f"' ... '"' | 'f"""' ... '"""'    // `{expr}`, `{expr:spec}`, `{{`, `}}`
-CharLit   := "'" char "'"
+CharLit   := "'" ( char | escape ) "'"            // the code point of one character
 Comment   := "//" ... newline | "/*" ... "*/"  // block comments nest
 ```
 
@@ -112,7 +112,7 @@ Stmt      := "let" Ident ( ":" Type )? "=" "mut"? Expr           // `let x = mut
            | For
            | Expr
 AssignOp  := "=" | "+=" | "-=" | "|=" | "&=" | "^=" | "<<=" | ">>="
-For       := ( Ident ":" )? "for" ( Cond | ( Name "," )? Name "in" Cond | Simple? ";" Cond? ";" Simple? )? Block
+For       := ( Ident ":" )? "for" ( Cond | ( Name "," )? "mut"? Name "in" Cond | Simple? ";" Cond? ";" Simple? )? Block
 Name      := Ident | "_"
 Simple    := let or var statement | Cond ( AssignOp Cond )?
 Cond      := Expr                                        // without a bare struct literal

@@ -1,0 +1,110 @@
+package main
+
+import std.text
+
+fn join(s: Str, sep: Str) -> String {
+    var out = String.new
+    for p in s.split(sep) { out.push(f"[{p}]") }
+    out
+}
+
+fn lines(s: Str) -> String {
+    var out = String.new
+    for l in s.lines { out.push(f"[{l}]") }
+    out
+}
+
+// A part of a string can outlive the iterator that gave it
+fn lastLine(s: Str) -> Str {
+    var last: Str = ""
+    for l in s.lines { last = l }
+    last
+}
+
+fn countIn(s: Str, want: u32) -> u32 {
+    var n: u32 = 0
+    for line in s.lines {
+        for word in line.split(" ") {
+            for c in word.chars { if c == want { n += 1 } }
+        }
+    }
+    n
+}
+
+fn main() {
+    assertEq(lastLine("a\nbc"), "bc")
+    assertEq(countIn("あ い\nうあ\nあ", 'あ'), 3)
+    for c in 0.u32..<0x110000 {
+        if c >= 0xD800 && c <= 0xDFFF { continue }
+        var t = String.new
+        t.pushChar(c)
+        var it = t.chars
+        assertEq(it.next() or 0xFFFFFFFF, c)
+        assertEq(it.pos, t.len)
+        assertTrue(t.isUtf8)
+        if c % 7 == 0 || c < 0x900 {
+            let u = t.toUtf16
+            assertEq(u.len, if c < 0x10000 { 1 } else { 2 })
+            assertEq(text.fromUtf16(u.asSlice), t)
+        }
+    }
+
+    let s = "aあ😀"
+    let want: [3]u32 = ['a', 'あ', '😀']
+    for i, c in s.chars { assertEq(c, want[i]) }
+    var at: usize = 0
+    for x in s.charIndices { at = at * 10 + x.at }
+    assertEq(at, 14)
+
+    // Malformed input gives U+FFFD for each byte and never reads past the end
+    for bad in ["\xE3\x81", "\xC0\x80", "\xFF\x80", "\xF0\x9F"] {
+        var n: u32 = 0
+        for c in bad.chars {
+            assertEq(c, text.REPLACEMENT)
+            n += 1
+        }
+        assertEq(n, 2)
+        assertTrue(!bad.isUtf8)
+    }
+    assertEq(f"\xE3\x81\x82\u{3042}{1}\u{1F389}", "ああ1🎉")
+    assertTrue("\u{FFFD}".isUtf8)
+    var odd = String.new
+    odd.pushChar(0xD800)
+    odd.pushChar(0x110000)
+    assertEq(odd, "\u{FFFD}\u{FFFD}")
+    let lone: [3]u16 = [0xD83D, 0x5A, 0xDE00]
+    assertEq(text.fromUtf16(lone), "\u{FFFD}Z\u{FFFD}")
+
+    assertEq(join("a,b,", ","), "[a][b][]")
+    assertEq(join("", ","), "[]")
+    assertEq(join("a::b", "::"), "[a][b]")
+    assertEq(join("ab", ""), "[ab]")
+    assertEq(lines("a\r\n\nb\rc\n"), "[a][][b\rc]")
+    assertEq(lines("a\nb"), "[a][b]")
+    assertEq(lines(""), "")
+
+    if "key=a=b".splitOnce("=") {
+        kv: (Str, Str) => {
+            assertEq(kv.0, "key")
+            assertEq(kv.1, "a=b")
+        }
+        none => assertTrue(false)
+    }
+    assertTrue("key".splitOnce("=") == none)
+    assertTrue("hello".startsWith("he") && !"h".startsWith("he") && "hello".startsWith(""))
+    assertTrue("hello".endsWith("lo") && !"o".endsWith("lo"))
+    assertEq("hello".find("l") or 99, 2)
+    assertEq("hello".find("") or 99, 0)
+    assertTrue("hello".contains("hello") && !"hello".contains("helloo"))
+    assertEq("\t a b \r\n".trim, "a b")
+    assertEq("  ".trim, "")
+
+    let owned = String.from(" 12 ")
+    assertEq(owned.trim.parseU64 or 0, 12)
+    assertEq("18446744073709551615".parseU64 or 0, 0xFFFF_FFFF_FFFF_FFFF)
+    for bad in ["18446744073709551616", "99999999999999999999", "", "1a", "-1"] { assertTrue(bad.parseU64 == none) }
+    assertEq(("-9223372036854775808".parseI64 or 0) + 0x7FFF_FFFF_FFFF_FFFF, 0 - 1)
+    assertEq("+7".parseI64 or 0, 7)
+    for bad in ["9223372036854775808", "-9223372036854775809", "-", "--1"] { assertTrue(bad.parseI64 == none) }
+    os.println("text ok")
+}

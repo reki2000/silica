@@ -87,6 +87,7 @@ enum TypeKind {
     List
     Map
     ConstArg
+    Known // the type id `elemId` of the checker, in code that it makes
 }
 
 enum UnaryOp {
@@ -162,8 +163,20 @@ enum CascadeStepKind {
     Call
 }
 
-// No source text can give this name.
+// No source text can give these names.
 const CASCADE_TARGET: Str = "cascade target"
+const LOOP_ITER: Str = "loop iterator" // the iterator of a `for` over a type with `iter`
+const LOOP_INDEX: Str = "loop index"   // its counter, for `for i, x in e`
+const LOOP_OUT: Str = "loop result"    // what `e.toList` and the like fill
+// The methods of a `Map` behind `m[k]` and `m[k] = v`.
+const MAP_GET: Str = "map get"
+const MAP_SET: Str = "map set"
+const MAP_ADD: Str = "map add" // `set` of `e.toMap`, which takes the key and the value
+// The target of `impl []T`.
+const SLICE_IMPL: Str = "[]"
+const LOOP_KEY: Str = "loop key"
+const LOOP_ELEM: Str = "loop element"
+const LOOP_PART: Str = "loop part"
 
 // All *_start / *_len slices refer to contiguous ID lists stored in Ast.u32Pool.
 
@@ -284,7 +297,7 @@ struct ExprNode {
     auxTextId: u32 = NO_ID // raw lit text (StringLit/CharLit) or index text (TupleIndex)
     uOp: UnaryOp = UnaryOp.Neg
     bOp: BinOp = BinOp.Add
-    boolVal: bool = false // BoolLit value / IsTest `is not` / Switch `inline if`
+    boolVal: bool = false // BoolLit value / IsTest `is not` / Switch `inline if` / Coalesce that takes only `none`
     hasParens: bool = false
     lhsId: u32 = NO_ID   // operand / left / callee / target / cond / scrutinee / opt / bitcast src
     rhsId: u32 = NO_ID   // right / index / hi / then / block tail / fallback / asm opts len
@@ -389,7 +402,7 @@ struct FStringPartNode {
     width: u32
     hasPrec: bool
     prec: u32
-    base: u8 // 0=default, 'x', 'X', 'b'
+    base: u8 // 0=default, 'x', 'X', 'b', or 'c' for a character
     sp: Span
 }
 

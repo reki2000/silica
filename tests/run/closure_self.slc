@@ -1,0 +1,78 @@
+// Closures that use `self`, and function types with optional pointers.
+package main
+
+fn each(n: u32, f: fn(u32) -> void) {
+    for i in 0..<n { f(i) }
+}
+
+fn sum(n: u32, f: fn(u32) -> u32) -> u32 {
+    var s: u32 = 0
+    for i in 0..<n { s += f(i) }
+    s
+}
+
+struct Names {
+    all: List[String]
+    weights: [3]u32
+    calls: u32
+}
+
+impl Names {
+    fn at(i: u32) -> Str = self.all[i]
+
+    fn total() -> u32 = sum(3, fn(i) => self.at(i).len.u32 * self.weights[i])
+
+    // `weights` stands for `self.weights`
+    fn plain(k: u32) -> u32 = sum(3, fn(i) => weights[i] + k)
+
+    fn nested() -> u32 = sum(3, fn(i) => sum(3, fn(j) => self.weights[i] * self.weights[j]))
+
+    mut fn add(n: u32) {
+        each(n, fn(i) {
+            self.all.push(f"n{i}")
+            self.calls += 1
+        })
+    }
+}
+
+impl []T {
+    fn count(test: fn(T) -> bool) -> u32 = sum(self.len.u32, fn(i) => test(self[i]).u32)
+}
+
+impl u32 {
+    fn timesSum(n: u32) -> u32 = sum(n, fn(i) => i * self)
+}
+
+type Ref = Ptr[u32] | None
+type Get = fn(Ref, Ref) -> Ref
+
+fn first(a: Ref, b: Ref) -> Ref = a or return b
+
+fn useGet(get: Get, a: Ref, b: Ref) -> u32 {
+    let p = get(a, b) or return 0
+    unsafe { p[0] }
+}
+
+fn deref(p: Ptr[Ptr[u32]]) -> u32 = unsafe { p[0][0] }
+
+fn main() {
+    var n = Names{all: List[String].new, weights: [1, 10, 100], calls: 0}
+    for s in ["a", "bc", "def"] { n.all.push(s.toString) }
+    assertEq(n.total, 321)
+    assertEq(n.plain(2), 117)
+    assertEq(n.nested, 111 * 111)
+    n.add(4)
+    assertEq(n.calls, 4)
+    assertEq(n.all.len, 7)
+    assertEq(n.at(6), "n3")
+    assertEq(n.all.count(fn(s) => s.len == 2), 5)
+    assertEq(n.weights.count(fn(w) => w > 5), 2)
+    assertEq(7.u32.timesSum(4), 42)
+
+    let x = [5.u32]
+    assertEq(useGet(first.asPtr, none, x.asPtr), 5)
+    assertEq(useGet(first.asPtr, none, none), 0)
+    let pp = [x.asPtr]
+    assertEq(deref(pp.asPtr), 5)
+    os.println("closure self ok")
+}

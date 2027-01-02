@@ -19,7 +19,7 @@ Most subcommands accept a `<file.slc | dir>` target:
 
 Subcommands that perform type checking (`check`, `build`, `run`, `bindgen`) also resolve `import` declarations transitively:
 
-- `std.alu`, `std.thread` and `std.gpu` resolve to `stdlib/alu`, `stdlib/thread` and `stdlib/gpu`, searched in this order:
+- `std.alu`, `std.list`, `std.text`, `std.thread` and `std.gpu` resolve to `stdlib/alu`, `stdlib/list`, `stdlib/text`, `stdlib/thread` and `stdlib/gpu`, searched in this order:
   1. `./stdlib/<sub>`
   2. `<exe_dir>/../stdlib/<sub>`
   3. `<exe_dir>/stdlib/<sub>`
