@@ -1,0 +1,5 @@
+error[E0302]: conflicting borrows in one call: `a[*]` overlaps with `a[*]`, and the call can change it
+  --> tests/ui/e0302_copy_overlap.slc:6:23
+   |
+ 6 |     a[0..<4].copyFrom(a[2..<6])
+   |                       ^^^^^^^^

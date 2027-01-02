@@ -2038,9 +2038,9 @@ impl Codegen {
             let anyPtr = if self.isArray(prog, elem) { "(void*)" } else { "" }
             let slots = self.cValSlots(prog, elem, "l->ptr")
             let resT = self.resultType(prog, elem)
+            let hasPopOpt = resT != elem || prog.types.kindOf(resT) == TyKind.Option || prog.types.hasNone(resT)
             let optName = cTypeStr(prog, resT)
             var slKey = f"Slice_{prog.types.mangles[elem]}"
-            let slName = sliceCname(prog, prog.types.intern.get(slKey) or elem)
 
             out.push(f"static inline SLC_UNUSED {ln} {ln}_new(void) {{ return ({ln}){{ .ptr = NULL, .len = 0, .cap = 0 }}; }}\n")
 
@@ -2049,8 +2049,10 @@ impl Codegen {
 
             out.push(f"static inline SLC_UNUSED void {ln}_push({ln}* l, {et} val) {{ if (SLC_UNLIKELY(l->len == l->cap)) l->ptr = slc_grow(l->ptr, &l->cap, sizeof({et})); {slots}[l->len++] = val; }}\n")
 
-            out.push(f"static inline SLC_UNUSED {optName} {ln}_pop({ln}* l) {{ if (l->len == 0) return ({optName}){self.cNone(prog, resT)}; l->len--; {et} v = {slots}[l->len]; memset(&l->ptr[l->len], 0, sizeof({et}")
-            out.push(f")); return {self.cSome(prog, resT, elem, "v")}; }}\n")
+            if hasPopOpt {
+                out.push(f"static inline SLC_UNUSED {optName} {ln}_pop({ln}* l) {{ if (l->len == 0) return ({optName}){self.cNone(prog, resT)}; l->len--; {et} v = {slots}[l->len]; memset(&l->ptr[l->len], 0, sizeof({et}")
+                out.push(f")); return {self.cSome(prog, resT, elem, "v")}; }}\n")
+            }
 
             out.push(f"static inline SLC_UNUSED size_t {ln}_len(const {ln}* l) {{ return l->len; }}\n")
 
@@ -2062,7 +2064,10 @@ impl Codegen {
             }
             out.push("l->len = 0; }\n")
 
-            out.push(f"static inline SLC_UNUSED {slName} {ln}_as_slice(const {ln}* l) {{ return ({slName}){{ .ptr = l->ptr, .len = l->len }}; }}\n")
+            if prog.types.intern.get(slKey) is slTid: u32 {
+                let slName = sliceCname(prog, slTid)
+                out.push(f"static inline SLC_UNUSED {slName} {ln}_as_slice(const {ln}* l) {{ return ({slName}){{ .ptr = l->ptr, .len = l->len }}; }}\n")
+            }
 
             out.push(f"static inline SLC_UNUSED const {cPtrDecl(prog, elem, listAtSig(ln, "_at_const(const ", "* l, size_t i)"))}")
             out.push(" { if (SLC_UNLIKELY(i >= l->len)) slc_list_oob_fail(i, l->len); return &l->ptr[i]; }\n")
@@ -2796,6 +2801,7 @@ impl Codegen {
     }
 
     mut fn emitScopedBlock(ast: Ast, prog: CheckedProg, blkId: u32, dstVar: String, isRet: bool, isLoop: bool, mut out: String, ind: u32) {
+        debugAssert(blkId == NO_ID || ast.exprs[blkId].kind == ExprKind.Block)
         self.pushScope(isLoop)
         self.emitBlockContents(ast, prog, blkId, dstVar, isRet, mut out, ind)
         if !isRet {
@@ -4070,8 +4076,13 @@ impl Codegen {
                 }
                 return
             }
-            out.push("} else {\n")
-            self.emitScopedBlock(ast, prog, elseId, dstVar, isRet, false, mut out, innerInd + 1)
+            if ast.exprs[elseId].kind == ExprKind.Switch {
+                out.push("} else {\n")
+                self.emitSwitchStmt(ast, prog, elseId, dstVar, isRet, mut out, innerInd + 1)
+            } else {
+                out.push("} else {\n")
+                self.emitScopedBlock(ast, prog, elseId, dstVar, isRet, false, mut out, innerInd + 1)
+            }
         }
         writeIndent(mut out, innerInd)
         out.push("}\n")
@@ -6454,6 +6465,7 @@ impl Codegen {
             if self.keptIds[i] == eid { return self.strs[self.keptNames[i]].clone }
         }
         if (k == ExprKind.Call || k == ExprKind.MethodCall) && !self.isArray(prog, tid) &&
+            !(er.kind == ResKind.RuntimeOp && !self.debug && (er.targetId == 5 || er.targetId == 6)) &&
             (er.kind == ResKind.RuntimeOp || er.kind == ResKind.MathOp || er.kind == ResKind.MapOp || er.kind == ResKind.ListOp ||
                 er.kind == ResKind.StringOp || er.kind == ResKind.EndianMemOp || er.kind == ResKind.BitTest || er.kind == ResKind.OsOp) {
                 let recv = if k == ExprKind.MethodCall && (er.isUfcs || er.kind != ResKind.MathOp) && er.kind != ResKind.OsOp { ast.exprs[eid].lhsId } else { NO_ID }

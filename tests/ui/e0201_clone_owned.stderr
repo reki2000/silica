@@ -1,0 +1,5 @@
+error[E0201]: cannot copy a type that owns memory
+  --> tests/ui/e0201_clone_owned.slc:9:13
+   |
+ 9 |     let t = s.clone
+   |             ^^^^^^^

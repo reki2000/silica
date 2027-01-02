@@ -1,0 +1,5 @@
+error[E0308]: `bitcast` to or from a pointer, `bool`, `enum`, union, `Str` or slice requires an `unsafe` block or `unsafe fn`
+  --> tests/ui/e0308_bitcast_unsafe.slc:6:13
+   |
+ 6 |     let b = bitcast(bool, 0x02.u8)
+   |             ^^^^^^^^^^^^^^^^^^^^^^

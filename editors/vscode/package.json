@@ -2,7 +2,7 @@
   "name": "silica",
   "displayName": "Silica",
   "description": "Syntax highlighting, diagnostics, completion and navigation for the Silica language (.slc)",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "publisher": "reki2000",
   "license": "MIT",
   "repository": {

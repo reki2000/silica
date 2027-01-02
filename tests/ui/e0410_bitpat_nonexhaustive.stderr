@@ -1,0 +1,5 @@
+error[E0410]: non-exhaustive `if` switch (add missing arms or `_ =>`)
+  --> tests/ui/e0410_bitpat_nonexhaustive.slc:5:5
+   |
+ 5 |     if x {
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

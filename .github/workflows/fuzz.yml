@@ -1,0 +1,31 @@
+name: Nightly Fuzz & Coverage
+
+on:
+  schedule:
+    - cron: '0 3 * * *'
+  workflow_dispatch:
+
+jobs:
+  fuzz-and-coverage:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Clang and GCC
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang gcc make
+
+      - name: Bootstrap compiler
+        run: make CC=clang bootstrap-debug
+
+      - name: Extended Mutation Fuzzing (debug compiler)
+        run: |
+          make test-runner
+          ./bin/slctest fuzz --slc ./bin/slc1_debug --fuzz-iters 500
+
+      - name: Extended Differential Fuzzing
+        run: ./bin/slctest diff-fuzz --slc ./bin/slc2 --diff-iters 100
+
+      - name: Compiler Coverage Report
+        run: make test-coverage

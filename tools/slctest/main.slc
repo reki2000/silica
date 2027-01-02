@@ -1,0 +1,165 @@
+package slctest
+
+// Silica self-hosted test runner (`slctest`).
+// Usage:
+//   slctest <all|unit|matrix|fmt|fuzz|diff-fuzz|coverage>
+//           [--slc <path>] [--update-snapshots] [--fuzz-iters N] [--diff-iters N] [--seed N]
+
+fn parseU64(s: String, fallback: u64) -> u64 {
+    if s.len == 0 { return fallback }
+    var v: u64 = 0
+    for i in 0..<s.len {
+        let b = s.byteAt(i)
+        if b < '0' || b > '9' { return fallback }
+        v = v * 10 + (b - '0').u64
+    }
+    v
+}
+
+fn runCoverageSuite(mut ctx: TestCtx) {
+    os.println("[coverage] building gcov-instrumented compiler from bin/s2_port.c and measuring self-test + core coverage")
+    if ctx.ccGcc.len == 0 || !commandExists(mut ctx, "gcov") {
+        os.println("    (gcc or gcov not available, skipped)")
+        ctx.skipped()
+        return
+    }
+    let covDir = f"{ctx.tmpDir}/cov"
+    let _ = os.mkdirAll(covDir)
+    let rBuild = runShell(mut ctx, f"{shellQuote(ctx.ccGcc)} -std=gnu11 -O0 --coverage -w bin/s2_port.c -lm -o {shellQuote(f"{covDir}/slc_cov")}", 60)
+    if rBuild.code != 0 {
+        ctx.recordFail(move f"coverage build failed: {headLines(rBuild.stderr, 8)}")
+        return
+    }
+    // Exercise the instrumented compiler with --self-test and a representative set of checks
+    let _ = runShell(mut ctx, f"{shellQuote(f"{covDir}/slc_cov")} --self-test >/dev/null", 30)
+    let _ = runShell(mut ctx, f"{shellQuote(f"{covDir}/slc_cov")} check self >/dev/null", 30)
+    let _ = runShell(mut ctx, f"for f in tests/run/*.slc tests/ui/*.slc; do {shellQuote(f"{covDir}/slc_cov")} check \"$f\" >/dev/null 2>&1 || true; done", 60)
+    let rGcov = runShell(mut ctx, f"cd {shellQuote(covDir)} && gcov -n *.gcda 2>&1 | tail -n 5", 30)
+    if rGcov.code == 0 {
+        os.println(rGcov.stdout)
+        ctx.ok()
+    } else {
+        ctx.recordFail(move f"gcov failed: {rGcov.stderr}")
+    }
+}
+
+pub fn main() -> i32 {
+    var mode = String.from("all")
+    var slcPath = String.from("./bin/slc2")
+    var updateSnaps = false
+    var fuzzIters: u64 = 40
+    var diffIters: u64 = 10
+    var seed: u64 = 0x511C42027
+
+    var i: usize = 1
+    let argc = os.argc()
+    if i < argc && !strStartsWith(os.argv(i), "--") {
+        mode = os.argv(i)
+        i += 1
+    }
+    for i < argc {
+        let arg = os.argv(i)
+        if arg == "--slc" && i + 1 < argc {
+            i += 1
+            slcPath = os.argv(i)
+        } else if arg == "--update-snapshots" {
+            updateSnaps = true
+        } else if arg == "--fuzz-iters" && i + 1 < argc {
+            i += 1
+            fuzzIters = parseU64(os.argv(i), fuzzIters)
+        } else if arg == "--diff-iters" && i + 1 < argc {
+            i += 1
+            diffIters = parseU64(os.argv(i), diffIters)
+        } else if arg == "--seed" && i + 1 < argc {
+            i += 1
+            seed = parseU64(os.argv(i), seed)
+        } else {
+            os.eprintln(f"unknown argument: {arg}")
+            return 2
+        }
+        i += 1
+    }
+
+    let tmpDir = f"/tmp/slctest_{os.pid()}"
+    let _ = os.mkdirAll(tmpDir)
+
+    var ctx = TestCtx{
+        slc: slcPath.clone,
+        slcAbs: slcPath.clone,
+        tmpDir: tmpDir.clone,
+        ccClang: String.new,
+        ccGcc: String.new,
+        hasSan: false,
+        hasNode: false,
+        hasWasmLd: false,
+        updateSnapshots: updateSnaps,
+        verbose: false,
+        pass: 0,
+        fail: 0,
+        skip: 0,
+        cmdSeq: 0,
+        failures: List[String].new,
+    }
+
+    // Resolve absolute path of slc
+    let rAbs = runShell(mut ctx, f"realpath {shellQuote(slcPath)}", 5)
+    if rAbs.code == 0 { ctx.slcAbs = strTrim(rAbs.stdout) }
+
+    // Probe toolchain
+    if commandExists(mut ctx, "clang") { ctx.ccClang = String.from("clang") }
+    if commandExists(mut ctx, "gcc") { ctx.ccGcc = String.from("gcc") }
+    ctx.hasNode = commandExists(mut ctx, "node")
+    ctx.hasWasmLd = commandExists(mut ctx, "wasm-ld")
+
+    // Probe ASan/UBSan support
+    if ctx.ccClang.len > 0 {
+        let probeC = ctx.nextTmp("sanprobe", ".c")
+        let probeExe = ctx.nextTmp("sanprobe", "")
+        let _ = os.writeFile(probeC, "int main(void) { return 0; }\n")
+        let rSan = runShell(mut ctx, f"{shellQuote(ctx.ccClang)} -fsanitize=address,undefined {shellQuote(probeC)} -o {shellQuote(probeExe)} && {shellQuote(probeExe)}", 15)
+        ctx.hasSan = rSan.code == 0
+        let _ = os.removeFile(probeC)
+        let _ = os.removeFile(probeExe)
+    }
+
+    os.println(f"==> slctest mode={mode} slc={ctx.slc} clang={ctx.ccClang} gcc={ctx.ccGcc} san={ctx.hasSan} node={ctx.hasNode}")
+
+    if mode {
+        "unit" => {
+            runSelfTestSuite(mut ctx)
+            runSyntaxSuite(mut ctx)
+            runCheckSuite(mut ctx)
+            runUiSuite(mut ctx)
+            runRunSuite(mut ctx)
+            runTrapsAndSemanticsSuite(mut ctx)
+            runCliSuite(mut ctx)
+        }
+        "fmt" => runFmtSuite(mut ctx)
+        "matrix" => runMatrixSuite(mut ctx)
+        "fuzz" => runFuzzSuite(mut ctx, fuzzIters, seed)
+        "diff-fuzz" => runDiffFuzzSuite(mut ctx, diffIters, seed)
+        "coverage" => runCoverageSuite(mut ctx)
+        "all" => {
+            runSelfTestSuite(mut ctx)
+            runSyntaxSuite(mut ctx)
+            runCheckSuite(mut ctx)
+            runUiSuite(mut ctx)
+            runRunSuite(mut ctx)
+            runTrapsAndSemanticsSuite(mut ctx)
+            runCliSuite(mut ctx)
+            runFmtSuite(mut ctx)
+            runMatrixSuite(mut ctx)
+            runFuzzSuite(mut ctx, fuzzIters, seed)
+            runDiffFuzzSuite(mut ctx, diffIters, seed)
+        }
+        _ => {
+            os.eprintln(f"unknown mode: {mode}")
+            let _ = os.exec(f"rm -rf {shellQuote(tmpDir)}")
+            return 2
+        }
+    }
+
+    let _ = os.exec(f"rm -rf {shellQuote(tmpDir)}")
+    os.println(f"==> slctest result: {ctx.pass} passed, {ctx.fail} failed, {ctx.skip} skipped")
+    if ctx.fail > 0 { 1 } else { 0 }
+}

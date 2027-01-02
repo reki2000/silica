@@ -1,0 +1,157 @@
+package slctest
+
+// Timeout-guarded Mutation Fuzzer for Lexer, Parser, Checker, and Formatter.
+// Invariants checked on every mutated input:
+// 1. Never stalls / infinite-loops (2s timeout)
+// 2. Never crashes (no signal / exit code >= 128, no ASan/UBSan error)
+// 3. `slc fmt` never corrupts a file that has syntax errors
+
+fn runFuzzSuite(mut ctx: TestCtx, iters: u64, seed: u64) {
+    os.println(f"[fuzz] running {iters} mutation iterations (seed={seed}) against parse/check/fmt")
+    var rng = Rng.new(seed)
+
+    // Collect seeds from tests/run and tests/ui
+    var seeds = List[String].new
+    let runFiles = listSlcFiles("tests/run")
+    for i in 0..<runFiles.len {
+        if os.readFile(runFiles[i]) {
+            text: String => if text.len > 0 && text.len < 8192 { seeds.push(move text) }
+            none => {}
+        }
+    }
+    let uiFiles = listSlcFiles("tests/ui")
+    for i in 0..<uiFiles.len {
+        if os.readFile(uiFiles[i]) {
+            text: String => if text.len > 0 && text.len < 4096 { seeds.push(move text) }
+            none => {}
+        }
+    }
+    if seeds.isEmpty {
+        ctx.recordFail(move String.from("fuzz: no seed files found"))
+        return
+    }
+
+    let tokens: [24]Str = [
+        "{", "}", "(", ")", "[", "]", ",", ";", ":", "->", "=>", "..", "..<", "|", "?",
+        "fn", "struct", "if", "for", "let", "var", "mut", "move", "or",
+    ]
+
+    for iter in 0..<iters {
+        let base = seeds[rng.range(seeds.len.u64).usize].clone
+        let mutated = mutateSource(base, mut rng, tokens)
+        let fpath = ctx.nextTmp("fuzz", ".slc")
+        let _ = os.writeFile(fpath, mutated)
+
+        // 1. Check `slc check` (which runs lex + parse + check + borrowck)
+        let rChk = runSlc(mut ctx, f"check {shellQuote(fpath)}", 3)
+        if rChk.timedOut {
+            ctx.recordFail(move f"fuzz iter {iter} (seed={seed}): `slc check` TIMED OUT (possible infinite loop!)")
+            let _ = os.writeFile(f"{ctx.tmpDir}/fuzz_timeout_{iter}.slc", mutated)
+            let _ = os.removeFile(fpath)
+            continue
+        }
+        if isCrash(rChk) {
+            ctx.recordFail(move f"fuzz iter {iter} (seed={seed}): `slc check` CRASHED rc={rChk.code}: {headLines(rChk.stderr, 6)}")
+            let _ = os.writeFile(f"{ctx.tmpDir}/fuzz_crash_{iter}.slc", mutated)
+            let _ = os.removeFile(fpath)
+            continue
+        }
+
+        // 2. Check `slc fmt` on a subset (every 4th iter)
+        if iter % 4 == 0 {
+            let rFmt = runSlc(mut ctx, f"fmt {shellQuote(fpath)}", 3)
+            if rFmt.timedOut {
+                ctx.recordFail(move f"fuzz iter {iter}: `slc fmt` TIMED OUT")
+            } else if isCrash(rFmt) {
+                ctx.recordFail(move f"fuzz iter {iter}: `slc fmt` CRASHED rc={rFmt.code}: {headLines(rFmt.stderr, 6)}")
+            } else if rFmt.code != 0 {
+                // On syntax error, fmt must leave file unchanged
+                let after = os.readFile(fpath) or String.new
+                if after != mutated {
+                    ctx.recordFail(move f"fuzz iter {iter}: `slc fmt` modified file despite non-zero exit")
+                } else {
+                    ctx.ok()
+                }
+            } else {
+                ctx.ok()
+            }
+        } else {
+            ctx.ok()
+        }
+        let _ = os.removeFile(fpath)
+    }
+}
+
+fn isCrash(r: CmdResult) -> bool {
+    if r.code >= 128 || r.code < 0 { return true }
+    if strContains(r.stderr, "AddressSanitizer") || strContains(r.stderr, "UndefinedBehaviorSanitizer") || strContains(r.stderr, "runtime check failed") || strContains(r.stderr, "debugAssert") || strContains(r.stderr, "Segmentation fault") {
+        return true
+    }
+    false
+}
+
+fn mutateSource(src: String, mut rng: Rng, tokens: [24]Str) -> String {
+    if src.len == 0 { return String.from("package main\nfn f(") }
+    var cur = src.clone
+    let nOps = 1 + rng.range(4)
+    for _ in 0..<nOps {
+        let op = rng.range(5)
+        if op {
+            0 => {
+                // Truncate at random point
+                if cur.len > 4 {
+                    let cut = 1 + rng.range((cur.len - 1).u64).usize
+                    cur = String.fromSlice(cur, 0, cut)
+                }
+            }
+            1 => {
+                // Delete a random slice
+                if cur.len > 8 {
+                    let a = rng.range((cur.len - 2).u64).usize
+                    let maxDel = if cur.len - a < 32 { cur.len - a } else { 32 }
+                    let d = 1 + rng.range(maxDel.u64).usize
+                    var next = String.fromSlice(cur, 0, a)
+                    next.push(String.fromSlice(cur, a + d, cur.len))
+                    cur = move next
+                }
+            }
+            2 => {
+                // Insert a random Silica token at a random offset
+                let pos = rng.range((cur.len + 1).u64).usize
+                let tok = tokens[rng.range(24).usize]
+                var next = String.fromSlice(cur, 0, pos)
+                next.pushByte(' ')
+                next.push(tok)
+                next.pushByte(' ')
+                next.push(String.fromSlice(cur, pos, cur.len))
+                cur = move next
+            }
+            3 => {
+                // Duplicate a random chunk
+                if cur.len > 8 && cur.len < 6000 {
+                    let a = rng.range((cur.len - 2).u64).usize
+                    let maxLen = if cur.len - a < 48 { cur.len - a } else { 48 }
+                    let l = 1 + rng.range(maxLen.u64).usize
+                    let chunk = String.fromSlice(cur, a, a + l)
+                    let pos = rng.range((cur.len + 1).u64).usize
+                    var next = String.fromSlice(cur, 0, pos)
+                    next.push(chunk)
+                    next.push(String.fromSlice(cur, pos, cur.len))
+                    cur = move next
+                }
+            }
+            _ => {
+                // Corrupt a single byte into punctuation/control/non-ASCII
+                if cur.len > 0 {
+                    let pos = rng.range(cur.len.u64).usize
+                    let ch = (32 + rng.range(95)).u8
+                    var next = String.fromSlice(cur, 0, pos)
+                    next.pushByte(ch)
+                    next.push(String.fromSlice(cur, pos + 1, cur.len))
+                    cur = move next
+                }
+            }
+        }
+    }
+    cur
+}

@@ -1,0 +1,5 @@
+error[E0301]: second-class borrow type (`Str` / `[]T` / `view`) cannot be stored in a `struct` field
+  --> tests/ui/e0301_view_in_struct.slc:4:1
+   |
+ 4 | struct Foo {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

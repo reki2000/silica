@@ -1,0 +1,5 @@
+error[E0201]: cannot take function pointer to `unsafe` function
+  --> tests/ui/e0201_fn_pointer_unsafe.slc:14:34
+   |
+ 14 |     let f: fn(u32, u32) -> u32 = low.asPtr
+   |                                  ^^^^^^^^^

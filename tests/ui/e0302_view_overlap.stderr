@@ -1,0 +1,5 @@
+error[E0302]: conflicting borrows in one call: `pm.ppu` overlaps with `pm.ppu`, and the call can change it
+  --> tests/ui/e0302_view_overlap.slc:24:21
+   |
+ 24 |     pm.ppu.tick(mut pm)
+   |                     ^^

@@ -1,0 +1,5 @@
+error[E0305]: cannot take a slice of a temporary value; give the value a name first
+  --> tests/ui/e0305_temporary_slice.slc:7:13
+   |
+ 7 |     let s = values()[0..<2]
+   |             ^^^^^^^^^^^^^^^

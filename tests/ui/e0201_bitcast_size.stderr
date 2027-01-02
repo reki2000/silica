@@ -1,0 +1,5 @@
+error[E0201]: `bitcast` needs the same size on both sides: `u64` is 8 byte(s), `u8` is 1 byte(s)
+  --> tests/ui/e0201_bitcast_size.slc:6:13
+   |
+ 6 |     let x = bitcast(u64, 0x41.u8)
+   |             ^^^^^^^^^^^^^^^^^^^^^

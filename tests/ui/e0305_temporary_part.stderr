@@ -1,0 +1,5 @@
+error[E0305]: cannot read a part of a temporary value that owns memory; give the value a name first
+  --> tests/ui/e0305_temporary_part.slc:7:5
+   |
+ 7 |     names()[1].len.u64.assertEq(2)
+   |     ^^^^^^^^^^

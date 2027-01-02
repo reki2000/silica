@@ -1,0 +1,5 @@
+error[E0306]: `become` cannot pass a pointer to a local variable, or a borrow of one
+  --> tests/ui/e0306_become_escape.slc:10:19
+   |
+ 10 |     become target(local.asPtr)
+   |                   ^^^^^^^^^^^

@@ -1,0 +1,5 @@
+error[E0305]: use of moved value `x`
+  --> tests/ui/e0305_use_after_move.slc:8:18
+   |
+ 8 |     consume(move x)
+   |                  ^

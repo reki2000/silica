@@ -198,7 +198,7 @@ Print the compiler version (aliases: `-v`, `version`).
 
 ```sh
 slc --version
-# => slc v0.8.0
+# => slc v0.9.0
 ```
 
 #### `slc lex`

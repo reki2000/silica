@@ -1,0 +1,5 @@
+error[E0302]: cannot change `x` while the borrow `e` of `x` is still in use
+  --> tests/ui/e0302_or_overwrite.slc:14:9
+   |
+ 14 |         x = 0
+   |         ^

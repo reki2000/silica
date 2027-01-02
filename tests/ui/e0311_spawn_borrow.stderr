@@ -1,0 +1,5 @@
+error[E0311]: owned value passed to `spawn` must be moved with `move`
+  --> tests/ui/e0311_spawn_borrow.slc:10:25
+   |
+ 10 |     let h = spawn count(cells)
+   |                         ^^^^^

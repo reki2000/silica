@@ -1,0 +1,5 @@
+error[E0401]: `bits(...)` pattern width 5 does not match scrutinee width 8
+  --> tests/ui/e0401_bitpat_width.slc:6:5
+   |
+ 6 |     bits(01, dst: u3) => 1
+   |     ^^^^^^^^^^^^^^^^^

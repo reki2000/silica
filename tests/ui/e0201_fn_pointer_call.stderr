@@ -1,0 +1,5 @@
+error[E0201]: cannot call non-function value
+  --> tests/ui/e0201_fn_pointer_call.slc:15:13
+   |
+ 15 |     let _ = n(1)
+   |             ^^^^

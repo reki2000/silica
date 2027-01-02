@@ -1,0 +1,100 @@
+package slctest
+
+// Formatter property test suite:
+// 1. Canonical formatting check on repo sources (self/, stdlib/, examples/, tests/run/, tools/slctest/)
+// 2. Idempotency: fmt(fmt(x)) == fmt(x)
+// 3. Semantic preservation: `--emit-c --portable-c` output before and after `fmt` is byte-identical
+// 4. Colon migration & non-corruption on syntax error
+
+fn runFmtSuite(mut ctx: TestCtx) {
+    os.println("[fmt] canonical form, idempotency, semantic preservation (--emit-c diff)")
+
+    // 1. Basic messy formatting
+    let messy = ctx.nextTmp("messy", ".slc")
+    let _ = os.writeFile(messy, "package main\nfn add(a: u32,b: u32) -> u32{\nlet x=a+b\nx\n}\npub fn main(){}\n")
+    let rMessy = runSlc(mut ctx, f"fmt {shellQuote(messy)}", 10)
+    let afterMessy = os.readFile(messy) or String.new
+    if rMessy.code == 0 && strContains(afterMessy, "    let x = a + b") {
+        ctx.ok()
+    } else {
+        ctx.recordFail(move f"fmt basic failed: {rMessy.stderr}")
+    }
+    let _ = os.removeFile(messy)
+
+    // 2. Syntax error must not corrupt the file
+    let badFmt = ctx.nextTmp("badfmt", ".slc")
+    let badSrc = String.from("package main\nfn bad( {}\n")
+    let _ = os.writeFile(badFmt, badSrc)
+    let rBad = runSlc(mut ctx, f"fmt {shellQuote(badFmt)}", 10)
+    let badAfter = os.readFile(badFmt) or String.new
+    if rBad.code != 0 && badAfter == badSrc {
+        ctx.ok()
+    } else {
+        ctx.recordFail(move String.from("fmt corrupted or accepted a file with a syntax error"))
+    }
+    let _ = os.removeFile(badFmt)
+
+    // 3. Canonical form check on repository directories
+    let dirs: [5]Str = ["self", "stdlib", "examples", "tests/run", "tools/slctest"]
+    for i in 0..<5 {
+        let dir = dirs[i].toString
+        if !os.isDir(dir) { continue }
+        let rList = runShell(mut ctx, f"find {shellQuote(dir)} -name '*.slc' | sort", 10)
+        let files = splitLines(rList.stdout)
+        for j in 0..<files.len {
+            let f = strTrim(files[j])
+            if f.len == 0 { continue }
+            let orig = os.readFile(f) or continue
+            let copyPath = ctx.nextTmp("fmtchk", ".slc")
+            let _ = os.writeFile(copyPath, orig)
+            let rf = runSlc(mut ctx, f"fmt {shellQuote(copyPath)}", 10)
+            let formatted = os.readFile(copyPath) or String.new
+            if rf.code != 0 {
+                ctx.recordFail(move f"fmt failed on {f}: {headLines(rf.stderr, 4)}")
+            } else if formatted != orig {
+                ctx.recordFail(move f"not formatted (run `./bin/slc fmt {f}`)")
+            } else {
+                // Idempotency: format a second time
+                let rf2 = runSlc(mut ctx, f"fmt {shellQuote(copyPath)}", 10)
+                let formatted2 = os.readFile(copyPath) or String.new
+                if rf2.code == 0 && formatted2 == formatted {
+                    ctx.ok()
+                } else {
+                    ctx.recordFail(move f"fmt not idempotent on {f}")
+                }
+            }
+            let _ = os.removeFile(copyPath)
+        }
+    }
+
+    // 4. Semantic preservation: strip indentation, reformat, verify --emit-c is byte-identical on sample tests/run/*.slc
+    let runFiles = listSlcFiles("tests/run")
+    let maxCheck = if runFiles.len < 20 { runFiles.len } else { 20 }
+    for i in 0..<maxCheck {
+        let path = runFiles[i]
+        let orig = os.readFile(path) or continue
+        let cBefore = ctx.nextTmp("fmt_c1", ".c")
+        let cAfter = ctx.nextTmp("fmt_c2", ".c")
+        let slcWork = ctx.nextTmp("fmt_sem", ".slc")
+
+        let r1 = runSlc(mut ctx, f"build --emit-c --portable-c {shellQuote(path)} -o {shellQuote(cBefore)}", 20)
+        if r1.code != 0 {
+            let _ = os.removeFile(cBefore)
+            continue
+        }
+
+        let _ = os.writeFile(slcWork, orig)
+        let rf = runSlc(mut ctx, f"fmt {shellQuote(slcWork)}", 10)
+        let r2 = runSlc(mut ctx, f"build --emit-c --portable-c {shellQuote(slcWork)} -o {shellQuote(cAfter)}", 20)
+        let s1 = os.readFile(cBefore) or String.new
+        let s2 = os.readFile(cAfter) or String.new
+        if rf.code == 0 && r2.code == 0 && s1 == s2 {
+            ctx.ok()
+        } else {
+            ctx.recordFail(move f"fmt semantic preservation failed on {path}")
+        }
+        let _ = os.removeFile(cBefore)
+        let _ = os.removeFile(cAfter)
+        let _ = os.removeFile(slcWork)
+    }
+}

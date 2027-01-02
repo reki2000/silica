@@ -1,0 +1,5 @@
+error[E0308]: raw pointer field access `->` requires an `unsafe` block or `unsafe fn`
+  --> tests/ui/e0308_unsafe_required.slc:8:37
+   |
+ 8 | pub fn readPtr(p: Ptr[Box]) -> u8 = p.x
+   |                                     ^^^

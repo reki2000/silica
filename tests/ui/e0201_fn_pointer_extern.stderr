@@ -1,0 +1,5 @@
+error[E0201]: cannot take function pointer to `extern` function
+  --> tests/ui/e0201_fn_pointer_extern.slc:14:13
+   |
+ 14 |     let f = puts.asPtr
+   |             ^^^^^^^^^^

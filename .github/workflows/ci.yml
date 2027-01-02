@@ -24,11 +24,11 @@ jobs:
       - name: Bootstrap and fixed-point check (GCC)
         run: make CC=gcc bootstrap
 
-      - name: Run self-hosted test suite
+      - name: Run self-hosted test suite (unit + fmt + matrix + fuzz + diff-fuzz)
         run: make test
 
-      - name: Verify debug compiler (ASan/UBSan self-test)
-        run: make bootstrap-debug
+      - name: Verify debug compiler (ASan/UBSan + IR verifier across unit suite)
+        run: make test-selfhost-debug
 
       - uses: actions/setup-node@v4
         with:

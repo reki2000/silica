@@ -1,0 +1,175 @@
+package slctest
+
+// Orthogonal Matrix Test Suite:
+// 1. Ownership / Drop x Control Flow (early return, loop break/continue, switch break, defer, or return/break/continue, or e =>, f-string exit, cascade)
+// 2. Types x Contexts (arrays, structs, bitstructs, unions, generics) + Left-to-right evaluation order
+// Every generated program is verified across --debug, -O2, Clang+ASan+UBSan+LSan, and GCC.
+
+fn runMatrixSuite(mut ctx: TestCtx) {
+    os.println("[matrix] orthogonal ownership x control-flow & evaluation-order matrices")
+
+    // Matrix 1: Owned value kinds x Control-flow exit paths with defer order & ASan/LSan leak/double-free checks
+    let ownerKinds: [5]Str = ["string", "list", "struct_own", "array_own", "union_own"]
+    let exitKinds: [7]Str = ["normal", "early_return", "loop_break", "loop_continue", "arm_break", "or_return", "fstr_exit"]
+
+    for oi in 0..<5 {
+        for ei in 0..<7 {
+            let src = genOwnershipMatrixCase(ownerKinds[oi], exitKinds[ei])
+            let fpath = ctx.nextTmp(f"mat_{ownerKinds[oi]}_{exitKinds[ei]}", ".slc")
+            let _ = os.writeFile(fpath, src)
+            runDifferentialTarget(mut ctx, fpath, f"matrix/{ownerKinds[oi]}x{exitKinds[ei]}", String.new, false, true)
+            let _ = os.removeFile(fpath)
+        }
+    }
+
+    // Matrix 2: Left-to-right evaluation order across expression forms
+    let evalPath = ctx.nextTmp("mat_eval_order", ".slc")
+    let _ = os.writeFile(evalPath, """
+        package main
+
+        struct Pair { a: u32, b: u32 }
+
+        fn bump(mut log: List[u32], tag: u32) -> u32 {
+            log.push(tag)
+            tag
+        }
+
+        fn sum3(a: u32, b: u32, c: u32) -> u32 = a * 100 + b * 10 + c
+
+        pub fn main() {
+            var log = List[u32].new
+            let r1 = sum3(bump(mut log, 1), bump(mut log, 2), bump(mut log, 3))
+            r1.u64.assertEq(123)
+            let r2 = bump(mut log, 4) + bump(mut log, 5) * bump(mut log, 6)
+            r2.u64.assertEq(34)
+            let arr = [bump(mut log, 7), bump(mut log, 8)]
+            (arr[0] + arr[1]).u64.assertEq(15)
+            let p = Pair{a: bump(mut log, 9), b: bump(mut log, 10)}
+            (p.a + p.b).u64.assertEq(19)
+            let s = f"{bump(mut log, 11)}-{bump(mut log, 12)}"
+            assertTrue(s == "11-12")
+            log.len.u64.assertEq(12)
+            for i in 0..<12 {
+                log[i].u64.assertEq((i + 1).u64)
+            }
+            printU64(log.len.u64)
+        }
+    """)
+    runDifferentialTarget(mut ctx, evalPath, String.from("matrix/eval_order"), String.from("12"), true, true)
+    let _ = os.removeFile(evalPath)
+}
+
+fn genOwnershipMatrixCase(ownerKind: Str, exitKind: Str) -> String {
+    var s = String.from("""
+        package main
+
+        error struct MatErr { msg: String }
+        struct Holder { name: String, xs: List[u32] }
+
+        fn mkString(n: u32) -> String = f"owned_value_{n}_long_enough_for_heap_alloc"
+        fn mkList(n: u32) -> List[u32] {
+            var xs = List[u32].new
+            xs.push(n)
+            xs.push(n + 1)
+            xs
+        }
+        fn mkHolder(n: u32) -> Holder = Holder{name: mkString(n), xs: mkList(n)}
+        fn mkArr(n: u32) -> [2]String = [mkString(n), mkString(n + 10)]
+        fn maybeNum(fail: bool) -> u32 | MatErr {
+            if fail { return MatErr{msg: mkString(99)} }
+            42
+        }
+
+    """)
+
+    // Build allocation snippet for the chosen owner kind
+    var allocDecl = String.new
+    var useExpr = String.new
+    if ownerKind {
+        "string" => {
+            allocDecl = String.from("var v = mkString(i)")
+            useExpr = String.from("v.len.u32")
+        }
+        "list" => {
+            allocDecl = String.from("var v = mkList(i)")
+            useExpr = String.from("v[0] + v.len.u32")
+        }
+        "struct_own" => {
+            allocDecl = String.from("var v = mkHolder(i)")
+            useExpr = String.from("v.name.len.u32 + v.xs[0]")
+        }
+        "array_own" => {
+            allocDecl = String.from("let v = mkArr(i)")
+            useExpr = String.from("v[0].len.u32 + v[1].len.u32")
+        }
+        _ => {
+            allocDecl = String.from("let v: String | MatErr = if i % 2 == 0 { mkString(i) } else { MatErr{msg: mkString(i)} }")
+            useExpr = String.from("if v { a: String => a.len.u32, e: MatErr => e.msg.len.u32 }")
+        }
+    }
+
+    s.push("fn runCase(trigger: bool, mut trace: List[u32]) -> u32 | MatErr {\n")
+    s.push("    defer trace.push(90)\n")
+    s.push("    var acc: u32 = 0\n")
+    s.push("    for idx in 0..<4 {\n")
+    s.push("        let i = idx.u32\n")
+    s.push("        defer trace.push(10 + i)\n")
+    s.push(f"        {allocDecl}\n")
+    s.push(f"        acc += {useExpr}\n")
+
+    if exitKind {
+        "normal" => {
+            s.push("        if trigger && i == 2 { acc += 1 }\n")
+        }
+        "early_return" => {
+            s.push("        if trigger && i == 2 { return acc }\n")
+        }
+        "loop_break" => {
+            s.push("        if trigger && i == 2 { break }\n")
+        }
+        "loop_continue" => {
+            s.push("        if trigger && i == 1 { continue }\n")
+            s.push("        acc += 5\n")
+        }
+        "arm_break" => {
+            s.push("        if i {\n")
+            s.push("            2 => if trigger { break }\n")
+            s.push("            _ => acc += 2\n")
+            s.push("        }\n")
+        }
+        "or_return" => {
+            s.push("        let ok = maybeNum(trigger && i == 2) or e => {\n")
+            s.push("            trace.push(e.msg.len.u32)\n")
+            s.push("            return e\n")
+            s.push("        }\n")
+            s.push("        acc += ok\n")
+        }
+        _ => {
+            // fstr_exit: f-string interpolation that exits early via `or return`
+            s.push("        let msg = f\"pre-{maybeNum(trigger && i == 2) or e => return e}-post\"\n")
+            s.push("        acc += msg.len.u32\n")
+        }
+    }
+
+    s.push("    }\n")
+    s.push("    acc\n")
+    s.push("}\n\n")
+    s.push("""
+        pub fn main() {
+            var t1 = List[u32].new
+            let r1 = runCase(false, mut t1)
+            let v1 = if r1 { n: u32 => n, e: MatErr => e.msg.len.u32 }
+            var t2 = List[u32].new
+            let r2 = runCase(true, mut t2)
+            let v2 = if r2 { n: u32 => n, e: MatErr => e.msg.len.u32 }
+            // Outer defer (90) must always run last!
+            assertTrue(t1.len > 0 && t1[t1.len - 1] == 90)
+            assertTrue(t2.len > 0 && t2[t2.len - 1] == 90)
+            var sum: u64 = v1.u64 + v2.u64
+            for i in 0..<t1.len { sum += t1[i].u64 * (i.u64 + 1) }
+            for i in 0..<t2.len { sum += t2[i].u64 * (i.u64 + 1) }
+            printU64(sum)
+        }
+    """)
+    s
+}

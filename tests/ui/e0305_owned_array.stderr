@@ -1,0 +1,5 @@
+error[E0305]: the value leaves `s.a` here; write `move` before it, or `.clone` after it for a copy
+  --> tests/ui/e0305_owned_array.slc:10:11
+   |
+ 10 |     s.b = s.a
+   |           ^^^

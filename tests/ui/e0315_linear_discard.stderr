@@ -1,0 +1,5 @@
+error[E0315]: cannot discard `@linear` value
+  --> tests/ui/e0315_linear_discard.slc:12:5
+   |
+ 12 |     let _ = make()
+   |     ^^^^^^^^^^^^^^

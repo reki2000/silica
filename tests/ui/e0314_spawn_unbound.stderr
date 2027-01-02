@@ -1,0 +1,5 @@
+error[E0314]: `spawn` handle must be bound to a variable
+  --> tests/ui/e0314_spawn_unbound.slc:9:5
+   |
+ 9 |     spawn work()
+   |     ^^^^^^^^^^^^
