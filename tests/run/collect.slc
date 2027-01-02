@@ -93,7 +93,7 @@ fn lists() {
 fn maps() {
     let at = "xあy".charIndices.toMap // from the byte position to the character
     assertEq(at.len, 3)
-    assertEq(at.get(4) or 0, 'y')
+    assertEq(at[4] or 0, 'y')
     let t = Table{size: 3}
     let m = t.toMap
     assertEq(m.len, 3)
@@ -119,8 +119,8 @@ fn arraysOfStructs() {
     var grid = List[[2]Cell].new
     grid.push([Cell{v: 1}, Cell{v: 2}])
     var byId = Map[u32, [2]Cell].new
-    byId.set(7, [Cell{v: 3}, Cell{v: 4}])
-    let row = byId.get(7) or [Cell{v: 0}, Cell{v: 0}]
+    byId[7] = [Cell{v: 3}, Cell{v: 4}]
+    let row = byId[7] or [Cell{v: 0}, Cell{v: 0}]
     assertEq(grid[0][1].v * 10 + row[0].v, 23)
 }
 

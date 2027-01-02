@@ -111,7 +111,7 @@ fn checkRepeatedInts(ast: Ast, ex: ExprNode, mut diags: DiagBag) {
             let v = caseBoundValue(ast, ci.textId)
             if !v.1 { continue }
             if seen.has(v.0) { diags.errorStr("E0409", ci.sp, "unreachable pattern shadowed by earlier arm") }
-            seen.set(v.0, true)
+            seen[v.0] = true
         }
     }
 }

@@ -302,7 +302,7 @@ impl Bus for CpuBus {
   ```
   Direct reassignment (`x = ...`) or passing `mut x` with the full union type invalidates narrowing; loop bodies pre-invalidate variables mutated inside the loop.
   A variable whose narrowing leaves two or more members goes to the union of exactly these members, as in `if x is A || x is B { let e: A | B = x }`. It also goes to any larger union.
-  `pop`, `get` and `remove` give `T | None`. When `T` has `None` already, they give `T`, so `none` stands for a stored `none` as well as for no element; `len` and `has` tell these apart.
+  `pop`, `m[k]` of a map and `remove` give `T | None`. When `T` has `None` already, they give `T`, so `none` stands for a stored `none` as well as for no element; `len` and `has` tell these apart.
 - **`for` loops** (the only loop):
   - Condition-only: `for cond { ... }`
   - Infinite: `for { ... }`
@@ -340,7 +340,7 @@ impl Bus for CpuBus {
 - **Unified `if` (statement or expression; boolean, pattern/value, or tagless)**:
   - Simple boolean form: `if cond { ... } else if cond2 { ... } else { ... }`.
   - Pattern / value / union-type form (when the first arm inside `{ ... }` has `=>`): supports integers, characters, strings (`"auto" | "break" => ...`), and constants, ranges of them (`1..=5`, `'a'..='z'`, `0..<LIMIT`), multi-pattern `|` lists (`1 | 2 => 10`), single-line comma-separated arms (`if n { 1 | 2 => 10, 3 => 20, _ => 0 }`), `Enum.Variant` or `.Variant`, struct destructuring (`Binary{lhs, rhs} =>`, `Binary{lhs: l} =>`), tuple patterns (`(a: u32, b: u32) =>`), union type arms (`T =>`, `v: T =>`, `A | B =>`, `pkg.T =>`, `[4]u8 =>`, `buf: [4]u8 =>`), `none`, `bits(...)` patterns, pattern guards (`pat if cond => ...`), and `_ =>` (default/catch-all, narrowing the scrutinee to remaining uncovered members). Multi-statement arm bodies (or `let`/`var`/`for`/`defer`) use `{ ... }`.
-  - `if mut value { ... }` lets the names of the patterns change the parts of the value in place. The value must be a variable or a part of one, of a union, struct or tuple type, that may change (`E0303`):
+  - `if mut value { ... }` lets the names of the patterns change the parts of the value in place. The value must be a variable or a part of one (`m[k]` of a map too), of a union, struct or tuple type, that may change (`E0303`):
     ```silica
     if mut shape {
         Circle{r} => r += 1        // changes `shape`
@@ -405,7 +405,18 @@ A `let` variable, a parameter without `mut` or `move`, a loop variable, and a na
   - `move` can be left out when a function returns a variable of its own, also in a tuple (`return (a, b)`), and when a block gives a variable declared in it.
   - `or` takes the value out of its operand without `move` (when binding `x or e => ...` on an existing variable, `e` borrows `x` unless written `move x or e => ...`, matching `if` pattern bindings: `x` cannot be overwritten or moved before the last use of `e` (`E0302`), and a `Str` taken from `e` cannot escape (`E0301`). The same holds for a place behind a raw pointer, as in `p.res or e => ...`; only a temporary operand or `move` makes `e` owned, so `parse(s) or e => return e` still propagates the error).
   - The compiler leaves out the copy of `let c = s` if `s` does not change while `c` is in use. A copy of more than 64 bytes that stays gives a warning (`W0204`); write `s.clone` if it is intended.
-- **`Map.get`**: `m.get(k)` is a `V | None`. When `V` owns memory the map keeps the value, and the result borrows from `m`: `let g = m.get(k)`, `if m.get(k) { v: V => ..., none => ... }` and a read argument are fine, and `m` cannot change while the result is in use (`E0302`). To store it, to return it, or to use it with `or`, clone it in an arm or take it with `m.remove(k)` (`E0305`).
+- **Map elements**: `m[k]` reads and `m[k] = v` writes. There is no `get` or `set`.
+  - `m[k]` is a `V | None`, and `none` means that the map has no such key. It never stops the program, unlike `xs[i]` of a list.
+  - `m[k] = v` adds the key or replaces its value. A `Str` key is copied to a `String`; a key or a value that is a variable owning memory needs `move`, as in any assignment: `m[move name] = move xs`.
+  - `m[k] += 1` is an error, since there may be no value to add to: write `m[k] = (m[k] or 0) + 1`. `m[k] = none` does not remove a key: use `m.remove(k)`.
+  - `if mut m[k] { v: V => ..., none => ... }` changes the value in the map in place. It does not work when `V` is a union or a `T | None`.
+  - When `V` owns memory the map keeps the value, and `m[k]` borrows from `m`: `let g = m[k]`, `if m[k] { v: V => ..., none => ... }` and a read argument are fine, and `m` cannot change while the result is in use (`E0302`). To store it, to return it, or to use it with `or`, clone it in an arm or take it with `m.remove(k)` (`E0305`).
+
+  ```silica
+  counts[word] = (counts[word] or 0) + 1
+  if !lines.has(word) { lines[word] = List[u32].new }
+  if mut lines[word] { l: List[u32] => l.push(n), none => {} }
+  ```
 - **`toString`**: It always gives a `String`. A `toString` of your own with another result is an error (`E0201`).
 - **Explicit copies**: These methods copy plain data:
   - `value.clone` copies an array or a struct: `saved = regs.clone`.

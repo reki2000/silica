@@ -168,6 +168,10 @@ const CASCADE_TARGET: Str = "cascade target"
 const LOOP_ITER: Str = "loop iterator" // the iterator of a `for` over a type with `iter`
 const LOOP_INDEX: Str = "loop index"   // its counter, for `for i, x in e`
 const LOOP_OUT: Str = "loop result"    // what `e.toList` and the like fill
+// The methods of a `Map` behind `m[k]` and `m[k] = v`.
+const MAP_GET: Str = "map get"
+const MAP_SET: Str = "map set"
+const MAP_ADD: Str = "map add" // `set` of `e.toMap`, which takes the key and the value
 const LOOP_KEY: Str = "loop key"
 const LOOP_ELEM: Str = "loop element"
 

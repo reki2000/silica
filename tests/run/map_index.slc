@@ -1,0 +1,125 @@
+package main
+
+struct Leaf {
+    key: u32
+    name: String
+}
+
+struct Box {
+    m: Map[u32, u32]
+    log: List[u32]
+}
+
+impl Box {
+    mut fn bump(k: u32) -> u32 {
+        m[k] = (m[k] or 0) + 1
+        m[k] or 0
+    }
+}
+
+fn count(xs: []u32) -> Map[u32, u32] {
+    var n = Map[u32, u32].new
+    for x in xs { n[x] = (n[x] or 0) + 1 }
+    n
+}
+
+fn add(mut w: Map[String, List[u32]], k: Str, v: u32) {
+    if !w.has(k) { w[k] = List[u32].new }
+    if mut w[k] {
+        l: List[u32] => l.push(v)
+        none => assertTrue(false)
+    }
+}
+
+// The body leaves the function from inside the arm.
+fn bumpIf(mut m: Map[i32, u32], k: i32) -> bool {
+    if mut m[k] {
+        v: u32 => {
+            v += 1
+            return true
+        }
+        none => return false
+    }
+}
+
+fn put[K, V](mut m: Map[K, V], k: K, v: V) -> bool {
+    let isNew = m[k] == none
+    m[k] = v
+    isNew
+}
+
+fn readWrite() {
+    let n = count([1.u32, 2, 1, 1])
+    assertEq((n[1] or 0) * 10 + (n[2] or 0), 31)
+    assertTrue(n[3] == none)
+    var b = Box{m: Map[u32, u32].new, log: List[u32].new}
+    let _ = b.bump(4)
+    assertEq(b.bump(4), 2)
+    b.m[4] = 9
+    assertEq(b.m[4] or 0, 9)
+    var g = Map[u64, u32].new
+    assertTrue(put[u64, u32](mut g, 5, 1) && !put[u64, u32](mut g, 5, 2))
+    assertEq(g[5] or 0, 2)
+    var h = Map[u32, bool].new
+    assertTrue(put[u32, bool](mut h, 5, true) && (h[5] or false))
+    let c = Map[String, u32].new ..["a"] = 1 ..["b"] = 2
+    assertEq((c["a"] or 0) * 10 + (c["b"] or 0), 12)
+    var s = Map[String, u32].new
+    let owned = f"k{1}"
+    s[move owned] = 1
+    s["k2"] = 2
+    s[f"k{3}"] = s.len.u32
+    assertEq((s["k1"] or 0) * 100 + (s["k2"] or 0) * 10 + (s[f"k{3}"] or 9), 122)
+}
+
+fn inPlace() {
+    var w = Map[String, List[u32]].new
+    add(mut w, "a", 1)
+    add(mut w, "a", 2)
+    add(mut w, "b", 3)
+    if w["a"] {
+        l: List[u32] => assertEq(l.len * 10 + l[1], 22)
+        none => assertTrue(false)
+    }
+    var m = Map[i32, u32].new
+    m[-1] = 5
+    assertTrue(bumpIf(mut m, -1) && !bumpIf(mut m, 1))
+    assertEq(m[-1] or 0, 6)
+    // a struct pattern, a guard, and a value that owns memory
+    var t = Map[u32, Leaf].new
+    t[1] = Leaf{key: 1, name: f"n{1}"}
+    for i in 0..<2 {
+        if mut t[1] {
+            l: Leaf if l.key > 1 => l.name = f"big{i}"
+            Leaf{key, name} => {
+                key += 1
+                name.push("!")
+            }
+            none => assertTrue(false)
+        }
+    }
+    if t[1] {
+        l: Leaf => assertTrue(l.key == 2 && l.name == "big1")
+        none => assertTrue(false)
+    }
+    var flags = Map[u32, bool].new
+    flags[1] = false
+    if mut flags[1] { f: bool => f = !f, none => {} }
+    assertTrue(flags[1] or false)
+    var rows = Map[u32, [2]u32].new
+    rows[1] = [1, 2]
+    if mut rows[1] { r: [2]u32 => r[1] = 7, none => {} }
+    assertEq((rows[1] or [0, 0])[1], 7)
+    var byName = Map[String, u32].new
+    byName["k1"] = 1
+    if mut byName[f"k{byName.len}"] { v: u32 => v += 4, none => {} }
+    assertEq(byName["k1"] or 0, 5)
+    if mut t[9] { l: Leaf => l.key = 0, none => {} }
+    assertEq(t.len, 1)
+}
+
+fn main() {
+    readWrite()
+    inPlace()
+    os.println("map_index ok")
+}

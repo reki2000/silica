@@ -27,13 +27,13 @@ fn testLists() {
 fn testStringKeys() {
     var m = Map[String, usize].new
     for len in 0..<40 {
-        for seed in 0..<(if len == 0 { 1 } else { 26 }) { m.set(move key(len, seed), len * 100 + seed) }
+        for seed in 0..<(if len == 0 { 1 } else { 26 }) { m[move key(len, seed)] = len * 100 + seed }
     }
     assertEq(m.len, 39 * 26 + 1)
     for len in 1..<40 {
-        for seed in 0..<26 { assertEq(m.get(key(len, seed)) or 9999, len * 100 + seed) }
+        for seed in 0..<26 { assertEq(m[key(len, seed)] or 9999, len * 100 + seed) }
     }
-    assertEq(m.get("") or 9999, 0)
+    assertEq(m[""] or 9999, 0)
     assertTrue(!m.has("A"))
 }
 
@@ -41,16 +41,16 @@ fn testIntKeys() {
     // keys that differ only in the high bits, only in the low bits, or by a large step
     for shift in 0..<54 {
         var m = Map[u64, u64].new
-        for i in 0..<1000 { m.set(i.u64 << shift.u64, i.u64) }
+        for i in 0..<1000 { m[i.u64 << shift.u64] = i.u64 }
         assertEq(m.len, 1000)
-        for i in 0..<1000 { assertEq(m.get(i.u64 << shift.u64) or 9999, i.u64) }
+        for i in 0..<1000 { assertEq(m[i.u64 << shift.u64] or 9999, i.u64) }
         for i in 0..<500 { let _ = m.remove(i.u64 << shift.u64) }
         assertEq(m.len, 500)
         assertTrue(!m.has(0))
     }
     var neg = Map[i32, i32].new
-    for i in 0..<100 { neg.set(-i.i32, i.i32) }
-    assertEq(neg.get(-99) or 0, 99)
+    for i in 0..<100 { neg[-i.i32] = i.i32 }
+    assertEq(neg[-99] or 0, 99)
 }
 
 fn testRanges() {

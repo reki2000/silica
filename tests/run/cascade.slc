@@ -26,7 +26,7 @@ fn sum(a: [4]u32) -> u32 = a[0] + a[1]
 
 fn names() -> Map[String, u32] {
     var m = Map[String, u32].new
-    m.set(String.from("a"), 5)
+    m[String.from("a")] = 5
     m
 }
 
@@ -35,7 +35,7 @@ pub fn main() {
     numbers().len.u64.assertEq(2)
     if numbers().isEmpty { os.exit(1) }
     names().len.u64.assertEq(1)
-    if names().get("a") {
+    if names()["a"] {
         v: u32 => v.u64.assertEq(5)
         none => (0.u64).assertEq(1)
     }

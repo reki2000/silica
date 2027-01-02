@@ -543,12 +543,12 @@ impl BorrowChecker {
     // --- Names, errors and variables ---
 
     mut fn intern(move s: String) -> u32 {
-        if self.strIds.get(s) {
+        if self.strIds[s] {
             id: u32 => return id
             none => {}
         }
         let id = self.strs.len.u32
-        self.strIds.set(move s.clone, id)
+        self.strIds[move s.clone] = id
         self.strs.push(move s)
         id
     }
@@ -558,7 +558,7 @@ impl BorrowChecker {
         var key = code.toString
         key.push(f"{sp.fileId.u64}:{sp.start.u64}:{sp.end.u64}")
         if self.seen.has(key) { return }
-        self.seen.set(move key, 1)
+        self.seen[move key] = 1
         diags.error(code, sp, move msg)
     }
 
@@ -802,7 +802,7 @@ impl BorrowChecker {
         if ex.kind {
             ExprKind.Ident | ExprKind.SelfRef => {
                 if ex.kind == ExprKind.Ident && ast.strs[ex.textId].eqStr(CASCADE_TARGET) { return false }
-                let id = self.strIds.get(if ex.kind == ExprKind.SelfRef { String.from("self") } else { ast.strs[ex.textId].clone }) or return false
+                let id = self.strIds[if ex.kind == ExprKind.SelfRef { String.from("self") } else { ast.strs[ex.textId].clone }] or return false
                 let i = self.lookup(id)
                 i < self.vars.len && self.vars[i].isParam && self.vars[i].mode == ParamMode.Read && prog.types.kindOf(self.vars[i].typeId) != TyKind.View
             }
@@ -843,6 +843,16 @@ impl BorrowChecker {
                 }
                 ExprKind.Index | ExprKind.SliceRange => { if bk == TyKind.Ptr || bk == TyKind.Slice { return } }
                 ExprKind.TupleIndex => {}
+                ExprKind.Call | ExprKind.MethodCall => {
+                    let er = prog.exprRes[at]
+                    if er.kind != ResKind.MapOp || er.targetId != 7 {
+                        if at != eid { return }
+                        let k = prog.types.kindOf(prog.exprTypes[at])
+                        if k == TyKind.Slice || k == TyKind.View || k == TyKind.Ptr || k == TyKind.Void || k == TyKind.Error { return }
+                        self.errorStr("E0305", ex.sp, if er.kind == ResKind.MapOp && er.targetId == 2 { "cannot change `m[k]` here; write `if mut m[k] { v: T => ... }`" } else { "this would change a temporary value; give the value a name first" }, mut diags)
+                        return
+                    }
+                }
                 _ => return
             }
             at = ex.lhsId
@@ -853,7 +863,7 @@ impl BorrowChecker {
         let i = self.lookup(self.intern(move name.clone))
         var isParam = false
         if i < self.vars.len {
-            self.written.set(self.vars[i].name, true)
+            self.written[self.vars[i].name] = true
             if self.vars[i].isMut || prog.types.kindOf(self.vars[i].typeId) == TyKind.View { return }
             isParam = i < prog.funcs[self.fid].paramsLen.usize
         } else {
@@ -865,7 +875,7 @@ impl BorrowChecker {
     }
 
     mut fn lentGetError(sp: Span, mut diags: DiagBag) {
-        self.errorStr("E0305", sp, "the map keeps the value that `get` shows; look at it with `if m.get(k) { v: T => ... }`, or take it out with `remove`", mut diags)
+        self.errorStr("E0305", sp, "the map keeps the value of `m[k]`; look at it with `if m[k] { v: T => ... }`, or take it out with `remove`", mut diags)
     }
 
     // Marks the place `eid` as moved when a use of its value is a move.
@@ -948,7 +958,7 @@ impl BorrowChecker {
                 let b = self.borrowAccs[j]
                 if (!accs[i].write && !b.acc.write) || !self.accessOverlaps(accs[i], b.acc) { continue }
                 if b.acc.elides != NO_ID {
-                    self.copied.set(b.acc.elides, true)
+                    self.copied[b.acc.elides] = true
                     continue
                 }
                 var msg = String.from(if accs[i].write { "cannot change `" } else { "cannot read `" })
@@ -1165,7 +1175,7 @@ impl BorrowChecker {
 
     fn recordedBorrow(eid: u32, mut out: List[Access]) -> bool {
         if eid == NO_ID { return false }
-        let r = self.recs[(self.recIds.get(eid) or return false).usize]
+        let r = self.recs[(self.recIds[eid] or return false).usize]
         for i in r.start..<r.start + r.len { out.push(self.recAccs[i]) }
         r.isBorrow
     }
@@ -1187,7 +1197,7 @@ impl BorrowChecker {
                 if !isPtr { self.checkOutlives(prog, accs[i], mark, ast.exprs[eid].sp, mut diags) }
             }
         }
-        self.recIds.set(eid, self.recs.len.u32)
+        self.recIds[eid] = self.recs.len.u32
         self.recs.push(r)
     }
 
@@ -1282,7 +1292,7 @@ impl BorrowChecker {
 
     fn recordedTaint(eid: u32) -> bool {
         if eid == NO_ID { return false }
-        self.recs[(self.recIds.get(eid) or return false).usize].tainted
+        self.recs[(self.recIds[eid] or return false).usize].tainted
     }
 
     fn isConst(prog: CheckedProg, eid: u32) -> bool = prog.exprRes[eid].kind == ResKind.Const
@@ -1468,7 +1478,7 @@ impl BorrowChecker {
                         if ex.uOp == UnaryOp.AddrMut { self.needMut(ast, prog, ex.lhsId, mut diags) }
                         self.checkPlaceParts(ast, prog, ex.lhsId, mut diags)
                         let p = self.place(ast, prog, ex.lhsId)
-                        if p.ok && p.varId != NO_ID { self.exposed.set(p.varId, true) }
+                        if p.ok && p.varId != NO_ID { self.exposed[p.varId] = true }
                         self.checkNotMoved(p, ex.sp, false, mut diags)
                     }
                     UnaryOp.Deref => {
@@ -1493,7 +1503,7 @@ impl BorrowChecker {
                     if prog.exprRes[eid].targetId == 1 { self.needMut(ast, prog, ex.lhsId, mut diags) }
                     self.checkPlaceParts(ast, prog, ex.lhsId, mut diags)
                     let p = self.place(ast, prog, ex.lhsId)
-                    if p.ok && p.varId != NO_ID { self.exposed.set(p.varId, true) }
+                    if p.ok && p.varId != NO_ID { self.exposed[p.varId] = true }
                     self.checkNotMoved(p, ex.sp, false, mut diags)
                     return
                 }
@@ -1524,7 +1534,7 @@ impl BorrowChecker {
                 let cap = prog.closureCaps[i]
                 if cap.fid != prog.exprRes[part.eid].targetId { continue }
                 let p = self.capturePlace(prog, cap.nameId)
-                if p.ok && self.capWritten[i] { self.written.set(p.path, true) }
+                if p.ok && self.capWritten[i] { self.written[p.path] = true }
                 if p.ok { out.push(Access{varId: p.varId, path: p.path, write: self.capWritten[i], elides: NO_ID}) }
             }
             return
@@ -1597,9 +1607,13 @@ impl BorrowChecker {
         if isSpawn && self.inThreadScope && accs.len > 0 {
             self.addBorrow(NO_ID, self.scopeFrame, BC_FOREVER, ex.sp, accs)
         }
+        // `m[k] = v` is an assignment, which needs `move`
+        let isMapSet = ex.kind == ExprKind.MethodCall && ast.strs[ex.textId].eqStr(MAP_SET)
         for i in 0..<parts.len {
             if parts[i].mode != ParamMode.Move { continue }
             let p = self.place(ast, prog, parts[i].eid)
+            let part = ast.exprs[parts[i].eid]
+            self.stays = if isMapSet && !(part.kind == ExprKind.Unary && part.uOp == UnaryOp.Move) { self.vars.len } else { 0 }
             self.consume(ast, prog, parts[i].eid, p, mut diags)
         }
         self.stays = stays
@@ -1723,7 +1737,7 @@ impl BorrowChecker {
             if consumed {
                 self.lentGetError(ex.sp, mut diags)
             } else if !self.place(ast, prog, ex.lhsId).ok {
-                self.errorStr("E0305", ast.exprs[ex.lhsId].sp, "`get` shows a part of a temporary map; give the map a name first", mut diags)
+                self.errorStr("E0305", ast.exprs[ex.lhsId].sp, "`m[k]` shows a part of a temporary map; give the map a name first", mut diags)
             }
         }
         let keepsTemps = self.keepsTemps
@@ -2170,7 +2184,8 @@ impl BorrowChecker {
 
     mut fn checkCascade(ast: Ast, prog: CheckedProg, ex: ExprNode, consumed: bool, mut diags: DiagBag) {
         let target = self.place(ast, prog, ex.lhsId)
-        self.needMut(ast, prog, ex.lhsId, mut diags)
+        // a temporary target is the value of the cascade
+        if target.ok { self.needMut(ast, prog, ex.lhsId, mut diags) }
         self.check(ast, prog, ex.lhsId, !target.ok && consumed, mut diags)
         self.cascadeTargets.push(target)
         for i in 0..<ex.itemsLen {
@@ -2835,7 +2850,7 @@ pub fn checkBorrows(ast: Ast, prog: CheckedProg, mut diags: DiagBag) -> List[u32
     var closures = Map[u32, bool].new
     for k in 0..<prog.closureCaps.len {
         capWritten.push(false)
-        closures.set(prog.closureCaps[k].fid, true)
+        closures[prog.closureCaps[k].fid] = true
     }
     for n in 0..<prog.funcs.len * 2 {
         let fi = if n < prog.funcs.len { n } else { n - prog.funcs.len }

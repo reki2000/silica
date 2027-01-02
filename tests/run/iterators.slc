@@ -179,7 +179,7 @@ fn maps() {
     for i in 0.u32..<20 {
         var xs = List[u32].new
         xs.push(i)
-        m.set(f"k{i}", move xs)
+        m[f"k{i}"] = move xs
     }
     for i in 0.u32..<20 { if i % 2 == 0 { let _ = m.remove(f"k{i}") } }
     var n: u32 = 0
@@ -197,7 +197,7 @@ fn maps() {
 
     var small = Map[u8, u8].new
     for k, v in small { assertTrue(false) }
-    small.set(1, 2)
+    small[1] = 2
     for k, v in small { assertEq(k + v, 3) }
 }
 

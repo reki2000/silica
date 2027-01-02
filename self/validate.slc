@@ -18,7 +18,7 @@ fn quote1(a: Str, x: String, b: Str) -> String = quote3(a, x, b, String.new, "")
 // Adds `key`. Returns true when it was there.
 fn seenBefore(mut seen: Map[String, u32], move key: String) -> bool {
     if seen.has(key) { return true }
-    seen.set(move key, 1)
+    seen[move key] = 1
     false
 }
 
@@ -385,7 +385,7 @@ fn checkValues(ast: Ast, prog: CheckedProg, mut diags: DiagBag) {
     var negated = Map[u32, u32].new
     for i in 0..<ast.exprs.len {
         let ex = ast.exprs[i]
-        if ex.kind == ExprKind.Unary && ex.uOp == UnaryOp.Neg && ex.lhsId != NO_ID && ast.exprs[ex.lhsId].kind == ExprKind.IntLit { negated.set(ex.lhsId, 1) }
+        if ex.kind == ExprKind.Unary && ex.uOp == UnaryOp.Neg && ex.lhsId != NO_ID && ast.exprs[ex.lhsId].kind == ExprKind.IntLit { negated[ex.lhsId] = 1 }
     }
     for i in 0..<ast.exprs.len {
         let ex = ast.exprs[i]
