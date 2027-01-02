@@ -1371,7 +1371,8 @@ impl ParserState {
     mut fn parseImplDecl(sm: SourceMap, toks: List[Token], mut ast: Ast, mut diags: DiagBag, start: Span, attrSl: (u32, u32), isPub: bool) -> u32 {
         self.advance(toks) // impl
         var tpSl = (0.u32, 0.u32)
-        if self.at(toks, TokKind.LBracket) && !self.cur(toks).afterNl {
+        let ofSlice = self.at(toks, TokKind.LBracket) && self.peek(toks, 1).kind == TokKind.RBracket
+        if self.at(toks, TokKind.LBracket) && !ofSlice && !self.cur(toks).afterNl {
             tpSl = self.parseTypeParams(sm, toks, mut ast, mut diags)
         }
         var ifaceName: u32 = NO_ID
@@ -1383,7 +1384,16 @@ impl ParserState {
             ifaceName = ast.internStr(move self.parsePkgName(sm, toks, mut diags, "interface name"))
             self.expect(sm, toks, mut diags, TokKind.For, "`for`, as a package can only add methods to its own types")
         }
-        let fr = self.expect(sm, toks, mut diags, TokKind.Ident, "type or interface name")
+        if ofSlice {
+            // `impl []T`
+            self.advance(toks)
+            self.advance(toks)
+            targetName = ast.internStr(move String.from(SLICE_IMPL))
+            var elem = List[u32].new
+            elem.push(self.parseTypeAtom(sm, toks, mut ast, mut diags))
+            targSl = ast.commitU32s(elem)
+        }
+        let fr = if ofSlice { (self.cur(toks), false) } else { self.expect(sm, toks, mut diags, TokKind.Ident, "type or interface name") }
         if fr.1 {
             if !isOther && self.matchTok(toks, TokKind.For) {
                 ifaceName = ast.internStr(move tokText(sm, fr.0))

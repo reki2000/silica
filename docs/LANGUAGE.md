@@ -120,6 +120,7 @@ The receiver and the arguments of a call, and the operands of a binary operator,
 
 - **ALU flags** (`import std.alu`, returns `alu.Flags[T]` `{ val: T, z: u1, h: u1, c: u1, v: u1, n: u1 }`): `alu.addU8` / `alu.subU8`, `alu.addU16` / `alu.subU16`, `alu.addU32` / `alu.subU32`, `alu.addU64` / `alu.subU64`, and signed `alu.addI8`..`alu.subI64`.
 - **Text** (`import std.text`, which adds methods to `Str`; a `String` has them too): `s.chars` and `s.charIndices` (code points), `lines`, `split(sep)`, `splitOnce(sep)`, `startsWith`, `endsWith`, `find`, `contains`, `trim`, `parseU64`, `parseI64`, `isUtf8`, `toUtf16`, and `string.pushChar(c)` and `text.fromUtf16(u)`. Nothing requires a string to be UTF-8: `chars` gives `text.REPLACEMENT` (U+FFFD) for each malformed byte, and never reads past the end.
+- **Lists** (`import std.list`, which adds methods to `[]T`; a `List` and an array have them too): `xs.sort()` (numbers or strings, the smallest first), `xs.sortBy(fn(x) => x.cost)` (by the number or string that the function gives) and `xs.sortWith(fn(a, b) => ...)` (`true` where `a` comes before `b`). They keep the order of equal elements, use no memory and never copy an element. For a key that is a `String`, give `x.name.asStr`.
 - **Saturating arithmetic**: `satAdd(a, b)` / `a.satAdd(b)`, `satSub(a, b)` / `a.satSub(b)`.
 - **Bit helpers**: `x.bit(n)` (`bool`), `bits.concat(a, b, ...)`, `rol`, `ror`, `rcl`, `rcr`, `clz`, `popcnt`, `rev`, `bits.carryAt(bit, a, b, cin)`, `bits.extract(x, hi, lo)`.
 - **Unaligned endian memory ops** (on `[N]u8`, `[]u8`, `mut []u8`, `List[u8]`): `readU16le`, `readU32le`, `readU16be`, `readU32be`, `writeU16le`, `writeU32le`, `writeU16be`, `writeU32be`.
@@ -154,7 +155,7 @@ The members of a union follow the whole type, so `fn(u32) -> u32 | None` is an o
 
 ### Closures
 
-Closures use `fn(params...) => expr` / `fn(params...) { ... }`. Parameter types and modes may be omitted when inferred from an expected `fn(...) -> R` parameter type:
+Closures use `fn(params...) => expr` / `fn(params...) { ... }`. Parameter types and modes may be omitted when inferred from an expected `fn(...) -> R` parameter type. In the call of a generic function, the other arguments give the types of the parameters, and the closure can give the type of its result (`xs.sortBy(fn(x) => x.cost)`):
 
 ```silica
 let dbl: fn(u32) -> u32 = fn(x: u32) => x * 2  // non-capturing: plain function pointer
@@ -268,6 +269,7 @@ impl Bus for CpuBus {
 - **Repeated value (`[value; length]`)**: `[0; 256]` is an array of 256 zeros, and `[[0; 4]; 8]` has 8 rows. The length is a constant, also a parameter such as `N`. The value is evaluated once and copied, so its type must not own memory and must not be `@noncopy` or `@linear` (`E0201`).
 - **`@state` serialization**: Annotating a `struct`, `enum`, or `bitstruct` with `@state` enforces compile-time serializability (rejecting raw pointers, function pointers, `usize`/`isize`, heap containers, and non-`@state` user types with `E0201`) and generates `static fn stateSize() usize`, `fn saveState(mut dst: []u8) usize | StateErr` (called as `s.saveState(mut buf)`), and `mut fn loadState(src: []u8) usize | StateErr` using a deterministic, padding-free little-endian wire format (`StateErr` = `BufferTooSmall | InvalidTag`).
 - `impl` blocks can be split across multiple files in the same package, and can target primitive and built-in types (`impl u32 { ... }`, `impl Str { ... }`, `impl String { ... }`) to add extension methods, 0-arg getters, and associated `static fn` functions without extra keywords. They can also target an alias of a tuple whose elements have names (`type Chars = (src: Str, pos: usize)`, `impl Chars { ... }`). Two aliases with the same names and types are the same type, so a method that both define is a duplicate (`E0201`).
+- `impl []T { ... }` and `impl List[T] { ... }` add methods for lists of any element type. `T` is a name of your choice. A `List` and an array have the methods of `[]T` too, so `self` is the slice of the whole value, and `mut fn` needs a receiver that can change. A method can have more parameters in brackets (`fn fold[A](start: A, add: fn(A, T) -> A) -> A`). The methods cannot be for one element type (`impl []u8`) or `static` (`E0201`).
 - Interface-typed parameters are monomorphized automatically at every call site (zero dynamic dispatch overhead).
 - User-defined generics use square brackets: `struct Arena[T] { ... }`, `impl Arena[T] { ... }`, `fn swap[T](mut a: T, mut b: T)`. Arguments are inferred, or given explicitly: `id[u64](5)`, and for a method `list.pick[3](x)`. The brackets may leave out the last arguments that the call itself gives. An argument that is neither written nor inferred is an error (`E0201`).
 - A generic parameter with a type is a constant. It takes a constant expression and works as an array length:

@@ -172,6 +172,8 @@ const LOOP_OUT: Str = "loop result"    // what `e.toList` and the like fill
 const MAP_GET: Str = "map get"
 const MAP_SET: Str = "map set"
 const MAP_ADD: Str = "map add" // `set` of `e.toMap`, which takes the key and the value
+// The target of `impl []T`.
+const SLICE_IMPL: Str = "[]"
 const LOOP_KEY: Str = "loop key"
 const LOOP_ELEM: Str = "loop element"
 const LOOP_PART: Str = "loop part"

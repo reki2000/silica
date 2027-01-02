@@ -928,6 +928,16 @@ fn hiddenLet(mut ast: Ast, name: Str, value: u32, isMut: bool, sp: Span) -> u32 
     ast.addStmt(s)
 }
 
+// Reports whether `eid` is a closure with a parameter without a type.
+fn hasOpenParam(ast: Ast, eid: u32) -> bool {
+    let ex = ast.exprs[eid]
+    if ex.kind != ExprKind.Closure { return false }
+    for i in 0..<ex.itemsLen {
+        if ast.params[ast.u32Pool[(ex.itemsStart + i).usize]].typeId == NO_ID { return true }
+    }
+    false
+}
+
 // The part `index` of the tuple that a loop is at.
 fn elementPart(mut ast: Ast, index: u32, sp: Span) -> u32 {
     var ex = mkEmptyExpr(ExprKind.TupleIndex, sp)
@@ -1120,10 +1130,12 @@ struct CheckerState {
     typeSubst: Map[String, u32]
     constSubst: Map[String, u64]
     constSubstTypes: Map[String, u32]
-    loopWants: List[u32] // the type that a use wants for each open loop variable, or NO_ID
-    patMut: bool         // the names of the pattern that is checked now change what they match
-    siteSp: Span         // the use of a generic declaration whose types are resolved now
+    loopWants: List[u32]  // the type that a use wants for each open loop variable, or NO_ID
+    patMut: bool          // the names of the pattern that is checked now change what they match
+    bodySite: Span | None // the use of the generic function whose body is checked now
+    siteSp: Span          // the use of a generic declaration whose types are resolved now
     hasSite: bool
+    inferRet: bool            // the closure to check gives the type of its result
     mutArg: u32               // the last argument with `mut`, which cannot get another type
     warned: Map[u32, u32]     // the starts of the conversions with a warning
     loopTypes: Map[u32, u32]  // the type found for the variable of a `for` statement
@@ -1141,6 +1153,7 @@ struct CheckerState {
 struct PendingBody {
     funcId: u32
     fileId: u32
+    site: Span // the use in the program that needs the body
     typesStart: u32
     typesLen: u32
     constsStart: u32
@@ -1276,7 +1289,7 @@ impl CheckerState {
     }
 
     // Queues the body of the instantiated function `fid` with the active substitutions.
-    mut fn deferBody(fid: u32, fileId: u32) {
+    mut fn deferBody(fid: u32, fileId: u32, sp: Span) {
         let ts = self.pendingTypes.len.u32
         let cs = self.pendingConsts.len.u32
         for i in 0..<self.substNames.len {
@@ -1293,7 +1306,7 @@ impl CheckerState {
             }
         }
         self.pending.push(PendingBody{
-            funcId: fid, fileId: fileId,
+            funcId: fid, fileId: fileId, site: self.bodySite or sp,
             typesStart: ts, typesLen: self.pendingTypes.len.u32 - ts,
             constsStart: cs, constsLen: self.pendingConsts.len.u32 - cs,
         })
@@ -1318,8 +1331,15 @@ impl CheckerState {
                 self.constSubstTypes[move self.substNames[ps.name].clone] = ps.typeId
             }
             self.setFileCtxById(mut ast, pb.fileId)
+            self.bodySite = pb.site
+            let errs = diags.errCount
+            let at = diags.items.len
             self.checkFuncBody(mut ast, pb.funcId, mut diags)
+            if diags.errCount != errs && diags.items[at].sp.fileId != pb.site.fileId {
+                self.err(mut diags, pb.site, move quote1("`", self.prog.strs[self.prog.funcs[pb.funcId].nameId], "` does not work with the types of this use, as the error before this one shows"))
+            }
         }
+        self.bodySite = none
         self.typeSubst.clear()
         self.constSubst.clear()
         self.constSubstTypes.clear()
@@ -2026,7 +2046,7 @@ impl CheckerState {
         }
 
         if clonedBody != NO_ID {
-            self.deferBody(fidx, ast.decls[did].sp.fileId)
+            self.deferBody(fidx, ast.decls[did].sp.fileId, sp)
         }
 
         if ownSubst { self.installSubst(outer) }
@@ -2073,12 +2093,14 @@ impl CheckerState {
 
     // Finds the arguments of the parameters in brackets of the generic function `did` for the call
     // `ex`: those that `indexEid` (`f[A, B]`, or NO_ID) gives, and the others from the types of
-    // the arguments. The first `skip` parameters are `self`.
+    // the arguments. The first `skip` parameters are `self`. `targs` can hold the first types already.
     mut fn genericArgs(mut ast: Ast, did: u32, ex: ExprNode, indexEid: u32, skip: u32, mut targs: List[u32], mut cargs: List[u64], mut diags: DiagBag) {
         var types = Map[String, u32].new
         var consts = Map[String, u64].new
-        let tpStart = ast.decls[did].tparamsStart
-        let tpLen = ast.decls[did].tparamsLen
+        let given = targs.len.u32 * 2
+        for i in 0..<targs.len { types[move ast.strs[ast.u32Pool[ast.decls[did].tparamsStart.usize + i * 2]].clone] = targs[i] }
+        let tpStart = ast.decls[did].tparamsStart + given
+        let tpLen = ast.decls[did].tparamsLen - given
         if indexEid != NO_ID {
             let ix = ast.exprs[indexEid]
             let n = if ix.itemsLen > 0 { ix.itemsLen } else { 1 }
@@ -2106,6 +2128,10 @@ impl CheckerState {
         var hasError = ex.itemsLen + skip != pLen
         for i in 0..<ex.itemsLen {
             let aid = ast.callArgs[ast.u32Pool[(ex.itemsStart + i).usize]].exprId
+            if i + skip < pLen && hasOpenParam(ast, aid) {
+                argTypes.push(TY_VOID) // the other arguments give the types of its parameters
+                continue
+            }
             let at = self.checkExpr(mut ast, aid, NO_ID, mut diags)
             argTypes.push(at)
             if at == TY_ERROR { hasError = true }
@@ -2121,6 +2147,17 @@ impl CheckerState {
                 self.inferPatternType(ast, pn.typeId, fallback, mut types, mut consts)
             }
         }
+        for i in 0..<ex.itemsLen {
+            let aid = ast.callArgs[ast.u32Pool[(ex.itemsStart + i).usize]].exprId
+            if i + skip >= pLen || !hasOpenParam(ast, aid) { continue }
+            let pn = ast.params[ast.u32Pool[(pStart + i + skip).usize]]
+            let want = self.closureType(mut ast, did, pn.typeId, types, consts)
+            self.inferRet = want != NO_ID
+            let at = self.checkExpr(mut ast, aid, want, mut diags)
+            self.inferRet = false
+            if at == TY_ERROR || self.prog.types.infos[at].elem == TY_ERROR { hasError = true }
+            self.inferPatternType(ast, pn.typeId, at, mut types, mut consts)
+        }
         var pi: u32 = 0
         for pi + 1 < tpLen {
             let pname = ast.strs[ast.u32Pool[(tpStart + pi).usize]].clone
@@ -2135,6 +2172,35 @@ impl CheckerState {
             }
             pi += 2
         }
+    }
+
+    // The function type `tid` of a parameter of `did`, with the parameters that `types` and `consts`
+    // give and no result. NO_ID when they do not give each of them.
+    mut fn closureType(mut ast: Ast, did: u32, tid: u32, types: Map[String, u32], consts: Map[String, u64]) -> u32 {
+        if tid == NO_ID || ast.types[tid].kind != TypeKind.FnPtr { return NO_ID }
+        let tn = ast.types[tid]
+        let savedPkg = self.curPkg.clone
+        var savedImports = List[String].new
+        for i in 0..<self.curImports.len { savedImports.push(self.curImports[i].clone) }
+        let outer = self.activeSubst()
+        let fileId = ast.decls[did].sp.fileId
+        self.setFileCtxById(mut ast, fileId)
+        self.installSubst(SavedSubst{types: List[PendingSubst].new, consts: List[PendingSubst].new})
+        for name, t in types { self.setTypeSubst(move name.clone, t) }
+        for name, v in consts { self.setConstSubst(move name.clone, v) }
+        var unknown = newDiagBag()
+        var params = List[u32].new
+        var i: u32 = 0
+        for i + 1 < tn.argsLen {
+            params.push(ast.u32Pool[(tn.argsStart + i).usize])
+            let pt = ast.u32Pool[(tn.argsStart + i + 1).usize]
+            params.push(self.resolveType(mut ast, pt, mut unknown))
+            i += 2
+        }
+        self.installSubst(outer)
+        self.curPkg = move savedPkg
+        self.curImports = move savedImports
+        if unknown.errCount > 0 { NO_ID } else { self.prog.types.makeFnPtr(TY_VOID, params) }
     }
 
     mut fn inferPatternType(ast: Ast, patTid: u32, actual: u32, mut inferred: Map[String, u32], mut inferredConst: Map[String, u64]) {
@@ -2614,7 +2680,11 @@ impl CheckerState {
                     }
                     DeclKind.Impl => {
                         if ast.decls[did].tparamsLen > 0 || ast.decls[did].targsLen > 0 {
-                            self.genericImpls.push(did)
+                            if ast.decls[did].targetName != NO_ID && (ast.strs[ast.decls[did].targetName] == SLICE_IMPL || ast.strs[ast.decls[did].targetName] == "List") {
+                                self.registerListImpl(mut ast, did, mut diags)
+                            } else {
+                                self.genericImpls.push(did)
+                            }
                         }
                     }
                     _ => {}
@@ -3672,6 +3742,124 @@ impl CheckerState {
         let _ = self.loopLabels.pop()
         self.inLoop -= 1
         self.popScope()
+    }
+
+    // Registers the methods of `impl []T` or `impl List[T]`. Each gets `T` as its first parameter in brackets.
+    mut fn registerListImpl(mut ast: Ast, did: u32, mut diags: DiagBag) {
+        let d = ast.decls[did].clone
+        let target = ast.strs[d.targetName].clone
+        let ofSlice = target == SLICE_IMPL
+        let elem = if d.targsLen == 1 { ast.u32Pool[d.targsStart] } else { NO_ID }
+        let shown = String.from(if ofSlice { "[]T" } else { "List[T]" })
+        var isParam = false
+        if elem != NO_ID && ast.types[elem].kind == TypeKind.Named && ast.types[elem].pkgName == NO_ID && ast.types[elem].argsLen == 0 && ast.types[elem].name != NO_ID {
+            let nm = ast.strs[ast.types[elem].name].clone
+            isParam = self.prog.types.resolveBuiltinName(nm) == NO_ID && !self.isTypeKey(self.pkgKey(self.curPkg, nm))
+        }
+        if !isParam || d.tparamsLen != 0 || d.name != NO_ID {
+            self.err(mut diags, d.sp, move String.from("methods of lists are for each element type; write `impl []T { ... }` or `impl List[T] { ... }`"))
+            return
+        }
+        for j in 0..<d.itemsLen {
+            let mdid = ast.u32Pool[(d.itemsStart + j).usize]
+            let m = ast.decls[mdid].clone
+            if m.name == NO_ID { continue }
+            let name = ast.strs[m.name].clone
+            let self0 = if m.itemsLen > 0 { ast.u32Pool[m.itemsStart] } else { NO_ID }
+            if self0 == NO_ID || !ast.params[self0].isSelf {
+                self.err(mut diags, m.sp, move quote3("`", name, "` of `impl ", shown.clone, "` needs a receiver; write a function without `impl`"))
+                continue
+            }
+            let mode = ast.params[self0].mode
+            if ofSlice && mode == ParamMode.Move {
+                self.err(mut diags, m.sp, move String.from("a `[]T` only borrows its elements, so its methods cannot take it over; use `impl List[T]`"))
+                continue
+            }
+            var tn = TypeNode{kind: if ofSlice { TypeKind.Slice } else { TypeKind.Named }, sp: ast.params[self0].sp}
+            if ofSlice {
+                tn.elemId = elem
+                tn.isMut = mode == ParamMode.Mut
+                ast.params[self0].mode = ParamMode.Read // as for a parameter `mut xs: []T`
+            } else {
+                tn.name = d.targetName
+                tn.argsStart = d.targsStart
+                tn.argsLen = 1
+            }
+            ast.params[self0].typeId = ast.addType(tn)
+            var tps = List[u32].new
+            tps.push(ast.types[elem].name)
+            tps.push(NO_ID)
+            for i in 0..<m.tparamsLen { tps.push(ast.u32Pool[(m.tparamsStart + i).usize]) }
+            let sl = ast.commitU32s(tps)
+            ast.decls[mdid].tparamsStart = sl.0
+            ast.decls[mdid].tparamsLen = sl.1
+            let key = f"{target}.{name}"
+            if self.genericMethods.has(key) {
+                self.err(mut diags, m.sp, move quote3("duplicate method `", name, "` of `", shown.clone, "`"))
+                continue
+            }
+            self.genericMethods[move key] = mdid
+            self.genericNames[move name.clone] = true
+        }
+    }
+
+    // Finds the method `name` of `impl List[T]` or `impl []T` for a receiver of the type `t`. A list
+    // and an array have the methods of `[]T` too.
+    fn listMethodDecl(t: u32, name: Str) -> u32 {
+        if t == NO_ID || !self.genericNames.has(name.toString) { return NO_ID }
+        let k = self.prog.types.kindOf(t)
+        if k != TyKind.List && k != TyKind.Slice && k != TyKind.Array { return NO_ID }
+        if k == TyKind.List && self.genericMethods[f"List.{name}"] is did: u32 { return did }
+        self.genericMethods[f"{SLICE_IMPL}.{name}"] or NO_ID
+    }
+
+    // Checks the call of a method that `listMethodDecl` finds, and returns its function, or NO_ID.
+    mut fn listMethod(mut ast: Ast, eid: u32, t: u32, name: Str, mut diags: DiagBag) -> u32 {
+        let did = self.listMethodDecl(t, name)
+        if did == NO_ID { return NO_ID }
+        let ex = ast.exprs[eid]
+        let elem = self.prog.types.infos[t].elem
+        var targs = List[u32].new
+        var cargs = List[u64].new
+        targs.push(elem)
+        let index = if ex.kind == ExprKind.MethodCall { ex.rhsId } else { NO_ID }
+        self.genericArgs(mut ast, did, ex, index, 1, mut targs, mut cargs, mut diags)
+        let p0 = ast.params[ast.u32Pool[ast.decls[did].itemsStart]]
+        let ofSlice = ast.types[p0.typeId].kind == TypeKind.Slice
+        let owner = if ofSlice { self.prog.types.makeSlice(elem, false) } else { t }
+        let fid = self.instantiateFunc(mut ast, did, owner, String.from(if ofSlice { "Slice_T" } else { "List_T" }), true, targs, cargs, ex.sp, mut diags)
+        if ofSlice {
+            let want = self.prog.funcParams[self.prog.funcs[fid].paramsStart].typeId
+            var recv = ex.lhsId
+            let sp = ast.exprs[recv].sp
+            let k = self.prog.types.kindOf(t)
+            if k != TyKind.Slice && self.prog.isTemporary(ast, recv) {
+                // the value lives until the call ends
+                if self.prog.types.isMutSlice(want) {
+                    self.errCode(mut diags, "E0305", sp, move String.from("this would change a temporary value; give the value a name first"))
+                } else if typeIsSecondClass(self.prog, self.prog.funcs[fid].retType, 0) || (k == TyKind.Array && self.prog.needsDrop(t)) {
+                    self.errCode(mut diags, "E0305", sp, move String.from("the call borrows a temporary value, which ends here; give the value a name first"))
+                }
+            }
+            if k != TyKind.Slice {
+                // the slice of the whole list
+                var sl = mkEmptyExpr(ExprKind.SliceRange, sp)
+                sl.lhsId = recv
+                recv = ast.addExpr(sl)
+                self.syncProgTables(ast)
+                self.prog.exprTypes[recv] = want
+                ast.exprs[eid].lhsId = recv
+            } else if self.prog.types.isMutSlice(want) && ast.exprs[recv].kind == ExprKind.SliceRange {
+                let _ = self.checkExpr(mut ast, recv, want, mut diags)
+            }
+            if self.prog.types.isMutSlice(want) && !self.prog.types.isMutSlice(self.prog.exprTypes[recv]) {
+                self.err(mut diags, sp, move quote1("`", name.toString, "` changes the elements, and this `[]T` can only be read"))
+            } else {
+                let _ = self.unifyAssign(mut ast, want, recv, sp, mut diags)
+            }
+        }
+        self.prog.exprRes[eid] = mkExprRes(ResKind.Method, fid, NO_ID, false)
+        fid
     }
 
     // Finds a method of `Str` for a receiver that is a `String`, and makes the receiver `s.asStr`.
@@ -5332,7 +5520,9 @@ impl CheckerState {
             ExprKind.Closure => {
                 let hasExpFn = expected != NO_ID && expected != TY_ERROR && self.prog.types.kindOf(expected) == TyKind.FnPtr
                 var expRet = NO_ID
-                if hasExpFn {
+                let inferRet = self.inferRet
+                self.inferRet = false
+                if hasExpFn && !inferRet {
                     expRet = self.prog.types.infos[expected].elem
                 }
                 let pstart = self.prog.funcParams.len.u32
@@ -5352,7 +5542,7 @@ impl CheckerState {
                         if !pn.hasExplicitMode {
                             if epm == 1 { pm = ParamMode.Mut } else if epm == 2 { pm = ParamMode.Move }
                         }
-                    } else {
+                    } else if expected != TY_ERROR {
                         self.err(mut diags, pn.sp, move String.from("closure parameter type cannot be inferred; add a type annotation"))
                     }
                     let pnm = if pn.name != NO_ID { ast.strs[pn.name].clone } else { String.from("_") }
@@ -6339,7 +6529,7 @@ impl CheckerState {
     fn hasGenericMethod(tid: u32, name: String) -> bool {
         var key = self.prog.types.mangleOf(tid)
         key.push(f".{name}")
-        self.genericMethods.has(key)
+        self.genericMethods.has(key) || self.listMethodDecl(tid, name) != NO_ID
     }
 
     mut fn checkOsCall(mut ast: Ast, eid: u32, member: String, argsStart: u32, argsLen: u32, sp: Span, mut diags: DiagBag) -> u32 {
@@ -7241,6 +7431,11 @@ impl CheckerState {
             }
             none => {}
         }
+        let lfid = self.listMethod(mut ast, eid, rt, method, mut diags)
+        if lfid != NO_ID {
+            self.checkCallArgsAgainst(mut ast, lfid, false, ex.itemsStart, ex.itemsLen, ex.sp, mut diags)
+            return self.prog.funcs[lfid].retType
+        }
         // Generic / interface-parameter method lookup
         if self.genericMethods[mkey] {
             mdid: u32 => {
@@ -7379,7 +7574,7 @@ impl CheckerState {
 
     fn checkDroppedParens(fid: u32, sp: Span, name: String, mut diags: DiagBag) {
         let fi = self.prog.funcs[fid]
-        if fi.paramsLen == 0 || self.prog.funcParams[fi.paramsStart].mode != ParamMode.Read {
+        if fi.paramsLen == 0 || self.prog.funcParams[fi.paramsStart].mode != ParamMode.Read || self.prog.types.isMutSlice(self.prog.funcParams[fi.paramsStart].typeId) {
             self.requireParens(mut diags, sp, name)
         }
     }
@@ -7954,6 +8149,11 @@ impl CheckerState {
                 return self.prog.funcs[fid].retType
             }
             none => {}
+        }
+        let lfid = self.listMethod(mut ast, eid, tt, field, mut diags)
+        if lfid != NO_ID {
+            if self.prog.funcs[lfid].paramsLen != 1 { self.err(mut diags, ex.sp, move f"argument count mismatch in call to `{field}`") } else { self.checkDroppedParens(lfid, ex.sp, field, mut diags) }
+            return self.prog.funcs[lfid].retType
         }
         // 4. 0-arg built-in method
         let bm = self.checkBuiltinMethod(mut ast, eid, ex.lhsId, tt, field.clone, 0, 0, ex.sp, mut diags)
@@ -8716,11 +8916,13 @@ pub fn checkFiles(sm: SourceMap, mut ast: Ast, mut diags: DiagBag) -> CheckedPro
         monoFuncs: Map[String, u32].new,
         typeSubst: Map[String, u32].new,
         patMut: false,
+        bodySite: none,
         siteSp: makeSpan(0, 0, 0),
         hasSite: false,
         constSubst: Map[String, u64].new,
         constSubstTypes: Map[String, u32].new,
         loopWants: List[u32].new,
+        inferRet: false,
         mutArg: NO_ID,
         warned: Map[u32, u32].new,
         loopTypes: Map[u32, u32].new,

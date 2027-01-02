@@ -5697,6 +5697,16 @@ impl Codegen {
             return self.emitPtrForRead(ast, prog, aid, mut decls, mut temps)
         }
         if prog.exprBorrow[aid] == TY_STR { return self.emitAsStr(ast, prog, aid, mut decls, mut temps) }
+        let ex = ast.exprs[aid]
+        if ex.kind == ExprKind.SliceRange && ex.extraId == NO_ID && ex.rhsId == NO_ID && self.isOwnedRvalue(ast, prog, ex.lhsId) {
+            // the receiver of a method of `[]T`, which lives until the call ends
+            let lt = prog.exprTypes[ex.lhsId]
+            if prog.types.kindOf(lt) == TyKind.List {
+                let value = self.emitExpr(ast, prog, ex.lhsId)
+                let list = self.addTemp(prog, lt, "st", value, true, mut decls, mut temps)
+                return f"({sliceCname(prog, prog.exprTypes[aid])}){{ .ptr = {list}.ptr, .len = {list}.len }}"
+            }
+        }
         self.emitInitVal(ast, prog, ptid, aid)
     }
 

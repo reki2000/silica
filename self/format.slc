@@ -455,7 +455,8 @@ pub fn formatSource(path: String, src: String, mut diags: DiagBag) -> (String, b
                 out.push("    ")
             }
         } else if i > 0 {
-            if needSpaceBetween(items[i - 1], items[i], prev2Kind) {
+            let ofSlice = prevKind == TokKind.Impl && i + 1 < items.len && items[i + 1].kind == TokKind.RBracket // `impl []T`
+            if ofSlice || needSpaceBetween(items[i - 1], items[i], prev2Kind) {
                 out.push(' ')
             }
         }

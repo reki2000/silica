@@ -1,0 +1,85 @@
+package list
+
+// The sorting methods keep the order of equal elements and only swap elements, so they work for
+// elements that own memory too, and need no memory. The time is O(n log² n).
+
+impl []T {
+    /// Sorts numbers or strings, the smallest first.
+    pub mut fn sort() {
+        mergeSort(mut self, fn(a, b) => a < b)
+    }
+
+    /// Sorts by the number or string that `key` gives for an element, the smallest first.
+    pub mut fn sortBy[K](key: fn(T) -> K) {
+        mergeSort(mut self, fn(a, b) => key(a) < key(b))
+    }
+
+    /// Sorts so that `a` comes before `b` where `before(a, b)`.
+    pub mut fn sortWith(before: fn(T, T) -> bool) {
+        mergeSort(mut self, before)
+    }
+}
+
+fn mergeSort[T](mut xs: []T, before: fn(T, T) -> bool) {
+    let n = xs.len
+    var size: usize = 16
+    var lo: usize = 0
+    for lo < n {
+        insertionSort(mut xs, lo, (lo + size).min(n), before)
+        lo += size
+    }
+    for size < n {
+        lo = 0
+        for lo + size < n {
+            symMerge(mut xs, lo, lo + size, (lo + 2 * size).min(n), before)
+            lo += 2 * size
+        }
+        size = size * 2
+    }
+}
+
+fn insertionSort[T](mut xs: []T, lo: usize, hi: usize, before: fn(T, T) -> bool) {
+    for i in lo + 1..<hi {
+        var j = i
+        for j > lo && before(xs[j], xs[j - 1]) {
+            xs.swapAt(j, j - 1)
+            j -= 1
+        }
+    }
+}
+
+// Merges the sorted ranges lo..<mid and mid..<hi in place (SymMerge, Kim & Kutzner 2004).
+fn symMerge[T](mut xs: []T, lo: usize, mid: usize, hi: usize, before: fn(T, T) -> bool) {
+    if lo >= mid || mid >= hi || !before(xs[mid], xs[mid - 1]) { return }
+    if hi - lo == 2 {
+        xs.swapAt(lo, mid)
+        return
+    }
+    let half = lo + (hi - lo) / 2
+    let n = half + mid
+    var start = if mid > half { n - hi } else { lo }
+    var r = if mid > half { half } else { mid }
+    let p = n - 1
+    for start < r {
+        let c = start + (r - start) / 2
+        if !before(xs[p - c], xs[c]) { start = c + 1 } else { r = c }
+    }
+    let end = n - start
+    if start < mid && mid < end {
+        reverse(mut xs, start, mid)
+        reverse(mut xs, mid, end)
+        reverse(mut xs, start, end)
+    }
+    symMerge(mut xs, lo, start, half, before)
+    symMerge(mut xs, half, end, hi, before)
+}
+
+fn reverse[T](mut xs: []T, lo: usize, hi: usize) {
+    var i = lo
+    var j = hi
+    for i + 1 < j {
+        j -= 1
+        xs.swapAt(i, j)
+        i += 1
+    }
+}

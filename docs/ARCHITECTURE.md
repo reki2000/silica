@@ -8,7 +8,7 @@ This document describes the layout, compilation pipeline, determinism guarantees
 | :--- | :--- |
 | `self/` | Self-hosted compiler written in Silica (`package slc`, 18 files: `span`, `token`, `lexer`, `ast`, `parser`, `pat`, `types`, `checker`, `validate`, `borrowck`, `codegen`, `bindgen`, `format`, `json`, `lsp`, `lsp_query`, `version`, `main`). `version.slc` is the single source of truth for the compiler version |
 | `bootstrap/slc_boot.c` | Frozen portable C snapshot emitted from the verified fixed-point compiler |
-| `stdlib/` | Built-in standard libraries (`stdlib/alu/`, `stdlib/text/`, `stdlib/thread/` with C pthread runtime, `stdlib/gpu/`) |
+| `stdlib/` | Built-in standard libraries (`stdlib/alu/`, `stdlib/list/`, `stdlib/text/`, `stdlib/thread/` with C pthread runtime, `stdlib/gpu/`) |
 | `examples/` | Reference programs (`sm83` + Dart FFI host, `boids_flutter`, `mini_lang`, `jit_vm`) |
 | `tests/` | Syntax (`tests/syntax/`), checker (`tests/check/`), runnable (`tests/run/`), and diagnostic UI (`tests/ui/`) test suites |
 | `scripts/` | Self-hosted test runner (`scripts/test-selfhost.sh`) |

@@ -1027,6 +1027,16 @@ fn pushMembers(mut out: String, an: Analysis, did: u32, isOtherPkg: bool) {
     }
 }
 
+// Adds the methods of the `impl` blocks for a built-in type.
+fn pushBuiltinImpls(mut out: String, an: Analysis, fid: u32, target: Str) {
+    let ms = methodsOf(an, target.toString)
+    for i in 0..<ms.len {
+        let m = an.ast.decls[ms[i]].clone
+        if isStatic(an, ms[i]) || (!m.isPub && pkgOfFile(an.ast, m.sp.fileId) != pkgOfFile(an.ast, fid)) { continue }
+        pushItem(mut out, nameAt(an.ast, m.name), declText(an, ms[i]), 2)
+    }
+}
+
 // Adds the members of the value `base`.
 fn completeMember(mut out: String, an: Analysis, fid: u32, base: u32) {
     if base == NO_ID || base.usize >= an.prog.exprTypes.len { return }
@@ -1057,4 +1067,8 @@ fn completeMember(mut out: String, an: Analysis, fid: u32, base: u32) {
         }
         _ => {}
     }
+    if ti.kind == TyKind.String { pushBuiltinImpls(mut out, an, fid, "String") }
+    if ti.kind == TyKind.String || ti.kind == TyKind.Str { pushBuiltinImpls(mut out, an, fid, "Str") }
+    if ti.kind == TyKind.List { pushBuiltinImpls(mut out, an, fid, "List") }
+    if ti.kind == TyKind.List || ti.kind == TyKind.Slice || ti.kind == TyKind.Array { pushBuiltinImpls(mut out, an, fid, SLICE_IMPL) }
 }
