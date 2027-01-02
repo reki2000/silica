@@ -82,6 +82,28 @@ impl Names {
     }
 }
 
+// The pairs of a slice, which `next` lends for writing.
+type Pairs = (xs: mut []u32, at: usize)
+
+impl Pairs {
+    fn iter() -> Pairs = (xs: self.xs, at: self.at)
+
+    mut fn next() -> mut []u32 | None {
+        if at + 2 > xs.len { return none }
+        at += 2
+        xs[at - 2..<at]
+    }
+}
+
+// `next` gives a `mut []u32`, so the body can write through `p`.
+fn swapPairs(mut xs: []u32) {
+    let all: Pairs = (xs: xs, at: 0)
+    for i, p in all {
+        p.swapAt(0, 1)
+        p[0] += i.u32
+    }
+}
+
 fn sum[T](xs: List[T], f: fn(T) -> u32) -> u32 {
     var out: u32 = 0
     for x in xs { out += f(x) }
@@ -232,6 +254,12 @@ fn closures() {
     assertEq(hits[0] * 10 + hits[1], 21)
 }
 
+fn mutSlices() {
+    var xs: [4]u32 = [1, 2, 3, 4]
+    swapPairs(mut xs)
+    assertEq(xs[0] * 1000 + xs[1] * 100 + xs[2] * 10 + xs[3], 2153)
+}
+
 fn literals() {
     assertEq('あ', 0x3042)
     assertEq('\u{1F600}', 0x1F600)
@@ -254,6 +282,7 @@ fn main() {
     ranges()
     order()
     closures()
+    mutSlices()
     literals()
     os.println("iterators ok")
 }

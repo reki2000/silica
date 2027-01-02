@@ -116,6 +116,8 @@ fn cIdent(name: String) -> String {
     if isCKeyword(name) {
         return f"slc_v_{name}"
     }
+    if name.eqStr(LOOP_ITER) { return "slc_loop_iter".toString }
+    if name.eqStr(LOOP_INDEX) { return "slc_loop_index".toString }
     name.clone
 }
 

@@ -307,11 +307,11 @@ impl Bus for CpuBus {
   - Condition-only: `for cond { ... }`
   - Infinite: `for { ... }`
   - Half-open range: `for i in 0..<n { ... }`
-  - Inclusive range: `for i in 0..=n { ... }`
+  - Inclusive range: `for i in 0..=n { ... }`. A loop over a range has one name (`E0201` for `for i, j in a..<b`).
   - The variable of a range has the type of the bounds. When both bounds are untyped constants, as in `0..<4`, the first use that needs another integer type than `usize`, such as `f(i)` for a `u32` parameter or `sum += i`, gives the type, if the bounds fit in it. Otherwise it is `usize`.
   - Collection: `for x in coll { ... }` or `for i, x in coll { ... }` (`[N]T`, `[]T`, `mut []T`, `List[T]`, and `String` and `Str`, which give bytes)
   - Map: `for k, v in m { ... }`. Both names are read borrows, the order is not specified, and `m` cannot change in the loop (`E0302`). Write `_` for a name that is not needed.
-  - Any other type that has the method `fn iter()`: the loop calls `iter` once, and then `mut fn next() -> T | None` of its result until that gives `none`. Only `none` ends the loop, so with `T | IoErr | None` the variable is a `T | IoErr`. In `for i, x in e`, `i` counts from 0. An iterator itself has `fn iter() -> Self = self`:
+  - Any other type that has the method `fn iter()`: the loop calls `iter` once, and then `mut fn next() -> T | None` of its result until that gives `none`. Only `none` ends the loop, so with `T | IoErr | None` the variable is a `T | IoErr`. In `for i, x in e`, `i` counts from 0. The type of `next` decides what the body can change: through a `mut []T` it can write the elements, through a `[]T` it cannot (`E0201`). The variable itself never changes, and the body has no name for the iterator. An iterator itself has `fn iter() -> Self = self`:
 
     ```silica
     type Countdown = (from: u32, step: u32)

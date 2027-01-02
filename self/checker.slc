@@ -3626,7 +3626,8 @@ impl CheckerState {
     //
     //     { var it = e.iter(); var n: usize = 0; for { let x = it.next() or break; let i = n; n += 1; { body } } }
     //
-    // so that the other passes need no rule for it. Returns `false` after an error.
+    // so that the other passes need no rule for it. No source text can name `it` and `n`, so the body
+    // cannot move the loop. Returns `false` after an error.
     mut fn expandForIn(mut ast: Ast, sid: u32, s: StmtNode, t: u32, mut diags: DiagBag) -> bool {
         let sp = ast.exprs[s.lhsId].sp
         let iterFn = self.findMethod(t, "iter")
@@ -3655,7 +3656,7 @@ impl CheckerState {
         }
 
         let itName = ast.internStr(move String.from(LOOP_ITER))
-        let nName = ast.internStr(move String.from("__slc_index"))
+        let nName = ast.internStr(move String.from(LOOP_INDEX))
         var outer = List[u32].new
         var inner = List[u32].new
 
@@ -4177,6 +4178,10 @@ impl CheckerState {
                     } else if lt == TY_UNTYPED_INT {
                         self.coerceExpr(mut ast, iterEx.lhsId, rt)
                         bt = rt
+                    }
+                    if s.keyName != NO_ID {
+                        self.err(mut diags, iterEx.sp, move String.from("a loop over a range has one name, as in `for i in a..<b`"))
+                        bt = TY_ERROR
                     }
                     elemTid = bt
                     self.prog.exprTypes[s.lhsId] = elemTid

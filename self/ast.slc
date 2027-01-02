@@ -162,9 +162,10 @@ enum CascadeStepKind {
     Call
 }
 
-// No source text can give this name.
+// No source text can give these names.
 const CASCADE_TARGET: Str = "cascade target"
-const LOOP_ITER: Str = "__slc_iter" // the iterator of a `for` over a type with `iter`
+const LOOP_ITER: Str = "loop iterator" // the iterator of a `for` over a type with `iter`
+const LOOP_INDEX: Str = "loop index"   // its counter, for `for i, x in e`
 
 // All *_start / *_len slices refer to contiguous ID lists stored in Ast.u32Pool.
 

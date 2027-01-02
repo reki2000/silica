@@ -3002,3 +3002,50 @@ fn f() -> Str {
     for h in it { return h }
     ""
 }
+=== range_with_two_names E0201
+package a
+fn f() {
+    for i, j in 5..<8 { let _ = i + j }
+}
+=== loop_iterator_has_no_name E0201
+package a
+type Count = (n: u32, step: u32)
+impl Count {
+    fn iter() -> Count = self
+    mut fn next() -> u32 | None { n }
+}
+fn f(c: Count) {
+    for x in c { let _ = __slc_iter.next() }
+}
+=== loop_read_slice_cannot_change E0201
+package a
+type Rows = (xs: []u32, at: usize)
+impl Rows {
+    fn iter() -> Rows = self
+    mut fn next() -> []u32 | None {
+        if at + 2 > xs.len { return none }
+        at += 2
+        xs[at - 2..<at]
+    }
+}
+fn f(v: []u32) {
+    let r: Rows = (xs: v, at: 0)
+    for p in r { p[0] = 1 }
+}
+=== loop_mut_slice_kept_after_step E0301 E0302
+package a
+type Rows = (xs: mut []u32, at: usize)
+impl Rows {
+    fn iter() -> Rows = (xs: self.xs, at: self.at)
+    mut fn next() -> mut []u32 | None {
+        if at + 2 > xs.len { return none }
+        at += 2
+        xs[at - 2..<at]
+    }
+}
+fn f(mut v: []u32) {
+    let r: Rows = (xs: v, at: 0)
+    var last: mut []u32 = v[0..<0]
+    for p in r { last = p }
+    last[0] = 1
+}
