@@ -108,6 +108,18 @@ enum InlineMode {
     Never
 }
 
+// Names the use of a generic function after an error in its body.
+fn siteError(prog: CheckedProg, nameId: u32, site: Span, mut diags: DiagBag) {
+    diags.error("E0201", site, move quote1("`", prog.strs[nameId], "` does not work with the types of this use, as the error before this one shows"))
+}
+
+// The use in the program that needs the body `bodyId` of a generic function.
+struct BodySite {
+    bodyId: u32
+    nameId: u32
+    site: Span
+}
+
 struct FuncInfo {
     nameId: u32
     mangledId: u32
@@ -215,6 +227,8 @@ struct CheckedProg {
     caseRes: List[CaseRes]
     stateErrTid: u32
     closureCaps: List[ClosureCap]
+    bodySites: List[BodySite] // in the order of `bodyId`
+    parsedExprs: u32          // the expressions after these are copies for generic functions
     usesThreads: bool
     usesFma: bool
     usesGpu: bool
@@ -1229,6 +1243,8 @@ fn newCheckedProg(mut ast: Ast) -> CheckedProg {
         caseRes: move caseRes,
         stateErrTid: NO_ID,
         closureCaps: List[ClosureCap].new,
+        bodySites: List[BodySite].new,
+        parsedExprs: ast.exprs.len.u32,
         usesThreads: false,
         usesFma: false,
         usesGpu: false,
@@ -1305,8 +1321,10 @@ impl CheckerState {
                 none => {}
             }
         }
+        let site = self.bodySite or sp
+        self.prog.bodySites.push(BodySite{bodyId: self.prog.funcs[fid].bodyId, nameId: self.prog.funcs[fid].nameId, site: site})
         self.pending.push(PendingBody{
-            funcId: fid, fileId: fileId, site: self.bodySite or sp,
+            funcId: fid, fileId: fileId, site: site,
             typesStart: ts, typesLen: self.pendingTypes.len.u32 - ts,
             constsStart: cs, constsLen: self.pendingConsts.len.u32 - cs,
         })
@@ -1336,7 +1354,7 @@ impl CheckerState {
             let at = diags.items.len
             self.checkFuncBody(mut ast, pb.funcId, mut diags)
             if diags.errCount != errs && diags.items[at].sp.fileId != pb.site.fileId {
-                self.err(mut diags, pb.site, move quote1("`", self.prog.strs[self.prog.funcs[pb.funcId].nameId], "` does not work with the types of this use, as the error before this one shows"))
+                siteError(self.prog, self.prog.funcs[pb.funcId].nameId, pb.site, mut diags)
             }
         }
         self.bodySite = none
@@ -2098,6 +2116,7 @@ impl CheckerState {
         var types = Map[String, u32].new
         var consts = Map[String, u64].new
         let given = targs.len.u32 * 2
+        let elem = if targs.isEmpty { NO_ID } else { targs[0] } // the type of the elements, for a method of lists
         for i in 0..<targs.len { types[move ast.strs[ast.u32Pool[ast.decls[did].tparamsStart.usize + i * 2]].clone] = targs[i] }
         let tpStart = ast.decls[did].tparamsStart + given
         let tpLen = ast.decls[did].tparamsLen - given
@@ -2132,7 +2151,9 @@ impl CheckerState {
                 argTypes.push(TY_VOID) // the other arguments give the types of its parameters
                 continue
             }
-            let at = self.checkExpr(mut ast, aid, NO_ID, mut diags)
+            // `.A` is a member of the elements of the list
+            let want = if elem != NO_ID && ast.exprs[aid].kind == ExprKind.EnumShorthand { elem } else { NO_ID }
+            let at = self.checkExpr(mut ast, aid, want, mut diags)
             argTypes.push(at)
             if at == TY_ERROR { hasError = true }
             if i + skip < pLen && !self.prog.types.isUntyped(at) {
@@ -2142,7 +2163,12 @@ impl CheckerState {
         }
         for i in 0..<ex.itemsLen {
             if i + skip < pLen && self.prog.types.isUntyped(argTypes[i]) {
-                let fallback = if argTypes[i] == TY_UNTYPED_FLOAT { TY_F64 } else { TY_U64 }
+                var fallback = if argTypes[i] == TY_UNTYPED_FLOAT { TY_F64 } else { TY_U64 }
+                if elem != NO_ID {
+                    // a number for a list of `i32` or `f32` can be compared with the elements
+                    let ei = self.prog.types.infos[elem]
+                    if ei.kind == TyKind.Float { fallback = elem } else if ei.kind == TyKind.Int && ei.isSigned && fallback == TY_U64 { fallback = TY_I64 }
+                }
                 let pn = ast.params[ast.u32Pool[(pStart + i + skip).usize]]
                 self.inferPatternType(ast, pn.typeId, fallback, mut types, mut consts)
             }

@@ -994,6 +994,11 @@ for want in '"hoverProvider":true' \
     if grep -qF -- "$want" <<<"$out"; then pass; else fail "slc lsp has no $want"; fi
 done
 
+# an error in a generic function of another file also names the call
+printf 'package main\nimport std.list\nstruct P { n: u32 }\nfn main() {\n    let l = List[P].new\n    let b = l.contains(P{n: 1})\n}\n' >"$TMPDIR/site.slc"
+out="$("$SLC" check "$TMPDIR/site.slc" 2>&1)" || true
+if grep -qF "site.slc:6:13" <<<"$out"; then pass; else fail "the error names no call: $out"; fi
+
 cat >"$TMPDIR/bind_src.slc" <<'EOF'
 package demo
 @repr(c)

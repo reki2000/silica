@@ -373,6 +373,17 @@ fn findCall(ast: Ast, prog: CheckedProg, eid: u32) -> u32 {
 }
 
 // Checks each expression with the type that it has in the end.
+// Names the use of the generic function of another file that the expression `eid` with an error is in.
+fn reportSite(ast: Ast, prog: CheckedProg, eid: u32, mut diags: DiagBag) {
+    if eid < prog.parsedExprs { return }
+    for i in 0..<prog.bodySites.len {
+        let b = prog.bodySites[i]
+        if b.bodyId < eid { continue } // a body comes after its parts
+        if b.site.fileId != ast.exprs[eid].sp.fileId { siteError(prog, b.nameId, b.site, mut diags) }
+        return
+    }
+}
+
 fn checkValues(ast: Ast, prog: CheckedProg, mut diags: DiagBag) {
     for i in 0..<prog.consts.len {
         let c = findCall(ast, prog, prog.consts[i].valExpr)
@@ -388,7 +399,12 @@ fn checkValues(ast: Ast, prog: CheckedProg, mut diags: DiagBag) {
         let ex = ast.exprs[i]
         if ex.kind == ExprKind.Unary && ex.uOp == UnaryOp.Neg && ex.lhsId != NO_ID && ast.exprs[ex.lhsId].kind == ExprKind.IntLit { negated[ex.lhsId] = 1 }
     }
+    var errs = diags.errCount
     for i in 0..<ast.exprs.len {
+        if diags.errCount != errs {
+            reportSite(ast, prog, i.u32 - 1, mut diags)
+            errs = diags.errCount
+        }
         let ex = ast.exprs[i]
         let t = prog.exprTypes[i]
         if t == TY_ERROR || t == NO_ID { continue }
