@@ -313,3 +313,8 @@ const S: Str = "\u3042"
 === escape_u_too_long
 package a
 const S: Str = "\u{0000041}"
+=== loop_mut_on_the_index
+package a
+fn f() {
+    for mut i, x in xs {}
+}

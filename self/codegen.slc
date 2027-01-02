@@ -118,6 +118,9 @@ fn cIdent(name: String) -> String {
     }
     if name.eqStr(LOOP_ITER) { return "slc_loop_iter".toString }
     if name.eqStr(LOOP_INDEX) { return "slc_loop_index".toString }
+    if name.eqStr(LOOP_OUT) { return "slc_loop_out".toString }
+    if name.eqStr(LOOP_KEY) { return "slc_loop_key".toString }
+    if name.eqStr(LOOP_ELEM) { return "slc_loop_elem".toString }
     name.clone
 }
 
@@ -331,6 +334,8 @@ fn mathFnName(op: u32) -> Str {
         _ => "fma"
     }
 }
+
+fn isContainer(k: TyKind) -> bool = k == TyKind.Slice || k == TyKind.List || k == TyKind.Map
 
 fn sliceCname(prog: CheckedProg, tid: u32) -> String {
     f"slc_slice_{typeMangleStr(prog, tid)}"
@@ -1040,6 +1045,24 @@ impl Codegen {
         }
     }
 
+    // Writes the C struct of a slice, a `List` or a `Map`. One that points to arrays waits for the
+    // types of the elements (`late`).
+    fn emitContainer(prog: CheckedProg, tid: u32, late: bool, mut out: String) {
+        let ti = prog.types.infos[tid]
+        let elem = if ti.kind == TyKind.Map { ti.val } else { ti.elem }
+        if (prog.types.kindOf(elem) == TyKind.Array) != late { return }
+        let cn = cTypeStr(prog, tid)
+        out.push(f"struct {cn} {{ ")
+        if ti.kind {
+            TyKind.Slice => {
+                if !ti.isMut { out.push("const ") }
+                out.push(f"{cPtrDecl(prog, elem, String.from("ptr"))}; size_t len; }};\n")
+            }
+            TyKind.List => out.push(f"{cPtrDecl(prog, elem, String.from("ptr"))}; size_t len; size_t cap; }};\n")
+            _ => out.push(f"uint8_t* states; {cTypeStr(prog, ti.key)}* keys; {cPtrDecl(prog, elem, String.from("vals"))}; size_t len; size_t cap; size_t tomb; }};\n")
+        }
+    }
+
     mut fn visitValueType(prog: CheckedProg, tid: u32) {
         if tid == NO_ID || tid.usize >= self.typeSeen.len {
             return
@@ -1050,6 +1073,14 @@ impl Codegen {
         let ti = prog.types.infos[tid]
         if ti.kind == TyKind.Array {
             self.visitValueType(prog, ti.elem)
+            return
+        }
+        if isContainer(ti.kind) && prog.types.kindOf(if ti.kind == TyKind.Map { ti.val } else { ti.elem }) == TyKind.Array {
+            // C needs the whole element type for a pointer to an array of it
+            self.typeSeen[tid] = 1
+            self.visitValueType(prog, if ti.kind == TyKind.Map { ti.val } else { ti.elem })
+            self.typeSeen[tid] = 2
+            self.valueOrder.push(tid)
             return
         }
         if ti.kind != TyKind.Struct && ti.kind != TyKind.Tuple && ti.kind != TyKind.Option && ti.kind != TyKind.Union &&
@@ -1154,6 +1185,16 @@ impl Codegen {
                     }
                 }
                 _ => {}
+            }
+        }
+        // The helpers of a `List` and a `Map` use these types, also when the program calls none of them.
+        for i in 0..<prog.types.infos.len {
+            let ti = prog.types.infos[i]
+            if ti.kind == TyKind.List {
+                let _ = prog.types.makeOption(ti.elem)
+                let _ = prog.types.makeSlice(ti.elem, false)
+            } else if ti.kind == TyKind.Map {
+                let _ = prog.types.makeOption(ti.val)
             }
         }
         // Compute drop flags & deterministic type lists in exact TypeId order.
@@ -1634,7 +1675,7 @@ impl Codegen {
         // Forward typedef structs
         for i in 0..<self.valueOrder.len {
             let tid = self.valueOrder[i]
-            if optionNiche(prog, tid) != 0 { continue }
+            if optionNiche(prog, tid) != 0 || isContainer(prog.types.kindOf(tid)) { continue }
             let cn = cTypeStr(prog, tid)
             out.push(f"typedef struct {cn} {cn};\n")
         }
@@ -1722,28 +1763,9 @@ impl Codegen {
             }
         }
         // Slice / List / Map structs
-        for i in 0..<self.sliceTids.len {
-            let tid = self.sliceTids[i]
-            let ti = prog.types.infos[tid]
-            let cn = sliceCname(prog, tid)
-            out.push(f"struct {cn} {{ ")
-            if !ti.isMut {
-                out.push("const ")
-            }
-            out.push(f"{cPtrDecl(prog, ti.elem, String.from("ptr"))}; size_t len; }};\n")
-        }
-        for i in 0..<self.listTids.len {
-            let tid = self.listTids[i]
-            let ti = prog.types.infos[tid]
-            let cn = listCname(prog, tid)
-            out.push(f"struct {cn} {{ {cPtrDecl(prog, ti.elem, String.from("ptr"))}; size_t len; size_t cap; }};\n")
-        }
-        for i in 0..<self.mapTids.len {
-            let tid = self.mapTids[i]
-            let ti = prog.types.infos[tid]
-            let cn = mapCname(prog, tid)
-            out.push(f"struct {cn} {{ uint8_t* states; {cTypeStr(prog, ti.key)}* keys; {cPtrDecl(prog, ti.val, String.from("vals"))}; size_t len; size_t cap; size_t tomb; }};\n")
-        }
+        for i in 0..<self.sliceTids.len { self.emitContainer(prog, self.sliceTids[i], false, mut out) }
+        for i in 0..<self.listTids.len { self.emitContainer(prog, self.listTids[i], false, mut out) }
+        for i in 0..<self.mapTids.len { self.emitContainer(prog, self.mapTids[i], false, mut out) }
         out.push('\n')
         // Value type definitions in topological order
         var emittedVals = Map[String, bool].new
@@ -1751,6 +1773,10 @@ impl Codegen {
             let tid = self.valueOrder[i]
             if optionNiche(prog, tid) != 0 { continue }
             let ti = prog.types.infos[tid]
+            if isContainer(ti.kind) {
+                self.emitContainer(prog, tid, true, mut out)
+                continue
+            }
             let cn = cTypeStr(prog, tid)
             if emittedVals.has(cn) { continue }
             emittedVals.set(cn.clone, true)

@@ -87,6 +87,7 @@ enum TypeKind {
     List
     Map
     ConstArg
+    Known // the type id `elemId` of the checker, in code that it makes
 }
 
 enum UnaryOp {
@@ -166,6 +167,9 @@ enum CascadeStepKind {
 const CASCADE_TARGET: Str = "cascade target"
 const LOOP_ITER: Str = "loop iterator" // the iterator of a `for` over a type with `iter`
 const LOOP_INDEX: Str = "loop index"   // its counter, for `for i, x in e`
+const LOOP_OUT: Str = "loop result"    // what `e.toList` and the like fill
+const LOOP_KEY: Str = "loop key"
+const LOOP_ELEM: Str = "loop element"
 
 // All *_start / *_len slices refer to contiguous ID lists stored in Ast.u32Pool.
 

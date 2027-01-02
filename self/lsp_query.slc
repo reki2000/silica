@@ -573,7 +573,7 @@ fn localsAt(an: Analysis, fid: u32, at: u32) -> List[LocalName] {
             k == TokKind.For => {
                 // `for i, v in xs`
                 var j = i + 1
-                for j < toks.len && (toks[j].kind == TokKind.Ident || toks[j].kind == TokKind.Comma || toks[j].kind == TokKind.Underscore) {
+                for j < toks.len && (toks[j].kind == TokKind.Ident || toks[j].kind == TokKind.Comma || toks[j].kind == TokKind.Underscore || toks[j].kind == TokKind.Mut) {
                     if tokText(an.sm, toks[j]) == "in" {
                         for n in i + 1..<j {
                             if toks[n].kind == TokKind.Ident { names.push(LocalName{sp: tokSpan(toks[n]), depth: depth + 1, arm: false, isParam: false}) }

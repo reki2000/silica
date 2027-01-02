@@ -3046,6 +3046,78 @@ impl Rows {
 fn f(mut v: []u32) {
     let r: Rows = (xs: v, at: 0)
     var last: mut []u32 = v[0..<0]
-    for p in r { last = p }
+    for mut p in r { last = p }
     last[0] = 1
 }
+=== loop_mut_missing E0201
+package a
+type Rows = (xs: mut []u32, at: usize)
+impl Rows {
+    fn iter() -> Rows = (xs: self.xs, at: self.at)
+    mut fn next() -> mut []u32 | None {
+        if at + 2 > xs.len { return none }
+        at += 2
+        xs[at - 2..<at]
+    }
+}
+fn f(mut v: []u32) {
+    let r: Rows = (xs: v, at: 0)
+    for p in r { p[0] = 1 }
+}
+=== loop_mut_missing_over_array E0201
+package a
+fn f(mut v: []u32, mut w: []u32) {
+    let rows: [2]mut []u32 = [v, w]
+    for p in rows { p[0] = 1 }
+}
+=== loop_mut_without_access E0201
+package a
+fn f(xs: List[u32]) {
+    for mut x in xs { let _ = x }
+}
+=== loop_mut_over_range E0201
+package a
+fn f() {
+    for mut i in 0..<3 { let _ = i }
+}
+=== loop_mut_variable_itself E0303
+package a
+type Rows = (xs: mut []u32, at: usize)
+impl Rows {
+    fn iter() -> Rows = (xs: self.xs, at: self.at)
+    mut fn next() -> mut []u32 | None {
+        if at + 2 > xs.len { return none }
+        at += 2
+        xs[at - 2..<at]
+    }
+}
+fn f(mut v: []u32) {
+    let r: Rows = (xs: v, at: 0)
+    for mut p in r { p = v }
+}
+=== collect_map_needs_pairs E0201
+package a
+struct Box { n: u32 }
+type It = (n: u32, at: u32)
+impl Box { fn iter() -> It = (n: n, at: 0) }
+impl It { mut fn next() -> u32 | None = none }
+fn f(b: Box) -> usize = b.toMap.len
+=== collect_string_needs_text E0201
+package a
+struct Box { n: u32 }
+type It = (n: u32, at: u32)
+impl Box { fn iter() -> It = (n: n, at: 0) }
+impl It { mut fn next() -> f32 | None = none }
+fn f(b: Box) -> usize = b.toString.len
+=== collect_list_of_slices E0201
+package a
+type It = (xs: []u32, at: usize)
+impl It {
+    fn iter() -> It = self
+    mut fn next() -> []u32 | None = none
+}
+fn f(it: It) -> usize = it.toList.len
+=== collect_without_iterator E0201
+package a
+struct Box { n: u32 }
+fn f(b: Box) -> usize = b.toList.len

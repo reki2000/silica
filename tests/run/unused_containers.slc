@@ -1,0 +1,17 @@
+package main
+
+// The program uses no value of these types, but the C code still has their helpers.
+struct Leaf {
+    key: u32
+}
+
+struct Node {
+    key: u32
+    kids: List[Node]
+    byKey: Map[u32, Leaf]
+    grid: List[[2]Leaf]
+}
+
+fn main() {
+    os.println("unused containers ok")
+}

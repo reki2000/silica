@@ -1,0 +1,133 @@
+package main
+
+import std.text
+
+struct Leaf {
+    key: u32
+    name: String
+}
+
+// Gives `0..<n`.
+type Count = (n: u32, at: u32)
+
+impl Count {
+    fn iter() -> Count = self
+
+    mut fn next() -> u32 | None {
+        if at == n { return none }
+        at += 1
+        at - 1
+    }
+}
+
+// Gives pairs that own memory.
+struct Table {
+    size: u32
+}
+
+type Rows = (size: u32, row: u32)
+
+impl Table {
+    fn iter() -> Rows = (size: size, row: 0)
+}
+
+impl Rows {
+    mut fn next() -> (String, Leaf) | None {
+        if row == size { return none }
+        row += 1
+        (f"k{row}", Leaf{key: row, name: f"n{row}"})
+    }
+}
+
+// Gives a `Leaf` that owns memory.
+struct Leaves {
+    size: u32
+}
+
+type LeafIter = (until: u32, leaf: u32)
+
+impl Leaves {
+    fn iter() -> LeafIter = (until: size, leaf: 0)
+}
+
+impl LeafIter {
+    mut fn next() -> Leaf | None {
+        if leaf == until { return none }
+        leaf += 1
+        Leaf{key: leaf, name: f"leaf{leaf}"}
+    }
+}
+
+fn total(xs: List[u32]) -> u32 {
+    var s: u32 = 0
+    for x in xs { s += x }
+    s
+}
+
+// The element type differs in each instance.
+fn size[I](it: I) -> usize = it.toList.len
+
+fn lists() {
+    let cs = "aあ".chars.toList
+    assertEq(cs.len, 2)
+    assertEq(cs[1], 0x3042)
+    let c: Count = (n: 5, at: 0)
+    assertEq(total(c.toList), 10)
+    assertEq(total(c.toList()), 10)
+    var parts = "b,a,c".split(",").toList // a `List[String]`
+    parts.push("d".toString)
+    assertEq(parts.len, 4)
+    assertEq(parts[1], "a")
+    let leaves = Leaves{size: 3}.toList
+    assertEq(leaves[2].name, "leaf3")
+    assertEq("".split(",").toList.len, 1)
+    assertEq("".chars.toList.len, 0)
+    assertEq(size("a b".split(" ")) * 10 + size("xyz".chars), 23)
+    // the iterator goes on from where it is
+    var it = "abc".chars
+    let _ = it.next()
+    assertEq(it.toList.len, 2)
+    assertEq(it.toList.len, 2)
+}
+
+fn maps() {
+    let at = "xあy".charIndices.toMap // from the byte position to the character
+    assertEq(at.len, 3)
+    assertEq(at.get(4) or 0, 'y')
+    let t = Table{size: 3}
+    let m = t.toMap
+    assertEq(m.len, 3)
+    var found: u32 = 0
+    for k, v in m {
+        if k == "k2" && v.name == "n2" { found += v.key }
+    }
+    assertEq(found, 2)
+}
+
+fn strings() {
+    assertEq("あい\u{1F600}".chars.toString, "あい\u{1F600}")
+    assertEq("a-b-c".split("-").toString, "abc")
+    assertEq("".chars.toString, "")
+}
+
+// The C code needs the whole `Cell` for a pointer to an array of it.
+struct Cell {
+    v: u32
+}
+
+fn arraysOfStructs() {
+    var grid = List[[2]Cell].new
+    grid.push([Cell{v: 1}, Cell{v: 2}])
+    var byId = Map[u32, [2]Cell].new
+    byId.set(7, [Cell{v: 3}, Cell{v: 4}])
+    let row = byId.get(7) or [Cell{v: 0}, Cell{v: 0}]
+    assertEq(grid[0][1].v * 10 + row[0].v, 23)
+}
+
+fn main() {
+    lists()
+    maps()
+    strings()
+    arraysOfStructs()
+    os.println("collect ok")
+}

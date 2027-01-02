@@ -105,7 +105,7 @@ if tok { "auto" | "break" => 1, _ => 0 }  // string literal patterns
 let x = maybeFn() or defaultVal           // unwrap None/Error (`or return` / `or break` / `or continue`)
 let y = fallibleFn() or e => return e     // bind stripped Error/None member(s) and propagate or recover (no `?`/`??`)
 
-outer: for i in 0..<n {                   // `..=` inclusive; `for i, v in xs`; `for k, v in map`; `for cond`; `for { ... }`
+outer: for i in 0..<n {                   // `..=` inclusive; `for i, v in xs`; `for k, v in map`; `for mut p in e` when `p` is a `mut []T`; `it.toList`/`it.toMap`/`it.toString` collect an iterator; `for cond`; `for { ... }`
     for j in 0..<m {
         if skip { continue outer }
         if done { break outer }

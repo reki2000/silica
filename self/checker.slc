@@ -891,6 +891,54 @@ fn stmtNamesVar(ast: Ast, sid: u32, name: String) -> bool {
     }
 }
 
+// ---- nodes for code that the checker makes ----
+
+fn nameRef(mut ast: Ast, name: Str, sp: Span) -> u32 {
+    var ex = mkEmptyExpr(ExprKind.Ident, sp)
+    ex.textId = ast.internStr(move String.from(name))
+    ast.addExpr(ex)
+}
+
+fn callOn(mut ast: Ast, recv: u32, method: Str, args: List[u32], sp: Span) -> u32 {
+    var ids = List[u32].new
+    for i in 0..<args.len { ids.push(ast.addCallArg(CallArgNode{mode: if ast.exprs[args[i]].kind == ExprKind.Unary { ParamMode.Move } else { ParamMode.Read }, exprId: args[i], sp: sp})) }
+    let sl = ast.commitU32s(ids)
+    var ex = mkEmptyExpr(ExprKind.MethodCall, sp)
+    ex.lhsId = recv
+    ex.textId = ast.internStr(move String.from(method))
+    ex.hasParens = true
+    ex.itemsStart = sl.0
+    ex.itemsLen = sl.1
+    ast.addExpr(ex)
+}
+
+fn hiddenLet(mut ast: Ast, name: Str, value: u32, isMut: bool, sp: Span) -> u32 {
+    var s = mkEmptyStmt(if isMut { StmtKind.Var } else { StmtKind.Let }, sp)
+    s.isMut = isMut
+    s.name = ast.internStr(move String.from(name))
+    s.rhsId = value
+    ast.addStmt(s)
+}
+
+// The variable `name` of the type `t` as a value to store in a container.
+fn storedPart(mut ast: Ast, name: Str, t: u32, sp: Span) -> u32 {
+    let v = nameRef(mut ast, name, sp)
+    if t == TY_STR { return callOn(mut ast, v, "toString", List[u32].new, sp) }
+    var mv = mkEmptyExpr(ExprKind.Unary, sp)
+    mv.uOp = UnaryOp.Move
+    mv.lhsId = v
+    ast.addExpr(mv)
+}
+
+fn blockOf(mut ast: Ast, stmts: List[u32], tail: u32, sp: Span) -> u32 {
+    let sl = ast.commitU32s(stmts)
+    var b = mkEmptyExpr(ExprKind.Block, sp)
+    b.itemsStart = sl.0
+    b.itemsLen = sl.1
+    b.rhsId = tail
+    ast.addExpr(b)
+}
+
 // Reports whether `eid` assigns to the variable `name`, passes it as `mut` or `move`, or calls one
 // of `mutFns` on it.
 fn exprChangesVar(ast: Ast, eid: u32, name: String, mutFns: Map[String, bool]) -> bool {
@@ -2190,6 +2238,7 @@ impl CheckerState {
         }
         let tn = ast.types[tid]
         if tn.kind {
+            TypeKind.Known => tn.elemId
             TypeKind.Option => {
                 let elem = self.resolveType(mut ast, tn.elemId, mut diags)
                 if elem == TY_ERROR {
@@ -3622,6 +3671,193 @@ impl CheckerState {
         self.prog.methodMap.get(f"{self.prog.types.mangleOf(tid)}.{name}") or NO_ID
     }
 
+    // Reports whether a loop body could change something through a variable of the type.
+    fn givesAccess(tid: u32, depth: u32) -> bool {
+        if tid == NO_ID || depth > 32 { return false }
+        let ti = self.prog.types.infos[tid]
+        if ti.kind {
+            TyKind.Slice => ti.isMut || self.givesAccess(ti.elem, depth + 1)
+            TyKind.Option | TyKind.Array => self.givesAccess(ti.elem, depth + 1)
+            TyKind.Tuple | TyKind.Union => {
+                for i in 0..<ti.elemsLen {
+                    if self.givesAccess(self.prog.types.elemPool[(ti.elemsStart + i).usize], depth + 1) { return true }
+                }
+                false
+            }
+            TyKind.View => {
+                let v = self.prog.views[ti.declId]
+                for i in 0..<v.fieldsLen {
+                    let f = self.prog.viewFields[(v.fieldsStart + i).usize]
+                    if f.isMut || (f.subViewId != NO_ID && self.givesAccess(f.typeId, depth + 1)) { return true }
+                }
+                false
+            }
+            _ => false
+        }
+    }
+
+    // `for mut x in e` is for elements that give the body access for writing, and those need it.
+    mut fn checkLoopMut(ast: Ast, s: StmtNode, elemTid: u32, mut diags: DiagBag) {
+        if elemTid == TY_ERROR { return }
+        let access = self.givesAccess(elemTid, 0)
+        let sp = ast.exprs[s.lhsId].sp
+        if s.isMut && !access {
+            self.err(mut diags, sp, move quote1("`for mut` needs elements that the body can change, such as `mut []T`, but these have the type `", self.prog.types.mangleOf(elemTid), "`"))
+        } else if access && !s.isMut && ast.strs[s.name] != "_" {
+            self.err(mut diags, sp, move quote3("the body can change the elements of type `", self.prog.types.mangleOf(elemTid), "`; write `for mut ", ast.strs[s.name].clone, " in ...`"))
+        }
+    }
+
+    // The type of the elements that a loop over the type `t` takes from `next`, or TY_ERROR after an
+    // error. An error that `next` can give is a member of it.
+    mut fn nextType(t: u32, sp: Span, mut diags: DiagBag) -> u32 {
+        let iterFn = self.findMethod(t, "iter")
+        if iterFn == NO_ID {
+            self.err(mut diags, sp, move quote1("cannot iterate over `", self.prog.types.mangleOf(t), "`, which has no method `iter`"))
+            return TY_ERROR
+        }
+        let it = self.prog.funcs[iterFn].retType
+        if it == TY_ERROR { return TY_ERROR }
+        let nextFn = self.findMethod(it, "next")
+        let itKind = self.prog.types.kindOf(it)
+        if self.prog.funcs[iterFn].paramsLen != 1 || self.prog.funcParams[self.prog.funcs[iterFn].paramsStart].mode != ParamMode.Read {
+            self.err(mut diags, sp, move quote1("a loop over `", self.prog.types.mangleOf(t), "` needs the method `fn iter()`, which takes no arguments and does not change the value"))
+            return TY_ERROR
+        }
+        if nextFn == NO_ID || itKind == TyKind.Void {
+            self.err(mut diags, sp, move quote3("the result of `iter` of `", self.prog.types.mangleOf(t), "` has the type `", self.prog.types.mangleOf(it), "`, which has no method `next`"))
+            return TY_ERROR
+        }
+        let nf = self.prog.funcs[nextFn]
+        let rk = self.prog.types.kindOf(nf.retType)
+        let canEnd = rk == TyKind.Option || (rk == TyKind.Union && self.prog.types.unionIndex(nf.retType, TY_NONE).1)
+        if nf.paramsLen != 1 || self.prog.funcParams[nf.paramsStart].mode != ParamMode.Mut || !canEnd {
+            if nf.retType != TY_ERROR { self.err(mut diags, sp, move quote1("the method `next` of `", self.prog.types.mangleOf(it), "` must be `mut fn next() -> T | None`")) }
+            return TY_ERROR
+        }
+
+        if rk == TyKind.Option { self.prog.types.infos[nf.retType].elem } else { nf.retType }
+    }
+
+    // Rewrites `e.toList`, `e.toMap` or `e.toString`, for an `e` of the type `t` with the method `iter`, to
+    //
+    //     { var out = List[T].new; var it = e.iter(); for { let x = it.next() or break; out.push(move x) }; out }
+    //
+    // and checks that. A `Str` goes into a list or a map as a `String`. Returns TY_VOID, and changes
+    // nothing, when this is no such call.
+    mut fn collect(mut ast: Ast, eid: u32, t: u32, name: Str, expected: u32, mut diags: DiagBag) -> u32 {
+        let ex = ast.exprs[eid]
+        if (name != "toList" && name != "toMap" && name != "toString") || ex.itemsLen != 0 || self.findMethod(t, "iter") == NO_ID { return TY_VOID }
+        let sp = ex.sp
+        let got = self.nextType(t, sp, mut diags)
+        if got == TY_ERROR { return TY_ERROR }
+        let gi = self.prog.types.infos[got]
+        let isMap = name == "toMap"
+        var parts = List[u32].new
+        if isMap {
+            if gi.kind != TyKind.Tuple || gi.elemsLen != 2 {
+                self.err(mut diags, sp, move quote1("`toMap` needs elements with a key and a value, such as `(K, V)`, but these have the type `", self.prog.types.mangleOf(got), "`"))
+                return TY_ERROR
+            }
+            parts.push(self.prog.types.elemPool[gi.elemsStart.usize])
+            parts.push(self.prog.types.elemPool[gi.elemsStart.usize + 1])
+        } else {
+            parts.push(got)
+        }
+        var outT = TY_STRING
+        var add = "push"
+        if name == "toString" {
+            if got == TY_U32 {
+                add = "pushChar"
+                if self.findMethod(TY_STRING, "pushChar") == NO_ID {
+                    self.err(mut diags, sp, move String.from("`toString` of characters needs `import std.text`"))
+                    return TY_ERROR
+                }
+            } else if got != TY_STR && got != TY_STRING && got != TY_U8 {
+                self.err(mut diags, sp, move quote1("`toString` needs elements that are strings, bytes (`u8`) or characters (`u32`), but these have the type `", self.prog.types.mangleOf(got), "`"))
+                return TY_ERROR
+            }
+        } else {
+            for i in 0..<parts.len {
+                if self.holdsBorrow(parts[i], 0) && parts[i] != TY_STR {
+                    self.err(mut diags, sp, move quote3("`", name.toString, "` cannot store a borrow, and the elements have the type `", self.prog.types.mangleOf(got), "`"))
+                    return TY_ERROR
+                }
+            }
+            let p0 = if parts[0] == TY_STR { TY_STRING } else { parts[0] }
+            if isMap {
+                outT = self.prog.types.makeMap(p0, if parts[1] == TY_STR { TY_STRING } else { parts[1] })
+                add = "set"
+            } else {
+                outT = self.prog.types.makeList(p0)
+            }
+        }
+
+        var stmts = List[u32].new
+        var known = TypeNode{kind: TypeKind.Known, sp: sp}
+        known.elemId = outT
+        var make = mkEmptyExpr(ExprKind.TypeAssoc, sp)
+        make.extraId = ast.addType(known)
+        make.textId = ast.internStr(move String.from("new"))
+        stmts.push(hiddenLet(mut ast, LOOP_OUT, ast.addExpr(make), true, sp))
+        stmts.push(hiddenLet(mut ast, LOOP_ITER, callOn(mut ast, ex.lhsId, "iter", List[u32].new, sp), true, sp))
+
+        var orBreak = mkEmptyExpr(ExprKind.Coalesce, sp)
+        orBreak.boolVal = true // as in a loop
+        orBreak.lhsId = callOn(mut ast, nameRef(mut ast, LOOP_ITER, sp), "next", List[u32].new, sp)
+        orBreak.rhsId = ast.addExpr(mkEmptyExpr(ExprKind.BreakExpr, sp))
+        let step = ast.addExpr(orBreak)
+        var inner = List[u32].new
+        var args = List[u32].new
+        if isMap {
+            var names = List[u32].new
+            names.push(ast.internStr(move String.from(LOOP_KEY)))
+            names.push(ast.internStr(move String.from(LOOP_ELEM)))
+            let sl = ast.commitU32s(names)
+            var pair = mkEmptyStmt(StmtKind.LetTuple, sp)
+            pair.lhsId = sl.0
+            pair.extraId = sl.1
+            pair.rhsId = step
+            inner.push(ast.addStmt(pair))
+            args.push(storedPart(mut ast, LOOP_KEY, parts[0], sp))
+            args.push(storedPart(mut ast, LOOP_ELEM, parts[1], sp))
+        } else {
+            inner.push(hiddenLet(mut ast, LOOP_ELEM, step, false, sp))
+            args.push(if name == "toString" { nameRef(mut ast, LOOP_ELEM, sp) } else { storedPart(mut ast, LOOP_ELEM, parts[0], sp) })
+        }
+        var addStmt = mkEmptyStmt(StmtKind.Expr, sp)
+        addStmt.rhsId = callOn(mut ast, nameRef(mut ast, LOOP_OUT, sp), add, args, sp)
+        inner.push(ast.addStmt(addStmt))
+        var always = mkEmptyExpr(ExprKind.BoolLit, sp)
+        always.boolVal = true
+        var loop = mkEmptyStmt(StmtKind.While, sp)
+        loop.lhsId = ast.addExpr(always)
+        loop.rhsId = blockOf(mut ast, inner, NO_ID, sp)
+        stmts.push(ast.addStmt(loop))
+        let tail = nameRef(mut ast, LOOP_OUT, sp)
+        let whole = blockOf(mut ast, stmts, tail, sp)
+        ast.exprs[eid] = ast.exprs[whole].clone
+        self.syncProgTables(ast)
+        self.checkExpr(mut ast, eid, expected, mut diags)
+    }
+
+    // Reports whether a value of the type is or contains a borrow, which a container cannot store.
+    fn holdsBorrow(tid: u32, depth: u32) -> bool {
+        if tid == NO_ID || depth > 32 { return false }
+        let ti = self.prog.types.infos[tid]
+        if ti.kind {
+            TyKind.Str | TyKind.Slice | TyKind.View => true
+            TyKind.Option | TyKind.Array => self.holdsBorrow(ti.elem, depth + 1)
+            TyKind.Tuple | TyKind.Union => {
+                for i in 0..<ti.elemsLen {
+                    if self.holdsBorrow(self.prog.types.elemPool[(ti.elemsStart + i).usize], depth + 1) { return true }
+                }
+                false
+            }
+            _ => false
+        }
+    }
+
     // Rewrites `for i, x in e { body }` for an `e` with the method `iter` to
     //
     //     { var it = e.iter(); var n: usize = 0; for { let x = it.next() or break; let i = n; n += 1; { body } } }
@@ -3630,30 +3866,9 @@ impl CheckerState {
     // cannot move the loop. Returns `false` after an error.
     mut fn expandForIn(mut ast: Ast, sid: u32, s: StmtNode, t: u32, mut diags: DiagBag) -> bool {
         let sp = ast.exprs[s.lhsId].sp
-        let iterFn = self.findMethod(t, "iter")
-        if iterFn == NO_ID {
-            self.err(mut diags, sp, move quote1("cannot iterate over `", self.prog.types.mangleOf(t), "`, which has no method `iter`"))
-            return false
-        }
-        let it = self.prog.funcs[iterFn].retType
-        if it == TY_ERROR { return false }
-        let nextFn = self.findMethod(it, "next")
-        let itKind = self.prog.types.kindOf(it)
-        if self.prog.funcs[iterFn].paramsLen != 1 || self.prog.funcParams[self.prog.funcs[iterFn].paramsStart].mode != ParamMode.Read {
-            self.err(mut diags, sp, move quote1("a loop over `", self.prog.types.mangleOf(t), "` needs the method `fn iter()`, which takes no arguments and does not change the value"))
-            return false
-        }
-        if nextFn == NO_ID || itKind == TyKind.Void {
-            self.err(mut diags, sp, move quote3("the result of `iter` of `", self.prog.types.mangleOf(t), "` has the type `", self.prog.types.mangleOf(it), "`, which has no method `next`"))
-            return false
-        }
-        let nf = self.prog.funcs[nextFn]
-        let rk = self.prog.types.kindOf(nf.retType)
-        let canEnd = rk == TyKind.Option || (rk == TyKind.Union && self.prog.types.unionIndex(nf.retType, TY_NONE).1)
-        if nf.paramsLen != 1 || self.prog.funcParams[nf.paramsStart].mode != ParamMode.Mut || !canEnd {
-            if nf.retType != TY_ERROR { self.err(mut diags, sp, move quote1("the method `next` of `", self.prog.types.mangleOf(it), "` must be `mut fn next() -> T | None`")) }
-            return false
-        }
+        let got = self.nextType(t, sp, mut diags)
+        if got == TY_ERROR { return false }
+        self.checkLoopMut(ast, s, got, mut diags)
 
         let itName = ast.internStr(move String.from(LOOP_ITER))
         let nName = ast.internStr(move String.from(LOOP_INDEX))
@@ -4229,6 +4444,7 @@ impl CheckerState {
                         }
                     }
                 }
+                self.checkLoopMut(ast, s, elemTid, mut diags)
                 self.prog.stmtTypes[sid] = elemTid
                 self.prog.stmtAux[sid] = iterKind
                 self.checkForBody(mut ast, s, keyTid, elemTid, NO_ID, mut diags)
@@ -6982,6 +7198,8 @@ impl CheckerState {
             }
             none => {}
         }
+        let all = self.collect(mut ast, eid, rt, method, NO_ID, mut diags)
+        if all != TY_VOID { return all }
         self.err(mut diags, ex.sp, move f"type `{self.prog.types.mangleOf(rt)}` has no method `{method}`")
         TY_ERROR
     }
@@ -7650,6 +7868,8 @@ impl CheckerState {
             }
             none => {}
         }
+        let all = self.collect(mut ast, eid, tt, field, NO_ID, mut diags)
+        if all != TY_VOID { return all }
         self.err(mut diags, ex.sp, move f"type `{self.prog.types.mangleOf(tt)}` has no field or method `{field}`")
         TY_ERROR
     }

@@ -98,7 +98,7 @@ impl Pairs {
 // `next` gives a `mut []u32`, so the body can write through `p`.
 fn swapPairs(mut xs: []u32) {
     let all: Pairs = (xs: xs, at: 0)
-    for i, p in all {
+    for i, mut p in all {
         p.swapAt(0, 1)
         p[0] += i.u32
     }

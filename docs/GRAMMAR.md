@@ -112,7 +112,7 @@ Stmt      := "let" Ident ( ":" Type )? "=" "mut"? Expr           // `let x = mut
            | For
            | Expr
 AssignOp  := "=" | "+=" | "-=" | "|=" | "&=" | "^=" | "<<=" | ">>="
-For       := ( Ident ":" )? "for" ( Cond | ( Name "," )? Name "in" Cond | Simple? ";" Cond? ";" Simple? )? Block
+For       := ( Ident ":" )? "for" ( Cond | ( Name "," )? "mut"? Name "in" Cond | Simple? ";" Cond? ";" Simple? )? Block
 Name      := Ident | "_"
 Simple    := let or var statement | Cond ( AssignOp Cond )?
 Cond      := Expr                                        // without a bare struct literal

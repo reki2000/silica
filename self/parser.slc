@@ -48,6 +48,8 @@ fn isTopDeclStart(k: TokKind) -> bool {
     }
 }
 
+fn isNameTok(t: Token) -> bool = t.kind == TokKind.Ident || t.kind == TokKind.Underscore
+
 fn parseAssignOpKind(k: TokKind) -> AssignOp | None {
     if k {
         TokKind.Eq => AssignOp.Eq
@@ -2182,10 +2184,19 @@ impl ParserState {
             let cond = ast.addExpr(tr)
             return self.finishCondLoop(sm, toks, mut ast, mut diags, start, cond)
         }
-        let t0 = self.cur(toks)
-        let t1 = self.peek(toks, 1)
-        if (t0.kind == TokKind.Ident || t0.kind == TokKind.Underscore) &&
-            t1.kind == TokKind.Ident && tokEqStr(sm, t1, "in") {
+        // `for x in e`, `for k, x in e`, and both with `mut` before `x`
+        let hasKey = isNameTok(self.cur(toks)) && self.peek(toks, 1).kind == TokKind.Comma
+        var vAt: usize = if hasKey { 2 } else { 0 }
+        let hasMut = self.peek(toks, vAt).kind == TokKind.Mut
+        if hasMut { vAt += 1 }
+        let inTok = self.peek(toks, vAt + 1)
+        if isNameTok(self.peek(toks, vAt)) && inTok.kind == TokKind.Ident && tokEqStr(sm, inTok, "in") {
+            var keyName: u32 = NO_ID
+            if hasKey {
+                keyName = ast.internStr(move tokText(sm, self.advance(toks)))
+                self.advance(toks) // ,
+            }
+            if hasMut { self.advance(toks) }
             let vtok = self.advance(toks)
             self.advance(toks) // in
             let iter = self.parseExpr(sm, toks, mut ast, mut diags, false)
@@ -2196,31 +2207,8 @@ impl ParserState {
                 self.errCurPlain(toks, mut diags, "expected `{` for `for` body")
             }
             var s = mkEmptyStmt(StmtKind.ForIn, self.spanFrom(toks, start))
-            s.name = ast.internStr(move tokText(sm, vtok))
-            s.lhsId = iter
-            s.rhsId = body
-            return ast.addStmt(s)
-        }
-
-        let t2 = self.peek(toks, 2)
-        let t3 = self.peek(toks, 3)
-        if (t0.kind == TokKind.Ident || t0.kind == TokKind.Underscore) &&
-            t1.kind == TokKind.Comma &&
-            (t2.kind == TokKind.Ident || t2.kind == TokKind.Underscore) &&
-            t3.kind == TokKind.Ident && tokEqStr(sm, t3, "in") {
-            let ktok = self.advance(toks)
-            self.advance(toks) // ,
-            let vtok = self.advance(toks)
-            self.advance(toks) // in
-            let iter = self.parseExpr(sm, toks, mut ast, mut diags, false)
-            var body: u32 = NO_ID
-            if self.at(toks, TokKind.LBrace) {
-                body = self.parseBlock(sm, toks, mut ast, mut diags)
-            } else {
-                self.errCurPlain(toks, mut diags, "expected `{` for `for` body")
-            }
-            var s = mkEmptyStmt(StmtKind.ForIn, self.spanFrom(toks, start))
-            s.keyName = ast.internStr(move tokText(sm, ktok))
+            s.isMut = hasMut
+            s.keyName = keyName
             s.name = ast.internStr(move tokText(sm, vtok))
             s.lhsId = iter
             s.rhsId = body
